@@ -66,6 +66,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-45 | **OneDrive:** Microsoft Graph, app registrada en Azure (Entra ID), cuenta personal y de trabajo. |
 | D-46 | **Google Drive** al final: el permiso `drive.readonly` es restringido y exige una auditoría de seguridad (CASA) para Play. |
 | D-47 | **Descargas sin conexión desde el inicio:** cada descarga es una "copia local" de la pista. Además hay una caché de streaming separada, con límite de tamaño configurable. |
+| D-48 | **Varias cuentas del mismo servicio:** cada fuente es un servicio más una cuenta (por ejemplo, dos Dropbox: "Personal" y "Trabajo"). Cada una tiene sus propios tokens, cursor e índice, y un apodo editable. Al conectar una cuenta nueva se fuerza la elección de cuenta en el login: Dropbox con `force_reauthentication=true`; Microsoft y Google con `prompt=select_account`. Para los servidores, varias instancias o usuarios. La biblioteca unificada une los duplicados entre cuentas. |
 
 ## 6. Biblioteca y playlists unificadas
 
@@ -77,6 +78,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-53 | **Elección de la copia al reproducir:** descargada → la de mayor calidad → la fuente más rápida. El orden lo configura el usuario. |
 | D-54 | **Playlists:** se importan las de cada servicio y los archivos M3U/M3U8/PLS de la nube; las playlists unificadas viven en Nimbeat. La exportación a un servidor es opcional y llega más adelante. **No hay sincronización bidireccional.** |
 | D-55 | **Importar de Spotify, Tidal y Apple Music:** solo se leen los metadatos de la playlist (con su ISRC) y se emparejan con tus archivos; no se reproduce desde esos servicios. Spotify: API oficial para uso personal (modo desarrollo), más **enlace público o CSV** (Exportify, TuneMyMusic) para Play. Tidal: API oficial (sirve para catálogo y playlists, no para reproducir; ver el ROADMAP del mod). Apple Music: CSV o enlace primero, MusicKit después. |
+| D-56 | **Artistas:** se guardan por separado el *artista del álbum* y los *artistas de cada pista*, con etiquetas de varios valores (separadores `;` y `/`, y `feat.` en el título o en el artista, configurables). La pestaña Artistas tiene dos modos: **Artistas del álbum** (por defecto: uno por álbum, sin invitados) y **Todos los artistas**. La vista de un artista muestra *Álbumes* y *Aparece en*. |
 
 ## 7. Ecualizador y DSP
 
@@ -126,6 +128,10 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-102 | **Selector de 6 paletas fijas** (propuesta, sujeta a la maqueta): Nocturno (morado), Medianoche (azul), Bosque (verde), Ámbar (cálido), Vino (rosado/borgoña) y Grafito (neutro, negro OLED). |
 | D-103 | **Color según la portada, opcional (ajuste del usuario):** **activado**, la paleta elegida se mantiene como base y los acentos se tiñen según la portada que suena; **desactivado**, el usuario elige la paleta y el color de acento a mano. |
 | D-104 | El cálculo de color a partir de la portada debe garantizar el contraste mínimo de WCAG AA para el texto, sin importar la portada. |
+| D-105 | **Selector de bibliotecas configurable** (Ajustes › Apariencia): **íconos** en una fila horizontal (por defecto) o **menú desplegable** agrupado por tipo (Nube, Servidores, En el teléfono), para quien tenga muchas fuentes. |
+| D-106 | **Biblioteca al abrir la app, configurable:** *Biblioteca unificada* (por defecto) o *la última usada*. |
+| D-107 | **Pantalla de reproducción:** Letras y Cola se abren con **botones** (no deslizando); la portada se reduce y el panel ocupa el espacio. Debajo del título va un chip de calidad que abre la Ruta de señal. Botones inferiores: Letras · Cola · Ecualizador · Salida. |
+| D-108 | **Navegación:** barra inferior Inicio · Biblioteca · Buscar · Ajustes, con minirreproductor fijo. Las fuentes se gestionan en Ajustes › Fuentes y cuentas. Referencia visual: [`docs/maqueta/borrador-navegable.html`](maqueta/borrador-navegable.html). |
 
 ## Pendientes
 
