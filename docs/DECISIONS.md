@@ -13,7 +13,7 @@ Registro de decisiones tomadas antes de programar. Cada decisión tiene un ID (`
 | D-01 | **Plataforma:** solo Android al inicio. Windows en el futuro: el núcleo (lógica en Kotlin y motor en C++) se escribe sin depender de Android para poder reutilizarlo. |
 | D-02 | **Uso:** personal primero, con el objetivo de publicar en Google Play. Toda decisión debe ser compatible con las políticas de Play. |
 | D-03 | **Nombre e ID:** nombre visible **Nimbeat**. ID de la aplicación: ver D-04. Dominio previsto: `nimbeat.app`. |
-| D-04 | **applicationId:** `com.nimbeat.app` (aceptado). *Pendiente de confirmar:* con el dominio `nimbeat.app`, la convención de Android sería `app.nimbeat` (dominio invertido). Ambos son válidos; hay que fijarlo **antes de la primera subida a Play**, porque después no se puede cambiar. |
+| D-04 | **applicationId:** `app.nimbeat` (el dominio `nimbeat.app` invertido; confirmado el 2026-12-02). Los paquetes de Kotlin son `app.nimbeat.*`. |
 | D-05 | **Versión mínima:** `minSdk 28` (Android 9) para cubrir el LG G7. `targetSdk`/`compileSdk`: la última estable. |
 | D-06 | **Dispositivos de prueba:** Samsung S24 (Android 16), LG V50 (Android 11), LG G7 (Android 9/10, Quad DAC con MQA), DAC USB FiiO Q11. |
 
@@ -117,8 +117,17 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 
 ---
 
+## 11. Interfaz: apariencia
+
+| ID | Decisión |
+|---|---|
+| D-100 | **Tema oscuro** como base, que es el preferido. El tema claro no es prioritario. |
+| D-101 | **Paleta por defecto: "Nocturno"**, un morado relajado y poco saturado sobre fondos casi negros. |
+| D-102 | **Selector de 6 paletas fijas** (propuesta, sujeta a la maqueta): Nocturno (morado), Medianoche (azul), Bosque (verde), Ámbar (cálido), Vino (rosado/borgoña) y Grafito (neutro, negro OLED). |
+| D-103 | **Color según la portada, opcional (ajuste del usuario):** **activado**, la paleta elegida se mantiene como base y los acentos se tiñen según la portada que suena; **desactivado**, el usuario elige la paleta y el color de acento a mano. |
+| D-104 | El cálculo de color a partir de la portada debe garantizar el contraste mínimo de WCAG AA para el texto, sin importar la portada. |
+
 ## Pendientes
 
-- [ ] Confirmar `com.nimbeat.app` o `app.nimbeat` (D-04).
-- [ ] Conversación sobre la interfaz de usuario (estética, navegación, pantalla de reproducción).
+- [ ] Maqueta de navegación y pantallas (herramienta: Figma; ver la conversación del 2026-12-02).
 - [ ] Resultados de la fase 0 (bit-perfect en el S24, Quad DAC en el G7, DSD nativo en el Q11).
