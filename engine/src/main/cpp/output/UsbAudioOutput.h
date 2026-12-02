@@ -1,0 +1,80 @@
+#pragma once
+#include <atomic>
+#include <string>
+#include <thread>
+#include <vector>
+#include "core/Format.h"
+#include "output/UsbDescriptors.h"
+
+struct usbdevfs_urb;
+
+namespace nimbeat {
+
+class Engine;
+
+// Salida USB directa: habla USB Audio Class 1/2 por usbdevfs, sin pasar por el sistema de audio de Android.
+// El descriptor de archivo viene de UsbDeviceConnection (Kotlin), con las interfaces de audio ya reclamadas.
+class UsbAudioOutput {
+public:
+    UsbAudioOutput(int fd, const uint8_t* descriptors, size_t length);
+    ~UsbAudioOutput();
+
+    std::string reportJson();                         // descriptores, formatos y frecuencias admitidas
+    // altOverride < 0: elección automática.
+    bool start(Engine* engine, int altOverride, std::string& error);
+    void stop();
+    std::string statsJson() const;
+
+private:
+    struct Urb {
+        usbdevfs_urb* urb = nullptr;
+        std::vector<uint8_t> buffer;
+        bool feedback = false;
+    };
+
+    void queryRates();
+    std::vector<uint32_t> ratesFor(const usb::AltSetting& a) const;
+    bool rateSupported(const usb::AltSetting& a, uint32_t rate) const;
+    const usb::AltSetting* chooseAlt(const WireFormat& w, int altOverride, std::string& error) const;
+    int resolveClock(uint8_t entityId, int depth = 0);
+    bool setRate(const usb::AltSetting& a, uint32_t rate, std::string& error);
+    uint32_t readRate(const usb::AltSetting& a);
+    int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len);
+    bool setInterface(uint8_t iface, uint8_t alt);
+    void streamLoop();
+    void fillUrb(Urb& u);
+    void handleFeedback(const Urb& u);
+    bool submit(Urb& u);
+
+    int fd_;
+    usb::Device dev_;
+    int speed_ = 0;                       // USB_SPEED_* del kernel
+    std::vector<std::pair<uint32_t, uint32_t>> clockRanges_;   // UAC2: [min,max] de la fuente de reloj
+    std::vector<uint32_t> clockRes_;
+    int clockId_ = -1;
+
+    // Estado del streaming
+    Engine* engine_ = nullptr;
+    const usb::AltSetting* alt_ = nullptr;
+    WireFormat wire_;
+    uint32_t bytesPerFrame_ = 0;
+    uint32_t maxFramesPerPacket_ = 0;
+    uint32_t packetsPerUrb_ = 0;
+    uint32_t packetsPerSecond_ = 0;
+    uint32_t fbIntervalUnits_ = 1;       // (micro)frames por paquete de datos
+    uint64_t nominalQ16_ = 0;            // frames por paquete, Q16.16
+    std::atomic<uint64_t> currentQ16_{0};
+    uint64_t accQ16_ = 0;
+    std::vector<Urb> urbs_;
+    Urb fbUrb_;
+    std::vector<int32_t> frameScratch_;
+    std::thread thread_;
+    std::atomic<bool> running_{false};
+    std::atomic<uint64_t> urbsDone_{0}, packetsSent_{0}, feedbackCount_{0}, feedbackRejected_{0}, urbErrors_{0};
+    std::atomic<uint32_t> lastRawFeedback_{0};
+    std::atomic<int> fbShift_{0};
+    std::string lastError_;
+    uint32_t confirmedRate_ = 0;
+};
+
+}  // namespace nimbeat

@@ -6,8 +6,11 @@ Leyenda: ⬜ pendiente · 🟦 en curso · ✅ hecho
 
 ---
 
-## Fase 0: Prueba técnica de los riesgos ⬜
+## Fase 0: Prueba técnica de los riesgos 🟦
 Objetivo: validar lo difícil **antes** de construir encima.
+
+Estado (2026-12-02): la app de laboratorio **Nimbeat Lab** (`app/`) y el motor (`engine/`) están listos para probarse en los teléfonos; las instrucciones están en [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2. Falta: resultados en hardware real.
+
 - Esqueleto del proyecto: Gradle, módulos, NDK/CMake e integración continua de compilación.
 - App de prueba mínima que reproduce un FLAC 24/96 local:
   - al **Q11 por USB directo** (driver propio, UAC2, feedback asíncrono);

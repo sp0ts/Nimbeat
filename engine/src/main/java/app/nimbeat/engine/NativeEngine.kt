@@ -1,0 +1,45 @@
+package app.nimbeat.engine
+
+import java.nio.ByteBuffer
+
+/**
+ * Puente con el motor nativo (C++). Fase 0: abrir un archivo, preparar el formato de cable y
+ * enviarlo por USB directo o leerlo para un AudioTrack. Los informes vuelven como JSON.
+ */
+class NativeEngine : AutoCloseable {
+    private var handle: Long = nativeCreate()
+
+    fun openFile(fd: Int): String = nativeOpenFile(handle, fd)
+    fun prepare(dsdMode: DsdMode): String = nativePrepare(handle, dsdMode.code)
+    fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
+    fun usbDetach() = nativeUsbDetach(handle)
+    fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
+    fun stop() = nativeStop(handle)
+    fun readWire(buffer: ByteBuffer, maxBytes: Int, container: Container): Int =
+        nativeReadWire(handle, buffer, maxBytes, container.code)
+    fun stats(): String = nativeStats(handle)
+
+    override fun close() {
+        if (handle != 0L) {
+            nativeDestroy(handle)
+            handle = 0L
+        }
+    }
+
+    enum class DsdMode(val code: Int) { DOP(0), NATIVE_MSB_FIRST(1), NATIVE_LSB_FIRST(2) }
+    enum class Container(val code: Int, val bytes: Int) { S16(2, 2), S24_PACKED(3, 3), S32(4, 4), FLOAT(5, 4) }
+
+    private companion object {
+        init { System.loadLibrary("nimbeat_engine") }
+        @JvmStatic external fun nativeCreate(): Long
+        @JvmStatic external fun nativeDestroy(h: Long)
+        @JvmStatic external fun nativeOpenFile(h: Long, fd: Int): String
+        @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int): String
+        @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String
+        @JvmStatic external fun nativeUsbDetach(h: Long)
+        @JvmStatic external fun nativeUsbStart(h: Long, alt: Int): String
+        @JvmStatic external fun nativeStop(h: Long)
+        @JvmStatic external fun nativeReadWire(h: Long, buf: ByteBuffer, max: Int, container: Int): Int
+        @JvmStatic external fun nativeStats(h: Long): String
+    }
+}

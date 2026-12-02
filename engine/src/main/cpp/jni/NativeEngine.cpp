@@ -1,0 +1,101 @@
+#include <jni.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include "core/Json.h"
+#include "engine/Engine.h"
+#include "output/UsbAudioOutput.h"
+
+using namespace nimbeat;
+
+namespace {
+struct Handle {
+    std::mutex lock;
+    Engine engine;
+    std::unique_ptr<UsbAudioOutput> usb;
+};
+Handle* H(jlong h) { return reinterpret_cast<Handle*>(h); }
+jstring S(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_str()); }
+std::string err(const std::string& m) { Json j; j.begin().str("error", m).end(); return j.text(); }
+}
+
+extern "C" {
+
+JNIEXPORT jlong JNICALL Java_app_nimbeat_engine_NativeEngine_nativeCreate(JNIEnv*, jclass) {
+    return reinterpret_cast<jlong>(new Handle());
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDestroy(JNIEnv*, jclass, jlong h) {
+    auto* x = H(h);
+    if (x->usb) x->usb->stop();
+    x->engine.stop();
+    delete x;
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JNIEnv* env, jclass, jlong h, jint fd) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (x->usb) x->usb->stop();
+    return S(env, x->engine.openFile(fd));
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNIEnv* env, jclass, jlong h, jint dsdMode) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    std::string e;
+    if (!x->engine.prepare(static_cast<DsdMode>(dsdMode), e)) return S(env, err(e));
+    const auto& w = x->engine.wire();
+    Json j;
+    j.begin().num("sampleRate", w.sampleRate).num("channels", w.channels).num("validBits", w.validBits)
+        .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).end();
+    return S(env, j.text());
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbAttach(JNIEnv* env, jclass, jlong h, jint fd, jbyteArray desc) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (x->usb) x->usb->stop();
+    jsize n = env->GetArrayLength(desc);
+    std::string bytes(n, '\0');
+    env->GetByteArrayRegion(desc, 0, n, reinterpret_cast<jbyte*>(bytes.data()));
+    x->usb = std::make_unique<UsbAudioOutput>(fd, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+    return S(env, x->usb->reportJson());
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbDetach(JNIEnv*, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    x->usb.reset();
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbStart(JNIEnv* env, jclass, jlong h, jint altOverride) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (!x->usb) return S(env, err("No hay un DAC USB conectado"));
+    std::string e;
+    if (!x->usb->start(&x->engine, altOverride, e)) return S(env, err(e));
+    return S(env, x->usb->statsJson());
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStop(JNIEnv*, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (x->usb) x->usb->stop();
+    x->engine.stop();
+}
+
+JNIEXPORT jint JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReadWire(JNIEnv* env, jclass, jlong h, jobject buffer, jint maxBytes, jint container) {
+    auto* dst = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
+    if (!dst) return -1;
+    return H(h)->engine.readWire(dst, (size_t)maxBytes, static_cast<Container>(container));
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStats(JNIEnv* env, jclass, jlong h) {
+    auto* x = H(h);
+    std::string s = "{\"engine\":" + x->engine.statsJson();
+    if (x->usb) s += ",\"usb\":" + x->usb->statsJson();
+    s += "}";
+    return S(env, s);
+}
+
+}  // extern "C"
