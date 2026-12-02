@@ -1,0 +1,124 @@
+# Nimbeat: decisiones de diseño
+
+Registro de decisiones tomadas antes de programar. Cada decisión tiene un ID (`D-xx`) para referenciarla en commits y discusiones. Si una decisión cambia, se marca como **reemplazada** y se añade la nueva; no se borra.
+
+Última revisión: 2026-12-02.
+
+---
+
+## 1. Producto
+
+| ID | Decisión |
+|---|---|
+| D-01 | **Plataforma:** solo Android al inicio. Windows en el futuro: el núcleo (lógica en Kotlin y motor en C++) se escribe sin depender de Android para poder reutilizarlo. |
+| D-02 | **Uso:** personal primero, con el objetivo de publicar en Google Play. Toda decisión debe ser compatible con las políticas de Play. |
+| D-03 | **Nombre e ID:** nombre visible **Nimbeat**. ID de la aplicación: ver D-04. Dominio previsto: `nimbeat.app`. |
+| D-04 | **applicationId:** `com.nimbeat.app` (aceptado). *Pendiente de confirmar:* con el dominio `nimbeat.app`, la convención de Android sería `app.nimbeat` (dominio invertido). Ambos son válidos; hay que fijarlo **antes de la primera subida a Play**, porque después no se puede cambiar. |
+| D-05 | **Versión mínima:** `minSdk 28` (Android 9) para cubrir el LG G7. `targetSdk`/`compileSdk`: la última estable. |
+| D-06 | **Dispositivos de prueba:** Samsung S24 (Android 16), LG V50 (Android 11), LG G7 (Android 9/10, Quad DAC con MQA), DAC USB FiiO Q11. |
+
+## 2. Motor de audio
+
+**Contexto (análisis de Mod Aurora):** Aurora construye su reproducción sobre ExoPlayer (Media3) y le añade encima varias capas de `AudioSink` (Gapless, Precision, ProcessedUsb, RawDsd, Tapping, Forwarding…). El DSP se ejecuta en Kotlin (en la JVM), y el driver USB viene de *decent-player* (MIT). El resultado son unas 33.000 líneas solo en reproducción, con varias rutas de audio distintas según el modo y varios "relojes" que compiten (el de ExoPlayer, el de la `AudioTrack` y el del driver USB). Esa es la causa probable de los fallos del reproductor que se heredaron.
+
+| ID | Decisión |
+|---|---|
+| D-10 | **Motor propio en C++ (NDK).** No se usa ExoPlayer para reproducir audio. Una sola tubería: **Fuente → Decodificador → DSP → Salida**. |
+| D-11 | **Un solo dueño del reloj: la salida.** La salida pide muestras al motor ("pull") y todo lo demás (posición, gapless, cambios de pista) se deriva de lo que la salida consumió realmente. |
+| D-12 | **Decodificación:** FFmpeg (LGPL, enlazado dinámico) para PCM: FLAC, ALAC, WAV, AIFF, MP3, AAC, Opus, Vorbis, APE, WavPack. **DSD (DSF/DFF) con lector propio** para entregar los bits DSD intactos (FFmpeg los convierte a PCM, que no sirve para DoP ni para DSD nativo). |
+| D-13 | **Gapless de verdad:** el decodificador encadena la siguiente pista en el mismo búfer si el formato coincide. Si el formato cambia (por ejemplo 44.1 → 96 kHz), la salida se reconfigura en el límite exacto de la pista. Se respetan los retardos del codificador (encoder delay y padding, LAME/iTunSMPB). |
+| D-14 | **DSP en C++ con precisión de 64 bits (float64).** Al convertir a enteros se aplica dither TPDF. Si no hay ningún procesamiento activo, **el DSP se salta por completo**: los datos no pasan por él, no basta con que valga "×1". |
+| D-15 | **Remuestreo:** solo cuando la salida no admite la frecuencia original. Se usa libsoxr (LGPL) en calidad alta, y la ruta de señal lo muestra siempre. |
+| D-16 | **Media3 se usa solo para la sesión multimedia** (`MediaSessionService` + `SimpleBasePlayer` que envuelve al motor): notificación, pantalla de bloqueo, Bluetooth, Android Auto. Media3 no toca el audio. |
+
+## 3. Salidas (sinks)
+
+Todas implementan la misma interfaz de salida. El motor no sabe a cuál está enviando.
+
+| ID | Salida | Uso | Bit-perfect |
+|---|---|---|---|
+| D-20 | **USB directo** (driver propio, `usbdevfs` + USB Audio Class 1 y 2, transferencias isócronas con endpoint de *feedback* asíncrono) | **Camino principal con DAC USB**, en todos los teléfonos desde Android 9 | ✅ PCM, DoP y DSD nativo |
+| D-21 | **Android bit-perfect** (Android 14+, `AudioMixerAttributes` con `MIXER_BEHAVIOR_BIT_PERFECT`) | Alternativa más liviana donde el fabricante lo implemente (a verificar en el S24) | ✅ PCM; DoP por verificar |
+| D-22 | **Android sistema** (AAudio vía Oboe, float) | Altavoz, auriculares con cable, Bluetooth, DAC sin modo exclusivo | ❌ (lo indica la ruta de señal) |
+| D-23 | **Chromecast** (Cast SDK) | El teléfono sirve el audio con un servidor HTTP local, o el receptor lo lee directamente del enlace de la nube | ❌ Máximo 24/96, sin DSD (se convierte a PCM) |
+| D-24 | **UPnP/DLNA** (punto de control: se le ordena a un renderizador que reproduzca) | Servidor HTTP local que entrega el archivo original o una conversión si el renderizador no admite el formato | Depende del renderizador |
+
+- D-25: El driver USB se escribe nuevo, tomando como **referencia** el driver de *decent-player* (MIT) que trae Mod Aurora (`decent/decent-usb-audio-driver`). Si se reutiliza código de ahí, se mantiene el aviso de licencia MIT.
+- D-26: **Volumen con bit-perfect:** se usa el volumen por hardware del DAC (control de *Feature Unit* de UAC). Si el DAC no lo tiene, el volumen queda fijo o el usuario elige perder el bit-perfect con un aviso claro.
+
+## 4. Formatos especiales
+
+| ID | Decisión |
+|---|---|
+| D-30 | **DSD obligatorio** (DSF y DFF, DSD64 a DSD512, y más si el DAC lo admite). Tres modos de salida: **DoP**, **DSD nativo** (solo con USB directo; el formato varía según el fabricante del DAC) y **DSD → PCM** (para cualquier otra salida, con filtro de calidad). |
+| D-31 | **MQA, alcance aceptado:** (a) **detectar** MQA leyendo la firma escondida en los bits menos significativos y mostrar el tipo y la frecuencia original; (b) **enviar en bit-perfect** a un DAC que decodifique MQA (en ese caso el DAC hace el desdoblado). **No** se decodifica MQA en la app: no hay decodificador libre y la licencia es de Lenbrook. |
+| D-32 | **LG Quad DAC (G7/V50):** se investiga en la fase 0 si una app externa puede usar el modo Hi-Fi en bit-perfect y si el MQA del Quad DAC es alcanzable. No se promete hasta probarlo. |
+
+## 5. Fuentes de música
+
+| ID | Decisión |
+|---|---|
+| D-40 | **Orden:** Dropbox → OneDrive → Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → Box → Google Drive. |
+| D-41 | **Dos familias de fuentes:** *servidores* (ya traen metadatos; se usa su API) y *almacenamiento* (solo archivos; Nimbeat los indexa leyendo las etiquetas con peticiones parciales HTTP Range). |
+| D-42 | **Indexado del almacenamiento:** listado incremental (cursor o delta de cada API), lectura de las etiquetas de los primeros KB (con una segunda lectura si los metadatos están al final, como en MP4 con `moov` al final), respaldo por la ruta `Artista/Álbum/NN - Título`, y nueva lectura solo si cambia la revisión o el hash. Con progreso visible, reanudable y cancelable. |
+| D-43 | **Servidores:** pedir **siempre el archivo original** (sin conversión) y comprobar el formato recibido. Si el servidor convirtió el audio, se indica en la ruta de señal. |
+| D-44 | **Dropbox:** se crea una **app de Dropbox nueva "Nimbeat"**, con OAuth2 PKCE y token offline, sin *app secret*. No se reutiliza la app key del mod, porque la revisión de producción de Dropbox se hace por app. |
+| D-45 | **OneDrive:** Microsoft Graph, app registrada en Azure (Entra ID), cuenta personal y de trabajo. |
+| D-46 | **Google Drive** al final: el permiso `drive.readonly` es restringido y exige una auditoría de seguridad (CASA) para Play. |
+| D-47 | **Descargas sin conexión desde el inicio:** cada descarga es una "copia local" de la pista. Además hay una caché de streaming separada, con límite de tamaño configurable. |
+
+## 6. Biblioteca y playlists unificadas
+
+| ID | Decisión |
+|---|---|
+| D-50 | **Base de datos SQLite (Room) con FTS** para búsqueda. A diferencia de Aurora, que guarda en archivos JSON o binarios, aquí se necesitan consultas cruzadas entre fuentes. Room funciona también en Kotlin Multiplatform (pensando en Windows). |
+| D-51 | **Modelo "pista canónica":** una `Track` (la canción en abstracto) tiene N `TrackInstance`, una por cada copia en una fuente (Dropbox, Jellyfin, descarga…). |
+| D-52 | **Emparejamiento**, en orden: ID de grabación de MusicBrainz → ISRC → artista, título y álbum normalizados más duración (±2 s). Si no hay coincidencia, la canción queda "sin emparejar" y se puede vincular a mano. |
+| D-53 | **Elección de la copia al reproducir:** descargada → la de mayor calidad → la fuente más rápida. El orden lo configura el usuario. |
+| D-54 | **Playlists:** se importan las de cada servicio y los archivos M3U/M3U8/PLS de la nube; las playlists unificadas viven en Nimbeat. La exportación a un servidor es opcional y llega más adelante. **No hay sincronización bidireccional.** |
+| D-55 | **Importar de Spotify, Tidal y Apple Music:** solo se leen los metadatos de la playlist (con su ISRC) y se emparejan con tus archivos; no se reproduce desde esos servicios. Spotify: API oficial para uso personal (modo desarrollo), más **enlace público o CSV** (Exportify, TuneMyMusic) para Play. Tidal: API oficial (sirve para catálogo y playlists, no para reproducir; ver el ROADMAP del mod). Apple Music: CSV o enlace primero, MusicKit después. |
+
+## 7. Ecualizador y DSP
+
+| ID | Decisión |
+|---|---|
+| D-60 | **Ecualizador gráfico** de 5, 10 y 15 bandas en frecuencias ISO, con filtros biquad *peaking*. |
+| D-61 | **Ecualizador paramétrico:** filtros peaking, low shelf, high shelf, paso bajo, paso alto, notch y paso banda; frecuencia, ganancia y Q por banda; número de bandas libre. |
+| D-62 | **Preamplificación automática** para evitar saturación, calculada a partir de la curva de respuesta. |
+| D-63 | **Importar AutoEQ y Equalizer APO** (`ParametricEQ.txt`) y presets por dispositivo de salida. |
+| D-64 | **Cualquier DSP activo desactiva el bit-perfect**, y la ruta de señal lo muestra. Es una regla del producto, no un fallo. |
+
+## 8. Ruta de señal
+
+| ID | Decisión |
+|---|---|
+| D-70 | **Versión simplificada**, con nodos: Fuente → (conversión del servidor) → Decodificador → DSP → (remuestreo) → Salida/dispositivo. |
+| D-71 | **Calidad global en tres niveles:** 🟣 *Bit-perfect* · 🟢 *Sin pérdida, procesado* · 🟡 *Alterado o con pérdida*. Al tocar un nodo se ve el detalle de esa etapa. |
+| D-72 | **Los datos salen del motor**, que reporta los hechos reales: formato negociado con el DAC, frecuencia efectiva y si hubo conversión. No se deducen de la configuración. |
+
+## 9. Stack técnico
+
+| ID | Decisión |
+|---|---|
+| D-80 | Kotlin 2.x + Jetpack Compose (Material 3 como base, con un sistema de diseño propio). |
+| D-81 | Módulos: `:app`, `:core:model`, `:core:data`, `:core:library` (índice y emparejamiento), `:engine` (C++ y su puente JNI), `:sources:*` (uno por servicio), `:output:cast`, `:output:upnp`, `:feature:*` (pantallas). |
+| D-82 | Los módulos `core` y `sources` se escriben en Kotlin puro (sin dependencias de Android donde se pueda), listos para Kotlin Multiplatform. |
+| D-83 | Red: OkHttp + kotlinx.serialization. Inyección de dependencias: Koin, compatible con KMP. Corrutinas y Flow. |
+| D-84 | Credenciales: tokens cifrados con Android Keystore. Nunca se guardan secretos en el repositorio; las app keys públicas van en `local.properties` o en la configuración de compilación. |
+| D-85 | Licencia del repositorio: la actual (Apache 2.0). Dependencias LGPL (FFmpeg, libsoxr) con enlace dinámico. |
+
+## 10. Reutilización de Mod Aurora
+
+| ID | Decisión |
+|---|---|
+| D-90 | **No se hace fork.** Nimbeat parte de cero. |
+| D-91 | **Se puede consultar y portar con atribución**, porque Aurora es Apache 2.0 y decent-player es MIT: el cliente de Dropbox y el lector de etiquetas del mod (código propio del usuario), el driver USB de decent-player (como referencia), y las ideas del modelo de ruta de señal y de la extracción de DSD. |
+| D-92 | Las lecciones de Mod Aurora quedan registradas en D-10 a D-16: un solo motor, un solo reloj, DSP nativo y sin capas de `AudioSink`. |
+
+---
+
+## Pendientes
+
+- [ ] Confirmar `com.nimbeat.app` o `app.nimbeat` (D-04).
+- [ ] Conversación sobre la interfaz de usuario (estética, navegación, pantalla de reproducción).
+- [ ] Resultados de la fase 0 (bit-perfect en el S24, Quad DAC en el G7, DSD nativo en el Q11).
