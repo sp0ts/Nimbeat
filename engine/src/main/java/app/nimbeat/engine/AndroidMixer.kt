@@ -47,6 +47,17 @@ class AndroidMixer(private val am: AudioManager) {
         return Outcome(if (isBp) Result.BIT_PERFECT else Result.NO_RESAMPLING, describe(pick), offered)
     }
 
+    /** true si Android ofrece un mezclador bit-perfect con esa frecuencia y contenedor para el DAC. */
+    @SuppressLint("NewApi")
+    fun hasBitPerfect(device: AudioDeviceInfo, rate: Int, channels: Int, container: NativeEngine.Container): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return false
+        val encoding = encodingOf(container)
+        return am.getSupportedMixerAttributes(device).any {
+            it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT && it.format.sampleRate == rate &&
+                it.format.channelCount == channels && it.format.encoding == encoding
+        }
+    }
+
     @SuppressLint("NewApi")
     fun clear() {
         val d = device ?: return
@@ -59,6 +70,18 @@ class AndroidMixer(private val am: AudioManager) {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
+
+        /**
+         * Contenedor para Compartido (D-109): 16 bit tal cual; más de 16 bit en 32 bit (los 24 bit caben exactos).
+         * El PCM 24 empaquetado solo si Android lo ofrece bit-perfect: en el S24 con el Q11, el mezclador normal a
+         * 24 bit con 44,1 kHz suena cortado, y a 16 o 32 bit no.
+         */
+        fun sharedContainerFor(validBits: Int, bitPerfect24: Boolean): NativeEngine.Container = when {
+            validBits <= 16 -> NativeEngine.Container.S16
+            Build.VERSION.SDK_INT < 31 -> NativeEngine.Container.FLOAT
+            validBits <= 24 && bitPerfect24 -> NativeEngine.Container.S24_PACKED
+            else -> NativeEngine.Container.S32
+        }
 
         /** Contenedor de la salida Android según los bits del cable (exacto hasta 24 bits en float). */
         fun containerFor(validBits: Int): NativeEngine.Container = when {

@@ -36,13 +36,12 @@ La reproducción con la pantalla apagada o la app en segundo plano llega en la 1
 2. Elige otra carpeta con un tema sonando: la cola se reemplaza y empieza la nueva.
 3. Toca rápido siguiente, siguiente, anterior. La app no debe cerrarse ni quedar trabada.
 
-## Prueba 5 (dev3): MP3/OGG cortados en Compartido
+## Prueba 5 (dev4): MP3/OGG en Compartido
 
-En Compartido aparece **Bits hacia Android (prueba)**. Al cambiarlo, la pista vuelve a empezar en el mismo punto.
+Resultado de la dev3: Android a 24 bit con 44,1 kHz se corta. Desde la dev4, Compartido pide 32 bit para todo lo que pase de 16 (D-109).
 
-1. Con un **MP3**, escucha unos 20 s con **Auto**, luego con **16**, **24** y **32**. Anota con cuál se corta.
-2. Con un **FLAC de 16 bit / 44,1 kHz**, prueba **24**. Si se corta, el problema es Android a 24 bit con 44,1 kHz, no el MP3.
-3. Con un **FLAC de 24 bit / 96 kHz**, prueba **24** y **32**.
+1. Reproduce un **MP3** y un **OGG** en Compartido: no deben cortarse. La ruta de señal debe decir *AAudio 44,1 kHz PCM 32*.
+2. Un **FLAC 24/96** en Compartido: igual, *PCM 32*. Un FLAC de 16 bit sigue en *PCM 16*.
 
 ## Enviar los resultados
 
