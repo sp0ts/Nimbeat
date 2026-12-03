@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,20 +22,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,81 +61,74 @@ import app.nimbeat.player.Player
 
 @Composable
 fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) player.open(uri)
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) player.loadFolder(uri)
+    }
+    val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) player.loadFiles(uris)
     }
     var info by remember { mutableStateOf<Player.Output?>(null) }
     var showLog by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(true) }
+    val listState = rememberLazyListState()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        LazyColumn(
+            Modifier.fillMaxSize().safeDrawingPadding(),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column {
-                Text("Nimbeat", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Versión de desarrollo · motor de la fase 1a", color = Nocturno.Muted, fontSize = 13.sp)
+            item {
+                Column {
+                    Text("Nimbeat", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Versión de desarrollo · motor de la fase 1b", color = Nocturno.Muted, fontSize = 13.sp)
+                }
             }
+            item {
+                NowPlaying(
+                    player,
+                    onFolder = { folderPicker.launch(null) },
+                    onFiles = { filesPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                )
+            }
+            player.message?.let { item { Banner(it, Nocturno.Warn) } }
+            player.warning?.let { item { Banner(it, Nocturno.Warn) } }
+            item { OutputCard(player) { info = it } }
+            item { SignalPath(player.path) }
+            player.live?.let { live -> item { Card("En vivo") { Mono(live.line) } } }
 
-            NowPlaying(player, onPick = { picker.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) })
-
-            player.message?.let { Banner(it, Nocturno.Warn) }
-            player.warning?.let { Banner(it, Nocturno.Warn) }
-
-            Card("Salida") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    Player.Output.entries.forEachIndexed { i, o ->
-                        SegmentedButton(
-                            selected = player.output == o, enabled = !player.busy,
-                            onClick = { player.selectOutput(o) },
-                            shape = SegmentedButtonDefaults.itemShape(i, Player.Output.entries.size),
-                        ) { Text(o.label, maxLines = 1) }
+            if (player.queue.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Cola · ${player.queue.size} pistas", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showQueue = !showQueue }) { Text(if (showQueue) "Ocultar" else "Mostrar") }
                     }
                 }
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(player.output.hint, color = Nocturno.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
-                    InfoDot { info = player.output }
+                if (showQueue) {
+                    itemsIndexed(player.queue, key = { i, t -> "$i:${t.uri}" }) { i, t ->
+                        QueueRow(i, t, current = i == player.index, playing = player.playing) { player.playIndex(i) }
+                    }
                 }
-                if (player.output == Player.Output.EXCLUSIVE) {
-                    Text(player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).",
-                        fontSize = 13.sp, color = if (player.dacName != null) Nocturno.Good else Nocturno.Muted)
-                    if (player.source?.dsd == true) {
-                        Text("DSD", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            Player.DsdPref.entries.forEachIndexed { i, d ->
-                                SegmentedButton(
-                                    selected = player.dsdPref == d, enabled = !player.playing,
-                                    onClick = { player.dsdPref = d },
-                                    shape = SegmentedButtonDefaults.itemShape(i, Player.DsdPref.entries.size),
-                                ) { Text(d.label, maxLines = 1) }
-                            }
+            }
+
+            item {
+                Card("Informe") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = onCopy) { Text("Copiar informe") }
+                        OutlinedButton(onClick = onShare) { Text("Compartir") }
+                    }
+                    TextButton(onClick = { showLog = !showLog }) {
+                        Text(if (showLog) "Ocultar registro" else "Ver registro (${player.log.size})")
+                    }
+                    AnimatedVisibility(showLog) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            player.log.asReversed().take(40).forEach { Mono(it) }
                         }
-                        Text("Automático usa DSD nativo si el DAC lo anuncia y si no, DoP.", color = Nocturno.Muted, fontSize = 12.sp)
                     }
                 }
             }
-
-            SignalPath(player.path)
-
-            player.live?.let { live ->
-                Card("En vivo") { Mono(live.line) }
-            }
-
-            Card("Informe") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = onCopy) { Text("Copiar informe") }
-                    OutlinedButton(onClick = onShare) { Text("Compartir") }
-                }
-                TextButton(onClick = { showLog = !showLog }) {
-                    Text(if (showLog) "Ocultar registro" else "Ver registro (${player.log.size})")
-                }
-                AnimatedVisibility(showLog) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        player.log.asReversed().take(40).forEach { Mono(it) }
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 
@@ -145,40 +144,121 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NowPlaying(player: Player, onPick: () -> Unit) {
+private fun NowPlaying(player: Player, onFolder: () -> Unit, onFiles: () -> Unit) {
     val src = player.source
+    val track = player.current
     Card(null) {
-        if (src == null) {
-            Text("Elige un archivo de audio del teléfono", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-            Text("FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, Opus, Vorbis, DSF o DFF.", color = Nocturno.Muted, fontSize = 13.sp)
+        if (track == null) {
+            Text("Elige una carpeta o archivos del teléfono", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text("FLAC, ALAC, WAV, AIFF, APE, WavPack, MP3, AAC, Opus, Vorbis, DSF o DFF. Las pistas se ordenan por carpeta y nombre.",
+                color = Nocturno.Muted, fontSize = 13.sp, lineHeight = 18.sp)
         } else {
-            Text(src.name, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Pill(src.codec)
-                Pill(if (src.dsd) "DSD${src.dsdMultiple}" else "${src.bits} bit")
-                if (!src.dsd) Pill(Player.khz(src.sampleRate))
-                Pill(when (src.channels) { 1 -> "mono"; 2 -> "estéreo"; else -> "${src.channels} canales" })
-                Pill(if (src.lossless) "sin pérdida" else "${src.bitrate / 1000} kbps")
+            Text("Pista ${player.index + 1} de ${player.queue.size}" + (if (track.folder.isNotEmpty()) " · ${track.folder}" else ""),
+                color = Nocturno.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.name, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (src != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(src.codec)
+                    Pill(if (src.dsd) "DSD${src.dsdMultiple}" else "${src.bits} bit")
+                    if (!src.dsd) Pill(Player.khz(src.sampleRate))
+                    Pill(when (src.channels) { 1 -> "mono"; 2 -> "estéreo"; else -> "${src.channels} canales" })
+                    Pill(if (src.lossless) "sin pérdida" else "${src.bitrate / 1000} kbps")
+                }
             }
-            val played = player.live?.played ?: 0.0
-            val total = src.seconds.coerceAtLeast(0.001)
-            LinearProgressIndicator(
-                progress = { (played / total).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                color = Nocturno.Primary, trackColor = Nocturno.SurfaceHigh,
+            SeekBar(player)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            val enabled = track != null && !player.busy
+            RoundButton(TransportIcons.Previous, "Anterior", enabled, big = false) { player.previous() }
+            RoundButton(if (player.playing && !player.paused) TransportIcons.Pause else TransportIcons.Play,
+                if (player.playing && !player.paused) "Pausa" else "Reproducir", enabled, big = true) { player.togglePause() }
+            RoundButton(TransportIcons.Next, "Siguiente", enabled && player.index + 1 < player.queue.size, big = false) { player.next() }
+            RoundButton(TransportIcons.Stop, "Detener", player.playing, big = false) { player.stop() }
+        }
+        player.gaplessNext?.let { g ->
+            if (player.playing) Text(
+                if (g) "La siguiente pista se encadena sin pausa (gapless)." else "La siguiente pista tiene otro formato: la salida se reabre entre ambas.",
+                color = if (g) Nocturno.Good else Nocturno.Muted, fontSize = 12.sp,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time(played), fontSize = 12.sp, color = Nocturno.Muted)
-                Text(time(src.seconds), fontSize = 12.sp, color = Nocturno.Muted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !player.busy, onClick = onFolder) { Text("Carpeta") }
+            OutlinedButton(enabled = !player.busy, onClick = onFiles) { Text("Archivos") }
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(player: Player) {
+    val live = player.live
+    val duration = (live?.duration?.takeIf { it > 0 } ?: player.source?.seconds ?: 0.0).coerceAtLeast(0.001)
+    val position = if (player.playing) live?.position ?: 0.0 else 0.0
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val shown = dragging ?: (position / duration).toFloat().coerceIn(0f, 1f)
+    Slider(
+        value = shown,
+        onValueChange = { dragging = it },
+        onValueChangeFinished = { dragging?.let { player.seek(it * duration) }; dragging = null },
+        enabled = player.source != null && !player.busy,
+        colors = SliderDefaults.colors(thumbColor = Nocturno.Primary, activeTrackColor = Nocturno.Primary, inactiveTrackColor = Nocturno.SurfaceHigh),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(Player.time(shown * duration), fontSize = 12.sp, color = Nocturno.Muted)
+        Text(Player.time(duration), fontSize = 12.sp, color = Nocturno.Muted)
+    }
+}
+
+@Composable
+private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
+    Card("Salida") {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            Player.Output.entries.forEachIndexed { i, o ->
+                SegmentedButton(
+                    selected = player.output == o, enabled = !player.busy,
+                    onClick = { player.selectOutput(o) },
+                    shape = SegmentedButtonDefaults.itemShape(i, Player.Output.entries.size),
+                ) { Text(o.label, maxLines = 1) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (player.playing) {
-                Button(onClick = { player.stop() }) { Text("■  Detener") }
-            } else {
-                Button(enabled = src != null && !player.busy, onClick = { player.play() }) { Text("▶  Reproducir") }
+        Row(verticalAlignment = Alignment.Top) {
+            Text(player.output.hint, color = Nocturno.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+            InfoDot { onInfo(player.output) }
+        }
+        if (player.output == Player.Output.EXCLUSIVE) {
+            Text(player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).",
+                fontSize = 13.sp, color = if (player.dacName != null) Nocturno.Good else Nocturno.Muted)
+            if (player.source?.dsd == true) {
+                Text("DSD", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    Player.DsdPref.entries.forEachIndexed { i, d ->
+                        SegmentedButton(
+                            selected = player.dsdPref == d, enabled = !player.playing,
+                            onClick = { player.dsdPref = d },
+                            shape = SegmentedButtonDefaults.itemShape(i, Player.DsdPref.entries.size),
+                        ) { Text(d.label, maxLines = 1) }
+                    }
+                }
+                Text("Automático usa DSD nativo si el DAC lo anuncia y si no, DoP. Se aplica al reproducir.", color = Nocturno.Muted, fontSize = 12.sp)
             }
-            OutlinedButton(enabled = !player.busy, onClick = onPick) { Text(if (src == null) "Elegir archivo" else "Otro archivo") }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(i: Int, t: Player.Track, current: Boolean, playing: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (current) Nocturno.SurfaceHigh else Nocturno.Surface, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (current && playing) "▸" else "${i + 1}", color = if (current) Nocturno.Primary else Nocturno.Muted,
+            fontSize = 13.sp, modifier = Modifier.width(34.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, color = if (current) Nocturno.Text else Nocturno.Text.copy(alpha = 0.85f))
+            if (t.folder.isNotEmpty()) Text(t.folder, fontSize = 11.sp, color = Nocturno.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -240,9 +320,16 @@ private fun explain(o: Player.Output) = when (o) {
         "el sistema. Android mezcla con las otras apps y puede cambiar la frecuencia."
 }
 
-private fun time(s: Double): String {
-    val t = s.toLong().coerceAtLeast(0)
-    return "%d:%02d".format(t / 60, t % 60)
+@Composable
+private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big: Boolean, onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.size(if (big) 60.dp else 46.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (big) Nocturno.Primary else Nocturno.SurfaceHigh,
+            contentColor = if (big) Color(0xFF14111B) else Nocturno.Text,
+        ),
+    ) { Icon(icon, contentDescription = label, modifier = Modifier.size(if (big) 30.dp else 22.dp)) }
 }
 
 @Composable

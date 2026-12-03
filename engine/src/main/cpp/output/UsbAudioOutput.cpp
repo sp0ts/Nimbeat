@@ -327,11 +327,12 @@ bool UsbAudioOutput::submit(Urb& u) {
 
 void UsbAudioOutput::streamLoop() {
     setpriority(PRIO_PROCESS, 0, -19);   // prioridad de audio urgente; si Android la niega, se sigue igual
-    int inflight = 0;
+    int inflight = 0, inflightData = 0;
     bool ok = true;
-    for (auto& u : urbs_) { if (!submit(u)) { ok = false; break; } inflight++; }
+    for (auto& u : urbs_) { if (!submit(u)) { ok = false; break; } inflight++; inflightData++; }
     bool fbActive = fbUrb_.urb && ok && submit(fbUrb_);
     if (fbActive) inflight++;
+    bool draining = false;   // el motor terminó: se deja sonar lo que ya está enviado y se cierra
     while (ok && running_) {
         usbdevfs_urb* done = nullptr;
         if (ioctl(fd_, USBDEVFS_REAPURB, &done) < 0) {
@@ -343,15 +344,22 @@ void UsbAudioOutput::streamLoop() {
         auto* u = static_cast<Urb*>(done->usercontext);
         if (u->feedback) {
             handleFeedback(*u);
+            if (draining) continue;
         } else {
+            inflightData--;
             urbsDone_++;
             packetsSent_ += packetsPerUrb_;
             if (done->status != 0) urbErrors_++;
-            if (engine_->finished()) { running_ = false; break; }
+            if (!draining && engine_->finished()) draining = true;
+            if (draining) {
+                if (inflightData == 0) { running_ = false; break; }
+                continue;
+            }
         }
         if (!running_) break;
         if (!submit(*u)) break;
         inflight++;
+        if (!u->feedback) inflightData++;
     }
     // Cancelar lo pendiente y recoger todo antes de liberar memoria.
     for (auto& u : urbs_) ioctl(fd_, USBDEVFS_DISCARDURB, u.urb);

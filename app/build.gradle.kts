@@ -13,8 +13,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev1"
+        versionCode = 2
+        versionName = "0.1.0-dev2"
     }
 
     buildTypes {

@@ -1,5 +1,6 @@
 #pragma once
 #include <aaudio/AAudio.h>
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -18,6 +19,11 @@ public:
     bool start(Engine* engine, std::string& error);
     void stop();
     bool running() const { return running_.load(); }
+    // Frames entregados a Android que todavía no salieron por el dispositivo.
+    int64_t latencyFrames() const {
+        if (!stream_) return 0;
+        return std::max<int64_t>(0, AAudioStream_getFramesWritten(stream_) - AAudioStream_getFramesRead(stream_));
+    }
     std::string statsJson() const;
 
 private:

@@ -332,6 +332,233 @@ static void testLossy() {
     }
 }
 
+// ---- Cola, gapless, seek y pausa (fase 1b) ----
+
+static std::string makeFlac(const std::string& name, const std::vector<int32_t>& s, int rate, int bits) {
+    std::string wav = tmpDir + "/" + name + ".wav", flac = tmpDir + "/" + name + ".flac";
+    writeFile(wav, makeWav(s, 2, rate, bits));
+    if (!ffmpegConvert(wav, flac, "-c:a flac")) { fprintf(stderr, "No se pudo generar %s\n", flac.c_str()); failures++; }
+    return flac;
+}
+
+static std::unique_ptr<Decoder> decoderFor(const std::string& path) {
+    int fd = open(path.c_str(), O_RDONLY);
+    std::string e;
+    auto d = openDecoder(fd, e);
+    close(fd);
+    return d;
+}
+
+static std::vector<int32_t> slice(const std::vector<int32_t>& v, size_t fromFrame, size_t frames) {
+    return std::vector<int32_t>(v.begin() + fromFrame * 2, v.begin() + (fromFrame + frames) * 2);
+}
+
+// Compara el cable con muestras de `bits` bits; ignora `skip` frames al principio (rampa de entrada).
+static bool sameWire(const std::vector<int32_t>& wire, const std::vector<int32_t>& ref, int bits, size_t skip, const char* what) {
+    if (wire.size() != ref.size()) { fprintf(stderr, "%s: %zu frames, se esperaban %zu\n", what, wire.size() / 2, ref.size() / 2); return false; }
+    for (size_t i = skip * 2; i < ref.size(); ++i)
+        if (wire[i] != (int32_t)((uint32_t)ref[i] << (32 - bits))) {
+            fprintf(stderr, "%s: muestra %zu distinta (%08x != %08x)\n", what, i, wire[i], ref[i] << (32 - bits));
+            return false;
+        }
+    return true;
+}
+
+static std::string stats(Engine& e) { return e.statsJson(); }
+
+static double statNum(const std::string& j, const char* key) {
+    size_t p = j.find(std::string("\"") + key + "\":");
+    return p == std::string::npos ? -1 : atof(j.c_str() + p + strlen(key) + 3);
+}
+
+static void testGapless() {
+    // Una señal continua partida en un punto que no coincide con ningún bloque: al encadenar las dos pistas,
+    // el cable debe ser idéntico a la señal original, sin una muestra de más ni de menos.
+    const size_t total = 100000, cut = 37777;
+    auto ref = refSignal(total, 2, 24, 96000);
+    std::string a = makeFlac("gap_a", slice(ref, 0, cut), 96000, 24);
+    std::string b = makeFlac("gap_b", slice(ref, cut, total - cut), 96000, 24);
+    Engine e;
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    std::string next = e.setNext(decoderFor(b), 2);
+    CHECK(next.find("\"gapless\":true") != std::string::npos);
+    auto v = drain(e, total + 10);
+    CHECK(sameWire(v, ref, 24, 0, "Gapless FLAC 24/96"));
+    std::string st = stats(e);
+    CHECK(statNum(st, "trackId") == 2);
+    CHECK(fabs(statNum(st, "position") - (double)(total - cut) / 96000) < 1e-6);
+    printf("  Gapless FLAC 24/96 → %zu frames idénticos a la señal continua (corte en %zu)\n", total, cut);
+
+    // Una pista de 16 bits después de una de 24 a la misma frecuencia también se encadena (cabe en el cable).
+    auto r16 = refSignal(20000, 2, 16, 96000);
+    std::string c = makeFlac("gap_c16", r16, 96000, 16);
+    std::string d = makeFlac("gap_d24", slice(ref, 0, 30000), 96000, 24);
+    Engine e2;
+    fd = open(d.c_str(), O_RDONLY);
+    e2.openFile(fd, 1);
+    close(fd);
+    CHECK(e2.prepare(DsdMode::DoP, err));
+    CHECK(e2.setNext(decoderFor(c), 2).find("\"gapless\":true") != std::string::npos);
+    auto w = drain(e2, 60000);
+    bool ok = w.size() == 100000;
+    for (size_t i = 0; ok && i < 60000; ++i) ok = w[i] == (int32_t)((uint32_t)ref[i] << 8);
+    for (size_t i = 0; ok && i < 40000; ++i) ok = w[60000 + i] == (int32_t)((uint32_t)r16[i] << 16);
+    CHECK(ok);
+    printf("  Gapless 24 → 16 bit → encadenado en el mismo cable, bit a bit\n");
+}
+
+static void testFormatChange() {
+    auto r96 = refSignal(20000, 2, 24, 96000), r44 = refSignal(15000, 2, 16, 44100);
+    std::string a = makeFlac("fc_a", r96, 96000, 24), b = makeFlac("fc_b", r44, 44100, 16);
+    Engine e;
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    CHECK(e.setNext(decoderFor(b), 2).find("\"gapless\":false") != std::string::npos);
+    auto v = drain(e, 100000);
+    CHECK(sameWire(v, r96, 24, 0, "Cambio de formato, pista 1"));
+    CHECK(e.finished());
+    CHECK(stats(e).find("\"hasNext\":true") != std::string::npos);
+    std::string info = e.advance();
+    CHECK(info.find("\"sampleRate\":44100") != std::string::npos);
+    CHECK(e.prepare(DsdMode::DoP, err));
+    CHECK(e.wire().sampleRate == 44100);
+    auto w = drain(e, 100000);
+    CHECK(sameWire(w, r44, 16, 0, "Cambio de formato, pista 2"));
+    CHECK(statNum(stats(e), "trackId") == 2);
+    printf("  Cambio 96 → 44,1 kHz → termina en el límite exacto y la pista 2 sale completa\n");
+}
+
+static void testSeekPauseJump() {
+    const int rate = 96000;
+    auto ref = refSignal(120000, 2, 24, rate);
+    std::string a = makeFlac("seek_a", ref, rate, 24);
+    const size_t ramp = rate / 100;
+    std::string err;
+
+    // Seek antes de reproducir: empieza exacto en la muestra pedida.
+    {
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        CHECK(e.seek(7, 0.5));
+        CHECK(e.prepare(DsdMode::DoP, err));
+        auto v = drain(e, 200000);
+        CHECK(sameWire(v, slice(ref, 48000, 120000 - 48000), 24, 0, "Seek inicial a 0,5 s"));
+        printf("  Seek antes de reproducir → empieza en la muestra 48000 exacta\n");
+    }
+    // Seek con la cola llena: se descarta lo pendiente y sigue exacto (después de la rampa de 10 ms).
+    {
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err));
+        auto first = drain(e, 5000);
+        CHECK(sameWire(first, slice(ref, 0, 5000), 24, 0, "Antes del seek"));
+        CHECK(e.seek(7, 1.0));
+        CHECK(!e.seek(99, 1.0));   // otra pista: la app debe reabrir
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        auto v = drain(e, 200000);
+        CHECK(sameWire(v, slice(ref, 96000, 120000 - 96000), 24, ramp, "Seek a 1 s"));
+        printf("  Seek durante la reproducción → exacto en la muestra 96000 (rampa de %zu frames)\n", ramp);
+    }
+    // Pausa: la salida recibe silencio sin perder audio; al reanudar sigue donde iba.
+    {
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err));
+        auto before = drain(e, 20000);
+        e.setPaused(true);
+        std::vector<int32_t> buf(4096 * 2);
+        size_t faded = 0;
+        for (int i = 0; i < 10; ++i) faded += e.pull(buf.data(), 4096);
+        CHECK(faded == ramp);
+        bool silent = true;
+        for (int32_t x : buf) silent &= x == 0;
+        CHECK(silent);
+        CHECK(fabs(statNum(stats(e), "position") - (20000.0 + ramp) / rate) < 1e-6);
+        e.setPaused(false);
+        auto after = drain(e, 200000);
+        CHECK(before.size() / 2 + ramp + after.size() / 2 == 120000);
+        CHECK(sameWire(after, slice(ref, 20000 + ramp, 120000 - 20000 - ramp), 24, ramp, "Después de la pausa"));
+        printf("  Pausa y reanudación → rampa de 10 ms, silencio en pausa, sin perder muestras\n");
+    }
+    // Salto a otra pista con el mismo formato: la salida no se cierra.
+    {
+        auto r2 = refSignal(30000, 2, 16, rate);
+        std::string b = makeFlac("jump_b", r2, rate, 16);
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 3000);
+        auto dec = decoderFor(b);
+        CHECK(e.jump(dec, 5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        auto v = drain(e, 200000);
+        CHECK(sameWire(v, r2, 16, ramp, "Salto a otra pista"));
+        CHECK(statNum(stats(e), "trackId") == 5);
+        auto other = decoderFor(makeFlac("jump_c", refSignal(1000, 2, 16, 44100), 44100, 16));
+        Engine e3;
+        fd = open(a.c_str(), O_RDONLY);
+        e3.openFile(fd, 1);
+        close(fd);
+        CHECK(e3.prepare(DsdMode::DoP, err));
+        CHECK(!e3.jump(other, 6));   // otra frecuencia: hay que reabrir la salida
+        printf("  Salto de pista → sin cerrar la salida si el formato cabe; si no, se pide reabrir\n");
+    }
+}
+
+static void testSeekDsdAndLossy(int dsf) {
+    // DSD: el seek cae en un byte alineado y los datos siguen siendo los del archivo.
+    Engine e;
+    e.openFile(dsf, 1);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    drain(e, 100);
+    const double sec = 4100.0 * 8 / 2822400;   // byte 4100 por canal: dentro del segundo bloque DSF
+    CHECK(e.seek(1, sec));
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    auto v = drain(e, 100000);
+    const size_t startByte = 4100 - 4100 % 4;
+    bool ok = !v.empty();
+    for (size_t f = 0; ok && f < v.size() / 2; ++f)
+        for (int c = 0; c < 2; ++c) {
+            uint32_t w = (uint32_t)v[f * 2 + c];
+            ok = ((w >> 16) & 0xFF) == dsdByte(c, startByte + 2 * f) && ((w >> 8) & 0xFF) == dsdByte(c, startByte + 2 * f + 1);
+            if (!ok) fprintf(stderr, "DSF seek: frame %zu canal %d %08x\n", f, c, w);
+        }
+    CHECK(ok);
+    printf("  Seek en DSF (DoP)  → continúa en el byte %zu, datos intactos\n", startByte);
+
+    // Con pérdida: después del seek queda exactamente lo que falta del archivo.
+    auto ref = refSignal(44100 * 3, 2, 16, 44100);
+    std::string wav = tmpDir + "/seek_lossy.wav", mp3 = tmpDir + "/seek_lossy.mp3";
+    writeFile(wav, makeWav(ref, 2, 44100, 16));
+    CHECK(ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 256k"));
+    Engine m;
+    int fd = open(mp3.c_str(), O_RDONLY);
+    m.openFile(fd, 1);
+    close(fd);
+    CHECK(m.seek(1, 1.5));
+    CHECK(m.prepare(DsdMode::DoP, err));
+    auto rest = drain(m, 1u << 20);
+    const long diff = (long)rest.size() / 2 - (long)(44100 * 3 - 66150);
+    CHECK(labs(diff) <= 1152);   // dentro de un bloque MP3
+    printf("  Seek en MP3        → quedan %zu frames (esperados %d, diferencia %ld)\n", rest.size() / 2, 44100 * 3 - 66150, diff);
+}
+
 static void testDescriptors() {
     // Descriptor sintético de un DAC UAC2 típico (XMOS): alt 1 PCM 24/32, alt 2 PCM 16, alt 3 RAW_DATA (DSD nativo).
     std::vector<uint8_t> d = {
@@ -391,6 +618,10 @@ int main() {
     testLossless();
     testMonoAndChannels();
     testLossy();
+    testGapless();
+    testFormatChange();
+    testSeekPauseJump();
+    testSeekDsdAndLossy(dsf);
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     close(dsf); close(dff);

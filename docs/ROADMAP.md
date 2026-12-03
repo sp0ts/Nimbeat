@@ -24,11 +24,18 @@ App de laboratorio **Nimbeat Lab** (ahora en `lab/`) y motor (`engine/`). Instru
 ## Fase 1: Motor de audio 🟦 (aprobada el 2026-12-03)
 Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisional (carpeta del teléfono → cola → reproducción y ruta de señal); Nimbeat Lab sigue como app de diagnóstico. FFmpeg para todo el PCM (D-12). Incluye conversión de DSD a PCM, remuestreo con libsoxr y volumen (D-26) porque los modos de D-27 los necesitan. Orden: **1a** núcleo del motor → **1b** cola, gapless y seek → **1c** modos del DAC y volumen → **1d** sesión multimedia y ruta de señal.
 
-**1a. Núcleo del motor 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1a.md`](fase1/PRUEBAS-1a.md)
+**1a. Núcleo del motor ✅ (2026-12-03)** · guía: [`fase1/PRUEBAS-1a.md`](fase1/PRUEBAS-1a.md)
 - FFmpeg 8.0.4 (LGPL, solo audio) para todo el PCM; lectores propios de DSF y DFF. Mono se duplica a estéreo; más de 2 canales da un error claro.
 - Salidas: Exclusivo (USB directo), Compartido (AAudio pidiendo el mezclador a la frecuencia del archivo) y Sistema (AAudio).
 - App real `app.nimbeat` 0.1.0-dev1 con pantalla provisional (archivo, salida, ruta de señal, estadísticas e informe). Nimbeat Lab pasa al módulo `lab/`.
 - Pruebas en el PC: decodificación exacta bit a bit de FLAC, ALAC, WavPack, AIFF, W64, TTA y WAV; duración exacta de MP3, Opus, Vorbis y AAC.
+- **Resultado en S24 + Q11:** Exclusivo con FLAC 16/44,1, 24/88,2 y 24/96 (frecuencia confirmada, 0 silencios) y DSD128 nativo elegido solo; Compartido sin remuestreo a 44,1 y 96 kHz, 88,2 kHz remuestreado como se esperaba; desconexión en Compartido sin pasar al altavoz; Sistema bien. Otros formatos (MP3, AAC, ALAC, APE…) quedan cubiertos por las pruebas en el PC; el usuario los probará cuando tenga los archivos.
+
+**1b. Cola, gapless y seek 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1b.md`](fase1/PRUEBAS-1b.md)
+- Cola desde una carpeta (con subcarpetas, orden natural) o desde varios archivos; anterior, siguiente, salto a cualquier pista.
+- Gapless (D-13): la siguiente pista se encadena en la misma cola si el formato cabe; si no, la salida se reabre en el límite exacto.
+- Seek exacto a la muestra, pausa con la salida abierta y rampas de 10 ms (D-29); posición calculada con lo que consumió la salida.
+- Pruebas en el PC: dos FLAC partidos en un punto arbitrario salen idénticos a la señal continua; cambio de frecuencia en el límite; seek, pausa y salto; sin carreras de datos (ThreadSanitizer).
 
 - Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).
 - Interfaz de salida común y las salidas USB directo, Android bit-perfect y Android sistema.

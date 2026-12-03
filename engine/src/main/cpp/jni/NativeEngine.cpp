@@ -44,11 +44,58 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDestroy(JNIEnv
     delete x;
 }
 
-JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JNIEnv* env, jclass, jlong h, jint fd) {
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
-    return S(env, x->engine.openFile(fd));
+    return S(env, x->engine.openFile(fd, trackId));
+}
+
+// La pista siguiente se abre fuera del candado: FFmpeg puede tardar en analizar el archivo.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetNext(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
+    auto* x = H(h);
+    std::string e;
+    auto dec = openDecoder(fd, e);
+    if (!dec) return S(env, err(e));
+    std::lock_guard<std::mutex> g(x->lock);
+    return S(env, x->engine.setNext(std::move(dec), trackId));
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeClearNext(JNIEnv*, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    x->engine.clearNext();
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeAdvance(JNIEnv* env, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    x->stopOutputs();
+    return S(env, x->engine.advance());
+}
+
+// Salta a otra pista. Si el formato cabe, la salida sigue abierta ("gapless":true); si no, "restart":true y la
+// app reabre todo con openFile.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeJump(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
+    auto* x = H(h);
+    std::string e;
+    auto dec = openDecoder(fd, e);
+    if (!dec) return S(env, err(e));
+    std::string j = Engine::formatJson(dec->format());
+    std::lock_guard<std::mutex> g(x->lock);
+    const bool ok = x->engine.jump(dec, trackId);
+    j.insert(j.size() - 1, ok ? ",\"gapless\":true" : ",\"restart\":true");
+    return S(env, j);
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSeek(JNIEnv*, jclass, jlong h, jint trackId, jdouble seconds) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    return x->engine.seek(trackId, seconds) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetPaused(JNIEnv*, jclass, jlong h, jboolean paused) {
+    H(h)->engine.setPaused(paused == JNI_TRUE);
 }
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNIEnv* env, jclass, jlong h, jint dsdMode) {
@@ -120,7 +167,8 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStats(JNIEn
     // Si otro hilo está abriendo o preparando (puede tardar), se devuelve el último informe en vez de esperar.
     std::unique_lock<std::mutex> g(x->lock, std::try_to_lock);
     if (!g.owns_lock()) return S(env, x->lastStats);
-    std::string s = "{\"engine\":" + x->engine.statsJson();
+    const int64_t latency = x->android ? x->android->latencyFrames() : 0;   // USB: ~16 ms en vuelo, se ignora
+    std::string s = "{\"engine\":" + x->engine.statsJson(latency);
     if (x->usb) s += ",\"usb\":" + x->usb->statsJson();
     if (x->android) s += ",\"android\":" + x->android->statsJson();
     s += "}";

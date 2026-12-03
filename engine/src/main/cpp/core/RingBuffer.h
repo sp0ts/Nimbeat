@@ -8,6 +8,7 @@
 namespace nimbeat {
 
 // Cola de un productor y un consumidor, sin bloqueos. Capacidad en elementos (potencia de dos).
+// Los contadores de escritura y lectura son acumulados: sirven como "reloj" de la posición (D-11).
 template <typename T>
 class RingBuffer {
 public:
@@ -16,6 +17,8 @@ public:
     size_t capacity() const { return buf_.size(); }
     size_t available() const { return w_.load(std::memory_order_acquire) - r_.load(std::memory_order_acquire); }
     size_t space() const { return capacity() - available(); }
+    size_t writeCount() const { return w_.load(std::memory_order_acquire); }
+    size_t readCount() const { return r_.load(std::memory_order_acquire); }
 
     size_t write(const T* src, size_t n) {
         const size_t w = w_.load(std::memory_order_relaxed);
@@ -35,7 +38,12 @@ public:
         return n;
     }
 
-    void reset() { r_.store(0); w_.store(0); }
+    // Solo el consumidor: descarta todo lo anterior a `index` (contador acumulado de escritura).
+    void skipTo(size_t index) {
+        const size_t r = r_.load(std::memory_order_relaxed);
+        const size_t w = w_.load(std::memory_order_acquire);
+        if (index > r) r_.store(std::min(index, w), std::memory_order_release);
+    }
 
 private:
     std::vector<T> buf_;

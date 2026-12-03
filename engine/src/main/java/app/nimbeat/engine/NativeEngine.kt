@@ -9,7 +9,16 @@ import java.nio.ByteBuffer
 class NativeEngine : AutoCloseable {
     private var handle: Long = nativeCreate()
 
-    fun openFile(fd: Int): String = nativeOpenFile(handle, fd)
+    fun openFile(fd: Int, trackId: Int = 0): String = nativeOpenFile(handle, fd, trackId)
+    /** Pista siguiente para encadenar sin pausa. JSON con su formato y "gapless". */
+    fun setNext(fd: Int, trackId: Int): String = nativeSetNext(handle, fd, trackId)
+    fun clearNext() = nativeClearNext(handle)
+    /** Tras terminar en un cambio de formato: la siguiente pasa a ser la actual. Después: prepare + salida. */
+    fun advance(): String = nativeAdvance(handle)
+    /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless"); si no, "restart". */
+    fun jump(fd: Int, trackId: Int): String = nativeJump(handle, fd, trackId)
+    fun seek(trackId: Int, seconds: Double): Boolean = nativeSeek(handle, trackId, seconds)
+    fun setPaused(paused: Boolean) = nativeSetPaused(handle, paused)
     fun prepare(dsdMode: DsdMode): String = nativePrepare(handle, dsdMode.code)
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
@@ -38,7 +47,13 @@ class NativeEngine : AutoCloseable {
         init { System.loadLibrary("nimbeat_engine") }
         @JvmStatic external fun nativeCreate(): Long
         @JvmStatic external fun nativeDestroy(h: Long)
-        @JvmStatic external fun nativeOpenFile(h: Long, fd: Int): String
+        @JvmStatic external fun nativeOpenFile(h: Long, fd: Int, trackId: Int): String
+        @JvmStatic external fun nativeSetNext(h: Long, fd: Int, trackId: Int): String
+        @JvmStatic external fun nativeClearNext(h: Long)
+        @JvmStatic external fun nativeAdvance(h: Long): String
+        @JvmStatic external fun nativeJump(h: Long, fd: Int, trackId: Int): String
+        @JvmStatic external fun nativeSeek(h: Long, trackId: Int, seconds: Double): Boolean
+        @JvmStatic external fun nativeSetPaused(h: Long, paused: Boolean)
         @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int): String
         @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String
         @JvmStatic external fun nativeUsbDetach(h: Long)

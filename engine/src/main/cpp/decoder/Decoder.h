@@ -31,6 +31,8 @@ public:
     virtual size_t readPcm(int32_t* out, size_t frames) { return 0; }
     // DSD: un byte por canal y frame, entrelazado, bit más significativo = primero en el tiempo.
     virtual size_t readDsd(uint8_t* out, size_t frames) { return 0; }
+    // Posición exacta en unidades del archivo (PCM: frames; DSD: bytes por canal). false si no se pudo.
+    virtual bool seek(uint64_t pos) { return false; }
 };
 
 // Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla.

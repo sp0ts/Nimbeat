@@ -111,6 +111,31 @@ public:
 
     const SourceFormat& format() const override { return fmt; }
 
+    // Seek exacto a la muestra: el demuxer salta a un punto anterior y se decodifica descartando hasta `pos`.
+    bool seek(uint64_t pos) override {
+        if (fmt.totalFrames > 0) pos = std::min<uint64_t>(pos, fmt.totalFrames);
+        AVStream* st = fmt_->streams[stream_];
+        const AVRational samples{1, codec_->sample_rate};
+        const int64_t start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
+        const int64_t ts = start + av_rescale_q((int64_t)pos, samples, st->time_base);
+        int r = avformat_seek_file(fmt_, stream_, INT64_MIN, ts, ts, 0);
+        if (r < 0) r = av_seek_frame(fmt_, stream_, ts, AVSEEK_FLAG_BACKWARD);
+        if (r < 0) return false;
+        avcodec_flush_buffers(codec_);
+        drained_ = false;
+        delivered_ = pos;
+        while (nextFrame()) {
+            const int64_t pts = frame_->best_effort_timestamp != AV_NOPTS_VALUE ? frame_->best_effort_timestamp : frame_->pts;
+            if (pts == AV_NOPTS_VALUE) return true;   // sin marca de tiempo: se acepta el punto del demuxer
+            const int64_t first = av_rescale_q(pts - start, st->time_base, samples);
+            const int64_t end = first + frame_->nb_samples;
+            if (end <= (int64_t)pos) continue;          // bloque entero antes del destino: se descarta
+            pos_ = (int64_t)pos > first ? (size_t)((int64_t)pos - first) : 0;
+            return true;
+        }
+        return true;   // destino en el final: no queda audio
+    }
+
     size_t readPcm(int32_t* out, size_t frames) override {
         if (limit_ > 0) frames = (size_t)std::min<uint64_t>(frames, limit_ > delivered_ ? limit_ - delivered_ : 0);
         size_t done = 0;

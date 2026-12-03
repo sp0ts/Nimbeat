@@ -54,6 +54,20 @@ public:
         }
         return done;
     }
+    bool seek(uint64_t pos) override {
+        if (pos >= fmt_.totalFrames) { delivered_ = fmt_.totalFrames; return true; }
+        const uint64_t group = pos / block_;
+        if (!src_->seek(dataStart_ + (int64_t)(group * group_.size()), 0)) return false;
+        delivered_ = pos;
+        loaded_ = false;
+        pos_ = block_;   // fuerza la lectura del grupo en readDsd
+        if (pos % block_) {
+            if (src_->read(group_.data(), group_.size()) < group_.size()) memset(group_.data(), 0x69, group_.size());
+            loaded_ = true;
+            pos_ = pos % block_;
+        }
+        return true;
+    }
 private:
     std::unique_ptr<FileSource> src_;
     SourceFormat fmt_;
@@ -70,7 +84,13 @@ private:
 class DffDecoder : public Decoder {
 public:
     DffDecoder(std::unique_ptr<FileSource> src, SourceFormat fmt, int64_t dataStart)
-        : src_(std::move(src)), fmt_(std::move(fmt)) { src_->seek(dataStart, 0); }
+        : src_(std::move(src)), fmt_(std::move(fmt)), dataStart_(dataStart) { src_->seek(dataStart, 0); }
+    bool seek(uint64_t pos) override {
+        pos = std::min<uint64_t>(pos, fmt_.totalFrames);
+        if (!src_->seek(dataStart_ + (int64_t)(pos * fmt_.channels), 0)) return false;
+        delivered_ = pos;
+        return true;
+    }
     const SourceFormat& format() const override { return fmt_; }
     size_t readDsd(uint8_t* out, size_t frames) override {
         size_t n = std::min<uint64_t>(frames, fmt_.totalFrames - delivered_);
@@ -81,6 +101,7 @@ public:
 private:
     std::unique_ptr<FileSource> src_;
     SourceFormat fmt_;
+    int64_t dataStart_;
     uint64_t delivered_ = 0;
 };
 
