@@ -31,11 +31,14 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - Pruebas en el PC: decodificación exacta bit a bit de FLAC, ALAC, WavPack, AIFF, W64, TTA y WAV; duración exacta de MP3, Opus, Vorbis y AAC.
 - **Resultado en S24 + Q11:** Exclusivo con FLAC 16/44,1, 24/88,2 y 24/96 (frecuencia confirmada, 0 silencios) y DSD128 nativo elegido solo; Compartido sin remuestreo a 44,1 y 96 kHz, 88,2 kHz remuestreado como se esperaba; desconexión en Compartido sin pasar al altavoz; Sistema bien. Otros formatos (MP3, AAC, ALAC, APE…) quedan cubiertos por las pruebas en el PC; el usuario los probará cuando tenga los archivos.
 
-**1b. Cola, gapless y seek 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1b.md`](fase1/PRUEBAS-1b.md)
+**1b. Cola, gapless y seek 🟦 (entregada el 2026-12-03; probada en el S24, queda un problema abierto)** · guía: [`fase1/PRUEBAS-1b.md`](fase1/PRUEBAS-1b.md)
 - Cola desde una carpeta (con subcarpetas, orden natural) o desde varios archivos; anterior, siguiente, salto a cualquier pista.
 - Gapless (D-13): la siguiente pista se encadena en la misma cola si el formato cabe; si no, la salida se reabre en el límite exacto.
 - Seek exacto a la muestra, pausa con la salida abierta y rampas de 10 ms (D-29); posición calculada con lo que consumió la salida.
 - Pruebas en el PC: dos FLAC partidos en un punto arbitrario salen idénticos a la señal continua; cambio de frecuencia en el límite; seek, pausa y salto; sin carreras de datos (ThreadSanitizer).
+- S24 + Q11 (dev2): gapless MP3 → OGG → WAV en Exclusivo, saltos sin cerrar la salida, cambio de formato 96 → 44,1 kHz, pausa, seek y selección de punto: bien.
+- Abierto: en Compartido, MP3/OGG suenan cortados. El motor entrega todo (silencios 0, xruns 0, cola llena), así que el corte ocurre después de AAudio. Sospecha: mezclador de Android a 24 bit con 44,1 kHz (lo único que esas pistas no comparten con FLAC 16/44,1 ni 24/96). La dev3 trae un selector de prueba de bits en Compartido para confirmarlo.
+- Dato: tras usar el DAC en Exclusivo, en una ocasión Android no volvió a sonar ni desconectando; con otro cable sí.
 
 - Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).
 - Interfaz de salida común y las salidas USB directo, Android bit-perfect y Android sistema.

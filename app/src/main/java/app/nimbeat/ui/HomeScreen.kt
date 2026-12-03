@@ -242,6 +242,20 @@ private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
                 Text("Automático usa DSD nativo si el DAC lo anuncia y si no, DoP. Se aplica al reproducir.", color = Nocturno.Muted, fontSize = 12.sp)
             }
         }
+        if (player.output == Player.Output.SHARED) {
+            Text("Bits hacia Android (prueba)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Player.SharedBits.entries.forEachIndexed { i, b ->
+                    SegmentedButton(
+                        selected = player.sharedBits == b, enabled = !player.busy,
+                        onClick = { player.selectSharedBits(b) },
+                        shape = SegmentedButtonDefaults.itemShape(i, Player.SharedBits.entries.size),
+                    ) { Text(b.label, maxLines = 1) }
+                }
+            }
+            Text("Diagnóstico temporal: fuerza el formato del mezclador. Auto usa los bits de la pista (24 para MP3/OGG/AAC).",
+                color = Nocturno.Muted, fontSize = 12.sp)
+        }
     }
 }
 

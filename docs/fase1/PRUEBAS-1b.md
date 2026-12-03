@@ -36,6 +36,14 @@ La reproducción con la pantalla apagada o la app en segundo plano llega en la 1
 2. Elige otra carpeta con un tema sonando: la cola se reemplaza y empieza la nueva.
 3. Toca rápido siguiente, siguiente, anterior. La app no debe cerrarse ni quedar trabada.
 
+## Prueba 5 (dev3): MP3/OGG cortados en Compartido
+
+En Compartido aparece **Bits hacia Android (prueba)**. Al cambiarlo, la pista vuelve a empezar en el mismo punto.
+
+1. Con un **MP3**, escucha unos 20 s con **Auto**, luego con **16**, **24** y **32**. Anota con cuál se corta.
+2. Con un **FLAC de 16 bit / 44,1 kHz**, prueba **24**. Si se corta, el problema es Android a 24 bit con 44,1 kHz, no el MP3.
+3. Con un **FLAC de 24 bit / 96 kHz**, prueba **24** y **32**.
+
 ## Enviar los resultados
 
 Toca **Copiar informe** y pégalo en el chat. Cuéntame sobre todo cómo sonó el paso entre pistas del álbum gapless y si escuchaste clics en el seek o la pausa.

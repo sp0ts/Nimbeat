@@ -50,6 +50,8 @@ class Player(private val context: Context) {
     }
 
     enum class DsdPref(val label: String) { AUTO("Automático"), DOP("DoP"), NATIVE("Nativo") }
+    /** Prueba de diagnóstico: bits que se piden a Android en Compartido (mezclador y AAudio). */
+    enum class SharedBits(val label: String) { AUTO("Auto"), B16("16"), B24("24"), B32("32") }
 
     enum class Level(val label: String, val tone: Tone) {
         PATH_BIT_PERFECT("Ruta bit-perfect", Tone.GOOD),
@@ -81,6 +83,7 @@ class Player(private val context: Context) {
     var source by mutableStateOf<Source?>(null); private set
     var output by mutableStateOf(Output.EXCLUSIVE); private set
     var dsdPref by mutableStateOf(DsdPref.AUTO)
+    var sharedBits by mutableStateOf(SharedBits.AUTO); private set
     var playing by mutableStateOf(false); private set
     var paused by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
@@ -243,6 +246,16 @@ class Player(private val context: Context) {
         }
     }
 
+    /** Cambia los bits de Compartido y, si está sonando ahí, reabre la salida en el mismo punto. */
+    fun selectSharedBits(b: SharedBits) {
+        if (b == sharedBits) return
+        sharedBits = b
+        add("Bits en Compartido", b.label)
+        if (!playing || playingOutput != Output.SHARED || index < 0) return
+        val at = live?.position ?: 0.0
+        scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
+    }
+
     private fun releaseDac(why: String) {
         if (dacName == null) return
         engine.stop()
@@ -350,7 +363,12 @@ class Player(private val context: Context) {
             }
             deviceId = dev.id
             // Las fuentes en float (MP3, AAC, Opus, Vorbis) tienen 24 bits de precisión: con 24 bits basta.
-            container = AndroidMixer.containerFor(if (src.floatSource) 24 else w.getInt("validBits"))
+            container = when (sharedBits) {
+                SharedBits.AUTO -> AndroidMixer.containerFor(if (src.floatSource) 24 else w.getInt("validBits"))
+                SharedBits.B16 -> NativeEngine.Container.S16
+                SharedBits.B24 -> AndroidMixer.containerFor(24)
+                SharedBits.B32 -> AndroidMixer.containerFor(32)
+            }
             outcome = withContext(Dispatchers.IO) { mixer.request(dev, rate, 2, container, preferBitPerfect = true) }
             add("Mezclador de Android", "${outcome.result}: ${outcome.detail}\nOfrecidos: ${outcome.offered}")
         } else {
@@ -653,7 +671,7 @@ class Player(private val context: Context) {
     fun report(): String = buildString {
         appendLine("Nimbeat ${versionName()} · informe")
         appendLine("Equipo: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
-        appendLine("Salida elegida: ${output.label}" + (dacName?.let { " · DAC en exclusivo: $it" } ?: ""))
+        appendLine("Salida elegida: ${output.label}" + (dacName?.let { " · DAC en exclusivo: $it" } ?: "") + (if (output == Output.SHARED) " · bits: ${sharedBits.label}" else ""))
         current?.let { appendLine("Pista ${index + 1} de ${queue.size}: ${it.name}") }
         path?.let { p ->
             appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
