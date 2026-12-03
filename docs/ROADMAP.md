@@ -21,7 +21,9 @@ App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: 
 **0b. LG G7/V50 y segundo DAC (pospuesta)**
 - USB directo en Android 9, 10 y 11; Quad DAC (sonda, AAudio exclusivo, comparación con UAPP, `dumpsys media.audio_flinger`); DAC ALC5686.
 
-## Fase 1: Motor de audio ⬜
+## Fase 1: Motor de audio ⬜ (aprobada el 2026-12-03)
+Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisional (carpeta del teléfono → cola → reproducción y ruta de señal); Nimbeat Lab sigue como app de diagnóstico. FFmpeg para todo el PCM (D-12). Incluye conversión de DSD a PCM, remuestreo con libsoxr y volumen (D-26) porque los modos de D-27 los necesitan. Orden: **1a** núcleo del motor → **1b** cola, gapless y seek → **1c** modos del DAC y volumen → **1d** sesión multimedia y ruta de señal.
+
 - Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).
 - Interfaz de salida común y las salidas USB directo, Android bit-perfect y Android sistema.
 - Modos del DAC USB Exclusivo, Compartido y Automático (D-27), con el aviso de reconectar el cable.
