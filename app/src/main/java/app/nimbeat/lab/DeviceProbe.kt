@@ -24,6 +24,7 @@ object DeviceProbe {
         appendLine()
         for (d in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             appendLine("■ ${AndroidOutput.deviceName(d)}")
+            if (AndroidOutput.isUsb(d)) appendLine("   dirección: ${AndroidOutput.address(d)}")
             appendLine("   frecuencias: ${d.sampleRates.takeIf { it.isNotEmpty() }?.joinToString() ?: "cualquiera"}")
             appendLine("   formatos: ${d.encodings.takeIf { it.isNotEmpty() }?.joinToString { AndroidOutput.encodingName(it) } ?: "cualquiera"}")
             appendLine("   canales: ${d.channelCounts.takeIf { it.isNotEmpty() }?.joinToString() ?: "cualquiera"}")

@@ -61,31 +61,36 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
                 "se envía en float y solo llegan 24 bits. No es bit-perfect.")
         }
 
-        if (bitPerfect) {
-            if (Build.VERSION.SDK_INT < 34) {
-                report.put("bitPerfect", "No disponible: requiere Android 14 (este equipo tiene ${Build.VERSION.SDK_INT})")
-            } else if (device == null) {
-                report.put("bitPerfect", "Elige un dispositivo de salida")
-            } else {
-                val supported = am.getSupportedMixerAttributes(device)
-                val bp = supported.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
-                report.put("mixerAttributesSupported", mixerSummary(supported))
-                val match = bp.firstOrNull {
-                    it.format.sampleRate == rate && it.format.encoding == encoding && it.format.channelCount == channels
+        if (Build.VERSION.SDK_INT < 34) {
+            report.put("mezclador", "No se puede elegir: requiere Android 14 (este equipo tiene ${Build.VERSION.SDK_INT})")
+        } else if (device == null) {
+            report.put("mezclador", "Elige un dispositivo de salida")
+        } else {
+            val supported = am.getSupportedMixerAttributes(device)
+            report.put("mixerAttributesSupported", mixerSummary(supported))
+            val sameShape = supported.filter { it.format.sampleRate == rate && it.format.channelCount == channels }
+            val bp = sameShape.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+            val normal = sameShape.filter { it.mixerBehavior != AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+            // Modo bit-perfect: solo vale el mezclador bit-perfect con el mismo formato.
+            // Modo compartido: el mismo formato o, si no está, la misma frecuencia con más bits (sin pérdida).
+            val pick = if (bitPerfect) bp.firstOrNull { it.format.encoding == encoding }
+            else normal.firstOrNull { it.format.encoding == encoding }
+                ?: normal.filter { encodingBits(it.format.encoding) >= bits }.minByOrNull { encodingBits(it.format.encoding) }
+            when {
+                pick != null -> {
+                    val ok = am.setPreferredMixerAttributes(attrs, device, pick)
+                    mixerDevice = device
+                    report.put("mezclador", when {
+                        !ok -> "El sistema rechazó la solicitud"
+                        bitPerfect -> "Bit-perfect solicitado (D-73): ${describe(pick)}"
+                        else -> "Sin remuestreo solicitado (no bit-perfect): ${describe(pick)}"
+                    })
                 }
-                when {
-                    bp.isEmpty() -> report.put("bitPerfect",
-                        "No disponible: ${deviceName(device)} no ofrece mezclador bit-perfect en este equipo " +
-                            "(solo \"normal\"). Android mezcla y puede remuestrear: no es bit-perfect.")
-                    match == null -> report.put("bitPerfect",
-                        "No hay mezclador bit-perfect para ${rate} Hz ${encodingName(encoding)}. Sí lo hay para: " +
-                            bp.map { describe(it) }.distinct().joinToString(" | "))
-                    else -> {
-                        val ok = am.setPreferredMixerAttributes(attrs, device, match)
-                        mixerDevice = device
-                        report.put("bitPerfect", if (ok) "Bit-perfect solicitado (D-73): ${describe(match)}" else "El sistema rechazó la solicitud")
-                    }
-                }
+                bitPerfect && supported.none { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT } ->
+                    report.put("mezclador", "No disponible: ${deviceName(device)} no ofrece mezclador bit-perfect en este equipo " +
+                        "(solo \"normal\"). Android mezcla y puede remuestrear: no es bit-perfect.")
+                else -> report.put("mezclador",
+                    "Android no ofrece ${rate} Hz ${encodingName(encoding)} para este dispositivo: va a remuestrear.")
             }
         }
 
@@ -190,6 +195,17 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
             AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "submix remoto"
             else -> "tipo $t"
         }
+
+        fun encodingBits(e: Int) = when (e) {
+            AudioFormat.ENCODING_PCM_8BIT -> 8
+            AudioFormat.ENCODING_PCM_16BIT -> 16
+            AudioFormat.ENCODING_PCM_24BIT_PACKED, AudioFormat.ENCODING_PCM_FLOAT -> 24
+            AudioFormat.ENCODING_PCM_32BIT -> 32
+            else -> 0
+        }
+
+        /** Dirección que Android le da a un dispositivo USB de audio, p. ej. "card=1;device=0". */
+        fun address(d: AudioDeviceInfo): String = d.address.ifEmpty { "sin dirección" }
 
         fun encodingName(e: Int) = when (e) {
             AudioFormat.ENCODING_PCM_16BIT -> "PCM 16"

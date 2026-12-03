@@ -44,7 +44,12 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-24 | **UPnP/DLNA** (punto de control: se le ordena a un renderizador que reproduzca) | Servidor HTTP local que entrega el archivo original o una conversión si el renderizador no admite el formato | Depende del renderizador |
 
 - D-25: El driver USB se escribe nuevo, tomando como **referencia** el driver de *decent-player* (MIT) que trae Mod Aurora (`decent/decent-usb-audio-driver`). Si se reutiliza código de ahí, se mantiene el aviso de licencia MIT.
-- D-27: **Devolver el DAC a Android.** Al tomar el DAC en USB directo, Android pierde el dispositivo. Al pasar a una salida Android (o al soltarlo a mano), Nimbeat detiene su salida USB, suelta las interfaces y pide al kernel reconectar su driver de audio (`USBDEVFS_CONNECT`), sin desconectar el cable. Motivo: en la prueba del 2026-12-02 las salidas Android quedaron en silencio porque el DAC seguía tomado.
+- D-27: **Modo del DAC USB** (aprobada 2026-12-03, reemplaza la versión anterior de D-27). En el S24, una app no puede devolverle el DAC a Android después de usarlo en exclusivo: el kernel recrea la tarjeta de sonido, pero Android solo se entera al reconectar el cable (prueba del 2026-12-03). Por eso el usuario elige el modo, **por defecto Automático**:
+  - **Exclusivo:** USB directo (D-20). Bit-perfect, DSD nativo y DoP, todas las frecuencias y MQA intacto. Mientras Nimbeat tiene el DAC, las otras apps y las notificaciones suenan por el teléfono; al soltarlo, la app avisa que hay que reconectar el cable para usarlo en otras apps.
+  - **Compartido:** salida de Android. Se pide el mezclador del DAC a la frecuencia y resolución del archivo (`setPreferredMixerAttributes`, comportamiento bit-perfect si existe y si no "normal") para evitar el remuestreo. Si el equipo ofrece bit-perfect (D-21), se usa. Las frecuencias que Android no ofrece se remuestrean en nuestro motor y el DSD se convierte a PCM. Indicador según D-73.
+  - **Automático:** empieza en compartido y pasa a exclusivo solo cuando el archivo lo necesita (DSD, frecuencias que Android no ofrece para ese DAC, MQA). Desde ese momento queda en exclusivo hasta que se reconecte el cable.
+  - En cualquier modo: si la salida Android hacia el DAC avanza mucho más lento que el tiempo real, la app avisa que hay que reconectar el cable.
+  - **Interfaz:** en Ajustes, cada modo lleva un subtexto corto con su efecto y un botón ⓘ que abre una ventana con la explicación completa (calidad, convivencia con otras apps y la reconexión del cable).
 - D-26: **Volumen con bit-perfect:** se usa el volumen por hardware del DAC (control de *Feature Unit* de UAC). Si el DAC no lo tiene, el volumen queda fijo o el usuario elige perder el bit-perfect con un aviso claro.
 
 ## 4. Formatos especiales
@@ -144,7 +149,8 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
   - [x] USB directo PCM en S24 + Q11: criterio de la fase 0a cumplido (FLAC 24/96 de 516,9 s, 0 silencios, frecuencia confirmada y medida 96000, 0 feedback rechazados, 0 URB con error).
   - [x] Bit-perfect de Android en el S24: no disponible con el Q11 (ver D-21).
   - [x] DSD nativo en el Q11 (2026-12-03): DSD256 por el alt 4 `RAW_DATA` con orden **MSB primero** ("Nativo A") suena bien; 0 silencios, frecuencia confirmada 352800 y medida 352799,9. LSB primero ("Nativo B") da ruido, como se esperaba. Por revisar: un "tick" ocasional que puede ser de los audífonos o del archivo (comparar con otra app y otros audífonos).
-  - [ ] DoP: DSD256 no cabe en DoP con el Q11 (necesita PCM a 705,6 kHz y el Q11 llega a 384 kHz). Falta probar DoP con DSD64 o DSD128.
-  - [x] Devolver el DAC a Android sin desconectar el cable (D-27): **no funciona en el S24**. Android sigue mostrando el mismo dispositivo, pero no le saca audio hasta que se reconecta el cable. Propuesta de cambio de D-27 en conversación.
+  - [x] DoP en el Q11 (2026-12-03): DSD128 a 352,8 kHz suena bien, frecuencia confirmada y 0 silencios. Es el nivel **"Bit-perfect verificado"** de D-73. DSD256 no cabe en DoP con el Q11 (necesitaría PCM a 705,6 kHz y el Q11 llega a 384 kHz); va por DSD nativo.
+  - [x] Devolver el DAC a Android sin desconectar el cable (D-27): **no funciona en el S24**. Android sigue mostrando el mismo dispositivo, pero no le saca audio hasta que se reconecta el cable. Ver la nueva D-27 (modos Exclusivo, Compartido y Automático).
+  - [ ] Modo compartido en el S24: confirmar que pedir el mezclador a la frecuencia del archivo evita el remuestreo (Lab 0.0.4).
   - [x] Robustez: desconectar en USB directo (la app se detiene sin cerrarse) y permiso negado, bien. Faltan: desconectar en salida Android y archivo mono o multicanal.
   - [ ] Quad DAC en el G7 (fase 0b, pospuesta).

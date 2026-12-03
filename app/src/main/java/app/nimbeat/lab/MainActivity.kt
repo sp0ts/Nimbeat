@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.media.AudioDeviceCallback
@@ -110,7 +112,7 @@ private val Nocturno = darkColorScheme(
     onBackground = Color(0xFFECE8F4), onSurface = Color(0xFFECE8F4), onSurfaceVariant = Color(0xFF9A92AB),
 )
 
-private enum class Output(val label: String) { USB("USB directo"), ANDROID_BP("Android bit-perfect"), ANDROID("Android normal") }
+private enum class Output(val label: String) { USB("Exclusivo (USB directo)"), ANDROID_BP("Android bit-perfect"), ANDROID("Compartido (Android)") }
 private enum class Dsd(val label: String, val mode: NativeEngine.DsdMode) {
     DOP("DoP", NativeEngine.DsdMode.DOP),
     NATIVE_A("Nativo A", NativeEngine.DsdMode.NATIVE_MSB_FIRST),
@@ -131,6 +133,9 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
     var devices by remember { mutableStateOf(android.outputs()) }
     var device by remember { mutableStateOf<AudioDeviceInfo?>(null) }
     var playing by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }   // evita dos arranques si se toca dos veces Reproducir
+    var playStartMs by remember { mutableStateOf(0L) }
+    var stallWarned by remember { mutableStateOf(false) }
     // Salida con la que se está reproduciendo; puede ser distinta de la elegida en los chips.
     var playingOutput by remember { mutableStateOf<Output?>(null) }
     var live by remember { mutableStateOf("") }
@@ -145,32 +150,41 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
         android.stop(); engine.stop(); playing = false; playingOutput = null
     }
 
-    // Refresca la lista de salidas de Android. En bit-perfect elige sola la primera salida USB (el DAC);
+    // Diagnóstico: qué tarjeta de sonido cree Android que es el DAC ("card=N") y qué tarjetas ve el kernel.
+    fun audioDiag(): String = buildString {
+        val usbOuts = android.outputs().filter(AndroidOutput::isUsb)
+        appendLine("Android ve: " + if (usbOuts.isEmpty()) "ninguna salida USB"
+            else usbOuts.joinToString(" | ") { "${AndroidOutput.deviceName(it)} [${AndroidOutput.address(it)}]" })
+        val cards = runCatching { java.io.File("/proc/asound/cards").readText().trim() }
+            .getOrElse { "no accesible (${it.javaClass.simpleName}: ${it.message})" }
+        append("Tarjetas del kernel (/proc/asound/cards): $cards")
+    }
+
+    fun friendlyError(e: String) =
+        if (e.contains("No such device", ignoreCase = true)) "El DAC se desconectó. Vuelve a conectarlo y toca \"Reconectar DAC\"." else e
+
+    // Refresca la lista de salidas de Android. En las salidas Android elige sola la primera salida USB (el DAC);
     // si el dispositivo elegido desapareció (p. ej. Android volvió a crear el DAC con otro id), se reemplaza.
     fun refreshDevices() {
         devices = android.outputs()
         val current = device
         if (current != null && devices.none { it.id == current.id }) device = null
-        if (device == null && output == Output.ANDROID_BP) device = devices.firstOrNull(AndroidOutput::isUsb)
+        if (device == null && output != Output.USB) device = devices.firstOrNull(AndroidOutput::isUsb)
     }
 
-    // Suelta el DAC tomado en modo exclusivo y se lo devuelve a Android, sin desconectar el cable.
+    // Suelta el DAC tomado en modo exclusivo. En el S24, Android solo vuelve a usarlo después de reconectar el cable (D-27).
     fun releaseDac(why: String) {
         if (usbName == null) return
         if (playing) stopAll()
         engine.stop()
         engine.usbDetach()
         val r = usb.releaseToSystem(engine::usbReconnectKernel)
-        add("DAC devuelto a Android ($why)", r)
+        add("DAC liberado ($why)", r + "\n⚠ Para que Android y las otras apps vuelvan a usar el DAC, desconecta y vuelve a conectar el cable.")
         usbName = null
         scope.launch {
             delay(2000)   // el kernel tarda un poco en volver a registrar la tarjeta de sonido
             refreshDevices()
-            val usbOuts = devices.filter(AndroidOutput::isUsb)
-            add("Salidas USB de Android tras liberar",
-                if (usbOuts.isEmpty()) "Android todavía no muestra el DAC. Toca \"Actualizar dispositivos\" en unos segundos; " +
-                    "si no aparece, desconecta y vuelve a conectar el cable."
-                else usbOuts.joinToString("\n") { AndroidOutput.deviceName(it) })
+            add("Diagnóstico después de liberar", audioDiag())
         }
     }
 
@@ -193,6 +207,26 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                 add("Archivo: $name", pretty(info))
             }
         }
+    }
+
+    // Si se desconecta el cable del DAC que tenemos en exclusivo, se suelta todo y se avisa.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                @Suppress("DEPRECATION")
+                val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
+                if (usbName == null || usb.device?.deviceName != dev.deviceName) return
+                if (playing && playingOutput == Output.USB) { add("Fin de reproducción", live) }
+                stopAll()
+                engine.usbDetach()
+                usb.close()
+                usbName = null
+                add("DAC desconectado", "Se desconectó el cable del DAC. Al volver a conectarlo, toca \"Conectar DAC USB\".")
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED),
+            ContextCompat.RECEIVER_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     // Si el DAC (o los audífonos) se desconecta mientras suena por la salida Android, se detiene:
@@ -235,10 +269,19 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                 sb.append("\nUSB: ${u.optString("mode")} · alt ${u.optInt("alt")} · ${u.optInt("bits")} bit en ${u.optInt("subslot")} bytes")
                 sb.append("\nFrecuencia: pedida ${u.optInt("wireRate")} · confirmada por el DAC ${u.optInt("confirmedRate")} · medida %.1f Hz".format(u.optDouble("measuredRate", 0.0)))
                 sb.append("\nFeedback: ${if (u.optBoolean("asyncFeedback")) "asíncrono" else "no"} · ok ${u.optLong("feedbackPackets")} · rechazados ${u.optLong("feedbackRejected")} · URB con error ${u.optLong("urbErrors")}")
-                if (u.has("error")) sb.append("\nError: ${u.getString("error")}")
+                if (u.has("error")) sb.append("\nError: ${friendlyError(u.getString("error"))}")
             } else if (playingOutput != Output.USB) {
                 val a = android.stats()
                 if (a.length() > 0) sb.append("\nAndroid: subdesbordes ${a.optInt("underruns")} · ruta ${a.optString("routedDevice")}")
+                // Audio atascado: Android consume mucho más lento que el tiempo real (DAC sin sonido, D-27).
+                val elapsed = (System.currentTimeMillis() - playStartMs) / 1000.0
+                val played = e.getLong("framesReal").toDouble() / wireRate(s)
+                if (!stallWarned && elapsed >= 4.0 && played < elapsed * 0.6) {
+                    stallWarned = true
+                    add("⚠ Audio atascado", "Android avanzó %.1f s en %.1f s: no está entregando audio a la salida. ".format(played, elapsed) +
+                        "Si es el DAC USB, desconecta y vuelve a conectar el cable.\n" + audioDiag())
+                }
+                if (stallWarned) sb.append("\n⚠ Audio atascado: reconecta el cable del DAC")
             }
             live = sb.toString()
             if (e.getBoolean("finished") || (playingOutput == Output.USB && usbStats != null && !usbStats.getBoolean("running"))) {
@@ -278,6 +321,7 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                                 val dev = list.first()
                                 if (!usb.requestPermission(dev)) { add("DAC USB", "Permiso denegado."); return@launch }
                                 engine.usbDetach()   // suelta la conexión anterior antes de cerrar su descriptor
+                                if (usbName == null) add("Diagnóstico antes de tomar el DAC", audioDiag())
                                 val opened = usb.open(dev)
                                 if (opened == null) { add("DAC USB", "No se pudo abrir el dispositivo."); return@launch }
                                 usbName = usb.describe(dev)
@@ -304,16 +348,19 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
 
         Section("3. Reproducir") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = fileInfo != null && !playing, onClick = {
+                Button(enabled = fileInfo != null && !playing && !starting, onClick = {
+                    starting = true
                     scope.launch {
+                      try {
                         val wire = withContext(Dispatchers.IO) { engine.prepare(dsd.mode) }
                         val w = JSONObject(wire)
                         if (w.has("error")) { add("Reproducir", "Error: ${w.getString("error")}"); return@launch }
                         val title = "Reproducir ${fileName ?: ""} · ${output.label} · DSD ${dsd.label}"
                         if (output == Output.USB) {
                             val r = JSONObject(engine.usbStart(altText.toIntOrNull() ?: -1))
+                            if (r.has("error")) r.put("error", friendlyError(r.getString("error")))
                             add(title, "Formato de cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
-                            if (!r.has("error")) { playing = true; playingOutput = Output.USB } else engine.stop()
+                            if (!r.has("error")) { playStartMs = System.currentTimeMillis(); stallWarned = false; playing = true; playingOutput = Output.USB } else engine.stop()
                         } else {
                             val r = withContext(Dispatchers.IO) {
                                 android.start(w, device, output == Output.ANDROID_BP) {
@@ -321,8 +368,9 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                                 }
                             }
                             add(title, "Formato de cable: ${w.toString(2)}\nAndroid: ${r.toString(2)}")
-                            if (!r.has("error")) { playing = true; playingOutput = output } else engine.stop()
+                            if (!r.has("error")) { playStartMs = System.currentTimeMillis(); stallWarned = false; playing = true; playingOutput = output } else engine.stop()
                         }
+                      } finally { starting = false }
                     }
                 }) { Text("Reproducir") }
                 OutlinedButton(enabled = playing, onClick = {
