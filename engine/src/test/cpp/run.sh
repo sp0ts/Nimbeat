@@ -6,15 +6,20 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 src="$here/../../main/cpp"
 ff="$here/../../../ffmpeg/out/host"
+sx="$here/../../../soxr/out/host"
 if [ ! -f "$ff/lib/libavcodec.a" ]; then
   echo "Falta FFmpeg del host: ejecuta engine/ffmpeg/build.sh host" >&2
   exit 1
 fi
+if [ ! -f "$sx/lib/libsoxr.a" ]; then
+  echo "Falta libsoxr del host: ejecuta engine/soxr/build.sh host" >&2
+  exit 1
+fi
 out="${TMPDIR:-/tmp}/nimbeat_host_tests"
-c++ -std=c++20 -O1 -g -Wall -Wno-unused-parameter -fsanitize=address,undefined -I"$src" -I"$ff/include" \
-  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/FfmpegDecoder.cpp" \
+c++ -std=c++20 -O1 -g -Wall -Wno-unused-parameter -fsanitize=address,undefined -I"$src" -I"$ff/include" -I"$sx/include" \
+  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/engine/Converter.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/FfmpegDecoder.cpp" \
   "$src/decoder/DsdReader.cpp" "$src/decoder/OpenDecoder.cpp" "$src/output/UsbDescriptors.cpp" \
   "$src/output/UsbAudioOutput.cpp" \
-  "$ff/lib/libavformat.a" "$ff/lib/libavcodec.a" "$ff/lib/libswresample.a" "$ff/lib/libavutil.a" -lm -lpthread \
+  "$ff/lib/libavformat.a" "$ff/lib/libavcodec.a" "$ff/lib/libswresample.a" "$ff/lib/libavutil.a" "$sx/lib/libsoxr.a" -lm -lpthread \
   -fsanitize=address,undefined -o "$out"
 "$out"

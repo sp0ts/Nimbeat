@@ -13,14 +13,26 @@ size_t nextPow2(size_t v) { size_t p = 1; while (p < v) p <<= 1; return p; }
 constexpr uint32_t kDsdSilence = 0x69696969u;
 constexpr int32_t kDopSilence = 0x00696900;   // el marcador lo pone pull()
 constexpr size_t kChunk = 2048;               // frames por vuelta del decodificador
+constexpr size_t kDsdPcmChunk = 4096;         // bytes por canal por vuelta en DSD → PCM
+constexpr uint32_t kConvertedBits = 24;       // resolución que se declara tras remuestrear o convertir DSD
 }
 
-WireFormat wireFor(const SourceFormat& s, DsdMode mode) {
+WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps) {
     WireFormat w;
     w.channels = 2;   // el mono se duplica a los dos canales
     if (s.kind == StreamKind::Pcm) {
-        w.sampleRate = s.sampleRate;
+        w.sampleRate = pickRate(s.sampleRate, caps.rates);
         w.validBits = s.bitsPerSample;
+        if (w.sampleRate != s.sampleRate) {
+            w.resampled = true;
+            w.sourceRate = s.sampleRate;
+            w.validBits = kConvertedBits;
+        }
+    } else if (caps.dsdToPcm) {
+        w.sampleRate = pickRate(pcmRateForDsd(s.sampleRate), caps.rates);
+        w.validBits = kConvertedBits;
+        w.dsdToPcm = true;
+        w.sourceRate = s.sampleRate;
     } else if (mode == DsdMode::DoP) {
         w.sampleRate = s.sampleRate / 16;   // 16 bits DSD por muestra de 24 bit
         w.validBits = 24;
@@ -76,7 +88,7 @@ std::string Engine::openFile(int fd, int trackId) {
     return formatJson(src_);
 }
 
-bool Engine::prepare(DsdMode mode, std::string& error) {
+bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
     if (!cur_) { error = "No hay archivo abierto"; return false; }
     stop();
     if (src_.channels > 2) {
@@ -84,7 +96,10 @@ bool Engine::prepare(DsdMode mode, std::string& error) {
         return false;
     }
     dsdMode_ = mode;
-    wire_ = wireFor(src_, mode);
+    caps_ = caps;
+    wire_ = wireFor(src_, mode, caps);
+    conv_.reset();
+    if (!setupConverter(src_)) { error = "No se pudo preparar la conversión de " + src_.codec; return false; }
     ring_ = std::make_unique<RingBuffer<int32_t>>(nextPow2(std::max<size_t>(1 << 17, wire_.sampleRate * wire_.channels)));
     endState_ = kProducing;
     flushPending_ = false;
@@ -94,6 +109,8 @@ bool Engine::prepare(DsdMode mode, std::string& error) {
     pauseState_ = paused_ ? kPaused : kPlaying;
     rampLen_ = std::max<uint32_t>(1, wire_.sampleRate / 100);   // 10 ms
     rampIn_ = rampOut_ = 0;
+    gain_ = gainGoal_ = volTarget_.load();
+    gainLeft_ = 0;
     {
         std::lock_guard<std::mutex> g(mu_);
         segments_.clear();
@@ -118,22 +135,64 @@ void Engine::stop() {
 
 bool Engine::fits(const SourceFormat& s) const {
     if (s.channels == 0 || s.channels > 2) return false;
-    const WireFormat w = wireFor(s, dsdMode_);
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
     return w.sampleRate == wire_.sampleRate && w.dop == wire_.dop && w.nativeDsd == wire_.nativeDsd &&
            w.dsdRate == wire_.dsdRate && w.validBits <= wire_.validBits;
+}
+
+bool Engine::needsConversion(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    return w.resampled || w.dsdToPcm;
+}
+
+bool Engine::sameConversion(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    if (!w.resampled && !w.dsdToPcm) return !conv_;
+    return conv_ && conv_->signature() == Converter::Signature{w.dsdToPcm, s.sampleRate, w.sampleRate};
+}
+
+// Solo el hilo decodificador (o antes de arrancarlo).
+bool Engine::setupConverter(const SourceFormat& s) {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    bool ok = true;
+    if (!w.resampled && !w.dsdToPcm) {
+        conv_.reset();
+    } else {
+        const Converter::Signature sig{w.dsdToPcm, s.sampleRate, w.sampleRate};
+        if (conv_ && conv_->signature() == sig) {
+            conv_->reset();
+        } else {
+            auto c = std::make_unique<Converter>();
+            std::string e;
+            ok = c->init(sig, e);
+            if (ok) conv_ = std::move(c);
+            else { conv_.reset(); LOGE("%s", e.c_str()); }
+        }
+    }
+    std::lock_guard<std::mutex> g(descMu_);
+    convDesc_ = conv_ ? conv_->describe() : "";
+    return ok;
+}
+
+std::string Engine::conversion() const {
+    std::lock_guard<std::mutex> g(descMu_);
+    return convDesc_;
 }
 
 std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId) {
     if (!dec) return "{\"error\":\"sin decodificador\"}";
     const SourceFormat s = dec->format();
     const bool gapless = ring_ && fits(s);
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
     {
         std::lock_guard<std::mutex> g(mu_);
         next_ = std::move(dec);
         nextId_ = trackId;
     }
     std::string j = formatJson(s);
-    j.insert(j.size() - 1, std::string(",\"gapless\":") + (gapless ? "true" : "false"));
+    j.insert(j.size() - 1, std::string(",\"gapless\":") + (gapless ? "true" : "false") +
+                               ",\"wireRate\":" + std::to_string(w.sampleRate) +
+                               ",\"converted\":" + (w.resampled || w.dsdToPcm ? "true" : "false"));
     return j;
 }
 
@@ -202,8 +261,13 @@ uint64_t Engine::sourceUnits(const SourceFormat& s, double seconds) const {
 }
 
 uint64_t Engine::wireFrames(const SourceFormat& s, uint64_t srcUnits) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    if (w.resampled || w.dsdToPcm) {
+        const double seconds = s.kind == StreamKind::Pcm ? (double)srcUnits / s.sampleRate : srcUnits * 8.0 / s.sampleRate;
+        return (uint64_t)std::llround(seconds * w.sampleRate);
+    }
     if (s.kind == StreamKind::Pcm) return srcUnits;
-    return srcUnits / (wireFor(s, dsdMode_).dop ? 2 : 4);
+    return srcUnits / (w.dop ? 2 : 4);
 }
 
 // Con mu_ tomado. Empieza un segmento de posición en el punto actual de escritura.
@@ -215,6 +279,7 @@ void Engine::startSegment(uint64_t offset) {
 }
 
 // Con mu_ tomado: si la siguiente pista cabe en el formato actual, se encadena (gapless).
+// El segmento de posición lo abre quien llama, después de escribir la cola del conversor.
 bool Engine::chainNext() {
     if (!next_ || !fits(next_->format())) return false;
     prev_ = std::move(cur_);
@@ -222,9 +287,6 @@ bool Engine::chainNext() {
     cur_ = std::move(next_);
     curId_ = nextId_;
     nextId_ = -1;
-    prevTrack_ = prevId_;
-    decoderTrack_ = curId_;
-    startSegment(0);
     return true;
 }
 
@@ -247,6 +309,7 @@ void Engine::handleCommand() {
         nextId_ = -1;
         prevTrack_ = -1;
         decoderTrack_ = curId_;
+        setupConverter(cur_->format());
         flushRing();
         startSegment(0);
     } else {
@@ -268,6 +331,7 @@ void Engine::handleCommand() {
         const SourceFormat& s = cur_->format();
         const uint64_t pos = sourceUnits(s, c.seconds);
         cur_->seek(pos);
+        setupConverter(s);   // el filtro empieza limpio en el punto nuevo
         flushRing();
         startSegment(wireFrames(s, pos));
     }
@@ -277,20 +341,29 @@ void Engine::handleCommand() {
 
 // ---------------------------------------------------------------- hilo decodificador
 
-size_t Engine::decodeChunk(Decoder& d, int32_t* out, size_t frames) {
+size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
     const SourceFormat& s = d.format();
     const uint32_t ch = s.channels;
-    thread_local std::vector<int32_t> pcm;
+    thread_local std::vector<int32_t> pcm, st;
     thread_local std::vector<uint8_t> dsd;
+    out.clear();
+    eof = false;
     size_t got = 0;
+    if (s.kind == StreamKind::Dsd && wire_.dsdToPcm) {
+        dsd.resize(kDsdPcmChunk * ch);
+        const size_t bytes = d.readDsd(dsd.data(), kDsdPcmChunk);
+        if (bytes == 0) { eof = true; return 0; }
+        if (conv_) conv_->pushDsd(dsd.data(), bytes, ch, out);
+        return out.size() / 2;
+    }
     if (s.kind == StreamKind::Pcm) {
-        pcm.resize(frames * ch);
-        got = d.readPcm(pcm.data(), frames);
+        pcm.resize(kChunk * ch);
+        got = d.readPcm(pcm.data(), kChunk);
     } else {
         const size_t per = wire_.dop ? 2 : 4;   // bytes DSD por canal en cada frame de cable
-        dsd.resize(frames * per * ch);
-        pcm.resize(frames * ch);
-        size_t bytes = d.readDsd(dsd.data(), frames * per);
+        dsd.resize(kChunk * per * ch);
+        pcm.resize(kChunk * ch);
+        size_t bytes = d.readDsd(dsd.data(), kChunk * per);
         if (bytes % per) {                       // completar el último frame con silencio DSD
             size_t pad = per - bytes % per;
             memset(dsd.data() + bytes * ch, 0x69, pad * ch);
@@ -312,14 +385,58 @@ size_t Engine::decodeChunk(Decoder& d, int32_t* out, size_t frames) {
                 pcm[f * ch + c] = (int32_t)v;
             }
     }
-    if (ch == 1) for (size_t f = 0; f < got; ++f) out[2 * f] = out[2 * f + 1] = pcm[f];   // mono → estéreo
-    else std::copy(pcm.begin(), pcm.begin() + got * 2, out);
-    return got;
+    if (got == 0) { eof = true; return 0; }
+    std::vector<int32_t>& stereo = conv_ ? st : out;
+    stereo.resize(got * 2);
+    if (ch == 1) for (size_t f = 0; f < got; ++f) stereo[2 * f] = stereo[2 * f + 1] = pcm[f];   // mono → estéreo
+    else std::copy(pcm.begin(), pcm.begin() + got * 2, stereo.begin());
+    if (conv_) conv_->pushPcm(st.data(), got, out);
+    return out.size() / 2;
+}
+
+bool Engine::writeOut(const std::vector<int32_t>& v) {
+    const uint32_t wch = wire_.channels;
+    const size_t n = v.size();
+    size_t off = 0;
+    while (off < n && running_) {
+        const size_t room = ring_->space() / wch * wch;   // solo frames completos
+        off += ring_->write(v.data() + off, std::min(n - off, room));
+        if (off < n) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::lock_guard<std::mutex> g(mu_);
+            if (cmd_.type != Command::None) return false;   // un seek o salto descarta lo que queda de este bloque
+        }
+    }
+    return off >= n;
+}
+
+// Fin del archivo actual: encadena la siguiente si cabe (gapless). Si el conversor no sigue igual, primero se
+// escribe lo que queda dentro de su filtro, para que la pista termine completa.
+void Engine::endOfTrack() {
+    bool chained, keepConv;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        keepConv = next_ && fits(next_->format()) && sameConversion(next_->format());
+        chained = chainNext();
+        if (!chained && conv_ == nullptr) { endState_ = kEof; return; }
+    }
+    if (conv_ && !keepConv) {
+        std::vector<int32_t> tail;
+        conv_->drain(tail);
+        writeOut(tail);
+    }
+    std::lock_guard<std::mutex> g(mu_);
+    if (!chained) { endState_ = kEof; return; }
+    if (!keepConv) setupConverter(cur_->format());
+    prevTrack_ = prevId_;
+    decoderTrack_ = curId_;
+    startSegment(0);
 }
 
 void Engine::decodeLoop() {
     const uint32_t wch = wire_.channels;
-    std::vector<int32_t> out(kChunk * wch);
+    std::vector<int32_t> out;
+    out.reserve(kChunk * wch * 4);
     while (running_) {
         handleCommand();
         if (endState_ != kProducing) {
@@ -327,31 +444,27 @@ void Engine::decodeLoop() {
             {
                 std::lock_guard<std::mutex> g(mu_);
                 int expected = kEof;
-                if (next_ && fits(next_->format()) && endState_.compare_exchange_strong(expected, kProducing)) chainNext();
+                if (next_ && fits(next_->format()) && endState_.compare_exchange_strong(expected, kProducing)) {
+                    chainNext();
+                    setupConverter(cur_->format());   // el conversor ya se vació: empieza limpio
+                    prevTrack_ = prevId_;
+                    decoderTrack_ = curId_;
+                    startSegment(0);
+                }
             }
             if (endState_ != kProducing) { std::this_thread::sleep_for(std::chrono::milliseconds(3)); continue; }
         }
-        if (ring_->space() < out.size()) {
+        // Espacio para un bloque completo (con remuestreo, el bloque de salida puede ser más grande).
+        const double ratio = conv_ ? conv_->ratio() * (cur_->format().kind == StreamKind::Dsd ? (double)kDsdPcmChunk / kChunk : 1.0) : 1.0;
+        const size_t need = std::min(ring_->capacity() / 2, (size_t)(kChunk * ratio + 256) * wch);
+        if (ring_->space() < need) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
             continue;
         }
-        const size_t frames = decodeChunk(*cur_, out.data(), kChunk);
-        if (frames == 0) {
-            std::lock_guard<std::mutex> g(mu_);
-            if (!chainNext()) endState_ = kEof;
-            continue;
-        }
-        const size_t n = frames * wch;
-        size_t off = 0;
-        while (off < n && running_) {
-            const size_t room = ring_->space() / wch * wch;   // solo frames completos
-            off += ring_->write(out.data() + off, std::min(n - off, room));
-            if (off < n) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                std::lock_guard<std::mutex> g(mu_);
-                if (cmd_.type != Command::None) break;   // un seek o salto descarta lo que queda de este bloque
-            }
-        }
+        bool eof = false;
+        decodeChunk(*cur_, out, eof);
+        if (eof) { endOfTrack(); continue; }
+        writeOut(out);
     }
 }
 
@@ -405,6 +518,7 @@ size_t Engine::pull(int32_t* out, size_t frames) {
         }
         rampIn_ -= (uint32_t)n;
     }
+    if (pcm) applyVolume(out, got);
     const int32_t silence = wire_.nativeDsd ? (int32_t)kDsdSilence : wire_.dop ? kDopSilence : 0;
     std::fill(out + got * ch, out + frames * ch, silence);
     if (wire_.dop) {
@@ -421,6 +535,41 @@ size_t Engine::pull(int32_t* out, size_t frames) {
         inUnderrun_ = false;
     }
     return got;
+}
+
+void Engine::setVolume(double gain) { volTarget_ = std::clamp(gain, 0.0, 1.0); }
+
+// Consumidor. Al 100 % (y sin rampa en curso) no toca nada: bit-perfect.
+void Engine::applyVolume(int32_t* out, size_t frames) {
+    const double target = volTarget_.load(std::memory_order_relaxed);
+    if (target != gainGoal_) {
+        gainGoal_ = target;
+        gainLeft_ = rampLen_;
+        gainInc_ = (target - gain_) / rampLen_;
+    }
+    if (gain_ == 1.0 && gainLeft_ == 0) return;
+    const uint32_t ch = wire_.channels;
+    const uint32_t bits = std::clamp<uint32_t>(outBits_.load(std::memory_order_relaxed), 8, 32);
+    const double lsb = std::ldexp(1.0, 32 - (int)bits);
+    const double maxQ = std::ldexp(1.0, (int)bits - 1) - 1, minQ = -std::ldexp(1.0, (int)bits - 1);
+    auto uniform = [this]() {   // xorshift64*, [0, 1)
+        rng_ ^= rng_ >> 12; rng_ ^= rng_ << 25; rng_ ^= rng_ >> 27;
+        return (double)((rng_ * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
+    };
+    for (size_t f = 0; f < frames; ++f) {
+        if (gainLeft_ > 0) {
+            gain_ += gainInc_;
+            if (--gainLeft_ == 0) gain_ = gainGoal_;
+        }
+        if (gain_ == 1.0 && gainLeft_ == 0) break;   // la rampa llegó al 100 %: el resto pasa intacto
+        for (uint32_t c = 0; c < ch; ++c) {
+            int32_t& v = out[f * ch + c];
+            // Ganancia en doble precisión y dither TPDF de ±1 LSB de la salida antes de redondear.
+            double q = std::nearbyint((double)v * gain_ / lsb + uniform() - uniform());
+            q = std::clamp(q, minQ, maxQ);
+            v = (int32_t)(q * lsb);
+        }
+    }
 }
 
 int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
@@ -490,7 +639,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
         .num("trackId", trackId).num("position", position).num("duration", duration)
         .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
-        .boolean("paused", paused_.load())
+        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended);
     j.end();
     return j.text();

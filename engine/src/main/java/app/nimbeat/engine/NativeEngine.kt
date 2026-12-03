@@ -19,7 +19,17 @@ class NativeEngine : AutoCloseable {
     fun jump(fd: Int, trackId: Int): String = nativeJump(handle, fd, trackId)
     fun seek(trackId: Int, seconds: Double): Boolean = nativeSeek(handle, trackId, seconds)
     fun setPaused(paused: Boolean) = nativeSetPaused(handle, paused)
-    fun prepare(dsdMode: DsdMode): String = nativePrepare(handle, dsdMode.code)
+    /**
+     * Arranca el decodificador para la salida que se va a abrir. [rates]: frecuencias que acepta (vacío = cualquiera;
+     * si la del archivo no está, el motor remuestrea con soxr). [dsdToPcm]: el DSD se convierte a PCM.
+     */
+    fun prepare(dsdMode: DsdMode, rates: IntArray = IntArray(0), dsdToPcm: Boolean = false): String =
+        nativePrepare(handle, dsdMode.code, rates, dsdToPcm)
+    /** Volumen por software, ganancia lineal 0..1 (1 = sin tocar la señal). */
+    fun setVolume(gain: Double) = nativeSetVolume(handle, gain)
+    /** Volumen del DAC por USB: {"available", "minDb", "maxDb", "resDb", "currentDb"}. */
+    fun usbVolume(): String = nativeUsbVolume(handle)
+    fun usbSetVolume(db: Double): Boolean = nativeUsbSetVolume(handle, db)
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
     fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
@@ -54,7 +64,10 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeJump(h: Long, fd: Int, trackId: Int): String
         @JvmStatic external fun nativeSeek(h: Long, trackId: Int, seconds: Double): Boolean
         @JvmStatic external fun nativeSetPaused(h: Long, paused: Boolean)
-        @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int): String
+        @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int, rates: IntArray, dsdToPcm: Boolean): String
+        @JvmStatic external fun nativeSetVolume(h: Long, gain: Double)
+        @JvmStatic external fun nativeUsbVolume(h: Long): String
+        @JvmStatic external fun nativeUsbSetVolume(h: Long, db: Double): Boolean
         @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String
         @JvmStatic external fun nativeUsbDetach(h: Long)
         @JvmStatic external fun nativeUsbStart(h: Long, alt: Int): String

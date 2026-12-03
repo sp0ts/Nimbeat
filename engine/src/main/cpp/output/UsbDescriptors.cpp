@@ -50,10 +50,23 @@ Device parseDescriptors(const uint8_t* d, size_t n) {
                             for (int k = 0; k < p[4] && 5 + k < len; ++k) c.sources.push_back(p[5 + k]);
                             dev.clocks.push_back(c);
                         } else if (sub == 0x0C && len >= 5) dev.clocks.push_back({p[3], 0x0C, {p[4]}, 0});
-                        else if (sub == 0x06 && len >= 4) dev.featureUnits.push_back(p[3]);
+                        else if (sub == 0x06 && len >= 10) {
+                            FeatureUnit fu{p[3], {}};
+                            for (size_t k = 5; k + 4 <= (size_t)len - 1; k += 4) fu.controls.push_back(le32(p + k));
+                            dev.featureUnits.push_back(fu);
+                        }
                     } else {
                         if (sub == 0x02 && len >= 6) dev.inputTerminals.push_back({p[3], le16(p + 4), 0});
-                        else if (sub == 0x06 && len >= 4) dev.featureUnits.push_back(p[3]);
+                        else if (sub == 0x06 && len >= 7 && p[5] > 0) {
+                            FeatureUnit fu{p[3], {}};
+                            const uint8_t size = p[5];
+                            for (size_t k = 6; k + size <= (size_t)len - 1; k += size) {
+                                uint32_t v = 0;
+                                for (uint8_t b = 0; b < size && b < 4; ++b) v |= (uint32_t)p[k + b] << (8 * b);
+                                fu.controls.push_back(v);
+                            }
+                            dev.featureUnits.push_back(fu);
+                        }
                     }
                 } else if (ifSub == 2 && cur) {
                     const uint8_t sub = p[2];

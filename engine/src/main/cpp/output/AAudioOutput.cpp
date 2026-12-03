@@ -31,10 +31,11 @@ bool AAudioOutput::start(Engine* engine, std::string& error) {
     stop();
     const WireFormat& w = engine->wire();
     if (w.dop || w.nativeDsd) {
-        error = "El DSD por la salida de Android llega en la parte 1c (conversión a PCM). Por ahora, usa Exclusivo.";
+        error = "El DSD no puede ir tal cual por la salida de Android: hay que convertirlo a PCM.";
         return false;
     }
     engine_ = engine;
+    engine->setOutputBits(container_ == Container::S16 ? 16 : 24);   // float y 32 bit: Android mezcla en float (24 bits)
     channels_ = w.channels;
     requestedRate_ = w.sampleRate;
     finished_ = disconnected_ = false;

@@ -8,6 +8,7 @@
 #include "core/Format.h"
 #include "core/RingBuffer.h"
 #include "decoder/Decoder.h"
+#include "engine/Converter.h"
 
 namespace nimbeat {
 
@@ -18,8 +19,10 @@ inline size_t containerBytes(Container c) { return c == Container::S16 ? 2 : c =
 // Convierte muestras de cable (int32 justificado a la izquierda) al contenedor pedido. Devuelve bytes escritos.
 size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst);
 
-// Formato de cable que necesita un archivo con el modo DSD dado (canales: siempre 2, el mono se duplica).
-WireFormat wireFor(const SourceFormat& s, DsdMode mode);
+// Formato de cable que necesita un archivo con el modo DSD dado y lo que acepta la salida
+// (canales: siempre 2, el mono se duplica). Si la salida no admite la frecuencia, el motor remuestrea (D-15);
+// con caps.dsdToPcm, el DSD se convierte a PCM (D-30).
+WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps = {});
 
 // Un hilo decodifica y llena la cola; la salida consume a su ritmo y es el reloj (D-11).
 //
@@ -35,7 +38,9 @@ public:
     ~Engine();
 
     std::string openFile(int fd, int trackId = 0);      // pista actual. JSON con el formato o {"error":...}
-    bool prepare(DsdMode mode, std::string& error);     // arranca el decodificador y pre-carga la cola
+    // Arranca el decodificador y pre-carga la cola. caps: lo que acepta la salida que se va a abrir.
+    bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
+    bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }
     void stop();
 
     // Pista siguiente, ya abierta. JSON con su formato y "gapless" (si se encadenará sin pausa).
@@ -49,6 +54,14 @@ public:
     bool seek(int trackId, double seconds);
     void setPaused(bool paused) { paused_ = paused; }
     bool paused() const { return paused_.load(); }
+    // Volumen por software (D-26), ganancia lineal 0..1. Con 1 no se toca la señal (bit-perfect); por debajo se
+    // calcula en 64 bits con dither TPDF al nivel de bits de la salida. Los cambios entran con una rampa de 10 ms.
+    void setVolume(double gain);
+    double volume() const { return volTarget_.load(); }
+    // Bits que realmente llegan al DAC (para el dither). Lo fija la salida al arrancar.
+    void setOutputBits(uint32_t bits) { outBits_ = bits; }
+    // Descripción de la conversión activa ("" si no hay).
+    std::string conversion() const;
 
     const SourceFormat& source() const { return src_; }
     const WireFormat& wire() const { return wire_; }
@@ -73,12 +86,18 @@ private:
     struct Command { enum Type { None, Seek, Jump } type = None; int trackId = 0; double seconds = 0; std::unique_ptr<Decoder> dec; };
 
     void decodeLoop();
-    size_t decodeChunk(Decoder& d, int32_t* out, size_t frames);
+    size_t decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof);
     bool fits(const SourceFormat& s) const;
     bool chainNext();                       // con mu_ tomado
     void handleCommand();
     void startSegment(uint64_t offset);     // con mu_ tomado
     void flushRing();
+    bool needsConversion(const SourceFormat& s) const;
+    bool sameConversion(const SourceFormat& s) const;   // la pista s usaría el conversor actual tal cual
+    bool setupConverter(const SourceFormat& s);         // deja el conversor listo y limpio para la pista s
+    bool writeOut(const std::vector<int32_t>& v);       // false si un comando interrumpió la escritura
+    void endOfTrack();
+    void applyVolume(int32_t* out, size_t frames);
     uint64_t wireFrames(const SourceFormat& s, uint64_t srcUnits) const;
     uint64_t sourceUnits(const SourceFormat& s, double seconds) const;
     int32_t applyDop(int32_t v);
@@ -88,6 +107,10 @@ private:
     SourceFormat src_;
     WireFormat wire_;
     DsdMode dsdMode_ = DsdMode::DoP;
+    OutputCaps caps_;
+    std::unique_ptr<Converter> conv_;      // del hilo decodificador
+    mutable std::mutex descMu_;
+    std::string convDesc_;
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo
 
     mutable std::mutex mu_;                // protege next_, cmd_ y segments_
@@ -110,6 +133,11 @@ private:
     uint32_t rampLen_ = 0, rampIn_ = 0, rampOut_ = 0;
     uint8_t dopMarker_ = 0x05;
     std::vector<int32_t> scratch_;
+    std::atomic<double> volTarget_{1.0};
+    std::atomic<uint32_t> outBits_{24};
+    double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
+    uint32_t gainLeft_ = 0;
+    uint64_t rng_ = 0x9E3779B97F4A7C15ull;
 
     std::atomic<uint64_t> framesReal_{0};
     std::atomic<uint64_t> framesSilence_{0};

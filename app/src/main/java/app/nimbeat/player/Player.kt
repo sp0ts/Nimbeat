@@ -36,26 +36,41 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Reproductor provisional de la fase 1: una cola de archivos del teléfono, tres salidas (D-27 y D-22),
- * gapless (D-13), seek, pausa y la ruta de señal (D-73). El modo Automático y el volumen llegan en la 1c;
- * la sesión multimedia (reproducción en segundo plano) en la 1d.
+ * Reproductor provisional de la fase 1: una cola de archivos del teléfono, las salidas de D-27 y D-22
+ * (Automático, Exclusivo, Compartido, Sistema), gapless (D-13), seek, pausa, volumen (D-26), conversión
+ * DSD → PCM y remuestreo en el motor cuando la salida lo necesita (D-30, D-15), y la ruta de señal (D-73).
+ * La sesión multimedia (reproducción en segundo plano) llega en la 1d.
  *
  * El id de pista que se le da al motor es la posición en la cola.
  */
 class Player(private val context: Context) {
-    enum class Output(val label: String, val hint: String) {
-        EXCLUSIVE("Exclusivo", "USB directo al DAC. Bit-perfect, DSD nativo y DoP. Mientras Nimbeat lo tenga, las otras apps suenan por el teléfono."),
-        SHARED("Compartido", "Por Android, pidiendo al DAC la frecuencia y resolución del archivo para evitar el remuestreo. El DAC sigue disponible para otras apps."),
-        SYSTEM("Sistema", "La salida que elija Android: altavoz, audífonos o Bluetooth. Android mezcla y puede remuestrear."),
+    enum class Output(val label: String, val short: String, val hint: String) {
+        AUTO("Automático", "Auto", "Compartido mientras alcance; pasa a Exclusivo solo cuando el archivo lo necesita (DSD o una frecuencia que Android no ofrece) y ahí se queda hasta reconectar el cable."),
+        EXCLUSIVE("Exclusivo", "Exclusivo", "USB directo al DAC. Bit-perfect, DSD nativo y DoP. Mientras Nimbeat lo tenga, las otras apps suenan por el teléfono."),
+        SHARED("Compartido", "Compartido", "Por Android, pidiendo al DAC la frecuencia y resolución del archivo. Lo que Android no ofrece lo convierte Nimbeat. El DAC sigue disponible para otras apps."),
+        SYSTEM("Sistema", "Sistema", "La salida que elija Android: altavoz, audífonos o Bluetooth. Android mezcla y puede remuestrear."),
     }
 
     enum class DsdPref(val label: String) { AUTO("Automático"), DOP("DoP"), NATIVE("Nativo") }
+
+    /** Volumen en modo exclusivo (D-26). */
+    enum class VolumeMode(val label: String, val hint: String) {
+        AUTO("Automático", "En el DAC por USB si lo acepta (la señal no se toca). Si no, digital con dither; el DSD queda a volumen fijo."),
+        DAC("Solo el DAC", "Nimbeat nunca toca la señal: el volumen se maneja en el DAC (perilla, o por USB si lo acepta)."),
+        SOFTWARE("Software", "Siempre en Nimbeat, en 64 bits con dither. El DSD se convierte a PCM para poder bajarlo."),
+    }
+
+    /** Qué mueve la barra de volumen con la salida actual. */
+    enum class VolumeControl { NONE, HARDWARE, SOFTWARE, FIXED, ANDROID }
 
     enum class Level(val label: String, val tone: Tone) {
         PATH_BIT_PERFECT("Ruta bit-perfect", Tone.GOOD),
         BIT_PERFECT_REQUESTED("Bit-perfect solicitado", Tone.GOOD),
         NO_RESAMPLING("Sin remuestreo", Tone.GOOD),
         RESAMPLED("Android remuestrea", Tone.WARN),
+        DIGITAL_VOLUME("Volumen digital con dither", Tone.GOOD),
+        RESAMPLED_NIMBEAT("Remuestreado por Nimbeat", Tone.NEUTRAL),
+        DSD_TO_PCM("DSD convertido a PCM", Tone.NEUTRAL),
         RATE_MISMATCH("El DAC no confirmó la frecuencia", Tone.WARN),
         MIXED("Mezclado por Android", Tone.NEUTRAL),
     }
@@ -79,8 +94,14 @@ class Player(private val context: Context) {
     val queue = mutableStateListOf<Track>()
     var index by mutableStateOf(-1); private set
     var source by mutableStateOf<Source?>(null); private set
-    var output by mutableStateOf(Output.EXCLUSIVE); private set
+    var output by mutableStateOf(Output.AUTO); private set
     var dsdPref by mutableStateOf(DsdPref.AUTO)
+    var volumeMode by mutableStateOf(VolumeMode.AUTO); private set
+    var volumeControl by mutableStateOf(VolumeControl.NONE); private set
+    /** Posición de la barra en exclusivo, 0..1 (1 = 0 dB). */
+    var exclusiveVolume by mutableStateOf(1f); private set
+    var androidVolume by mutableStateOf(1f); private set
+    var autoExclusive by mutableStateOf(false); private set   // Automático ya pasó a exclusivo (hasta reconectar)
     var playing by mutableStateOf(false); private set
     var paused by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
@@ -100,6 +121,10 @@ class Player(private val context: Context) {
     private val usb = UsbDac(context)
     private val am = context.getSystemService(AudioManager::class.java)
     private val mixer = AndroidMixer(am)
+    private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private var usbVolume: JSONObject? = null
+    private var volumeJob: Job? = null
+    private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
     private val formats = HashMap<Int, Source>()
     private var usbReport: JSONObject? = null
     private var playingOutput: Output? = null
@@ -116,7 +141,13 @@ class Player(private val context: Context) {
     private var lastAaudio: JSONObject? = null
     private var lastMix: AndroidMixer.Outcome? = null
 
-    init { registerListeners() }
+    init {
+        output = runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO)
+        volumeMode = runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO)
+        dsdPref = runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO)
+        exclusiveVolume = prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f)
+        registerListeners()
+    }
 
     // ---------------------------------------------------------------- cola
 
@@ -220,6 +251,7 @@ class Player(private val context: Context) {
         if (playing) add("Detenido", liveSummary())
         playing = false
         playingOutput = null
+        volumeControl = VolumeControl.NONE
         setPausedState(false)
     }
 
@@ -232,14 +264,128 @@ class Player(private val context: Context) {
         scope.launch {
             ops.withLock {
                 stopLocked()
-                if (output == Output.EXCLUSIVE && o != Output.EXCLUSIVE) releaseDac("cambio a ${o.label}")
-                if (o == Output.SYSTEM) mixer.clear()
+                // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
+                val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
+                if (dacName != null && !keepsDac) releaseDac("cambio a ${o.label}")
+                if (o == Output.SYSTEM || o == Output.EXCLUSIVE) mixer.clear()
+                autoExclusive = o == Output.AUTO && (dacName != null || releasedDac)
                 output = o
+                prefs.edit().putString("output", o.name).apply()
                 warning = if (o == Output.SHARED && releasedDac)
                     "Nimbeat usó el DAC en exclusivo: para que Android vuelva a usarlo, desconecta y vuelve a conectar el cable." else null
                 warning?.let { add("Aviso", it) }
                 if (wasPlaying && index >= 0) fullStart(index, at)
             }
+        }
+    }
+
+    fun setDsdPreference(d: DsdPref) {
+        dsdPref = d
+        prefs.edit().putString("dsdPref", d.name).apply()
+    }
+
+    /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
+    fun selectVolumeMode(m: VolumeMode) {
+        if (m == volumeMode) return
+        val reopen = playing && playingOutput == Output.EXCLUSIVE && source?.dsd == true &&
+            (m == VolumeMode.SOFTWARE || volumeMode == VolumeMode.SOFTWARE)
+        volumeMode = m
+        prefs.edit().putString("volumeMode", m.name).apply()
+        add("Volumen en exclusivo", m.label)
+        if (reopen) {
+            val at = live?.position ?: 0.0
+            scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
+        } else if (playingOutput == Output.EXCLUSIVE) {
+            setupVolume(lastWire)
+            source?.let { path = buildPath(it) }
+        }
+    }
+
+    // ---------------------------------------------------------------- volumen (D-26)
+
+    /** Barra de volumen: 0..1. En exclusivo mueve el volumen de Nimbeat (USB o digital); si no, el de Android. */
+    fun setVolume(v: Float) {
+        val x = v.coerceIn(0f, 1f)
+        when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED, VolumeControl.NONE -> {
+                exclusiveVolume = x
+                pushVolume()
+            }
+            VolumeControl.ANDROID -> {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(x * max), 0)
+                androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+            }
+        }
+    }
+
+    /** Al soltar la barra: se guarda y se actualiza la ruta de señal. */
+    fun commitVolume() {
+        prefs.edit().putFloat("exclusiveVolume", exclusiveVolume).apply()
+        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE) {
+            add("Volumen", volumeText())
+            source?.let { path = buildPath(it) }
+        }
+    }
+
+    /** Botones de volumen del teléfono. true si Nimbeat los usó (en exclusivo, Android no controla el DAC). */
+    fun onVolumeKey(up: Boolean): Boolean {
+        if (!playing) return false
+        return when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE -> {
+                setVolume(exclusiveVolume + (if (up) 1 else -1) * (STEP_DB / RANGE_DB).toFloat())
+                commitVolume()
+                true
+            }
+            VolumeControl.FIXED -> {
+                message = "Volumen fijo: usa la perilla del DAC. Para bajarlo desde el teléfono, elige Volumen · Software."
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun volumeText(): String = when (volumeControl) {
+        VolumeControl.NONE -> "Volumen de Nimbeat: ${dbText(exclusiveVolume)} (se aplica al reproducir en exclusivo)"
+        VolumeControl.HARDWARE -> "En el DAC por USB: ${dbText(exclusiveVolume)} · la señal no se toca"
+        VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) "Digital al 100 %: la señal pasa intacta (bit-perfect)"
+            else "Digital: ${dbText(exclusiveVolume)} · 64 bits con dither"
+        VolumeControl.FIXED -> "Fijo (${if (source?.dsd == true) "DSD sin convertir" else "Solo el DAC"}): usa la perilla del DAC"
+        VolumeControl.ANDROID -> "Volumen de Android: ${Math.round(androidVolume * 100)} %"
+    }
+
+    /** Decide qué controla el volumen para la salida que acaba de abrirse y lo aplica. */
+    private fun setupVolume(w: JSONObject?) {
+        val out = playingOutput
+        if (out == Output.EXCLUSIVE) {
+            usbVolume = runCatching { JSONObject(engine.usbVolume()) }.getOrNull()
+            val hw = usbVolume?.optBoolean("available") == true
+            val pcm = w != null && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+            volumeControl = when (volumeMode) {
+                VolumeMode.AUTO -> if (hw) VolumeControl.HARDWARE else if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
+                VolumeMode.DAC -> if (hw) VolumeControl.HARDWARE else VolumeControl.FIXED
+                VolumeMode.SOFTWARE -> if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
+            }
+        } else if (out != null) {
+            volumeControl = VolumeControl.ANDROID
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+        } else {
+            volumeControl = VolumeControl.NONE
+        }
+        pushVolume()
+    }
+
+    private fun pushVolume() {
+        when (volumeControl) {
+            VolumeControl.SOFTWARE -> engine.setVolume(gainOf(exclusiveVolume))
+            VolumeControl.HARDWARE -> {
+                engine.setVolume(1.0)
+                val db = if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume)
+                volumeJob?.cancel()
+                volumeJob = scope.launch(Dispatchers.IO) { engine.usbSetVolume(db) }
+            }
+            else -> engine.setVolume(1.0)
         }
     }
 
@@ -303,12 +449,47 @@ class Player(private val context: Context) {
         nextQueuedFor = -1
         gaplessNext = null
         val ok = when (output) {
+            Output.AUTO -> startAuto(src)
             Output.EXCLUSIVE -> startExclusive(src)
-            Output.SHARED -> startAndroid(src, shared = true)
-            Output.SYSTEM -> startAndroid(src, shared = false)
+            Output.SHARED -> startAndroid(src, shared = true, auto = false)
+            Output.SYSTEM -> startAndroid(src, shared = false, auto = false)
         }
         if (ok) queueNext(index)
         return ok
+    }
+
+    /** D-27: compartido mientras alcance; exclusivo cuando el archivo lo necesita, y desde ahí hasta reconectar. */
+    private suspend fun startAuto(src: Source): Boolean {
+        if (usb.findAudioDevices().isEmpty()) return startAndroid(src, shared = false, auto = true)   // sin DAC USB
+        if (!autoExclusive) {
+            val why = exclusiveReason(src) ?: return startAndroid(src, shared = true, auto = true)
+            autoExclusive = true
+            mixer.clear()
+            warning = "Automático pasó a Exclusivo: $why. Las otras apps sonarán por el teléfono hasta que reconectes el cable del DAC."
+            add("Automático → Exclusivo", why)
+        }
+        return startExclusive(src)
+    }
+
+    private fun exclusiveReason(src: Source): String? {
+        if (src.dsd) return "la pista es DSD${src.dsdMultiple}"
+        val dev = usbDacDevice() ?: return "Android no ve el DAC"
+        val rates = mixer.rates(dev)
+        if (rates.isNotEmpty() && src.sampleRate !in rates) return "Android no ofrece ${khz(src.sampleRate)} para este DAC"
+        return null
+    }
+
+    /** Frecuencias PCM que anuncia el DAC por USB (vacío = no se sabe: se le envía la del archivo). */
+    private fun dacRates(): IntArray {
+        val alts = usbReport?.optJSONArray("alts") ?: return IntArray(0)
+        val set = sortedSetOf<Int>()
+        for (k in 0 until alts.length()) {
+            val a = alts.getJSONObject(k)
+            if (!a.optBoolean("pcm")) continue
+            val r = a.optJSONArray("rates") ?: continue
+            for (j in 0 until r.length()) set += r.getInt(j)
+        }
+        return set.toIntArray()
     }
 
     private suspend fun startExclusive(src: Source): Boolean {
@@ -319,7 +500,8 @@ class Player(private val context: Context) {
             DsdPref.AUTO -> dacHasRawDsd()   // D-28: nativo si el DAC lo anuncia; si no, DoP
         }
         val mode = if (nativeDsd) NativeEngine.DsdMode.NATIVE_MSB_FIRST else NativeEngine.DsdMode.DOP
-        val w = prepare(mode) ?: return false
+        // Volumen por software con DSD: se convierte a PCM para poder bajarlo (D-26).
+        val w = prepare(mode, dacRates(), dsdToPcm = src.dsd && volumeMode == VolumeMode.SOFTWARE) ?: return false
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
             engine.stop()
@@ -328,29 +510,36 @@ class Player(private val context: Context) {
         }
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null
+        conversion = w.optString("conversion")
         began(Output.EXCLUSIVE)
+        setupVolume(w)
         path = buildPath(src)
         return true
     }
 
-    private suspend fun startAndroid(src: Source, shared: Boolean): Boolean {
-        if (src.dsd) { fail("El DSD por la salida de Android llega en la parte 1c (se convertirá a PCM). Por ahora usa Exclusivo."); return false }
-        val w = prepare(NativeEngine.DsdMode.DOP) ?: return false
+    /**
+     * Salida de Android. Compartido: el motor convierte lo que Android no ofrece para el DAC (frecuencias, DSD).
+     * En Automático ([auto]) no se convierte nada: lo que no cabe hace que la salida se reabra en exclusivo.
+     * Sistema: Android elige el dispositivo y remuestrea si quiere; el DSD se convierte a PCM.
+     */
+    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean): Boolean {
+        val dev = if (shared) usbDacDevice() else null
+        if (shared && dev == null) {
+            fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
+                 else "Android no ve ningún DAC USB. Conéctalo o usa la salida Sistema.")
+            return false
+        }
+        val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
+        val w = prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
+        conversion = w.optString("conversion")
         val rate = w.getInt("sampleRate")
         var outcome: AndroidMixer.Outcome? = null
         var deviceId = 0
         val container: NativeEngine.Container
-        if (shared) {
-            val dev = usbDacDevice()
-            if (dev == null) {
-                engine.stop()
-                fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
-                     else "Android no ve ningún DAC USB. Conéctalo o usa la salida Sistema.")
-                return false
-            }
+        if (dev != null) {
             deviceId = dev.id
             // Las fuentes en float (MP3, AAC, Opus, Vorbis) tienen 24 bits de precisión: se tratan como 24 bit.
-            val bits = if (src.floatSource) 24 else w.getInt("validBits")
+            val bits = if (src.floatSource && !w.optBoolean("resampled")) 24 else w.getInt("validBits")
             val bp24 = withContext(Dispatchers.IO) { mixer.hasBitPerfect(dev, rate, 2, NativeEngine.Container.S24_PACKED) }
             container = AndroidMixer.sharedContainerFor(bits, bp24)   // D-109
             outcome = withContext(Dispatchers.IO) { mixer.request(dev, rate, 2, container, preferBitPerfect = true) }
@@ -368,13 +557,14 @@ class Player(private val context: Context) {
         add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
         lastWire = w; lastUsb = null; lastAaudio = r; lastMix = outcome
         began(if (shared) Output.SHARED else Output.SYSTEM)
+        setupVolume(w)
         path = buildPath(src)
         volumeNote()
         return true
     }
 
-    private suspend fun prepare(mode: NativeEngine.DsdMode): JSONObject? {
-        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepare(mode)) }
+    private suspend fun prepare(mode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): JSONObject? {
+        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepare(mode, rates, dsdToPcm)) }
         if (w.has("error")) { fail(w.getString("error")); return null }
         return w
     }
@@ -503,7 +693,8 @@ class Player(private val context: Context) {
                 }
             }
             val underruns = e.getLong("underruns")
-            sb.append("\nMotor: silencios $underruns · cola ${e.getLong("buffered")} frames" + if (e.optBoolean("paused")) " · en pausa" else "")
+            sb.append("\nMotor: silencios $underruns · cola ${e.getLong("buffered")} frames" + (if (e.optBoolean("paused")) " · en pausa" else "") +
+                (e.optString("conversion").takeIf { it.isNotEmpty() }?.let { "\nConversión: $it" } ?: ""))
             // Pista que suena según la salida (D-11): puede cambiar sin reabrir nada (gapless).
             val playingTrack = e.optInt("trackId", index)
             if (jumpTarget >= 0 && playingTrack == jumpTarget) jumpTarget = -1
@@ -513,6 +704,15 @@ class Player(private val context: Context) {
                 formats[playingTrack]?.let { source = it; path = buildPath(it) }
             }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
+            val conv = e.optString("conversion")
+            if (conv != conversion) {   // una pista encadenada usa otra conversión
+                conversion = conv
+                source?.let { path = buildPath(it) }
+            }
+            if (volumeControl == VolumeControl.ANDROID) {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+            }
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
             if (!e.optBoolean("hasNext") && nextQueuedFor != decoderTrack && !queueing && !ended) {
@@ -553,12 +753,22 @@ class Player(private val context: Context) {
         })
         val wRate = w.getInt("sampleRate")
         val wBits = w.getInt("validBits")
+        val resampled = conversion.contains("soxr") && !src.dsd && src.sampleRate != wRate
+        val dsdPcm = src.dsd && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
         stages += Stage("Motor", when {
             w.optBoolean("dop") -> "DoP: DSD empaquetado en PCM 24 bit / ${khz(wRate)}"
             w.optBoolean("nativeDsd") -> "DSD nativo, palabras de 32 bit a ${khz(wRate)}"
-            else -> "PCM $wBits bit / ${khz(wRate)} · sin DSP" +
+            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion"
+            resampled -> "Remuestreo ${khz(src.sampleRate)} → ${khz(wRate)} · $conversion"
+            else -> "PCM $wBits bit / ${khz(wRate)} · sin conversión" +
                 (if (!src.floatSource && src.bits < wBits) " · la pista de ${src.bits} bit va dentro del cable de $wBits (relleno con ceros, sin alterar)" else "")
         })
+        val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
+        when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
+                (if (digitalVolume) " TPDF a ${usbStatsBits()} bit" else ""))
+            else -> {}
+        }
         val level: Level
         var note: String? = null
         val usbStats = lastUsb
@@ -566,8 +776,20 @@ class Player(private val context: Context) {
             val confirmed = usbStats.optInt("confirmedRate")
             stages += Stage("Salida", "USB directo a $dacName · ${usbStats.optString("mode")} · ${usbStats.optInt("bits")} bit" +
                 (if (confirmed > 0) " · el DAC confirmó ${khz(confirmed)}" else ""))
-            level = if (confirmed == 0 || confirmed == wRate) Level.PATH_BIT_PERFECT else Level.RATE_MISMATCH
-            if (level == Level.PATH_BIT_PERFECT && w.optBoolean("dop")) note = "Si el DAC muestra DSD, el DoP llegó intacto."
+            level = when {
+                confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
+                dsdPcm -> Level.DSD_TO_PCM
+                resampled -> Level.RESAMPLED_NIMBEAT
+                digitalVolume -> Level.DIGITAL_VOLUME
+                else -> Level.PATH_BIT_PERFECT
+            }
+            note = when (level) {
+                Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) "Si el DAC muestra DSD, el DoP llegó intacto." else null
+                Level.DSD_TO_PCM -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
+                Level.RESAMPLED_NIMBEAT -> "El DAC no anuncia ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr en muy alta calidad."
+                Level.DIGITAL_VOLUME -> "Al 100 % la señal vuelve a pasar intacta (bit-perfect)."
+                else -> null
+            }
         } else {
             val a = lastAaudio
             val actual = a?.optInt("sampleRate") ?: 0
@@ -576,21 +798,31 @@ class Player(private val context: Context) {
             if (mix != null) {
                 stages += Stage("Android", "Mezclador ${mix.detail}")
                 stages += Stage("Salida", "DAC USB por Android · AAudio ${khz(actual)} $fmt")
-                level = when (mix.result) {
-                    AndroidMixer.Result.BIT_PERFECT -> Level.BIT_PERFECT_REQUESTED
-                    AndroidMixer.Result.NO_RESAMPLING -> Level.NO_RESAMPLING
-                    else -> Level.RESAMPLED
+                level = when {
+                    mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
+                    dsdPcm -> Level.DSD_TO_PCM
+                    resampled -> Level.RESAMPLED_NIMBEAT
+                    mix.result == AndroidMixer.Result.BIT_PERFECT -> Level.BIT_PERFECT_REQUESTED
+                    else -> Level.NO_RESAMPLING
                 }
-                if (level == Level.NO_RESAMPLING) note = "Android no remuestrea, pero pasa por su mezclador: no es bit-perfect."
-                if (level == Level.RESAMPLED) note = mix.detail
+                note = when (level) {
+                    Level.NO_RESAMPLING -> "Android no remuestrea, pero pasa por su mezclador: no es bit-perfect."
+                    Level.RESAMPLED -> mix.detail
+                    Level.DSD_TO_PCM -> "Android no acepta DSD: Nimbeat lo convierte a PCM y Android ya no remuestrea. Para DSD nativo o DoP, usa Exclusivo o Automático."
+                    Level.RESAMPLED_NIMBEAT -> "Android no ofrece ${khz(src.sampleRate)} para este DAC: Nimbeat remuestrea con soxr en muy alta calidad y Android ya no vuelve a hacerlo."
+                    else -> null
+                }
             } else {
                 stages += Stage("Salida", "Android elige el dispositivo · AAudio ${khz(actual)} $fmt")
-                level = Level.MIXED
-                note = "Android mezcla con las otras apps y puede remuestrear."
+                level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
+                note = if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
+                    else "Android mezcla con las otras apps y puede remuestrear."
             }
         }
         return Path(level, note, stages)
     }
+
+    private fun usbStatsBits(): Int = (lastUsb?.optInt("bits") ?: 24).coerceIn(16, 24)
 
     // ---------------------------------------------------------------- avisos del sistema
 
@@ -611,6 +843,7 @@ class Player(private val context: Context) {
                 }
             }
             releasedDac = false   // al reconectar el cable, Android vuelve a ver el DAC
+            autoExclusive = false
             if (output == Output.SHARED) warning = null
         }
     }
@@ -655,7 +888,10 @@ class Player(private val context: Context) {
     fun report(): String = buildString {
         appendLine("Nimbeat ${versionName()} · informe")
         appendLine("Equipo: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
-        appendLine("Salida elegida: ${output.label}" + (dacName?.let { " · DAC en exclusivo: $it" } ?: ""))
+        appendLine("Salida elegida: ${output.label}" + (if (output == Output.AUTO && autoExclusive) " (ahora en exclusivo)" else "") +
+            (dacName?.let { " · DAC en exclusivo: $it" } ?: ""))
+        appendLine("Volumen: ${volumeMode.label} · ${volumeText()}" + (usbVolume?.takeIf { it.optBoolean("available") }?.let {
+            " · DAC por USB de %.1f a %.1f dB".format(Locale("es"), it.optDouble("minDb"), it.optDouble("maxDb")) } ?: ""))
         current?.let { appendLine("Pista ${index + 1} de ${queue.size}: ${it.name}") }
         path?.let { p ->
             appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
@@ -676,6 +912,11 @@ class Player(private val context: Context) {
     }
 
     companion object {
+        const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
+        const val STEP_DB = 2.0        // un toque de los botones de volumen
+        fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
+        fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
+        fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))
         fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(Locale("es"), hz / 1000.0)
         fun time(s: Double): String {
             val t = s.toLong().coerceAtLeast(0)

@@ -51,6 +51,17 @@ struct Terminal {
     uint8_t clockSource = 0;
 };
 
+// Feature Unit: controles por canal (índice 0 = maestro). Solo interesa Volumen (D-26).
+struct FeatureUnit {
+    uint8_t id = 0;
+    std::vector<uint32_t> controls;
+    // UAC2: 2 bits por control, volumen en los bits 3..2 (0b11 = programable). UAC1: bit 1.
+    bool hasVolume(size_t ch, bool uac2) const {
+        if (ch >= controls.size()) return false;
+        return uac2 ? ((controls[ch] >> 2) & 3) == 3 : (controls[ch] & 2) != 0;
+    }
+};
+
 struct Device {
     uint16_t vendorId = 0, productId = 0, bcdUsb = 0;
     uint8_t controlInterface = 0xFF;
@@ -58,7 +69,7 @@ struct Device {
     std::vector<AltSetting> alts;
     std::vector<ClockEntity> clocks;
     std::vector<Terminal> inputTerminals;
-    std::vector<uint8_t> featureUnits;
+    std::vector<FeatureUnit> featureUnits;
 };
 
 Device parseDescriptors(const uint8_t* d, size_t n);

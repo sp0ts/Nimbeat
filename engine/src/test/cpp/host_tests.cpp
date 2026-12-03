@@ -568,6 +568,7 @@ static void testDescriptors() {
         9, 0x24, 1, 0, 2, 8, 0, 0, 0,                         // header
         8, 0x24, 0x0A, 0x29, 0x03, 0x07, 0, 0,                // fuente de reloj 0x29
         17, 0x24, 0x02, 0x02, 0x01, 0x01, 0, 0x29, 2, 3, 0, 0, 0, 0, 0, 0, 0,   // terminal de entrada USB, reloj 0x29
+        18, 0x24, 0x06, 0x0A, 0x02, 0x0F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    // Feature Unit 0x0A: mute y volumen maestro
         9, 4, 1, 0, 0, 1, 2, 0x20, 0,                         // AS alt 0
         9, 4, 1, 1, 2, 1, 2, 0x20, 0,                         // AS alt 1
         16, 0x24, 1, 0x02, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,  // AS_GENERAL PCM, 2 ch
@@ -596,12 +597,235 @@ static void testDescriptors() {
     CHECK(dev.alts[2].isRawDsd() && !dev.alts[2].isPcm());
     CHECK(dev.clocks.size() == 1 && dev.clocks[0].id == 0x29);
     CHECK(dev.inputTerminals.size() == 1 && dev.inputTerminals[0].clockSource == 0x29);
+    CHECK(dev.featureUnits.size() == 1 && dev.featureUnits[0].id == 0x0A && dev.featureUnits[0].controls.size() == 3);
+    CHECK(dev.featureUnits[0].hasVolume(0, true) && !dev.featureUnits[0].hasVolume(1, true));
     // Sin un DAC real (fd inválido) el informe debe generarse igual.
     UsbAudioOutput out(-1, d.data(), d.size());
     std::string rep = out.reportJson();
     CHECK(rep.find("\"id\":\"2972:0031\"") != std::string::npos);
     CHECK(rep.find("\"rawDsd\":true") != std::string::npos);
     printf("  Descriptores UAC2 sintéticos: 3 alt settings, reloj y feedback reconocidos\n");
+}
+
+// ---------------------------------------------------------------- 1c: conversión y volumen
+
+// Ajuste por mínimos cuadrados de a·sin + b·cos + c a la frecuencia f: amplitud, fase y SNR del residuo.
+struct Tone { double amp, phase, snrDb; };
+static Tone fitTone(const std::vector<int32_t>& wire, int ch, size_t from, size_t to, double f, double rate) {
+    double ss = 0, cc = 0, sc = 0, xs = 0, xc = 0, sx = 0, s1 = 0, c1 = 0, n = 0;
+    for (size_t i = from; i < to; ++i) {
+        const double x = wire[i * 2 + ch] / 2147483648.0, w = 2 * M_PI * f * i / rate, sn = sin(w), cs = cos(w);
+        ss += sn * sn; cc += cs * cs; sc += sn * cs; xs += x * sn; xc += x * cs; sx += x; s1 += sn; c1 += cs; n++;
+    }
+    // Sistema 3×3 (sin, cos, constante) resuelto por Cramer.
+    const double A[3][3] = {{ss, sc, s1}, {sc, cc, c1}, {s1, c1, n}}, B[3] = {xs, xc, sx};
+    auto det = [](const double m[3][3]) {
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+               m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    };
+    double sol[3];
+    const double d = det(A);
+    for (int k = 0; k < 3; ++k) {
+        double M[3][3];
+        for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) M[r][c] = c == k ? B[r] : A[r][c];
+        sol[k] = det(M) / d;
+    }
+    double err = 0, sig = 0;
+    for (size_t i = from; i < to; ++i) {
+        const double x = wire[i * 2 + ch] / 2147483648.0, w = 2 * M_PI * f * i / rate;
+        const double fit = sol[0] * sin(w) + sol[1] * cos(w) + sol[2];
+        err += (x - fit) * (x - fit);
+        sig += fit * fit;
+    }
+    return {hypot(sol[0], sol[1]), atan2(sol[1], sol[0]), 10 * log10(sig / std::max(err, 1e-300))};
+}
+
+static std::vector<int32_t> sine(size_t frames, int rate, double f, double amp, int bits) {
+    std::vector<int32_t> v;
+    const double full = (double)((1 << (bits - 1)) - 1);
+    for (size_t i = 0; i < frames; ++i) {
+        const int32_t x = (int32_t)lrint(amp * full * sin(2 * M_PI * f * i / rate));
+        v.push_back(x); v.push_back(x);
+    }
+    return v;
+}
+
+static std::vector<int32_t> play(const std::string& path, const OutputCaps& caps, Engine& e, size_t max = 1u << 24) {
+    int fd = open(path.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, caps, err));
+    return drain(e, max);
+}
+
+static void testRates() {
+    const std::vector<uint32_t> s24 = {44100, 48000, 96000, 192000, 384000};
+    CHECK(pickRate(44100, s24) == 44100);
+    CHECK(pickRate(88200, s24) == 96000);     // el S24 no ofrece 88,2 ni 176,4
+    CHECK(pickRate(176400, s24) == 192000);
+    CHECK(pickRate(88200, {44100, 48000, 176400, 192000}) == 176400);   // múltiplo entero primero
+    CHECK(pickRate(768000, {44100, 96000}) == 96000);
+    CHECK(pickRate(96000, {}) == 96000);
+    CHECK(pcmRateForDsd(2822400) == 88200 && pcmRateForDsd(5644800) == 88200);
+    CHECK(pcmRateForDsd(11289600) == 176400 && pcmRateForDsd(3072000) == 96000);
+    printf("  Elección de frecuencias: 88,2 → 96 kHz en el S24, múltiplos enteros primero, DSD64 → 88,2 kHz\n");
+}
+
+static void testResample() {
+    const int rate = 88200;
+    const size_t frames = 2 * rate;
+    auto ref = sine(frames, rate, 1000, 0.5, 24);
+    std::string path = makeFlac("rs_full", ref, rate, 24);
+    const OutputCaps caps{{44100, 48000, 96000, 192000}, false};
+    Engine e;
+    auto v = play(path, caps, e);
+    CHECK(e.wire().sampleRate == 96000 && e.wire().resampled && e.wire().sourceRate == 88200);
+    const size_t n = v.size() / 2;
+    CHECK(n >= 191998 && n <= 192002);
+    const Tone t = fitTone(v, 0, 9600, n - 9600, 1000, 96000);
+    CHECK(fabs(t.amp - 0.5) < 0.0005);
+    CHECK(fabs(t.phase) < 0.002);            // sin retardo: la salida queda alineada en el tiempo
+    CHECK(t.snrDb > 110);
+    CHECK(fabs(statNum(stats(e), "duration") - 2.0) < 1e-3);
+    CHECK(e.conversion().find("soxr") != std::string::npos);
+    printf("  Remuestreo 88,2 → 96 kHz: %zu frames, %.4f de amplitud, fase %.1e rad, SNR %.0f dB\n", n, t.amp, t.phase, t.snrDb);
+
+    // Gapless con remuestreo: las dos mitades pasan por el mismo conversor y salen como la señal continua.
+    const size_t cut = 77777;
+    std::string a = makeFlac("rs_a", slice(ref, 0, cut), rate, 24), b = makeFlac("rs_b", slice(ref, cut, frames - cut), rate, 24);
+    Engine g;
+    int fd = open(a.c_str(), O_RDONLY);
+    g.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(g.prepare(DsdMode::DoP, caps, err));
+    CHECK(g.setNext(decoderFor(b), 2).find("\"gapless\":true") != std::string::npos);
+    auto w = drain(g, 1u << 22);
+    int64_t worst = w.size() == v.size() ? 0 : INT64_MAX;
+    for (size_t i = 0; worst != INT64_MAX && i < v.size(); ++i) worst = std::max<int64_t>(worst, llabs((int64_t)w[i] - v[i]));
+    CHECK(worst < 256);   // por debajo del bit menos significativo de 24 bits
+    printf("  Gapless remuestreado: %zu frames, diferencia máxima con la señal continua %lld (de 2^31)\n", w.size() / 2, (long long)worst);
+
+    // Seek con remuestreo: el filtro empieza limpio y el seno sigue en fase en el punto pedido.
+    Engine k;
+    fd = open(path.c_str(), O_RDONLY);
+    k.openFile(fd, 1);
+    close(fd);
+    CHECK(k.seek(1, 1.0));
+    CHECK(k.prepare(DsdMode::DoP, caps, err));
+    auto z = drain(k, 1u << 22);
+    CHECK(z.size() / 2 >= 95998 && z.size() / 2 <= 96002);
+    const Tone tz = fitTone(z, 1, 4800, z.size() / 2 - 4800, 1000, 96000);   // 1 s = ciclos enteros: fase 0
+    CHECK(fabs(tz.phase) < 0.002 && fabs(tz.amp - 0.5) < 0.0005);
+    printf("  Seek a 1,0 s con remuestreo: %zu frames, fase %.1e rad\n", z.size() / 2, tz.phase);
+
+    // Cambio de conversión en el límite: 88,2 (remuestreada) → 96 kHz original. Cabe en el mismo cable: la cola
+    // del filtro se escribe entera y la segunda pista sale bit a bit.
+    auto r96 = refSignal(30000, 2, 24, 96000);
+    std::string c = makeFlac("rs_96", r96, 96000, 24);
+    Engine m;
+    fd = open(path.c_str(), O_RDONLY);
+    m.openFile(fd, 1);
+    close(fd);
+    CHECK(m.prepare(DsdMode::DoP, caps, err));
+    CHECK(m.setNext(decoderFor(c), 2).find("\"gapless\":true") != std::string::npos);
+    auto x = drain(m, 1u << 22);
+    const size_t first = x.size() / 2 - 30000;
+    CHECK(first >= 191998 && first <= 192002);
+    CHECK(sameWire(std::vector<int32_t>(x.end() - 60000, x.end()), r96, 24, 0, "Pista 96 kHz tras una remuestreada"));
+    CHECK(m.conversion().empty());
+    printf("  88,2 remuestreada → 96 kHz original: %zu + 30000 frames, la segunda bit a bit\n", first);
+}
+
+// DSF de DSD64 con un seno de 1 kHz al 50 % de modulación (modulador sigma-delta de 2.º orden).
+static int makeDsfSine(double seconds) {
+    const uint32_t rate = 2822400, block = 4096, ch = 2;
+    const size_t bytes = (size_t)(seconds * rate / 8);
+    std::vector<uint8_t> msb(bytes);
+    double i1 = 0, i2 = 0, y = 1;
+    for (size_t k = 0; k < bytes; ++k) {
+        uint8_t b = 0;
+        for (int bit = 0; bit < 8; ++bit) {
+            const double x = 0.5 * sin(2 * M_PI * 1000.0 * (k * 8 + bit) / rate);
+            i1 += x - y;
+            i2 += i1 - y;
+            y = i2 >= 0 ? 1 : -1;
+            b = (uint8_t)((b << 1) | (y > 0));
+        }
+        msb[k] = b;
+    }
+    const size_t groups = (bytes + block - 1) / block;
+    std::vector<uint8_t> f;
+    f.insert(f.end(), {'D', 'S', 'D', ' '}); put64le(f, 28); put64le(f, 0); put64le(f, 0);
+    f.insert(f.end(), {'f', 'm', 't', ' '}); put64le(f, 52); put32le(f, 1); put32le(f, 0); put32le(f, 2); put32le(f, ch);
+    put32le(f, rate); put32le(f, 1); put64le(f, bytes * 8); put32le(f, block); put32le(f, 0);
+    f.insert(f.end(), {'d', 'a', 't', 'a'}); put64le(f, 12 + groups * block * ch);
+    for (size_t g = 0; g < groups; ++g)
+        for (uint32_t c = 0; c < ch; ++c)
+            for (uint32_t k = 0; k < block; ++k) {
+                const size_t i = g * block + k;
+                f.push_back(i < bytes ? rev(msb[i]) : 0x69);
+            }
+    return writeTemp(f);
+}
+
+static void testDsdToPcm() {
+    int fd = makeDsfSine(1.0);
+    for (int variant = 0; variant < 2; ++variant) {
+        const OutputCaps caps = variant == 0 ? OutputCaps{{}, true} : OutputCaps{{44100, 48000, 96000, 192000}, true};
+        const uint32_t expect = variant == 0 ? 88200 : 96000;
+        Engine e;
+        lseek(fd, 0, SEEK_SET);
+        e.openFile(fd, 1);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        CHECK(e.wire().dsdToPcm && e.wire().sampleRate == expect && !e.wire().dop);
+        auto v = drain(e, 1u << 22);
+        const size_t n = v.size() / 2;
+        CHECK(n + 2 >= expect && n <= expect + 2);
+        const Tone t = fitTone(v, 0, expect / 10, n - expect / 10, 1000, expect);
+        CHECK(fabs(t.amp - 0.5) < 0.005);   // nivel 0 dB: 50 % de modulación = −6 dBFS
+        CHECK(fabs(t.phase) < 0.003);   // retardo del FIR compensado
+        CHECK(t.snrDb > 50);   // el límite es el modulador de 2.º orden de la prueba, no el conversor
+        printf("  DSD64 → PCM %u kHz: %zu frames, amplitud %.4f, fase %.1e rad, SNR %.0f dB (%s)\n", expect / 1000 * (expect % 1000 ? 1 : 1),
+               n, t.amp, t.phase, t.snrDb, e.conversion().c_str());
+    }
+    close(fd);
+}
+
+static void testVolume() {
+    const int rate = 96000;
+    auto ref = refSignal(96000, 2, 24, rate);
+    std::string path = makeFlac("vol", ref, rate, 24);
+    Engine e;
+    e.setVolume(0.5);
+    int fd = open(path.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    e.setOutputBits(24);
+    auto half = drain(e, 48000);
+    // Mitad exacta más el dither TPDF (±1 LSB de 24 bits): el error medio debe ser ~0 y el máximo ≤ 2 LSB.
+    double sum = 0, worst = 0;
+    for (size_t i = 0; i < half.size(); ++i) {
+        const double got = (half[i] >> 8), want = ref[i] * 0.5;
+        sum += got - want;
+        worst = std::max(worst, fabs(got - want));
+    }
+    CHECK(half.size() == 96000);
+    CHECK(worst <= 2.0 && fabs(sum / half.size()) < 0.05);
+    // De vuelta al 100 %: tras la rampa de 10 ms, la señal vuelve a ser idéntica (bit-perfect).
+    e.setVolume(1.0);
+    auto rest = drain(e, 48000);
+    CHECK(rest.size() == 96000);
+    bool exact = true;
+    size_t bad = 0;
+    for (size_t i = 2 * 2000; exact && i < rest.size(); ++i) { exact = rest[i] == (int32_t)((uint32_t)ref[96000 + i] << 8); bad = i; }
+    if (!exact) fprintf(stderr, "volumen: muestra %zu: %08x vs %08x\n", bad, rest[bad], (uint32_t)ref[96000 + bad] << 8);
+    CHECK(exact);
+    printf("  Volumen al 50 %%: error máximo %.0f LSB con dither, medio %.3f; al volver al 100 %% es bit a bit\n", worst, sum / half.size());
 }
 
 int main() {
@@ -622,6 +846,10 @@ int main() {
     testFormatChange();
     testSeekPauseJump();
     testSeekDsdAndLossy(dsf);
+    testRates();
+    testResample();
+    testDsdToPcm();
+    testVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     close(dsf); close(dff);

@@ -39,6 +39,85 @@ UsbAudioOutput::UsbAudioOutput(int fd, const uint8_t* d, size_t n) : fd_(fd) {
     speed_ = ioctl(fd_, USBDEVFS_GET_SPEED);
     if (speed_ < 0) speed_ = dev_.bcdUsb >= 0x0200 ? USB_SPEED_HIGH : USB_SPEED_FULL;
     queryRates();
+    probeVolume();
+}
+
+// ---------------------------------------------------------------- volumen del DAC (Feature Unit)
+
+namespace {
+constexpr uint8_t kVolumeControl = 0x02;
+constexpr uint8_t kUac1GetMin = 0x82, kUac1GetMax = 0x83, kUac1GetRes = 0x84;
+int16_t s16(const uint8_t* p) { return (int16_t)(p[0] | (p[1] << 8)); }
+}
+
+bool UsbAudioOutput::volumeRange(uint8_t unit, uint8_t ch, int16_t& mn, int16_t& mx, int16_t& res) {
+    const uint16_t value = (uint16_t)((kVolumeControl << 8) | ch);
+    const uint16_t index = (uint16_t)((unit << 8) | dev_.controlInterface);
+    if (dev_.uac2) {
+        uint8_t b[2 + 6 * 8] = {};
+        const int n = control(kReqTypeClassIfIn, kUac2Range, value, index, b, sizeof b);
+        const int ranges = n >= 2 ? std::min<int>(s16(b), (n - 2) / 6) : 0;
+        if (ranges < 1) return false;
+        mn = s16(b + 2);
+        mx = s16(b + 2 + 6 * (ranges - 1) + 2);
+        res = s16(b + 2 + 4);
+        return true;
+    }
+    uint8_t a[2] = {}, c[2] = {}, r[2] = {};
+    if (control(kReqTypeClassIfIn, kUac1GetMin, value, index, a, 2) != 2) return false;
+    if (control(kReqTypeClassIfIn, kUac1GetMax, value, index, c, 2) != 2) return false;
+    if (control(kReqTypeClassIfIn, kUac1GetRes, value, index, r, 2) != 2) r[0] = 1, r[1] = 0;
+    mn = s16(a); mx = s16(c); res = s16(r);
+    return true;
+}
+
+void UsbAudioOutput::probeVolume() {
+    vol_ = {};
+    if (dev_.controlInterface == 0xFF) return;
+    for (const auto& fu : dev_.featureUnits) {
+        std::vector<uint8_t> chans;
+        if (fu.hasVolume(0, dev_.uac2)) chans.push_back(0);
+        else for (size_t c = 1; c < fu.controls.size(); ++c) if (fu.hasVolume(c, dev_.uac2)) chans.push_back((uint8_t)c);
+        if (chans.empty()) continue;
+        int16_t mn, mx, res;
+        if (!volumeRange(fu.id, chans[0], mn, mx, res) || mx <= mn) continue;
+        vol_.available = true;
+        vol_.unit = fu.id;
+        vol_.channels = chans;
+        vol_.minDb = mn / 256.0;
+        vol_.maxDb = mx / 256.0;
+        vol_.resDb = std::max(1, (int)res) / 256.0;
+        uint8_t cur[2] = {};
+        const uint16_t value = (uint16_t)((kVolumeControl << 8) | chans[0]);
+        const uint16_t index = (uint16_t)((fu.id << 8) | dev_.controlInterface);
+        if (control(kReqTypeClassIfIn, dev_.uac2 ? kUac2Cur : kGetCur, value, index, cur, 2) == 2) vol_.currentDb = s16(cur) / 256.0;
+        return;
+    }
+}
+
+bool UsbAudioOutput::setVolumeDb(double db) {
+    if (!vol_.available) return false;
+    db = std::clamp(db, vol_.minDb, std::min(vol_.maxDb, 0.0));   // nunca por encima de 0 dB
+    const int16_t v = (int16_t)std::lround(db * 256.0);
+    uint8_t b[2] = {(uint8_t)v, (uint8_t)(v >> 8)};
+    bool ok = true;
+    for (uint8_t ch : vol_.channels) {
+        const uint16_t value = (uint16_t)((kVolumeControl << 8) | ch);
+        const uint16_t index = (uint16_t)((vol_.unit << 8) | dev_.controlInterface);
+        ok = control(kReqTypeClassIfOut, dev_.uac2 ? kUac2Cur : kSetCur, value, index, b, 2) >= 0 && ok;
+    }
+    if (ok) vol_.currentDb = db;
+    return ok;
+}
+
+std::string UsbAudioOutput::volumeJson() const {
+    Json j;
+    j.begin().boolean("available", vol_.available);
+    if (vol_.available)
+        j.num("unit", vol_.unit).num("channels", (int)vol_.channels.size()).boolean("master", vol_.channels[0] == 0)
+            .num("minDb", vol_.minDb).num("maxDb", vol_.maxDb).num("resDb", vol_.resDb).num("currentDb", vol_.currentDb);
+    j.end();
+    return j.text();
 }
 
 UsbAudioOutput::~UsbAudioOutput() { stop(); }
@@ -125,7 +204,7 @@ std::string UsbAudioOutput::reportJson() {
     snprintf(id, sizeof id, "%04x:%04x", dev_.vendorId, dev_.productId);
     j.begin().str("id", id).str("usbAudioClass", dev_.uac2 ? "UAC2" : "UAC1").str("speed", speedName(speed_))
         .num("controlInterface", dev_.controlInterface).num("clockSource", clockId_)
-        .num("featureUnits", (int)dev_.featureUnits.size());
+        .num("featureUnits", (int)dev_.featureUnits.size()).raw("volume", volumeJson());
     j.beginArray("clockRanges");
     for (size_t k = 0; k < clockRanges_.size(); ++k)
         j.beginItem().num("min", clockRanges_[k].first).num("max", clockRanges_[k].second).num("res", clockRes_[k]).end();
@@ -205,6 +284,7 @@ bool UsbAudioOutput::start(Engine* engine, int altOverride, std::string& error) 
     if (!alt_) return false;
     if (alt_->channels != wire_.channels) { error = "El alt setting elegido tiene otro número de canales"; return false; }
     if (alt_->subslot < 2 || alt_->subslot > 4) { error = "Tamaño de muestra USB no admitido"; return false; }
+    engine->setOutputBits(std::min<uint32_t>(alt_->bitResolution ? alt_->bitResolution : alt_->subslot * 8, 24));
 
     // Orden: interfaz en reposo → frecuencia → alt setting → (UAC1) frecuencia en el endpoint.
     setInterface(alt_->interface, 0);

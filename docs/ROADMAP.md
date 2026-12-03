@@ -40,10 +40,15 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - MP3/OGG cortados en Compartido: el motor entregaba todo; la prueba de la dev3 mostró que es Android a 24 bit con 44,1 kHz (también con FLAC), no a 16 ni 32. Corregido en la dev4: más de 16 bit va a 32 bit (D-109).
 - Dato: tras usar el DAC en Exclusivo, en una ocasión Android no volvió a sonar ni desconectando; con otro cable sí.
 
-- Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).
-- Interfaz de salida común y las salidas USB directo, Android bit-perfect y Android sistema.
-- Modos del DAC USB Exclusivo, Compartido y Automático (D-27), con el aviso de reconectar el cable.
-- Gapless, seek, cola, cambios de formato y desconexión o reconexión del DAC.
+**1c. Modos del DAC, volumen y conversión 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1c.md`](fase1/PRUEBAS-1c.md)
+- Modo **Automático** del DAC (D-27), ahora por defecto: compartido mientras alcance, exclusivo con DSD o con frecuencias que Android no ofrece, y ahí se queda hasta reconectar el cable.
+- **Remuestreo** con libsoxr 0.1.3 (LGPL, dinámica) cuando la salida no admite la frecuencia (D-15, D-111). En Compartido, 88,2 kHz se convierte a 96 kHz en Nimbeat y Android ya no remuestrea.
+- **DSD → PCM** propio (D-30, D-110) para Compartido, Sistema y Exclusivo con volumen por software.
+- **Volumen** (D-26, D-112): Automático / Solo el DAC / Software; volumen del DAC por USB si lo acepta; volumen digital en 64 bits con dither; botones del teléfono en exclusivo.
+- Ruta de señal con la conversión y el volumen; ajustes guardados entre sesiones.
+- Pruebas en el PC: 88,2 → 96 kHz con 140 dB de SNR y sin retardo; gapless remuestreado idéntico a la señal continua; seek remuestreado en fase; DSD64 → PCM con amplitud y fase exactas; volumen con dither y regreso bit a bit al 100 %; sin carreras de datos (ThreadSanitizer).
+
+**1d. Sesión multimedia y ruta de señal ⬜**
 - `MediaSessionService` + `SimpleBasePlayer` (notificación, pantalla de bloqueo, Bluetooth).
 - Primera versión de la **ruta de señal**, con datos reales del motor.
 - Tests del motor con archivos de referencia (gapless, formatos y cálculo de posición).

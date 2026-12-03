@@ -25,7 +25,20 @@ public:
     void stop();
     std::string statsJson() const;
 
+    // Volumen del propio DAC por USB (Feature Unit, D-26). La señal no se toca.
+    bool hasVolume() const { return vol_.available; }
+    std::string volumeJson() const;
+    bool setVolumeDb(double db);          // se ajusta al rango y paso que anuncia el DAC
+
 private:
+    struct VolumeControl {
+        bool available = false;
+        uint8_t unit = 0;
+        std::vector<uint8_t> channels;   // 0 = maestro; si no hay, cada canal
+        double minDb = 0, maxDb = 0, resDb = 0, currentDb = 0;
+    };
+    void probeVolume();
+    bool volumeRange(uint8_t unit, uint8_t ch, int16_t& mn, int16_t& mx, int16_t& res);
     struct Urb {
         usbdevfs_urb* urb = nullptr;
         std::vector<uint8_t> buffer;
@@ -75,6 +88,7 @@ private:
     std::atomic<int> fbShift_{0};
     std::string lastError_;
     uint32_t confirmedRate_ = 0;
+    VolumeControl vol_;
 };
 
 }  // namespace nimbeat

@@ -22,6 +22,7 @@ public:
     Json& num(const char* k, unsigned long v) { return num(k, (unsigned long long)v); }
     Json& num(const char* k, long v) { return num(k, (long long)v); }
     Json& boolean(const char* k, bool v) { key(k); s_ += v ? "true" : "false"; return *this; }
+    Json& raw(const char* k, const std::string& json) { key(k); s_ += json; return *this; }
     Json& itemNum(long long v) { sep(); s_ += std::to_string(v); return *this; }
     const std::string& text() const { return s_; }
 

@@ -11,10 +11,14 @@ Reproductor para Android centrado en bibliotecas en la nube y servidores propios
 
 Requisitos: JDK 21, Android SDK 36, NDK 28.2.13676358 y CMake 3.31.6. Crea `local.properties` con `sdk.dir=...`.
 
-FFmpeg se compila una vez desde su código fuente (solo audio, unos minutos). Queda en `engine/ffmpeg/out/`, que no se sube al repositorio:
+FFmpeg y libsoxr se compilan una vez desde su código fuente (unos minutos). Quedan en `engine/ffmpeg/out/` y `engine/soxr/out/`, que no se suben al repositorio. libsoxr necesita `cmake` en el `PATH` (el del SDK sirve):
 
 ```bash
 ANDROID_HOME=/ruta/al/sdk engine/ffmpeg/build.sh all
+```
+
+```bash
+ANDROID_HOME=/ruta/al/sdk PATH="/ruta/al/sdk/cmake/3.31.6/bin:$PATH" engine/soxr/build.sh all
 ```
 
 ```bash
@@ -30,3 +34,4 @@ engine/src/test/cpp/run.sh
 ## Licencias de terceros
 
 - [FFmpeg](https://ffmpeg.org) 8.0.4 (libavcodec, libavformat, libavutil, libswresample): LGPL 2.1 o posterior. Se compila sin componentes GPL ni *nonfree* y se enlaza de forma dinámica (bibliotecas `.so` separadas dentro del APK). El código fuente se obtiene del repositorio oficial con la etiqueta indicada en `engine/ffmpeg/build.sh`, que también contiene la configuración exacta usada.
+- [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3 (remuestreo): LGPL 2.1 o posterior. Se enlaza de forma dinámica (`libsoxr.so` dentro del APK). El código fuente y la configuración están en `engine/soxr/build.sh`.

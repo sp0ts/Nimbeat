@@ -67,7 +67,7 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
     val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) player.loadFiles(uris)
     }
-    var info by remember { mutableStateOf<Player.Output?>(null) }
+    var info by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showLog by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
@@ -82,7 +82,7 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
             item {
                 Column {
                     Text("Nimbeat", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Versión de desarrollo · motor de la fase 1b", color = Nocturno.Muted, fontSize = 13.sp)
+                    Text("Versión de desarrollo · motor de la fase 1c", color = Nocturno.Muted, fontSize = 13.sp)
                 }
             }
             item {
@@ -94,7 +94,8 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
             }
             player.message?.let { item { Banner(it, Nocturno.Warn) } }
             player.warning?.let { item { Banner(it, Nocturno.Warn) } }
-            item { OutputCard(player) { info = it } }
+            item { OutputCard(player) { o -> info = o.label to explain(o) } }
+            item { VolumeCard(player) { m -> info = "Volumen en exclusivo" to explainVolume() } }
             item { SignalPath(player.path) }
             player.live?.let { live -> item { Card("En vivo") { Mono(live.line) } } }
 
@@ -132,12 +133,12 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
         }
     }
 
-    info?.let { o ->
+    info?.let { (title, body) ->
         AlertDialog(
             onDismissRequest = { info = null },
             confirmButton = { TextButton(onClick = { info = null }) { Text("Entendido") } },
-            title = { Text(o.label) },
-            text = { Text(explain(o), lineHeight = 20.sp) },
+            title = { Text(title) },
+            text = { Text(body, lineHeight = 20.sp) },
         )
     }
 }
@@ -218,29 +219,71 @@ private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
                     selected = player.output == o, enabled = !player.busy,
                     onClick = { player.selectOutput(o) },
                     shape = SegmentedButtonDefaults.itemShape(i, Player.Output.entries.size),
-                ) { Text(o.label, maxLines = 1) }
+                ) { Text(o.short, maxLines = 1, fontSize = 13.sp) }
             }
         }
         Row(verticalAlignment = Alignment.Top) {
             Text(player.output.hint, color = Nocturno.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
             InfoDot { onInfo(player.output) }
         }
+        if (player.output == Player.Output.AUTO) {
+            Text(if (player.autoExclusive) "Ahora en exclusivo" + (player.dacName?.let { ": $it" } ?: "") + ". Vuelve a compartido al reconectar el cable."
+                 else "Ahora en compartido. Pasa a exclusivo con DSD o con frecuencias que Android no ofrece.",
+                fontSize = 13.sp, color = if (player.autoExclusive) Nocturno.Good else Nocturno.Muted)
+        }
+        val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
         if (player.output == Player.Output.EXCLUSIVE) {
             Text(player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).",
                 fontSize = 13.sp, color = if (player.dacName != null) Nocturno.Good else Nocturno.Muted)
+        }
+        if (exclusiveNow || player.output == Player.Output.AUTO) {
             if (player.source?.dsd == true) {
                 Text("DSD", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     Player.DsdPref.entries.forEachIndexed { i, d ->
                         SegmentedButton(
                             selected = player.dsdPref == d, enabled = !player.playing,
-                            onClick = { player.dsdPref = d },
+                            onClick = { player.setDsdPreference(d) },
                             shape = SegmentedButtonDefaults.itemShape(i, Player.DsdPref.entries.size),
                         ) { Text(d.label, maxLines = 1) }
                     }
                 }
                 Text("Automático usa DSD nativo si el DAC lo anuncia y si no, DoP. Se aplica al reproducir.", color = Nocturno.Muted, fontSize = 12.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun VolumeCard(player: Player, onInfo: (Player.VolumeMode) -> Unit) {
+    Card("Volumen") {
+        val control = player.volumeControl
+        val value = if (control == Player.VolumeControl.ANDROID) player.androidVolume else player.exclusiveVolume
+        Slider(
+            value = value,
+            onValueChange = { player.setVolume(it) },
+            onValueChangeFinished = { player.commitVolume() },
+            enabled = control != Player.VolumeControl.FIXED,
+            colors = SliderDefaults.colors(thumbColor = Nocturno.Primary, activeTrackColor = Nocturno.Primary, inactiveTrackColor = Nocturno.SurfaceHigh),
+        )
+        Text(player.volumeText(), fontSize = 13.sp, lineHeight = 18.sp,
+            color = if (control == Player.VolumeControl.FIXED) Nocturno.Warn else Nocturno.Muted)
+        val usesExclusive = player.output == Player.Output.EXCLUSIVE || player.output == Player.Output.AUTO
+        if (usesExclusive) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("En exclusivo", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                InfoDot { onInfo(player.volumeMode) }
+            }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Player.VolumeMode.entries.forEachIndexed { i, m ->
+                    SegmentedButton(
+                        selected = player.volumeMode == m, enabled = !player.busy,
+                        onClick = { player.selectVolumeMode(m) },
+                        shape = SegmentedButtonDefaults.itemShape(i, Player.VolumeMode.entries.size),
+                    ) { Text(m.label, maxLines = 1, fontSize = 13.sp) }
+                }
+            }
+            Text(player.volumeMode.hint, color = Nocturno.Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -305,6 +348,11 @@ private fun SignalPath(path: Player.Path?) {
 }
 
 private fun explain(o: Player.Output) = when (o) {
+    Player.Output.AUTO ->
+        "Empieza en Compartido: el DAC sigue disponible para las otras apps y Android no remuestrea lo que ofrece.\n\n" +
+        "Cuando una pista lo necesita (DSD, o una frecuencia que Android no ofrece para el DAC, como 88,2 kHz en " +
+        "el S24), pasa a Exclusivo para reproducirla tal cual. Desde ahí sigue en Exclusivo hasta que reconectes el " +
+        "cable, porque Android no puede volver a usar el DAC antes.\n\nSin DAC USB, usa la salida del sistema."
     Player.Output.EXCLUSIVE ->
         "Nimbeat le habla directo al DAC por USB, sin pasar por Android. Es la máxima calidad: bit-perfect, " +
         "todas las frecuencias del DAC, DSD nativo y DoP.\n\nMientras Nimbeat tenga el DAC, las otras apps y las " +
@@ -313,12 +361,23 @@ private fun explain(o: Player.Output) = when (o) {
     Player.Output.SHARED ->
         "El audio va por Android, pero Nimbeat le pide que abra el DAC a la frecuencia y resolución del archivo. " +
         "Así no hay remuestreo y el DAC sigue disponible para las otras apps.\n\nNo es bit-perfect: pasa por el " +
-        "mezclador de Android. Deja el volumen de Android al 100 % y controla el volumen con el DAC. " +
-        "Las frecuencias que Android no ofrece se remuestrean y el DSD todavía no se puede usar aquí (llega en la parte 1c)."
+        "mezclador de Android. Deja el volumen de Android al 100 % y controla el volumen con el DAC.\n\n" +
+        "Lo que Android no ofrece lo convierte Nimbeat antes de entregarlo: las frecuencias que faltan se remuestrean " +
+        "con soxr en muy alta calidad y el DSD se convierte a PCM. Así Android no vuelve a remuestrear."
     Player.Output.SYSTEM ->
         "La salida normal de Android: altavoz, audífonos con cable, Bluetooth o el DAC, según lo que tenga elegido " +
-        "el sistema. Android mezcla con las otras apps y puede cambiar la frecuencia."
+        "el sistema. Android mezcla con las otras apps y puede cambiar la frecuencia. El DSD se convierte a PCM."
 }
+
+private fun explainVolume() =
+    "En exclusivo Android no controla el volumen: lo maneja Nimbeat con la barra y con los botones del teléfono " +
+    "(mientras la app está abierta).\n\n" +
+    "Automático: si el DAC acepta volumen por USB, se le ordena al DAC y la señal llega intacta. Si no, el volumen " +
+    "se aplica en Nimbeat en 64 bits con dither; al 100 % la señal pasa sin tocar (bit-perfect). El DSD nativo o DoP " +
+    "queda a volumen fijo para no convertirlo.\n\n" +
+    "Solo el DAC: Nimbeat nunca toca la señal. Si el DAC no acepta volumen por USB, se usa su perilla.\n\n" +
+    "Software: siempre en Nimbeat. El DSD se convierte a PCM para poder bajarlo.\n\n" +
+    "En Compartido y Sistema la barra mueve el volumen de Android."
 
 @Composable
 private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big: Boolean, onClick: () -> Unit) {

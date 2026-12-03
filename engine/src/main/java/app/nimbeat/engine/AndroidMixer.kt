@@ -47,6 +47,16 @@ class AndroidMixer(private val am: AudioManager) {
         return Outcome(if (isBp) Result.BIT_PERFECT else Result.NO_RESAMPLING, describe(pick), offered)
     }
 
+    /** Frecuencias que Android ofrece para el DAC (Android 14+). Vacío: no se sabe (versiones anteriores). */
+    @SuppressLint("NewApi")
+    fun rates(device: AudioDeviceInfo, channels: Int = 2): IntArray {
+        if (Build.VERSION.SDK_INT < 34) return IntArray(0)
+        return runCatching {
+            am.getSupportedMixerAttributes(device).filter { it.format.channelCount == channels }
+                .map { it.format.sampleRate }.distinct().sorted().toIntArray()
+        }.getOrDefault(IntArray(0))
+    }
+
     /** true si Android ofrece un mezclador bit-perfect con esa frecuencia y contenedor para el DAC. */
     @SuppressLint("NewApi")
     fun hasBitPerfect(device: AudioDeviceInfo, rate: Int, channels: Int, container: NativeEngine.Container): Boolean {

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +25,13 @@ class MainActivity : ComponentActivity() {
                 HomeScreen(player, onCopy = ::copyReport, onShare = ::shareReport)
             }
         }
+    }
+
+    // En exclusivo Android no controla el DAC: los botones de volumen mueven el volumen de Nimbeat (D-26).
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val up = keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if ((up || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && player.onVolumeKey(up)) return true
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {

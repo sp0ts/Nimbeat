@@ -98,17 +98,43 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetPaused(JNIE
     H(h)->engine.setPaused(paused == JNI_TRUE);
 }
 
-JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNIEnv* env, jclass, jlong h, jint dsdMode) {
+// rates: frecuencias que acepta la salida (vacío = cualquiera). dsdToPcm: el DSD se convierte a PCM.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNIEnv* env, jclass, jlong h, jint dsdMode,
+                                                                           jintArray rates, jboolean dsdToPcm) {
     auto* x = H(h);
+    OutputCaps caps;
+    if (rates) {
+        const jsize n = env->GetArrayLength(rates);
+        caps.rates.resize(n);
+        if (n > 0) env->GetIntArrayRegion(rates, 0, n, reinterpret_cast<jint*>(caps.rates.data()));
+    }
+    caps.dsdToPcm = dsdToPcm == JNI_TRUE;
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
     std::string e;
-    if (!x->engine.prepare(static_cast<DsdMode>(dsdMode), e)) return S(env, err(e));
+    if (!x->engine.prepare(static_cast<DsdMode>(dsdMode), caps, e)) return S(env, err(e));
     const auto& w = x->engine.wire();
     Json j;
     j.begin().num("sampleRate", w.sampleRate).num("channels", w.channels).num("validBits", w.validBits)
-        .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).end();
+        .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).boolean("resampled", w.resampled)
+        .boolean("dsdToPcm", w.dsdToPcm).num("sourceRate", w.sourceRate).str("conversion", x->engine.conversion()).end();
     return S(env, j.text());
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetVolume(JNIEnv*, jclass, jlong h, jdouble gain) {
+    H(h)->engine.setVolume(gain);
+}
+
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbVolume(JNIEnv* env, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    return S(env, x->usb ? x->usb->volumeJson() : std::string("{\"available\":false}"));
+}
+
+JNIEXPORT jboolean JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbSetVolume(JNIEnv*, jclass, jlong h, jdouble db) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    return x->usb && x->usb->setVolumeDb(db) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbAttach(JNIEnv* env, jclass, jlong h, jint fd, jbyteArray desc) {

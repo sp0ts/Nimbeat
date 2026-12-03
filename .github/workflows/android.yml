@@ -33,6 +33,18 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: engine/ffmpeg/build.sh all
 
+      # libsoxr (LGPL, remuestreo de D-15): igual que FFmpeg, desde el código fuente y en caché.
+      - name: Caché de libsoxr
+        id: soxr-cache
+        uses: actions/cache@v4
+        with:
+          path: engine/soxr/out
+          key: soxr-${{ runner.os }}-${{ hashFiles('engine/soxr/build.sh') }}
+
+      - name: Compilar libsoxr
+        if: steps.soxr-cache.outputs.cache-hit != 'true'
+        run: PATH="$ANDROID_HOME/cmake/3.31.6/bin:$PATH" engine/soxr/build.sh all
+
       # Las pruebas generan sus archivos de audio con el ffmpeg del sistema.
       - name: Pruebas del motor (host, con sanitizers)
         run: |

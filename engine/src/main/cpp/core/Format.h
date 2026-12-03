@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace nimbeat {
 
@@ -15,7 +16,7 @@ struct SourceFormat {
     uint64_t totalFrames = 0;    // PCM: frames. DSD: bytes por canal (8 bits DSD cada uno).
     uint32_t bitrate = 0;        // bits por segundo según el archivo (0 si no se conoce).
     bool floatSource = false;
-    bool lossless = true;        // false para MP3, AAC, Opus, Vorbis.    // el decodificador entrega float (formatos con pérdida): se pasa a 32 bits.
+    bool lossless = true;        // false para MP3, AAC, Opus, Vorbis (el decodificador entrega float: se pasa a 32 bits).
     std::string codec;
 };
 
@@ -36,6 +37,16 @@ struct WireFormat {
     bool dop = false;
     bool nativeDsd = false;
     uint32_t dsdRate = 0;
+    // Conversión en el motor (D-15, D-30): la salida no admite el formato original.
+    uint32_t sourceRate = 0;     // frecuencia original si se remuestrea (PCM) o frecuencia de bits si es DSD → PCM
+    bool resampled = false;
+    bool dsdToPcm = false;
+};
+
+// Lo que acepta la salida elegida. Sin frecuencias = acepta cualquiera (USB directo).
+struct OutputCaps {
+    std::vector<uint32_t> rates;
+    bool dsdToPcm = false;       // DSD convertido a PCM en vez de DoP o nativo
 };
 
 }  // namespace nimbeat
