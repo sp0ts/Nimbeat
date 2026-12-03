@@ -6,16 +6,16 @@ Leyenda: ⬜ pendiente · 🟦 en curso · ✅ hecho
 
 ---
 
-## Fase 0: Prueba técnica de los riesgos 🟦
+## Fase 0: Prueba técnica de los riesgos 🟦 (0a ✅, 0b pospuesta)
 Objetivo: validar lo difícil **antes** de construir encima.
 
 App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2.
 
-**0a. Samsung S24 + FiiO Q11 (ahora)**
+**0a. Samsung S24 + FiiO Q11 ✅ (cerrada el 2026-12-03)**
 - USB directo: PCM 16/44,1, 24/96 y 24/192, DoP y DSD nativo.
 - Bit-perfect oficial de Android 14+ (D-21), con DoP como prueba de integridad (D-73).
 - Robustez: desconectar y reconectar el DAC, negar el permiso, formatos no admitidos.
-- **Resultados (2026-12-02 y 03):** ✅ USB directo PCM cumple el criterio (24/96 completo, 0 silencios, frecuencia confirmada). ✅ DSD nativo hasta DSD256. ✅ DoP DSD128 (bit-perfect verificado). ❌ El S24 no ofrece el bit-perfect de Android con el Q11 (D-21). ❌ Android no recupera el DAC sin reconectar el cable, de ahí los modos de D-27. Pendiente (Lab 0.0.4): modo compartido sin remuestreo y dos pruebas de robustez.
+- **Resultados (2026-12-02 y 03):** ✅ USB directo PCM cumple el criterio (24/96 completo, 0 silencios, frecuencia confirmada). ✅ DSD nativo hasta DSD256. ✅ DoP DSD128 (bit-perfect verificado). ✅ Modo compartido sin remuestreo a 44,1 y 96 kHz (`dumpsys`). ✅ Robustez (desconexión del cable, permiso negado, audio atascado). ❌ El S24 no ofrece el bit-perfect de Android con el Q11 (D-21). ❌ Android no recupera el DAC sin reconectar el cable, de ahí los modos de D-27.
 - **Criterio para seguir con el driver propio:** FLAC 24/96 varios minutos sin silencios y con la frecuencia confirmada por el DAC. Si tras dos rondas de ajustes no se logra, plan B: portar el núcleo del driver de decent-player (MIT) como salida de nuestro motor.
 
 **0b. LG G7/V50 y segundo DAC (pospuesta)**
