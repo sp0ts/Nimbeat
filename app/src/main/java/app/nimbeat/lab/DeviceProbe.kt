@@ -29,7 +29,7 @@ object DeviceProbe {
             appendLine("   canales: ${d.channelCounts.takeIf { it.isNotEmpty() }?.joinToString() ?: "cualquiera"}")
             if (Build.VERSION.SDK_INT >= 34) {
                 val mixers = runCatching { am.getSupportedMixerAttributes(d) }.getOrDefault(emptyList())
-                if (mixers.isNotEmpty()) appendLine("   mezcladores: ${mixers.joinToString(" | ") { AndroidOutput.describe(it) }}")
+                if (mixers.isNotEmpty()) appendLine("   mezcladores: ${AndroidOutput.mixerSummary(mixers)}")
             }
             if (d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                 d.type == AudioDeviceInfo.TYPE_USB_DEVICE || d.type == AudioDeviceInfo.TYPE_USB_HEADSET

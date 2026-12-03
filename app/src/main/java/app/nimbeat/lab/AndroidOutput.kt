@@ -68,18 +68,23 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
                 report.put("bitPerfect", "Elige un dispositivo de salida")
             } else {
                 val supported = am.getSupportedMixerAttributes(device)
-                report.put("mixerAttributesSupported", supported.joinToString(" | ") { describe(it) })
-                val match = supported.firstOrNull {
-                    it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
-                        it.format.sampleRate == rate && it.format.encoding == encoding &&
-                        it.format.channelCount == channels
+                val bp = supported.filter { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+                report.put("mixerAttributesSupported", mixerSummary(supported))
+                val match = bp.firstOrNull {
+                    it.format.sampleRate == rate && it.format.encoding == encoding && it.format.channelCount == channels
                 }
-                if (match != null) {
-                    val ok = am.setPreferredMixerAttributes(attrs, device, match)
-                    mixerDevice = device
-                    report.put("bitPerfect", if (ok) "Solicitado: ${describe(match)}" else "El sistema rechazó la solicitud")
-                } else {
-                    report.put("bitPerfect", "No hay mezclador bit-perfect para este formato en este dispositivo")
+                when {
+                    bp.isEmpty() -> report.put("bitPerfect",
+                        "No disponible: ${deviceName(device)} no ofrece mezclador bit-perfect en este equipo " +
+                            "(solo \"normal\"). Android mezcla y puede remuestrear: no es bit-perfect.")
+                    match == null -> report.put("bitPerfect",
+                        "No hay mezclador bit-perfect para ${rate} Hz ${encodingName(encoding)}. Sí lo hay para: " +
+                            bp.map { describe(it) }.distinct().joinToString(" | "))
+                    else -> {
+                        val ok = am.setPreferredMixerAttributes(attrs, device, match)
+                        mixerDevice = device
+                        report.put("bitPerfect", if (ok) "Bit-perfect solicitado (D-73): ${describe(match)}" else "El sistema rechazó la solicitud")
+                    }
                 }
             }
         }
@@ -155,6 +160,18 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
     }
 
     companion object {
+        fun isUsb(d: AudioDeviceInfo) =
+            d.type == AudioDeviceInfo.TYPE_USB_DEVICE || d.type == AudioDeviceInfo.TYPE_USB_HEADSET
+
+        /** Lista de mezcladores sin repetir, con un resumen de si alguno es bit-perfect. */
+        @SuppressLint("NewApi")
+        fun mixerSummary(list: List<AudioMixerAttributes>): String {
+            if (list.isEmpty()) return "ninguno"
+            val distinct = list.map { describe(it) }.distinct()
+            val anyBp = list.any { it.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT }
+            return (if (anyBp) "" else "[ninguno es bit-perfect] ") + distinct.joinToString(" | ")
+        }
+
         fun deviceName(d: AudioDeviceInfo) = "${d.productName} · ${typeName(d.type)} (#${d.id})"
 
         fun typeName(t: Int) = when (t) {

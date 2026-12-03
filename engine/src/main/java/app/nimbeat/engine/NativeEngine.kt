@@ -19,6 +19,9 @@ class NativeEngine : AutoCloseable {
         nativeReadWire(handle, buffer, maxBytes, container.code)
     fun stats(): String = nativeStats(handle)
 
+    /** Devuelve el DAC al driver de audio del sistema. Llamar después de soltar las interfaces y antes de cerrar la conexión. */
+    fun usbReconnectKernel(fd: Int, interfaces: IntArray): String = nativeUsbReconnectKernel(fd, interfaces)
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -41,5 +44,6 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeStop(h: Long)
         @JvmStatic external fun nativeReadWire(h: Long, buf: ByteBuffer, max: Int, container: Int): Int
         @JvmStatic external fun nativeStats(h: Long): String
+        @JvmStatic external fun nativeUsbReconnectKernel(fd: Int, interfaces: IntArray): String
     }
 }

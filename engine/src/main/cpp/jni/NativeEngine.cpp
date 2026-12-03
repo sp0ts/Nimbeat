@@ -1,4 +1,8 @@
 #include <jni.h>
+#include <linux/usbdevice_fs.h>
+#include <sys/ioctl.h>
+#include <cerrno>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -96,6 +100,28 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStats(JNIEn
     if (x->usb) s += ",\"usb\":" + x->usb->statsJson();
     s += "}";
     return S(env, s);
+}
+
+// Pide al kernel que vuelva a conectar su driver de audio (snd-usb-audio) a cada interfaz,
+// para que Android recupere el DAC sin desconectar el cable. Las interfaces deben estar ya liberadas.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbReconnectKernel(JNIEnv* env, jclass, jint fd, jintArray ifaces) {
+    jsize n = env->GetArrayLength(ifaces);
+    std::string out;
+    jint* ids = env->GetIntArrayElements(ifaces, nullptr);
+    for (jsize k = 0; k < n; ++k) {
+        usbdevfs_ioctl cmd{};
+        cmd.ifno = ids[k];
+        cmd.ioctl_code = USBDEVFS_CONNECT;
+        cmd.data = nullptr;
+        int r = ioctl(fd, USBDEVFS_IOCTL, &cmd);
+        out += "interfaz " + std::to_string(ids[k]) + ": ";
+        if (r >= 0) out += "driver del sistema reconectado";
+        else if (errno == EBUSY) out += "ya tenía su driver (Android lo reconectó)";
+        else out += std::string("error ") + std::strerror(errno);
+        out += "\n";
+    }
+    env->ReleaseIntArrayElements(ifaces, ids, JNI_ABORT);
+    return S(env, out);
 }
 
 }  // extern "C"

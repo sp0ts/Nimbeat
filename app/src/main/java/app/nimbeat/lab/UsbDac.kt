@@ -66,6 +66,28 @@ class UsbDac(private val context: Context) {
         return conn.fileDescriptor to conn.rawDescriptors
     }
 
+    /**
+     * Devuelve el DAC a Android sin desconectar el cable: suelta las interfaces de audio y pide al kernel que
+     * vuelva a conectar su driver. [reconnect] recibe (fd, interfaces) y hace el ioctl USBDEVFS_CONNECT.
+     * Antes de llamarla hay que detener la salida USB del motor.
+     */
+    fun releaseToSystem(reconnect: (Int, IntArray) -> String): String {
+        val c = connection ?: return "No había un DAC tomado por Nimbeat."
+        val d = device ?: return "No había un DAC tomado por Nimbeat."
+        val audio = (0 until d.interfaceCount).map { d.getInterface(it) }
+            .filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO && it.alternateSetting == 0 }
+        val sb = StringBuilder()
+        for (intf in audio) {
+            val ok = runCatching { c.releaseInterface(intf) }.getOrDefault(false)
+            sb.append("interfaz ${intf.id}: ${if (ok) "liberada" else "no se pudo liberar"}\n")
+        }
+        sb.append(reconnect(c.fileDescriptor, audio.map { it.id }.toIntArray()))
+        c.close()
+        connection = null
+        device = null
+        return sb.toString().trimEnd()
+    }
+
     fun close() {
         connection?.let { c ->
             device?.let { d ->

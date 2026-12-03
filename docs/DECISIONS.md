@@ -37,13 +37,14 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 
 | ID | Salida | Uso | Bit-perfect |
 |---|---|---|---|
-| D-20 | **USB directo** (driver propio, `usbdevfs` + USB Audio Class 1 y 2, transferencias isócronas con endpoint de *feedback* asíncrono) | **Camino principal con DAC USB**, en todos los teléfonos desde Android 9 | ✅ PCM, DoP y DSD nativo |
-| D-21 | **Android bit-perfect** (Android 14+, `AudioMixerAttributes` con `MIXER_BEHAVIOR_BIT_PERFECT`) | Alternativa más liviana donde el fabricante lo implemente (a verificar en el S24) | ✅ PCM; DoP por verificar |
+| D-20 | **USB directo** (driver propio, `usbdevfs` + USB Audio Class 1 y 2, transferencias isócronas con endpoint de *feedback* asíncrono) | **Camino principal con DAC USB**, en todos los teléfonos desde Android 9 | ✅ PCM, DoP y DSD nativo. **Verificado en S24 + Q11** (2026-12-02): PCM 16/44,1, 24/88,2 y 24/96 sin silencios y con la frecuencia confirmada por el DAC |
+| D-21 | **Android bit-perfect** (Android 14+, `AudioMixerAttributes` con `MIXER_BEHAVIOR_BIT_PERFECT`) | Alternativa más liviana donde el fabricante lo implemente. **No disponible en el S24 con el Q11** (2026-12-02): Samsung solo anuncia mezcladores "normal" y no ofrece 88,2 ni 176,4 kHz. En ese equipo el único camino bit-perfect es D-20 | ✅ PCM donde exista; DoP por verificar |
 | D-22 | **Android sistema** (AAudio vía Oboe, float) | Altavoz, auriculares con cable, Bluetooth, DAC sin modo exclusivo | ❌ (lo indica la ruta de señal) |
 | D-23 | **Chromecast** (Cast SDK) | El teléfono sirve el audio con un servidor HTTP local, o el receptor lo lee directamente del enlace de la nube | ❌ Máximo 24/96, sin DSD (se convierte a PCM) |
 | D-24 | **UPnP/DLNA** (punto de control: se le ordena a un renderizador que reproduzca) | Servidor HTTP local que entrega el archivo original o una conversión si el renderizador no admite el formato | Depende del renderizador |
 
 - D-25: El driver USB se escribe nuevo, tomando como **referencia** el driver de *decent-player* (MIT) que trae Mod Aurora (`decent/decent-usb-audio-driver`). Si se reutiliza código de ahí, se mantiene el aviso de licencia MIT.
+- D-27: **Devolver el DAC a Android.** Al tomar el DAC en USB directo, Android pierde el dispositivo. Al pasar a una salida Android (o al soltarlo a mano), Nimbeat detiene su salida USB, suelta las interfaces y pide al kernel reconectar su driver de audio (`USBDEVFS_CONNECT`), sin desconectar el cable. Motivo: en la prueba del 2026-12-02 las salidas Android quedaron en silencio porque el DAC seguía tomado.
 - D-26: **Volumen con bit-perfect:** se usa el volumen por hardware del DAC (control de *Feature Unit* de UAC). Si el DAC no lo tiene, el volumen queda fijo o el usuario elige perder el bit-perfect con un aviso claro.
 
 ## 4. Formatos especiales
@@ -139,4 +140,9 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 - [ ] Fase 0 en LG G7/V50 y con el segundo DAC (ALC5686): **pospuesta** por decisión del usuario (2026-12-03). La fase 0 se cierra por ahora con el Samsung S24 y el FiiO Q11. `minSdk 28` se mantiene.
 
 - [ ] Maqueta de navegación y pantallas (herramienta: Figma; ver la conversación del 2026-12-02).
-- [ ] Resultados de la fase 0 (bit-perfect en el S24, Quad DAC en el G7, DSD nativo en el Q11).
+- [ ] Resultados de la fase 0:
+  - [x] USB directo PCM en S24 + Q11: criterio de la fase 0a cumplido (FLAC 24/96 de 516,9 s, 0 silencios, frecuencia confirmada y medida 96000, 0 feedback rechazados, 0 URB con error).
+  - [x] Bit-perfect de Android en el S24: no disponible con el Q11 (ver D-21).
+  - [ ] DoP y DSD nativo en el Q11 (el Q11 anuncia alt 4 `RAW_DATA` de 32 bits, DSD nativo estándar).
+  - [ ] Salidas Android después de devolver el DAC (D-27) y pruebas de robustez.
+  - [ ] Quad DAC en el G7 (fase 0b, pospuesta).

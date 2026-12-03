@@ -4,7 +4,7 @@ Nimbeat Lab es una app de laboratorio, no el reproductor. Sirve para comprobar l
 
 ## Antes de empezar
 
-1. **Instala el APK** en el S24 (`nimbeat-lab-0.0.2.apk`). Android pedirá permitir apps de origen desconocido. Si ya tenías la 0.0.1, se instala encima.
+1. **Instala el APK** en el S24 (`nimbeat-lab-0.0.3.apk`). Android pedirá permitir apps de origen desconocido. Si ya tenías otra versión, se instala encima. **Antes de instalar, cierra Nimbeat Lab por completo** (desde Recientes) para que suelte el DAC.
 2. **Copia al teléfono** (en Descargas, por ejemplo) estos archivos de tu biblioteca:
    - un FLAC 16 bit / 44,1 kHz;
    - un FLAC 24 bit / 96 kHz de **al menos 5 minutos** (para la prueba larga);
@@ -24,7 +24,7 @@ Nimbeat Lab es una app de laboratorio, no el reproductor. Sirve para comprobar l
 ## Prueba 1: USB directo (nuestro driver)
 
 1. Conecta el Q11 al S24 y abre Nimbeat Lab. Elige **USB directo** y toca **Conectar DAC USB**. Acepta el permiso.
-   - En el informe aparecen los *alt settings*, formatos y frecuencias del Q11. Desde ese momento Android deja de usar el DAC.
+   - En el informe aparecen los *alt settings*, formatos y frecuencias del Q11. Desde ese momento Android deja de usar el DAC, hasta que toques **Liberar DAC** o elijas una salida Android.
 2. **Prueba larga (la más importante):** reproduce el **FLAC 24/96 completo** (5 minutos o más). Al final anota cuántos silencios hubo y si escuchaste algún clic o corte.
 3. Reproduce unos 30 segundos de **FLAC 16/44,1** y de **FLAC 24/192**.
 4. **DSD por DoP:** elige el DSF, modo DSD **DoP** → Reproducir. Haz lo mismo con el DFF y el DSD128, si tienes.
@@ -33,11 +33,13 @@ Nimbeat Lab es una app de laboratorio, no el reproductor. Sirve para comprobar l
 
 ## Prueba 2: bit-perfect oficial de Android
 
-1. **Desconecta y vuelve a conectar el Q11**, para que Android lo recupere después de la prueba 1.
-2. Elige **Android bit-perfect** → **Actualizar dispositivos** → elige el **Q11 (USB)**.
-3. Reproduce 30 segundos de **FLAC 24/96** y de **FLAC 16/44,1**. En el informe mira `bitPerfect`, `mixerAttributesSupported` y `activeMixer`.
-4. Reproduce el **DSF en DoP**. Si suena música (no ruido), el modo bit-perfect de Samsung entrega el audio intacto.
-5. Para comparar, repite el paso 3 con **Android normal**.
+Ya sabemos que el S24 no ofrece mezclador bit-perfect con el Q11. Esta prueba ahora comprueba que **Android recupera el DAC** sin desconectar el cable y que las salidas Android suenan.
+
+1. Viniendo de la prueba 1, **sin desconectar el cable**, elige **Android bit-perfect**. La app suelta el Q11 sola: en el informe aparecen "DAC devuelto a Android" y, unos 2 segundos después, "Salidas USB de Android tras liberar". El Q11 debe quedar elegido solo.
+2. Reproduce 30 segundos de **FLAC 24/96** y de **FLAC 16/44,1**. Anota si suena. En el informe mira `bitPerfect`, `trackSampleRate` y `routedDevice`.
+3. Con el volumen **muy bajo**, reproduce el **DSF en DoP**. Lo esperado en el S24 es **ruido**, porque Android mezcla y altera los marcadores DoP. Detén apenas lo oigas: confirma que esa ruta no es bit-perfect.
+4. Repite el paso 2 con **Android normal**.
+5. Vuelve a **USB directo** → **Conectar DAC USB** y reproduce unos segundos. Luego toca **Liberar DAC** y comprueba que el Q11 vuelve a sonar con **Android normal**.
 
 ## Prueba 3: robustez
 
