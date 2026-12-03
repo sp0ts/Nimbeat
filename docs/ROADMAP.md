@@ -15,7 +15,7 @@ App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: 
 - USB directo: PCM 16/44,1, 24/96 y 24/192, DoP y DSD nativo.
 - Bit-perfect oficial de Android 14+ (D-21), con DoP como prueba de integridad (D-73).
 - Robustez: desconectar y reconectar el DAC, negar el permiso, formatos no admitidos.
-- **Resultados (2026-12-02):** ✅ USB directo PCM cumple el criterio (24/96 completo, 0 silencios, frecuencia confirmada). ❌ El S24 no ofrece el bit-perfect de Android con el Q11 (D-21). Pendiente: DoP, DSD nativo, salidas Android tras devolver el DAC (D-27) y robustez.
+- **Resultados (2026-12-02):** ✅ USB directo PCM cumple el criterio (24/96 completo, 0 silencios, frecuencia confirmada). ❌ El S24 no ofrece el bit-perfect de Android con el Q11 (D-21). ✅ DSD256 nativo (MSB primero) sin silencios. ❌ Android no recupera el DAC sin reconectar el cable (D-27). Pendiente: DoP con DSD64/128 y dos pruebas de robustez.
 - **Criterio para seguir con el driver propio:** FLAC 24/96 varios minutos sin silencios y con la frecuencia confirmada por el DAC. Si tras dos rondas de ajustes no se logra, plan B: portar el núcleo del driver de decent-player (MIT) como salida de nuestro motor.
 
 **0b. LG G7/V50 y segundo DAC (pospuesta)**

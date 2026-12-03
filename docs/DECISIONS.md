@@ -143,6 +143,8 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 - [ ] Resultados de la fase 0:
   - [x] USB directo PCM en S24 + Q11: criterio de la fase 0a cumplido (FLAC 24/96 de 516,9 s, 0 silencios, frecuencia confirmada y medida 96000, 0 feedback rechazados, 0 URB con error).
   - [x] Bit-perfect de Android en el S24: no disponible con el Q11 (ver D-21).
-  - [ ] DoP y DSD nativo en el Q11 (el Q11 anuncia alt 4 `RAW_DATA` de 32 bits, DSD nativo estándar).
-  - [ ] Salidas Android después de devolver el DAC (D-27) y pruebas de robustez.
+  - [x] DSD nativo en el Q11 (2026-12-03): DSD256 por el alt 4 `RAW_DATA` con orden **MSB primero** ("Nativo A") suena bien; 0 silencios, frecuencia confirmada 352800 y medida 352799,9. LSB primero ("Nativo B") da ruido, como se esperaba. Por revisar: un "tick" ocasional que puede ser de los audífonos o del archivo (comparar con otra app y otros audífonos).
+  - [ ] DoP: DSD256 no cabe en DoP con el Q11 (necesita PCM a 705,6 kHz y el Q11 llega a 384 kHz). Falta probar DoP con DSD64 o DSD128.
+  - [x] Devolver el DAC a Android sin desconectar el cable (D-27): **no funciona en el S24**. Android sigue mostrando el mismo dispositivo, pero no le saca audio hasta que se reconecta el cable. Propuesta de cambio de D-27 en conversación.
+  - [x] Robustez: desconectar en USB directo (la app se detiene sin cerrarse) y permiso negado, bien. Faltan: desconectar en salida Android y archivo mono o multicanal.
   - [ ] Quad DAC en el G7 (fase 0b, pospuesta).
