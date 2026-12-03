@@ -151,6 +151,10 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
   - [x] DSD nativo en el Q11 (2026-12-03): DSD256 por el alt 4 `RAW_DATA` con orden **MSB primero** ("Nativo A") suena bien; 0 silencios, frecuencia confirmada 352800 y medida 352799,9. LSB primero ("Nativo B") da ruido, como se esperaba. Por revisar: un "tick" ocasional que puede ser de los audífonos o del archivo (comparar con otra app y otros audífonos).
   - [x] DoP en el Q11 (2026-12-03): DSD128 a 352,8 kHz suena bien, frecuencia confirmada y 0 silencios. Es el nivel **"Bit-perfect verificado"** de D-73. DSD256 no cabe en DoP con el Q11 (necesitaría PCM a 705,6 kHz y el Q11 llega a 384 kHz); va por DSD nativo.
   - [x] Devolver el DAC a Android sin desconectar el cable (D-27): **no funciona en el S24**. Android sigue mostrando el mismo dispositivo, pero no le saca audio hasta que se reconecta el cable. Ver la nueva D-27 (modos Exclusivo, Compartido y Automático).
-  - [ ] Modo compartido en el S24: confirmar que pedir el mezclador a la frecuencia del archivo evita el remuestreo (Lab 0.0.4).
-  - [x] Robustez: desconectar en USB directo (la app se detiene sin cerrarse) y permiso negado, bien. Faltan: desconectar en salida Android y archivo mono o multicanal.
+  - [ ] Modo compartido en el S24: confirmar que pedir el mezclador a la frecuencia del archivo evita el remuestreo (Lab 0.0.5).
+    - Lab 0.0.4 (`dumpsys media.audio_flinger`, 2026-12-03): sin mezclador preferido, Samsung abre el Q11 **fijo a 48 kHz y 24 bits** y remuestrea (un FLAC 24/96 salía a 48 kHz), con su cadena de efectos (SoundAlive / SoundBooster) en esa salida. La solicitud del mezclador falló por un error nuestro: faltaba el permiso `MODIFY_AUDIO_SETTINGS`.
+    - Android sigue viendo el Q11 como `card=1;device=0` después de liberarlo; la lista de tarjetas del kernel no es accesible para las apps.
+  - [x] Aviso de audio atascado (D-27): funciona (1,3 s en 4,1 s tras liberar el DAC).
+  - [x] Robustez: desconectar en compartido detiene la reproducción; desconectar en exclusivo avisa "DAC desconectado" y se reconecta bien. El archivo mono o multicanal se resuelve en la fase 1 (el motor duplicará mono a estéreo).
+  - [x] Robustez: desconectar en USB directo (la app se detiene sin cerrarse) y permiso negado, bien.
   - [ ] Quad DAC en el G7 (fase 0b, pospuesta).

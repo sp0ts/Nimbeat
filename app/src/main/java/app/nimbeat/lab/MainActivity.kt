@@ -358,7 +358,8 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                         val title = "Reproducir ${fileName ?: ""} · ${output.label} · DSD ${dsd.label}"
                         if (output == Output.USB) {
                             val r = JSONObject(engine.usbStart(altText.toIntOrNull() ?: -1))
-                            if (r.has("error")) r.put("error", friendlyError(r.getString("error")))
+                            if (r.has("error")) r.put("error", friendlyError(r.getString("error")).let {
+                                if (it == "No hay un DAC USB conectado") "$it: toca \"Conectar DAC USB\" primero." else it })
                             add(title, "Formato de cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
                             if (!r.has("error")) { playStartMs = System.currentTimeMillis(); stallWarned = false; playing = true; playingOutput = Output.USB } else engine.stop()
                         } else {

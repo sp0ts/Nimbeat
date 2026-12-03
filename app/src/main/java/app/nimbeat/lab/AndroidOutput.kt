@@ -81,7 +81,7 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
                     val ok = am.setPreferredMixerAttributes(attrs, device, pick)
                     mixerDevice = device
                     report.put("mezclador", when {
-                        !ok -> "El sistema rechazó la solicitud"
+                        !ok -> "El sistema rechazó la solicitud de ${describe(pick)}"
                         bitPerfect -> "Bit-perfect solicitado (D-73): ${describe(pick)}"
                         else -> "Sin remuestreo solicitado (no bit-perfect): ${describe(pick)}"
                     })
