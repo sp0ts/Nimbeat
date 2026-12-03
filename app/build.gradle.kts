@@ -5,23 +5,23 @@ plugins {
 }
 
 android {
-    namespace = "app.nimbeat.lab"
+    namespace = "app.nimbeat"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        // Fase 0: app de laboratorio. Usa un ID propio para no ocupar app.nimbeat (D-04).
-        applicationId = "app.nimbeat.lab"
+        applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.0.5-lab"
+        versionCode = 1
+        versionName = "0.1.0-dev1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Mientras no haya firma de publicación (fase 7), el APK de prueba se firma con la clave de depuración.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

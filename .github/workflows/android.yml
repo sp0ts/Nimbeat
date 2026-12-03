@@ -11,9 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pruebas del motor (host, con sanitizers)
-        run: engine/src/test/cpp/run.sh
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,12 +21,35 @@ jobs:
       - name: Instalar NDK y CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.31.6" "platforms;android-36"
 
+      # FFmpeg se compila desde el código fuente (LGPL, solo audio) y se guarda en caché según el script.
+      - name: Caché de FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: engine/ffmpeg/out
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('engine/ffmpeg/build.sh') }}
+
+      - name: Compilar FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: engine/ffmpeg/build.sh all
+
+      # Las pruebas generan sus archivos de audio con el ffmpeg del sistema.
+      - name: Pruebas del motor (host, con sanitizers)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          engine/src/test/cpp/run.sh
+
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Compilar APK
-        run: ./gradlew :app:assembleRelease --console=plain
+      - name: Compilar APKs
+        run: ./gradlew :app:assembleRelease :lab:assembleRelease --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbeat-apk
+          path: app/build/outputs/apk/release/app-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: nimbeat-lab-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: lab/build/outputs/apk/release/lab-release.apk

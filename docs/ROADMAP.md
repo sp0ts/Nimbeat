@@ -9,7 +9,7 @@ Leyenda: ⬜ pendiente · 🟦 en curso · ✅ hecho
 ## Fase 0: Prueba técnica de los riesgos 🟦 (0a ✅, 0b pospuesta)
 Objetivo: validar lo difícil **antes** de construir encima.
 
-App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2.
+App de laboratorio **Nimbeat Lab** (ahora en `lab/`) y motor (`engine/`). Instrucciones: [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2.
 
 **0a. Samsung S24 + FiiO Q11 ✅ (cerrada el 2026-12-03)**
 - USB directo: PCM 16/44,1, 24/96 y 24/192, DoP y DSD nativo.
@@ -21,8 +21,14 @@ App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: 
 **0b. LG G7/V50 y segundo DAC (pospuesta)**
 - USB directo en Android 9, 10 y 11; Quad DAC (sonda, AAudio exclusivo, comparación con UAPP, `dumpsys media.audio_flinger`); DAC ALC5686.
 
-## Fase 1: Motor de audio ⬜ (aprobada el 2026-12-03)
+## Fase 1: Motor de audio 🟦 (aprobada el 2026-12-03)
 Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisional (carpeta del teléfono → cola → reproducción y ruta de señal); Nimbeat Lab sigue como app de diagnóstico. FFmpeg para todo el PCM (D-12). Incluye conversión de DSD a PCM, remuestreo con libsoxr y volumen (D-26) porque los modos de D-27 los necesitan. Orden: **1a** núcleo del motor → **1b** cola, gapless y seek → **1c** modos del DAC y volumen → **1d** sesión multimedia y ruta de señal.
+
+**1a. Núcleo del motor 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1a.md`](fase1/PRUEBAS-1a.md)
+- FFmpeg 8.0.4 (LGPL, solo audio) para todo el PCM; lectores propios de DSF y DFF. Mono se duplica a estéreo; más de 2 canales da un error claro.
+- Salidas: Exclusivo (USB directo), Compartido (AAudio pidiendo el mezclador a la frecuencia del archivo) y Sistema (AAudio).
+- App real `app.nimbeat` 0.1.0-dev1 con pantalla provisional (archivo, salida, ruta de señal, estadísticas e informe). Nimbeat Lab pasa al módulo `lab/`.
+- Pruebas en el PC: decodificación exacta bit a bit de FLAC, ALAC, WavPack, AIFF, W64, TTA y WAV; duración exacta de MP3, Opus, Vorbis y AAC.
 
 - Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).
 - Interfaz de salida común y las salidas USB directo, Android bit-perfect y Android sistema.

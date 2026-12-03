@@ -9,3 +9,5 @@ captures/
 *.apk
 *.keystore
 *.jks
+/engine/ffmpeg/out/
+/engine/ffmpeg/.build/

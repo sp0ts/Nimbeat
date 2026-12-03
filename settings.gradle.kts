@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Nimbeat"
-include(":app", ":engine")
+include(":app", ":lab", ":engine")

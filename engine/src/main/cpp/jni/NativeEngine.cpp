@@ -8,6 +8,7 @@
 #include <string>
 #include "core/Json.h"
 #include "engine/Engine.h"
+#include "output/AAudioOutput.h"
 #include "output/UsbAudioOutput.h"
 
 using namespace nimbeat;
@@ -17,6 +18,13 @@ struct Handle {
     std::mutex lock;
     Engine engine;
     std::unique_ptr<UsbAudioOutput> usb;
+    std::unique_ptr<AAudioOutput> android;
+    std::string lastStats = "{}";
+    // Antes de tocar el motor (abrir o preparar), ninguna salida puede estar leyendo de él.
+    void stopOutputs() {
+        if (android) android->stop();
+        if (usb) usb->stop();
+    }
 };
 Handle* H(jlong h) { return reinterpret_cast<Handle*>(h); }
 jstring S(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_str()); }
@@ -31,7 +39,7 @@ JNIEXPORT jlong JNICALL Java_app_nimbeat_engine_NativeEngine_nativeCreate(JNIEnv
 
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDestroy(JNIEnv*, jclass, jlong h) {
     auto* x = H(h);
-    if (x->usb) x->usb->stop();
+    x->stopOutputs();
     x->engine.stop();
     delete x;
 }
@@ -39,13 +47,14 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDestroy(JNIEnv
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JNIEnv* env, jclass, jlong h, jint fd) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
-    if (x->usb) x->usb->stop();
+    x->stopOutputs();
     return S(env, x->engine.openFile(fd));
 }
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNIEnv* env, jclass, jlong h, jint dsdMode) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
+    x->stopOutputs();
     std::string e;
     if (!x->engine.prepare(static_cast<DsdMode>(dsdMode), e)) return S(env, err(e));
     const auto& w = x->engine.wire();
@@ -84,8 +93,20 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbStart(JN
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStop(JNIEnv*, jclass, jlong h) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
-    if (x->usb) x->usb->stop();
+    x->stopOutputs();
+    x->android.reset();
     x->engine.stop();
+}
+
+// Salida de Android (AAudio). deviceId 0 = la que elija el sistema. container: ver NativeEngine.Container.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeAndroidStart(JNIEnv* env, jclass, jlong h, jint deviceId, jint container) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    x->stopOutputs();
+    x->android = std::make_unique<AAudioOutput>(deviceId, static_cast<Container>(container));
+    std::string e;
+    if (!x->android->start(&x->engine, e)) { x->android.reset(); return S(env, err(e)); }
+    return S(env, x->android->statsJson());
 }
 
 JNIEXPORT jint JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReadWire(JNIEnv* env, jclass, jlong h, jobject buffer, jint maxBytes, jint container) {
@@ -96,9 +117,14 @@ JNIEXPORT jint JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReadWire(JNIEn
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStats(JNIEnv* env, jclass, jlong h) {
     auto* x = H(h);
+    // Si otro hilo está abriendo o preparando (puede tardar), se devuelve el último informe en vez de esperar.
+    std::unique_lock<std::mutex> g(x->lock, std::try_to_lock);
+    if (!g.owns_lock()) return S(env, x->lastStats);
     std::string s = "{\"engine\":" + x->engine.statsJson();
     if (x->usb) s += ",\"usb\":" + x->usb->statsJson();
+    if (x->android) s += ",\"android\":" + x->android->statsJson();
     s += "}";
+    x->lastStats = s;
     return S(env, s);
 }
 

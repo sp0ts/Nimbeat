@@ -1,8 +1,12 @@
-// Pruebas del motor en el PC (sin Android ni hardware): lectores DSD, DoP, DSD nativo, PCM 24 bit y descriptores USB.
+// Pruebas del motor en el PC (sin Android ni hardware): lectores DSD, DoP, DSD nativo, decodificación con FFmpeg
+// (bit a bit en los formatos sin pérdida, duración exacta en los con pérdida), mono a estéreo y descriptores USB.
+// Los archivos de prueba se generan con el programa ffmpeg del sistema.
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
 #include <unistd.h>
 #include <cassert>
+#include <cmath>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -75,10 +79,10 @@ static int makeDff(size_t bytesPerChannel) {
 static std::vector<int32_t> drain(Engine& e, size_t frames) {
     std::vector<int32_t> out(frames * e.wire().channels);
     size_t done = 0;
-    for (int tries = 0; done < frames && tries < 2000; ++tries) {
+    for (int tries = 0; done < frames && tries < 20000; ++tries) {
         size_t avail = 0;
-        std::vector<int32_t> tmp(256 * e.wire().channels);
-        size_t want = std::min<size_t>(256, frames - done);
+        std::vector<int32_t> tmp(4096 * e.wire().channels);
+        size_t want = std::min<size_t>(4096, frames - done);
         // pull() rellena con silencio: esperamos a que haya datos reales.
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         avail = e.pull(tmp.data(), want);
@@ -189,6 +193,145 @@ static void testWav24() {
     printf("  WAV 24/96 → PCM 24 empaquetado y float32: %d muestras idénticas\n", frames * 2);
 }
 
+
+// ---- Formatos por FFmpeg ----
+
+static std::string tmpDir;
+
+static void writeFile(const std::string& path, const std::vector<uint8_t>& data) {
+    FILE* f = fopen(path.c_str(), "wb");
+    fwrite(data.data(), 1, data.size(), f);
+    fclose(f);
+}
+
+// WAV PCM entero con las muestras dadas (bits = 16 o 24).
+static std::vector<uint8_t> makeWav(const std::vector<int32_t>& s, int channels, int rate, int bits) {
+    const int bps = bits / 8;
+    const uint32_t dataBytes = (uint32_t)s.size() * bps;
+    std::vector<uint8_t> f;
+    auto tag = [&](const char* t) { f.insert(f.end(), t, t + 4); };
+    tag("RIFF"); put32le(f, 36 + dataBytes); tag("WAVE");
+    tag("fmt "); put32le(f, 16); f.push_back(1); f.push_back(0); f.push_back(channels); f.push_back(0);
+    put32le(f, rate); put32le(f, rate * channels * bps); f.push_back(channels * bps); f.push_back(0); f.push_back(bits); f.push_back(0);
+    tag("data"); put32le(f, dataBytes);
+    for (int32_t v : s) for (int b = 0; b < bps; ++b) f.push_back((v >> (8 * b)) & 0xFF);
+    return f;
+}
+
+static bool ffmpegConvert(const std::string& in, const std::string& out, const std::string& args) {
+    std::string cmd = "ffmpeg -hide_banner -loglevel error -y -i '" + in + "' " + args + " '" + out + "'";
+    return system(cmd.c_str()) == 0;
+}
+
+static std::vector<int32_t> decodeFile(const std::string& path, std::string& info, std::string* prepError = nullptr) {
+    int fd = open(path.c_str(), O_RDONLY);
+    Engine e;
+    info = e.openFile(fd);
+    close(fd);   // el motor duplica el descriptor
+    std::string err;
+    if (info.find("\"error\"") != std::string::npos) return {};
+    if (!e.prepare(DsdMode::DoP, err)) { if (prepError) *prepError = err; return {}; }
+    return drain(e, 1u << 24);
+}
+
+static std::vector<int32_t> refSignal(size_t frames, int channels, int bits, int rate) {
+    // Seno + ruido pseudoaleatorio + extremos: ejercita todos los bits.
+    std::vector<int32_t> v;
+    const int32_t maxv = (1 << (bits - 1)) - 1;
+    uint32_t r = 12345;
+    for (size_t i = 0; i < frames; ++i)
+        for (int c = 0; c < channels; ++c) {
+            r = r * 1664525u + 1013904223u;
+            double sine = 0.5 * sin(2 * M_PI * (440.0 + 110 * c) * i / rate);
+            int32_t s = (int32_t)(sine * maxv) + (int32_t)((r >> 8) % 2001) - 1000;
+            if (i == 10) s = maxv;
+            if (i == 11) s = -maxv - 1;
+            v.push_back(std::max(-maxv - 1, std::min(maxv, s)));
+        }
+    return v;
+}
+
+static void testLossless() {
+    struct Case { const char* name; const char* ext; const char* args; int bits; };
+    const Case cases[] = {
+        {"FLAC 24/96", "flac", "-c:a flac", 24}, {"ALAC 24/96 (m4a)", "m4a", "-c:a alac", 24},
+        {"WavPack 24/96", "wv", "-c:a wavpack -bits_per_raw_sample 24", 24}, {"AIFF 24/96", "aiff", "-c:a pcm_s24be", 24},
+        {"W64 24/96", "w64", "-c:a pcm_s24le", 24}, {"TTA 24/96", "tta", "-c:a tta", 24},
+        {"WAV 24/96", "wav", "-c:a copy", 24}, {"FLAC 16/44,1", "flac", "-c:a flac", 16},
+    };
+    for (const auto& c : cases) {
+        const int rate = c.bits == 24 ? 96000 : 44100;
+        const size_t frames = 30000;
+        auto ref = refSignal(frames, 2, c.bits, rate);
+        std::string src = tmpDir + "/ref" + std::to_string(c.bits) + ".wav";
+        writeFile(src, makeWav(ref, 2, rate, c.bits));
+        std::string out = tmpDir + "/test_" + std::to_string(c.bits) + "." + c.ext;
+        if (!ffmpegConvert(src, out, c.args)) { fprintf(stderr, "No se pudo generar %s\n", c.name); failures++; continue; }
+        std::string info;
+        auto v = decodeFile(out, info);
+        bool ok = v.size() == ref.size();
+        for (size_t i = 0; ok && i < ref.size(); ++i)
+            if (v[i] != (int32_t)((uint32_t)ref[i] << (32 - c.bits))) {
+                ok = false;
+                fprintf(stderr, "%s muestra %zu: %08x != %08x\n", c.name, i, v[i], ref[i] << (32 - c.bits));
+            }
+        CHECK(ok);
+        if (info.find("\"bits\":" + std::to_string(c.bits)) == std::string::npos) { fprintf(stderr, "%s informa otros bits: %s\n", c.name, info.c_str()); failures++; }
+        CHECK(info.find("\"lossless\":true") != std::string::npos);
+        printf("  %-18s → %zu muestras idénticas bit a bit\n", c.name, ref.size());
+    }
+}
+
+static void testMonoAndChannels() {
+    auto mono = refSignal(20000, 1, 16, 44100);
+    std::string src = tmpDir + "/mono.wav", out = tmpDir + "/mono.flac";
+    writeFile(src, makeWav(mono, 1, 44100, 16));
+    CHECK(ffmpegConvert(src, out, "-c:a flac"));
+    std::string info;
+    auto v = decodeFile(out, info);
+    bool ok = v.size() == mono.size() * 2;
+    for (size_t i = 0; ok && i < mono.size(); ++i)
+        if (v[2 * i] != (int32_t)((uint32_t)mono[i] << 16) || v[2 * i + 1] != v[2 * i]) ok = false;
+    CHECK(ok);
+    printf("  FLAC mono          → duplicado a estéreo, %zu frames idénticos\n", mono.size());
+
+    auto six = refSignal(4000, 6, 16, 48000);
+    src = tmpDir + "/six.wav"; out = tmpDir + "/six.flac";
+    writeFile(src, makeWav(six, 6, 48000, 16));
+    CHECK(ffmpegConvert(src, out, "-c:a flac"));
+    std::string prepError;
+    decodeFile(out, info, &prepError);
+    CHECK(prepError.find("6 canales") != std::string::npos);
+    printf("  FLAC 6 canales     → error claro: %s\n", prepError.c_str());
+}
+
+static void testLossy() {
+    struct Case { const char* name; const char* ext; const char* args; int rate; };
+    const Case cases[] = {
+        {"MP3 (LAME)", "mp3", "-c:a libmp3lame -b:a 256k", 44100}, {"AAC (m4a)", "m4a", "-c:a aac -b:a 256k", 44100},
+        {"Opus", "opus", "-c:a libopus -b:a 160k", 48000}, {"Vorbis", "ogg", "-c:a libvorbis -q:a 6", 44100},
+    };
+    for (const auto& c : cases) {
+        const size_t frames = (size_t)c.rate * 2 + 123;   // 2 s y un poco: no coincide con tamaños de bloque
+        auto ref = refSignal(frames, 2, 16, c.rate);
+        std::string src = tmpDir + "/lossy" + std::to_string(c.rate) + ".wav";
+        writeFile(src, makeWav(ref, 2, c.rate, 16));
+        std::string out = tmpDir + "/lossy." + std::string(c.ext);
+        if (!ffmpegConvert(src, out, c.args)) { fprintf(stderr, "No se pudo generar %s\n", c.name); failures++; continue; }
+        std::string info;
+        auto v = decodeFile(out, info);
+        const long got = (long)v.size() / 2, diff = got - (long)frames;
+        CHECK(info.find("\"lossless\":false") != std::string::npos);
+        CHECK(info.find("\"sampleRate\":" + std::to_string(c.rate)) != std::string::npos);
+        // Gapless: con los retardos del codificador recortados la duración debe ser exacta. Excepción: el
+        // muxer MP4 de ffmpeg guarda la duración en milisegundos, así que en AAC se tolera 1 ms.
+        const long tol = strcmp(c.ext, "m4a") == 0 ? c.rate / 1000 : 0;
+        CHECK(labs(diff) <= tol);
+        printf("  %-18s → %ld frames de %zu (%s)\n", c.name, got, frames,
+               diff == 0 ? "duración exacta" : labs(diff) <= tol ? "dentro de 1 ms" : "DIFERENCIA");
+    }
+}
+
 static void testDescriptors() {
     // Descriptor sintético de un DAC UAC2 típico (XMOS): alt 1 PCM 24/32, alt 2 PCM 16, alt 3 RAW_DATA (DSD nativo).
     std::vector<uint8_t> d = {
@@ -243,6 +386,12 @@ int main() {
     testNative(dsf, DsdMode::NativeMsbFirst, "DSF");
     testNative(dff, DsdMode::NativeLsbFirst, "DFF");
     testWav24();
+    char tmpl[] = "/tmp/nimbeat_testXXXXXX";
+    tmpDir = mkdtemp(tmpl);
+    testLossless();
+    testMonoAndChannels();
+    testLossy();
+    if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);

@@ -11,10 +11,15 @@
 
 namespace nimbeat {
 
-// Contenedores para la salida Android (AudioTrack).
+// Contenedores para la salida Android (AudioTrack o AAudio).
 enum class Container : int { S16 = 2, S24Packed = 3, S32 = 4, Float = 5 };
 
-// Tubería de la fase 0: un hilo decodifica y llena la cola; la salida consume a su ritmo (la salida es el reloj).
+inline size_t containerBytes(Container c) { return c == Container::S16 ? 2 : c == Container::S24Packed ? 3 : 4; }
+// Convierte muestras de cable (int32 justificado a la izquierda) al contenedor pedido. Devuelve bytes escritos.
+size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst);
+
+// Un hilo decodifica y llena la cola; la salida consume a su ritmo (la salida es el reloj, D-11).
+// El mono se duplica a estéreo en el cable; más de 2 canales todavía no se admite.
 class Engine {
 public:
     ~Engine();

@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
-# Compila y ejecuta las pruebas del motor en Linux o macOS (sin Android).
+# Compila y ejecuta las pruebas del motor en Linux (sin Android).
+# Requiere FFmpeg del host compilado (engine/ffmpeg/build.sh host) y el programa ffmpeg del sistema
+# (con libmp3lame, libopus y libvorbis) para generar los archivos de prueba.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 src="$here/../../main/cpp"
+ff="$here/../../../ffmpeg/out/host"
+if [ ! -f "$ff/lib/libavcodec.a" ]; then
+  echo "Falta FFmpeg del host: ejecuta engine/ffmpeg/build.sh host" >&2
+  exit 1
+fi
 out="${TMPDIR:-/tmp}/nimbeat_host_tests"
-cc -O1 -c "$src/third_party/dr_impl.c" -o "$out.dr.o"
-c++ -std=c++20 -O1 -g -Wall -Wno-unused-parameter -fsanitize=address,undefined -I"$src" \
-  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/DrDecoders.cpp" \
+c++ -std=c++20 -O1 -g -Wall -Wno-unused-parameter -fsanitize=address,undefined -I"$src" -I"$ff/include" \
+  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/FfmpegDecoder.cpp" \
   "$src/decoder/DsdReader.cpp" "$src/decoder/OpenDecoder.cpp" "$src/output/UsbDescriptors.cpp" \
-  "$src/output/UsbAudioOutput.cpp" "$out.dr.o" -lpthread -fsanitize=address,undefined -o "$out"
+  "$src/output/UsbAudioOutput.cpp" \
+  "$ff/lib/libavformat.a" "$ff/lib/libavcodec.a" "$ff/lib/libswresample.a" "$ff/lib/libavutil.a" -lm -lpthread \
+  -fsanitize=address,undefined -o "$out"
 "$out"

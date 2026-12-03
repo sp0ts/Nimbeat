@@ -3,8 +3,8 @@ package app.nimbeat.engine
 import java.nio.ByteBuffer
 
 /**
- * Puente con el motor nativo (C++). Fase 0: abrir un archivo, preparar el formato de cable y
- * enviarlo por USB directo o leerlo para un AudioTrack. Los informes vuelven como JSON.
+ * Puente con el motor nativo (C++): abrir un archivo, preparar el formato de cable y enviarlo por
+ * USB directo (exclusivo) o por AAudio (salida de Android). Los informes vuelven como JSON.
  */
 class NativeEngine : AutoCloseable {
     private var handle: Long = nativeCreate()
@@ -14,6 +14,8 @@ class NativeEngine : AutoCloseable {
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
     fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
+    /** Salida de Android por AAudio. deviceId 0 = la que elija el sistema. */
+    fun androidStart(deviceId: Int, container: Container): String = nativeAndroidStart(handle, deviceId, container.code)
     fun stop() = nativeStop(handle)
     fun readWire(buffer: ByteBuffer, maxBytes: Int, container: Container): Int =
         nativeReadWire(handle, buffer, maxBytes, container.code)
@@ -42,6 +44,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeUsbDetach(h: Long)
         @JvmStatic external fun nativeUsbStart(h: Long, alt: Int): String
         @JvmStatic external fun nativeStop(h: Long)
+        @JvmStatic external fun nativeAndroidStart(h: Long, deviceId: Int, container: Int): String
         @JvmStatic external fun nativeReadWire(h: Long, buf: ByteBuffer, max: Int, container: Int): Int
         @JvmStatic external fun nativeStats(h: Long): String
         @JvmStatic external fun nativeUsbReconnectKernel(fd: Int, interfaces: IntArray): String

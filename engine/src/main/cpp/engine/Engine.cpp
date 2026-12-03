@@ -28,7 +28,9 @@ std::string Engine::openFile(int fd) {
     const bool dsd = src_.kind == StreamKind::Dsd;
     double seconds = dsd ? (double)src_.totalFrames * 8.0 / src_.sampleRate : (double)src_.totalFrames / src_.sampleRate;
     j.str("codec", src_.codec).str("kind", dsd ? "DSD" : "PCM").num("sampleRate", src_.sampleRate)
-        .num("channels", src_.channels).num("bits", src_.bitsPerSample).num("seconds", seconds);
+        .num("channels", src_.channels).num("bits", src_.bitsPerSample).num("seconds", seconds)
+        .boolean("lossless", src_.lossless).boolean("floatSource", src_.floatSource)
+        .num("bitrate", src_.bitrate);
     if (dsd) j.num("dsdMultiple", src_.sampleRate / 44100);
     j.end();
     return j.text();
@@ -38,9 +40,13 @@ bool Engine::prepare(DsdMode mode, std::string& error) {
     if (!dec_) { error = "No hay archivo abierto"; return false; }
     running_ = false;
     if (thread_.joinable()) thread_.join();
+    if (src_.channels > 2) {
+        error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
+        return false;
+    }
     dsdMode_ = mode;
     wire_ = {};
-    wire_.channels = src_.channels;
+    wire_.channels = 2;   // el mono se duplica a los dos canales
     if (src_.kind == StreamKind::Pcm) {
         wire_.sampleRate = src_.sampleRate;
         wire_.validBits = src_.bitsPerSample;
@@ -75,12 +81,14 @@ void Engine::stop() {
 }
 
 void Engine::decodeLoop() {
-    const uint32_t ch = src_.channels;
+    const uint32_t ch = src_.channels;   // canales del archivo (1 o 2)
+    const uint32_t wch = wire_.channels; // canales del cable (2)
     const size_t chunk = 2048;
     std::vector<int32_t> pcm(chunk * ch);
+    std::vector<int32_t> out(chunk * wch);
     std::vector<uint8_t> dsd(chunk * 4 * ch);
     while (running_) {
-        if (ring_->space() < pcm.size()) {
+        if (ring_->space() < out.size()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
             continue;
         }
@@ -112,9 +120,14 @@ void Engine::decodeLoop() {
                 }
         }
         if (frames == 0) { eof_ = true; break; }
-        size_t n = frames * ch, off = 0;
+        const int32_t* src = pcm.data();
+        if (ch != wch) {   // mono → estéreo
+            for (size_t f = 0; f < frames; ++f) out[2 * f] = out[2 * f + 1] = pcm[f];
+            src = out.data();
+        }
+        size_t n = frames * wch, off = 0;
         while (off < n && running_) {
-            off += ring_->write(pcm.data() + off, n - off);
+            off += ring_->write(src + off, n - off);
             if (off < n) std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
     }
@@ -149,7 +162,7 @@ size_t Engine::pull(int32_t* out, size_t frames) {
 int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
     if (!ring_) return -1;
     const uint32_t ch = wire_.channels;
-    const size_t bps = c == Container::S16 ? 2 : c == Container::S24Packed ? 3 : 4;
+    const size_t bps = containerBytes(c);
     size_t frames = maxBytes / (bps * ch);
     if (frames == 0) return 0;
     if (scratch_.size() < frames * ch) scratch_.resize(frames * ch);
@@ -161,9 +174,13 @@ int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
     }
     frames = std::min(frames, avail);
     size_t got = pull(scratch_.data(), frames);
+    return (int)convertWire(scratch_.data(), got * ch, c, dst);
+}
+
+size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst) {
     uint8_t* p = dst;
-    for (size_t i = 0; i < got * ch; ++i) {
-        const int32_t v = scratch_[i];
+    for (size_t i = 0; i < samples; ++i) {
+        const int32_t v = src[i];
         switch (c) {
             case Container::S16: { int16_t s = (int16_t)(v >> 16); memcpy(p, &s, 2); p += 2; break; }
             case Container::S24Packed: { uint32_t u = (uint32_t)v >> 8; p[0] = u & 0xFF; p[1] = (u >> 8) & 0xFF; p[2] = (u >> 16) & 0xFF; p += 3; break; }
@@ -175,7 +192,7 @@ int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
             }
         }
     }
-    return (int)(p - dst);
+    return (size_t)(p - dst);
 }
 
 std::string Engine::statsJson() const {

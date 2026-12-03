@@ -25,7 +25,7 @@ Registro de decisiones tomadas antes de programar. Cada decisión tiene un ID (`
 |---|---|
 | D-10 | **Motor propio en C++ (NDK).** No se usa ExoPlayer para reproducir audio. Una sola tubería: **Fuente → Decodificador → DSP → Salida**. |
 | D-11 | **Un solo dueño del reloj: la salida.** La salida pide muestras al motor ("pull") y todo lo demás (posición, gapless, cambios de pista) se deriva de lo que la salida consumió realmente. |
-| D-12 | **Decodificación:** FFmpeg (LGPL, enlazado dinámico) para PCM: FLAC, ALAC, WAV, AIFF, MP3, AAC, Opus, Vorbis, APE, WavPack. **DSD (DSF/DFF) con lector propio** para entregar los bits DSD intactos (FFmpeg los convierte a PCM, que no sirve para DoP ni para DSD nativo). |
+| D-12 | **Decodificación:** FFmpeg (LGPL, enlazado dinámico) para PCM: FLAC, ALAC, WAV, AIFF, MP3, AAC, Opus, Vorbis, APE, WavPack. **DSD (DSF/DFF) con lector propio** para entregar los bits DSD intactos (FFmpeg los convierte a PCM, que no sirve para DoP ni para DSD nativo). **Implementado en la fase 1a** (2026-12-03): FFmpeg 8.0.4 compilado solo con los decodificadores, demuxers y parsers de audio (`engine/ffmpeg/build.sh`, unos 2,2 MB por ABI), reemplaza a dr_flac/dr_wav. Formatos: FLAC, ALAC, WAV, W64, AIFF, CAF, APE, WavPack, TTA, MP3, AAC (M4A), Opus, Vorbis (Ogg/Matroska). Los decodificadores en float (MP3, AAC, Opus, Vorbis) se entregan en 32 bits sin recortar. |
 | D-13 | **Gapless de verdad:** el decodificador encadena la siguiente pista en el mismo búfer si el formato coincide. Si el formato cambia (por ejemplo 44.1 → 96 kHz), la salida se reconfigura en el límite exacto de la pista. Se respetan los retardos del codificador (encoder delay y padding, LAME/iTunSMPB). |
 | D-14 | **DSP en C++ con precisión de 64 bits (float64).** Al convertir a enteros se aplica dither TPDF. Si no hay ningún procesamiento activo, **el DSP se salta por completo**: los datos no pasan por él, no basta con que valga "×1". |
 | D-15 | **Remuestreo:** solo cuando la salida no admite la frecuencia original. Se usa libsoxr (LGPL) en calidad alta, y la ruta de señal lo muestra siempre. |
@@ -39,7 +39,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 |---|---|---|---|
 | D-20 | **USB directo** (driver propio, `usbdevfs` + USB Audio Class 1 y 2, transferencias isócronas con endpoint de *feedback* asíncrono) | **Camino principal con DAC USB**, en todos los teléfonos desde Android 9 | ✅ PCM, DoP y DSD nativo. **Verificado en S24 + Q11** (2026-12-02): PCM 16/44,1, 24/88,2 y 24/96 sin silencios y con la frecuencia confirmada por el DAC |
 | D-21 | **Android bit-perfect** (Android 14+, `AudioMixerAttributes` con `MIXER_BEHAVIOR_BIT_PERFECT`) | Alternativa más liviana donde el fabricante lo implemente. **No disponible en el S24 con el Q11** (2026-12-02): Samsung solo anuncia mezcladores "normal" y no ofrece 88,2 ni 176,4 kHz. En ese equipo el único camino bit-perfect es D-20 | ✅ PCM donde exista; DoP por verificar |
-| D-22 | **Android sistema** (AAudio vía Oboe, float) | Altavoz, auriculares con cable, Bluetooth, DAC sin modo exclusivo | ❌ (lo indica la ruta de señal) |
+| D-22 | **Android sistema** (AAudio, float). *Cambio 2026-12-03:* AAudio del NDK directo, sin Oboe: con `minSdk 28` no hace falta la capa de compatibilidad de OpenSL ES. La misma salida AAudio sirve al modo Compartido (D-27) con el formato del archivo. Si la salida se desconecta, se detiene (no salta al altavoz) | Altavoz, auriculares con cable, Bluetooth, DAC sin modo exclusivo | ❌ (lo indica la ruta de señal) |
 | D-23 | **Chromecast** (Cast SDK) | El teléfono sirve el audio con un servidor HTTP local, o el receptor lo lee directamente del enlace de la nube | ❌ Máximo 24/96, sin DSD (se convierte a PCM) |
 | D-24 | **UPnP/DLNA** (punto de control: se le ordena a un renderizador que reproduzca) | Servidor HTTP local que entrega el archivo original o una conversión si el renderizador no admite el formato | Depende del renderizador |
 
@@ -50,7 +50,11 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
   - **Automático:** empieza en compartido y pasa a exclusivo solo cuando el archivo lo necesita (DSD, frecuencias que Android no ofrece para ese DAC, MQA). Desde ese momento queda en exclusivo hasta que se reconecte el cable.
   - En cualquier modo: si la salida Android hacia el DAC avanza mucho más lento que el tiempo real, la app avisa que hay que reconectar el cable.
   - **Interfaz:** en Ajustes, cada modo lleva un subtexto corto con su efecto y un botón ⓘ que abre una ventana con la explicación completa (calidad, convivencia con otras apps y la reconexión del cable).
-- D-26: **Volumen con bit-perfect:** se usa el volumen por hardware del DAC (control de *Feature Unit* de UAC). Si el DAC no lo tiene, el volumen queda fijo o el usuario elige perder el bit-perfect con un aviso claro.
+- D-28: **DSD en modo exclusivo, por defecto Automático** (2026-12-03): DSD nativo (MSB primero) si el DAC anuncia un formato `RAW_DATA`, y si no, DoP. Nativo admite frecuencias que DoP no alcanza (DSD256 en el Q11). El usuario puede forzar DoP o Nativo.
+- D-26: **Volumen en modo exclusivo** (refinada y aprobada el 2026-12-03). Siempre se controla desde el teléfono (barra de Nimbeat y botones de volumen mientras Nimbeat reproduce); el sistema Android no participa en el exclusivo. Ajuste **"Volumen en modo exclusivo"**, por defecto **Automático**, explicado con subtexto como D-27:
+  - **Automático:** si el DAC acepta volumen por USB (control *Volume* de su *Feature Unit* UAC), el teléfono le ordena el volumen al DAC y la señal sigue bit-perfect. Si no lo acepta: PCM con volumen por software en el motor (64 bits y dither, D-14), bit-perfect al 100 % (el DSP se salta) y 🟢 por debajo; DSD con volumen fijo (perilla del DAC) para no convertirlo.
+  - **Solo el DAC (fijo):** nunca se toca la señal; el volumen se maneja con la perilla del DAC o por USB si lo acepta.
+  - **Software:** siempre en el motor; el DSD se convierte a PCM para poder bajarle el volumen.
 
 ## 4. Formatos especiales
 

@@ -13,6 +13,9 @@ struct SourceFormat {
     uint32_t channels = 0;
     uint32_t bitsPerSample = 0;  // PCM: bits válidos. DSD: 1.
     uint64_t totalFrames = 0;    // PCM: frames. DSD: bytes por canal (8 bits DSD cada uno).
+    uint32_t bitrate = 0;        // bits por segundo según el archivo (0 si no se conoce).
+    bool floatSource = false;
+    bool lossless = true;        // false para MP3, AAC, Opus, Vorbis.    // el decodificador entrega float (formatos con pérdida): se pasa a 32 bits.
     std::string codec;
 };
 
