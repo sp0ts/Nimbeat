@@ -97,6 +97,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-70 | **Versión simplificada**, con nodos: Fuente → (conversión del servidor) → Decodificador → DSP → (remuestreo) → Salida/dispositivo. |
 | D-71 | **Calidad global en tres niveles:** 🟣 *Bit-perfect* · 🟢 *Sin pérdida, procesado* · 🟡 *Alterado o con pérdida*. Al tocar un nodo se ve el detalle de esa etapa. |
 | D-72 | **Los datos salen del motor**, que reporta los hechos reales: formato negociado con el DAC, frecuencia efectiva y si hubo conversión. No se deducen de la configuración. |
+| D-73 | **Bit-perfect por niveles de evidencia** (inspirado en el informe de audio del 2026-12-02). La interfaz solo dice lo que puede demostrar: **"Bit-perfect verificado"** cuando hay prueba de integridad (por ejemplo, DoP reconocido por el DAC); **"Ruta bit-perfect"** cuando Nimbeat controla el transporte (USB directo, sin DSP) y el DAC confirmó la frecuencia; **"Bit-perfect solicitado"** cuando se pidió el modo de Android 14+ sin confirmación independiente. Cualquier conversión, DSP o cambio de ruta quita el indicador. |
 
 ## 9. Stack técnico
 
@@ -134,6 +135,8 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-108 | **Navegación:** barra inferior Inicio · Biblioteca · Buscar · Ajustes, con minirreproductor fijo. Las fuentes se gestionan en Ajustes › Fuentes y cuentas. Referencia visual: [`docs/maqueta/borrador-navegable.html`](maqueta/borrador-navegable.html). |
 
 ## Pendientes
+
+- [ ] Fase 0 en LG G7/V50 y con el segundo DAC (ALC5686): **pospuesta** por decisión del usuario (2026-12-03). La fase 0 se cierra por ahora con el Samsung S24 y el FiiO Q11. `minSdk 28` se mantiene.
 
 - [ ] Maqueta de navegación y pantallas (herramienta: Figma; ver la conversación del 2026-12-02).
 - [ ] Resultados de la fase 0 (bit-perfect en el S24, Quad DAC en el G7, DSD nativo en el Q11).

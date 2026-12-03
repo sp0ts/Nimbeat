@@ -9,16 +9,16 @@ Leyenda: ⬜ pendiente · 🟦 en curso · ✅ hecho
 ## Fase 0: Prueba técnica de los riesgos 🟦
 Objetivo: validar lo difícil **antes** de construir encima.
 
-Estado (2026-12-02): la app de laboratorio **Nimbeat Lab** (`app/`) y el motor (`engine/`) están listos para probarse en los teléfonos; las instrucciones están en [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2. Falta: resultados en hardware real.
+App de laboratorio **Nimbeat Lab** (`app/`) y motor (`engine/`). Instrucciones: [`fase0/PRUEBAS.md`](fase0/PRUEBAS.md). Las pruebas del motor en el PC (`engine/src/test/cpp/run.sh`) verifican DSF y DFF a DoP y a DSD nativo, PCM de 24 bits sin pérdida y el parseo de descriptores UAC2.
 
-- Esqueleto del proyecto: Gradle, módulos, NDK/CMake e integración continua de compilación.
-- App de prueba mínima que reproduce un FLAC 24/96 local:
-  - al **Q11 por USB directo** (driver propio, UAC2, feedback asíncrono);
-  - al **Q11 por la API bit-perfect de Android 14+** en el S24.
-- **DSD64 por DoP** y **DSD nativo** al Q11.
-- **LG G7 / V50:** investigar el modo Hi-Fi del Quad DAC desde una app externa, y el MQA.
-- **Verificación de bit-perfect:** archivo de prueba con patrón conocido (por ejemplo una firma MQA o un patrón en los bits menos significativos) y lectura del formato negociado. Si el DAC no lo informa, se compara con la reproducción de UAPP.
-- **Resultado:** informe con lo que funciona en cada teléfono. Puede ajustar D-20 a D-32.
+**0a. Samsung S24 + FiiO Q11 (ahora)**
+- USB directo: PCM 16/44,1, 24/96 y 24/192, DoP y DSD nativo.
+- Bit-perfect oficial de Android 14+ (D-21), con DoP como prueba de integridad (D-73).
+- Robustez: desconectar y reconectar el DAC, negar el permiso, formatos no admitidos.
+- **Criterio para seguir con el driver propio:** FLAC 24/96 varios minutos sin silencios y con la frecuencia confirmada por el DAC. Si tras dos rondas de ajustes no se logra, plan B: portar el núcleo del driver de decent-player (MIT) como salida de nuestro motor.
+
+**0b. LG G7/V50 y segundo DAC (pospuesta)**
+- USB directo en Android 9, 10 y 11; Quad DAC (sonda, AAudio exclusivo, comparación con UAPP, `dumpsys media.audio_flinger`); DAC ALC5686.
 
 ## Fase 1: Motor de audio ⬜
 - Tubería en C++: fuente → decodificador FFmpeg o lector DSD → ring buffer → salida (D-10 a D-14).

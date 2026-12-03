@@ -1,6 +1,10 @@
 package app.nimbeat.lab
 
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.media.AudioDeviceInfo
@@ -36,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -49,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import app.nimbeat.engine.NativeEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -150,6 +156,22 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                 add("Archivo: $name", pretty(info))
             }
         }
+    }
+
+    // Si el DAC (o los audífonos) se desconecta mientras suena por la salida Android, se detiene:
+    // así el audio no salta al altavoz del teléfono.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (playing && output != Output.USB) {
+                    android.stop(); engine.stop(); playing = false
+                    add("Salida desconectada", "Android avisó que la salida de audio se desconectó. Reproducción detenida.")
+                }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     LaunchedEffect(playing) {

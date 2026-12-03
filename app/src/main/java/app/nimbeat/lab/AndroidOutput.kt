@@ -56,6 +56,10 @@ class AndroidOutput(private val context: Context, private val engine: NativeEngi
         val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         val format = AudioFormat.Builder().setSampleRate(rate).setEncoding(encoding).setChannelMask(mask).build()
         report.put("requested", "${rate} Hz · ${channels} ch · ${container.name}")
+        if (bits > 24 && container == NativeEngine.Container.FLOAT) {
+            report.put("warning", "Este Android (API ${Build.VERSION.SDK_INT}) no acepta PCM de 32 bits en AudioTrack: " +
+                "se envía en float y solo llegan 24 bits. No es bit-perfect.")
+        }
 
         if (bitPerfect) {
             if (Build.VERSION.SDK_INT < 34) {
