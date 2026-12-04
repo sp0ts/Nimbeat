@@ -607,6 +607,40 @@ static void testDescriptors() {
     printf("  Descriptores UAC2 sintéticos: 3 alt settings, reloj y feedback reconocidos\n");
 }
 
+// DAC con micrófono (como el HiMAX): la interfaz de captura va primero y tiene su propio reloj, que además es el
+// primero de la lista. La frecuencia se debe fijar en el reloj de la reproducción.
+static void testDescriptorsWithMic() {
+    std::vector<uint8_t> d = {
+        18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64, 0x02, 0x33, 0xCA, 0x12, 0x00, 0x01, 1, 2, 3, 1,
+        9, 2, 0, 0, 3, 1, 0, 0x80, 50,
+        9, 4, 0, 0, 0, 1, 1, 0x20, 0,                         // AudioControl UAC2
+        9, 0x24, 1, 0, 2, 8, 0, 0, 0,
+        8, 0x24, 0x0A, 0x1A, 0x03, 0x07, 0, 0,                // reloj 26: micrófono
+        8, 0x24, 0x0A, 0x1B, 0x03, 0x07, 0, 0,                // reloj 27: reproducción
+        17, 0x24, 0x02, 0x01, 0x01, 0x02, 0, 0x1A, 1, 0, 0, 0, 0, 0, 0, 0, 0,   // terminal de entrada: micrófono
+        17, 0x24, 0x02, 0x02, 0x01, 0x01, 0, 0x1B, 2, 3, 0, 0, 0, 0, 0, 0, 0,   // terminal de entrada USB (reproducción)
+        12, 0x24, 0x03, 0x05, 0x01, 0x01, 0, 0x01, 0x1A, 0, 0, 0,               // terminal de salida USB (captura)
+        9, 4, 1, 0, 0, 1, 2, 0x20, 0,                         // captura: alt 0
+        9, 4, 1, 1, 1, 1, 2, 0x20, 0,                         // captura: alt 1, mono 16 bit
+        16, 0x24, 1, 0x05, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+        6, 0x24, 2, 1, 2, 16,
+        7, 5, 0x81, 0x05, 0x64, 0x00, 1,                      // IN iso
+        8, 0x25, 1, 0, 0, 0, 0, 0,
+        9, 4, 2, 0, 0, 1, 2, 0x20, 0,                         // reproducción: alt 0
+        9, 4, 2, 1, 1, 1, 2, 0x20, 0,                         // reproducción: alt 1, estéreo 24 bit
+        16, 0x24, 1, 0x02, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+        6, 0x24, 2, 1, 3, 24,
+        7, 5, 0x07, 0x09, 0x74, 0x01, 1,                      // OUT iso adaptativo, 372 bytes
+        8, 0x25, 1, 0, 0, 0, 0, 0,
+    };
+    auto dev = usb::parseDescriptors(d.data(), d.size());
+    CHECK(dev.alts.size() == 2 && !dev.alts[0].hasData && dev.alts[1].hasData && dev.alts[1].channels == 2);
+    UsbAudioOutput out(-1, d.data(), d.size());
+    std::string rep = out.reportJson();
+    CHECK(rep.find("\"clockSource\":27") != std::string::npos);
+    printf("  DAC con micrófono: la frecuencia se fija en el reloj de la reproducción (27), no en el del micrófono\n");
+}
+
 // ---------------------------------------------------------------- 1c: conversión y volumen
 
 // Ajuste por mínimos cuadrados de a·sin + b·cos + c a la frecuencia f: amplitud, fase y SNR del residuo.
@@ -898,6 +932,7 @@ int main() {
     testVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
+    testDescriptorsWithMic();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
     return failures ? 1 : 0;

@@ -154,7 +154,11 @@ int UsbAudioOutput::resolveClock(uint8_t id, int depth) {
 
 void UsbAudioOutput::queryRates() {
     if (!dev_.uac2 || dev_.alts.empty()) return;
-    uint8_t link = dev_.alts.front().terminalLink;
+    // El reloj de la reproducción: el de la terminal a la que apunta un alt con endpoint de salida. El primer alt
+    // puede ser el del micrófono (DAC con entrada, como el HiMAX), que suele tener su propio reloj.
+    uint8_t link = 0;
+    for (auto& a : dev_.alts)
+        if (a.hasData) { link = a.terminalLink; break; }
     for (auto& t : dev_.inputTerminals)
         if (t.id == link) clockId_ = resolveClock(t.clockSource);
     if (clockId_ < 0 && !dev_.clocks.empty()) clockId_ = resolveClock(dev_.clocks.front().id);
@@ -205,13 +209,28 @@ std::string UsbAudioOutput::reportJson() {
     j.begin().str("id", id).str("usbAudioClass", dev_.uac2 ? "UAC2" : "UAC1").str("speed", speedName(speed_))
         .num("controlInterface", dev_.controlInterface).num("clockSource", clockId_)
         .num("featureUnits", (int)dev_.featureUnits.size()).raw("volume", volumeJson());
+    j.beginArray("clocks");
+    for (auto& c : dev_.clocks) {
+        j.beginItem().num("id", c.id).str("type", c.type == 0x0A ? "fuente" : c.type == 0x0B ? "selector" : "multiplicador");
+        j.beginArray("sources");
+        for (uint8_t x : c.sources) j.itemNum(x);
+        j.endArray().end();
+    }
+    j.endArray();
+    j.beginArray("inputTerminals");
+    for (auto& t : dev_.inputTerminals) {
+        char ty[8];
+        snprintf(ty, sizeof ty, "%04x", t.type);
+        j.beginItem().num("id", t.id).str("type", ty).num("clock", t.clockSource).end();
+    }
+    j.endArray();
     j.beginArray("clockRanges");
     for (size_t k = 0; k < clockRanges_.size(); ++k)
         j.beginItem().num("min", clockRanges_[k].first).num("max", clockRanges_[k].second).num("res", clockRes_[k]).end();
     j.endArray();
     j.beginArray("alts");
     for (auto& a : dev_.alts) {
-        j.beginItem().num("interface", a.interface).num("alt", a.alt).num("channels", a.channels)
+        j.beginItem().num("interface", a.interface).num("alt", a.alt).num("terminal", a.terminalLink).num("channels", a.channels)
             .num("subslot", a.subslot).num("bits", a.bitResolution).boolean("pcm", a.isPcm()).boolean("rawDsd", a.isRawDsd())
             .num("formats", (unsigned long long)a.formats);
         if (a.hasData)

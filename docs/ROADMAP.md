@@ -53,6 +53,7 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
   - DSD en Exclusivo con un DAC sin DSD: error. Ahora se convierte a PCM (D-113).
   - Pendiente: 44,1 kHz en Exclusivo con el HiMAX suena mal (48 kHz bien). La dev6 envía la frecuencia exacta (antes faltaban 0,02 frames por segundo) y vuelve a fijarla si el DAC la cambia al activar el alt setting.
 - dev6 en el HiMAX: el DSD128 en Exclusivo se convierte a PCM 48 kHz (D-113) bien. 44,1 kHz sigue saturado y con ruido desde el inicio (frecuencia exacta y confirmada; UAPP lo reproduce bien). Todos los fallos fueron con los alt de 16 y 32 bit y todo lo que anduvo fue por el de 24 bit: la dev7 trae un selector temporal para forzar el alt y separar frecuencia de formato. También reabre el DAC si la conexión anterior ya no existe (en la dev6 quedaba "El DAC se desconectó" hasta cambiar de salida).
+- dev7 en el HiMAX: a 44,1 kHz suena mal con los tres alt (16, 24 y 32 bit): bajos mal definidos, sonido comprimido o saturado. Se descarta el formato. Causa probable: Nimbeat elegía el reloj del DAC según la primera interfaz de audio, que en el HiMAX es la del micrófono; si la reproducción tiene otro reloj, este seguía en 48 kHz. La dev8 usa el reloj de la terminal de reproducción y el informe muestra los relojes y terminales del DAC.
 
 **1d. Sesión multimedia y ruta de señal ⬜**
 - `MediaSessionService` + `SimpleBasePlayer` (notificación, pantalla de bloqueo, Bluetooth).
