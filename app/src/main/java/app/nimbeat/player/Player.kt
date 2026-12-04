@@ -4,6 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.MediaMetadataRetriever
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import java.io.ByteArrayOutputStream
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.media.AudioDeviceCallback
@@ -13,6 +22,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -23,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -39,7 +48,8 @@ import java.util.Locale
  * Reproductor provisional de la fase 1: una cola de archivos del teléfono, las salidas de D-27 y D-22
  * (Automático, Exclusivo, Compartido, Sistema), gapless (D-13), seek, pausa, volumen (D-26), conversión
  * DSD → PCM y remuestreo en el motor cuando la salida lo necesita (D-30, D-15), y la ruta de señal (D-73).
- * La sesión multimedia (reproducción en segundo plano) llega en la 1d.
+ * Vive mientras viva el proceso (lo crea [app.nimbeat.NimbeatApp]): la pantalla y la sesión multimedia
+ * ([app.nimbeat.playback.PlaybackService], D-16) son dos vistas del mismo reproductor.
  *
  * El id de pista que se le da al motor es la posición en la cola.
  */
@@ -91,6 +101,9 @@ class Player(private val context: Context) {
 
     data class Live(val position: Double, val duration: Double, val underruns: Long, val xruns: Int, val line: String)
 
+    /** Etiquetas mínimas para la notificación y la pantalla (las lee Android; la biblioteca real llega en la fase 2). */
+    class TrackMeta(val title: String, val artist: String?, val album: String?, val art: ByteArray?)
+
     // Estado observable por la pantalla.
     val queue = mutableStateListOf<Track>()
     var index by mutableStateOf(-1); private set
@@ -111,6 +124,11 @@ class Player(private val context: Context) {
     var live by mutableStateOf<Live?>(null); private set
     var gaplessNext by mutableStateOf<Boolean?>(null); private set
     var warning by mutableStateOf<String?>(null); private set
+    /** La salida se cerró por una pausa larga (D-29): sigue "en pausa" en [resumeAt] y se reabre al reanudar. */
+    var suspended by mutableStateOf(false); private set
+    /** Terminó la cola. */
+    var ended by mutableStateOf(false); private set
+    val meta = mutableStateMapOf<Uri, TrackMeta>()
     var message by mutableStateOf<String?>(null); private set
     val log = mutableStateListOf<String>()
 
@@ -152,6 +170,13 @@ class Player(private val context: Context) {
     private var lastUsb: JSONObject? = null
     private var lastAaudio: JSONObject? = null
     private var lastMix: AndroidMixer.Outcome? = null
+    private var starting = 0           // playIndex pedidos que todavía no empezaron
+    private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
+    private var longPause: Job? = null
+    private var resumeOnFocus = false   // se pausó por una pérdida pasajera del foco (llamada, navegador)
+    private var hasFocus = false
+    private val wakeLock = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nimbeat:salida").apply { setReferenceCounted(false) }
 
     init {
         output = runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO)
@@ -170,6 +195,8 @@ class Player(private val context: Context) {
             queue.clear()
             queue.addAll(tracks)
             formats.clear()
+            meta.clear()
+            suspended = false
             add("Cola", "${tracks.size} pistas" + (tracks.firstOrNull()?.folder?.let { " · $it" } ?: ""))
             playIndex(start)
         }
@@ -194,14 +221,16 @@ class Player(private val context: Context) {
 
     // ---------------------------------------------------------------- controles
 
-    fun playIndex(i: Int) {
+    fun playIndex(i: Int, at: Double = 0.0) {
         if (i !in queue.indices) return
+        starting++
+        ended = false
         scope.launch {
-            ops.withLock {
+            try { ops.withLock {
                 message = null
                 setPausedState(false)
                 // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
-                if (playing) {
+                if (playing && at <= 0.0) {
                     val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
                     if (r != null && r.optBoolean("gapless")) {
                         val src = parseSource(r)
@@ -212,34 +241,87 @@ class Player(private val context: Context) {
                         path = buildPath(src)
                         nextQueuedFor = -1
                         gaplessNext = null
+                        live = live?.copy(position = 0.0, duration = src.seconds)
+                        loadMeta(i)
                         add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
                         return@withLock
                     }
                 }
-                fullStart(i, 0.0)
-            }
+                fullStart(i, at)
+            } } finally { starting-- }
         }
     }
 
     fun next() { if (index + 1 < queue.size) playIndex(index + 1) }
 
     fun previous() {
-        if ((live?.position ?: 0.0) > 3.0 || index == 0) seek(0.0) else playIndex(index - 1)
+        if (positionSeconds() > 3.0 || index == 0) seek(0.0) else playIndex(index - 1)
     }
 
-    fun togglePause() {
-        if (!playing) { if (index >= 0) playIndex(index); return }
-        setPausedState(!paused)
+    fun togglePause() { if (playing && !paused) pause() else play() }
+
+    /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
+    fun play() {
+        when {
+            playing -> if (paused) { if (requestFocus()) setPausedState(false) }
+            busy || starting > 0 -> {}   // ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos)
+            ended -> playIndex(0)
+            index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
+        }
+    }
+
+    fun pause() {
+        if (playing && !paused) setPausedState(true)
     }
 
     private fun setPausedState(p: Boolean) {
         paused = p
         engine.setPaused(p)
+        if (p) resumeOnFocus = false
+        // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
+        longPause?.cancel()
+        longPause = if (p && playing) scope.launch {
+            delay(LONG_PAUSE_MS)
+            ops.withLock { if (playing && paused) suspendOutput() }
+        } else null
+    }
+
+    /** Pausa larga: cierra la salida y recuerda el punto. Con [ops] tomado. */
+    private fun suspendOutput() {
+        val at = live?.position ?: 0.0
+        stopLocked()
+        resumeAt = at
+        suspended = true
+        abandonFocus()
+        add("Pausa larga", "La salida se cerró tras ${LONG_PAUSE_MS / 60000} min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
+    }
+
+    /** Suena o está por sonar (no cuenta la pausa). */
+    fun isActive(): Boolean = busy || starting > 0 || (playing && !paused)
+
+    /** Posición para la pantalla y la sesión: la que suena, o la guardada si la salida está cerrada en pausa. */
+    fun positionSeconds(): Double = when {
+        playing -> live?.position ?: 0.0
+        suspended -> resumeAt
+        else -> 0.0
+    }
+
+    fun durationOf(i: Int): Double? =
+        if (i == index && playing) live?.duration?.takeIf { it > 0 } ?: formats[i]?.seconds else formats[i]?.seconds
+
+    /** Desde la sesión multimedia: ir a la pista [i] en [seconds]. */
+    fun seekTo(i: Int, seconds: Double) {
+        if (i == index && (playing || suspended)) seek(seconds) else playIndex(i, seconds)
     }
 
     fun seek(seconds: Double) {
         val i = index
         if (i < 0) return
+        if (!playing && suspended) {   // en pausa larga: solo se mueve el punto de reanudación
+            resumeAt = seconds.coerceAtLeast(0.0)
+            return
+        }
+        live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         scope.launch {
             ops.withLock {
                 if (playing && engine.seek(i, seconds)) {
@@ -253,7 +335,13 @@ class Player(private val context: Context) {
     }
 
     fun stop() {
-        scope.launch { ops.withLock { stopLocked() } }
+        scope.launch {
+            ops.withLock {
+                stopLocked()
+                suspended = false
+                abandonFocus()
+            }
+        }
     }
 
     private fun stopLocked() {
@@ -265,6 +353,52 @@ class Player(private val context: Context) {
         playingOutput = null
         volumeControl = VolumeControl.NONE
         setPausedState(false)
+        if (wakeLock.isHeld) wakeLock.release()
+    }
+
+    // ---------------------------------------------------------------- foco de audio (D-116)
+
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setWillPauseWhenDucked(false)   // los avisos cortos los atenúa Android en Compartido/Sistema; en Exclusivo no pasan por el DAC
+        .setOnAudioFocusChangeListener({ change -> onFocusChange(change) }, Handler(Looper.getMainLooper()))
+        .build()
+
+    private fun requestFocus(): Boolean {
+        if (hasFocus) return true
+        hasFocus = am.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!hasFocus) {
+            message = "Android no deja reproducir ahora (¿hay una llamada en curso?)."
+            add("Foco de audio", "Denegado")
+        }
+        return hasFocus
+    }
+
+    private fun abandonFocus() {
+        if (!hasFocus) return
+        am.abandonAudioFocusRequest(focusRequest)
+        hasFocus = false
+        resumeOnFocus = false
+    }
+
+    private fun onFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasFocus = false
+                if (playing && !paused) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                resumeOnFocus = false
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing && !paused) {
+                pause()
+                resumeOnFocus = true   // después de pause(), que lo borra
+                add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasFocus = true
+                if (resumeOnFocus && playing && paused) { setPausedState(false); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                resumeOnFocus = false
+            }
+        }
     }
 
     // ---------------------------------------------------------------- salida
@@ -363,12 +497,21 @@ class Player(private val context: Context) {
         }
     }
 
+    /** Volumen desde la sesión multimedia (botones con la app cerrada, D-116): [steps] de 0 a [VOLUME_STEPS]. */
+    fun setVolumeSteps(steps: Int) {
+        if (volumeControl != VolumeControl.HARDWARE && volumeControl != VolumeControl.SOFTWARE) return
+        setVolume(steps.coerceIn(0, VOLUME_STEPS).toFloat() / VOLUME_STEPS)
+        commitVolume()
+    }
+
+    fun volumeSteps(): Int = Math.round(exclusiveVolume * VOLUME_STEPS)
+
     /** Botones de volumen del teléfono. true si Nimbeat los usó (en exclusivo, Android no controla el DAC). */
     fun onVolumeKey(up: Boolean): Boolean {
         if (!playing) return false
         return when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE -> {
-                setVolume(exclusiveVolume + (if (up) 1 else -1) * (STEP_DB / RANGE_DB).toFloat())
+                setVolume((volumeSteps() + if (up) 1 else -1).toFloat() / VOLUME_STEPS)
                 commitVolume()
                 true
             }
@@ -476,6 +619,8 @@ class Player(private val context: Context) {
             poll = null
             playing = false
             jumpTarget = -1
+            suspended = false
+            ended = false
             val t = queue[i]
             val info = withContext(Dispatchers.IO) { withFd(t.uri) { JSONObject(engine.openFile(it, i)) } }
                 ?: JSONObject().put("error", "Android no entregó el archivo")
@@ -487,10 +632,14 @@ class Player(private val context: Context) {
             formats[i] = src
             index = i
             source = src
+            loadMeta(i)
             add("Pista ${i + 1}: ${t.name}", info.toString(2))
             if (at > 0) engine.seek(i, at)
             startOutput(src)
-        } finally { busy = false }
+        } finally {
+            busy = false
+            if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
+        }
     }
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
@@ -626,10 +775,15 @@ class Player(private val context: Context) {
         return w
     }
 
+    @android.annotation.SuppressLint("WakelockTimeout")
     private fun began(o: Output) {
         playingOutput = o
         playing = true
-        engine.setPaused(paused)
+        // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
+        // apagada el sistema se suspende y el DAC deja de recibir audio.
+        wakeLock.acquire()
+        if (!paused && !requestFocus()) paused = true
+        setPausedState(paused)
         outputStartedAt = System.currentTimeMillis()
         stallWarned = false
         poll?.cancel()
@@ -649,6 +803,7 @@ class Player(private val context: Context) {
         }
         formats[n] = parseSource(r)
         gaplessNext = r.optBoolean("gapless")
+        loadMeta(n)
     }
 
     // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
@@ -662,6 +817,10 @@ class Player(private val context: Context) {
                 add("Fin de la cola", liveSummary())
                 engine.stop()
                 playingOutput = null
+                ended = true
+                setPausedState(false)
+                if (wakeLock.isHeld) wakeLock.release()
+                abandonFocus()
                 return@withLock
             }
             add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
@@ -671,8 +830,12 @@ class Player(private val context: Context) {
             formats[n] = src
             index = n
             source = src
+            loadMeta(n)
             busy = true
-            try { startOutput(src) } finally { busy = false }
+            try { startOutput(src) } finally {
+                busy = false
+                if (!playing && wakeLock.isHeld) wakeLock.release()
+            }
         }
     }
 
@@ -715,6 +878,48 @@ class Player(private val context: Context) {
         floatSource = info.optBoolean("floatSource"), bitrate = info.optInt("bitrate"),
         dsdMultiple = info.optInt("dsdMultiple"),
     )
+
+    // ---------------------------------------------------------------- etiquetas
+
+    /** Lee título, artista, álbum y portada de la pista [i] (con lo que entiende Android), una sola vez por archivo. */
+    private fun loadMeta(i: Int) {
+        val t = queue.getOrNull(i) ?: return
+        if (meta.containsKey(t.uri)) return
+        val fallback = TrackMeta(t.name.substringBeforeLast('.'), null, null, null)
+        meta[t.uri] = fallback
+        scope.launch {
+            val m = withContext(Dispatchers.IO) { readMeta(t.uri) } ?: return@launch
+            if (meta[t.uri] === fallback) meta[t.uri] = TrackMeta(m.title.ifBlank { fallback.title }, m.artist, m.album, m.art)
+        }
+    }
+
+    private fun readMeta(u: Uri): TrackMeta? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(context, u)
+            fun tag(k: Int) = r.extractMetadata(k)?.trim()?.takeIf { it.isNotEmpty() }
+            TrackMeta(
+                title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: "",
+                artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                art = r.embeddedPicture?.let(::smallArt),
+            )
+        } finally { r.release() }
+    }.getOrNull()
+
+    /** La portada viaja a la notificación por Binder: se reduce a 512 px si es grande. */
+    private fun smallArt(b: ByteArray): ByteArray? {
+        if (b.size <= 256 * 1024) return b
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 512) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        bmp.recycle()
+        return out.toByteArray()
+    }
 
     // ---------------------------------------------------------------- estadísticas en vivo
 
@@ -776,6 +981,7 @@ class Player(private val context: Context) {
                 add("Gapless → pista ${playingTrack + 1}", queue[playingTrack].name)
                 index = playingTrack
                 formats[playingTrack]?.let { source = it; path = buildPath(it) }
+                loadMeta(playingTrack)
             }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
             val conv = e.optString("conversion")
@@ -927,10 +1133,10 @@ class Player(private val context: Context) {
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            // La salida de Android se desconectó (DAC o audífonos): se detiene para no seguir por el altavoz.
-            if (playing && playingOutput != Output.EXCLUSIVE) {
-                fail("La salida de audio se desconectó.")
-                stop()
+            // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
+            if (playing && !paused && playingOutput != Output.EXCLUSIVE) {
+                pause()
+                add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
             }
         }
     }
@@ -947,17 +1153,20 @@ class Player(private val context: Context) {
         am.registerAudioDeviceCallback(devices, null)
     }
 
-    fun release() {
-        poll?.cancel()
-        engine.stop()
-        runCatching { context.unregisterReceiver(usbDetached) }
-        runCatching { context.unregisterReceiver(noisy) }
-        am.unregisterAudioDeviceCallback(devices)
-        mixer.clear()
-        engine.usbDetach()
-        if (dacName != null) usb.releaseToSystem(engine::usbReconnectKernel) else usb.close()
-        engine.close()
-        scope.cancel()
+    /**
+     * Nadie usa Nimbeat (la app se cerró sin reproducir): se cierra la salida y el DAC vuelve a Android.
+     * El reproductor sigue vivo por si se vuelve a abrir la app en el mismo proceso.
+     */
+    fun shutdown() {
+        scope.launch {
+            ops.withLock {
+                stopLocked()
+                suspended = false
+                abandonFocus()
+                mixer.clear()
+                if (dacName != null) releaseDac("app cerrada") else { engine.usbDetach(); usb.close() }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- informe
@@ -969,7 +1178,9 @@ class Player(private val context: Context) {
             (dacName?.let { " · DAC en exclusivo: $it" } ?: ""))
         appendLine("Volumen: ${volumeMode.label} · ${volumeText()}" + (usbVolume?.takeIf { it.optBoolean("available") }?.let {
             " · DAC por USB de %.1f a %.1f dB".format(Locale("es"), it.optDouble("minDb"), it.optDouble("maxDb")) } ?: ""))
-        current?.let { appendLine("Pista ${index + 1} de ${queue.size}: ${it.name}") }
+        current?.let { appendLine("Pista ${index + 1} de ${queue.size}: ${it.name}" + (meta[it.uri]?.let { m ->
+            " · " + listOfNotNull(m.title, m.artist, m.album).joinToString(" · ") } ?: "")) }
+        if (suspended) appendLine("Salida cerrada por pausa larga (se reanuda en ${time(resumeAt)})")
         path?.let { p ->
             appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
             p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
@@ -991,6 +1202,8 @@ class Player(private val context: Context) {
     companion object {
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
+        const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
+        const val LONG_PAUSE_MS = 5 * 60_000L                   // D-29: pausa larga que cierra la salida
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
         fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))

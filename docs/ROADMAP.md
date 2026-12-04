@@ -57,10 +57,13 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - dev8 en el HiMAX: **confirmado y resuelto**. El DAC tiene dos relojes: 27 para los micrófonos y 30 para la reproducción. Con el 30, 44,1 kHz suena bien con los tres alt, y además el DAC resulta admitir 44,1, 48, 96, 192 y 384 kHz (antes se leían las frecuencias del reloj del micrófono: 44,1 y 48). La dev9 quita el selector temporal.
 - dev10: reloj del DAC robusto (D-114): árbol de reloj por alt, selectores entre cristales, comprobación de validez y deducción cuando falta la terminal. Reloj a mano en Salida · Avanzado (D-115). Pruebas en el PC con un DAC simulado: selector con dos cristales (44,1 → un cristal, 96 → el otro), reloj que no queda válido, terminal inexistente con micrófono y modo manual.
 
-**1d. Sesión multimedia y ruta de señal ⬜**
-- `MediaSessionService` + `SimpleBasePlayer` (notificación, pantalla de bloqueo, Bluetooth).
-- Primera versión de la **ruta de señal**, con datos reales del motor.
-- Tests del motor con archivos de referencia (gapless, formatos y cálculo de posición).
+**1d. Sesión multimedia y ruta de señal 🟦 (entregada el 2026-12-04, falta la prueba en el teléfono)** · guía: [`fase1/PRUEBAS-1d.md`](fase1/PRUEBAS-1d.md)
+- Sesión Media3 (D-16, D-116): `MediaSessionService` + `SimpleBasePlayer` sobre el reproductor. Notificación con portada, pantalla de bloqueo, Bluetooth y reproducción en segundo plano. El reproductor vive con el proceso.
+- Botones de volumen con la app cerrada en exclusivo (sesión de volumen remoto, 30 pasos de 2 dB).
+- Foco de audio (pausa con otras apps y llamadas, retoma tras una interrupción pasajera), pausa al desconectar audífonos o Bluetooth, pausa larga de 5 minutos que cierra la salida (D-29) y CPU despierta mientras suena por USB.
+- Título, artista, álbum y portada provisionales (lector de Android) en la notificación y en la pantalla.
+- **Ruta de señal** con datos reales del motor: hecha en la 1a a 1c (formato negociado, frecuencia confirmada, reloj, conversión y volumen).
+- Pruebas en el PC: posición siempre en el tiempo de la pista, con remuestreo, gapless, seek, DSD → PCM y latencia de la salida. Encontraron un fallo: en gapless con remuestreo, la pista siguiente empezaba a contar ~8 ms antes de que terminara de sonar la anterior (retardo del filtro). Corregido: error 0,00 ms. Gapless, formatos y seek ya estaban cubiertos.
 
 ## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión ⬜
 - Base de datos Room con FTS y el modelo pista canónica / instancias (D-50, D-51).

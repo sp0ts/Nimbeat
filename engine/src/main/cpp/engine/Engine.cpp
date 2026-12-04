@@ -271,9 +271,10 @@ uint64_t Engine::wireFrames(const SourceFormat& s, uint64_t srcUnits) const {
     return srcUnits / (w.dop ? 2 : 4);
 }
 
-// Con mu_ tomado. Empieza un segmento de posición en el punto actual de escritura.
-void Engine::startSegment(uint64_t offset) {
-    const uint64_t start = ring_ ? ring_->writeCount() / wire_.channels : 0;
+// Con mu_ tomado. Empieza un segmento de posición en el punto actual de escritura, o [delay] frames después si
+// el conversor sigue entre pistas y todavía tiene dentro el final de la anterior (retardo del filtro).
+void Engine::startSegment(uint64_t offset, uint64_t delay) {
+    const uint64_t start = (ring_ ? ring_->writeCount() / wire_.channels : 0) + delay;
     const SourceFormat& s = cur_->format();
     segments_.push_back({start, curId_, offset, wireFrames(s, s.totalFrames)});
     if (segments_.size() > 16) segments_.erase(segments_.begin());
@@ -434,7 +435,7 @@ void Engine::endOfTrack() {
     if (!keepConv) setupConverter(cur_->format());
     prevTrack_ = prevId_;
     decoderTrack_ = curId_;
-    startSegment(0);
+    startSegment(0, keepConv && conv_ ? conv_->pending() : 0);
 }
 
 void Engine::decodeLoop() {

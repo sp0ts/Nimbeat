@@ -156,7 +156,11 @@ private fun NowPlaying(player: Player, onFolder: () -> Unit, onFiles: () -> Unit
         } else {
             Text("Pista ${player.index + 1} de ${player.queue.size}" + (if (track.folder.isNotEmpty()) " · ${track.folder}" else ""),
                 color = Nocturno.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.name, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val m = player.meta[track.uri]
+            Text(m?.title ?: track.name, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            listOfNotNull(m?.artist, m?.album).takeIf { it.isNotEmpty() }?.let {
+                Text(it.joinToString(" · "), color = Nocturno.Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (src != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill(src.codec)
@@ -175,8 +179,10 @@ private fun NowPlaying(player: Player, onFolder: () -> Unit, onFiles: () -> Unit
             RoundButton(if (player.playing && !player.paused) TransportIcons.Pause else TransportIcons.Play,
                 if (player.playing && !player.paused) "Pausa" else "Reproducir", enabled, big = true) { player.togglePause() }
             RoundButton(TransportIcons.Next, "Siguiente", enabled && player.index + 1 < player.queue.size, big = false) { player.next() }
-            RoundButton(TransportIcons.Stop, "Detener", player.playing, big = false) { player.stop() }
+            RoundButton(TransportIcons.Stop, "Detener", player.playing || player.suspended, big = false) { player.stop() }
         }
+        if (player.suspended) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar se vuelve a abrir en el mismo punto.",
+            color = Nocturno.Muted, fontSize = 12.sp)
         player.gaplessNext?.let { g ->
             if (player.playing) Text(
                 if (g) "La siguiente pista se encadena sin pausa (gapless)." else "La siguiente pista tiene otro formato: la salida se reabre entre ambas.",
@@ -194,7 +200,7 @@ private fun NowPlaying(player: Player, onFolder: () -> Unit, onFiles: () -> Unit
 private fun SeekBar(player: Player) {
     val live = player.live
     val duration = (live?.duration?.takeIf { it > 0 } ?: player.source?.seconds ?: 0.0).coerceAtLeast(0.001)
-    val position = if (player.playing) live?.position ?: 0.0 else 0.0
+    val position = player.positionSeconds()
     var dragging by remember { mutableStateOf<Float?>(null) }
     val shown = dragging ?: (position / duration).toFloat().coerceIn(0f, 1f)
     Slider(

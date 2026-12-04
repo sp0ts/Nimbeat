@@ -4,8 +4,14 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Para pedir el mezclador del DAC a la frecuencia del archivo (modo Compartido, D-27). Permiso normal, sin diálogo. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Reproducción en segundo plano (D-16): servicio en primer plano de tipo multimedia. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- El USB directo no mantiene despierto el teléfono por sí solo: sin esto, con la pantalla apagada se corta. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
+        android:name=".NimbeatApp"
         android:allowBackup="false"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -27,5 +33,13 @@
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_audio_devices" />
         </activity>
+        <service
+            android:name=".playback.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

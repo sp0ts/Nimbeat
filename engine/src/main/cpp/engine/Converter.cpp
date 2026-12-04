@@ -116,6 +116,7 @@ Converter::~Converter() {
 
 bool Converter::init(const Signature& sig, std::string& error) {
     sig_ = sig;
+    inUnits_ = outFrames_ = 0;
     if (soxr_) { soxr_delete(soxr_); soxr_ = nullptr; }
     dsdChannels_ = 0;
     midRate_ = sig.inRate;
@@ -141,6 +142,11 @@ double Converter::ratio() const {
     return sig_.outRate / std::max(1.0, in);
 }
 
+uint64_t Converter::pending() const {
+    const uint64_t expected = (uint64_t)std::llround(inUnits_ * ratio());
+    return expected > outFrames_ ? expected - outFrames_ : 0;
+}
+
 std::string Converter::describe() const {
     std::string s;
     if (sig_.dsd) s = "DSD" + std::to_string(sig_.inRate / 44100) + " → PCM " + khz(midRate_) + " (FIR propio)";
@@ -150,6 +156,7 @@ std::string Converter::describe() const {
 
 void Converter::appendInt(const double* in, size_t frames, std::vector<int32_t>& out) {
     const size_t base = out.size();
+    outFrames_ += frames;
     out.resize(base + frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) {
         const double s = std::nearbyint(in[i] * 2147483648.0);
@@ -175,6 +182,7 @@ void Converter::resample(const double* in, size_t frames, std::vector<int32_t>& 
 }
 
 void Converter::pushPcm(const int32_t* in, size_t frames, std::vector<int32_t>& out) {
+    inUnits_ += frames;
     in_.resize(frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) in_[i] = in[i] / 2147483648.0;
     resample(in_.data(), frames, out);
@@ -185,6 +193,7 @@ void Converter::pushDsd(const uint8_t* in, size_t frames, uint32_t channels, std
         dsd_.init(sig_.inRate, channels);
         dsdChannels_ = channels;
     }
+    inUnits_ += frames;
     in_.clear();
     dsd_.process(in, frames, in_);
     resample(in_.data(), in_.size() / 2, out);
@@ -208,6 +217,7 @@ void Converter::drain(std::vector<int32_t>& out) {
 }
 
 void Converter::reset() {
+    inUnits_ = outFrames_ = 0;
     if (soxr_) soxr_clear(soxr_);
     dsd_.reset();
 }

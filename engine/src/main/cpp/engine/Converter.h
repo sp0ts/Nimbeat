@@ -57,6 +57,8 @@ public:
     void reset();
 
     double ratio() const;   // frames de salida por frame de entrada (DSD: por byte por canal)
+    // Frames de salida que todavía están dentro del filtro (lo ya entregado que aún no salió).
+    uint64_t pending() const;
     std::string describe() const;
 
 private:
@@ -69,6 +71,7 @@ private:
     DsdDecimator dsd_;
     uint32_t dsdChannels_ = 0;
     std::vector<double> in_, out_;
+    uint64_t inUnits_ = 0, outFrames_ = 0;   // desde init o reset
 };
 
 // Frecuencia PCM de destino para convertir DSD: 88,2 kHz (DSD64 y DSD128) o 176,4 kHz (DSD256 en adelante);

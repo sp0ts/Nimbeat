@@ -1023,6 +1023,71 @@ static void testVolume() {
     printf("  Volumen al 50 %%: error máximo %.0f LSB con dither, medio %.3f; al volver al 100 %% es bit a bit\n", worst, sum / half.size());
 }
 
+// Posición que ve la app (D-11): siempre en tiempo de la pista, aunque el cable vaya a otra frecuencia
+// (remuestreo, DSD → PCM), al pasar a la siguiente pista sin pausa, tras un seek y descontando la latencia de la salida.
+static double posAfter(Engine& e, size_t frames, int64_t latency = 0) {
+    drain(e, frames);
+    return statNum(e.statsJson(latency), "position");
+}
+
+static void testPosition() {
+    const OutputCaps caps{{44100, 48000, 96000, 192000}, true};
+    const int rate = 88200;
+    auto ref = sine(2 * rate, rate, 1000, 0.5, 24);
+    const size_t cut = 77777;
+    std::string a = makeFlac("pos_a", slice(ref, 0, cut), rate, 24), b = makeFlac("pos_b", slice(ref, cut, 2 * rate - cut), rate, 24);
+    std::string err;
+    double worst = 0;
+    auto near = [&](double got, double want, double tol, const char* what) {
+        worst = std::max(worst, fabs(got - want));
+        if (fabs(got - want) > tol) { fprintf(stderr, "%s: posición %.6f, se esperaba %.6f\n", what, got, want); ++failures; }
+    };
+    // 88,2 → 96 kHz con gapless: la posición de cada pista va en su propio tiempo.
+    {
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        CHECK(e.setNext(decoderFor(b), 2).find("\"gapless\":true") != std::string::npos);
+        near(posAfter(e, 48000), 0.5, 1e-6, "Remuestreo, pista 1");
+        CHECK(statNum(stats(e), "trackId") == 1);
+        CHECK(fabs(statNum(stats(e), "duration") - (double)cut / rate) < 1e-4);
+        near(posAfter(e, 42000), 90000.0 / 96000 - (double)cut / rate, 1e-4, "Remuestreo, pista 2 tras el gapless");
+        CHECK(statNum(stats(e), "trackId") == 2);
+        CHECK(fabs(statNum(stats(e), "duration") - (double)(2 * rate - cut) / rate) < 1e-4);
+        near(posAfter(e, 9600, 4800), 99600.0 / 96000 - (double)cut / rate - 0.05, 1e-4, "Remuestreo, con 50 ms de latencia");
+    }
+    // Seek con remuestreo: la posición arranca en el punto pedido.
+    {
+        Engine e;
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.seek(1, 0.25));
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        near(posAfter(e, 9600), 0.35, 1e-6, "Seek a 0,25 s remuestreado");
+        CHECK(e.seek(1, 0.6));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        near(posAfter(e, 4800), 0.65, 1e-3, "Seek a 0,6 s en marcha");
+    }
+    // DSD64 → PCM 96 kHz: un segundo de DSD es un segundo en la barra.
+    {
+        int dsf = makeDsfSine(1.0);
+        Engine e;
+        e.openFile(dsf, 1);
+        close(dsf);
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        CHECK(e.wire().dsdToPcm && e.wire().sampleRate == 96000);
+        CHECK(fabs(statNum(stats(e), "duration") - 1.0) < 1e-4);
+        near(posAfter(e, 24000), 0.25, 1e-6, "DSD → PCM");
+        CHECK(e.seek(1, 0.5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        near(posAfter(e, 9600), 0.6, 1e-3, "DSD → PCM tras un seek");
+    }
+    printf("  Posición en tiempo de la pista (remuestreo, gapless, seek, DSD → PCM, latencia): error máximo %.2f ms\n", worst * 1000);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1045,6 +1110,7 @@ int main() {
     testResample();
     testDsdToPcm();
     testPcmThenDsdSameWire();
+    testPosition();
     testVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();

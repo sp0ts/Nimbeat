@@ -2,24 +2,32 @@ package app.nimbeat
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import app.nimbeat.playback.PlaybackService
 import app.nimbeat.player.Player
 import app.nimbeat.ui.HomeScreen
 import app.nimbeat.ui.NimbeatTheme
+import com.google.common.util.concurrent.ListenableFuture
 
 /** Pantalla provisional de la fase 1: el reproductor real llega con las fases de biblioteca e interfaz. */
 class MainActivity : ComponentActivity() {
     private lateinit var player: Player
+    private var controller: ListenableFuture<MediaController>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        player = Player(applicationContext)
+        player = (application as NimbeatApp).player
+        // Conectarse a la sesión crea el servicio: así, al reproducir, Media3 lo pasa a primer plano (D-16).
+        controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         setContent {
             NimbeatTheme {
                 HomeScreen(player, onCopy = ::copyReport, onShare = ::shareReport)
@@ -34,8 +42,10 @@ class MainActivity : ComponentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    // El reproductor no se libera aquí: sigue sonando en segundo plano. Lo libera el servicio cuando nadie lo usa.
     override fun onDestroy() {
-        player.release()
+        controller?.let(MediaController::releaseFuture)
+        controller = null
         super.onDestroy()
     }
 

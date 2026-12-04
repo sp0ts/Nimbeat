@@ -90,7 +90,7 @@ private:
     bool fits(const SourceFormat& s) const;
     bool chainNext();                       // con mu_ tomado
     void handleCommand();
-    void startSegment(uint64_t offset);     // con mu_ tomado
+    void startSegment(uint64_t offset, uint64_t delay = 0);     // con mu_ tomado
     void flushRing();
     bool needsConversion(const SourceFormat& s) const;
     bool sameConversion(const SourceFormat& s) const;   // la pista s usaría el conversor actual tal cual
