@@ -72,6 +72,7 @@ class Player(private val context: Context) {
         RESAMPLED_NIMBEAT("Remuestreado por Nimbeat", Tone.NEUTRAL),
         DSD_TO_PCM("DSD convertido a PCM", Tone.NEUTRAL),
         RATE_MISMATCH("El DAC no confirmó la frecuencia", Tone.WARN),
+        CLOCK_INVALID("El reloj del DAC no quedó válido", Tone.WARN),
         MIXED("Mezclado por Android", Tone.NEUTRAL),
     }
 
@@ -128,6 +129,16 @@ class Player(private val context: Context) {
     private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
     private val formats = HashMap<Int, Source>()
     private var usbReport: JSONObject? = null
+        set(v) {
+            field = v
+            dacClocks = v?.optJSONArray("clocks")?.let { c ->
+                (0 until c.length()).map { c.getJSONObject(it) }.filter { it.optString("type") == "fuente" }.map { it.getInt("id") }
+            } ?: emptyList()
+            clockChoice = if (v?.optString("clockMode") == "manual") v.optInt("clockSource", -1) else -1
+        }
+    /** Fuentes de reloj del DAC abierto (avanzado, D-115) y la elegida a mano (-1 = automático). */
+    var dacClocks by mutableStateOf<List<Int>>(emptyList()); private set
+    var clockChoice by mutableStateOf(-1); private set
     private var playingOutput: Output? = null
     private var poll: Job? = null
     private var outputStartedAt = 0L
@@ -285,6 +296,29 @@ class Player(private val context: Context) {
         prefs.edit().putString("dsdPref", d.name).apply()
     }
 
+    private fun clockKey(report: JSONObject) = "clock:" + report.optString("id")
+
+    /**
+     * Avanzado (D-115): fuerza una fuente de reloj del DAC (-1 = automático). Se guarda para ese modelo de DAC y,
+     * si suena en exclusivo, se reabre en el mismo punto.
+     */
+    fun selectClock(id: Int) {
+        val r = usbReport ?: return
+        if (id == clockChoice) return
+        scope.launch {
+            ops.withLock {
+                prefs.edit().apply { if (id < 0) remove(clockKey(r)) else putInt(clockKey(r), id) }.apply()
+                usbReport = JSONObject(withContext(Dispatchers.IO) { engine.usbSetClock(id) })
+                add("Reloj del DAC", if (id < 0) "Automático" else "Fuente $id elegida a mano (se guarda para este modelo)")
+                if (playing && playingOutput == Output.EXCLUSIVE) {
+                    val at = live?.position ?: 0.0
+                    stopLocked()
+                    fullStart(index, at)
+                }
+            }
+        }
+    }
+
     /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
     fun selectVolumeMode(m: VolumeMode) {
         if (m == volumeMode) return
@@ -417,7 +451,12 @@ class Player(private val context: Context) {
         if (!usb.requestPermission(dev)) return "Sin permiso para usar el DAC USB."
         engine.usbDetach()
         val opened = usb.open(dev) ?: return "Android no dejó abrir el DAC USB."
-        val report = JSONObject(engine.usbAttach(opened.first, opened.second))
+        var report = JSONObject(engine.usbAttach(opened.first, opened.second))
+        val saved = prefs.getInt(clockKey(report), -1)
+        if (saved >= 0) {
+            report = JSONObject(engine.usbSetClock(saved))
+            add("Reloj del DAC", "Elegido a mano para este modelo: fuente $saved (Avanzado)")
+        }
         usbReport = report
         dacName = listOfNotNull(dev.manufacturerName, dev.productName).joinToString(" ").ifBlank { usb.describe(dev) }
         add("DAC USB: ${usb.describe(dev)}", report.toString(2))
@@ -693,6 +732,8 @@ class Player(private val context: Context) {
                     sb.append("USB ${u.optString("mode")} · alt ${u.optInt("alt")} · ${u.optInt("bits")} bit en ${u.optInt("subslot")} bytes\n")
                     sb.append("Frecuencia: pedida ${u.optInt("wireRate")} · confirmada ${u.optInt("confirmedRate")} · enviada %.1f Hz".format(u.optDouble("measuredRate", 0.0)) +
                         (if (u.optBoolean("rateSetAgain")) " · el DAC cambió a ${u.optInt("rateBeforeAlt")} Hz al activar el alt: se volvió a fijar" else "") + "\n")
+                    sb.append("Reloj: fuente ${u.optInt("clockSource")}" + (if (clockChoice >= 0) " (a mano)" else "") + " · " +
+                        when (u.optInt("clockValid", -1)) { 1 -> "válido"; 0 -> "NO válido"; else -> "el DAC no informa si es válido" } + "\n")
                     sb.append("Feedback ${if (u.optBoolean("asyncFeedback")) "asíncrono" else "no"} · ok ${u.optLong("feedbackPackets")} · URB con error ${u.optLong("urbErrors")}")
                 }
                 if (u != null && u.has("error")) {
@@ -811,6 +852,7 @@ class Player(private val context: Context) {
                 (if (confirmed > 0) " · el DAC confirmó ${khz(confirmed)}" else ""))
             level = when {
                 confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
+                usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
                 dsdPcm -> Level.DSD_TO_PCM
                 resampled -> Level.RESAMPLED_NIMBEAT
                 digitalVolume -> Level.DIGITAL_VOLUME
@@ -821,6 +863,8 @@ class Player(private val context: Context) {
                 Level.DSD_TO_PCM -> dsdPcmReason ?: "El DSD se convierte a PCM."
                 Level.RESAMPLED_NIMBEAT -> "El DAC no anuncia ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr en muy alta calidad."
                 Level.DIGITAL_VOLUME -> "Al 100 % la señal vuelve a pasar intacta (bit-perfect)."
+                Level.CLOCK_INVALID -> "El DAC aceptó la frecuencia pero dice que su reloj no está estable: puede sonar mal. " +
+                    "Si pasa siempre con este DAC, prueba otro reloj en Salida · Avanzado y mándame el informe."
                 else -> null
             }
         } else {

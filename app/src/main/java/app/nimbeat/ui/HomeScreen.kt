@@ -210,6 +210,29 @@ private fun SeekBar(player: Player) {
     }
 }
 
+/** Salida · Avanzado (D-115): reloj del DAC a mano, para DAC que no cumplen el estándar. Plegado por defecto. */
+@Composable
+private fun AdvancedClock(player: Player) {
+    var open by remember { mutableStateOf(player.clockChoice >= 0) }
+    Text((if (open) "▾ " else "▸ ") + "Avanzado (experimental)" + if (player.clockChoice >= 0) " · reloj a mano" else "",
+        fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (player.clockChoice >= 0) Nocturno.Warn else Nocturno.Muted,
+        modifier = Modifier.clickable { open = !open })
+    if (!open) return
+    Text("Reloj del DAC", fontSize = 13.sp)
+    val opts = listOf(-1) + player.dacClocks
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        opts.forEachIndexed { i, id ->
+            SegmentedButton(
+                selected = player.clockChoice == id, enabled = !player.busy,
+                onClick = { player.selectClock(id) },
+                shape = SegmentedButtonDefaults.itemShape(i, opts.size),
+            ) { Text(if (id < 0) "Auto" else "$id", maxLines = 1, fontSize = 13.sp) }
+        }
+    }
+    Text("Nimbeat encuentra solo el reloj de la reproducción. Cámbialo solo si este DAC suena mal a alguna frecuencia " +
+        "y Auto no lo resuelve: la elección se guarda para este modelo de DAC.", color = Nocturno.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+}
+
 @Composable
 private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
     Card("Salida") {
@@ -236,6 +259,7 @@ private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
             Text(player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).",
                 fontSize = 13.sp, color = if (player.dacName != null) Nocturno.Good else Nocturno.Muted)
         }
+        if (exclusiveNow && player.dacClocks.size > 1) AdvancedClock(player)
         if (exclusiveNow || player.output == Player.Output.AUTO) {
             if (player.source?.dsd == true) {
                 Text("DSD", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)

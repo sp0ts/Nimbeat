@@ -33,6 +33,8 @@ class NativeEngine : AutoCloseable {
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
     fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
+    /** Reloj del DAC a mano (avanzado). sourceId < 0: automático. Devuelve el informe del DAC actualizado. */
+    fun usbSetClock(sourceId: Int): String = nativeUsbSetClock(handle, sourceId)
     /** Salida de Android por AAudio. deviceId 0 = la que elija el sistema. */
     fun androidStart(deviceId: Int, container: Container): String = nativeAndroidStart(handle, deviceId, container.code)
     fun stop() = nativeStop(handle)
@@ -71,6 +73,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String
         @JvmStatic external fun nativeUsbDetach(h: Long)
         @JvmStatic external fun nativeUsbStart(h: Long, alt: Int): String
+        @JvmStatic external fun nativeUsbSetClock(h: Long, sourceId: Int): String
         @JvmStatic external fun nativeStop(h: Long)
         @JvmStatic external fun nativeAndroidStart(h: Long, deviceId: Int, container: Int): String
         @JvmStatic external fun nativeReadWire(h: Long, buf: ByteBuffer, max: Int, container: Int): Int

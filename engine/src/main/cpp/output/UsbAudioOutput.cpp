@@ -34,11 +34,11 @@ const char* speedName(int s) {
 }
 }  // namespace
 
-UsbAudioOutput::UsbAudioOutput(int fd, const uint8_t* d, size_t n) : fd_(fd) {
+UsbAudioOutput::UsbAudioOutput(int fd, const uint8_t* d, size_t n, ControlFn fake) : fd_(fd), fake_(std::move(fake)) {
     dev_ = usb::parseDescriptors(d, n);
-    speed_ = ioctl(fd_, USBDEVFS_GET_SPEED);
+    speed_ = fake_ ? -1 : ioctl(fd_, USBDEVFS_GET_SPEED);
     if (speed_ < 0) speed_ = dev_.bcdUsb >= 0x0200 ? USB_SPEED_HIGH : USB_SPEED_FULL;
-    queryRates();
+    buildClocks();
     probeVolume();
 }
 
@@ -123,6 +123,7 @@ std::string UsbAudioOutput::volumeJson() const {
 UsbAudioOutput::~UsbAudioOutput() { stop(); }
 
 int UsbAudioOutput::control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len) {
+    if (fake_) return fake_(type, req, value, index, data, len);
     usbdevfs_ctrltransfer c{};
     c.bRequestType = type; c.bRequest = req; c.wValue = value; c.wIndex = index; c.wLength = len;
     c.timeout = 1000; c.data = data;
@@ -134,48 +135,217 @@ bool UsbAudioOutput::setInterface(uint8_t iface, uint8_t alt) {
     return ioctl(fd_, USBDEVFS_SETINTERFACE, &s) == 0;
 }
 
-// Recorre selector y multiplicador hasta llegar a la fuente de reloj (UAC2).
-int UsbAudioOutput::resolveClock(uint8_t id, int depth) {
-    if (depth > 8) return -1;
-    for (auto& c : dev_.clocks) {
-        if (c.id != id) continue;
-        if (c.type == 0x0A) return c.id;
-        if (c.type == 0x0C && !c.sources.empty()) return resolveClock(c.sources[0], depth + 1);
-        if (c.type == 0x0B && !c.sources.empty()) {
-            uint8_t pin = 1;
-            if (control(kReqTypeClassIfIn, kUac2Cur, 0x0100, (uint16_t)((c.id << 8) | dev_.controlInterface), &pin, 1) != 1 ||
-                pin == 0 || pin > c.sources.size())
-                pin = 1;
-            return resolveClock(c.sources[pin - 1], depth + 1);
-        }
-    }
-    return -1;
+// ---------------------------------------------------------------- reloj del DAC (UAC2, D-114)
+//
+// Cada alt de reproducción apunta a una terminal de entrada USB, y la terminal a una entidad de reloj: una fuente,
+// un multiplicador o un selector entre varias fuentes (DAC con un cristal para 44,1 kHz y otro para 48 kHz). Se
+// recorre ese árbol para cada raíz, se piden las frecuencias de cada fuente y, al reproducir, se elige la fuente que
+// admite la frecuencia, se mueven los selectores hasta ella, se fija la frecuencia y se comprueba que quede válida.
+
+namespace {
+constexpr uint8_t kClockFreqControl = 0x01, kClockValidControl = 0x02, kSelectorControl = 0x01;
+uint32_t rd32(const uint8_t* q) { return (uint32_t)(q[0] | (q[1] << 8) | (q[2] << 16) | ((uint32_t)q[3] << 24)); }
 }
 
-void UsbAudioOutput::queryRates() {
-    if (!dev_.uac2 || dev_.alts.empty()) return;
-    // El reloj de la reproducción: el de la terminal a la que apunta un alt con endpoint de salida. El primer alt
-    // puede ser el del micrófono (DAC con entrada, como el HiMAX), que suele tener su propio reloj.
-    uint8_t link = 0;
-    for (auto& a : dev_.alts)
-        if (a.hasData) { link = a.terminalLink; break; }
+bool UsbAudioOutput::ClockLeaf::supports(uint32_t rate) const {
+    if (ranges.empty()) return true;   // el DAC no respondió: se intenta igual
+    for (size_t k = 0; k < ranges.size(); ++k) {
+        auto [mn, mx] = ranges[k];
+        if (rate >= mn && rate <= mx && (res[k] == 0 || (rate - mn) % res[k] == 0)) return true;
+    }
+    return false;
+}
+
+// Raíz de reloj de un alt: la de su terminal. Si el descriptor no la tiene, se elige por descarte (guessRoot).
+int UsbAudioOutput::rootFor(const usb::AltSetting& a, bool& guessed) const {
+    guessed = false;
     for (auto& t : dev_.inputTerminals)
-        if (t.id == link) clockId_ = resolveClock(t.clockSource);
-    if (clockId_ < 0 && !dev_.clocks.empty()) clockId_ = resolveClock(dev_.clocks.front().id);
-    if (clockId_ < 0) return;
-    const uint16_t index = (uint16_t)((clockId_ << 8) | dev_.controlInterface);
+        if (t.id == a.terminalLink && t.clockSource) return t.clockSource;
+    guessed = true;
+    return guessRoot();
+}
+
+// Sin terminal: el reloj de una terminal de streaming USB (0x0101, la reproducción); si no hay, una entidad de reloj
+// que no cuelgue de otra y que no usen solo las entradas físicas (micrófono, línea); y en último caso la primera.
+int UsbAudioOutput::guessRoot() const {
+    for (auto& t : dev_.inputTerminals)
+        if (t.type == 0x0101 && t.clockSource) return t.clockSource;
+    for (auto& c : dev_.clocks) {
+        bool child = false, physicalOnly = false, usb = false;
+        for (auto& o : dev_.clocks)
+            if (std::find(o.sources.begin(), o.sources.end(), c.id) != o.sources.end()) child = true;
+        for (auto& t : dev_.inputTerminals)
+            if (t.clockSource == c.id) { if ((t.type >> 8) == 0x01) usb = true; else physicalOnly = true; }
+        if (!child && (usb || !physicalOnly)) return c.id;
+    }
+    return dev_.clocks.empty() ? -1 : dev_.clocks.front().id;
+}
+
+void UsbAudioOutput::collectLeaves(uint8_t id, std::vector<std::pair<uint8_t, uint8_t>>& path, int depth,
+                                   std::vector<ClockLeaf>& out) {
+    if (depth > 8) return;
+    for (auto& c : dev_.clocks) {
+        if (c.id != id) continue;
+        if (c.type == 0x0A) {
+            ClockLeaf l;
+            l.source = c.id;
+            l.path = path;
+            readRanges(l);
+            out.push_back(std::move(l));
+        } else if (c.type == 0x0C && !c.sources.empty()) {
+            collectLeaves(c.sources[0], path, depth + 1, out);   // multiplicador: la frecuencia se fija en su fuente (como Linux)
+        } else if (c.type == 0x0B) {
+            for (size_t pin = 1; pin <= c.sources.size(); ++pin) {
+                path.push_back({c.id, (uint8_t)pin});
+                collectLeaves(c.sources[pin - 1], path, depth + 1, out);
+                path.pop_back();
+            }
+        }
+        return;
+    }
+}
+
+void UsbAudioOutput::readRanges(ClockLeaf& l) {
+    const uint16_t index = (uint16_t)((l.source << 8) | dev_.controlInterface);
     uint8_t head[2] = {};
-    if (control(kReqTypeClassIfIn, kUac2Range, 0x0100, index, head, 2) < 2) return;
+    if (control(kReqTypeClassIfIn, kUac2Range, kClockFreqControl << 8, index, head, 2) < 2) return;
     const uint16_t count = (uint16_t)(head[0] | (head[1] << 8));
     if (count == 0 || count > 64) return;
     std::vector<uint8_t> buf(2 + 12 * count);
-    int got = control(kReqTypeClassIfIn, kUac2Range, 0x0100, index, buf.data(), (uint16_t)buf.size());
+    const int got = control(kReqTypeClassIfIn, kUac2Range, kClockFreqControl << 8, index, buf.data(), (uint16_t)buf.size());
     for (int k = 0; k < count && 2 + 12 * k + 12 <= got; ++k) {
         const uint8_t* p = &buf[2 + 12 * k];
-        auto rd = [](const uint8_t* q) { return (uint32_t)(q[0] | (q[1] << 8) | (q[2] << 16) | ((uint32_t)q[3] << 24)); };
-        clockRanges_.push_back({rd(p), rd(p + 4)});
-        clockRes_.push_back(rd(p + 8));
+        l.ranges.push_back({rd32(p), rd32(p + 4)});
+        l.res.push_back(rd32(p + 8));
     }
+}
+
+void UsbAudioOutput::buildClocks() {
+    trees_.clear();
+    clockId_ = -1;
+    if (!dev_.uac2) return;
+    for (auto& a : dev_.alts) {
+        if (!a.hasData) continue;
+        bool guessed;
+        const int root = rootFor(a, guessed);
+        if (root < 0 || std::any_of(trees_.begin(), trees_.end(), [&](const ClockTree& t) { return t.root == root; })) continue;
+        ClockTree t;
+        t.root = root;
+        t.guessed = guessed;
+        std::vector<std::pair<uint8_t, uint8_t>> path;
+        collectLeaves((uint8_t)root, path, 0, t.leaves);
+        // La hoja elegida ahora: la que coincide con la entrada actual de cada selector del camino.
+        for (size_t k = 0; k < t.leaves.size(); ++k) {
+            bool match = true;
+            for (auto [sel, pin] : t.leaves[k].path) {
+                uint8_t cur = 0;
+                const uint16_t index = (uint16_t)((sel << 8) | dev_.controlInterface);
+                if (control(kReqTypeClassIfIn, kUac2Cur, kSelectorControl << 8, index, &cur, 1) != 1 || cur != pin) { match = false; break; }
+            }
+            if (match) { t.current = (int)k; break; }
+        }
+        trees_.push_back(std::move(t));
+    }
+    if (const ClockTree* t = trees_.empty() ? nullptr : &trees_.front(); t && !t->leaves.empty())
+        clockId_ = t->leaves[t->current].source;
+    if (clockOverride_ >= 0) setClockOverride(clockOverride_);
+}
+
+void UsbAudioOutput::setClockOverride(int id) {
+    clockOverride_ = id;
+    overrideTree_ = {};
+    if (id < 0) {
+        if (!trees_.empty() && !trees_.front().leaves.empty()) clockId_ = trees_.front().leaves[trees_.front().current].source;
+        return;
+    }
+    // Si la fuente cuelga de un selector de la reproducción, se usa ese camino; si no, se toma tal cual.
+    for (auto& t : trees_)
+        for (auto& l : t.leaves)
+            if (l.source == id && overrideTree_.leaves.empty()) overrideTree_.leaves.push_back(l);
+    if (overrideTree_.leaves.empty()) {
+        ClockLeaf l;
+        l.source = (uint8_t)id;
+        readRanges(l);
+        overrideTree_.leaves.push_back(l);
+    }
+    overrideTree_.root = id;
+    clockId_ = id;
+}
+
+const UsbAudioOutput::ClockTree* UsbAudioOutput::treeFor(const usb::AltSetting& a) const {
+    if (clockOverride_ >= 0) return &overrideTree_;
+    bool guessed;
+    const int root = rootFor(a, guessed);
+    for (auto& t : trees_) if (t.root == root) return &t;
+    return nullptr;
+}
+
+int UsbAudioOutput::readClockValid(uint8_t source) {
+    uint8_t v = 0;
+    const uint16_t index = (uint16_t)((source << 8) | dev_.controlInterface);
+    if (control(kReqTypeClassIfIn, kUac2Cur, kClockValidControl << 8, index, &v, 1) != 1) return -1;
+    return v ? 1 : 0;
+}
+
+bool UsbAudioOutput::prepareClock(const usb::AltSetting& a, uint32_t rate, std::string& error) {
+    const ClockTree* t = treeFor(a);
+    if (!t || t->leaves.empty()) { error = "No se encontró la fuente de reloj del DAC"; return false; }
+    // Orden: la fuente elegida ahora si admite la frecuencia (no se toca el selector), después las que la anuncian,
+    // y al final las que no informaron sus frecuencias.
+    std::vector<int> order;
+    auto add = [&](int k) { if (std::find(order.begin(), order.end(), k) == order.end()) order.push_back(k); };
+    const int cur = std::min<int>(t->current, (int)t->leaves.size() - 1);
+    if (!t->leaves[cur].ranges.empty() && t->leaves[cur].supports(rate)) add(cur);
+    for (int k = 0; k < (int)t->leaves.size(); ++k) if (!t->leaves[k].ranges.empty() && t->leaves[k].supports(rate)) add(k);
+    if (t->leaves[cur].ranges.empty()) add(cur);
+    for (int k = 0; k < (int)t->leaves.size(); ++k) if (t->leaves[k].ranges.empty()) add(k);
+    if (order.empty()) { error = "Ninguna fuente de reloj del DAC admite " + std::to_string(rate) + " Hz"; return false; }
+
+    int fallback = -1;
+    for (int k : order) {
+        const ClockLeaf& l = t->leaves[k];
+        bool ok = true;
+        for (auto [sel, pin] : l.path) {
+            uint8_t cur8 = 0, want = pin;
+            const uint16_t index = (uint16_t)((sel << 8) | dev_.controlInterface);
+            if (control(kReqTypeClassIfIn, kUac2Cur, kSelectorControl << 8, index, &cur8, 1) == 1 && cur8 == pin) continue;
+            if (control(kReqTypeClassIfOut, kUac2Cur, kSelectorControl << 8, index, &want, 1) < 0) { ok = false; break; }
+            LOGI("USB: selector de reloj %u → entrada %u", sel, pin);
+        }
+        if (!ok) continue;
+        uint8_t v[4] = {(uint8_t)rate, (uint8_t)(rate >> 8), (uint8_t)(rate >> 16), (uint8_t)(rate >> 24)};
+        const uint16_t index = (uint16_t)((l.source << 8) | dev_.controlInterface);
+        if (control(kReqTypeClassIfOut, kUac2Cur, kClockFreqControl << 8, index, v, 4) < 0) continue;
+        clockId_ = l.source;
+        // El reloj puede tardar en engancharse: se espera hasta ~100 ms (Linux hace algo parecido).
+        int valid = readClockValid(l.source);
+        for (int i = 0; valid == 0 && i < 10; ++i) {
+            if (!fake_) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            valid = readClockValid(l.source);
+        }
+        clockValid_ = valid;
+        if (valid != 0) {   // válido, o el DAC no lo informa
+            const_cast<ClockTree*>(t)->current = k;   // t apunta a trees_ u overrideTree_ (no constantes)
+            return true;
+        }
+        LOGI("USB: la fuente de reloj %u no quedó válida a %u Hz", l.source, rate);
+        if (fallback < 0) fallback = k;
+    }
+    if (fallback >= 0) {   // ninguna quedó válida: se usa la primera que aceptó la frecuencia y se avisa
+        const ClockLeaf& l = t->leaves[fallback];
+        for (auto [sel, pin] : l.path) {
+            uint8_t want = pin;
+            control(kReqTypeClassIfOut, kUac2Cur, kSelectorControl << 8, (uint16_t)((sel << 8) | dev_.controlInterface), &want, 1);
+        }
+        uint8_t v[4] = {(uint8_t)rate, (uint8_t)(rate >> 8), (uint8_t)(rate >> 16), (uint8_t)(rate >> 24)};
+        control(kReqTypeClassIfOut, kUac2Cur, kClockFreqControl << 8, (uint16_t)((l.source << 8) | dev_.controlInterface), v, 4);
+        clockId_ = l.source;
+        clockValid_ = 0;
+        const_cast<ClockTree*>(t)->current = fallback;
+        return true;
+    }
+    error = "El DAC rechazó la frecuencia " + std::to_string(rate) + " Hz en todas sus fuentes de reloj";
+    return false;
 }
 
 std::vector<uint32_t> UsbAudioOutput::ratesFor(const usb::AltSetting& a) const {
@@ -189,12 +359,9 @@ std::vector<uint32_t> UsbAudioOutput::ratesFor(const usb::AltSetting& a) const {
 
 bool UsbAudioOutput::rateSupported(const usb::AltSetting& a, uint32_t rate) const {
     if (a.uac2) {
-        if (clockRanges_.empty()) return true;   // el DAC no respondió: se intenta igual
-        for (size_t k = 0; k < clockRanges_.size(); ++k) {
-            auto [mn, mx] = clockRanges_[k];
-            uint32_t res = clockRes_[k];
-            if (rate >= mn && rate <= mx && (res == 0 || (rate - mn) % res == 0)) return true;
-        }
+        const ClockTree* t = treeFor(a);
+        if (!t || t->leaves.empty()) return true;   // sin datos del reloj: se intenta igual
+        for (auto& l : t->leaves) if (l.supports(rate)) return true;
         return false;
     }
     if (a.ratesContinuous) return a.rates.size() == 2 && rate >= a.rates[0] && rate <= a.rates[1];
@@ -224,9 +391,25 @@ std::string UsbAudioOutput::reportJson() {
         j.beginItem().num("id", t.id).str("type", ty).num("clock", t.clockSource).end();
     }
     j.endArray();
-    j.beginArray("clockRanges");
-    for (size_t k = 0; k < clockRanges_.size(); ++k)
-        j.beginItem().num("min", clockRanges_[k].first).num("max", clockRanges_[k].second).num("res", clockRes_[k]).end();
+    // Árbol de reloj de la reproducción: cada fuente alcanzable, el camino de selectores y sus frecuencias.
+    j.str("clockMode", clockOverride_ >= 0 ? "manual" : "automático");
+    j.beginArray("clockTrees");
+    auto leafJson = [&](const ClockLeaf& l, bool current) {
+        j.beginItem().num("source", l.source).boolean("current", current);
+        j.beginArray("path");
+        for (auto [sel, pin] : l.path) j.beginItem().num("selector", sel).num("pin", pin).end();
+        j.endArray();
+        j.beginArray("ranges");
+        for (size_t k = 0; k < l.ranges.size(); ++k)
+            j.beginItem().num("min", l.ranges[k].first).num("max", l.ranges[k].second).num("res", l.res[k]).end();
+        j.endArray().end();
+    };
+    for (auto& t : trees_) {
+        j.beginItem().num("root", t.root).boolean("guessed", t.guessed);
+        j.beginArray("sources");
+        for (size_t k = 0; k < t.leaves.size(); ++k) leafJson(t.leaves[k], (int)k == t.current);
+        j.endArray().end();
+    }
     j.endArray();
     j.beginArray("alts");
     for (auto& a : dev_.alts) {
@@ -274,8 +457,8 @@ bool UsbAudioOutput::setRate(const usb::AltSetting& a, uint32_t rate, std::strin
     uint8_t v[4] = {(uint8_t)rate, (uint8_t)(rate >> 8), (uint8_t)(rate >> 16), (uint8_t)(rate >> 24)};
     int r;
     if (a.uac2) {
-        if (clockId_ < 0) { error = "No se encontró la fuente de reloj del DAC"; return false; }
-        r = control(kReqTypeClassIfOut, kUac2Cur, 0x0100, (uint16_t)((clockId_ << 8) | dev_.controlInterface), v, 4);
+        if (!prepareClock(a, rate, error)) return false;
+        r = 0;
     } else {
         r = control(kReqTypeClassEpOut, kSetCur, 0x0100, a.data.address, v, 3);
     }
@@ -515,6 +698,7 @@ std::string UsbAudioOutput::statsJson() const {
                                                       : (double)currentQ16_.load() / 65536.0;
         j.num("alt", alt_->alt).num("wireRate", wire_.sampleRate).num("confirmedRate", confirmedRate_)
             .num("rateBeforeAlt", rateBeforeAlt_).boolean("rateSetAgain", rateSetAgain_)
+            .num("clockSource", clockId_).num("clockValid", clockValid_)
             .num("subslot", alt_->subslot).num("bits", alt_->bitResolution)
             .str("mode", wire_.nativeDsd ? "DSD nativo" : wire_.dop ? "DoP" : "PCM")
             .num("packetsPerSecond", packetsPerSecond_).num("framesPerPacket", fpp)

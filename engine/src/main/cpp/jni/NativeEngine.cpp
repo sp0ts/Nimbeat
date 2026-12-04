@@ -137,6 +137,15 @@ JNIEXPORT jboolean JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbSetVolu
     return x->usb && x->usb->setVolumeDb(db) ? JNI_TRUE : JNI_FALSE;
 }
 
+// Reloj del DAC elegido a mano (avanzado, D-115). sourceId < 0: automático. Devuelve el informe actualizado.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbSetClock(JNIEnv* env, jclass, jlong h, jint sourceId) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (!x->usb) return S(env, err("No hay un DAC USB conectado"));
+    x->usb->setClockOverride(sourceId);
+    return S(env, x->usb->reportJson());
+}
+
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbAttach(JNIEnv* env, jclass, jlong h, jint fd, jbyteArray desc) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);

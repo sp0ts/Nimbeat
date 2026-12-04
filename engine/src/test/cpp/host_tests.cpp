@@ -13,6 +13,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <map>
+#include <functional>
 #include "engine/Engine.h"
 #include "output/UsbAudioOutput.h"
 #include "output/UsbDescriptors.h"
@@ -641,6 +643,120 @@ static void testDescriptorsWithMic() {
     printf("  DAC con micrófono: la frecuencia se fija en el reloj de la reproducción (27), no en el del micrófono\n");
 }
 
+// DAC simulado para las peticiones de reloj UAC2: fuentes con sus frecuencias, selectores y validez.
+struct FakeDac {
+    std::map<int, std::vector<uint32_t>> rates;   // fuente → frecuencias
+    std::map<int, uint32_t> freq;
+    std::map<int, bool> valid;                   // si falta, el DAC no informa la validez
+    std::map<int, int> pin;                      // selector → entrada actual
+    int operator()(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len) {
+        const int ent = index >> 8, cs = value >> 8;
+        auto* b = static_cast<uint8_t*>(data);
+        if (type == 0xA1 && req == 0x02) {
+            auto it = rates.find(ent);
+            if (it == rates.end()) return -1;
+            std::vector<uint8_t> o;
+            o.push_back(it->second.size() & 0xFF); o.push_back(it->second.size() >> 8);
+            for (uint32_t r : it->second) { put32le(o, r); put32le(o, r); put32le(o, 0); }
+            const size_t n = std::min<size_t>(len, o.size());
+            memcpy(b, o.data(), n);
+            return (int)n;
+        }
+        if (type == 0xA1 && req == 0x01) {
+            if (pin.count(ent)) { b[0] = (uint8_t)pin[ent]; return 1; }
+            if (cs == 1 && len >= 4) { uint32_t f = freq[ent]; for (int i = 0; i < 4; ++i) b[i] = f >> (8 * i); return 4; }
+            if (cs == 2) { if (!valid.count(ent)) return -1; b[0] = valid[ent] ? 1 : 0; return 1; }
+        }
+        if (type == 0x21 && req == 0x01) {
+            if (pin.count(ent)) { pin[ent] = b[0]; return 1; }
+            if (cs == 1) {
+                const uint32_t f = b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t)b[3] << 24);
+                auto& r = rates[ent];
+                if (std::find(r.begin(), r.end(), f) == r.end()) return -1;
+                freq[ent] = f;
+                return 4;
+            }
+        }
+        return -1;
+    }
+};
+
+// DAC UAC2 de reproducción con el reloj dado en la terminal 0x02 (o un alt que apunta a `link`), más entidades extra.
+static std::vector<uint8_t> uac2Dac(const std::vector<uint8_t>& entities, uint8_t itClock, uint8_t link, bool usbTerminal) {
+    std::vector<uint8_t> d = {
+        18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64, 0x01, 0x00, 0x02, 0x00, 0x00, 0x01, 1, 2, 3, 1,
+        9, 2, 0, 0, 2, 1, 0, 0x80, 50,
+        9, 4, 0, 0, 0, 1, 1, 0x20, 0,
+        9, 0x24, 1, 0, 2, 8, 0, 0, 0,
+    };
+    d.insert(d.end(), entities.begin(), entities.end());
+    if (usbTerminal) d.insert(d.end(), {17, 0x24, 0x02, 0x02, 0x01, 0x01, 0, itClock, 2, 3, 0, 0, 0, 0, 0, 0, 0});
+    d.insert(d.end(), {
+        9, 4, 1, 0, 0, 1, 2, 0x20, 0,
+        9, 4, 1, 1, 1, 1, 2, 0x20, 0,
+        16, 0x24, 1, link, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+        6, 0x24, 2, 1, 3, 24,
+        7, 5, 0x01, 0x09, 0x00, 0x02, 1,
+        8, 0x25, 1, 0, 0, 0, 0, 0,
+    });
+    return d;
+}
+
+static void testClockSelector() {
+    // Dos cristales detrás de un selector (0x12): 0x10 para 44,1 kHz y múltiplos, 0x11 para 48 kHz. Empieza en 48.
+    const std::vector<uint8_t> ents = {
+        8, 0x24, 0x0A, 0x10, 0x03, 0x07, 0, 0,
+        8, 0x24, 0x0A, 0x11, 0x03, 0x07, 0, 0,
+        9, 0x24, 0x0B, 0x12, 2, 0x10, 0x11, 0x03, 0,
+    };
+    auto d = uac2Dac(ents, 0x12, 0x02, true);
+    FakeDac dac;
+    dac.rates = {{0x10, {44100, 88200, 176400}}, {0x11, {48000, 96000, 192000}}};
+    dac.valid = {{0x10, true}, {0x11, true}};
+    dac.pin = {{0x12, 2}};
+    UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+    const auto alt = usb::parseDescriptors(d.data(), d.size()).alts.at(0);
+    std::string rep = out.reportJson(), err;
+    CHECK(rep.find("\"clockSource\":17") != std::string::npos);   // ahora en el cristal de 48
+    CHECK(rep.find("\"rates\":[44100,48000,88200,96000,176400,192000]") != std::string::npos);
+    CHECK(out.prepareClock(alt, 44100, err) && dac.pin[0x12] == 1 && dac.freq[0x10] == 44100);
+    CHECK(out.clockSource() == 0x10 && out.clockValid() == 1);
+    CHECK(out.prepareClock(alt, 96000, err) && dac.pin[0x12] == 2 && dac.freq[0x11] == 96000 && out.clockSource() == 0x11);
+    CHECK(!out.prepareClock(alt, 32000, err));
+    // Reloj que no queda válido: se usa igual y se avisa.
+    dac.valid[0x10] = false;
+    CHECK(out.prepareClock(alt, 88200, err) && out.clockSource() == 0x10 && out.clockValid() == 0);
+    dac.valid[0x10] = true;
+    // Manual (avanzado): se fuerza el cristal de 48 aunque se pida una frecuencia de 44,1.
+    out.setClockOverride(0x11);
+    CHECK(out.reportJson().find("\"clockMode\":\"manual\"") != std::string::npos);
+    CHECK(out.prepareClock(alt, 48000, err) && dac.pin[0x12] == 2 && out.clockSource() == 0x11);
+    CHECK(!out.prepareClock(alt, 44100, err));
+    out.setClockOverride(-1);
+    CHECK(out.prepareClock(alt, 44100, err) && out.clockSource() == 0x10);
+    printf("  Selector de reloj con dos cristales: 44,1 → cristal 16, 96 → cristal 17; reloj no válido avisado; modo manual\n");
+}
+
+static void testClockGuess() {
+    // El alt apunta a una terminal que no existe. Hay un micrófono con el reloj 26 y otro reloj (27) sin terminal:
+    // se elige el 27 (el del micrófono se descarta) y el informe lo marca como deducido.
+    const std::vector<uint8_t> ents = {
+        8, 0x24, 0x0A, 0x1A, 0x03, 0x07, 0, 0,
+        8, 0x24, 0x0A, 0x1B, 0x03, 0x07, 0, 0,
+        17, 0x24, 0x02, 0x01, 0x01, 0x02, 0, 0x1A, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    auto d = uac2Dac(ents, 0, 0x09, false);
+    FakeDac dac;
+    dac.rates = {{0x1A, {48000}}, {0x1B, {44100, 48000, 96000}}};
+    UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+    std::string rep = out.reportJson();
+    CHECK(rep.find("\"clockSource\":27") != std::string::npos && rep.find("\"guessed\":true") != std::string::npos);
+    const auto alt = usb::parseDescriptors(d.data(), d.size()).alts.at(0);
+    std::string err;
+    CHECK(out.prepareClock(alt, 96000, err) && dac.freq[0x1B] == 96000 && out.clockValid() == -1);
+    printf("  Terminal inexistente: se deduce el reloj de la reproducción (27), no el del micrófono\n");
+}
+
 // ---------------------------------------------------------------- 1c: conversión y volumen
 
 // Ajuste por mínimos cuadrados de a·sin + b·cos + c a la frecuencia f: amplitud, fase y SNR del residuo.
@@ -933,6 +1049,8 @@ int main() {
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();
+    testClockSelector();
+    testClockGuess();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
     return failures ? 1 : 0;

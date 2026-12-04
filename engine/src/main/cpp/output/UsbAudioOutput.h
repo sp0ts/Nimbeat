@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -16,8 +17,19 @@ class Engine;
 // El descriptor de archivo viene de UsbDeviceConnection (Kotlin), con las interfaces de audio ya reclamadas.
 class UsbAudioOutput {
 public:
-    UsbAudioOutput(int fd, const uint8_t* descriptors, size_t length);
+    // Transferencia de control (para las pruebas en el PC, que simulan un DAC). Devuelve bytes o < 0.
+    using ControlFn = std::function<int(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len)>;
+
+    UsbAudioOutput(int fd, const uint8_t* descriptors, size_t length, ControlFn fake = nullptr);
     ~UsbAudioOutput();
+
+    // Reloj del DAC (UAC2, D-114). Automático: el de la terminal de reproducción, eligiendo la entrada del selector
+    // que admita cada frecuencia y comprobando que el reloj quede válido. Manual (avanzado, D-115): una fuente fija.
+    void setClockOverride(int sourceId);    // < 0: automático
+    // Elige la fuente, mueve los selectores y fija la frecuencia. Se usa al empezar (y en las pruebas).
+    bool prepareClock(const usb::AltSetting& a, uint32_t rate, std::string& error);
+    int clockSource() const { return clockId_; }
+    int clockValid() const { return clockValid_; }   // 1 válido, 0 no válido, -1 el DAC no lo informa
 
     std::string reportJson();                         // descriptores, formatos y frecuencias admitidas
     // altOverride < 0: elección automática.
@@ -45,11 +57,31 @@ private:
         bool feedback = false;
     };
 
-    void queryRates();
+    // Una fuente de reloj alcanzable desde la terminal, con los selectores (selector, entrada) que llevan a ella.
+    struct ClockLeaf {
+        uint8_t source = 0;
+        std::vector<std::pair<uint8_t, uint8_t>> path;
+        std::vector<std::pair<uint32_t, uint32_t>> ranges;   // [min,max]; vacío = el DAC no respondió
+        std::vector<uint32_t> res;
+        bool supports(uint32_t rate) const;
+    };
+    struct ClockTree {
+        int root = -1;
+        bool guessed = false;            // no se encontró la terminal del alt: se eligió por descarte
+        std::vector<ClockLeaf> leaves;
+        int current = 0;                 // hoja elegida ahora mismo en los selectores
+    };
+
+    void buildClocks();
+    int rootFor(const usb::AltSetting& a, bool& guessed) const;
+    int guessRoot() const;
+    void collectLeaves(uint8_t entity, std::vector<std::pair<uint8_t, uint8_t>>& path, int depth, std::vector<ClockLeaf>& out);
+    void readRanges(ClockLeaf& leaf);
+    const ClockTree* treeFor(const usb::AltSetting& a) const;
+    int readClockValid(uint8_t source);
     std::vector<uint32_t> ratesFor(const usb::AltSetting& a) const;
     bool rateSupported(const usb::AltSetting& a, uint32_t rate) const;
     const usb::AltSetting* chooseAlt(const WireFormat& w, int altOverride, std::string& error) const;
-    int resolveClock(uint8_t entityId, int depth = 0);
     bool setRate(const usb::AltSetting& a, uint32_t rate, std::string& error);
     uint32_t readRate(const usb::AltSetting& a);
     int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len);
@@ -62,9 +94,12 @@ private:
     int fd_;
     usb::Device dev_;
     int speed_ = 0;                       // USB_SPEED_* del kernel
-    std::vector<std::pair<uint32_t, uint32_t>> clockRanges_;   // UAC2: [min,max] de la fuente de reloj
-    std::vector<uint32_t> clockRes_;
-    int clockId_ = -1;
+    ControlFn fake_;
+    std::vector<ClockTree> trees_;        // UAC2: uno por raíz de reloj usada por algún alt de reproducción
+    ClockTree overrideTree_;              // fuente elegida a mano (avanzado)
+    int clockOverride_ = -1;
+    int clockId_ = -1;                    // fuente de reloj en uso (o la que se usaría)
+    int clockValid_ = -1;
 
     // Estado del streaming
     Engine* engine_ = nullptr;
