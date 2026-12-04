@@ -109,6 +109,7 @@ private:
     DsdMode dsdMode_ = DsdMode::DoP;
     OutputCaps caps_;
     std::unique_ptr<Converter> conv_;      // del hilo decodificador
+    bool eofWait_ = false;                 // del hilo decodificador: fin de pista convertida, esperando la siguiente
     mutable std::mutex descMu_;
     std::string convDesc_;
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo

@@ -78,6 +78,7 @@ private:
     uint64_t nominalQ16_ = 0;            // frames por paquete, Q16.16
     std::atomic<uint64_t> currentQ16_{0};
     uint64_t accQ16_ = 0;
+    uint64_t accExact_ = 0;              // sin feedback: frames exactos (resto de rate / paquetes por segundo)
     std::vector<Urb> urbs_;
     Urb fbUrb_;
     std::vector<int32_t> frameScratch_;
@@ -88,6 +89,8 @@ private:
     std::atomic<int> fbShift_{0};
     std::string lastError_;
     uint32_t confirmedRate_ = 0;
+    uint32_t rateBeforeAlt_ = 0;         // UAC2: lo que dijo el DAC antes de activar el alt setting
+    bool rateSetAgain_ = false;          // el DAC cambió de frecuencia al activar el alt: se volvió a fijar
     VolumeControl vol_;
 };
 

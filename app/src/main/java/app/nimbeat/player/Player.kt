@@ -124,6 +124,7 @@ class Player(private val context: Context) {
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
     private var usbVolume: JSONObject? = null
     private var volumeJob: Job? = null
+    private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
     private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
     private val formats = HashMap<Int, Source>()
     private var usbReport: JSONObject? = null
@@ -497,11 +498,19 @@ class Player(private val context: Context) {
         val nativeDsd = when (dsdPref) {
             DsdPref.NATIVE -> true
             DsdPref.DOP -> false
-            DsdPref.AUTO -> dacHasRawDsd()   // D-28: nativo si el DAC lo anuncia; si no, DoP
+            // D-28: nativo si el DAC lo anuncia (para esta frecuencia, si la pista es DSD); si no, DoP.
+            DsdPref.AUTO -> if (src.dsd) dacAcceptsDsd(src.sampleRate, true) else dacHasRawDsd()
         }
         val mode = if (nativeDsd) NativeEngine.DsdMode.NATIVE_MSB_FIRST else NativeEngine.DsdMode.DOP
-        // Volumen por software con DSD: se convierte a PCM para poder bajarlo (D-26).
-        val w = prepare(mode, dacRates(), dsdToPcm = src.dsd && volumeMode == VolumeMode.SOFTWARE) ?: return false
+        // DSD a PCM (D-26, D-113): con volumen por software, para poder bajarlo, o si el DAC no acepta este DSD.
+        dsdPcmReason = when {
+            !src.dsd -> null
+            volumeMode == VolumeMode.SOFTWARE -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
+            !dacAcceptsDsd(src.sampleRate, nativeDsd) -> "El DAC no acepta DSD${src.dsdMultiple} ni nativo ni por DoP: Nimbeat lo convierte a PCM a la mejor frecuencia que admite."
+            else -> null
+        }
+        dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
+        val w = prepare(mode, dacRates(), dsdToPcm = dsdPcmReason != null) ?: return false
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
             engine.stop()
@@ -629,6 +638,20 @@ class Player(private val context: Context) {
         else -> e
     }
 
+    /**
+     * Si el DAC acepta este DSD tal cual (D-113): nativo en palabras de 32 bit, o DoP en PCM de 24 bit a la
+     * frecuencia que necesita (DSD64 = 176,4 kHz). Sin informe del DAC se intenta igual.
+     */
+    private fun dacAcceptsDsd(dsdRate: Int, native: Boolean): Boolean {
+        val alts = usbReport?.optJSONArray("alts") ?: return true
+        val wireRate = dsdRate / if (native) 32 else 16
+        return (0 until alts.length()).map { alts.getJSONObject(it) }.any { a ->
+            val kind = if (native) a.optBoolean("rawDsd") && a.optInt("subslot") == 4 else a.optBoolean("pcm") && a.optInt("bits") >= 24
+            val r = a.optJSONArray("rates")
+            a.optInt("channels") == 2 && kind && r != null && (0 until r.length()).any { r.getInt(it) == wireRate }
+        }
+    }
+
     private fun dacHasRawDsd(): Boolean {
         val alts = usbReport?.optJSONArray("alts") ?: return false
         return (0 until alts.length()).any { alts.getJSONObject(it).optBoolean("rawDsd") }
@@ -659,7 +682,8 @@ class Player(private val context: Context) {
                 val u = s.optJSONObject("usb")
                 if (u != null && u.has("alt")) {
                     sb.append("USB ${u.optString("mode")} · alt ${u.optInt("alt")} · ${u.optInt("bits")} bit en ${u.optInt("subslot")} bytes\n")
-                    sb.append("Frecuencia: pedida ${u.optInt("wireRate")} · confirmada ${u.optInt("confirmedRate")} · medida %.1f Hz\n".format(u.optDouble("measuredRate", 0.0)))
+                    sb.append("Frecuencia: pedida ${u.optInt("wireRate")} · confirmada ${u.optInt("confirmedRate")} · enviada %.1f Hz".format(u.optDouble("measuredRate", 0.0)) +
+                        (if (u.optBoolean("rateSetAgain")) " · el DAC cambió a ${u.optInt("rateBeforeAlt")} Hz al activar el alt: se volvió a fijar" else "") + "\n")
                     sb.append("Feedback ${if (u.optBoolean("asyncFeedback")) "asíncrono" else "no"} · ok ${u.optLong("feedbackPackets")} · URB con error ${u.optLong("urbErrors")}")
                 }
                 if (u != null && u.has("error")) {
@@ -785,7 +809,7 @@ class Player(private val context: Context) {
             }
             note = when (level) {
                 Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) "Si el DAC muestra DSD, el DoP llegó intacto." else null
-                Level.DSD_TO_PCM -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
+                Level.DSD_TO_PCM -> dsdPcmReason ?: "El DSD se convierte a PCM."
                 Level.RESAMPLED_NIMBEAT -> "El DAC no anuncia ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr en muy alta calidad."
                 Level.DIGITAL_VOLUME -> "Al 100 % la señal vuelve a pasar intacta (bit-perfect)."
                 else -> null

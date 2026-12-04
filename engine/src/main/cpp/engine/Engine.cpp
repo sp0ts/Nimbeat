@@ -103,6 +103,7 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
     ring_ = std::make_unique<RingBuffer<int32_t>>(nextPow2(std::max<size_t>(1 << 17, wire_.sampleRate * wire_.channels)));
     endState_ = kProducing;
     flushPending_ = false;
+    eofWait_ = false;
     framesReal_ = framesSilence_ = underruns_ = 0;
     inUnderrun_ = false;
     dopMarker_ = 0x05;
@@ -300,6 +301,7 @@ void Engine::handleCommand() {
     if (cmd_.type == Command::None) return;
     Command c = std::move(cmd_);
     cmd_ = {};
+    eofWait_ = false;
     if (c.type == Command::Jump) {
         cur_ = std::move(c.dec);
         curId_ = c.trackId;
@@ -349,7 +351,9 @@ size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
     out.clear();
     eof = false;
     size_t got = 0;
-    if (s.kind == StreamKind::Dsd && wire_.dsdToPcm) {
+    // Se decide por la pista, no por el cable: una pista DSD puede llegar (gapless o salto) a un cable que abrió
+    // una pista PCM convertida a la misma frecuencia.
+    if (s.kind == StreamKind::Dsd && caps_.dsdToPcm) {
         dsd.resize(kDsdPcmChunk * ch);
         const size_t bytes = d.readDsd(dsd.data(), kDsdPcmChunk);
         if (bytes == 0) { eof = true; return 0; }
@@ -461,9 +465,29 @@ void Engine::decodeLoop() {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
             continue;
         }
+        if (eofWait_) {   // ver abajo: se espera la siguiente pista sin vaciar el conversor
+            bool hasNext;
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                hasNext = next_ != nullptr;
+            }
+            if (!hasNext && ring_->available() > (size_t)wire_.sampleRate / 5 * wch) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                continue;
+            }
+            eofWait_ = false;
+            endOfTrack();
+            continue;
+        }
         bool eof = false;
         decodeChunk(*cur_, out, eof);
-        if (eof) { endOfTrack(); continue; }
+        if (eof) {
+            // Con conversión, vaciar el filtro corta la continuidad con la pista siguiente. Si la app todavía no la
+            // entregó (pistas cortas), se espera mientras queden más de 200 ms en la cola.
+            if (conv_) eofWait_ = true;
+            else endOfTrack();
+            continue;
+        }
         writeOut(out);
     }
 }

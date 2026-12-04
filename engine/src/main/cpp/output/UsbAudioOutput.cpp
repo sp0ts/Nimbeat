@@ -291,6 +291,19 @@ bool UsbAudioOutput::start(Engine* engine, int altOverride, std::string& error) 
     if (alt_->uac2 && !setRate(*alt_, wire_.sampleRate, error)) return false;
     if (!setInterface(alt_->interface, alt_->alt)) { error = std::string("No se pudo activar el alt setting: ") + strerror(errno); return false; }
     if (!alt_->uac2 && !setRate(*alt_, wire_.sampleRate, error)) return false;
+    rateSetAgain_ = false;
+    rateBeforeAlt_ = confirmedRate_;
+    if (alt_->uac2) {
+        // Algunos DAC vuelven a su frecuencia anterior al activar el alt setting: se comprueba y se fija otra vez.
+        const uint32_t now = readRate(*alt_);
+        if (now != 0 && now != wire_.sampleRate) {
+            rateSetAgain_ = true;
+            LOGI("USB: el DAC pasó a %u Hz al activar el alt %d; se vuelve a pedir %u Hz", now, alt_->alt, wire_.sampleRate);
+            if (!setRate(*alt_, wire_.sampleRate, error)) return false;
+        } else if (now != 0) {
+            confirmedRate_ = now;
+        }
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
     const bool high = speed_ >= USB_SPEED_HIGH;
@@ -302,6 +315,7 @@ bool UsbAudioOutput::start(Engine* engine, int altOverride, std::string& error) 
     nominalQ16_ = ((uint64_t)wire_.sampleRate << 16) / packetsPerSecond_;
     currentQ16_ = nominalQ16_;
     accQ16_ = 0;
+    accExact_ = 0;
     maxFramesPerPacket_ = std::min<uint32_t>((uint32_t)(nominalQ16_ >> 16) + 2, alt_->data.maxBytes() / bytesPerFrame_);
     if (maxFramesPerPacket_ <= (nominalQ16_ >> 16)) {
         error = "El paquete USB máximo del DAC es demasiado chico para esta frecuencia";
@@ -343,11 +357,22 @@ void UsbAudioOutput::fillUrb(Urb& u) {
     uint8_t* out = u.buffer.data();
     const uint32_t ch = wire_.channels, ss = alt_->subslot, shift = 8 * (4 - ss);
     const uint64_t perPacket = currentQ16_.load();
+    // Sin feedback (adaptativo, síncrono o antes del primer valor): frecuencia exacta, como Linux. 44,1 kHz a
+    // 8000 paquetes/s = 5 y 6 frames alternados, 44100 por segundo justos (en Q16.16 faltaban 0,02 por segundo).
+    const bool exact = feedbackCount_.load() == 0;
+    const uint32_t rate = wire_.sampleRate, pps = packetsPerSecond_;
     size_t total = 0;
     for (uint32_t k = 0; k < packetsPerUrb_; ++k) {
-        accQ16_ += perPacket;
-        uint32_t frames = std::min<uint32_t>((uint32_t)(accQ16_ >> 16), maxFramesPerPacket_);
-        accQ16_ -= (uint64_t)frames << 16;
+        uint32_t frames;
+        if (exact) {
+            accExact_ += rate;
+            frames = std::min<uint32_t>((uint32_t)(accExact_ / pps), maxFramesPerPacket_);
+            accExact_ -= (uint64_t)frames * pps;
+        } else {
+            accQ16_ += perPacket;
+            frames = std::min<uint32_t>((uint32_t)(accQ16_ >> 16), maxFramesPerPacket_);
+            accQ16_ -= (uint64_t)frames << 16;
+        }
         engine_->pull(frameScratch_.data(), frames);
         for (uint32_t i = 0; i < frames * ch; ++i) {
             uint32_t v = (uint32_t)frameScratch_[i] >> shift;   // los `ss` bytes altos, en little-endian
@@ -467,8 +492,10 @@ std::string UsbAudioOutput::statsJson() const {
     Json j;
     j.begin().boolean("running", running_.load());
     if (alt_) {
-        double fpp = (double)currentQ16_.load() / 65536.0;
+        const double fpp = feedbackCount_.load() == 0 ? (double)wire_.sampleRate / std::max(1u, packetsPerSecond_)
+                                                      : (double)currentQ16_.load() / 65536.0;
         j.num("alt", alt_->alt).num("wireRate", wire_.sampleRate).num("confirmedRate", confirmedRate_)
+            .num("rateBeforeAlt", rateBeforeAlt_).boolean("rateSetAgain", rateSetAgain_)
             .num("subslot", alt_->subslot).num("bits", alt_->bitResolution)
             .str("mode", wire_.nativeDsd ? "DSD nativo" : wire_.dop ? "DoP" : "PCM")
             .num("packetsPerSecond", packetsPerSecond_).num("framesPerPacket", fpp)

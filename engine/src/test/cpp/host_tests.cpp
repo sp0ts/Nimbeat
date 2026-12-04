@@ -692,20 +692,26 @@ static void testResample() {
     printf("  Remuestreo 88,2 → 96 kHz: %zu frames, %.4f de amplitud, fase %.1e rad, SNR %.0f dB\n", n, t.amp, t.phase, t.snrDb);
 
     // Gapless con remuestreo: las dos mitades pasan por el mismo conversor y salen como la señal continua.
+    // Con 300 ms de espera, la primera pista ya terminó de decodificarse cuando llega la segunda (pista corta).
     const size_t cut = 77777;
     std::string a = makeFlac("rs_a", slice(ref, 0, cut), rate, 24), b = makeFlac("rs_b", slice(ref, cut, frames - cut), rate, 24);
-    Engine g;
-    int fd = open(a.c_str(), O_RDONLY);
-    g.openFile(fd, 1);
-    close(fd);
     std::string err;
-    CHECK(g.prepare(DsdMode::DoP, caps, err));
-    CHECK(g.setNext(decoderFor(b), 2).find("\"gapless\":true") != std::string::npos);
-    auto w = drain(g, 1u << 22);
-    int64_t worst = w.size() == v.size() ? 0 : INT64_MAX;
-    for (size_t i = 0; worst != INT64_MAX && i < v.size(); ++i) worst = std::max<int64_t>(worst, llabs((int64_t)w[i] - v[i]));
-    CHECK(worst < 256);   // por debajo del bit menos significativo de 24 bits
-    printf("  Gapless remuestreado: %zu frames, diferencia máxima con la señal continua %lld (de 2^31)\n", w.size() / 2, (long long)worst);
+    int fd;
+    for (int late = 0; late < 2; ++late) {
+        Engine g;
+        fd = open(a.c_str(), O_RDONLY);
+        g.openFile(fd, 1);
+        close(fd);
+        CHECK(g.prepare(DsdMode::DoP, caps, err));
+        if (late) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(g.setNext(decoderFor(b), 2).find("\"gapless\":true") != std::string::npos);
+        auto w = drain(g, 1u << 22);
+        int64_t worst = w.size() == v.size() ? 0 : INT64_MAX;
+        for (size_t i = 0; worst != INT64_MAX && i < v.size(); ++i) worst = std::max<int64_t>(worst, llabs((int64_t)w[i] - v[i]));
+        CHECK(worst < 256);   // por debajo del bit menos significativo de 24 bits
+        printf("  Gapless remuestreado%s: %zu frames, diferencia máxima con la señal continua %lld (de 2^31)\n",
+               late ? " (la siguiente llega tarde)" : "", w.size() / 2, (long long)worst);
+    }
 
     // Seek con remuestreo: el filtro empieza limpio y el seno sigue en fase en el punto pedido.
     Engine k;
@@ -794,6 +800,45 @@ static void testDsdToPcm() {
     close(fd);
 }
 
+// PCM convertido → DSD convertido en el mismo cable (88,2 → 96 kHz y DSD64 → 96 kHz): gapless y salto.
+// Antes se usaba el formato del cable abierto por la pista PCM y el DSD salía crudo como ruido blanco.
+static void testPcmThenDsdSameWire() {
+    const OutputCaps caps{{44100, 48000, 96000, 192000}, true};
+    auto ref = sine(44100, 88200, 1000, 0.5, 24);
+    std::string pcm = makeFlac("mix_pcm", ref, 88200, 24);
+    int dsf = makeDsfSine(1.0);
+    std::string err;
+    for (int variant = 0; variant < 2; ++variant) {
+        Engine e;
+        int fd = open(pcm.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        lseek(dsf, 0, SEEK_SET);
+        auto dec = openDecoder(dsf, err);
+        CHECK(dec != nullptr);
+        std::vector<int32_t> v;
+        if (variant == 0) {
+            CHECK(e.setNext(std::move(dec), 2).find("\"gapless\":true") != std::string::npos);
+            v = drain(e, 1u << 22);
+            CHECK(v.size() / 2 > 48000 + 90000);
+            v.erase(v.begin(), v.begin() + 2 * 48000);   // la pista PCM (0,5 s a 96 kHz)
+        } else {
+            drain(e, 4800);
+            CHECK(e.jump(dec, 2));
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            v = drain(e, 1u << 22);
+        }
+        const size_t n = v.size() / 2;
+        CHECK(n > 90000);
+        const Tone t = fitTone(v, 0, 9600, n - 9600, 1000, 96000);
+        CHECK(fabs(t.amp - 0.5) < 0.005 && t.snrDb > 50);
+        printf("  FLAC 88,2 remuestreado → DSD64 convertido, mismo cable de 96 kHz (%s): amplitud %.4f, SNR %.0f dB\n",
+               variant == 0 ? "gapless" : "salto", t.amp, t.snrDb);
+    }
+    close(dsf);
+}
+
 static void testVolume() {
     const int rate = 96000;
     auto ref = refSignal(96000, 2, 24, rate);
@@ -849,6 +894,7 @@ int main() {
     testRates();
     testResample();
     testDsdToPcm();
+    testPcmThenDsdSameWire();
     testVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();

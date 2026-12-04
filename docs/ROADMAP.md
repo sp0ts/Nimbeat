@@ -47,6 +47,11 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - **Volumen** (D-26, D-112): Automático / Solo el DAC / Software; volumen del DAC por USB si lo acepta; volumen digital en 64 bits con dither; botones del teléfono en exclusivo.
 - Ruta de señal con la conversión y el volumen; ajustes guardados entre sesiones.
 - Pruebas en el PC: 88,2 → 96 kHz con 140 dB de SNR y sin retardo; gapless remuestreado idéntico a la señal continua; seek remuestreado en fase; DSD64 → PCM con amplitud y fase exactas; volumen con dither y regreso bit a bit al 100 %; sin carreras de datos (ThreadSanitizer).
+- S24 + DAC HiMAX (44,1/48 kHz, volumen USB de −24 a 0 dB), dev5: Automático pasa a Exclusivo con 88,2 kHz (soxr a 48 kHz); volumen por USB en el DAC; Compartido 88,2 → 96 kHz, DSD128 y DSD256 convertidos; Sistema bien. Fallos encontrados, corregidos en la dev6:
+  - Salto de un FLAC 88,2 remuestreado a un DSD128 convertido sin reabrir la salida (mismo cable de 96 kHz): ruido blanco. El motor decidía cómo leer el DSD por el cable abierto y no por la pista.
+  - Gapless con conversión cuando la pista siguiente llega después de terminar de decodificar la actual (pistas cortas): pequeña discontinuidad. Ahora se espera mientras quedan más de 200 ms en la cola.
+  - DSD en Exclusivo con un DAC sin DSD: error. Ahora se convierte a PCM (D-113).
+  - Pendiente: 44,1 kHz en Exclusivo con el HiMAX suena mal (48 kHz bien). La dev6 envía la frecuencia exacta (antes faltaban 0,02 frames por segundo) y vuelve a fijarla si el DAC la cambia al activar el alt setting.
 
 **1d. Sesión multimedia y ruta de señal ⬜**
 - `MediaSessionService` + `SimpleBasePlayer` (notificación, pantalla de bloqueo, Bluetooth).
