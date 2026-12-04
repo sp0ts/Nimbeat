@@ -97,8 +97,6 @@ class Player(private val context: Context) {
     var output by mutableStateOf(Output.AUTO); private set
     var dsdPref by mutableStateOf(DsdPref.AUTO)
     var volumeMode by mutableStateOf(VolumeMode.AUTO); private set
-    /** Prueba temporal (dev7): resolución del alt USB en exclusivo. 0 = automático. */
-    var usbBitsTest by mutableStateOf(0); private set
     var volumeControl by mutableStateOf(VolumeControl.NONE); private set
     /** Posición de la barra en exclusivo, 0..1 (1 = 0 dB). */
     var exclusiveVolume by mutableStateOf(1f); private set
@@ -285,17 +283,6 @@ class Player(private val context: Context) {
     fun setDsdPreference(d: DsdPref) {
         dsdPref = d
         prefs.edit().putString("dsdPref", d.name).apply()
-    }
-
-    /** Prueba temporal (dev7): fuerza el alt USB de 16, 24 o 32 bit. Si suena en exclusivo, se reabre en el mismo punto. */
-    fun selectUsbBitsTest(bits: Int) {
-        if (bits == usbBitsTest) return
-        usbBitsTest = bits
-        add("Prueba USB", if (bits == 0) "Alt automático" else "Forzar el alt de $bits bit")
-        if (playing && playingOutput == Output.EXCLUSIVE) {
-            val at = live?.position ?: 0.0
-            scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
-        }
     }
 
     /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
@@ -533,8 +520,7 @@ class Player(private val context: Context) {
         }
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
         val w = prepare(mode, dacRates(), dsdToPcm = dsdPcmReason != null) ?: return false
-        val alt = testAlt(w)
-        val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart(alt)) }
+        val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
             engine.stop()
             fail(usbError(r.getString("error")))
@@ -673,18 +659,6 @@ class Player(private val context: Context) {
             val r = a.optJSONArray("rates")
             a.optInt("channels") == 2 && kind && r != null && (0 until r.length()).any { r.getInt(it) == wireRate }
         }
-    }
-
-    /** Alt setting PCM estéreo de [usbBitsTest] bits para la prueba temporal (-1 = elección normal). */
-    private fun testAlt(w: JSONObject): Int {
-        if (usbBitsTest == 0 || w.optBoolean("dop") || w.optBoolean("nativeDsd")) return -1
-        val alts = usbReport?.optJSONArray("alts") ?: return -1
-        val a = (0 until alts.length()).map { alts.getJSONObject(it) }.firstOrNull {
-            it.optInt("channels") == 2 && it.optBoolean("pcm") && it.has("dataEp") && it.optInt("subslot") * 8 == usbBitsTest
-        }
-        if (a == null) { add("Prueba USB", "El DAC no tiene un alt estéreo de $usbBitsTest bit: se usa el normal"); return -1 }
-        add("Prueba USB", "Se fuerza el alt ${a.optInt("alt")} (${a.optInt("bits")} bit en ${a.optInt("subslot")} bytes)")
-        return a.optInt("alt")
     }
 
     private fun dacHasRawDsd(): Boolean {

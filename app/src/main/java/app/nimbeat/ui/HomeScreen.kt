@@ -236,19 +236,6 @@ private fun OutputCard(player: Player, onInfo: (Player.Output) -> Unit) {
             Text(player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).",
                 fontSize = 13.sp, color = if (player.dacName != null) Nocturno.Good else Nocturno.Muted)
         }
-        if (exclusiveNow) {
-            Text("Prueba USB (temporal): resolución del cable", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            val opts = listOf(0 to "Auto", 16 to "16 bit", 24 to "24 bit", 32 to "32 bit")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                opts.forEachIndexed { i, (bits, label) ->
-                    SegmentedButton(
-                        selected = player.usbBitsTest == bits, enabled = !player.busy,
-                        onClick = { player.selectUsbBitsTest(bits) },
-                        shape = SegmentedButtonDefaults.itemShape(i, opts.size),
-                    ) { Text(label, maxLines = 1, fontSize = 13.sp) }
-                }
-            }
-        }
         if (exclusiveNow || player.output == Player.Output.AUTO) {
             if (player.source?.dsd == true) {
                 Text("DSD", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
