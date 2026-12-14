@@ -140,7 +140,7 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - dev22 probada por el usuario: todas las pruebas bien (`docs/fase5/PRUEBAS-5.md`). Fase cerrada.
 - **dev23 (guía `docs/fase5/PRUEBAS-dev23.md`; D-127):** cambios de interfaz pedidos tras la dev22: reproductor F2 con Me gusta y la fila de botones abajo, selector de bibliotecas en Inicio y Biblioteca, filtros por calidad, retomar la última cola, pantallas para cola o biblioteca vacía y "Abrir con Nimbeat".
 - **dev24 (guía `docs/fase5/PRUEBAS-dev24.md`; D-128):** sellos de calidad en portadas, canciones y reproductor (estilo A + B); el nombre de la fuente ya no se corta en las tarjetas de bibliotecas (tipo arriba, carpeta abajo).
-- **Siguiente, sin aprobar todavía:** imagen de los artistas (D-129, falta confirmar si lo elegido a mano pasa delante); nombre editable para cada biblioteca.
+- **Siguiente, sin aprobar todavía:** imagen de los artistas (D-129); nombre editable para cada biblioteca.
 
 ## Fase 6: Playlists unificadas e importación ⬜
 - Motor de emparejamiento (D-52), con pantalla para revisar y vincular canciones sin emparejar.
