@@ -23,6 +23,8 @@ import java.net.URLDecoder
 class ArtistWebTest {
     private lateinit var server: MockWebServer
     private val requests = mutableListOf<String>()
+    /** Cuántas veces más responder 503 a la búsqueda de artistas (MusicBrainz saturado). */
+    private var busy = 0
     private val photo = byteArrayOf(1, 2, 3, 4)
     private val fanartPhoto = byteArrayOf(9, 9, 9)
 
@@ -37,6 +39,9 @@ class ArtistWebTest {
                 val path = URLDecoder.decode(request.path!!, "UTF-8")
                 synchronized(requests) { requests += path }
                 return when {
+                    path.startsWith("/ws/2/artist?") && busy > 0 -> { busy--; MockResponse().setResponseCode(503).setHeader("Retry-After", "1") }
+                    path.startsWith("/ws/2/recording/rec-lithium") -> json("""{"title":"Lithium","artist-credit":[
+                        {"name":"Nirvana","artist":{"id":"$seattle","name":"Nirvana","sort-name":"Nirvana"}}]}""")
                     path.startsWith("/ws/2/artist?") -> json("""{"artists":[
                         {"id":"$uk","name":"Nirvana","sort-name":"Nirvana","score":100},
                         {"id":"$seattle","name":"Nirvana","sort-name":"Nirvana","score":100},
@@ -65,7 +70,27 @@ class ArtistWebTest {
 
     private fun web(): ArtistWeb {
         val base = server.url("/").toString().trimEnd('/')
-        return ArtistWeb(OkHttpClient(), "Nimbeat/test", base, base, base, base, mbInterval = 0)
+        return ArtistWeb(OkHttpClient(), "Nimbeat/test", base, base, base, base, mbInterval = 0, retryBaseMs = 10, retries = 3)
+    }
+
+    @Test fun busyMusicBrainzIsRetried() = runBlocking {
+        busy = 2
+        val r = web().find("Nirvana", listOf("Lithium"), fanartKey = null)
+        assertEquals(seattle, r.mbid)
+        assertEquals(3, requests.count { it.startsWith("/ws/2/artist?") })
+    }
+
+    @Test fun stillBusyAfterRetriesIsReported() {
+        busy = 10
+        val e = runCatching { runBlocking { web().find("Nirvana", listOf("Lithium"), fanartKey = null) } }.exceptionOrNull()
+        assertTrue(e is ArtistWeb.Busy)
+        assertEquals(4, requests.count { it.startsWith("/ws/2/artist?") })   // 1 + 3 reintentos
+    }
+
+    @Test fun recordingIdFromTagsGivesTheExactArtist() = runBlocking {
+        val r = web().find("Nirvana", listOf("Lithium"), fanartKey = null, recordings = listOf("rec-lithium"))
+        assertEquals(seattle, r.mbid)
+        assertTrue(requests.none { it.startsWith("/ws/2/artist?") })   // sin buscar por nombre
     }
 
     @Test fun verifiesWithASongAndUsesWikidata() = runBlocking {

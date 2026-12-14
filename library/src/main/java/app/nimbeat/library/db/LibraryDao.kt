@@ -62,7 +62,18 @@ data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
-    val organizeBy: String, val coverFrom: String,
+    val organizeBy: String, val coverFrom: String, val label: String? = null,
+)
+
+/** Una playlist para la lista (fase 6): cuántas canciones tiene, cuántas faltan emparejar y una portada. */
+data class PlaylistRow(
+    val id: Long, val name: String, val origin: String, val items: Int, val unmatched: Int, val updatedAt: Long, val artPath: String?,
+)
+
+/** Una canción de una playlist con la canción de la biblioteca que le corresponde ahora ([trackId], o null si falta). */
+data class PlaylistItemRow(
+    val id: Long, val position: Int, val title: String, val artist: String, val album: String, val durationMs: Long,
+    val matchedBy: String, val trackId: Long?,
 )
 
 @Dao
@@ -76,7 +87,8 @@ interface LibraryDao {
     @Query("DELETE FROM sources WHERE id = :id") fun deleteSource(id: Long)
     @Query("UPDATE sources SET organizeBy = :organizeBy WHERE id = :id") fun setOrganizeBy(id: Long, organizeBy: String)
     @Query("UPDATE sources SET coverFrom = :coverFrom WHERE id = :id") fun setCoverFrom(id: Long, coverFrom: String)
-    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom
+    @Query("UPDATE sources SET label = :label WHERE id = :id") fun setSourceLabel(id: Long, label: String?)
+    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label
               FROM sources s LEFT JOIN instances i ON i.sourceId = s.id GROUP BY s.id ORDER BY s.id""")
     fun sourceRows(): Flow<List<SourceRow>>
 
@@ -161,6 +173,11 @@ interface LibraryDao {
     /** Títulos de canciones del artista, para verificar que el de internet es el mismo (D-129). */
     @Query("SELECT DISTINCT t.title FROM tracks t JOIN track_artists r ON r.trackId = t.id WHERE r.artistId = :artistId LIMIT :limit")
     fun artistTitles(artistId: Long, limit: Int): List<String>
+
+    /** Ids de grabación de MusicBrainz de sus canciones (de las etiquetas): dan el artista exacto. */
+    @Query("""SELECT DISTINCT t.mbRecording FROM tracks t JOIN track_artists r ON r.trackId = t.id
+              WHERE r.artistId = :artistId AND t.mbRecording != '' LIMIT :limit""")
+    fun artistRecordings(artistId: Long, limit: Int): List<String>
 
     /** Álbumes del artista (como artista del álbum). */
     @Query("""$ALBUM_SELECT WHERE a.id IN (SELECT t2.albumId FROM tracks t2 JOIN track_artists r ON r.trackId = t2.id WHERE r.artistId = :artistId AND r.role = 1)
@@ -258,6 +275,56 @@ interface LibraryDao {
     /** Pistas del álbum que tienen alguna copia en la nube (las que tiene sentido descargar). */
     @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind != 'LOCAL'")
     fun albumCloudTrackIds(albumId: Long): Flow<List<Long>>
+
+    // ------------------------------------------------------------------ playlists (fase 6)
+
+    @Insert fun insertPlaylist(p: PlaylistEntity): Long
+    @Query("SELECT * FROM playlists WHERE id = :id") fun playlist(id: Long): PlaylistEntity?
+    @Query("SELECT * FROM playlists WHERE id = :id") fun playlistFlow(id: Long): Flow<PlaylistEntity?>
+    @Query("SELECT * FROM playlists WHERE origin = :origin AND originRef = :ref LIMIT 1") fun playlistByOrigin(origin: String, ref: String): PlaylistEntity?
+    @Query("UPDATE playlists SET name = :name, updatedAt = :at WHERE id = :id") fun renamePlaylist(id: Long, name: String, at: Long)
+    @Query("UPDATE playlists SET updatedAt = :at WHERE id = :id") fun touchPlaylist(id: Long, at: Long)
+    @Query("DELETE FROM playlists WHERE id = :id") fun deletePlaylist(id: Long)
+
+    /** Las playlists con sus cantidades y la portada de la primera canción emparejada que exista. */
+    @Query("""SELECT p.id, p.name, p.origin, p.updatedAt,
+              (SELECT COUNT(*) FROM playlist_items it WHERE it.playlistId = p.id) AS items,
+              (SELECT COUNT(*) FROM playlist_items it WHERE it.playlistId = p.id
+                 AND NOT EXISTS (SELECT 1 FROM tracks t WHERE t.matchKey = it.matchKey)) AS unmatched,
+              (SELECT a.artPath FROM playlist_items it JOIN tracks t ON t.matchKey = it.matchKey JOIN albums a ON a.id = t.albumId
+                 WHERE it.playlistId = p.id AND a.artPath IS NOT NULL ORDER BY it.position LIMIT 1) AS artPath
+              FROM playlists p ORDER BY p.updatedAt DESC""")
+    fun playlists(): Flow<List<PlaylistRow>>
+
+    /** Canciones de una playlist, en orden, con la canción de la biblioteca de su mismo álbum si la hay. */
+    @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy,
+              COALESCE((SELECT t.id FROM tracks t JOIN albums a ON a.id = t.albumId WHERE t.matchKey = it.matchKey AND a.`key` = it.albumKey LIMIT 1),
+                       (SELECT MIN(t.id) FROM tracks t WHERE t.matchKey = it.matchKey)) AS trackId
+              FROM playlist_items it WHERE it.playlistId = :id ORDER BY it.position, it.id""")
+    fun playlistItems(id: Long): Flow<List<PlaylistItemRow>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :id ORDER BY position, id") fun playlistItemEntities(id: Long): List<PlaylistItemEntity>
+    @Query("SELECT * FROM playlist_items WHERE id = :id") fun playlistItem(id: Long): PlaylistItemEntity?
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlistId = :id") fun lastPosition(id: Long): Int
+    @Insert fun insertPlaylistItems(items: List<PlaylistItemEntity>)
+    @Update fun updatePlaylistItems(items: List<PlaylistItemEntity>)
+    @Query("DELETE FROM playlist_items WHERE id = :id") fun deletePlaylistItem(id: Long)
+    @Query("DELETE FROM playlist_items WHERE playlistId = :id") fun clearPlaylist(id: Long)
+
+    /** Las que faltan emparejar (o cuya canción ya no está), para volver a intentarlo tras un escaneo. */
+    @Query("""SELECT * FROM playlist_items it WHERE it.matchedBy != 'MANO'
+              AND (it.matchKey IS NULL OR NOT EXISTS (SELECT 1 FROM tracks t WHERE t.matchKey = it.matchKey))""")
+    fun unmatchedItems(): List<PlaylistItemEntity>
+
+    @Query("SELECT * FROM tracks WHERE id = :id") fun track(id: Long): TrackEntity?
+
+    /** Copias cuyo archivo se llama [name] (sin importar mayúsculas): para emparejar rutas de un M3U. */
+    @Query("SELECT * FROM instances WHERE trackId IS NOT NULL AND (path = :name COLLATE NOCASE OR path LIKE :pattern ESCAPE '\\')")
+    fun instancesByFileName(name: String, pattern: String): List<InstanceEntity>
+
+    /** Canciones por palabras del título y artista (búsqueda, para el emparejamiento aproximado). */
+    @Query("SELECT t.* FROM tracks t JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH :query LIMIT 40")
+    fun tracksMatching(query: String): List<TrackEntity>
 }
 
 data class LocationRev(val location: String, val rev: String)

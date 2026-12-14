@@ -5,6 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import app.nimbeat.library.playlists.PlaylistFiles
+import app.nimbeat.library.playlists.Playlists
+import app.nimbeat.library.playlists.SpotifyImport
+import app.nimbeat.library.playlists.TidalImport
+import app.nimbeat.library.dropbox.DropboxEntry
 import app.nimbeat.library.db.ArtistImageEntity
 import app.nimbeat.library.db.InstanceEntity
 import app.nimbeat.library.db.LibraryDao
@@ -81,6 +86,8 @@ class Library(
         }
     private val scanner = Scanner(db, art) { mergeDuplicates }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Playlists unificadas e importación (fase 6). */
+    val playlists = Playlists(context, db, scope, SpotifyImport(http, credentials), TidalImport(http, credentials))
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
         if (s.kind == SourceKind.DROPBOX) { inst, target -> dropbox.client(s.account).downloadTo(inst.location, target, priority = false) } else null
@@ -168,6 +175,7 @@ class Library(
                     if (synchronized(jobs) { jobs.isEmpty() }) {
                         runCatching { art.prune(dao.artPaths()) }
                         if (artistWebEnabled) refreshArtistImages()
+                        playlists.rematch()
                     }
                 }
             }
@@ -202,7 +210,9 @@ class Library(
     // ------------------------------------------------------------------ imagen de los artistas (D-129)
 
     /** Progreso de la búsqueda en internet: [done] de [total], [found] con foto; [error] si se cortó. */
-    data class ArtistImageState(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val found: Int = 0, val error: String? = null)
+    /** [skipped]: artistas que no se pudieron revisar (servicio saturado); se buscan la próxima vez. */
+    data class ArtistImageState(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val found: Int = 0,
+                                val skipped: Int = 0, val error: String? = null)
     private val _artistImages = MutableStateFlow(ArtistImageState())
     val artistImages: StateFlow<ArtistImageState> = _artistImages
     private var artistJob: Job? = null
@@ -239,22 +249,35 @@ class Library(
                 _artistImages.value = ArtistImageState(running = true, total = todo.size)
                 try {
                     val key = fanartKey
+                    var skipped = 0
+                    var failsInARow = 0
                     todo.forEachIndexed { i, a ->
-                        val r = webFinder.find(a.name, dao.artistTitles(a.id, 8), key)
-                        val path = r.image?.let(artistArt::save)
-                        if (path != null) found++
-                        val old = dao.artistImage(a.key) ?: ArtistImageEntity(a.key)
-                        dao.putArtistImage(old.copy(webPath = path, mbid = r.mbid, checkedAt = System.currentTimeMillis()))
-                        _artistImages.value = ArtistImageState(running = true, done = i + 1, total = todo.size, found = found)
+                        val r = try {
+                            webFinder.find(a.name, dao.artistTitles(a.id, 8), key, dao.artistRecordings(a.id, 2)).also { failsInARow = 0 }
+                        } catch (e: ArtistWeb.Busy) {
+                            // Saturado aun tras reintentar: este artista queda para la próxima vez y se sigue con el resto.
+                            skipped++
+                            if (++failsInARow >= 5) throw e
+                            null
+                        }
+                        if (r != null) {
+                            val path = r.image?.let(artistArt::save)
+                            if (path != null) found++
+                            val old = dao.artistImage(a.key) ?: ArtistImageEntity(a.key)
+                            dao.putArtistImage(old.copy(webPath = path, mbid = r.mbid, checkedAt = System.currentTimeMillis()))
+                        }
+                        _artistImages.value = ArtistImageState(running = true, done = i + 1, total = todo.size, found = found, skipped = skipped)
                     }
-                    _artistImages.value = ArtistImageState(done = todo.size, total = todo.size, found = found)
+                    _artistImages.value = ArtistImageState(done = todo.size, total = todo.size, found = found, skipped = skipped)
                     pruneArtistArt()
                 } catch (e: CancellationException) {
                     _artistImages.update { it.copy(running = false) }
                     throw e
                 } catch (e: Exception) {
                     // Sin red o un servicio caído: lo que falta se busca la próxima vez.
-                    _artistImages.update { it.copy(running = false, error = e.message ?: e.javaClass.simpleName) }
+                    _artistImages.update {
+                        it.copy(running = false, error = if (e is ArtistWeb.Busy) "MusicBrainz está saturado" else e.message ?: e.javaClass.simpleName)
+                    }
                 }
             }
         }
@@ -326,6 +349,7 @@ class Library(
             val ids = sourceIds ?: dao.sources().map { it.id }
             if (ids.isEmpty()) return@withContext
             Librarian.regroup(db, ids) { mergeDuplicates }
+            playlists.rematch()
         } finally {
             _regrouping.value = false
         }
@@ -350,6 +374,37 @@ class Library(
      */
     suspend fun playables(tracks: List<TrackEntity>): List<Playable> = playablesFrom(dao, tracks)
 
+    /**
+     * D-53: qué copia suena cuando hay varias. Por defecto, la que ya está en el teléfono (sin gastar datos ni esperar);
+     * con [preferQuality], la de mejor calidad aunque haya que traerla de la nube.
+     */
+    var preferQuality: Boolean
+        get() = prefs.getBoolean(PREFER_QUALITY, false)
+        set(v) = prefs.edit().putBoolean(PREFER_QUALITY, v).apply()
+
+    /** El nombre propio de una biblioteca (vacío: el automático). */
+    fun setLabel(sourceId: Long, label: String?) = scope.launch { dao.setSourceLabel(sourceId, label?.trim()?.takeIf { it.isNotEmpty() }) }
+
+    /** Archivos de playlist (M3U, M3U8, PLS, CSV) dentro de las carpetas de Dropbox conectadas. */
+    suspend fun dropboxPlaylistFiles(): List<Pair<Long, DropboxEntry>> = withContext(Dispatchers.IO) {
+        dao.sources().filter { it.kind == SourceKind.DROPBOX }.flatMap { s ->
+            val client = dropbox.client(s.account)
+            val out = ArrayList<Pair<Long, DropboxEntry>>()
+            var page = client.listFolder(s.root, recursive = true)
+            while (true) {
+                page.entries.filter { !it.deleted && it.pathLower.substringAfterLast('.', "") in PlaylistFiles.EXTENSIONS }.forEach { out += s.id to it }
+                if (!page.hasMore) break
+                page = client.listFolderContinue(page.cursor)
+            }
+            out
+        }.sortedBy { it.second.pathLower }
+    }
+
+    fun importDropboxPlaylist(sourceId: Long, entry: DropboxEntry) = scope.launch {
+        val s = dao.sources().firstOrNull { it.id == sourceId } ?: return@launch
+        playlists.importDropbox(dropbox.client(s.account), entry.id, entry.size)
+    }
+
     /** Las canciones [ids] en ese orden, listas para reproducir. */
     suspend fun playablesOf(ids: List<Long>): List<Playable> = withContext(Dispatchers.IO) {
         val byId = ids.chunked(900).flatMap { dao.tracks(it) }.associateBy { it.id }
@@ -363,7 +418,8 @@ class Library(
             val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
             val offline = validOffline(dao, instances)
             val onDevice = { i: InstanceEntity -> kinds[i.sourceId] == SourceKind.LOCAL || i.id in offline }
-            val best = instances.maxWithOrNull(compareBy(onDevice).then(QUALITY).thenBy { kinds[it.sourceId] == SourceKind.LOCAL })
+            val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
+            val best = instances.maxWithOrNull(order.thenBy { kinds[it.sourceId] == SourceKind.LOCAL })
                 ?: return@mapNotNull null
             val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
             val s = sources.getValue(best.sourceId)
@@ -446,6 +502,7 @@ class Library(
         /** Para buscar en las claves normalizadas: "%te%para%" (sin tildes ni signos). */
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
+        private const val PREFER_QUALITY = "preferQuality"
         private const val ARTIST_WEB = "artistWeb"
         private const val FANART_KEY = "fanart.tv"
         /** Formatos sin pérdida (D-128). */

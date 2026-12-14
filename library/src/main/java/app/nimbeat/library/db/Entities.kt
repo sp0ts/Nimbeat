@@ -23,6 +23,8 @@ data class SourceEntity(
     @ColumnInfo(defaultValue = Organize.TAGS) val organizeBy: String = Organize.TAGS,
     /** D-122: qué portada se prefiere ([Cover]); si falta, se usa la otra. */
     @ColumnInfo(defaultValue = Cover.FOLDER) val coverFrom: String = Cover.FOLDER,
+    /** Nombre que le puso el usuario a esta biblioteca (fase 6); null: el automático. */
+    val label: String? = null,
 )
 
 object SourceKind {
@@ -192,4 +194,55 @@ data class ArtistImageEntity(
     val webPath: String? = null,        // encontrada en internet
     val mbid: String? = null,           // identificador de MusicBrainz verificado
     val checkedAt: Long = 0,            // cuándo se buscó en internet (0: nunca)
+)
+
+/**
+ * Una playlist de Nimbeat (fase 6, D-54): propia o importada ([origin] y [originRef] dicen de dónde, para poder
+ * volver a importarla). Sus canciones pueden ser de cualquier fuente.
+ */
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val origin: String = PlaylistOrigin.NIMBEAT,
+    val originRef: String = "",
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+object PlaylistOrigin {
+    const val NIMBEAT = "NIMBEAT"
+    const val M3U = "M3U"
+    const val PLS = "PLS"
+    const val CSV = "CSV"
+    const val SPOTIFY = "SPOTIFY"
+    const val TIDAL = "TIDAL"
+}
+
+/**
+ * Una canción de una playlist (D-52, D-54). Se guarda con sus datos (como venían al importarla) y, si se emparejó, por
+ * [matchKey] (artista + título, como Me gusta) más la clave de su álbum: así sobrevive a reagrupar la biblioteca y
+ * suena la mejor copia de cualquier fuente. Sin [matchKey] queda "sin emparejar" y se puede vincular a mano.
+ */
+@Entity(
+    tableName = "playlist_items",
+    indices = [Index(value = ["playlistId", "position"]), Index("matchKey")],
+    foreignKeys = [ForeignKey(entity = PlaylistEntity::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE)],
+)
+data class PlaylistItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long,
+    val position: Int,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationMs: Long = 0,
+    val isrc: String = "",
+    val mbRecording: String = "",
+    val path: String = "",             // ruta del archivo en un M3U/PLS
+    val matchKey: String? = null,
+    val albumKey: String = "",
+    /** Cómo se emparejó: [Match] (MBID, ISRC, RUTA, DATOS, APROX, MANO) o vacío si falta. */
+    val matchedBy: String = "",
+    val addedAt: Long = 0,
 )

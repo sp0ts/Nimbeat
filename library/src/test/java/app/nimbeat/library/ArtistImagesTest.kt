@@ -49,7 +49,7 @@ class ArtistImagesTest {
     /** Encuentra foto para "Soda Stereo"; a "Desconocido" no lo encuentra. Anota qué se buscó. */
     private inner class FakeWeb : ArtistWeb(OkHttpClient(), "test") {
         val asked = mutableListOf<Pair<String, List<String>>>()
-        override suspend fun find(name: String, titles: List<String>, fanartKey: String?): Result {
+        override suspend fun find(name: String, titles: List<String>, fanartKey: String?, recordings: List<String>): Result {
             synchronized(asked) { asked += name to titles }
             return if (name == "Soda Stereo") Result("mbid-soda", png(Color.RED)) else Result(null, null)
         }

@@ -116,15 +116,20 @@ private fun ArtistImageOptions(library: app.nimbeat.library.Library, ui: UiSetti
         if (web) {
             Text(
                 when {
-                    st.running -> "Buscando: ${thousands(st.done)} de ${thousands(st.total)} · ${thousands(st.found)} con foto"
-                    st.error != null -> "Se cortó (${st.error}). Lo que falta se busca la próxima vez."
-                    st.total > 0 -> "Listo: ${thousands(st.found)} fotos nuevas de ${thousands(st.total)} artistas revisados."
+                    st.running -> "Buscando: ${thousands(st.done)} de ${thousands(st.total)} · ${thousands(st.found)} con foto" +
+                        (if (st.skipped > 0) " · ${thousands(st.skipped)} para después" else "")
+                    st.error != null -> "Se detuvo (${st.error}). Lo que falta se busca la próxima vez o con Buscar de nuevo."
+                    st.total > 0 -> "Listo: ${thousands(st.found)} fotos nuevas de ${thousands(st.total - st.skipped)} artistas revisados." +
+                        (if (st.skipped > 0) " ${thousands(st.skipped)} quedaron para la próxima vez (servicio saturado)." else "")
                     else -> "Al día. Los artistas nuevos se buscan al terminar cada escaneo."
                 },
                 fontSize = 12.sp, lineHeight = 17.sp, color = if (st.error != null) Nb.warn else Nb.soft,
             )
             FanartKeyField(library)
-            Actions { TextAction("Buscar todo de nuevo", { library.refreshArtistImages(again = true) }, enabled = !st.running) }
+            Actions {
+                if (!st.running && (st.error != null || st.skipped > 0)) TextAction("Buscar lo que falta", { library.refreshArtistImages() })
+                TextAction("Buscar todo de nuevo", { library.refreshArtistImages(again = true) }, enabled = !st.running)
+            }
         }
     }
 }
