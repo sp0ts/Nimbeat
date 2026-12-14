@@ -7,8 +7,8 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Portadas de los álbumes: archivos JPEG de hasta 1000 px en el almacenamiento de la app, nombrados por su contenido. */
-class ArtStore(context: Context) {
-    private val dir = File(context.filesDir, "art").apply { mkdirs() }
+class ArtStore(context: Context, folder: String = "art", private val max: Int = 1000) {
+    private val dir = File(context.filesDir, folder).apply { mkdirs() }
 
     /** Guarda la imagen (reducida si es grande) y devuelve su ruta; null si no es una imagen. */
     @Synchronized fun save(bytes: ByteArray): String? {
@@ -19,9 +19,9 @@ class ArtStore(context: Context) {
         val file = File(dir, name)
         if (file.exists()) return file.path
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val scale = MAX.toFloat() / maxOf(decoded.width, decoded.height)
+        val scale = max.toFloat() / maxOf(decoded.width, decoded.height)
         val bmp = if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true) else decoded
         val tmp = File(dir, "$name.tmp")
         tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -36,6 +36,4 @@ class ArtStore(context: Context) {
         val keep = used.toHashSet()
         dir.listFiles()?.forEach { if (it.path !in keep) it.delete() }
     }
-
-    private companion object { const val MAX = 1000 }
 }

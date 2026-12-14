@@ -179,3 +179,17 @@ data class LikeEntity(
     @PrimaryKey val matchKey: String,
     val likedAt: Long,
 )
+
+/**
+ * Imagen de un artista (D-129), por la clave normalizada del nombre: sobrevive a reagrupar la biblioteca.
+ * Lo elegido a mano ([userPath] o [userAlbumKey]) pasa delante de lo encontrado en internet ([webPath]).
+ */
+@Entity(tableName = "artist_images")
+data class ArtistImageEntity(
+    @PrimaryKey val key: String,
+    val userPath: String? = null,       // imagen subida por el usuario
+    val userAlbumKey: String? = null,   // álbum elegido por el usuario (clave del álbum)
+    val webPath: String? = null,        // encontrada en internet
+    val mbid: String? = null,           // identificador de MusicBrainz verificado
+    val checkedAt: Long = 0,            // cuándo se buscó en internet (0: nunca)
+)

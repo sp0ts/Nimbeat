@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import app.nimbeat.library.db.ArtistImageEntity
 import app.nimbeat.library.db.InstanceEntity
 import app.nimbeat.library.db.LibraryDao
 import app.nimbeat.library.db.LibraryDatabase
@@ -55,13 +56,18 @@ data class CopyInfo(
 class Library(
     private val context: Context,
     dropboxAppKey: String,
-    credentials: Credentials = KeystoreCredentials(context),
+    private val credentials: Credentials = KeystoreCredentials(context),
+    userAgent: String = "Nimbeat",
+    /** Para pruebas: otro buscador de imágenes de artistas. */
+    web: ArtistWeb? = null,
 ) {
     val db = LibraryDatabase.open(context)
     val dao = db.dao()
     private val art = ArtStore(context)
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     val dropbox = DropboxConnector(context, dropboxAppKey, credentials, http)
+    private val artistArt = ArtStore(context, "artists", 600)
+    private val webFinder = web ?: ArtistWeb(http, userAgent)
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     /** Caché de streaming (D-47): canciones escuchadas, hasta el límite elegido. */
     val streamCache = StreamCache(context, File(context.cacheDir, "stream"), prefs.getLong(CACHE_LIMIT, DEFAULT_CACHE_MB) shl 20)
@@ -159,7 +165,10 @@ class Library(
                     report(ScanState(ScanState.Phase.ERROR, detail = text))
                 } finally {
                     synchronized(jobs) { jobs.remove(sourceId) }
-                    if (synchronized(jobs) { jobs.isEmpty() }) runCatching { art.prune(dao.artPaths()) }
+                    if (synchronized(jobs) { jobs.isEmpty() }) {
+                        runCatching { art.prune(dao.artPaths()) }
+                        if (artistWebEnabled) refreshArtistImages()
+                    }
                 }
             }
         }
@@ -189,6 +198,92 @@ class Library(
         art.prune(dao.artPaths())
         downloads.cleanup()
     }
+
+    // ------------------------------------------------------------------ imagen de los artistas (D-129)
+
+    /** Progreso de la búsqueda en internet: [done] de [total], [found] con foto; [error] si se cortó. */
+    data class ArtistImageState(val running: Boolean = false, val done: Int = 0, val total: Int = 0, val found: Int = 0, val error: String? = null)
+    private val _artistImages = MutableStateFlow(ArtistImageState())
+    val artistImages: StateFlow<ArtistImageState> = _artistImages
+    private var artistJob: Job? = null
+
+    private val _artistWeb = MutableStateFlow(prefs.getBoolean(ARTIST_WEB, false))
+    /** Buscar imágenes de artistas en internet: apagado por defecto (envía los nombres de los artistas a esos servicios). */
+    val artistWeb: StateFlow<Boolean> = _artistWeb
+    var artistWebEnabled: Boolean
+        get() = _artistWeb.value
+        set(v) {
+            prefs.edit().putBoolean(ARTIST_WEB, v).apply()
+            _artistWeb.value = v
+            if (v) refreshArtistImages() else artistJob?.cancel()
+        }
+
+    init { if (artistWebEnabled) refreshArtistImages() }   // después de declarar lo anterior
+
+    /** Clave personal de fanart.tv (opcional): se guarda cifrada en el teléfono, nunca en el código. */
+    var fanartKey: String?
+        get() = credentials.get(FANART_KEY)
+        set(v) {
+            if (v.isNullOrBlank()) credentials.remove(FANART_KEY) else credentials.put(FANART_KEY, v.trim())
+        }
+
+    /** Busca en internet los artistas que faltan (uno a la vez). Con [again], vuelve a buscar también los ya revisados. */
+    fun refreshArtistImages(again: Boolean = false) {
+        if (!artistWebEnabled) return
+        synchronized(this) {
+            if (artistJob?.isActive == true) { if (!again) return; artistJob?.cancel() }
+            artistJob = scope.launch {
+                if (again) dao.resetArtistWeb()
+                val todo = dao.artistsToCheck()
+                var found = 0
+                _artistImages.value = ArtistImageState(running = true, total = todo.size)
+                try {
+                    val key = fanartKey
+                    todo.forEachIndexed { i, a ->
+                        val r = webFinder.find(a.name, dao.artistTitles(a.id, 8), key)
+                        val path = r.image?.let(artistArt::save)
+                        if (path != null) found++
+                        val old = dao.artistImage(a.key) ?: ArtistImageEntity(a.key)
+                        dao.putArtistImage(old.copy(webPath = path, mbid = r.mbid, checkedAt = System.currentTimeMillis()))
+                        _artistImages.value = ArtistImageState(running = true, done = i + 1, total = todo.size, found = found)
+                    }
+                    _artistImages.value = ArtistImageState(done = todo.size, total = todo.size, found = found)
+                    pruneArtistArt()
+                } catch (e: CancellationException) {
+                    _artistImages.update { it.copy(running = false) }
+                    throw e
+                } catch (e: Exception) {
+                    // Sin red o un servicio caído: lo que falta se busca la próxima vez.
+                    _artistImages.update { it.copy(running = false, error = e.message ?: e.javaClass.simpleName) }
+                }
+            }
+        }
+    }
+
+    /** Una foto elegida por el usuario para el artista [key]: pasa delante de todo (D-129). */
+    fun setArtistPhoto(key: String, bytes: ByteArray) = scope.launch {
+        val path = artistArt.save(bytes) ?: return@launch
+        val old = dao.artistImage(key) ?: ArtistImageEntity(key)
+        dao.putArtistImage(old.copy(userPath = path, userAlbumKey = null))
+        pruneArtistArt()
+    }
+
+    /** La portada de un álbum como imagen del artista [key]. */
+    fun setArtistAlbum(key: String, albumId: Long) = scope.launch {
+        val album = dao.albumEntity(albumId) ?: return@launch
+        val old = dao.artistImage(key) ?: ArtistImageEntity(key)
+        dao.putArtistImage(old.copy(userAlbumKey = album.key, userPath = null))
+        pruneArtistArt()
+    }
+
+    /** Vuelve a lo automático (internet si está activo; si no, el último álbum o el mosaico). */
+    fun clearArtistChoice(key: String) = scope.launch {
+        val old = dao.artistImage(key) ?: return@launch
+        dao.putArtistImage(old.copy(userPath = null, userAlbumKey = null))
+        pruneArtistArt()
+    }
+
+    private fun pruneArtistArt() = runCatching { artistArt.prune(dao.artistImagePaths()) }
 
     /** Búsqueda por palabras (prefijos): "beat abb" encuentra "Abbey Road" de The Beatles. */
     fun search(text: String) = dao.search(ftsQuery(text))
@@ -351,6 +446,8 @@ class Library(
         /** Para buscar en las claves normalizadas: "%te%para%" (sin tildes ni signos). */
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
+        private const val ARTIST_WEB = "artistWeb"
+        private const val FANART_KEY = "fanart.tv"
         /** Formatos sin pérdida (D-128). */
         val LOSSLESS = setOf("FLAC", "WAV", "W64", "AIFF", "ALAC", "APE", "WV", "TTA", "DSF", "DFF")
         /** Calidad de una copia: sin pérdida, después frecuencia × bits, después bitrate. */

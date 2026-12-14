@@ -45,8 +45,20 @@ const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t
     FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""
 
+/** Columnas e uniones de la imagen de un artista (D-129). */
+private const val ARTIST_IMAGE = "ar.`key` AS `key`, im.userPath AS userPath, ua.artPath AS userAlbumArt, im.webPath AS webPath"
+private const val ARTIST_IMAGE_JOIN = "LEFT JOIN artist_images im ON im.`key` = ar.`key` LEFT JOIN albums ua ON ua.`key` = im.userAlbumKey"
+
 private const val ALBUM_ORDER = "ORDER BY a.artist COLLATE NOCASE, a.year, a.title COLLATE NOCASE"
-data class ArtistRow(val id: Long, val name: String, val albums: Int, val tracks: Int)
+data class ArtistRow(
+    val id: Long, val name: String, val albums: Int, val tracks: Int,
+    // Imagen (D-129): lo elegido a mano y lo encontrado en internet; los álbumes van aparte (artistCovers).
+    val key: String = "", val userPath: String? = null, val userAlbumArt: String? = null, val webPath: String? = null,
+)
+/** Portada de un álbum de un artista, para la imagen de respaldo (último álbum o mosaico, D-129). */
+data class ArtistCover(val artistId: Long, val artPath: String)
+/** Lo necesario para buscar un artista en internet. */
+data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
@@ -115,12 +127,40 @@ interface LibraryDao {
     @Query("$ALBUM_SELECT WHERE a.id IN (:ids) GROUP BY a.id") fun albumsByIds(ids: List<Long>): Flow<List<AlbumRow>>
 
     /** Artistas del álbum (o todos, con invitados: [all]) con canciones en la fuente [src] (0: todas). */
-    @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks
-              FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId
+    @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
+              FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
               WHERE (r.role = 1 OR :all) AND (:src = 0 OR t.id IN (SELECT trackId FROM instances WHERE sourceId = :src))
               GROUP BY ar.id ORDER BY ar.name COLLATE NOCASE""")
     fun artistsIn(all: Boolean, src: Long): Flow<List<ArtistRow>>
     fun artists(all: Boolean): Flow<List<ArtistRow>> = artistsIn(all, 0)
+
+    /** Un artista con su imagen (página del artista). */
+    @Query("SELECT ar.id, ar.name, 0 AS albums, 0 AS tracks, $ARTIST_IMAGE FROM artists ar $ARTIST_IMAGE_JOIN WHERE ar.id = :id")
+    fun artistRow(id: Long): Flow<ArtistRow?>
+
+    /** Portadas de los álbumes de cada artista: primero donde es artista del álbum, del más nuevo al más viejo. */
+    @Query("""SELECT r.artistId AS artistId, a.artPath AS artPath FROM track_artists r JOIN tracks t ON t.id = r.trackId
+              JOIN albums a ON a.id = t.albumId WHERE a.artPath IS NOT NULL
+              GROUP BY r.artistId, a.id ORDER BY r.artistId, MAX(r.role) DESC, a.year DESC, a.id DESC""")
+    fun artistCovers(): Flow<List<ArtistCover>>
+
+    @Query("SELECT * FROM artist_images WHERE `key` = :key") fun artistImage(key: String): ArtistImageEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putArtistImage(e: ArtistImageEntity)
+    @Query("SELECT userPath FROM artist_images WHERE userPath IS NOT NULL UNION SELECT webPath FROM artist_images WHERE webPath IS NOT NULL")
+    fun artistImagePaths(): List<String>
+    @Query("UPDATE artist_images SET checkedAt = 0, webPath = NULL, mbid = NULL") fun resetArtistWeb()
+    @Query("SELECT COUNT(*) FROM artist_images WHERE webPath IS NOT NULL") fun artistWebFound(): Flow<Int>
+
+    /** Artistas del álbum sin buscar en internet y sin imagen elegida a mano. */
+    @Query("""SELECT DISTINCT ar.id, ar.`key` AS `key`, ar.name FROM artists ar JOIN track_artists r ON r.artistId = ar.id AND r.role = 1
+              LEFT JOIN artist_images im ON im.`key` = ar.`key`
+              WHERE im.`key` IS NULL OR (im.checkedAt = 0 AND im.userPath IS NULL AND im.userAlbumKey IS NULL)
+              ORDER BY ar.name COLLATE NOCASE""")
+    fun artistsToCheck(): List<ArtistToCheck>
+
+    /** Títulos de canciones del artista, para verificar que el de internet es el mismo (D-129). */
+    @Query("SELECT DISTINCT t.title FROM tracks t JOIN track_artists r ON r.trackId = t.id WHERE r.artistId = :artistId LIMIT :limit")
+    fun artistTitles(artistId: Long, limit: Int): List<String>
 
     /** Álbumes del artista (como artista del álbum). */
     @Query("""$ALBUM_SELECT WHERE a.id IN (SELECT t2.albumId FROM tracks t2 JOIN track_artists r ON r.trackId = t2.id WHERE r.artistId = :artistId AND r.role = 1)
@@ -139,6 +179,7 @@ interface LibraryDao {
     fun tracksBy(artistId: Long): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM albums WHERE id = :id") fun album(id: Long): Flow<AlbumEntity?>
+    @Query("SELECT * FROM albums WHERE id = :id") fun albumEntity(id: Long): AlbumEntity?
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY disc, number, title COLLATE NOCASE") fun albumTracks(albumId: Long): Flow<List<TrackEntity>>
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE") fun allTracks(): Flow<List<TrackEntity>>
     @Query("$SONG_SELECT WHERE :src = 0 OR i.sourceId = :src GROUP BY t.id ORDER BY t.title COLLATE NOCASE") fun songsIn(src: Long): Flow<List<SongRow>>
@@ -153,8 +194,8 @@ interface LibraryDao {
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
 
     /** Búsqueda agrupada: artistas y álbumes por su clave normalizada (sin tildes ni mayúsculas). */
-    @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks
-              FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId
+    @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
+              FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
               WHERE ar.`key` LIKE :pattern GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
     fun searchArtists(pattern: String): Flow<List<ArtistRow>>
     @Query("$ALBUM_SELECT WHERE a.`key` LIKE :pattern GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
