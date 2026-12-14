@@ -35,3 +35,5 @@ engine/src/test/cpp/run.sh
 
 - [FFmpeg](https://ffmpeg.org) 8.0.4 (libavcodec, libavformat, libavutil, libswresample): LGPL 2.1 o posterior. Se compila sin componentes GPL ni *nonfree* y se enlaza de forma dinámica (bibliotecas `.so` separadas dentro del APK). El código fuente se obtiene del repositorio oficial con la etiqueta indicada en `engine/ffmpeg/build.sh`, que también contiene la configuración exacta usada.
 - [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3 (remuestreo): LGPL 2.1 o posterior. Se enlaza de forma dinámica (`libsoxr.so` dentro del APK). El código fuente y la configuración están en `engine/soxr/build.sh`.
+- Lector de etiquetas (`library/src/main/java/app/nimbeat/library/tags/`) y respaldo por ruta (`PathTags.kt`): portados de [Mod Aurora](https://github.com/sp0ts/ModAurora), fork de [Aurora](https://github.com/nessli420/aurora), Apache 2.0. Cada archivo portado lo indica en su encabezado. Cambios de Nimbeat: DFF, ISRC, MusicBrainz (UFID) y otro paquete.
+- [Room](https://developer.android.com/jetpack/androidx/releases/room), AndroidX y Media3: Apache 2.0.

@@ -67,7 +67,23 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - S24 + Q11 (dev11): las cinco pruebas de la guía, bien (segundo plano con la pantalla apagada en Exclusivo, notificación, volumen con la app cerrada, foco de audio, Bluetooth y pausa larga).
 - HiMAX (dev11): reloj Auto, 27 y 30 en Avanzado, bien. Sin diferencia audible al elegir el 27: es lo esperado, porque ese DAC no tiene selector y la reproducción siempre usa el reloj 30; elegir el 27 solo cambia qué reloj recibe la frecuencia, y el 30 seguramente ya estaba a la correcta de antes (con otra frecuencia previa volvería a sonar mal, como en la dev7).
 
-## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión ⬜
+## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión 🟦 (aprobada el 2026-12-14)
+Orden: 2a → 2b → 2c → 2d.
+
+**2a. Biblioteca y carpetas del teléfono 🟦 (dev12, por probar)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
+- Módulo `:library`: base de datos Room con FTS, pistas canónicas e instancias, álbumes, artistas del álbum y de la pista (D-50, D-51, D-56, D-117).
+- Lector de etiquetas propio portado del mod, ahora también con DFF, ISRC y MusicBrainz. El DSD por fin tiene título y portada.
+- Fuente de carpetas del teléfono (SAF) con escaneo incremental, progreso, cancelación y portadas.
+- Pantalla de biblioteca provisional: álbumes, artistas (del álbum / todos, con *Aparece en*), canciones, búsqueda y minirreproductor.
+- Pruebas en el PC: 11 del lector de etiquetas y 3 del escaneo (álbumes, recopilatorios, emparejamiento entre fuentes, reescaneo incremental), también en la CI.
+
+**2b. Dropbox ⬜:** login OAuth PKCE (app "Nimbeat"), varias cuentas, tokens con Keystore, escaneo incremental con progreso.
+
+**2c. Streaming en el motor y sin conexión ⬜:** lectura por partes con caché en disco, descargas (D-47, D-53).
+
+**2d. OneDrive ⬜**
+
+Alcance de la fase:
 - Base de datos Room con FTS y el modelo pista canónica / instancias (D-50, D-51).
 - Fuente **Dropbox**: OAuth PKCE, listado incremental, lector de etiquetas por Range, portadas y enlaces temporales.
 - Fuente **OneDrive** (Graph: delta y descargas con Range).

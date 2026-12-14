@@ -88,7 +88,8 @@ class Player(private val context: Context) {
 
     enum class Tone { GOOD, WARN, NEUTRAL }
 
-    data class Track(val uri: Uri, val name: String, val folder: String)
+    /** Una pista de la cola. Desde la biblioteca llega con sus etiquetas ([tags]) y su portada ([artPath]). */
+    data class Track(val uri: Uri, val name: String, val folder: String, val tags: TrackMeta? = null, val artPath: String? = null)
 
     data class Source(
         val codec: String, val dsd: Boolean, val sampleRate: Int, val channels: Int, val bits: Int,
@@ -885,6 +886,15 @@ class Player(private val context: Context) {
     private fun loadMeta(i: Int) {
         val t = queue.getOrNull(i) ?: return
         if (meta.containsKey(t.uri)) return
+        t.tags?.let { tags ->   // de la biblioteca: ya leídas; solo falta la portada
+            meta[t.uri] = tags
+            val art = t.artPath ?: return
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) { runCatching { java.io.File(art).readBytes() }.getOrNull()?.let(::smallArt) } ?: return@launch
+                if (meta[t.uri] === tags) meta[t.uri] = TrackMeta(tags.title, tags.artist, tags.album, bytes)
+            }
+            return
+        }
         val fallback = TrackMeta(t.name.substringBeforeLast('.'), null, null, null)
         meta[t.uri] = fallback
         scope.launch {

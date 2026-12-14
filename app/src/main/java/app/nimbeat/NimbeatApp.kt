@@ -4,12 +4,14 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
+import app.nimbeat.library.Library
 import app.nimbeat.player.Player
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
 class NimbeatApp : Application() {
     val player: Player by lazy { Player(this) }
+    val library: Library by lazy { Library(this) }
 
     override fun onCreate() {
         super.onCreate()

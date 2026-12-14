@@ -1,0 +1,123 @@
+package app.nimbeat.library.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Fts4
+import androidx.room.FtsOptions
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/** Una fuente: un servicio más una cuenta (D-48), o una carpeta del teléfono. */
+@Entity(tableName = "sources")
+data class SourceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String,                 // SourceKind
+    val name: String,                 // apodo editable
+    val root: String,                 // carpeta: URI del árbol (SAF) o ruta en la nube
+    val account: String = "",         // cuenta del servicio (vacío en local)
+    val cursor: String? = null,       // listado incremental de la nube
+    val lastScanAt: Long = 0,
+    val lastError: String? = null,
+)
+
+object SourceKind {
+    const val LOCAL = "LOCAL"
+    const val DROPBOX = "DROPBOX"
+}
+
+/**
+ * Una copia concreta de una canción en una fuente (D-51), con las etiquetas que trae ese archivo.
+ * La canción "canónica" a la que pertenece es [trackId].
+ */
+@Entity(
+    tableName = "instances",
+    indices = [Index(value = ["sourceId", "location"], unique = true), Index("trackId"), Index(value = ["sourceId", "folder"])],
+    foreignKeys = [ForeignKey(entity = SourceEntity::class, parentColumns = ["id"], childColumns = ["sourceId"], onDelete = ForeignKey.CASCADE)],
+)
+data class InstanceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceId: Long,
+    val location: String,             // id estable dentro de la fuente (documento SAF, id de Dropbox)
+    val uri: String,                  // cómo abrirla (content://… o dropbox:<id>)
+    val path: String,                 // ruta relativa a la raíz, para mostrar
+    val folder: String,               // carpeta relativa (agrupa los álbumes)
+    val rev: String,                  // cambia si el archivo cambia: solo entonces se vuelve a leer
+    val size: Long,
+    val trackId: Long? = null,
+    val format: String,               // FLAC, MP3, DSF…
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val genre: String,
+    val year: Int,
+    val disc: Int,
+    val number: Int,
+    val durationMs: Long,
+    val sampleRate: Int,
+    val bitDepth: Int,
+    val channels: Int,
+    val bitrateKbps: Int,
+    val isrc: String,
+    val mbRecording: String,
+    val fromPath: Boolean,            // sin etiquetas legibles: datos sacados de la ruta
+    val scannedAt: Long,
+)
+
+@Entity(tableName = "albums", indices = [Index(value = ["key"], unique = true)])
+data class AlbumEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,                  // título y artista del álbum normalizados
+    val title: String,
+    val artist: String,               // artista del álbum, para mostrar
+    val year: Int,
+    val artPath: String? = null,
+)
+
+@Entity(tableName = "artists", indices = [Index(value = ["key"], unique = true)])
+data class ArtistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val key: String,
+    val name: String,
+)
+
+/** La canción en abstracto (D-51): una por grabación, aunque esté en varias fuentes o formatos. */
+@Entity(tableName = "tracks", indices = [Index("albumId"), Index("matchKey"), Index("isrc"), Index("mbRecording")])
+data class TrackEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val artist: String,               // artistas de la pista, para mostrar
+    val albumId: Long,
+    val album: String,
+    val albumArtist: String,
+    val disc: Int,
+    val number: Int,
+    val year: Int,
+    val genre: String,
+    val durationMs: Long,
+    val matchKey: String,
+    val isrc: String,
+    val mbRecording: String,
+)
+
+/** Artistas de cada pista (D-56): rol 0 = de la pista, 1 = del álbum. */
+@Entity(
+    tableName = "track_artists",
+    primaryKeys = ["trackId", "role", "artistId"],
+    indices = [Index("artistId")],
+    foreignKeys = [
+        ForeignKey(entity = TrackEntity::class, parentColumns = ["id"], childColumns = ["trackId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = ArtistEntity::class, parentColumns = ["id"], childColumns = ["artistId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class TrackArtistEntity(val trackId: Long, val role: Int, val artistId: Long, val position: Int) {
+    companion object {
+        const val TRACK = 0
+        const val ALBUM = 1
+    }
+}
+
+/** Búsqueda (D-50): título, artistas y álbum de cada canción. */
+@Fts4(contentEntity = TrackEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)   // sin tildes ni mayúsculas
+@Entity(tableName = "tracks_fts")
+data class TrackFts(val title: String, val artist: String, val album: String, val albumArtist: String)

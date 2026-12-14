@@ -82,7 +82,7 @@ fun HomeScreen(player: Player, onCopy: () -> Unit, onShare: () -> Unit) {
             item {
                 Column {
                     Text("Nimbeat", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Versión de desarrollo · motor de la fase 1c", color = Nocturno.Muted, fontSize = 13.sp)
+                    Text("Reproductor · versión de desarrollo", color = Nocturno.Muted, fontSize = 13.sp)
                 }
             }
             item {
@@ -410,7 +410,7 @@ private fun explainVolume() =
     "En Compartido y Sistema la barra mueve el volumen de Android."
 
 @Composable
-private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big: Boolean, onClick: () -> Unit) {
+internal fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big: Boolean, onClick: () -> Unit) {
     FilledIconButton(
         onClick = onClick, enabled = enabled,
         modifier = Modifier.size(if (big) 60.dp else 46.dp),
@@ -422,7 +422,7 @@ private fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big:
 }
 
 @Composable
-private fun Card(title: String?, content: @Composable () -> Unit) {
+internal fun Card(title: String?, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(Nocturno.Surface, RoundedCornerShape(20.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -433,7 +433,7 @@ private fun Card(title: String?, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Pill(text: String) {
+internal fun Pill(text: String) {
     Text(
         text, fontSize = 12.sp, color = Nocturno.Text, maxLines = 1,
         modifier = Modifier.background(Nocturno.SurfaceHigh, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 3.dp),
@@ -449,7 +449,7 @@ private fun InfoDot(onClick: () -> Unit) {
 }
 
 @Composable
-private fun Banner(text: String, color: Color) {
+internal fun Banner(text: String, color: Color) {
     Text(
         text, fontSize = 13.sp, lineHeight = 18.sp, color = Nocturno.Text,
         modifier = Modifier.fillMaxWidth().background(color.copy(alpha = 0.16f), RoundedCornerShape(14.dp))

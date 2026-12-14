@@ -13,8 +13,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.1.0-dev11"
+        versionCode = 12
+        versionName = "0.1.0-dev12"
     }
 
     buildTypes {
@@ -44,6 +44,7 @@ kotlin {
 
 dependencies {
     implementation(project(":engine"))
+    implementation(project(":library"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.media3.session)   // solo la sesión multimedia (D-16)

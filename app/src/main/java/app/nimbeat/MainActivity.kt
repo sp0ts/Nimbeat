@@ -13,11 +13,11 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.nimbeat.playback.PlaybackService
 import app.nimbeat.player.Player
-import app.nimbeat.ui.HomeScreen
 import app.nimbeat.ui.NimbeatTheme
+import app.nimbeat.ui.RootScreen
 import com.google.common.util.concurrent.ListenableFuture
 
-/** Pantalla provisional de la fase 1: el reproductor real llega con las fases de biblioteca e interfaz. */
+/** Pantallas provisionales de las fases 1 y 2: la interfaz de verdad llega en la fase 3. */
 class MainActivity : ComponentActivity() {
     private lateinit var player: Player
     private var controller: ListenableFuture<MediaController>? = null
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         setContent {
             NimbeatTheme {
-                HomeScreen(player, onCopy = ::copyReport, onShare = ::shareReport)
+                RootScreen((application as NimbeatApp).library, player, onCopy = ::copyReport, onShare = ::shareReport)
             }
         }
     }
