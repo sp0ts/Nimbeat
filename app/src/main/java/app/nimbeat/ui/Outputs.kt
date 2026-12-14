@@ -2,7 +2,17 @@ package app.nimbeat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.BasicTextField
@@ -100,7 +110,7 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit) {
         onDispose { player.remotes.unwatch() }
     }
     var info by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var editing by remember { mutableStateOf<String?>(null) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val current = chosen ?: player.target?.id ?: player.localKey
     val sections = sectionsOf(player)
@@ -113,24 +123,25 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit) {
             if (sec.id == "net") item(key = "net-line") { NetworkLine(player) }
             if (sec.items.isNotEmpty()) item(key = "g-" + sec.id) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
-                    sec.items.forEach { it -> DeviceChip(it, on = current == it.key, Modifier.weight(1f)) { chosen = it.key } }
+                    sec.items.forEach { it ->
+                        DeviceChip(it, on = current == it.key, editing = editing == it.key, Modifier.weight(1f),
+                            onClick = { chosen = it.key; editing = null },
+                            onEdit = { chosen = it.key; editing = it.key },
+                            onRename = { name -> if (name != null) player.rename(it.key, name); editing = null })
+                    }
                     if (sec.items.size % 2 == 1) Spacer(Modifier.weight(1f))
                 }
             }
             sec.items.firstOrNull { it.key == current }?.let { sel ->
-                val rename = { renaming = sel.key to sel.name }
                 val local = player.localOutputs.firstOrNull { it.key == sel.key }
                 when {
-                    local == null -> remoteList(player).firstOrNull { it.id == sel.key }?.let { remotePanel(player, it, rename) }
+                    local == null -> remoteList(player).firstOrNull { it.id == sel.key }?.let { remotePanel(player, it) }
                     local.kind == Player.LocalKind.USB && local.key == player.deviceKey && local.connected -> {
-                        localHeader(player, local, rename)
+                        localHeader(player, local)
                         dacPanel(player) { info = it }
                     }
-                    local.kind == Player.LocalKind.USB -> storedDacPanel(player, local, rename) { chosen = null }
-                    else -> localHeader(player, local, rename)
-                }
-                renaming?.takeIf { it.first == sel.key }?.let { (key, name) ->
-                    item(key = "r-$key") { RenameCard(name, onDone = { player.rename(key, it); renaming = null }, onCancel = { renaming = null }) }
+                    local.kind == Player.LocalKind.USB -> storedDacPanel(player, local) { chosen = null }
+                    else -> localHeader(player, local)
                 }
             }
         }
@@ -186,16 +197,13 @@ private fun NetworkLine(player: Player) {
     }
 }
 
-/** La tarjeta de arriba de cada salida del teléfono: qué es, si suena ahí, y elegirla o renombrarla. */
-private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: Player, o: Player.LocalOutput, onRename: () -> Unit) {
+/** La tarjeta de arriba de cada salida del teléfono: qué es, si suena ahí, y elegirla. El nombre se cambia en el chip. */
+private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: Player, o: Player.LocalOutput) {
     item(key = "p-" + o.key) {
         val here = player.target == null && player.localKey == o.key
         OptionCard(player.nameOf(o), explainLocal(o.kind), badge = if (here) "Suena aquí" else o.kind.label) {
             if (here && o.kind != Player.LocalKind.USB) AndroidVolumeSlider(player)
-            Actions {
-                if (!here) TextAction("Reproducir aquí", { player.selectLocal(o.key) }, enabled = player.connecting == null)
-                TextAction("Cambiar nombre", onRename)
-            }
+            if (!here) Actions { TextAction("Reproducir aquí", { player.selectLocal(o.key) }, enabled = player.connecting == null) }
         }
     }
 }
@@ -249,7 +257,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dacPanel(player: Play
 }
 
 /** Un DAC que no es la salida actual (desconectado, u otra salida elegida): sus ajustes se aplican al usarlo. */
-private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player: Player, o: Player.LocalOutput, onRename: () -> Unit, onForget: () -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player: Player, o: Player.LocalOutput, onForget: () -> Unit) {
     val key = o.key
     item(key = "p-" + key) {
         var p by remember(key) { mutableStateOf(player.profileOf(key)) }
@@ -265,14 +273,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player
             OptionNote("Volumen guardado: ${Player.dbText(p.volume)}")
             Actions {
                 if (o.connected) TextAction("Reproducir aquí", { player.selectLocal(key) }, enabled = player.connecting == null)
-                TextAction("Cambiar nombre", onRename)
                 if (!o.connected) TextAction("Olvidar", { player.forgetDac(key); onForget() }, color = Nb.warn)
             }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: Player, d: RemoteDevice, onRename: () -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: Player, d: RemoteDevice) {
     val here = player.target?.id == d.id
     item(key = "p-" + d.id) {
         OptionCard(player.nameOf(d), listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "), badge = if (here) "Sonando" else null) {
@@ -281,15 +288,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: P
                 here -> {
                     player.remoteInfo?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft) }
                     if (player.volumeControl == Player.VolumeControl.REMOTE) VolumeSlider(player)
-                    Actions {
-                        TextAction("Volver al teléfono", { player.selectTarget(null) })
-                        TextAction("Cambiar nombre", onRename)
-                    }
+                    Actions { TextAction("Volver al teléfono", { player.selectTarget(null) }) }
                 }
-                else -> Actions {
-                    TextAction("Reproducir aquí", { player.selectTarget(d) }, enabled = player.connecting == null)
-                    TextAction("Cambiar nombre", onRename)
-                }
+                else -> Actions { TextAction("Reproducir aquí", { player.selectTarget(d) }, enabled = player.connecting == null) }
             }
         }
     }
@@ -308,22 +309,64 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: P
     }
 }
 
+/**
+ * Un chip de la cuadrícula de Salidas. El nombre se cambia aquí mismo (D-125): el lápiz del chip elegido
+ * o una pulsación larga lo vuelven un campo de texto; ✓ o la tecla Listo guardan, ✕ cancela. Vacío vuelve al nombre original.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DeviceChip(it: OutItem, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun DeviceChip(
+    it: OutItem, on: Boolean, editing: Boolean, modifier: Modifier,
+    onClick: () -> Unit, onEdit: () -> Unit, onRename: (String?) -> Unit,
+) {
     val shape = RoundedCornerShape(16.dp)
+    val tap = if (editing) Modifier else Modifier.combinedClickable(
+        role = Role.Tab, onClickLabel = it.name, onClick = onClick, onLongClickLabel = "Cambiar nombre", onLongClick = onEdit)
     Column(
         modifier.clip(shape).background(if (on) Nb.surface2 else Nb.surface, shape)
-            .border(1.dp, if (on) Nb.accent else Nb.surface, shape)
-            .clickable(role = Role.Tab, onClickLabel = it.name, onClick = onClick).semantics { selected = on }.padding(14.dp),
+            .border(1.dp, if (on || editing) Nb.accent else Nb.surface, shape)
+            .then(tap).semantics { selected = on }.padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(it.icon, null, tint = if (on) Nb.accent else Nb.soft, modifier = Modifier.size(20.dp))
             Spacer(Modifier.weight(1f))
+            if (on && !editing) {
+                ChipButton(LineIcons.Edit, "Cambiar nombre", Nb.soft, onEdit)
+                Spacer(Modifier.size(6.dp))
+            }
             Box(Modifier.size(10.dp).background(if (it.live) Nb.good else Nb.muted.copy(alpha = 0.4f), CircleShape))
         }
         Spacer(Modifier.height(10.dp))
-        Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(it.detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (editing) {
+            var text by remember { mutableStateOf(TextFieldValue(it.name, TextRange(0, it.name.length))) }
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            BasicTextField(text, { v -> text = if (v.text.length <= 40) v else v.copy(text = v.text.take(40)) }, singleLine = true,
+                textStyle = TextStyle(fontFamily = Manrope, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text),
+                cursorBrush = SolidColor(Nb.accent),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onRename(text.text) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Nombre" })
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(1.dp).background(Nb.accent))
+            Text("Vacío vuelve al nombre original", fontSize = 10.sp, lineHeight = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                ChipButton(LineIcons.Close, "Cancelar", Nb.soft) { onRename(null) }
+                Spacer(Modifier.size(4.dp))
+                ChipButton(LineIcons.Check, "Guardar", Nb.accent) { onRename(text.text) }
+            }
+        } else {
+            Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(it.detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Un botón redondo chico dentro de un chip (lápiz, ✓, ✕), con área táctil de 32 dp. */
+@Composable
+private fun ChipButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -333,23 +376,6 @@ private fun AndroidVolumeSlider(player: Player) {
     LaunchedEffect(Unit) { player.readAndroidVolume() }
     androidx.compose.material3.Slider(value = player.androidVolume, onValueChange = { player.changeAndroidVolume(it) }, colors = sliderColors())
     Text("Volumen de Android: ${Math.round(player.androidVolume * 100)} %", fontSize = 12.sp, color = Nb.soft)
-}
-
-/** Cambiar el nombre de una salida: aparece debajo de sus opciones. Vacío vuelve al nombre original. */
-@Composable
-private fun RenameCard(current: String, onDone: (String) -> Unit, onCancel: () -> Unit) {
-    var text by remember { mutableStateOf(current) }
-    OptionCard("Cambiar nombre", "Vacío vuelve al nombre original.") {
-        Box(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).border(1.dp, Nb.selected, RoundedCornerShape(12.dp)).padding(12.dp)) {
-            BasicTextField(text, { text = it.take(40) }, singleLine = true,
-                textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, color = Nb.text), cursorBrush = SolidColor(Nb.accent),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nombre" })
-        }
-        Actions {
-            TextAction("Guardar", { onDone(text) })
-            TextAction("Cancelar", onCancel, color = Nb.soft)
-        }
-    }
 }
 
 // ---------------------------------------------------------------- Reproducir en (selector de salida, 4a, D-125)

@@ -67,5 +67,6 @@ object LineIcons {
     val More = icon("mas", 2.4f, "M12 5.5v.01M12 12v.01M12 18.5v.01")
     val Up = icon("subir", 2f, "M6 15l6-6 6 6")
     val Down = icon("bajar", 2f, "M6 9l6 6 6-6")
+    val Edit = icon("cambiar nombre", 1.8f, "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z", "M13.5 6.5l4 4")
     val Sort = icon("ordenar", 1.8f, "M4 7h10M4 12h7M4 17h4", "M17 5v14", "M14 16l3 3 3-3")
 }

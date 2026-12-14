@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -111,6 +112,12 @@ class AppScreensTest {
 
     private fun tab(label: String) {
         compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun tapDesc(label: String) {
+        compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction())[0].performClick()
         compose.waitForIdle()
     }
 
@@ -261,10 +268,12 @@ class AppScreensTest {
         seeSome("Altavoz del teléfono")
         shot("15b-salidas-tipos")
         tap("robolectric")   // el chip del Bluetooth (Robolectric lo llama así)
-        tap("Cambiar nombre")
+        tapDesc("Cambiar nombre")   // el lápiz, en el mismo chip
+        shot("15c-salidas-nombre")
         compose.onNode(hasSetTextAction()).performTextReplacement("Audífonos de viaje")
-        tap("Guardar")
+        tapDesc("Guardar")
         seeSome("Audífonos de viaje")
+        shot("15d-salidas-renombrada")
         org.junit.Assert.assertEquals("Audífonos de viaje", player.names.values.first())
         tap("Bluetooth".uppercase())   // plegar
         compose.waitUntil(5000) { compose.onAllNodesWithText("Audífonos de viaje").fetchSemanticsNodes().isEmpty() }
