@@ -178,6 +178,18 @@ interface LibraryDao {
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId ORDER BY (LENGTH(path) - LENGTH(REPLACE(path, '/', ''))) >= 2 DESC, path LIMIT 1")
     fun sampleInstance(sourceId: Long): Flow<InstanceEntity?>
 
+    // ------------------------------------------------------------------ Me gusta (D-127)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM likes l JOIN tracks t ON t.matchKey = l.matchKey WHERE t.id = :trackId)")
+    fun likedFlow(trackId: Long): Flow<Boolean>
+    @Query("INSERT OR REPLACE INTO likes (matchKey, likedAt) SELECT matchKey, :at FROM tracks WHERE id = :trackId")
+    fun like(trackId: Long, at: Long)
+    @Query("DELETE FROM likes WHERE matchKey = (SELECT matchKey FROM tracks WHERE id = :trackId)") fun unlike(trackId: Long)
+    @Query("SELECT COUNT(*) FROM likes") fun likeCount(): Flow<Int>
+    /** Las canciones con Me gusta, la más reciente primero; una por canción aunque esté repetida. */
+    @Query("$SONG_SELECT JOIN likes l ON l.matchKey = t.matchKey WHERE (:src = 0 OR i.sourceId = :src) GROUP BY t.matchKey ORDER BY MAX(l.likedAt) DESC")
+    fun likedSongs(src: Long): Flow<List<SongRow>>
+
     // ------------------------------------------------------------------ historial (fase 3d)
 
     @Insert fun insertPlay(p: PlayEntity)

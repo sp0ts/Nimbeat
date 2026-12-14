@@ -1,9 +1,12 @@
 package app.nimbeat.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +62,9 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Los paneles del reproductor (D-121): cambian lo de arriba sin mover los controles. */
-private enum class Panel(val label: String) { COVER("Portada"), LYRICS("Letras"), QUEUE("Cola"), EQ("Ecualizador") }
+private enum class Panel(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    COVER("Portada", LineIcons.Playing), LYRICS("Letras", LineIcons.Lyrics), QUEUE("Cola", LineIcons.Queue), EQ("Ecualizador", LineIcons.Eq)
+}
 
 /**
  * Reproduciendo (Reproductor E, D-121): portada centrada, datos de la copia (origen, formato, bits/kHz, bitrate y
@@ -67,25 +72,25 @@ private enum class Panel(val label: String) { COVER("Portada"), LYRICS("Letras")
  */
 @Composable
 fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
-                  onEqualizer: () -> Unit = {}) {
+                  onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {}) {
     val track = player.current
     if (track == null) {
-        NothingPlaying(player)
+        NothingPlaying(player, library, actions, onSources)
         return
     }
     var panel by rememberSaveable { mutableStateOf(Panel.COVER) }
     var volume by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-        val top: @Composable () -> Unit = { TopLine(player, track, onSignalPath, volume, { volume = !volume }, onPicker) }
+        val top: @Composable () -> Unit = { TopLine(player, track, volume) { volume = !volume } }
         val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onPicker, onEqualizer, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
-            TrackInfo(player, track, library, open)
+            TrackInfo(player, track, library, open, onSignalPath)
             SeekBar(player)
             Transport(player)
             if (player.suspended && !player.parked) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar sigue en el mismo punto.",
                 color = Nb.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Segmented(Panel.entries.map { it.label }, panel.ordinal, { panel = Panel.entries[it] })
+            ActionRow(player, panel, { panel = if (panel == it) Panel.COVER else it }, onPicker)
         }
         if (wide) {
             Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -105,53 +110,96 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
     }
 }
 
+/**
+ * Cola vacía (D-127). Al abrir, Nimbeat retoma la última cola en pausa, así que esto se ve poco: arranques rápidos
+ * si hay biblioteca, o cómo agregar música si no hay. Los archivos sueltos se abren con "Abrir con Nimbeat".
+ */
 @Composable
-private fun NothingPlaying(player: Player) {
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) player.loadFolder(uri)
-    }
-    val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) player.loadFiles(uris)
-    }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(12.dp))
-        ScreenTitle("Reproduciendo")
-        NbCard(spacing = 10.dp) {
-            Text("Nada sonando", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            Text("Elige algo en Biblioteca o Buscar. También puedes abrir una carpeta o archivos del teléfono sin agregarlos a la biblioteca.",
-                fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-            Actions {
-                TextAction("Abrir carpeta", { folderPicker.launch(null) }, enabled = !player.busy)
-                TextAction("Abrir archivos", { filesPicker.launch(arrayOf("audio/*", "application/octet-stream")) }, enabled = !player.busy)
-            }
-        }
+private fun NothingPlaying(player: Player, library: Library, actions: SongActions?, onSources: () -> Unit) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(null)
+    val songs by remember { library.dao.songsIn(0L) }.collectAsState(emptyList())
+    val albums by remember { library.dao.albums() }.collectAsState(emptyList())
+    val recent by remember { library.dao.recentAlbums(1) }.collectAsState(emptyList())
+    val liked by remember { library.dao.likedSongs(0L) }.collectAsState(emptyList())
+    val list = sources ?: return
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         player.message?.let { Banner(it) }
+        if (list.isEmpty() || songs.isEmpty() && list.all { it.files == 0 }) {
+            Spacer(Modifier.height(32.dp))
+            Box(Modifier.size(96.dp).background(Nb.surface2, CircleShape).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Playing, null, tint = Nb.accent, modifier = Modifier.size(40.dp))
+            }
+            Text("Tu música todavía no está aquí", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center,
+                lineHeight = 32.sp, modifier = Modifier.fillMaxWidth())
+            Text("Agrega una carpeta del teléfono o conecta tu nube. Nimbeat lee las etiquetas y arma la biblioteca; puedes escuchar mientras escanea.",
+                fontSize = 15.sp, lineHeight = 22.sp, color = Nb.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            StartTile(LineIcons.Folder, Nb.phone, "Carpeta del teléfono", "Por ejemplo, Música o la tarjeta SD", onSources)
+            StartTile(LineIcons.Cloud, Nb.cloud, "Conectar Dropbox", "Streaming y descargas sin conexión", onSources)
+        } else {
+            Text("REPRODUCIENDO", fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, letterSpacing = 1.sp)
+            Text("¿Qué escuchamos?", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            Text("La cola está vacía. Tu biblioteca: ${thousands(songs.size)} canciones.", fontSize = 14.sp, color = Nb.soft)
+            Row(
+                Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(Nb.accent)
+                    .clickable(role = Role.Button) { actions?.play?.invoke(songs.map { it.id }, 0, true) },
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(LineIcons.Shuffle, null, tint = Nb.onAccent, modifier = Modifier.size(22.dp))
+                Text("Aleatorio de toda la biblioteca", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.onAccent)
+            }
+            SectionLabel("Para empezar")
+            val last = recent.firstOrNull()?.let { r -> albums.firstOrNull { it.id == r.albumId } }
+            if (last != null) StartTile(LineIcons.Playing, Nb.accent, last.title, "Seguir con el último álbum · ${last.artist}") {
+                actions?.playAlbums?.invoke(listOf(last.id), false)
+            }
+            if (albums.isNotEmpty()) StartTile(LineIcons.Dice, Nb.accent, "Un álbum al azar", "De tus ${thousands(albums.size)} álbumes") {
+                actions?.playAlbums?.invoke(listOf(albums.random().id), false)
+            }
+            StartTile(LineIcons.Plus, Nb.cloud, "Agregados hace poco", "Las últimas 50 canciones") {
+                actions?.play?.invoke(songs.sortedByDescending { it.addedAt }.take(50).map { it.id }, 0, false)
+            }
+            if (liked.isNotEmpty()) StartTile(LineIcons.Heart, Like, "Me gusta", "${thousands(liked.size)} canciones · aleatorio") {
+                actions?.play?.invoke(liked.map { it.id }, 0, true)
+            }
+            Text("Al abrir la app, Nimbeat retoma la última cola en pausa y en el mismo punto. Para un archivo suelto, ábrelo desde el explorador de archivos con \"Abrir con Nimbeat\".",
+                fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+        }
     }
 }
 
-/** "Reproduciendo de <álbum>", volumen y el chip de calidad que abre la ruta de señal. */
 @Composable
-private fun TopLine(player: Player, track: Player.Track, onSignalPath: () -> Unit, volumeOpen: Boolean, onVolume: () -> Unit, onPicker: () -> Unit) {
+private fun StartTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, detail: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape).background(Nb.surface, shape).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(44.dp).background(Nb.surface2, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** "Reproduciendo desde <álbum>" (o "Reproduciendo en <equipo>") y el volumen (D-127). */
+@Composable
+private fun TopLine(player: Player, track: Player.Track, volumeOpen: Boolean, onVolume: () -> Unit) {
     val album = (player.meta[track.uri] ?: track.tags)?.album
     val remote = player.target
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            when {
-                remote != null -> "En ${player.nameOf(remote)}"
-                album.isNullOrBlank() -> "Reproduciendo"
-                else -> "Reproduciendo de $album"
-            },
-            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 4.dp),
-        )
-        IconTap(LineIcons.Cast, if (remote != null) "Reproducir en: ${player.nameOf(remote)}" else "Reproducir en", onPicker,
-            tint = if (remote != null || player.connecting != null) Nb.accent else Nb.soft)
+        Spacer(Modifier.width(48.dp))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (remote != null) "Reproduciendo en" else "Reproduciendo desde", fontSize = 11.sp, color = Nb.soft)
+            Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: "Tu cola", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
-        val level = player.path?.level
-        Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Abrir la ruta de señal", role = Role.Button, onClick = onSignalPath)
-                .semantics { contentDescription = "Ruta de señal: ${level?.label ?: "sin datos"}" },
-        ) { if (level != null) QualityChip(level) else QualityPlaceholder() }
     }
 }
 
@@ -205,13 +253,16 @@ private fun SoonPanel(title: String, text: String, phase: String) {
 
 /** Título, artista · álbum (año), origen y los datos técnicos de la copia que suena (D-121). */
 @Composable
-private fun TrackInfo(player: Player, track: Player.Track, library: Library, open: (Page) -> Unit) {
+private fun TrackInfo(player: Player, track: Player.Track, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit) {
     val m = player.meta[track.uri] ?: track.tags
     val copy = track.info?.copy
-    val src = player.source
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(m?.title ?: track.name, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m?.title ?: track.name, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            track.info?.trackId?.let { id -> LikeButton(library, id) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             m?.artist?.let { artist ->
                 Text(artist, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -236,20 +287,104 @@ private fun TrackInfo(player: Player, track: Player.Track, library: Library, ope
                     })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val cloud = copy != null && copy.sourceKind != SourceKind.LOCAL && !copy.offline
-            Icon(if (cloud) LineIcons.Cloud else LineIcons.Phone, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(15.dp))
-            Text(origin(track), fontSize = 12.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
+        SignalStrip(player, track, onSignalPath)
+    }
+}
+
+/** Me gusta (D-127): se guarda en la biblioteca por canción, así una canción repetida en varias fuentes queda marcada una vez. */
+@Composable
+private fun LikeButton(library: Library, trackId: Long) {
+    val liked by remember(trackId) { library.dao.likedFlow(trackId) }.collectAsState(false)
+    val scope = rememberCoroutineScope()
+    IconTap(if (liked) HeartFilled else LineIcons.Heart, if (liked) "Quitar de Me gusta" else "Me gusta", {
+        scope.launch(Dispatchers.IO) { if (liked) library.dao.unlike(trackId) else library.dao.like(trackId, System.currentTimeMillis()) }
+    }, tint = if (liked) Like else Nb.text)
+}
+
+internal val Like = androidx.compose.ui.graphics.Color(0xFFF08AA8)
+
+/**
+ * La ruta de señal en una línea (F2, D-127): de dónde viene → cómo va → a dónde llega. El color de las líneas es la
+ * calidad (violeta bit-perfect, verde sin pérdida, amarillo con pérdida). Al tocarla se abre la ruta completa.
+ */
+@Composable
+private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () -> Unit) {
+    val copy = track.info?.copy
+    val src = player.source
+    val level = player.path?.level
+    val color = level?.let { toneColor(it.tone) } ?: Nb.muted
+    val cloud = copy != null && copy.sourceKind != SourceKind.LOCAL && !copy.offline
+    val from = when {
+        copy == null || copy.sourceKind == SourceKind.LOCAL -> "Teléfono"
+        copy.offline -> "Descargada"
+        else -> "Dropbox"
+    }
+    val format = copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
+    val res = when {
+        src?.dsd == true -> "DSD${src.dsdMultiple}"
+        src != null -> "${src.bits}/${kilo(src.sampleRate)}"
+        copy != null && copy.sampleRate > 0 -> "${copy.bitDepth}/${kilo(copy.sampleRate)}"
+        else -> null
+    }
+    val (outName, outIcon) = liveOutput(player)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.surface, shape).border(1.dp, Nb.line, shape)
+            .clickable(onClickLabel = "Abrir la ruta de señal", role = Role.Button, onClick = onSignalPath)
+            .semantics { contentDescription = "Ruta de señal: ${level?.label ?: "sin datos"}" }.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (cloud) LineIcons.Cloud else LineIcons.Phone, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(16.dp))
+        Text(from, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
+        Text(listOfNotNull(format, res).joinToString(" "), fontSize = 11.sp, fontFamily = Mono, color = Nb.text, maxLines = 1)
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
+        Icon(outIcon, null, tint = Nb.text, modifier = Modifier.size(16.dp))
+        Text(outName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp).widthIn(max = 120.dp))
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Text(level?.label ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 6.dp))
+        val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
+        Text(listOfNotNull(kbps?.let { "${thousands(it)} kbps" }, copy?.size?.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "),
+            fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
+    }
+}
+
+/** 44100 → "44.1", 96000 → "96": para "24/96". */
+private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(Locale.ROOT, hz / 1000.0)
+
+/** Letras · Cola · Ecualizador y la salida, pegados al menú (D-127). Tocar de nuevo el activo vuelve a la portada. */
+@Composable
+private fun ActionRow(player: Player, panel: Panel, onPanel: (Panel) -> Unit, onPicker: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(Panel.LYRICS, Panel.QUEUE, Panel.EQ).forEach { p ->
+            ActionButton(p.icon, p.label, panel == p, Modifier.weight(1f), null) { onPanel(p) }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val format = copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
-            format?.let { MonoPill(it, Nb.accent) }
-            if (src != null) MonoPill(if (src.dsd) "DSD${src.dsdMultiple} · ${Player.khz(src.sampleRate)}" else "${src.bits} bit / ${Player.khz(src.sampleRate)}")
-            else if (copy != null && copy.sampleRate > 0) MonoPill("${copy.bitDepth} bit / ${Player.khz(copy.sampleRate)}")
-            if (src != null && src.channels != 2) MonoPill(if (src.channels == 1) "mono" else "${src.channels} canales")
-            val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
-            kbps?.let { MonoPill("${thousands(it)} kbps") }
-            copy?.size?.takeIf { it > 0 }?.let { MonoPill(megabytes(it)) }
+        val (name, icon) = liveOutput(player)
+        val remote = player.target
+        ActionButton(icon, name, false, Modifier.weight(1f), if (remote != null) "Reproducir en: ${player.nameOf(remote)}" else "Reproducir en",
+            accent = true, onClick = onPicker)
+    }
+}
+
+@Composable
+private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, desc: String?,
+                         accent: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val tint = when { accent -> Nb.accent; on -> Nb.text; else -> Nb.soft }
+    Column(
+        modifier.height(56.dp).clip(shape).background(if (on) Nb.surface2 else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .clickable(role = Role.Button, onClick = onClick).semantics { selected = on; if (desc != null) contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (accent) Icon(LineIcons.Up, null, tint = tint, modifier = Modifier.size(12.dp))
         }
     }
 }

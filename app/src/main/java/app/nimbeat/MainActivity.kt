@@ -35,6 +35,24 @@ class MainActivity : ComponentActivity() {
                 RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport)
             }
         }
+        openWith(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openWith(intent)
+    }
+
+    /** "Abrir con Nimbeat" desde otra app: suena sin agregarse a la biblioteca (D-127). */
+    private fun openWith(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
+        intent.data = null
+        player.loadFiles(listOf(uri))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player.saveSession()
     }
 
     // En exclusivo Android no controla el DAC: los botones de volumen mueven el volumen de Nimbeat (D-26).

@@ -73,6 +73,10 @@ private data class OutItem(val key: String, val name: String, val detail: String
 /** Un tipo de salida: se pliega tocando su título. */
 private data class OutSection(val id: String, val title: String, val items: List<OutItem>)
 
+/** La salida que suena ahora y su ícono: el botón de salida de Reproduciendo (D-127). */
+internal fun liveOutput(player: Player): Pair<String, ImageVector> =
+    sectionsOf(player).flatMap { it.items }.firstOrNull { it.live }?.let { it.name to it.icon } ?: (player.dspOutputName() to LineIcons.Speaker)
+
 private fun sectionsOf(player: Player): List<OutSection> {
     fun local(kind: Player.LocalKind, icon: ImageVector) = player.localOutputs.filter { it.kind == kind }.map { o ->
         val live = player.target == null && player.localKey == o.key

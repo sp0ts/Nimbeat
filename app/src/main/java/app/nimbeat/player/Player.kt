@@ -528,6 +528,35 @@ class Player(private val context: Context) {
         }
     }
 
+    // ---------------------------------------------------------------- retomar al abrir (D-127)
+
+    /** Guarda la cola (solo si toda es de la biblioteca) y el punto, para retomarla en pausa al volver a abrir. */
+    fun saveSession() {
+        val ids = queue.mapNotNull { it.info?.trackId }
+        val e = prefs.edit()
+        if (ids.isEmpty() || ids.size != queue.size || index !in queue.indices) e.remove("session")
+        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", index).put("at", positionSeconds()).toString())
+        e.apply()
+    }
+
+    fun savedSession(): Triple<List<Long>, Int, Double>? = runCatching {
+        val o = JSONObject(prefs.getString("session", null) ?: return null)
+        val a = o.getJSONArray("ids")
+        Triple(List(a.length()) { a.getLong(it) }, o.getInt("i"), o.optDouble("at", 0.0))
+    }.getOrNull()
+
+    /** La cola guardada, en pausa: al tocar Reproducir abre la salida y sigue en [at]. */
+    fun restoreSession(tracks: List<Track>, i: Int, at: Double) {
+        if (queue.isNotEmpty() || i !in tracks.indices) return
+        queue.addAll(tracks)
+        index = i
+        resumeAt = at
+        suspended = true
+        parked = true
+        pushRg()
+        add("Sesión retomada", "${tracks.size} pistas · pista ${i + 1} en ${time(at)}")
+    }
+
     /** Un aviso para la pantalla (por ejemplo, un archivo que no se pudo importar). */
     fun notify(text: String) { message = text }
 
@@ -741,6 +770,7 @@ class Player(private val context: Context) {
     fun pause() {
         if (target != null) return remotePause()
         if (playing && !paused) setPausedState(true)
+        saveSession()
     }
 
     fun setLongPause(minutes: Int) {

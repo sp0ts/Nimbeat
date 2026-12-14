@@ -212,7 +212,8 @@ class AppScreensTest {
         see("Soda Stereo")
         shot("05b-buscar-agrupado")
         tab("Reproduciendo")
-        see("Nada sonando")
+        see("¿Qué escuchamos?")
+        see("Aleatorio de toda la biblioteca")
         shot("06-reproduciendo")
 
         // Ajustes: tablero, cadena y cada submenú
@@ -372,9 +373,10 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Reproduciendo")
         see("(En) El Séptimo Día")
-        see("Reproduciendo de Canción Animal")
-        see("Dropbox · /Soda Stereo/Canción Animal")
-        see("FLAC")
+        see("Reproduciendo desde")
+        seeSome("Canción Animal")
+        seeSome("FLAC")
+        compose.onNodeWithContentDescription("Me gusta").assertExists()
         shot("20-reproductor")
         tap("Cola")
         seeSome("Sonando")
@@ -420,7 +422,7 @@ class AppScreensTest {
         val tracks = runBlocking { library.playablesOf(library.dao.allTracks().first().map { it.id }).map(::trackOf) }
         player.showQueueForTest(tracks, 0)
         tab("Reproduciendo")
-        see("Reproduciendo de Canción Animal")
+        see("Reproduciendo desde")
         shot("32-tableta-reproductor")
     }
 }

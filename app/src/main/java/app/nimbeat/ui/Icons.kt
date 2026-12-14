@@ -69,4 +69,15 @@ object LineIcons {
     val Down = icon("bajar", 2f, "M6 9l6 6 6-6")
     val Edit = icon("cambiar nombre", 1.8f, "M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z", "M13.5 6.5l4 4")
     val Sort = icon("ordenar", 1.8f, "M4 7h10M4 12h7M4 17h4", "M17 5v14", "M14 16l3 3 3-3")
+    val Lyrics = icon("letras", 1.8f, "M4 5h16v11H9l-5 4z", "M8 9h8M8 12h5")
+    val Queue = icon("cola", 1.8f, "M4 6h12M4 11h12M4 16h7", "M15 14v6l5-3z")
+    val Eq = icon("ecualizador", 1.8f, "M6 4v6M6 14v6M12 4v2M12 10v10M18 4v10M18 18v2M4 12h4M10 8h4M16 16h4")
+    val Heart = icon("me gusta", 2f, "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z")
+    val Unified = icon("biblioteca unificada", 2f, circle(6f, 5f, 2.2f), circle(6f, 19f, 2.2f), circle(18f, 12f, 2.2f), "M8 6.2c4 1.3 5 4 7.8 5.3M8 17.8c4-1.3 5-4 7.8-5.3")
+    val Dice = icon("al azar", 1.8f, "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", "M9 9h.01M15 9h.01M9 15h.01M15 15h.01")
 }
+
+/** El corazón lleno de Me gusta (D-127). */
+val HeartFilled: ImageVector = ImageVector.Builder("me gusta", 24.dp, 24.dp, 24f, 24f)
+    .addPath(addPathNodes("M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"), fill = SolidColor(Color.Black),
+        stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineJoin = StrokeJoin.Round).build()

@@ -169,3 +169,13 @@ data class PlayEntity(
     val location: String,
     val playedAt: Long,
 )
+
+/**
+ * Una canción marcada con Me gusta (D-127). Se guarda por [matchKey] (artista + título), no por id: así sobrevive a
+ * reagrupar la biblioteca y una misma canción en varias fuentes queda marcada una sola vez.
+ */
+@Entity(tableName = "likes")
+data class LikeEntity(
+    @PrimaryKey val matchKey: String,
+    val likedAt: Long,
+)

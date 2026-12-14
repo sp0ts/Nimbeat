@@ -143,6 +143,14 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             },
         )
     }
+    // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
+    LaunchedEffect(Unit) {
+        val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect
+        val byId = library.playablesOf(ids).map(::trackOf).associateBy { it.info?.trackId }
+        val tracks = ids.mapNotNull { byId[it] }
+        val start = byId[ids.getOrNull(i)]?.let(tracks::indexOf) ?: 0
+        player.restoreSession(tracks, start, if (tracks.getOrNull(start)?.info?.trackId == ids.getOrNull(i)) at else 0.0)
+    }
     // Color según la portada (D-103, D-104): el acento sigue a la portada que suena; la base es la paleta.
     val art = player.current?.artPath
     LaunchedEffect(art, ui.coverColor, Nb.palette) {
@@ -158,6 +166,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) })
                 MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
+                        actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true })
                 MainTab.SEARCH -> SearchScreen(library, actions)
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
