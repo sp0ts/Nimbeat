@@ -150,13 +150,13 @@ private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow
 @Composable
 internal fun OutputChip(player: Player, onClick: () -> Unit) {
     val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
-    val label = player.dacName?.takeIf { exclusive } ?: player.output.label
+    val label = player.target?.name ?: player.dacName?.takeIf { exclusive } ?: player.deviceLabel.takeIf { player.deviceKey != Player.PHONE } ?: player.output.label
     Row(
         Modifier.background(Nb.surface, RoundedCornerShape(50)).border(1.dp, Nb.surface2, RoundedCornerShape(50))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).background(if (exclusive) Nb.good else Nb.muted, CircleShape))
+        Box(Modifier.size(7.dp).background(if (exclusive || player.target != null) Nb.good else Nb.muted, CircleShape))
         Spacer(Modifier.width(7.dp))
         Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { contentDescription = "Salida: $label" })

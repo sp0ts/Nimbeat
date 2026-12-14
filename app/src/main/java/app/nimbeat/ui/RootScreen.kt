@@ -69,6 +69,8 @@ class Navigation {
     val settings = mutableStateListOf<SettingsPage>(SettingsPage.Main)
     /** Reproduciendo › Ruta de señal a pantalla completa. */
     var signalPath by mutableStateOf(false)
+    /** "Reproducir en" abierto encima de todo (4a). */
+    var outputPicker by mutableStateOf(false)
 
     fun select(t: MainTab) {
         if (t == tab) when (t) {   // tocar la pestaña activa vuelve a su raíz
@@ -97,10 +99,11 @@ class Navigation {
         MainTab.SETTINGS -> settings.size > 1
         MainTab.PLAYING -> signalPath
         else -> false
-    } || tab != MainTab.HOME
+    } || tab != MainTab.HOME || outputPicker
 
     fun back() {
         when {
+            outputPicker -> outputPicker = false
             tab == MainTab.LIBRARY && library.size > 1 -> library.removeAt(library.lastIndex)
             tab == MainTab.SETTINGS && settings.size > 1 -> settings.removeAt(settings.lastIndex)
             tab == MainTab.PLAYING && signalPath -> signalPath = false
@@ -154,7 +157,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 MainTab.HOME -> HomeScreen(library, player, nav, actions)
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) })
                 MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
-                    else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) },
+                        onPicker = { nav.outputPicker = true })
                 MainTab.SEARCH -> SearchScreen(library, actions)
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }
@@ -164,16 +168,18 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 SideRail(nav.tab, nav::select)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
-                    if (nav.tab != MainTab.PLAYING) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player) { nav.select(MainTab.PLAYING) } }
+                    if (nav.tab != MainTab.PLAYING) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) } }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
-                if (nav.tab != MainTab.PLAYING) MiniPlayer(player) { nav.select(MainTab.PLAYING) }
+                if (nav.tab != MainTab.PLAYING) MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
                 BottomBar(nav.tab, nav::select)
             }
         }
+        if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
+            onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) })
     }
 }
 
@@ -229,7 +235,7 @@ private fun androidx.compose.ui.graphics.Color.lighten() =
 
 /** Minirreproductor sobre el menú, en todas las pestañas menos Reproduciendo (D-121). */
 @Composable
-internal fun MiniPlayer(player: Player, onOpen: () -> Unit) {
+internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () -> Unit) {
     val t = player.current ?: return
     val m = player.meta[t.uri] ?: t.tags
     val shape = RoundedCornerShape(16.dp)
@@ -241,10 +247,13 @@ internal fun MiniPlayer(player: Player, onOpen: () -> Unit) {
         ArtImage(t.artPath, Modifier.size(44.dp), corner = 10.dp)
         Column(Modifier.weight(1f)) {
             Text(m?.title ?: t.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
-                color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val where = player.target?.let { "En ${it.name}" }
+            Text(where ?: listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
+                color = if (where != null) Nb.accent else Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val playingNow = player.playing && !player.paused
+        if (player.target != null || player.remotes.devices.isNotEmpty())
+            IconTap(LineIcons.Cast, "Reproducir en", onPicker, tint = if (player.target != null) Nb.accent else Nb.soft)
         IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, if (playingNow) "Pausa" else "Reproducir",
             { if (!player.busy) player.togglePause() })
         IconTap(TransportIcons.Next, "Siguiente", { if (player.hasNext) player.next() })

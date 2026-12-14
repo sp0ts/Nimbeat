@@ -66,7 +66,7 @@ private enum class Panel(val label: String) { COVER("Portada"), LYRICS("Letras")
  * tamaño), controles abajo y los botones de panel encima del menú. En pantallas anchas, dos columnas (3d).
  */
 @Composable
-fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit) {
+fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs) {
     val track = player.current
     if (track == null) {
         NothingPlaying(player)
@@ -76,13 +76,13 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
     var volume by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-        val top: @Composable () -> Unit = { TopLine(player, track, onSignalPath, volume) { volume = !volume } }
-        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onOutputs, m) }
+        val top: @Composable () -> Unit = { TopLine(player, track, onSignalPath, volume, { volume = !volume }, onPicker) }
+        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onPicker, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
             TrackInfo(player, track, library, open)
             SeekBar(player)
             Transport(player)
-            if (player.suspended) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar sigue en el mismo punto.",
+            if (player.suspended && !player.parked) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar sigue en el mismo punto.",
                 color = Nb.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Segmented(Panel.entries.map { it.label }, panel.ordinal, { panel = Panel.entries[it] })
         }
@@ -130,14 +130,21 @@ private fun NothingPlaying(player: Player) {
 
 /** "Reproduciendo de <álbum>", volumen y el chip de calidad que abre la ruta de señal. */
 @Composable
-private fun TopLine(player: Player, track: Player.Track, onSignalPath: () -> Unit, volumeOpen: Boolean, onVolume: () -> Unit) {
+private fun TopLine(player: Player, track: Player.Track, onSignalPath: () -> Unit, volumeOpen: Boolean, onVolume: () -> Unit, onPicker: () -> Unit) {
     val album = (player.meta[track.uri] ?: track.tags)?.album
+    val remote = player.target
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (album.isNullOrBlank()) "Reproduciendo" else "Reproduciendo de $album",
+            when {
+                remote != null -> "En ${remote.name}"
+                album.isNullOrBlank() -> "Reproduciendo"
+                else -> "Reproduciendo de $album"
+            },
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 4.dp),
         )
+        IconTap(LineIcons.Cast, if (remote != null) "Reproducir en: ${remote.name}" else "Reproducir en", onPicker,
+            tint = if (remote != null || player.connecting != null) Nb.accent else Nb.soft)
         IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
         val level = player.path?.level
         Row(
@@ -468,7 +475,11 @@ internal fun sliderColors() = SliderDefaults.colors(
 @Composable
 internal fun VolumeSlider(player: Player) {
     val control = player.volumeControl
-    val value = if (control == Player.VolumeControl.ANDROID) player.androidVolume else player.exclusiveVolume
+    val value = when (control) {
+        Player.VolumeControl.ANDROID -> player.androidVolume
+        Player.VolumeControl.REMOTE -> player.remoteVolume
+        else -> player.exclusiveVolume
+    }
     Slider(
         value = value, onValueChange = { player.setVolume(it) }, onValueChangeFinished = { player.commitVolume() },
         enabled = control != Player.VolumeControl.FIXED, colors = sliderColors(),

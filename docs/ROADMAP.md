@@ -116,14 +116,15 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 - **3b. Biblioteca y Buscar:** álbumes, artistas, canciones y carpetas con orden y filtros (Sin conexión, Hi-Res); páginas de álbum (Reproducir, Aleatorio, A la cola, descargas) y de artista (con *Aparece en*); selector de biblioteca en botones o menú (D-105, D-106); búsqueda agrupada en artistas, álbumes y canciones; estados vacío, escaneando, reagrupando, sin conexión y error. Opciones de D-122 activas: organizar por etiquetas o carpetas y portada por fuente (se reagrupa en el teléfono, sin volver a leer), al abrir y canciones repetidas. Base de datos v3 (migración automática).
 - **3c. Reproductor:** Reproductor E (D-121) con origen, álbum, formato, bits/kHz, bitrate y tamaño; chip de calidad que abre la ruta de señal; aleatorio y repetir; cola editable con reemplazo de la siguiente en el motor (D-123); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como paneles "llega en la fase 8/5".
 - **3d. Inicio y tableta:** historial de escucha (D-123); Inicio con seguir escuchando, agregados recientemente y para redescubrir; desde 600 dp de ancho, menú lateral y reproductor en dos columnas.
-- Pendiente para la fase 4: perfiles por dispositivo en Salidas (D-121).
 
-## Fase 4: Chromecast y UPnP/DLNA ⬜
-- Servidor HTTP local que sirve el archivo original o una conversión.
-- Cast SDK: emisor, cola remota y conversión de DSD a PCM.
-- UPnP: descubrimiento SSDP, control AVTransport y RenderingControl, y negociación de formatos.
-- Selector de salida unificado: dispositivo, USB, Cast o DLNA.
-- Perfiles por dispositivo en Ajustes › Salidas (D-121): cada DAC, audífono o equipo recuerda su modo, volumen y DSD.
+## Fase 4: Chromecast y UPnP/DLNA 🟦
+
+**4a a 4d (dev19, por probar; guía `docs/fase4/PRUEBAS-4.md`; decisión D-124):**
+- **4a. Salidas por dispositivo:** cada DAC recuerda modo, volumen, DSD y volumen en exclusivo; Ajustes › Salidas por dispositivo (teléfono, DAC conocidos y equipos de la red); selector "Reproducir en" desde Reproduciendo y el minirreproductor.
+- **4b. Servidor local:** HTTP con Range y cabeceras DLNA; archivo original o conversión del motor a WAV 24/16 o L16, a la mejor frecuencia que acepte el equipo.
+- **4c. Chromecast:** receptor estándar de Google, cola con precarga, volumen; Dropbox directo cuando no hay que convertir.
+- **4d. UPnP/DLNA:** búsqueda SSDP, formatos por `GetProtocolInfo`, control de reproducción y volumen, siguiente por adelantado (gapless) si el equipo lo admite.
+- Probado en el PC: servidor (rangos, rutas no publicadas), qué se manda a cada equipo, conversión exacta a WAV/L16 y adelantar, y DLNA contra un reproductor simulado. Sin probar con equipos reales.
 
 ## Fase 5: Ecualizador ⬜
 - Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61).

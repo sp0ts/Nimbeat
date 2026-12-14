@@ -22,7 +22,8 @@ import kotlinx.coroutines.launch
  * la posición y los controles, pero cada orden se traduce a [Player], que maneja el motor. Media3 nunca toca el audio.
  *
  * En exclusivo, con volumen por USB o digital, la sesión se declara de volumen remoto (D-116): Android manda los
- * botones de volumen a Nimbeat aunque la app esté cerrada, en pasos de 2 dB.
+ * botones de volumen a Nimbeat aunque la app esté cerrada, en pasos de 2 dB. Con un Chromecast o un equipo DLNA (fase 4),
+ * los botones mueven el volumen del equipo.
  */
 @OptIn(UnstableApi::class)
 class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -54,7 +55,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
         val b = State.Builder()
         // Volumen remoto solo cuando Nimbeat controla el volumen del DAC; si es fijo, los botones no hacen nada.
         when (p.volumeControl) {
-            Player.VolumeControl.HARDWARE, Player.VolumeControl.SOFTWARE -> {
+            Player.VolumeControl.HARDWARE, Player.VolumeControl.SOFTWARE, Player.VolumeControl.REMOTE -> {
                 commands.addAll(COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
                 b.setDeviceInfo(remote).setDeviceVolume(p.volumeSteps())
             }

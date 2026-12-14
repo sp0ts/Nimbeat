@@ -140,6 +140,10 @@ class DropboxClient(
     val partialReads = java.util.concurrent.atomic.AtomicLong()
     val partialBytes = java.util.concurrent.atomic.AtomicLong()
 
+    /** Enlace directo al archivo, válido unas 4 horas (para que un Chromecast lo lea sin pasar por el teléfono, D-124). */
+    suspend fun temporaryLink(pathOrId: String): String =
+        rpc("files/get_temporary_link", JSONObject().put("path", pathOrId)).getString("link")
+
     /** Bytes [offset, offset+length) de un archivo, para leer etiquetas sin bajar el audio. Menos bytes solo si el archivo es más corto. */
     suspend fun download(pathOrId: String, offset: Long, length: Int): ByteArray {
         require(offset >= 0 && length > 0)

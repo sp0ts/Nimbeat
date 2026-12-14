@@ -231,7 +231,7 @@ class AppScreensTest {
 
         val pages = listOf(
             "Biblioteca" to "Artistas", "Descargas y caché" to "Caché de lo escuchado", "Reproducción" to "Pausa larga",
-            "Motor" to "Remuestreo", "Salidas" to "Modo",
+            "Motor" to "Remuestreo", "Salidas" to "Buscar de nuevo",
         )
         pages.forEachIndexed { i, (page, inside) ->
             val node = hasText(page) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
@@ -268,7 +268,7 @@ class AppScreensTest {
         see("DSD nativo o DoP")
         shot("19-buscar-ajuste")
         tap("DSD nativo o DoP")
-        see("Modo")
+        see("Buscar de nuevo")
     }
 
     private fun sampleLibrary(): Library {
@@ -322,6 +322,14 @@ class AppScreensTest {
         shot("23-ruta-de-senal")
         back()
         see("Ecualizador")
+        // Reproducir en (4a): el selector se abre encima y Atrás lo cierra.
+        compose.onNodeWithContentDescription("Reproducir en").performClick()
+        compose.waitForIdle()
+        see("EN TU RED")
+        see("Este teléfono")
+        shot("24-reproducir-en")
+        back()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("EN TU RED").fetchSemanticsNodes().isEmpty() }
     }
 
     /** Tableta u horizontal (3d): el menú pasa a un riel y el reproductor a dos columnas. */

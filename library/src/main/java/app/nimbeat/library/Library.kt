@@ -311,6 +311,22 @@ class Library(
         }
     }
 
+    /**
+     * Enlace directo de la nube para un equipo de la red (Chromecast, D-124). Null si la copia está descargada en el
+     * teléfono (entonces la entrega el teléfono) o si no se pudo pedir.
+     */
+    suspend fun directLink(uri: Uri): String? {
+        if (uri.scheme != DropboxSource.SCHEME) return null
+        val sourceId = uri.authority?.toLongOrNull() ?: return null
+        val id = uri.pathSegments.firstOrNull() ?: return null
+        return withContext(Dispatchers.IO) {
+            val s = dao.source(sourceId) ?: return@withContext null
+            val inst = dao.instance(sourceId, id) ?: return@withContext null
+            if (validOffline(dao, listOf(inst)).isNotEmpty()) return@withContext null
+            runCatching { dropbox.client(s.account).temporaryLink(id) }.getOrNull()
+        }
+    }
+
     /** Ocupación de la caché de streaming en bytes. */
     suspend fun streamCacheUsed(): Long = withContext(Dispatchers.IO) { streamCache.usedBytes() }
 

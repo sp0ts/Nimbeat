@@ -19,8 +19,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.1.0-dev18"
+        versionCode = 19
+        versionName = "0.1.0-dev19"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
     }
@@ -66,6 +66,9 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    // Chromecast (fase 4c, D-124): el framework de Cast de Google (no es de código abierto; necesita Google Play Services).
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
 
     // Pruebas de la interfaz en el PC (Robolectric): la nube no tiene emulador.
     testImplementation(libs.junit)
@@ -73,5 +76,6 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

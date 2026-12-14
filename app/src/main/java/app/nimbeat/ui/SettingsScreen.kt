@@ -109,6 +109,8 @@ private val INDEX = listOf(
     Entry("Volumen", "07 Salidas", "volumen dac software exclusivo", SettingsPage.Outputs),
     Entry("DSD nativo o DoP", "07 Salidas", "dsd dop nativo", SettingsPage.Outputs),
     Entry("Reloj del DAC", "07 Salidas", "reloj clock fuente avanzado", SettingsPage.Outputs),
+    Entry("Chromecast y DLNA", "07 Salidas", "chromecast cast dlna upnp red wifi parlante televisor tv reproducir en otro equipo", SettingsPage.Outputs),
+    Entry("Ajustes de cada DAC", "07 Salidas", "perfil perfiles dispositivo dac olvidar", SettingsPage.Outputs),
     Entry("Paleta de colores", "Apariencia", "tema color nocturno medianoche bosque ambar vino grafito oled", SettingsPage.Appearance),
     Entry("Color según la portada", "Apariencia", "color portada acento", SettingsPage.Appearance),
     Entry("Selector de bibliotecas", "Apariencia", "fuentes botones menu desplegable", SettingsPage.Appearance),
@@ -170,7 +172,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
                 Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
                 Node("06", "Ecualizador", "Apagado · llega en la fase 5", null, Nb.muted),
-                Node("07", "Salidas", player.output.label + if (exclusive && player.dacName != null) " · ${player.dacName}" else "", SettingsPage.Outputs, Nb.good),
+                Node("07", "Salidas", player.target?.let { "En ${it.name}" } ?: (player.output.label + if (exclusive && player.dacName != null) " · ${player.dacName}" else ""), SettingsPage.Outputs, Nb.good),
             )
             Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
         }
