@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +82,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Biblioteca provisional de la fase 2 (la interfaz de verdad es la fase 3): fuentes, álbumes, artistas, canciones y búsqueda. */
-private sealed interface Page {
+internal sealed interface Page {
     data object Home : Page
     data class Album(val id: Long) : Page
     data class Artist(val id: Long, val name: String) : Page
@@ -92,7 +93,6 @@ private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artista
 @Composable
 fun LibraryScreen(library: Library, player: Player, onOpenPlayer: () -> Unit) {
     val stack = remember { mutableStateListOf<Page>(Page.Home) }
-    val page = stack.last()
     BackHandler(enabled = stack.size > 1) { stack.removeAt(stack.lastIndex) }
     val scope = rememberCoroutineScope()
     val play: (List<TrackEntity>, Int) -> Unit = { tracks, start ->
@@ -109,19 +109,23 @@ fun LibraryScreen(library: Library, player: Player, onOpenPlayer: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            when (page) {
-                Page.Home -> LibraryHome(library, play, open = { stack += it })
-                is Page.Album -> AlbumPage(library, page.id, play)
-                is Page.Artist -> ArtistPage(library, page, open = { stack += it })
-            }
-        }
+        Box(Modifier.weight(1f)) { LibraryBrowser(library, play, stack) }
         MiniPlayer(player, onOpenPlayer)
     }
 }
 
+/** Las páginas de la biblioteca con su propia pila para "atrás" (sin el reproductor: así se prueba en el PC). */
 @Composable
-private fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Unit, open: (Page) -> Unit) {
+internal fun LibraryBrowser(library: Library, play: (List<TrackEntity>, Int) -> Unit, stack: MutableList<Page> = remember { mutableStateListOf(Page.Home) }) {
+    when (val page = stack.last()) {
+        Page.Home -> LibraryHome(library, play, open = { stack += it })
+        is Page.Album -> AlbumPage(library, page.id, play)
+        is Page.Artist -> ArtistPage(library, page, open = { stack += it })
+    }
+}
+
+@Composable
+internal fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Unit, open: (Page) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
     var query by rememberSaveable { mutableStateOf("") }
     var allArtists by rememberSaveable { mutableStateOf(false) }
@@ -133,7 +137,6 @@ private fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Unit
         if (Library.ftsQuery(query).isBlank()) flowOf(emptyList()) else library.search(query)
     }.collectAsState(emptyList())
     val searching = query.isNotBlank()
-    val full = GridItemSpan(Int.MAX_VALUE)
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
@@ -142,23 +145,23 @@ private fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Unit
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { full }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Biblioteca", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
                 Text("$count canciones · versión provisional de la fase 2", color = Nocturno.Muted, fontSize = 13.sp)
             }
         }
-        item(span = { full }) { Sources(library) }
-        item(span = { full }) {
+        item(span = { GridItemSpan(maxLineSpan) }) { Sources(library) }
+        item(span = { GridItemSpan(maxLineSpan) }) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Buscar canciones, artistas o álbumes") })
         }
         if (searching) {
-            item(span = { full }) { Text("${results.size} resultados", color = Nocturno.Muted, fontSize = 13.sp) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Text("${results.size} resultados", color = Nocturno.Muted, fontSize = 13.sp) }
             itemsIndexedFull(results) { i, t -> SongRow(t, showAlbum = true) { play(results, i) } }
             return@LazyVerticalGrid
         }
-        item(span = { full }) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 Tab.entries.forEachIndexed { i, t ->
                     SegmentedButton(tab == t, { tab = t }, SegmentedButtonDefaults.itemShape(i, Tab.entries.size)) { Text(t.label) }
@@ -168,23 +171,23 @@ private fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Unit
         when (tab) {
             Tab.ALBUMS -> items(albums, key = { it.id }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
             Tab.ARTISTS -> {
-                item(span = { full }) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         SegmentedButton(!allArtists, { allArtists = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Del álbum") }
                         SegmentedButton(allArtists, { allArtists = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Todos") }
                     }
                 }
-                items(artists, key = { it.id }, span = { full }) { a -> ArtistRowView(a) { open(Page.Artist(a.id, a.name)) } }
+                items(artists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { open(Page.Artist(a.id, a.name)) } }
             }
             Tab.SONGS -> itemsIndexedFull(songs) { i, t -> SongRow(t, showAlbum = true) { play(songs, i) } }
         }
-        item(span = { full }) { Spacer(Modifier.height(16.dp)) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.itemsIndexedFull(
     list: List<TrackEntity>, content: @Composable (Int, TrackEntity) -> Unit,
-) = items(list.size, key = { list[it].id }, span = { GridItemSpan(Int.MAX_VALUE) }) { content(it, list[it]) }
+) = items(list.size, key = { list[it].id }, span = { GridItemSpan(maxLineSpan) }) { content(it, list[it]) }
 
 @Composable
 private fun Sources(library: Library) {
@@ -220,7 +223,7 @@ private fun Sources(library: Library) {
             is DropboxConnector.State.Choose -> DropboxFolderDialog(library, l.account)
             DropboxConnector.State.Idle -> Unit
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { picker.launch(null) }) { Text("Agregar carpeta") }
             FilledTonalButton(onClick = connectDropbox) { Text("Conectar Dropbox") }
         }
@@ -364,14 +367,13 @@ private fun ArtistPage(library: Library, page: Page.Artist, open: (Page) -> Unit
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        val full = GridItemSpan(Int.MAX_VALUE)
-        item(span = { full }) { Text(page.name, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Text(page.name, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
         if (albums.isNotEmpty()) {
-            item(span = { full }) { Text("Álbumes", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Text("Álbumes", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             items(albums, key = { "a${it.id}" }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
         }
         if (appears.isNotEmpty()) {
-            item(span = { full }) { Text("Aparece en", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            item(span = { GridItemSpan(maxLineSpan) }) { Text("Aparece en", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             items(appears, key = { "p${it.id}" }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
         }
     }

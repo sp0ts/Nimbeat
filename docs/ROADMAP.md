@@ -70,14 +70,15 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 ## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión 🟦 (aprobada el 2026-12-14)
 Orden: 2a → 2b → 2c → 2d.
 
-**2a. Biblioteca y carpetas del teléfono 🟦 (dev12, por probar)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
+**2a. Biblioteca y carpetas del teléfono 🟦 (dev14, por probar)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
 - Módulo `:library`: base de datos Room con FTS, pistas canónicas e instancias, álbumes, artistas del álbum y de la pista (D-50, D-51, D-56, D-117).
 - Lector de etiquetas propio portado del mod, ahora también con DFF, ISRC y MusicBrainz. El DSD por fin tiene título y portada.
 - Fuente de carpetas del teléfono (SAF) con escaneo incremental, progreso, cancelación y portadas.
 - Pantalla de biblioteca provisional: álbumes, artistas (del álbum / todos, con *Aparece en*), canciones, búsqueda y minirreproductor.
 - Pruebas en el PC: 11 del lector de etiquetas y 3 del escaneo (álbumes, recopilatorios, emparejamiento entre fuentes, reescaneo incremental), también en la CI.
+- dev12 y dev13 (S24): la pestaña Biblioteca salía **en blanco**. Causa: los elementos de ancho completo de la cuadrícula declaraban un ancho mayor que la fila (`GridItemSpan(Int.MAX_VALUE)`), y la cuadrícula no dibujaba nada. Corregido en la dev14 (ancho = la fila). Se agregó una prueba de la interfaz en el PC (Robolectric) que dibuja las páginas con datos y deja capturas, para que algo así no vuelva a llegar al teléfono.
 
-**2b. Dropbox 🟦 (dev13, por probar)** · guía: [`fase2/PRUEBAS-2b.md`](fase2/PRUEBAS-2b.md)
+**2b. Dropbox 🟦 (dev14, por probar)** · guía: [`fase2/PRUEBAS-2b.md`](fase2/PRUEBAS-2b.md)
 - App de Dropbox "Nimbeat" (D-44). Login OAuth PKCE en el navegador, tokens cifrados con el Keystore (D-84), varias cuentas (D-48) y selector de carpeta (D-118).
 - Escaneo incremental con el cursor de `list_folder`, etiquetas por Range, progreso, cancelación y reconexión.
 - Reproducción provisional: descarga entera a una caché de 2 GB hasta el streaming de la 2c.

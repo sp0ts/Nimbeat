@@ -1,6 +1,6 @@
 # Fase 2b: pruebas de Dropbox
 
-**Nimbeat 0.1.0-dev13** agrega **Dropbox** como fuente de la biblioteca:
+**Nimbeat 0.1.0-dev14** agrega **Dropbox** como fuente de la biblioteca:
 
 - login en el navegador, sin guardar tu contraseña;
 - eliges la carpeta de música navegando por tu Dropbox;

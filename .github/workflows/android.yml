@@ -53,8 +53,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Pruebas de la biblioteca (etiquetas y escaneo)
-        run: ./gradlew :library:testDebugUnitTest --console=plain
+      - name: Pruebas de la biblioteca y de la interfaz (etiquetas, escaneo, Dropbox, pantallas)
+        run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --console=plain
 
       - name: Compilar APKs
         run: ./gradlew :app:assembleRelease :lab:assembleRelease --console=plain

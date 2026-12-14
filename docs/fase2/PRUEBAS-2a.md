@@ -1,6 +1,6 @@
 # Fase 2a: pruebas de la biblioteca
 
-**Nimbeat 0.1.0-dev12** agrega la **biblioteca**:
+**Nimbeat 0.1.0-dev14** agrega la **biblioteca**:
 
 - arma álbumes, artistas y canciones a partir de las etiquetas de una carpeta del teléfono;
 - lee las etiquetas con un lector propio, también las de los DSF y DFF, que hasta ahora salían con el nombre del archivo;
@@ -12,7 +12,7 @@ Se instala encima de la versión anterior.
 
 ## Antes de empezar
 
-1. Instala `nimbeat-0.1.0-dev12.apk`.
+1. Instala `nimbeat-0.1.0-dev14.apk`.
 2. Elige una carpeta con música. Para la primera prueba conviene una mediana (unos cientos de canciones). Después puedes probar con la colección completa.
 3. Mejor si la carpeta trae un poco de todo:
    - álbumes con portada en la carpeta (`cover.jpg` o `folder.jpg`) y otros con la portada solo incrustada;
