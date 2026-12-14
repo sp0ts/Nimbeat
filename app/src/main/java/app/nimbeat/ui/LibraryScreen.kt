@@ -120,7 +120,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     var songSort by rememberSaveable { mutableStateOf(SongSort.TITLE) }
     var artistSort by rememberSaveable { mutableStateOf(ArtistSort.NAME) }
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
-    var onlyHiRes by rememberSaveable { mutableStateOf(false) }
+    var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
 
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val known = sources ?: return   // todavía cargando: no se muestra "vacía" un instante
@@ -135,8 +135,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val online = rememberOnline()
     val scanning = scans.entries.firstOrNull { it.value.running }
 
-    val shownAlbums = remember(albums, albumSort, onlyOffline, onlyHiRes) {
-        albums.filter { (!onlyOffline || it.offlineTracks >= it.tracks) && (!onlyHiRes || hiRes(it.rate, it.bits, it.dsd)) }
+    val shownAlbums = remember(albums, albumSort, onlyOffline, quality) {
+        albums.filter { (!onlyOffline || it.offlineTracks >= it.tracks) && quality.accepts(it.rate, it.bits, it.dsd) }
             .let { list ->
                 when (albumSort) {
                     AlbumSort.ARTIST -> list
@@ -146,8 +146,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 }
             }
     }
-    val shownSongs = remember(songs, songSort, onlyOffline, onlyHiRes) {
-        songs.filter { (!onlyOffline || it.available) && (!onlyHiRes || hiRes(it.rate, it.bits, it.dsd)) }.let { list ->
+    val shownSongs = remember(songs, songSort, onlyOffline, quality) {
+        songs.filter { (!onlyOffline || it.available) && quality.accepts(it.rate, it.bits, it.dsd) }.let { list ->
             when (songSort) {
                 SongSort.TITLE -> list
                 SongSort.ARTIST -> list.sortedWith(compareBy<SongRow> { it.artist.lowercase(Locale.ROOT) }.thenBy { it.album.lowercase(Locale.ROOT) }.thenBy { it.disc }.thenBy { it.number })
@@ -166,7 +166,10 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         modifier = Modifier.fillMaxSize(),
     ) {
         full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
-        if (known.size > 1) full { LibrarySelector(known, src, ui.selectorMenu) { ui.selectLibrary(it) } }
+        if (known.isNotEmpty()) {
+            full { LibrarySelector(known, count, src, scans, ui.selectorMenu, { ui.selectLibrary(it) }, onSources) }
+            full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, known.size) }
+        }
 
         // Estados: escaneando, reagrupando, sin conexión, errores (3b).
         scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
@@ -201,12 +204,11 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             return@LazyVerticalGrid
         }
         full { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
+        if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
         when (tab) {
             Tab.ALBUMS -> {
                 full {
                     Toolbar(AlbumSort.entries.map { it.label }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
-                        FilterChip("Sin conexión", onlyOffline) { onlyOffline = !onlyOffline }
-                        FilterChip("Hi-Res", onlyHiRes) { onlyHiRes = !onlyHiRes }
                     }
                 }
                 if (shownAlbums.isEmpty()) full { NoneText(if (scanning != null) "Los álbumes aparecen a medida que se leen." else "Ningún álbum con este filtro.") }
@@ -223,8 +225,6 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             Tab.SONGS -> {
                 full {
                     Toolbar(SongSort.entries.map { it.label }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
-                        FilterChip("Sin conexión", onlyOffline) { onlyOffline = !onlyOffline }
-                        FilterChip("Hi-Res", onlyHiRes) { onlyHiRes = !onlyHiRes }
                     }
                 }
                 if (shownSongs.isNotEmpty()) full {
@@ -286,12 +286,12 @@ internal fun childFolders(all: List<app.nimbeat.library.db.FolderCount>, path: S
 
 /** D-105: una fila de botones (por defecto) o un menú desplegable agrupado por tipo. */
 @Composable
-private fun LibrarySelector(sources: List<SourceRow>, selected: Long, menu: Boolean, onSelect: (Long) -> Unit) {
+private fun LibrarySelector(
+    sources: List<SourceRow>, total: Int, selected: Long, scans: Map<Long, ScanState>, menu: Boolean,
+    onSelect: (Long) -> Unit, onAdd: () -> Unit,
+) {
     if (!menu) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectorChip("Todo", selected == 0L, null) { onSelect(0) }
-            sources.forEach { s -> SelectorChip(shortName(s), selected == s.id, s.kind != SourceKind.LOCAL) { onSelect(s.id) } }
-        }
+        LibraryTiles(sources, total, selected, scans, onSelect, onAdd)
         return
     }
     var open by remember { mutableStateOf(false) }
@@ -303,7 +303,7 @@ private fun LibrarySelector(sources: List<SourceRow>, selected: Long, menu: Bool
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             current?.let { SourceDot(it.kind != SourceKind.LOCAL) }
-            Text(current?.let(::shortName) ?: "Biblioteca unificada", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Text(current?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
@@ -311,23 +311,33 @@ private fun LibrarySelector(sources: List<SourceRow>, selected: Long, menu: Bool
             val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL }, "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
             groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                 Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
-                list.forEach { s -> DropdownMenuItem({ Text(shortName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { SourceDot(s.kind != SourceKind.LOCAL) }) }
+                list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { SourceDot(s.kind != SourceKind.LOCAL) }) }
             }
         }
     }
 }
 
-private fun shortName(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') } else s.name
 
+/** Resumen de la biblioteca elegida (D-127): nombre, cantidades y estado de la fuente. */
 @Composable
-private fun SelectorChip(label: String, on: Boolean, cloud: Boolean?, onClick: () -> Unit) {
-    Row(
-        Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Nb.selected else Nb.surface)
-            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        cloud?.let { SourceDot(it) }
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft, maxLines = 1)
+private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, sources: Int) {
+    NbCard(spacing = 4.dp, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (source == null) Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(18.dp))
+            else SourceDot(source.kind != SourceKind.LOCAL)
+            Text(source?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " + plural(albums, "álbum", "álbumes"),
+            fontSize = 13.sp, color = Nb.soft)
+        Text(
+            when {
+                source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
+                source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
+                else -> "En la nube · " + source.root.ifEmpty { "/" }
+            },
+            fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -354,15 +364,6 @@ private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filte
         Spacer(Modifier.weight(1f))
         filters()
     }
-}
-
-@Composable
-private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
-            .clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 11.dp, vertical = 6.dp),
-    )
 }
 
 @Composable

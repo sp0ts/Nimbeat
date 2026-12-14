@@ -52,7 +52,9 @@ import kotlinx.coroutines.flow.flowOf
  * (álbumes al azar que no sonaron hace poco).
  */
 @Composable
-fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongActions) {
+fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongActions, ui: UiSettings) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val scans by library.scans.collectAsState()
     val count by remember { library.dao.trackCount() }.collectAsState(0)
     val albums by remember { library.dao.albums() }.collectAsState(emptyList())
     val plays by remember { library.dao.recentAlbums(40) }.collectAsState(emptyList())
@@ -87,6 +89,10 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
                 }
             }
         }
+        if (sources.isNotEmpty()) item {
+            SectionLabel("Tus bibliotecas")
+            LibraryTiles(sources, count, null, scans, { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) }, { nav.openSettings(SettingsPage.Sources) })
+        }
         if (count == 0) {
             item {
                 SectionLabel("Tu música")
@@ -102,14 +108,6 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         if (recent.isNotEmpty()) item { AlbumShelf("Seguir escuchando", recent, nav, actions) }
         item { AlbumShelf("Agregados recientemente", added, nav, actions) }
         item { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
-        item {
-            SectionLabel("Biblioteca")
-            NbCard(onClick = { nav.select(MainTab.LIBRARY) }) {
-                Text(plural(count, "canción", "canciones") + " · " + plural(albums.size, "álbum", "álbumes"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                val hi = albums.count { hiRes(it.rate, it.bits, it.dsd) }
-                if (hi > 0) Text(plural(hi, "álbum", "álbumes") + " en alta resolución", fontSize = 12.sp, color = Nb.muted)
-            }
-        }
     }
 }
 

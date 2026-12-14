@@ -162,7 +162,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val rail = maxWidth >= 600.dp
         val content: @Composable () -> Unit = {
             when (nav.tab) {
-                MainTab.HOME -> HomeScreen(library, player, nav, actions)
+                MainTab.HOME -> HomeScreen(library, player, nav, actions, ui)
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) })
                 MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },

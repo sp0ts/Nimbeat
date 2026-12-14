@@ -168,9 +168,12 @@ class AppScreensTest {
         // Inicio y Biblioteca
         see("PARA REDESCUBRIR")
         see("AGREGADOS RECIENTEMENTE")
+        see("TUS BIBLIOTECAS")
+        see("Unificada")
         shot("00-inicio")
         tab("Biblioteca")
-        see("5 canciones")
+        see("Biblioteca unificada")
+        see("Calidad CD")
         scrollTo("Canción Animal")
         shot("01-biblioteca")
         tap("Artistas")
@@ -189,7 +192,7 @@ class AppScreensTest {
         see("Aleatorio")
         shot("04-album")
         back()
-        see("5 canciones")
+        see("Biblioteca unificada")
         tap("Carpetas")
         tap("Música")
         see("Soda Stereo")
@@ -199,7 +202,7 @@ class AppScreensTest {
         tap("Canción Animal")
         see("(En) El Séptimo Día")
         back(); back(); back()
-        see("5 canciones")
+        see("Biblioteca unificada")
 
         // Buscar sin tildes, y Reproduciendo vacío
         tab("Buscar")
