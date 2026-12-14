@@ -129,7 +129,7 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 - **dev20 (probada: pruebas 1, 3 y 4 bien; la 2 pidió cambiar el nombre en el mismo chip; guía `docs/fase4/PRUEBAS-4-dev20.md`; D-125):** altavoz, con cable, Bluetooth y cada DAC como salidas que se eligen; Salidas en cuadrícula por tipo, con grupos que se pliegan y nombres editables; el aviso del volumen de Android solo con DAC y en la ruta de señal; DLNA cambia de canción en pantalla casi junto con el equipo.
 - **dev21 (probada: el lápiz funciona bien; guía `docs/fase4/PRUEBAS-4-dev21.md`; D-125):** el nombre de cada salida se cambia en su propio chip (lápiz o pulsación larga), sin tarjeta aparte.
 
-## Fase 5: Ecualizador 🟡
+## Fase 5: Ecualizador ✅
 Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61). ✅ dev22
 - Preamplificación automática y curva de respuesta en vivo; cambios sin clics. ✅ dev22
@@ -137,8 +137,9 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - Balance y crossfeed. ✅ dev22
 - ReplayGain (canción, álbum y automático), que también desactiva el bit-perfect. ✅ dev22
 - DSD: se procesa como PCM, o nativo sin procesar por DAC. Chromecast y DLNA reciben la señal procesada. ✅ dev22
-- Pendiente: pruebas del usuario de la dev22 (`docs/fase5/PRUEBAS-5.md`).
+- dev22 probada por el usuario: todas las pruebas bien (`docs/fase5/PRUEBAS-5.md`). Fase cerrada.
 - **dev23 (guía `docs/fase5/PRUEBAS-dev23.md`; D-127):** cambios de interfaz pedidos tras la dev22: reproductor F2 con Me gusta y la fila de botones abajo, selector de bibliotecas en Inicio y Biblioteca, filtros por calidad, retomar la última cola, pantallas para cola o biblioteca vacía y "Abrir con Nimbeat".
+- **Siguiente, sin aprobar todavía:** sellos de calidad (D-128, el usuario elige el estilo A, B o C en la maqueta); nombre de la fuente cortado en las tarjetas de bibliotecas ("Dropbox · Li…": tipo arriba, carpeta abajo, y nombre editable); imagen de los artistas (D-129).
 
 ## Fase 6: Playlists unificadas e importación ⬜
 - Motor de emparejamiento (D-52), con pantalla para revisar y vincular canciones sin emparejar.
