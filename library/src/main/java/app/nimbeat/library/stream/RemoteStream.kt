@@ -79,7 +79,10 @@ class RemoteStream(
             }
             if (left <= 0) throw failure ?: IOException("la nube no respondió a tiempo")
             left = arrived.awaitNanos(left)
-            failure?.let { if (job?.isActive != true) throw it }
+            // La descarga deja [failure] solo cuando se rinde en la generación actual, y avisa
+            // antes de terminar: si aquí aún se ve activa, esperar de nuevo nos dejaba colgados
+            // hasta [readTimeoutMs], porque ya nadie vuelve a avisar.
+            failure?.let { throw it }
         }
     }
 
