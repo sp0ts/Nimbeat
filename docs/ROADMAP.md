@@ -105,13 +105,13 @@ Alcance de la fase:
 ## Fase 3: Interfaz de usuario 🟦 (aprobada el 2026-12-14)
 Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pantallas, en claude.ai) se revisa antes de escribir código; los cambios de diseño se conversan sobre ella.
 
-**Maqueta visual 🟦 (por revisar):** Inicio, Biblioteca, Álbum, Artista, Buscar, Reproductor, Cola, Ruta de señal, Ajustes, Fuentes y cuentas, Apariencia. Paleta Nocturno, Manrope + JetBrains Mono para los datos técnicos.
+**Maqueta visual ✅ (aprobada 2026-12-14):** Inicio, Biblioteca, Álbum, Artista, Buscar, Reproductor E, Cola, Ruta de señal, Ajustes (tablero + cadena) con sus submenús y opciones por fuente. Paleta Nocturno, Manrope + JetBrains Mono para los datos técnicos. Decisiones D-121 y D-122.
 
-**3a. Sistema de diseño y navegación ⬜:** tipografía, colores y componentes; 6 paletas (D-102); barra inferior Inicio · Biblioteca · Buscar · Ajustes con minirreproductor (D-108); Ajustes › Fuentes y cuentas (fuentes, descargas y caché salen de la biblioteca), Audio y Apariencia.
+**3a. Sistema de diseño y navegación ⬜:** tipografía, colores y componentes; 6 paletas (D-102); menú inferior Inicio · Biblioteca · Reproduciendo · Buscar · Ajustes con minirreproductor (D-121); Ajustes como tablero + cadena con buscador y el molde de submenú; Fuentes y cuentas con opciones por fuente, Biblioteca, Descargas y caché, Reproducción, Motor, Salidas por dispositivo y Apariencia (D-121, D-122).
 
 **3b. Biblioteca y Buscar ⬜:** álbumes, artistas, canciones y carpetas con orden y filtros; páginas de álbum y artista (con *Aparece en*); selector de biblioteca (D-105, D-106); búsqueda agrupada; estados vacío, escaneando, sin conexión y error.
 
-**3c. Reproductor ⬜:** pantalla de reproducción (D-107) con chip de calidad que abre la ruta de señal; cola editable (reordenar, quitar, reproducir a continuación); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como botones que se activan en sus fases.
+**3c. Reproductor ⬜:** pantalla de reproducción E (D-121) con chip de calidad que abre la ruta de señal; cola editable (reordenar, quitar, reproducir a continuación); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como botones que se activan en sus fases.
 
 **3d. Inicio y tableta ⬜:** seguir escuchando, agregados recientemente y para redescubrir (requiere historial de escucha); diseño horizontal para tableta.
 
