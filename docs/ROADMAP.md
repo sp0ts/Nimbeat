@@ -138,6 +138,7 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - ReplayGain (canción, álbum y automático), que también desactiva el bit-perfect. ✅ dev22
 - DSD: se procesa como PCM, o nativo sin procesar por DAC. Chromecast y DLNA reciben la señal procesada. ✅ dev22
 - Pendiente: pruebas del usuario de la dev22 (`docs/fase5/PRUEBAS-5.md`).
+- **dev23 (guía `docs/fase5/PRUEBAS-dev23.md`; D-127):** cambios de interfaz pedidos tras la dev22: reproductor F2 con Me gusta y la fila de botones abajo, selector de bibliotecas en Inicio y Biblioteca, filtros por calidad, retomar la última cola, pantallas para cola o biblioteca vacía y "Abrir con Nimbeat".
 
 ## Fase 6: Playlists unificadas e importación ⬜
 - Motor de emparejamiento (D-52), con pantalla para revisar y vincular canciones sin emparejar.
