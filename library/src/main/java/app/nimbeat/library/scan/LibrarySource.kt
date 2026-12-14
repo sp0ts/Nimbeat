@@ -25,6 +25,9 @@ interface LibrarySource {
     /** Una imagen entera (portada de la carpeta), o null si no se puede o pesa más de [max]. */
     suspend fun image(file: SourceFile, max: Int): ByteArray?
 
+    /** Un resumen de lo que costó el escaneo (pedidos, datos), o null si no aplica. */
+    fun stats(): String? = null
+
     companion object {
         val AUDIO = setOf(
             "flac", "wav", "w64", "aif", "aiff", "aifc", "ape", "wv", "tta", "mp3", "aac", "m4a", "mp4", "alac",

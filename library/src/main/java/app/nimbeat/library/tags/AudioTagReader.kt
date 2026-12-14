@@ -112,7 +112,10 @@ internal object Flac {
         var pos = start + 4
         var last = false
         var totalSamples = 0L
-        while (!last && pos + 4 <= src.size) {
+        var comments = false
+        // Nimbeat: se para apenas tiene STREAMINFO, los comentarios y (si se pide) la portada frontal. Los bloques de
+        // después (normalmente el relleno) no aportan nada y, tras una portada grande, costaban otra lectura en la nube.
+        while (!last && pos + 4 <= src.size && !(totalSamples > 0 && comments && (picture == null || picture.front))) {
             val h = src.get(pos, 4)
             last = h.u8(0) and 0x80 != 0
             val type = h.u8(0) and 0x7F
@@ -127,7 +130,7 @@ internal object Flac {
                     b.bitDepth = (((si.u8(12) and 1) shl 4) or (si.u8(13) shr 4)) + 1
                     totalSamples = ((si.u8(13) and 0x0F).toLong() shl 32) or si.be32(14)
                 }
-                4 -> if (len <= MAX_COMMENT) Vorbis.comments(src.get(body, len), 0, b)
+                4 -> if (len <= MAX_COMMENT) { Vorbis.comments(src.get(body, len), 0, b); comments = true }
                 6 -> if (picture != null && len > 32) {
                     val head = src.get(body, minOf(len, 2048))
                     pictureHeader(head)?.let { (type6, dataOffset, dataLen) ->
@@ -139,6 +142,7 @@ internal object Flac {
         }
         if (b.sampleRate > 0 && totalSamples > 0) {
             b.durationMs = totalSamples * 1000 / b.sampleRate
+            // sin llegar al audio (corte temprano) se calcula con el archivo entero: la diferencia es mínima
             if (b.durationMs > 0) b.bitrateKbps = ((src.size - pos) * 8 / b.durationMs).toInt()
         }
     }

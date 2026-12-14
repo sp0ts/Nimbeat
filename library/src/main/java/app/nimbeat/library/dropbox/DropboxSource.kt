@@ -24,11 +24,15 @@ class DropboxSource(
     private val store: File,
 ) : LibrarySource {
     private val root = normalizeRoot(root)
-    override val concurrency = 6
+    override val concurrency = 8
+    private var readsAtStart = 0L
+    private var bytesAtStart = 0L
 
     private class Saved(val root: String, var cursor: String, val files: HashMap<String, DropboxEntry>)
 
     override suspend fun list(onFound: (Int) -> Unit): Listing {
+        readsAtStart = client.partialReads.get()
+        bytesAtStart = client.partialBytes.get()
         val saved = load()?.takeIf { it.root == root.lowercase() && it.cursor.isNotBlank() }
         val state = try {
             if (saved != null) delta(saved, onFound) else full(onFound)
@@ -98,6 +102,12 @@ class DropboxSource(
                 if (ext in LibrarySource.AUDIO || ext in LibrarySource.IMAGES) s.files[e.pathLower] = e
             }
         }
+    }
+
+    override fun stats(): String {
+        val reads = client.partialReads.get() - readsAtStart
+        val mb = (client.partialBytes.get() - bytesAtStart) / (1024.0 * 1024.0)
+        return "$reads lecturas a Dropbox, ${"%.0f".format(mb)} MB"
     }
 
     override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T {

@@ -11,7 +11,7 @@ class ArtStore(context: Context) {
     private val dir = File(context.filesDir, "art").apply { mkdirs() }
 
     /** Guarda la imagen (reducida si es grande) y devuelve su ruta; null si no es una imagen. */
-    fun save(bytes: ByteArray): String? {
+    @Synchronized fun save(bytes: ByteArray): String? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

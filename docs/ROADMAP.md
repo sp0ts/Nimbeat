@@ -70,7 +70,7 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 ## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión 🟦 (aprobada el 2026-12-14)
 Orden: 2a → 2b → 2c → 2d.
 
-**2a. Biblioteca y carpetas del teléfono 🟦 (dev14, por probar)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
+**2a. Biblioteca y carpetas del teléfono ✅ (probada en la dev14)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
 - Módulo `:library`: base de datos Room con FTS, pistas canónicas e instancias, álbumes, artistas del álbum y de la pista (D-50, D-51, D-56, D-117).
 - Lector de etiquetas propio portado del mod, ahora también con DFF, ISRC y MusicBrainz. El DSD por fin tiene título y portada.
 - Fuente de carpetas del teléfono (SAF) con escaneo incremental, progreso, cancelación y portadas.
@@ -83,6 +83,8 @@ Orden: 2a → 2b → 2c → 2d.
 - Escaneo incremental con el cursor de `list_folder`, etiquetas por Range, progreso, cancelación y reconexión.
 - Reproducción provisional: descarga entera a una caché de 2 GB hasta el streaming de la 2c.
 - Pruebas en el PC (servidor simulado): login PKCE, renovación del token, 429 y 401, listado completo e incremental, cursor vencido, corte de red y caché.
+- S24 (dev14): login, lectura de toda la colección (~4300 canciones) sin errores en **~30 min**; una canción empieza en 1-1,5 s (FLAC normal y hi-res parecido); gapless bien.
+- dev15, escaneo más rápido: cada canción hacía 2 lecturas (la segunda solo para pasar la portada incrustada) y las carpetas se leían una detrás de otra. Ahora 1 lectura por canción y varias carpetas a la vez. Prueba en el PC con 200 ms por pedido (20 álbumes, 80 FLAC con portada): de 14,3 s y 180 lecturas a 3,8 s y 100 lecturas.
 
 **2c. Streaming en el motor y sin conexión ⬜:** lectura por partes con caché en disco, descargas (D-47, D-53).
 

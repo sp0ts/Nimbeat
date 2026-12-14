@@ -8,6 +8,9 @@ import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.tags.AudioTagReader
 import app.nimbeat.library.tags.TagResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,7 +26,7 @@ data class ScanState(val phase: Phase, val done: Int = 0, val total: Int = 0, va
 
 /**
  * Escaneo incremental (D-42): lista la fuente, compara con lo guardado y solo lee las etiquetas de lo nuevo o
- * cambiado. Trabaja carpeta por carpeta y guarda cada una en su transacción: si se cancela o se cierra la app,
+ * cambiado. Lee varias carpetas a la vez y guarda cada una, en orden, en su transacción: si se cancela o se cierra la app,
  * lo hecho queda y la próxima vez sigue desde ahí.
  */
 class Scanner(private val db: LibraryDatabase, private val art: ArtStore) {
@@ -53,44 +56,72 @@ class Scanner(private val db: LibraryDatabase, private val art: ArtStore) {
 
         val total = pending.size
         var done = 0
+        val started = System.currentTimeMillis()
         report(ScanState(ScanState.Phase.READING, 0, total))
         val byFolder = pending.groupBy { it.folder }.toSortedMap()
+        // Un solo límite de lecturas simultáneas para todo el escaneo: en la nube cada lectura es sobre todo espera,
+        // así que se leen varias carpetas a la vez en vez de esperar que termine cada álbum (D-42).
         val gate = Semaphore(source.concurrency)
         var sinceCleanup = 0
-        for ((folder, files) in byFolder) {
-            val cover = bestCover(imagesByFolder[folder].orEmpty())
-            val wantPicture = cover == null && dao.folderHasArt(sourceId, folder) == 0
-            val results = coroutineScope {
-                files.sortedBy { it.path }.mapIndexed { n, f ->
-                    async { gate.withPermit { f to read(source, f, wantPicture && n == 0) } }
-                }.awaitAll()
-            }
-            val coverBytes = cover?.let { source.image(it, MAX_COVER) } ?: results.firstNotNullOfOrNull { it.second?.picture }
-            val coverPath = coverBytes?.let { runCatching { art.save(it) }.getOrNull() }
-            val now = System.currentTimeMillis()
-            db.runInTransaction {
-                for ((f, r) in results) {
-                    val fresh = instanceOf(sourceId, f, r, now)
-                    val old = dao.instance(sourceId, f.location)
-                    if (old == null) dao.insertInstance(fresh) else dao.updateInstance(fresh.copy(id = old.id, trackId = old.trackId))
+        coroutineScope {
+            val ahead = Channel<Deferred<FolderRead>>(FOLDERS_AHEAD)
+            launch {
+                for ((folder, files) in byFolder) {
+                    ahead.send(async { readFolder(sourceId, source, gate, folder, files, imagesByFolder[folder].orEmpty()) })
                 }
-                val all = dao.folderInstances(sourceId, folder)
-                librarian.attachFolder(all)
-                if (coverPath != null) all.mapNotNull { dao.instance(sourceId, it.location)?.trackId }.toSet().let { ids ->
-                    dao.tracks(ids.toList()).map { it.albumId }.toSet().forEach { if (dao.artOf(it) == null) dao.setAlbumArt(it, coverPath) }
-                }
+                ahead.close()
             }
-            shrunk -= folder
-            done += files.size
-            report(ScanState(ScanState.Phase.READING, done, total, folder))
-            if (++sinceCleanup >= 25) { sinceCleanup = 0; db.runInTransaction { librarian.cleanup() } }
+            // Se guardan en orden, cada carpeta en su transacción.
+            for (next in ahead) {
+                val r = next.await()
+                commit(sourceId, r)
+                shrunk -= r.folder
+                done += r.results.size
+                report(ScanState(ScanState.Phase.READING, done, total, r.folder))
+                if (++sinceCleanup >= 25) { sinceCleanup = 0; db.runInTransaction { librarian.cleanup() } }
+            }
         }
         db.runInTransaction {
             shrunk.forEach { librarian.attachFolder(dao.folderInstances(sourceId, it)) }
             librarian.cleanup()
         }
         dao.source(sourceId)?.let { dao.updateSource(it.copy(lastScanAt = System.currentTimeMillis(), lastError = null)) }
-        report(ScanState(ScanState.Phase.DONE, done, total, "${listing.audio.size} archivos"))
+        val seconds = (System.currentTimeMillis() - started) / 1000
+        val time = if (total == 0) "" else if (seconds >= 60) " en ${seconds / 60} min ${seconds % 60} s" else " en $seconds s"
+        val stats = source.stats()?.let { " · $it" }.orEmpty()
+        report(ScanState(ScanState.Phase.DONE, done, total, "${listing.audio.size} archivos$time$stats"))
+    }
+
+    private class FolderRead(val folder: String, val results: List<Pair<SourceFile, TagResult?>>, val coverPath: String?)
+
+    /** Las etiquetas de una carpeta y su portada (imagen de la carpeta o la incrustada en la primera canción). */
+    private suspend fun readFolder(
+        sourceId: Long, source: LibrarySource, gate: Semaphore, folder: String, files: List<SourceFile>, images: List<SourceFile>,
+    ): FolderRead = coroutineScope {
+        val cover = bestCover(images)
+        val wantPicture = cover == null && dao.folderHasArt(sourceId, folder) == 0
+        val coverBytes = cover?.let { c -> async { gate.withPermit { source.image(c, MAX_COVER) } } }
+        val results = files.sortedBy { it.path }.mapIndexed { n, f ->
+            async { gate.withPermit { f to read(source, f, wantPicture && n == 0) } }
+        }.awaitAll()
+        val bytes = coverBytes?.await() ?: results.firstNotNullOfOrNull { it.second?.picture }
+        FolderRead(folder, results, bytes?.let { runCatching { art.save(it) }.getOrNull() })
+    }
+
+    private fun commit(sourceId: Long, r: FolderRead) {
+        val now = System.currentTimeMillis()
+        db.runInTransaction {
+            for ((f, t) in r.results) {
+                val fresh = instanceOf(sourceId, f, t, now)
+                val old = dao.instance(sourceId, f.location)
+                if (old == null) dao.insertInstance(fresh) else dao.updateInstance(fresh.copy(id = old.id, trackId = old.trackId))
+            }
+            val all = dao.folderInstances(sourceId, r.folder)
+            librarian.attachFolder(all)
+            if (r.coverPath != null) all.mapNotNull { dao.instance(sourceId, it.location)?.trackId }.toSet().let { ids ->
+                dao.tracks(ids.toList()).map { it.albumId }.toSet().forEach { if (dao.artOf(it) == null) dao.setAlbumArt(it, r.coverPath) }
+            }
+        }
     }
 
     private suspend fun read(source: LibrarySource, f: SourceFile, wantPicture: Boolean): TagResult? =
@@ -133,6 +164,8 @@ class Scanner(private val db: LibraryDatabase, private val art: ArtStore) {
 
     companion object {
         private const val MAX_COVER = 12 shl 20
+        /** Carpetas leídas por delante de la que se está guardando (acota la memoria). */
+        private const val FOLDERS_AHEAD = 12
         private val COVER_NAMES = listOf("cover", "folder", "front", "albumart", "album", "art")
 
         /** La imagen que la carpeta usa como portada: un nombre conocido, o la única imagen que haya (del mod). */

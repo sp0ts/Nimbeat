@@ -136,10 +136,15 @@ class DropboxClient(
         while (playbackDownloads.get() > 0 && waited < 60_000) { delay(250); waited += 250 }
     }
 
+    /** Lecturas parciales hechas y bytes recibidos (para el resumen del escaneo). */
+    val partialReads = java.util.concurrent.atomic.AtomicLong()
+    val partialBytes = java.util.concurrent.atomic.AtomicLong()
+
     /** Bytes [offset, offset+length) de un archivo, para leer etiquetas sin bajar el audio. Menos bytes solo si el archivo es más corto. */
     suspend fun download(pathOrId: String, offset: Long, length: Int): ByteArray {
         require(offset >= 0 && length > 0)
         yieldToPlayback()
+        partialReads.incrementAndGet()
         return call("files/download", contentHost, { b ->
             b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId)))
                 .header("Range", "bytes=$offset-${offset + length - 1}")
@@ -152,7 +157,7 @@ class DropboxClient(
                 while (left > 0) { val s = input.skip(left); if (s <= 0) { if (input.read() < 0) break; left-- } else left -= s }
                 input.readNBytesCompat(length)
             }
-        }
+        }.also { partialBytes.addAndGet(it.size.toLong()) }
     }
 
     /** El archivo entero a [target] (pasando por un temporal), para reproducir. Tiene prioridad sobre el escaneo. */

@@ -103,7 +103,10 @@ class DropboxTest {
         else -> json("""{"error_summary":"reset/.."}""", 409)
     }
 
+    @Volatile private var slowDownloads = 0L
+
     private fun download(request: RecordedRequest): MockResponse {
+        if (slowDownloads > 0) Thread.sleep(slowDownloads)
         val id = JSONObject(request.getHeader("Dropbox-API-Arg")!!).getString("path")
         val r = remote[id] ?: return json("""{"error_summary":"path/not_found/"}""", 409)
         downloads += id
@@ -256,5 +259,37 @@ class DropboxTest {
         assertEquals(2, dir.listFiles()!!.size)
         assertFalse(got[0]!!.exists())
         assertEquals(null, cache.get("k4", "flac") { throw java.io.IOException("sin red") })
+    }
+
+    /**
+     * Rendimiento con una red lenta (200 ms por pedido): 20 álbumes de 4 FLAC con portada incrustada de 300 KB.
+     * Cada canción debe costar un solo pedido (más la portada de la primera de cada carpeta) y las carpetas se
+     * leen a la vez: antes eran 2 pedidos por canción y una carpeta detrás de otra (~12 s aquí).
+     */
+    @Test fun slowNetworkScanUsesOneReadPerSongAndOverlapsFolders() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).allowMainThreadQueries().build()
+        val store = File(context.filesDir, "dropbox/test3.list").also { it.delete() }
+        try {
+            var n = 0
+            for (a in 1..20) for (t in 1..4) remote["id:${++n}"] = Remote("/M/Artista $a/Album $a/0$t.flac", "r",
+                flacWithPicture(300_000, "TITLE=T$t", "ARTIST=Artista $a", "ALBUM=Album $a", "TRACKNUMBER=$t"))
+            val id = db.dao().insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Dropbox", root = "/M", account = "x"))
+            slowDownloads = 200
+            val t0 = System.currentTimeMillis()
+            var last: ScanState? = null
+            val src = DropboxSource(id, "/M", client(), store)
+            Scanner(db, ArtStore(context)).scan(id, src) { last = it }
+            val ms = System.currentTimeMillis() - t0
+            println("Escaneo lento: $ms ms, ${downloads.size} lecturas, ${last!!.detail}")
+            assertEquals(ScanState.Phase.DONE, last!!.phase)
+            assertEquals(20, db.dao().albums().first().size)
+            assertEquals(80 + 20, downloads.size)   // una por canción + la portada de la primera de cada álbum
+            assertTrue("tardó $ms ms", ms < 6000)
+            assertTrue(last!!.detail.contains("lecturas a Dropbox"))
+        } finally {
+            slowDownloads = 0
+            db.close()
+        }
     }
 }
