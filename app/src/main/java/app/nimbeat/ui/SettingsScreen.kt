@@ -76,7 +76,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         is SettingsPage.Source -> SourcePage(library, page.id, back)
         SettingsPage.Library -> LibrarySettingsPage(library, ui, back, onSources = { open(SettingsPage.Sources) })
         SettingsPage.Storage -> StoragePage(library, back)
-        SettingsPage.Playback -> PlaybackPage(player, back)
+        SettingsPage.Playback -> PlaybackPage(library, player, back)
         SettingsPage.Engine -> EnginePage(back)
         SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) })
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })

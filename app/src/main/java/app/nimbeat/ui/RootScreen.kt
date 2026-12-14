@@ -121,6 +121,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     BackHandler(enabled = nav.canGoBack) { nav.back() }
     val scope = rememberCoroutineScope()
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
+    var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
     val actions = remember(library, player) {
         SongActions(
             play = { ids, start, shuffle ->
@@ -142,8 +143,10 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     if (tracks.isNotEmpty()) player.setQueue(if (shuffle) tracks.shuffled() else tracks, 0)
                 }
             },
+            addToPlaylist = { ids -> if (ids.isNotEmpty()) addToPlaylist = ids },
         )
     }
+    addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
     LaunchedEffect(Unit) {
         val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect

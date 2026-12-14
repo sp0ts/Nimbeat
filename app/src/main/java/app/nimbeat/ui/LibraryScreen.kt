@@ -91,6 +91,10 @@ sealed interface Page {
     data class Artist(val id: Long, val name: String) : Page
     /** Una carpeta de una fuente ("" es la raíz). */
     data class Folder(val sourceId: Long, val path: String, val title: String) : Page
+    /** Playlists (fase 6). */
+    data class Playlist(val id: Long) : Page
+    data object Liked : Page
+    data object Import : Page
 }
 
 /** Lo que se puede hacer con canciones desde cualquier lista (por id de canción). */
@@ -101,9 +105,11 @@ class SongActions(
     val open: (Page) -> Unit,
     /** Todas las canciones de estos álbumes, en orden (artista entero). */
     val playAlbums: (albumIds: List<Long>, shuffle: Boolean) -> Unit,
+    /** Abre el diálogo para agregar estas canciones a una playlist. */
+    val addToPlaylist: (List<Long>) -> Unit = {},
 )
 
-private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas") }
+private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
 
 private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Título"), YEAR("Año"), ADDED("Agregados recientemente") }
 private enum class SongSort(val label: String) { TITLE("Título"), ARTIST("Artista"), ALBUM("Álbum"), ADDED("Agregadas recientemente") }
@@ -113,11 +119,22 @@ private enum class ArtistSort(val label: String) { NAME("Nombre"), TRACKS("Más 
 @Composable
 internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: MutableList<Page>, onSources: () -> Unit) {
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    when (val page = stack.last()) {
+    // Cada página guarda su estado (pestaña, orden, posición de la lista) al abrir otra encima: "atrás" vuelve igual.
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val page = stack.last()
+    saved.SaveableStateProvider(page.toString()) { LibraryPageContent(library, ui, actions, page, back, onSources) }
+}
+
+@Composable
+private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongActions, page: Page, back: () -> Unit, onSources: () -> Unit) {
+    when (page) {
         Page.Home -> LibraryHome(library, ui, actions, onSources)
         is Page.Album -> AlbumPage(library, page.id, actions, back)
         is Page.Artist -> ArtistPage(library, page, ui.artistsPerTrack, actions, back)
         is Page.Folder -> FolderPage(library, page, actions, back)
+        is Page.Playlist -> PlaylistPage(library, page.id, actions, back)
+        Page.Liked -> LikedPage(library, actions, back)
+        Page.Import -> ImportPage(library, actions, back)
     }
 }
 
@@ -138,6 +155,11 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val artists by remember(src, ui.artistsPerTrack) { library.dao.artistsIn(ui.artistsPerTrack, src) }.collectAsState(emptyList())
     val songs by remember(src, tab) { if (tab == Tab.SONGS) library.dao.songsIn(src) else flowOf(emptyList()) }.collectAsState(emptyList())
     val folders by remember(src, tab) { if (tab == Tab.FOLDERS && src != 0L) library.dao.folders(src) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val playlistRows by remember(tab) { if (tab == Tab.PLAYLISTS) library.playlists.all() else flowOf(emptyList()) }.collectAsState(emptyList())
+    val liked by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.likedSongs(0) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val importState by library.playlists.state.collectAsState()
+    var newPlaylist by remember { mutableStateOf(false) }
+    val uiScope = rememberCoroutineScope()
     val scans by library.scans.collectAsState()
     val regrouping by library.regrouping.collectAsState()
     val online = rememberOnline()
@@ -166,6 +188,10 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }
     val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
 
+    if (newPlaylist) NameDialog("Nueva playlist", "", "Crear", { name ->
+        newPlaylist = false
+        uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) }
+    }, { newPlaylist = false })
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp),
@@ -176,7 +202,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
         if (known.isNotEmpty()) {
             full { LibrarySelector(known, count, src, scans, ui.selectorMenu, { ui.selectLibrary(it) }, onSources) }
-            full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, known.size) }
+            full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
         }
 
         // Estados: escaneando, reagrupando, sin conexión, errores (3b).
@@ -225,7 +251,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             Tab.ARTISTS -> {
                 full {
                     Toolbar(ArtistSort.entries.map { it.label }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
-                        Text(if (ui.artistsPerTrack) "Artistas de cada canción" else "Artistas del álbum", fontSize = 12.sp, color = Nb.muted)
+                        Text(plural(artists.size, "artista", "artistas") + (if (ui.artistsPerTrack) " · de cada canción" else " · del álbum"), fontSize = 12.sp, color = Nb.muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
@@ -246,6 +273,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
                 }
             }
+            Tab.PLAYLISTS -> playlistsTab(playlistRows, liked.size, importState, actions,
+                onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import) }, onClearState = library.playlists::clearState)
             Tab.FOLDERS -> {
                 if (src == 0L) {
                     full { NoneText("Cada fuente tiene sus carpetas:") }
@@ -328,7 +357,7 @@ private fun LibrarySelector(
 
 /** Resumen de la biblioteca elegida (D-127): nombre, cantidades y estado de la fuente. */
 @Composable
-private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, sources: Int) {
+private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists: Int, sources: Int) {
     NbCard(spacing = 4.dp, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (source == null) Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(18.dp))
@@ -336,7 +365,7 @@ private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, sources:
             Text(source?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " + plural(albums, "álbum", "álbumes"),
+        Text(plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " + plural(albums, "álbum", "álbumes") + " · " + plural(artists, "artista", "artistas"),
             fontSize = 13.sp, color = Nb.soft)
         Text(
             when {
@@ -503,6 +532,7 @@ private fun SongLineView(
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
                 DropdownMenuItem({ Text("Reproducir a continuación", color = Nb.text) }, { menu = false; actions.playNext(listOf(id)) })
                 DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
+                DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
                 if (albumId != null) DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
             }
         }
@@ -558,6 +588,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     TextAction("Aleatorio", { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
                     TextAction("A la cola", { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                 }
+                Actions { TextAction("Agregar a playlist", { actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty()) }
                 if (cloudTracks.isNotEmpty()) {
                     Actions {
                         if (downloaded < cloudTracks.size) TextAction("Descargar", { library.downloads.enqueue(cloudTracks) })

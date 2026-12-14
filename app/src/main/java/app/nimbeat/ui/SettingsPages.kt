@@ -167,7 +167,7 @@ private fun FanartKeyField(library: app.nimbeat.library.Library) {
 private val PAUSE_LABELS = mapOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 0 to "Nunca")
 
 @Composable
-internal fun PlaybackPage(player: Player, onBack: () -> Unit) {
+internal fun PlaybackPage(library: app.nimbeat.library.Library, player: Player, onBack: () -> Unit) {
     SubPage("Reproducción", onBack, step = "04") {
         item {
             OptionCard("Gapless", "Las canciones seguidas suenan sin silencio entre ellas, también entre formatos iguales de fuentes distintas.", badge = "Siempre") {}
@@ -187,6 +187,14 @@ internal fun PlaybackPage(player: Player, onBack: () -> Unit) {
                     player.resumeAfterInterruption, player::changeResumeAfterInterruption)
                 SwitchLine("Pausar al desconectar", "Audífonos, Bluetooth o el DAC en Compartido y Sistema, para no seguir por el altavoz.",
                     player.pauseOnDisconnect, player::changePauseOnDisconnect)
+            }
+        }
+        item {
+            var quality by remember { mutableStateOf(library.preferQuality) }
+            OptionCard("Copia que suena", "Si la misma canción está en el teléfono y en la nube (D-53).") {
+                Segmented(listOf("La del teléfono", "La de mejor calidad"), if (quality) 1 else 0, { quality = it == 1; library.preferQuality = quality })
+                OptionNote(if (quality) "Suena la de mejor calidad aunque esté en la nube; a igual calidad, la del teléfono."
+                           else "Suena la copia del teléfono o la descargada, sin gastar datos. La de la nube solo si no hay otra.")
             }
         }
         item {

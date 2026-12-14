@@ -53,6 +53,22 @@ class Playlists(
 
     val services: List<PlaylistService> get() = listOf(spotify, tidal)
 
+    /** Cambia con cada login o desconexión, para refrescar la pantalla; y el último error de login. */
+    private val _services = MutableStateFlow(0 to null as String?)
+    val serviceEvents: StateFlow<Pair<Int, String?>> = _services
+
+    /** La vuelta del navegador (nimbeat://spotify… o nimbeat://tidal…). */
+    fun completeLogin(uri: String) {
+        val service = services.firstOrNull { it.isRedirect(uri) } ?: return
+        scope.launch {
+            val error = runCatching { service.completeLogin(uri) }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+            _services.value = _services.value.first + 1 to error
+        }
+    }
+
+    fun disconnect(service: PlaylistService) { service.disconnect(); _services.value = _services.value.first + 1 to null }
+    fun setClientId(service: PlaylistService, id: String?) { service.clientId = id; _services.value = _services.value.first + 1 to null }
+
     fun all() = dao.playlists()
     fun items(id: Long) = dao.playlistItems(id)
     fun playlist(id: Long) = dao.playlistFlow(id)

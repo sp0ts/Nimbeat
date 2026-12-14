@@ -230,6 +230,31 @@ class AppScreensTest {
         back(); back(); back()
         see("Biblioteca unificada")
 
+        // Playlists (fase 6): la pestaña, una playlist con su canción y la página de importar.
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val tabu = library.dao.search(Library.ftsQuery("tabu")).first().first().id
+            library.playlists.create("Para el auto", listOf(tabu))
+        }
+        tap("Playlists")
+        see("Me gusta")
+        scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
+        see("Nueva playlist")
+        shot("04c-playlists")
+        tap("Para el auto")
+        see("Tabú")
+        see("Cambiar nombre")
+        shot("04d-playlist")
+        back()
+        scrollTo("Importar")
+        tap("Importar")
+        see("Un archivo del teléfono")
+        scrollTo("Spotify")
+        scrollTo("nimbeat://tidal")
+        shot("04e-importar")
+        back()
+        tap("Álbumes")
+        see("Biblioteca unificada")
+
         // Buscar sin tildes, y Reproduciendo vacío
         tab("Buscar")
         compose.onNode(hasSetTextAction()).performTextInput("te para")
@@ -237,7 +262,7 @@ class AppScreensTest {
         shot("05-buscar")
         compose.onNode(hasSetTextAction()).performTextReplacement("soda")
         see("ARTISTAS") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
-        see("ÁLBUMES")
+        see("ÁLBUMES") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("Soda Stereo")
         shot("05b-buscar-agrupado")
         tab("Reproduciendo")

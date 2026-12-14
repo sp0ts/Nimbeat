@@ -88,11 +88,11 @@ private fun LibraryTile(
 }
 
 /** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
-private fun tileTitle(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) "Dropbox" else if (s.kind == SourceKind.LOCAL) "Teléfono" else s.kind.lowercase().replaceFirstChar { it.uppercase() }
+private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: if (s.kind == SourceKind.DROPBOX) "Dropbox" else if (s.kind == SourceKind.LOCAL) "Teléfono" else s.kind.lowercase().replaceFirstChar { it.uppercase() }
 private fun tileFolder(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" } else s.name
 
 /** "Dropbox · Libreria", o el nombre de la carpeta del teléfono. */
-internal fun libraryName(s: SourceRow) =
+internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?:
     if (s.kind == SourceKind.DROPBOX) "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') } else s.name
 
 /** Filtro por calidad de la Biblioteca (D-127). */

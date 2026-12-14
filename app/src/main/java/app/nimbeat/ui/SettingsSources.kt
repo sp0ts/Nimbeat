@@ -200,6 +200,16 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
             Text("Solo para esta fuente. Cambiar una opción reordena al instante, sin volver a escanear.",
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
+        item(key = "name" + s.id) {
+            var name by remember(s.id) { mutableStateOf(s.label.orEmpty()) }
+            OptionCard("Nombre", "Cómo se llama esta biblioteca en Inicio, en Biblioteca y en el selector. Vacío: el nombre de la carpeta.") {
+                NbTextField(name, { name = it.take(40) }, libraryName(s.copy(label = null)))
+                Actions {
+                    TextAction("Guardar", { library.setLabel(s.id, name.trim().ifEmpty { null }) }, enabled = name.trim() != s.label.orEmpty())
+                    if (s.label != null) TextAction("Volver al original", { name = ""; library.setLabel(s.id, null) }, color = Nb.muted)
+                }
+            }
+        }
         item {
             val byFolders = s.organizeBy == Organize.FOLDERS
             OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.") {

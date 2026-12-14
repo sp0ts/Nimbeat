@@ -303,6 +303,13 @@ interface LibraryDao {
               FROM playlist_items it WHERE it.playlistId = :id ORDER BY it.position, it.id""")
     fun playlistItems(id: Long): Flow<List<PlaylistItemRow>>
 
+    /** Las canciones (con calidad y disponibilidad) que suenan en una playlist. */
+    @Query("""$SONG_SELECT WHERE t.id IN (SELECT COALESCE(
+                 (SELECT t2.id FROM tracks t2 JOIN albums a2 ON a2.id = t2.albumId WHERE t2.matchKey = it.matchKey AND a2.`key` = it.albumKey LIMIT 1),
+                 (SELECT MIN(t3.id) FROM tracks t3 WHERE t3.matchKey = it.matchKey))
+              FROM playlist_items it WHERE it.playlistId = :id) GROUP BY t.id""")
+    fun playlistSongs(id: Long): Flow<List<SongRow>>
+
     @Query("SELECT * FROM playlist_items WHERE playlistId = :id ORDER BY position, id") fun playlistItemEntities(id: Long): List<PlaylistItemEntity>
     @Query("SELECT * FROM playlist_items WHERE id = :id") fun playlistItem(id: Long): PlaylistItemEntity?
     @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlistId = :id") fun lastPosition(id: Long): Int
