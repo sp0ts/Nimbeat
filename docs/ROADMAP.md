@@ -81,12 +81,18 @@ Orden: 2a → 2b → 2c → 2d.
 **2b. Dropbox 🟦 (dev14, por probar)** · guía: [`fase2/PRUEBAS-2b.md`](fase2/PRUEBAS-2b.md)
 - App de Dropbox "Nimbeat" (D-44). Login OAuth PKCE en el navegador, tokens cifrados con el Keystore (D-84), varias cuentas (D-48) y selector de carpeta (D-118).
 - Escaneo incremental con el cursor de `list_folder`, etiquetas por Range, progreso, cancelación y reconexión.
-- Reproducción provisional: descarga entera a una caché de 2 GB hasta el streaming de la 2c.
+- Reproducción provisional (hasta la dev15): descarga entera a una caché de 2 GB. Reemplazada por el streaming de la 2c.
 - Pruebas en el PC (servidor simulado): login PKCE, renovación del token, 429 y 401, listado completo e incremental, cursor vencido, corte de red y caché.
 - S24 (dev14): login, lectura de toda la colección (~4300 canciones) sin errores en **~30 min**; una canción empieza en 1-1,5 s (FLAC normal y hi-res parecido); gapless bien.
 - dev15, escaneo más rápido: cada canción hacía 2 lecturas (la segunda solo para pasar la portada incrustada) y las carpetas se leían una detrás de otra. Ahora 1 lectura por canción y varias carpetas a la vez. Prueba en el PC con 200 ms por pedido (20 álbumes, 80 FLAC con portada): de 14,3 s y 180 lecturas a 3,8 s y 100 lecturas.
 
-**2c. Streaming en el motor y sin conexión ⬜:** lectura por partes con caché en disco, descargas (D-47, D-53).
+**2c. Streaming y sin conexión 🟦 (dev16, por probar)** · guía: [`fase2/PRUEBAS-2c.md`](fase2/PRUEBAS-2c.md)
+- Lectura por partes (bloques de 256 KB) por un descriptor proxy de Android: el motor no cambia. Seek salta la descarga al punto pedido (D-119).
+- Caché de streaming con límite configurable (1/2/5/10 GB) y "Vaciar caché".
+- Descargas sin conexión por álbum, con su tabla en la base de datos (migración 1→2) y elección de copia descargada primero (D-47, D-53).
+- Tarjeta "Almacenamiento" en la biblioteca y marca ↓ en las canciones descargadas.
+- Pruebas en el PC: lectura por partes (orden, seek, corte de red, varias lecturas a la vez), migración de la base de datos, descarga preferida y descarga vencida al cambiar la `rev`, y la interfaz.
+- Riesgos a mirar en el teléfono: velocidad del descriptor proxy con hi-res y DSD, cortes con red lenta, descargas solo con la app abierta.
 
 **2d. OneDrive ⬜**
 

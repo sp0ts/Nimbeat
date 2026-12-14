@@ -19,6 +19,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -869,14 +870,16 @@ class Player(private val context: Context) {
         return (0 until alts.length()).any { alts.getJSONObject(it).optBoolean("rawDsd") }
     }
 
-    /** Cómo abrir una URI que no es del teléfono (la biblioteca: copias de la nube, D-53). Sin esto, solo URIs locales. */
-    var openable: (suspend (Uri) -> Uri?)? = null
+    /** Cómo abrir una URI que no es del teléfono (la biblioteca: descargas o streaming de la nube, D-53). */
+    var openRemote: (suspend (Uri) -> ParcelFileDescriptor?)? = null
 
     private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
 
     private suspend fun <T> withFd(u: Uri, block: (Int) -> T): T? {
-        val local = if (isLocal(u)) u else openable?.invoke(u) ?: return null
-        return runCatching { context.contentResolver.openFileDescriptor(local, "r")?.use { block(it.fd) } }.getOrNull()   // el motor duplica el fd
+        // el motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista
+        if (isLocal(u)) return runCatching { context.contentResolver.openFileDescriptor(u, "r")?.use { block(it.fd) } }.getOrNull()
+        val pfd = runCatching { openRemote?.invoke(u) }.getOrNull() ?: return null
+        return runCatching { pfd.use { block(it.fd) } }.getOrNull()
     }
 
     private fun parseSource(info: JSONObject) = Source(

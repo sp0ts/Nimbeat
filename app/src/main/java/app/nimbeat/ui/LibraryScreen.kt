@@ -68,6 +68,7 @@ import app.nimbeat.library.Library
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.ArtistRow
 import app.nimbeat.library.db.SourceRow
+import app.nimbeat.library.db.OfflineUsage
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.library.dropbox.DropboxAccount
@@ -152,6 +153,7 @@ internal fun LibraryHome(library: Library, play: (List<TrackEntity>, Int) -> Uni
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Sources(library) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Storage(library) }
         item(span = { GridItemSpan(maxLineSpan) }) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Buscar canciones, artistas o álbumes") })
@@ -229,6 +231,41 @@ private fun Sources(library: Library) {
         }
         if (sources.size > 1) OutlinedButton(onClick = { library.scanAll() }) { Text("Actualizar todo") }
     }
+}
+
+/** Descargas sin conexión y caché de streaming (D-47). Solo con fuentes de la nube. */
+@Composable
+private fun Storage(library: Library) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    if (sources.none { it.kind != SourceKind.LOCAL }) return
+    val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
+    val dl by library.downloads.state.collectAsState()
+    var limit by remember { mutableStateOf(library.streamCacheLimitMb) }
+    var refresh by remember { mutableStateOf(0) }
+    val used by produceState(0L, refresh, dl.done, limit) { value = library.streamCacheUsed() }
+    Card("Almacenamiento") {
+        Text("Descargadas para escuchar sin conexión: ${usage.files} canciones · ${bytes(usage.bytes)}", fontSize = 14.sp)
+        if (dl.active) {
+            Text("Descargando ${dl.current} · faltan ${dl.queued}", color = Nocturno.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (dl.failed > 0) Text("No se pudieron descargar ${dl.failed}: ${dl.lastError}", color = Nocturno.Warn, fontSize = 12.sp)
+        Text("Caché de streaming (lo que escuchaste): ${bytes(used)} de ${limit / 1024} GB", fontSize = 14.sp)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            CACHE_OPTIONS.forEachIndexed { i, mb ->
+                SegmentedButton(limit == mb, { limit = mb; library.streamCacheLimitMb = mb; refresh++ },
+                    SegmentedButtonDefaults.itemShape(i, CACHE_OPTIONS.size)) { Text("${mb / 1024} GB") }
+            }
+        }
+        TextButton(onClick = { library.clearStreamCache(); refresh++ }) { Text("Vaciar caché") }
+    }
+}
+
+private val CACHE_OPTIONS = listOf(1024L, 2048L, 5120L, 10240L)
+
+private fun bytes(b: Long): String = when {
+    b >= 1L shl 30 -> "%.1f GB".format(b / (1024.0 * 1024 * 1024))
+    else -> "${b shr 20} MB"
 }
 
 /** Elegir la carpeta de música dentro de Dropbox, navegando desde la raíz. */
@@ -324,13 +361,14 @@ private fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(t: TrackEntity, showAlbum: Boolean, onClick: () -> Unit) {
+private fun SongRow(t: TrackEntity, showAlbum: Boolean, offline: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!showAlbum) Text(if (t.number > 0) "${t.number}" else "·", color = Nocturno.Muted, fontSize = 13.sp, modifier = Modifier.width(30.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (showAlbum) "${t.artist} · ${t.album}" else t.artist, color = Nocturno.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (offline) Text("↓", color = Nocturno.Primary, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
         if (t.durationMs > 0) Text(Player.time(t.durationMs / 1000.0), color = Nocturno.Muted, fontSize = 12.sp)
     }
 }
@@ -339,7 +377,12 @@ private fun SongRow(t: TrackEntity, showAlbum: Boolean, onClick: () -> Unit) {
 private fun AlbumPage(library: Library, id: Long, play: (List<TrackEntity>, Int) -> Unit) {
     val album by remember(id) { library.dao.album(id) }.collectAsState(null)
     val tracks by remember(id) { library.dao.albumTracks(id) }.collectAsState(emptyList())
+    val cloud by remember(id) { library.dao.albumCloudTrackIds(id) }.collectAsState(emptyList())
+    val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
+    val dl by library.downloads.state.collectAsState()
     val a = album ?: return
+    val cloudTracks = tracks.filter { it.id in cloud }
+    val downloaded = cloudTracks.count { it.id in offline }
     val discs = tracks.map { it.disc }.distinct().size > 1
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.fillMaxSize()) {
         item {
@@ -347,13 +390,23 @@ private fun AlbumPage(library: Library, id: Long, play: (List<TrackEntity>, Int)
                 ArtImage(a.artPath, Modifier.fillMaxWidth(0.7f).aspectRatio(1f))
                 Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(a.artist + (if (a.year > 0) " · ${a.year}" else "") + " · ${tracks.size} canciones", color = Nocturno.Muted)
-                FilledTonalButton(onClick = { play(tracks, 0) }, enabled = tracks.isNotEmpty()) { Text("Reproducir") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { play(tracks, 0) }, enabled = tracks.isNotEmpty()) { Text("Reproducir") }
+                    if (cloudTracks.isNotEmpty()) {
+                        if (downloaded < cloudTracks.size) OutlinedButton(onClick = { library.downloads.enqueue(cloudTracks) }) { Text("Descargar") }
+                        if (downloaded > 0) OutlinedButton(onClick = { library.downloads.remove(cloudTracks) }) { Text("Quitar descarga") }
+                    }
+                }
+                if (cloudTracks.isNotEmpty()) Text(
+                    "Sin conexión: $downloaded de ${cloudTracks.size} descargadas" + if (dl.active) " · descargando…" else "",
+                    color = Nocturno.Muted, fontSize = 12.sp,
+                )
                 Spacer(Modifier.height(6.dp))
             }
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
             if (discs && (i == 0 || tracks[i - 1].disc != t.disc)) Text("Disco ${t.disc}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            SongRow(t, showAlbum = false) { play(tracks, i) }
+            SongRow(t, showAlbum = false, offline = t.id in offline) { play(tracks, i) }
         }
     }
 }

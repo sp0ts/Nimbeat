@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 data class AlbumRow(val id: Long, val title: String, val artist: String, val year: Int, val artPath: String?, val tracks: Int)
 data class ArtistRow(val id: Long, val name: String, val albums: Int, val tracks: Int)
+data class OfflineUsage(val files: Int, val bytes: Long)
 data class SourceRow(val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int)
 
 @Dao
@@ -32,6 +33,7 @@ interface LibraryDao {
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId AND location = :location") fun instance(sourceId: Long, location: String): InstanceEntity?
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId AND folder = :folder") fun folderInstances(sourceId: Long, folder: String): List<InstanceEntity>
     @Query("DELETE FROM instances WHERE sourceId = :sourceId AND location IN (:locations)") fun deleteInstances(sourceId: Long, locations: List<String>)
+    @Query("SELECT * FROM instances WHERE id = :id") fun instanceById(id: Long): InstanceEntity?
     @Query("SELECT * FROM instances WHERE trackId = :trackId") fun instancesOf(trackId: Long): List<InstanceEntity>
     @Query("""SELECT COUNT(*) FROM instances i JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId
               WHERE i.sourceId = :sourceId AND i.folder = :folder AND a.artPath IS NOT NULL""")
@@ -94,6 +96,20 @@ interface LibraryDao {
     fun search(query: String): Flow<List<TrackEntity>>
 
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
+
+    // ------------------------------------------------------------------ descargas (D-47)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertOffline(o: OfflineEntity)
+    @Query("DELETE FROM offline WHERE instanceId = :instanceId") fun deleteOffline(instanceId: Long)
+    @Query("SELECT * FROM offline WHERE instanceId IN (:instanceIds)") fun offlineOf(instanceIds: List<Long>): List<OfflineEntity>
+    @Query("SELECT * FROM offline WHERE instanceId = :instanceId") fun offline(instanceId: Long): OfflineEntity?
+    @Query("SELECT path FROM offline") fun offlinePaths(): List<String>
+    /** Pistas con al menos una copia descargada vigente. */
+    @Query("SELECT DISTINCT i.trackId FROM offline o JOIN instances i ON i.id = o.instanceId WHERE o.rev = i.rev AND i.trackId IS NOT NULL")
+    fun offlineTrackIds(): Flow<List<Long>>
+    @Query("SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline") fun offlineUsage(): Flow<OfflineUsage>
+    /** Pistas del álbum que tienen alguna copia en la nube (las que tiene sentido descargar). */
+    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind != 'LOCAL'")
+    fun albumCloudTrackIds(albumId: Long): Flow<List<Long>>
 }
 
 data class LocationRev(val location: String, val rev: String)

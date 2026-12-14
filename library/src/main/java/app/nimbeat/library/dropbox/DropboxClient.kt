@@ -160,9 +160,36 @@ class DropboxClient(
         }.also { partialBytes.addAndGet(it.size.toLong()) }
     }
 
-    /** El archivo entero a [target] (pasando por un temporal), para reproducir. Tiene prioridad sobre el escaneo. */
-    suspend fun downloadTo(pathOrId: String, target: File) {
+    /**
+     * Desde [offset] hasta el final del archivo, para el streaming (2c): [consume] lee el cuerpo mientras llega y
+     * puede cortar cuando quiera. Tiene prioridad sobre el escaneo.
+     */
+    suspend fun fetchFrom(pathOrId: String, offset: Long, consume: (java.io.InputStream) -> Unit) {
         playbackDownloads.incrementAndGet()
+        try {
+            call("files/download", contentHost, { b ->
+                b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId)))
+                    .apply { if (offset > 0) header("Range", "bytes=$offset-") }
+                    .post(EMPTY)
+            }) { resp ->
+                val body = resp.body ?: throw IOException("Dropbox respondió sin contenido")
+                body.byteStream().use { input ->
+                    // un servidor que ignora Range manda todo: se salta hasta donde se pidió
+                    if (offset > 0 && resp.code != 206) {
+                        var left = offset
+                        while (left > 0) { val s = input.skip(left); if (s <= 0) { if (input.read() < 0) break; left-- } else left -= s }
+                    }
+                    consume(input)
+                }
+            }
+        } finally {
+            playbackDownloads.decrementAndGet()
+        }
+    }
+
+    /** El archivo entero a [target] (pasando por un temporal). [priority]: para reproducir (el escaneo espera). */
+    suspend fun downloadTo(pathOrId: String, target: File, priority: Boolean = true) {
+        if (priority) playbackDownloads.incrementAndGet()
         try {
             val tmp = File(target.path + ".part")
             call("files/download", contentHost, { b ->
@@ -182,7 +209,7 @@ class DropboxClient(
             }
             if (!tmp.renameTo(target)) { tmp.delete(); throw IOException("No se pudo guardar ${target.name}") }
         } finally {
-            playbackDownloads.decrementAndGet()
+            if (priority) playbackDownloads.decrementAndGet()
         }
     }
 

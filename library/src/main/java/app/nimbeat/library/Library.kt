@@ -3,8 +3,10 @@ package app.nimbeat.library
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import app.nimbeat.library.db.InstanceEntity
+import app.nimbeat.library.db.LibraryDao
 import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
@@ -17,6 +19,7 @@ import app.nimbeat.library.scan.LibrarySource
 import app.nimbeat.library.scan.LocalFolderSource
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
+import app.nimbeat.library.stream.StreamCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,9 +53,31 @@ class Library(
     private val art = ArtStore(context)
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     val dropbox = DropboxConnector(context, dropboxAppKey, credentials, http)
-    private val remote = RemoteCache(File(context.cacheDir, "remote"))
+    private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    /** Caché de streaming (D-47): canciones escuchadas, hasta el límite elegido. */
+    val streamCache = StreamCache(context, File(context.cacheDir, "stream"), prefs.getLong(CACHE_LIMIT, DEFAULT_CACHE_MB) shl 20)
     private val scanner = Scanner(db, art)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Descargas para escuchar sin conexión (D-47). */
+    val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
+        if (s.kind == SourceKind.DROPBOX) { inst, target -> dropbox.client(s.account).downloadTo(inst.location, target, priority = false) } else null
+    }
+
+    init {
+        scope.launch {
+            File(context.cacheDir, "remote").deleteRecursively()   // la caché provisional de la 2b
+            runCatching { downloads.cleanup() }
+        }
+    }
+
+    /** Límite de la caché de streaming en MB (se aplica ya, borrando lo menos usado si sobra). */
+    var streamCacheLimitMb: Long
+        get() = prefs.getLong(CACHE_LIMIT, DEFAULT_CACHE_MB)
+        set(mb) {
+            prefs.edit().putLong(CACHE_LIMIT, mb).apply()
+            streamCache.maxBytes = mb shl 20
+            scope.launch { streamCache.prune() }
+        }
     private val jobs = HashMap<Long, Job>()
 
     private val _scans = MutableStateFlow<Map<Long, ScanState>>(emptyMap())
@@ -142,42 +167,66 @@ class Library(
         }
         _scans.update { it - sourceId }
         art.prune(dao.artPaths())
+        downloads.cleanup()
     }
 
     /** Búsqueda por palabras (prefijos): "beat abb" encuentra "Abbey Road" de The Beatles. */
     fun search(text: String) = dao.search(ftsQuery(text))
 
     /**
-     * Las canciones listas para reproducir, cada una con su mejor copia (D-53): por ahora la de mayor calidad
-     * entre las fuentes que se pueden abrir. Las descargas y la velocidad de la fuente llegan en la 2c.
+     * Las canciones listas para reproducir, cada una con su copia elegida (D-53): primero la que está en el
+     * teléfono (archivo local o descarga vigente), después la de mayor calidad; a igual calidad, la local.
      */
-    suspend fun playables(tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {
+    suspend fun playables(tracks: List<TrackEntity>): List<Playable> = playablesFrom(dao, tracks)
+
+    internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {
         val kinds = dao.sources().associate { it.id to it.kind }
-        // a igual calidad, la del teléfono: no hay que descargar nada
-        val order = quality.thenBy { kinds[it.sourceId] == SourceKind.LOCAL }
         tracks.mapNotNull { t ->
-            val best = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }.maxWithOrNull(order) ?: return@mapNotNull null
-            Playable(t.id, best.uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder)
+            val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
+            val offline = validOffline(dao, instances)
+            val onDevice = { i: InstanceEntity -> kinds[i.sourceId] == SourceKind.LOCAL || i.id in offline }
+            val best = instances.maxWithOrNull(compareBy(onDevice).then(QUALITY).thenBy { kinds[it.sourceId] == SourceKind.LOCAL })
+                ?: return@mapNotNull null
+            val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
+            Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder)
         }
     }
 
-    private val quality = compareBy<InstanceEntity>({ it.format in LOSSLESS }, { it.sampleRate.toLong() * maxOf(it.bitDepth, 1) }, { it.bitrateKbps })
+    /** instancia → archivo descargado, solo las descargas que siguen al día con la nube y existen. */
+    private fun validOffline(dao: LibraryDao, instances: List<InstanceEntity>): Map<Long, String> {
+        if (instances.isEmpty()) return emptyMap()
+        val byId = instances.associateBy { it.id }
+        return dao.offlineOf(instances.map { it.id })
+            .filter { o -> byId[o.instanceId]?.rev == o.rev && File(o.path).exists() }
+            .associate { it.instanceId to it.path }
+    }
 
     /**
-     * Lo que el motor puede abrir para una copia: la misma URI si está en el teléfono; si está en la nube, una copia
-     * entera en la caché, descargada ahora si hace falta. Provisional hasta el streaming de la 2c. Null si no se pudo.
+     * Un descriptor para que el motor abra una copia de la nube: la descarga si existe; si no, streaming (2c): se lee
+     * mientras baja, desde la caché si ya se escuchó entera. Null si no se pudo (sin conexión, sin permiso).
      */
-    suspend fun openable(uri: Uri): Uri? {
-        if (uri.scheme != DropboxSource.SCHEME) return uri
+    suspend fun open(uri: Uri): ParcelFileDescriptor? {
+        if (uri.scheme != DropboxSource.SCHEME) return null
         val sourceId = uri.authority?.toLongOrNull() ?: return null
         val id = uri.pathSegments.firstOrNull() ?: return null
         return withContext(Dispatchers.IO) {
             val s = dao.source(sourceId) ?: return@withContext null
             val inst = dao.instance(sourceId, id) ?: return@withContext null
+            validOffline(dao, listOf(inst))[inst.id]?.let { return@withContext ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY) }
             val ext = inst.path.substringAfterLast('.', "bin").lowercase()
-            remote.get("$sourceId|$id|${inst.rev}", ext) { target -> dropbox.client(s.account).downloadTo(id, target) }?.let(Uri::fromFile)
+            val client = dropbox.client(s.account)
+            try {
+                streamCache.open(streamKey(inst), ext, inst.size) { offset, consume -> client.fetchFrom(id, offset, consume) }
+            } catch (e: java.io.IOException) {
+                null
+            }
         }
     }
+
+    /** Ocupación de la caché de streaming en bytes. */
+    suspend fun streamCacheUsed(): Long = withContext(Dispatchers.IO) { streamCache.usedBytes() }
+
+    fun clearStreamCache() = scope.launch { streamCache.clear() }
 
     private fun dropboxListing(sourceId: Long) = File(context.filesDir, "dropbox/$sourceId.list")
 
@@ -196,5 +245,11 @@ class Library(
     companion object {
         fun ftsQuery(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString(" ") { "$it*" }
         private val LOSSLESS = setOf("FLAC", "WAV", "W64", "AIFF", "ALAC", "APE", "WV", "TTA", "DSF", "DFF")
+        /** Calidad de una copia: sin pérdida, después frecuencia × bits, después bitrate. */
+        val QUALITY = compareBy<InstanceEntity>({ it.format in LOSSLESS }, { it.sampleRate.toLong() * maxOf(it.bitDepth, 1) }, { it.bitrateKbps })
+        /** Identifica una versión concreta de un archivo de la nube en la caché. */
+        fun streamKey(i: InstanceEntity) = "${i.sourceId}|${i.location}|${i.rev}"
+        private const val CACHE_LIMIT = "streamCacheMb"
+        const val DEFAULT_CACHE_MB = 2048L
     }
 }

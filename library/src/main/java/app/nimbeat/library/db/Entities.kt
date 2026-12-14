@@ -121,3 +121,19 @@ data class TrackArtistEntity(val trackId: Long, val role: Int, val artistId: Lon
 @Fts4(contentEntity = TrackEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)   // sin tildes ni mayúsculas
 @Entity(tableName = "tracks_fts")
 data class TrackFts(val title: String, val artist: String, val album: String, val albumArtist: String)
+
+/**
+ * Una copia descargada para escuchar sin conexión (D-47): el archivo entero de una instancia de la nube, en el
+ * almacenamiento de la app. Vale mientras la [rev] coincida con la de la instancia.
+ */
+@Entity(
+    tableName = "offline",
+    foreignKeys = [ForeignKey(entity = InstanceEntity::class, parentColumns = ["id"], childColumns = ["instanceId"], onDelete = ForeignKey.CASCADE)],
+)
+data class OfflineEntity(
+    @PrimaryKey val instanceId: Long,
+    val path: String,
+    val rev: String,
+    val size: Long,
+    val addedAt: Long,
+)

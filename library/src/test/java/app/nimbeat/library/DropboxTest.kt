@@ -242,25 +242,6 @@ class DropboxTest {
         }
     }
 
-    @Test fun remoteCacheDownloadsOnceAndEvictsOldest() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val dir = File(context.cacheDir, "remote-test").also { it.deleteRecursively() }
-        val cache = RemoteCache(dir, maxBytes = 250)
-        val count = AtomicInteger()
-        val got = (1..3).map {
-            async { cache.get("k1", "flac") { f -> count.incrementAndGet(); delay(50); f.writeBytes(ByteArray(100)) } }
-        }.awaitAll()
-        assertEquals(1, count.get())
-        assertTrue(got.all { it != null && it == got[0] })
-        got[0]!!.setLastModified(1_000_000)
-        cache.get("k2", "flac") { it.writeBytes(ByteArray(100)) }!!.setLastModified(2_000_000)
-        assertNotNull(cache.get("k3", "flac") { it.writeBytes(ByteArray(100)) })
-        // 300 bytes > 250: se fue la más vieja (k1)
-        assertEquals(2, dir.listFiles()!!.size)
-        assertFalse(got[0]!!.exists())
-        assertEquals(null, cache.get("k4", "flac") { throw java.io.IOException("sin red") })
-    }
-
     /**
      * Rendimiento con una red lenta (200 ms por pedido): 20 álbumes de 4 FLAC con portada incrustada de 300 KB.
      * Cada canción debe costar un solo pedido (más la portada de la primera de cada carpeta) y las carpetas se

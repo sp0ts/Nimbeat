@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
 class NimbeatApp : Application() {
     val library: Library by lazy { Library(this, BuildConfig.DROPBOX_APP_KEY) }
-    val player: Player by lazy { Player(this).also { it.openable = library::openable } }
+    val player: Player by lazy { Player(this).also { it.openRemote = library::open } }
 
     override fun onCreate() {
         super.onCreate()

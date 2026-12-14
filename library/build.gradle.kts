@@ -14,6 +14,9 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // Los esquemas exportados sirven para probar las migraciones.
+    sourceSets.getByName("test").assets.srcDir("$projectDir/schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -47,4 +50,5 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.room.testing)
 }

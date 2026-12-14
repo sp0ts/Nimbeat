@@ -1,15 +1,18 @@
 package app.nimbeat.library.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
     entities = [SourceEntity::class, InstanceEntity::class, AlbumEntity::class, ArtistEntity::class, TrackEntity::class,
-        TrackArtistEntity::class, TrackFts::class],
-    version = 1,
+        TrackArtistEntity::class, TrackFts::class, OfflineEntity::class],
+    version = 2,
     exportSchema = true,
+    // 2: descargas sin conexión (fase 2c). Las migraciones conservan la biblioteca: no hay que volver a escanear.
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao
@@ -17,7 +20,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context): LibraryDatabase =
             Room.databaseBuilder(context, LibraryDatabase::class.java, "library.db")
-                // Mientras dure la fase 2, un cambio de esquema reconstruye el índice (se vuelve a escanear).
+                // Solo si no hay migración (volver a una versión anterior): se reconstruye el índice y se vuelve a escanear.
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

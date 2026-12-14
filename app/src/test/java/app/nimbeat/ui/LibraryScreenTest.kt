@@ -6,7 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -85,11 +88,17 @@ class LibraryScreenTest {
         compose.onNodeWithText(text).assertIsDisplayed()
     }
 
+    private fun scrollTo(text: String) {
+        compose.waitForIdle()
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(text))
+        see(text)
+    }
+
     @Test fun libraryPagesRender() {
         val context = compose.activity
         val library = Library(context, "clave", MemoryCredentials())
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Música", root = "x"))
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/M", account = "a"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
                 "Soda Stereo/Canción Animal/01.flac" to flac("TITLE=(En) El Séptimo Día", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=1", "DATE=1990"),
                 "Soda Stereo/Canción Animal/02.flac" to flac("TITLE=Té Para Tres (feat. Andrea Álvarez)", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2"),
@@ -104,21 +113,30 @@ class LibraryScreenTest {
         see("Agregar carpeta")
         see("Conectar Dropbox")
         see("5 canciones · versión provisional de la fase 2")
-        see("Canción Animal")
+        see("Almacenamiento")
+        shot("0-inicio")
+        scrollTo("Canción Animal")
         shot("1-albumes")
 
+        scrollTo("Artistas")
         compose.onNodeWithText("Artistas").performClick()
+        scrollTo("Gustavo Cerati")
         see("Gustavo Cerati")
         shot("2-artistas")
 
+        scrollTo("Canciones")
         compose.onNodeWithText("Canciones").performClick()
+        scrollTo("Tabú")
         see("Tabú")
         shot("3-canciones")
 
+        scrollTo("Álbumes")
         compose.onNodeWithText("Álbumes").performClick()
-        see("Canción Animal")
+        scrollTo("Canción Animal")
         compose.onNodeWithText("Canción Animal").performClick()
         see("Reproducir")
+        see("Descargar")
+        see("Sin conexión: 0 de 2 descargadas")
         see("(En) El Séptimo Día")
         shot("4-album")
     }
