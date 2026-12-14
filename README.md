@@ -38,3 +38,4 @@ engine/src/test/cpp/run.sh
 - Lector de etiquetas (`library/src/main/java/app/nimbeat/library/tags/`) y respaldo por ruta (`PathTags.kt`): portados de [Mod Aurora](https://github.com/sp0ts/ModAurora), fork de [Aurora](https://github.com/nessli420/aurora), Apache 2.0. Cada archivo portado lo indica en su encabezado. Cambios de Nimbeat: DFF, ISRC, MusicBrainz (UFID) y otro paquete.
 - Cliente de Dropbox (`library/src/main/java/app/nimbeat/library/dropbox/DropboxAuth.kt` y `DropboxClient.kt`): portado de Mod Aurora, Apache 2.0, con la misma indicación en el encabezado.
 - [Room](https://developer.android.com/jetpack/androidx/releases/room), AndroidX, Media3 y [OkHttp](https://square.github.io/okhttp/): Apache 2.0.
+- Tipografías [Manrope](https://github.com/googlefonts/manrope) y [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (`app/src/main/res/font/`): SIL Open Font License 1.1. Los textos de las licencias están en `docs/licencias/`.

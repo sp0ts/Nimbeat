@@ -2,7 +2,10 @@ package app.nimbeat.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -25,4 +28,32 @@ object TransportIcons {
         moveTo(6f, 6f); lineTo(8f, 6f); lineTo(8f, 18f); lineTo(6f, 18f); close()
     }
     val Stop = icon("stop") { moveTo(7f, 7f); lineTo(17f, 7f); lineTo(17f, 17f); lineTo(7f, 17f); close() }
+}
+
+/** Íconos de línea de la maqueta (D-121): trazos SVG de 24 × 24 que se tiñen con el color del texto. */
+object LineIcons {
+    private fun circle(cx: Float, cy: Float, r: Float) = "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
+
+    private fun icon(name: String, width: Float, vararg d: String): ImageVector {
+        val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        d.forEach {
+            b.addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = width,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }
+        return b.build()
+    }
+
+    val Home = icon("inicio", 1.8f, "M3 11 12 4l9 7v9H15v-6H9v6H3z")
+    val Library = icon("biblioteca", 1.8f, "M5 4v16M10 4v16M15 5l4 15")
+    val Playing = icon("reproduciendo", 2f, "M5 10v4M9 6v12M13 9v6M17 4v16M21 10v4")
+    val Search = icon("buscar", 1.8f, circle(11f, 11f, 7f), "m20 20-4-4")
+    val Settings = icon("ajustes", 1.8f, "M4 7h9M19 7h1M4 17h3M13 17h7", circle(16f, 7f, 2.5f), circle(10f, 17f, 2.5f))
+    val Back = icon("volver", 2f, "M15 5l-7 7 7 7")
+    val Chevron = icon("abrir", 2.2f, "M9 6l6 6-6 6")
+    val Cloud = icon("nube", 1.8f, "M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z")
+    val Phone = icon("telefono", 1.8f, "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 18h2")
+    val Plus = icon("agregar", 2f, "M12 5v14M5 12h14")
+    val Dac = icon("dac", 1.8f, "M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z", circle(15f, 12f, 2.5f), "M7 10h3M7 14h3")
+    val Folder = icon("carpeta", 1.8f, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
+    val Close = icon("cerrar", 2f, "M6 6l12 12M18 6 6 18")
 }

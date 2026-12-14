@@ -1,0 +1,310 @@
+package app.nimbeat.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nimbeat.library.Library
+import app.nimbeat.library.db.OfflineUsage
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.SourceRow
+import app.nimbeat.library.dropbox.DropboxAccount
+import app.nimbeat.library.dropbox.DropboxConnector
+import app.nimbeat.library.dropbox.DropboxFolderListing
+import app.nimbeat.library.dropbox.DropboxSource
+import app.nimbeat.library.scan.ScanState
+
+/** Cuerpo de un submenú con su cabecera y el relleno de la maqueta. */
+@Composable
+internal fun SubPage(
+    title: String, onBack: () -> Unit, step: String? = null, stepColor: androidx.compose.ui.graphics.Color = Nb.accent,
+    subtitle: String? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { Column(Modifier.padding(start = 0.dp)) { SubpageHeader(title, onBack, step, stepColor, subtitle) } }
+        content()
+    }
+}
+
+// ---------------------------------------------------------------- 01 Fuentes y cuentas
+
+@Composable
+internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPage) -> Unit) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val scans by library.scans.collectAsState()
+    val login by library.dropbox.state.collectAsState()
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) library.addLocalFolder(uri)
+    }
+    val connectDropbox = {
+        val url = library.dropbox.begin(chooseAccount = sources.any { it.kind == SourceKind.DROPBOX })
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        Unit
+    }
+    val local = sources.filter { it.kind == SourceKind.LOCAL }
+    val cloud = sources.filter { it.kind != SourceKind.LOCAL }
+    SubPage("Fuentes y cuentas", onBack, step = "01",
+        subtitle = "De dónde sale tu música. Nimbeat lee las etiquetas y arma la biblioteca; los archivos no se tocan.") {
+        if (local.isNotEmpty()) item { SectionLabel("En el teléfono", Modifier.padding(top = 0.dp)) }
+        local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(SettingsPage.Source(s.id)) }, onReconnect = connectDropbox) } }
+        if (cloud.isNotEmpty()) item { SectionLabel("Nube", Modifier.padding(top = 0.dp)) }
+        cloud.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(SettingsPage.Source(s.id)) }, onReconnect = connectDropbox) } }
+        item {
+            when (val l = login) {
+                DropboxConnector.State.Waiting -> NbCard(padding = 12.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Esperando el login de Dropbox en el navegador…", color = Nb.soft, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextAction("Cancelar", { library.dropbox.reset() })
+                    }
+                }
+                DropboxConnector.State.Working -> NbCard(padding = 12.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
+                        Text("Conectando con Dropbox…", color = Nb.soft, fontSize = 13.sp)
+                    }
+                }
+                is DropboxConnector.State.Failed -> Banner(l.message)
+                is DropboxConnector.State.Choose -> DropboxFolderDialog(library, l.account)
+                DropboxConnector.State.Idle -> Unit
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                AddButton("Agregar carpeta del teléfono", { picker.launch(null) })
+                AddButton("Conectar Dropbox", connectDropbox)
+                if (login is DropboxConnector.State.Failed) Actions { TextAction("Cerrar el aviso", { library.dropbox.reset() }) }
+                if (sources.size > 1) Actions { TextAction("Actualizar todo", { library.scanAll() }) }
+                Text("Servidores (Navidrome, Jellyfin, Plex), OneDrive y Google Drive llegan en la fase 7.",
+                    fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.phase) {
+    ScanState.Phase.LISTING -> "Buscando archivos… ${scan.done}"
+    ScanState.Phase.READING -> "Leyendo etiquetas: ${scan.done} de ${scan.total}"
+    ScanState.Phase.DONE -> "Listo: ${scan.detail}" + if (scan.total > 0) " (${scan.total} leídos)" else " (sin cambios)"
+    ScanState.Phase.CANCELLED, ScanState.Phase.ERROR -> scan.detail
+    null -> "${thousands(s.files)} archivos" + (s.lastError?.let { " · último error: $it" } ?: "")
+}
+
+private fun sourceTitle(s: SourceRow) = if (s.kind == SourceKind.LOCAL) s.name else "Dropbox · ${s.name}"
+
+@Composable
+private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptions: () -> Unit, onReconnect: () -> Unit) {
+    NbCard(spacing = 6.dp) {
+        SourceHeading(s)
+        ScanLines(s, scan)
+        Actions {
+            if (scan?.running == true) TextAction("Cancelar", { library.cancel(s.id) }) else TextAction("Actualizar", { library.scan(s.id) })
+            TextAction("Opciones", onOptions)
+            if (needsReconnect(s, scan)) TextAction("Reconectar", onReconnect)
+        }
+    }
+}
+
+private fun needsReconnect(s: SourceRow, scan: ScanState?) =
+    s.kind == SourceKind.DROPBOX && scan?.running != true && (s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT)
+
+@Composable
+private fun SourceHeading(s: SourceRow) {
+    val cloud = s.kind != SourceKind.LOCAL
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(if (cloud) LineIcons.Cloud else LineIcons.Phone, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f)) {
+            Text(sourceTitle(s), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (cloud) s.root.ifEmpty { "/" } else "Carpeta del teléfono", fontFamily = Mono, fontSize = 11.sp, color = Nb.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ScanLines(s: SourceRow, scan: ScanState?) {
+    Text(scanStatus(s, scan), fontSize = 13.sp, color = if (scan?.phase == ScanState.Phase.ERROR) Nb.warn else Nb.soft)
+    if (scan?.phase == ScanState.Phase.READING && scan.total > 0) {
+        ThinProgress(scan.done.toFloat() / scan.total, color = if (s.kind == SourceKind.LOCAL) Nb.phone else Nb.cloud)
+        Text("Los álbumes aparecen mientras se leen. Si se corta, sigue donde quedó.", fontSize = 12.sp, color = Nb.muted)
+    } else if (scan?.running == true) ThinProgress(null, color = if (s.kind == SourceKind.LOCAL) Nb.phone else Nb.cloud)
+}
+
+/** 01 › una fuente: su estado, cómo se organiza (D-122) y quitarla. */
+@Composable
+internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(null)
+    val scans by library.scans.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    val s = sources?.firstOrNull { it.id == id }
+    if (sources != null && s == null) {   // se quitó: vuelve a la lista
+        androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    SubPage(if (s == null) "" else if (s.kind == SourceKind.LOCAL) "Carpeta" else "Dropbox", onBack, step = "01") {
+        if (s == null) return@SubPage
+        val scan = scans[s.id]
+        item {
+            NbCard(spacing = 6.dp) {
+                SourceHeading(s)
+                ScanLines(s, scan)
+                Actions {
+                    if (scan?.running == true) TextAction("Cancelar", { library.cancel(s.id) }) else TextAction("Actualizar", { library.scan(s.id) })
+                }
+            }
+        }
+        item {
+            Text("Solo para esta fuente. Cambiar una opción reordena al instante, sin volver a escanear.",
+                fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        }
+        item {
+            OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.", soon = "3B") {
+                Segmented(listOf("Etiquetas", "Carpetas"), 0, {})
+                OptionNote("Lo que dicen los archivos. Con Carpetas (Artista/Álbum/NN - Título) la biblioteca de la nube aparece en segundos.")
+            }
+        }
+        item {
+            OptionCard("Portada", "Cuál usar primero. Si falta, se usa la otra.", soon = "3B") {
+                Segmented(listOf("Imagen de la carpeta", "Incrustada"), 0, {})
+                OptionNote("cover, folder, front o album en la carpeta del álbum.")
+            }
+        }
+        item {
+            Column(Modifier.padding(top = 6.dp)) {
+                Actions {
+                    TextAction(if (confirm) "¿Seguro? Quitar" else "Quitar esta fuente", { if (confirm) library.remove(s.id) else confirm = true }, color = Nb.danger)
+                    if (confirm) TextAction("No", { confirm = false })
+                }
+                Text("Las canciones descargadas de esta fuente también se borran. Tus archivos no se tocan.",
+                    fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+/** Elegir la carpeta de música dentro de Dropbox, navegando desde la raíz. */
+@Composable
+private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
+    var path by rememberSaveable { mutableStateOf("") }
+    val listing by produceState<Result<DropboxFolderListing>?>(null, path) {
+        value = null
+        value = runCatching { library.dropboxFolders(account.accountId, path) }
+    }
+    AlertDialog(
+        onDismissRequest = { library.cancelDropbox(account.accountId) },
+        containerColor = Nb.surface,
+        title = { Text("Carpeta de música", color = Nb.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${account.displayName} · ${account.email}", color = Nb.muted, fontSize = 12.sp)
+                Text(path.ifEmpty { "/ (todo Dropbox)" }, fontFamily = Mono, fontWeight = FontWeight.Bold, color = Nb.text, fontSize = 13.sp)
+                val r = listing
+                when {
+                    r == null -> CircularProgressIndicator(Modifier.size(24.dp), color = Nb.accent)
+                    r.isFailure -> Text("No se pudo leer la carpeta: ${r.exceptionOrNull()?.message}", color = Nb.warn, fontSize = 13.sp)
+                    else -> {
+                        val l = r.getOrThrow()
+                        if (l.audioFiles > 0) Text("${l.audioFiles} canciones directamente aquí (más las de las subcarpetas)", color = Nb.muted, fontSize = 12.sp)
+                        LazyColumn(Modifier.height(300.dp)) {
+                            if (path.isNotEmpty()) item {
+                                Text("↑ Subir", color = Nb.accent, modifier = Modifier.fillMaxWidth()
+                                    .clickable { path = path.substringBeforeLast('/', "") }.padding(vertical = 10.dp))
+                            }
+                            items(l.folders.size) { i ->
+                                val f = l.folders[i]
+                                Row(Modifier.fillMaxWidth().clickable { path = f.path }.padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(LineIcons.Folder, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+                                    Text(f.name, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (l.folders.isEmpty()) item { Text("Sin subcarpetas", color = Nb.muted, fontSize = 13.sp) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { library.addDropbox(account, path) }) { Text("Usar esta carpeta", color = Nb.accent) } },
+        dismissButton = { TextButton(onClick = { library.cancelDropbox(account.accountId) }) { Text("Cancelar", color = Nb.soft) } },
+    )
+}
+
+// ---------------------------------------------------------------- 03 Descargas y caché
+
+private val CACHE_OPTIONS = listOf(1024L, 2048L, 5120L, 10240L)
+
+@Composable
+internal fun StoragePage(library: Library, onBack: () -> Unit) {
+    val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
+    val dl by library.downloads.state.collectAsState()
+    var limit by remember { mutableStateOf(library.streamCacheLimitMb) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val used by produceState(0L, refresh, dl.done, limit) { value = library.streamCacheUsed() }
+    SubPage("Descargas y caché", onBack, step = "03", subtitle = "Lo que Nimbeat guarda en el teléfono para la música de la nube.") {
+        item {
+            OptionCard("Sin conexión", "Álbumes descargados con Descargar en su página. Android no los borra y no cuentan en el límite de la caché.") {
+                Text("${usage.files} canciones · ${bytes(usage.bytes)}", fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
+                if (dl.active) {
+                    Text("Descargando ${dl.current} · faltan ${dl.queued}", color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ThinProgress(null)
+                }
+                if (dl.failed > 0) Text("No se pudieron descargar ${dl.failed}: ${dl.lastError}", color = Nb.warn, fontSize = 12.sp)
+            }
+        }
+        item {
+            OptionCard("Caché de lo escuchado", "Lo que se reproduce desde la nube queda guardado para la próxima vez. Al llenarse se borra lo menos escuchado.") {
+                Row {
+                    Text("Usado", fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+                    Text("${bytes(used)} de ${limit / 1024} GB", fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
+                }
+                ThinProgress(if (limit > 0) used.toFloat() / (limit shl 20) else 0f)
+                Spacer(Modifier.height(4.dp))
+                Text("Límite", fontSize = 12.sp, color = Nb.muted)
+                Segmented(CACHE_OPTIONS.map { "${it / 1024} GB" }, CACHE_OPTIONS.indexOf(limit).coerceAtLeast(0), { i ->
+                    limit = CACHE_OPTIONS[i]; library.streamCacheLimitMb = limit; refresh++
+                })
+                Actions { TextAction("Vaciar caché", { library.clearStreamCache(); refresh++ }) }
+            }
+        }
+        item {
+            OptionCard("Descargar solo con Wi-Fi", "Y la calidad de las descargas.", soon = "Fase 8") {}
+        }
+    }
+}
+

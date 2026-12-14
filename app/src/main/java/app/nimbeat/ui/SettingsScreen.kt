@@ -1,0 +1,283 @@
+package app.nimbeat.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nimbeat.BuildConfig
+import app.nimbeat.library.Library
+import app.nimbeat.library.db.OfflineUsage
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.Names
+import app.nimbeat.player.Player
+
+/** Las páginas de Ajustes (D-121). La cadena "Del archivo al oído" va de 01 a 07; el resto es "La app". */
+sealed interface SettingsPage {
+    data object Main : SettingsPage
+    data object Sources : SettingsPage
+    data class Source(val id: Long) : SettingsPage
+    data object Library : SettingsPage
+    data object Storage : SettingsPage
+    data object Playback : SettingsPage
+    data object Engine : SettingsPage
+    data object Outputs : SettingsPage
+    data object Appearance : SettingsPage
+    data object Diagnostics : SettingsPage
+    data object About : SettingsPage
+}
+
+@Composable
+fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigation, onCopy: () -> Unit, onShare: () -> Unit) {
+    val open: (SettingsPage) -> Unit = { nav.settings += it }
+    val back: () -> Unit = { nav.back() }
+    when (val page = nav.settings.last()) {
+        SettingsPage.Main -> SettingsMain(library, player, open)
+        SettingsPage.Sources -> SourcesPage(library, back, open)
+        is SettingsPage.Source -> SourcePage(library, page.id, back)
+        SettingsPage.Library -> LibrarySettingsPage(ui, back, onSources = { open(SettingsPage.Sources) })
+        SettingsPage.Storage -> StoragePage(library, back)
+        SettingsPage.Playback -> PlaybackPage(player, back)
+        SettingsPage.Engine -> EnginePage(back)
+        SettingsPage.Outputs -> OutputsPage(player, back)
+        SettingsPage.Appearance -> AppearancePage(ui, back)
+        SettingsPage.Diagnostics -> DiagnosticsPage(player, back, onCopy, onShare)
+        SettingsPage.About -> AboutPage(back)
+    }
+}
+
+/** Una entrada del buscador de ajustes: dónde está y con qué palabras se encuentra. */
+private class Entry(val title: String, val where: String, val words: String, val page: SettingsPage)
+
+private val INDEX = listOf(
+    Entry("Agregar carpeta del teléfono", "01 Fuentes y cuentas", "fuente local almacenamiento escanear", SettingsPage.Sources),
+    Entry("Conectar Dropbox", "01 Fuentes y cuentas", "nube cuenta login escanear actualizar", SettingsPage.Sources),
+    Entry("Organizar por etiquetas o carpetas", "01 Fuentes y cuentas › una fuente", "carpetas etiquetas tags rapido", SettingsPage.Sources),
+    Entry("Portada de la carpeta o incrustada", "01 Fuentes y cuentas › una fuente", "cover caratula imagen arte", SettingsPage.Sources),
+    Entry("Artistas del álbum o de cada canción", "02 Biblioteca", "artista invitados aparece en featuring", SettingsPage.Library),
+    Entry("Biblioteca al abrir la app", "02 Biblioteca", "unificada ultima inicio", SettingsPage.Library),
+    Entry("Canciones repetidas", "02 Biblioteca", "duplicados copias emparejar unir", SettingsPage.Library),
+    Entry("Descargas sin conexión", "03 Descargas y caché", "offline descargar avion espacio", SettingsPage.Storage),
+    Entry("Límite de la caché", "03 Descargas y caché", "cache streaming espacio vaciar gb", SettingsPage.Storage),
+    Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),
+    Entry("Otras apps y llamadas", "04 Reproducción", "foco audio llamada pausar retomar notificaciones", SettingsPage.Playback),
+    Entry("Pausar al desconectar", "04 Reproducción", "audifonos bluetooth desconectar", SettingsPage.Playback),
+    Entry("Gapless", "04 Reproducción", "sin pausa encadenar", SettingsPage.Playback),
+    Entry("ReplayGain", "04 Reproducción", "normalizar volumen ganancia", SettingsPage.Playback),
+    Entry("Remuestreo", "05 Motor", "soxr frecuencia khz sample rate", SettingsPage.Engine),
+    Entry("DSD a PCM", "05 Motor", "dsd dop nativo convertir", SettingsPage.Engine),
+    Entry("Dither", "05 Motor", "volumen software bits", SettingsPage.Engine),
+    Entry("Modo de salida", "07 Salidas", "exclusivo compartido sistema automatico usb dac bit perfect", SettingsPage.Outputs),
+    Entry("Volumen", "07 Salidas", "volumen dac software exclusivo", SettingsPage.Outputs),
+    Entry("DSD nativo o DoP", "07 Salidas", "dsd dop nativo", SettingsPage.Outputs),
+    Entry("Reloj del DAC", "07 Salidas", "reloj clock fuente avanzado", SettingsPage.Outputs),
+    Entry("Paleta de colores", "Apariencia", "tema color nocturno medianoche bosque ambar vino grafito oled", SettingsPage.Appearance),
+    Entry("Color según la portada", "Apariencia", "color portada acento", SettingsPage.Appearance),
+    Entry("Informe y registro", "Diagnóstico", "log error copiar compartir informe", SettingsPage.Diagnostics),
+    Entry("Versión y licencias", "Acerca de", "version licencia ffmpeg soxr", SettingsPage.About),
+)
+
+@Composable
+private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = Names.key(query)
+    val hits = remember(q) { if (q.isBlank()) emptyList() else INDEX.filter { e -> q.split(' ').all { it in Names.key(e.title + " " + e.words + " " + e.where) } } }
+    val count by remember { library.dao.trackCount() }.collectAsState(0)
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
+    val cacheUsed by produceState(0L) { value = library.streamCacheUsed() }
+    val cacheLimit = library.streamCacheLimitMb shl 20
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
+        item { ScreenTitle("Ajustes") }
+        item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Buscar un ajuste (ej. DSD, caché, reloj)") }
+        if (q.isNotBlank()) {
+            item { SectionLabel(if (hits.isEmpty()) "Sin resultados" else "Resultados") }
+            items(hits, key = { it.title }) { e ->
+                NbCard(onClick = { open(e.page) }, padding = 14.dp, spacing = 2.dp, modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                    Text(e.where, fontSize = 12.sp, color = Nb.soft)
+                }
+            }
+            return@LazyColumn
+        }
+        item {
+            Spacer(Modifier.height(14.dp))
+            OutputTile(player) { open(SettingsPage.Outputs) }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tile("Biblioteca", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Sources) }) {
+                    Text(thousands(count), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    Text((if (count == 1) "canción" else "canciones") + " · " + plural(sources.size, "fuente", "fuentes"), fontSize = 12.sp, color = Nb.soft)
+                }
+                Tile("Espacio", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Ring(if (cacheLimit > 0) cacheUsed.toFloat() / cacheLimit else 0f)
+                        Column {
+                            Text(bytes(cacheUsed + usage.bytes), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                            Text("en uso", fontSize = 11.sp, color = Nb.soft)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionLabel("Del archivo al oído") }
+        item {
+            val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
+            val nodes = listOf(
+                Node("01", "Fuentes y cuentas", sources.joinToString { if (it.kind == SourceKind.LOCAL) "Teléfono" else "Dropbox" }.ifEmpty { "Agrega carpetas del teléfono o Dropbox" }, SettingsPage.Sources),
+                Node("02", "Biblioteca", "Artistas, al abrir, canciones repetidas", SettingsPage.Library),
+                Node("03", "Descargas y caché", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
+                Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
+                Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
+                Node("06", "Ecualizador", "Apagado · llega en la fase 5", null, Nb.muted),
+                Node("07", "Salidas", player.output.label + if (exclusive && player.dacName != null) " · ${player.dacName}" else "", SettingsPage.Outputs, Nb.good),
+            )
+            Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
+        }
+        item { SectionLabel("La app") }
+        item {
+            val apps = listOf(
+                AppItem("Apariencia", Nb.palette.name, SettingsPage.Appearance),
+                AppItem("Diagnóstico", "Informe y registro", SettingsPage.Diagnostics),
+                AppItem("Copia de ajustes", "Exportar e importar · fase 8", null),
+                AppItem("Acerca de", "${BuildConfig.VERSION_NAME} · licencias", SettingsPage.About),
+                AppItem("Letras", "Fase 8", null),
+                AppItem("Android Auto", "Y widgets · fase 8", null),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                apps.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { a ->
+                            Tile(null, Modifier.weight(1f).alpha(if (a.page == null) 0.6f else 1f), onClick = a.page?.let { p -> { open(p) } }, padding = 12.dp) {
+                                Text(a.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                                Text(a.detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class Node(val step: String, val title: String, val detail: String, val page: SettingsPage?, val color: Color? = null)
+private class AppItem(val title: String, val detail: String, val page: SettingsPage?)
+
+@Composable
+private fun ChainNode(n: Node, last: Boolean, greenLine: Boolean, onClick: () -> Unit) {
+    val ring = n.color ?: Nb.accent
+    val enabled = n.page != null
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).alpha(if (enabled) 1f else 0.65f)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = n.title, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.width(36.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            StepBadge(n.step, ring, 36.dp)
+            Box(Modifier.weight(1f).heightIn(min = 10.dp).width(2.dp)
+                .background(if (last) Color.Transparent else if (greenLine) Nb.good.copy(alpha = 0.3f) else Nb.selected))
+        }
+        Row(Modifier.weight(1f).padding(top = 1.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(n.title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Text(n.detail, fontSize = 12.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (enabled) Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.padding(top = 10.dp).size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun Tile(
+    label: String?, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, color: Color = Nb.surface,
+    labelColor: Color = Nb.muted, padding: androidx.compose.ui.unit.Dp = 14.dp, content: @Composable () -> Unit,
+) {
+    NbCard(modifier, onClick = onClick, color = color, radius = 18.dp, padding = padding, spacing = 4.dp) {
+        if (label != null) Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = labelColor)
+        content()
+    }
+}
+
+/** "Sonando en": la salida actual y si la ruta es bit-perfect. */
+@Composable
+private fun OutputTile(player: Player, onClick: () -> Unit) {
+    val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
+    val level = player.path?.level
+    val good = level?.tone == Player.Tone.GOOD
+    val name = player.dacName?.takeIf { exclusive } ?: if (player.output == Player.Output.SYSTEM) "Android" else player.output.label
+    val detail = when {
+        exclusive -> "USB directo · exclusivo · volumen ${player.volumeMode.label.lowercase()}"
+        player.output == Player.Output.SHARED -> "Por Android, a la frecuencia del archivo"
+        player.output == Player.Output.AUTO -> "Automático: compartido hasta que haga falta exclusivo"
+        else -> "La salida que elija Android"
+    }
+    val tint = if (good) Nb.good else Nb.accent
+    Tile("Sonando en", Modifier.fillMaxWidth(), onClick = onClick, color = if (good) Color(0xFF13231C) else Nb.surface, labelColor = tint) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, fontSize = 13.sp, color = Nb.soft, maxLines = 2)
+            }
+            if (level != null) MonoPill("● " + level.label.lowercase(), color = toneColor(level.tone), background = toneColor(level.tone).copy(alpha = 0.14f))
+        }
+    }
+}
+
+@Composable
+private fun Ring(fraction: Float) {
+    val track = Nb.surface2
+    val fill = Nb.accent
+    Canvas(Modifier.size(40.dp)) {
+        val w = 6.dp.toPx()
+        val inset = w / 2
+        val arc = Size(size.width - w, size.height - w)
+        drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(w))
+        drawArc(fill, -90f, 360f * fraction.coerceIn(0f, 1f), false, Offset(inset, inset), arc, style = Stroke(w))
+    }
+}
+
+internal fun thousands(n: Int) = "%,d".format(n).replace(',', '.')
+
+internal fun bytes(b: Long): String = when {
+    b >= 1L shl 30 -> "%.1f GB".format(b / (1024.0 * 1024 * 1024)).replace('.', ',')
+    else -> "${b shr 20} MB"
+}
+

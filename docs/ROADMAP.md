@@ -107,9 +107,12 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 
 **Maqueta visual ✅ (aprobada 2026-12-14):** Inicio, Biblioteca, Álbum, Artista, Buscar, Reproductor E, Cola, Ruta de señal, Ajustes (tablero + cadena) con sus submenús y opciones por fuente. Paleta Nocturno, Manrope + JetBrains Mono para los datos técnicos. Decisiones D-121 y D-122.
 
-**3a. Sistema de diseño y navegación ⬜:** tipografía, colores y componentes; 6 paletas (D-102); menú inferior Inicio · Biblioteca · Reproduciendo · Buscar · Ajustes con minirreproductor (D-121); Ajustes como tablero + cadena con buscador y el molde de submenú; Fuentes y cuentas con opciones por fuente, Biblioteca, Descargas y caché, Reproducción, Motor, Salidas por dispositivo y Apariencia (D-121, D-122).
+**3a. Sistema de diseño y navegación 🟦 (dev17, por probar):** tipografía Manrope + JetBrains Mono, 6 paletas que se cambian al instante (D-102), componentes del molde de submenú; menú inferior Inicio · Biblioteca · Reproduciendo · Buscar · Ajustes con minirreproductor (D-121); Ajustes como tablero + cadena con buscador; submenús Fuentes y cuentas (con la página de cada fuente), Biblioteca, Descargas y caché, Reproducción, Motor, Salidas, Apariencia, Diagnóstico y Acerca de (D-121, D-122). Inicio, Buscar y Reproduciendo quedan en versión provisional hasta la 3b-3d.
+- Funcionan ya: paletas, artistas del álbum o de cada canción, pausa larga (5/15/30 min o nunca), pausar con otras apps, retomar tras una llamada, pausar al desconectar, límite de caché, y todo lo de Salidas que ya existía.
+- En gris con su fase: organizar por y portada por fuente, al abrir y canciones repetidas (3b); color según la portada (3c); ReplayGain, filtro de remuestreo y ecualizador (fase 5); copia de ajustes, solo Wi-Fi, letras y Android Auto (fase 8).
+- Corregido de paso: los avisos de "audífonos desconectados" y "DAC USB desconectado" nunca se registraban (desde la 1a), porque el reproductor los registraba antes de crearlos.
 
-**3b. Biblioteca y Buscar ⬜:** álbumes, artistas, canciones y carpetas con orden y filtros; páginas de álbum y artista (con *Aparece en*); selector de biblioteca (D-105, D-106); búsqueda agrupada; estados vacío, escaneando, sin conexión y error.
+**3b. Biblioteca y Buscar ⬜:** álbumes, artistas, canciones y carpetas con orden y filtros; organizar por etiquetas o carpetas y portada por fuente, al abrir y canciones repetidas (D-122); páginas de álbum y artista (con *Aparece en*); selector de biblioteca (D-105, D-106); búsqueda agrupada; estados vacío, escaneando, sin conexión y error.
 
 **3c. Reproductor ⬜:** pantalla de reproducción E (D-121) con chip de calidad que abre la ruta de señal; cola editable (reordenar, quitar, reproducir a continuación); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como botones que se activan en sus fases.
 
@@ -120,6 +123,7 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 - Cast SDK: emisor, cola remota y conversión de DSD a PCM.
 - UPnP: descubrimiento SSDP, control AVTransport y RenderingControl, y negociación de formatos.
 - Selector de salida unificado: dispositivo, USB, Cast o DLNA.
+- Perfiles por dispositivo en Ajustes › Salidas (D-121): cada DAC, audífono o equipo recuerda su modo, volumen y DSD.
 
 ## Fase 5: Ecualizador ⬜
 - Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61).

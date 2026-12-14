@@ -17,7 +17,7 @@ import app.nimbeat.ui.NimbeatTheme
 import app.nimbeat.ui.RootScreen
 import com.google.common.util.concurrent.ListenableFuture
 
-/** Pantallas provisionales de las fases 1 y 2: la interfaz de verdad llega en la fase 3. */
+/** La única actividad: la interfaz es Compose (D-121) y el reproductor vive en la aplicación. */
 class MainActivity : ComponentActivity() {
     private lateinit var player: Player
     private var controller: ListenableFuture<MediaController>? = null
@@ -28,9 +28,11 @@ class MainActivity : ComponentActivity() {
         player = (application as NimbeatApp).player
         // Conectarse a la sesión crea el servicio: así, al reproducir, Media3 lo pasa a primer plano (D-16).
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
+        val app = application as NimbeatApp
+        val ui = app.ui   // antes del tema: carga la paleta guardada
         setContent {
             NimbeatTheme {
-                RootScreen((application as NimbeatApp).library, player, onCopy = ::copyReport, onShare = ::shareReport)
+                RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport)
             }
         }
     }

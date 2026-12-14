@@ -6,11 +6,13 @@ import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
+import app.nimbeat.ui.UiSettings
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
 class NimbeatApp : Application() {
     val library: Library by lazy { Library(this, BuildConfig.DROPBOX_APP_KEY) }
+    val ui: UiSettings by lazy { UiSettings(this) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open } }
 
     override fun onCreate() {

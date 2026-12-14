@@ -132,13 +132,23 @@ class Player(private val context: Context) {
     var ended by mutableStateOf(false); private set
     val meta = mutableStateMapOf<Uri, TrackMeta>()
     var message by mutableStateOf<String?>(null); private set
+
+    // Ajustes › Reproducción (D-116, D-121). Se guardan al cambiarlos.
+    /** Minutos en pausa antes de cerrar la salida; 0 = nunca (D-29). */
+    var longPauseMinutes by mutableStateOf(5); private set
+    /** Pausar cuando otra app empieza a reproducir (pérdida definitiva del foco). */
+    var pauseOnOtherApp by mutableStateOf(true); private set
+    /** Retomar solo tras una interrupción corta (llamada, asistente, navegador). */
+    var resumeAfterInterruption by mutableStateOf(true); private set
+    /** Pausar al desconectar audífonos, Bluetooth o el DAC en Compartido/Sistema. */
+    var pauseOnDisconnect by mutableStateOf(true); private set
     val log = mutableStateListOf<String>()
 
     val current: Track? get() = queue.getOrNull(index)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val ops = Mutex()   // una operación del motor a la vez (abrir, saltar, avanzar)
-    private val engine = NativeEngine()
+    private val engine by lazy { NativeEngine() }   // perezoso: las pruebas de la interfaz en el PC no cargan el motor nativo
     private val usb = UsbDac(context)
     private val am = context.getSystemService(AudioManager::class.java)
     private val mixer = AndroidMixer(am)
@@ -185,7 +195,10 @@ class Player(private val context: Context) {
         volumeMode = runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO)
         dsdPref = runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO)
         exclusiveVolume = prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f)
-        registerListeners()
+        longPauseMinutes = prefs.getInt("longPauseMinutes", 5).takeIf { it in LONG_PAUSE_OPTIONS } ?: 5
+        pauseOnOtherApp = prefs.getBoolean("pauseOnOtherApp", true)
+        resumeAfterInterruption = prefs.getBoolean("resumeAfterInterruption", true)
+        pauseOnDisconnect = prefs.getBoolean("pauseOnDisconnect", true)
     }
 
     // ---------------------------------------------------------------- cola
@@ -276,14 +289,26 @@ class Player(private val context: Context) {
         if (playing && !paused) setPausedState(true)
     }
 
+    fun setLongPause(minutes: Int) {
+        require(minutes in LONG_PAUSE_OPTIONS)
+        longPauseMinutes = minutes
+        prefs.edit().putInt("longPauseMinutes", minutes).apply()
+        if (playing && paused) setPausedState(true)   // vuelve a contar con el nuevo tiempo
+    }
+
+    fun changePauseOnOtherApp(v: Boolean) { pauseOnOtherApp = v; prefs.edit().putBoolean("pauseOnOtherApp", v).apply() }
+    fun changeResumeAfterInterruption(v: Boolean) { resumeAfterInterruption = v; prefs.edit().putBoolean("resumeAfterInterruption", v).apply() }
+    fun changePauseOnDisconnect(v: Boolean) { pauseOnDisconnect = v; prefs.edit().putBoolean("pauseOnDisconnect", v).apply() }
+
     private fun setPausedState(p: Boolean) {
         paused = p
         engine.setPaused(p)
         if (p) resumeOnFocus = false
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
-        longPause = if (p && playing) scope.launch {
-            delay(LONG_PAUSE_MS)
+        val wait = longPauseMinutes * 60_000L
+        longPause = if (p && playing && wait > 0) scope.launch {
+            delay(wait)
             ops.withLock { if (playing && paused) suspendOutput() }
         } else null
     }
@@ -295,7 +320,7 @@ class Player(private val context: Context) {
         resumeAt = at
         suspended = true
         abandonFocus()
-        add("Pausa larga", "La salida se cerró tras ${LONG_PAUSE_MS / 60000} min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
+        add("Pausa larga", "La salida se cerró tras $longPauseMinutes min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
     }
 
     /** Suena o está por sonar (no cuenta la pausa). */
@@ -387,12 +412,13 @@ class Player(private val context: Context) {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 hasFocus = false
-                if (playing && !paused) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                if (playing && !paused && pauseOnOtherApp) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
                 resumeOnFocus = false
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing && !paused) {
                 pause()
-                resumeOnFocus = true   // después de pause(), que lo borra
+                resumeOnFocus = resumeAfterInterruption   // después de pause(), que lo borra
                 add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
@@ -1154,7 +1180,7 @@ class Player(private val context: Context) {
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
-            if (playing && !paused && playingOutput != Output.EXCLUSIVE) {
+            if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE) {
                 pause()
                 add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
             }
@@ -1172,6 +1198,10 @@ class Player(private val context: Context) {
         ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_EXPORTED)
         am.registerAudioDeviceCallback(devices, null)
     }
+
+    // Va después de declarar los receptores: Kotlin inicializa en el orden del archivo. Antes se registraban desde el
+    // primer init, cuando todavía eran null, y Android no entregaba ni "audífonos desconectados" ni "DAC desconectado".
+    init { registerListeners() }
 
     /**
      * Nadie usa Nimbeat (la app se cerró sin reproducir): se cierra la salida y el DAC vuelve a Android.
@@ -1223,7 +1253,7 @@ class Player(private val context: Context) {
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
         const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
-        const val LONG_PAUSE_MS = 5 * 60_000L                   // D-29: pausa larga que cierra la salida
+        val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
         fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))
