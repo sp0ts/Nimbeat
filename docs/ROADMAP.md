@@ -143,14 +143,14 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **dev25 (guía `docs/fase5/PRUEBAS-dev25.md`; D-129):** imagen de los artistas: lo elegido a mano (un álbum suyo o una foto), internet si se activa (MusicBrainz verifica con tus canciones; foto de fanart.tv con tu clave o de Wikidata) y, si no, mosaico de 2 o 4 álbumes o el último álbum.
 - **Siguiente, sin aprobar todavía:** nombre editable para cada biblioteca; usar el identificador de MusicBrainz de las etiquetas para los artistas.
 
-## Fase 6: Playlists unificadas e importación ⬜
-- Motor de emparejamiento (D-52), con pantalla para revisar y vincular canciones sin emparejar.
-- Playlists unificadas; importar M3U y las playlists de los servidores.
-- Importar desde **Spotify, Tidal y Apple Music** (D-55).
-- Elección de la mejor copia al reproducir (D-53).
+## Fase 6: Playlists unificadas e importación 🧪 (dev26, D-130)
+- **6a. Arreglos:** búsqueda de fotos de artistas con reintentos (el HTTP 503 de la dev25) y por identificador de MusicBrainz; contador de artistas; nombre editable de cada biblioteca; opción "Copia que suena" (D-53).
+- **6b. Playlists:** crear, editar y reordenar; Me gusta como lista; importar M3U/M3U8/PLS del teléfono y de Dropbox; emparejamiento (D-52, D-130) con vínculo a mano.
+- **6c. Importar de servicios:** CSV (Exportify, TuneMyMusic, Soundiiz), Spotify y Tidal con la app propia del usuario. Apple Music por CSV. Sin probar todavía contra los servicios reales.
+- Las playlists de servidores (Navidrome, Jellyfin, Plex) pasan a la fase 7.
 
 ## Fase 7: Más fuentes ⬜
-Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
+Navidrome/Subsonic → Jellyfin → Plex (con sus playlists) → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
 ## Fase 8: Pulido y publicación ⬜
 - Detección de MQA (D-31), letras sincronizadas, Android Auto y widgets.
