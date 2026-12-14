@@ -1126,6 +1126,169 @@ static void testPosition() {
     printf("  Posición en tiempo de la pista (remuestreo, gapless, seek, DSD → PCM, latencia): error máximo %.2f ms\n", worst * 1000);
 }
 
+// ---------------------------------------------------------------- fase 5: ecualizador, crossfeed, balance y ReplayGain
+
+static std::string makeFlacMeta(const std::string& name, const std::vector<int32_t>& s, int rate, int bits, const std::string& meta) {
+    std::string wav = tmpDir + "/" + name + ".wav", flac = tmpDir + "/" + name + ".flac";
+    writeFile(wav, makeWav(s, 2, rate, bits));
+    if (!ffmpegConvert(wav, flac, "-c:a flac " + meta)) { fprintf(stderr, "No se pudo generar %s\n", flac.c_str()); failures++; }
+    return flac;
+}
+
+static DspConfig eqOf(std::initializer_list<EqBand> bands, double preamp) {
+    DspConfig c;
+    c.eqOn = true;
+    c.preampDb = preamp;
+    for (const EqBand& b : bands) c.band[c.bands++] = b;
+    return c;
+}
+
+static std::vector<int32_t> playWith(const std::string& path, Engine& e) {
+    int fd = open(path.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    e.setOutputBits(24);
+    return drain(e, 1u << 24);
+}
+
+static void testEqResponse() {
+    const int rate = 48000;
+    const EqBand peak{EqType::Peak, 1000, 6, 1.41}, shelf{EqType::LowShelf, 120, -4, 0.7}, hp{EqType::HighPass, 30, 0, 0.707};
+    const DspConfig cfg = eqOf({peak, shelf, hp}, -6);
+    double worst = 0;
+    for (double f : {60.0, 250.0, 1000.0, 2500.0, 9000.0}) {
+        const double amp = 0.25;
+        std::string path = makeFlac("eq" + std::to_string((int)f), sine(rate, rate, f, amp, 24), rate, 24);
+        Engine e;
+        e.setDsp(cfg);
+        auto out = playWith(path, e);
+        CHECK(out.size() == (size_t)rate * 2);
+        if (out.size() != (size_t)rate * 2) return;
+        const Tone t = fitTone(out, 0, rate / 4, rate, f, rate);
+        const double got = 20 * log10(t.amp / amp);
+        double want = cfg.preampDb;
+        for (int i = 0; i < cfg.bands; ++i) want += biquadDb(biquadFor(cfg.band[i], rate), f, rate);
+        worst = std::max(worst, fabs(got - want));
+        if (fabs(got - want) > 0.02) fprintf(stderr, "ecualizador a %.0f Hz: %.3f dB, se esperaba %.3f\n", f, got, want);
+    }
+    CHECK(worst <= 0.02);
+    printf("  Ecualizador (pico, shelf y paso alto, preamp −6): la curva medida coincide con la calculada (error máx. %.4f dB)\n", worst);
+}
+
+static void testEqFlatIsBitPerfect() {
+    const int rate = 96000;
+    auto ref = refSignal(48000, 2, 24, rate);
+    std::string path = makeFlac("eqflat", ref, rate, 24);
+    Engine e;
+    e.setDsp(eqOf({{EqType::Peak, 100, 0, 1}, {EqType::Peak, 1000, 0, 1}, {EqType::LowShelf, 80, 0, 0.7}}, 0));
+    auto out = playWith(path, e);
+    bool exact = out.size() == ref.size();
+    for (size_t i = 0; exact && i < out.size(); ++i) exact = out[i] == (int32_t)((uint32_t)ref[i] << 8);
+    CHECK(exact);
+    printf("  Ecualizador en plano: no toca la señal (bit a bit)\n");
+}
+
+static void testEqChangeWithoutClick() {
+    const int rate = 48000;
+    const double f = 200, amp = 0.4;
+    std::string path = makeFlac("eqclick", sine(rate, rate, f, amp, 24), rate, 24);
+    Engine e;
+    int fd = open(path.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    e.setOutputBits(24);
+    auto a = drain(e, rate * 3 / 10);
+    e.setDsp(eqOf({{EqType::Peak, f, 6, 1}}, 0));   // +6 dB justo donde está el tono, a mitad de la canción
+    auto b = drain(e, rate * 4 / 10);
+    e.setDsp(DspConfig{});                           // y de vuelta a apagado
+    auto c = drain(e, rate);
+    std::vector<int32_t> all = a;
+    all.insert(all.end(), b.begin(), b.end());
+    all.insert(all.end(), c.begin(), c.end());
+    CHECK(all.size() == (size_t)rate * 2);
+    // Pendiente máxima de un seno de amplitud 2·amp: un salto (clic) la superaría con creces.
+    const double limit = 2 * amp * 2 * M_PI * f / rate * 1.15;
+    double worst = 0;
+    for (size_t i = 2; i < all.size(); i += 2) worst = std::max(worst, fabs((all[i] - all[i - 2]) / 2147483648.0));
+    CHECK(worst <= limit);
+    const Tone mid = fitTone(all, 0, rate * 4 / 10, rate * 7 / 10, f, rate);
+    CHECK(fabs(20 * log10(mid.amp / amp) - 6) < 0.05);
+    printf("  Cambiar la curva sonando: sin clics (pendiente máx. %.4f, límite %.4f) y +6 dB exactos tras el fundido\n", worst, limit);
+}
+
+static void testBalanceAndCrossfeed() {
+    const int rate = 48000;
+    {   // balance a la derecha: la izquierda baja a la mitad
+        std::string path = makeFlac("bal", sine(rate, rate, 440, 0.3, 24), rate, 24);
+        Engine e;
+        DspConfig c; c.balance = 0.5;
+        e.setDsp(c);
+        auto out = playWith(path, e);
+        const Tone l = fitTone(out, 0, 4800, rate, 440, rate), r = fitTone(out, 1, 4800, rate, 440, rate);
+        CHECK(fabs(l.amp / r.amp - 0.5) < 0.001 && fabs(r.amp - 0.3) < 0.001);
+        printf("  Balance 50 %% a la derecha: izquierda %.3f, derecha %.3f\n", l.amp, r.amp);
+    }
+    // Crossfeed medio (Chu Moy, 6 dB): una señal solo en la izquierda llega a la derecha −6 dB en graves y casi nada en agudos.
+    for (double f : {80.0, 8000.0}) {
+        std::vector<int32_t> s;
+        const double full = (double)((1 << 23) - 1);
+        for (int i = 0; i < rate; ++i) { s.push_back((int32_t)lrint(0.3 * full * sin(2 * M_PI * f * i / rate))); s.push_back(0); }
+        std::string path = makeFlac("xf" + std::to_string((int)f), s, rate, 24);
+        Engine e;
+        DspConfig c; c.crossfeed = 2;
+        e.setDsp(c);
+        auto out = playWith(path, e);
+        const Tone l = fitTone(out, 0, 9600, rate, f, rate), r = fitTone(out, 1, 9600, rate, f, rate);
+        const double cross = 20 * log10(r.amp / l.amp);
+        if (f < 100) CHECK(cross > -7.0 && cross < -5.0); else CHECK(cross < -14.0);
+        printf("  Crossfeed medio a %.0f Hz: el canal opuesto recibe %.1f dB\n", f, cross);
+    }
+}
+
+static void testReplayGain() {
+    const int rate = 44100;
+    const double amp = 0.2;
+    auto tone = sine(rate, rate, 1000, amp, 24);
+    std::string tagged = makeFlacMeta("rg", tone, rate, 24,
+        "-metadata REPLAYGAIN_TRACK_GAIN='-6.02 dB' -metadata REPLAYGAIN_TRACK_PEAK=0.2 "
+        "-metadata REPLAYGAIN_ALBUM_GAIN='-12.04 dB' -metadata REPLAYGAIN_ALBUM_PEAK=0.25");
+    std::string loud = makeFlacMeta("rgloud", tone, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+12 dB' -metadata REPLAYGAIN_TRACK_PEAK=0.4");
+    std::string plain = makeFlac("rgplain", tone, rate, 24);
+    {
+        int fd = open(tagged.c_str(), O_RDONLY);
+        Engine e;
+        const std::string info = e.openFile(fd, 1);
+        close(fd);
+        CHECK(info.find("\"rgTrack\":-6.02") != std::string::npos && info.find("\"rgAlbum\":-12.04") != std::string::npos);
+    }
+    struct Case { const std::string* path; int mode; double untagged; double want; const char* what; };
+    const Case cases[] = {
+        {&tagged, 1, 0, -6.02, "pista"}, {&tagged, 2, 0, -12.04, "álbum"},
+        {&loud, 1, 0, 20 * log10(1 / 0.4), "pista +12 dB limitada por el pico"},
+        {&plain, 1, -3, -3, "sin etiquetas (−3 dB)"},
+    };
+    for (const Case& k : cases) {
+        Engine e;
+        e.setReplayGain(k.mode, k.untagged, true);
+        auto out = playWith(*k.path, e);
+        const double got = 20 * log10(fitTone(out, 0, 4410, rate, 1000, rate).amp / amp);
+        CHECK(fabs(got - k.want) < 0.01);
+        printf("  ReplayGain %s: %.2f dB (se esperaba %.2f)\n", k.what, got, k.want);
+    }
+    {   // apagado: bit a bit
+        Engine e;
+        e.setReplayGain(0, -3, true);
+        auto out = playWith(tagged, e);
+        bool exact = out.size() == tone.size();
+        for (size_t i = 0; exact && i < out.size(); ++i) exact = out[i] == (int32_t)((uint32_t)tone[i] << 8);
+        CHECK(exact);
+    }
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1151,6 +1314,11 @@ int main() {
     testPcmThenDsdSameWire();
     testPosition();
     testVolume();
+    testEqResponse();
+    testEqFlatIsBitPerfect();
+    testEqChangeWithoutClick();
+    testBalanceAndCrossfeed();
+    testReplayGain();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

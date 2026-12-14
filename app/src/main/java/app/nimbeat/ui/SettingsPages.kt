@@ -119,8 +119,25 @@ internal fun PlaybackPage(player: Player, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard("ReplayGain", "Iguala el volumen entre canciones o álbumes con las etiquetas de ganancia.", soon = "Fase 5") {
-                Segmented(listOf("Apagado", "Canción", "Álbum"), 0, {})
+            OptionCard("ReplayGain", "Iguala el volumen entre canciones con las etiquetas de ganancia de los archivos. No hace falta volver a escanear.") {
+                val modes = Player.RgMode.entries
+                Segmented(modes.map { it.label }, player.rgMode.ordinal, { player.changeReplayGain(mode = modes[it]) })
+                OptionNote(when (player.rgMode) {
+                    Player.RgMode.OFF -> "Apagado: el volumen de cada archivo queda como viene (bit-perfect)."
+                    Player.RgMode.TRACK -> "Cada canción a un volumen parecido. Activarlo quita el bit-perfect."
+                    Player.RgMode.ALBUM -> "Cada álbum a un volumen parecido, respetando las diferencias dentro del álbum. Quita el bit-perfect."
+                    Player.RgMode.AUTO -> "El del álbum si escuchas un álbum en orden; el de cada canción en aleatorio o con canciones sueltas" +
+                        (if (player.albumInOrder()) " (ahora: álbum)." else " (ahora: canción).") + " Quita el bit-perfect."
+                })
+                if (player.rgMode != Player.RgMode.OFF) {
+                    Text("Canciones sin etiquetas", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                    val opts = listOf(0.0, -3.0, -6.0, -9.0)
+                    Segmented(opts.map { if (it == 0.0) "0 dB" else "−${(-it).toInt()} dB" }, opts.indexOf(player.rgUntaggedDb).coerceAtLeast(0),
+                        { player.changeReplayGain(untaggedDb = opts[it]) })
+                    SwitchLine("Evitar saturación", "Si subir la ganancia haría saturar el pico, sube solo hasta el límite.",
+                        player.rgPreventClip, { player.changeReplayGain(preventClip = it) })
+                    OptionNote("Se aplica en un segundo (lo que ya estaba en la cola sigue igual). No se aplica al DSD nativo ni al DoP.")
+                }
             }
         }
     }

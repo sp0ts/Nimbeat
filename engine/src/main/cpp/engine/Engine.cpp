@@ -57,6 +57,10 @@ std::string Engine::formatJson(const SourceFormat& s) {
         .num("channels", s.channels).num("bits", s.bitsPerSample).num("seconds", seconds)
         .boolean("lossless", s.lossless).boolean("floatSource", s.floatSource).num("bitrate", s.bitrate);
     if (dsd) j.num("dsdMultiple", s.sampleRate / 44100);
+    if (!std::isnan(s.rgTrackGain)) j.num("rgTrack", s.rgTrackGain);
+    if (!std::isnan(s.rgAlbumGain)) j.num("rgAlbum", s.rgAlbumGain);
+    if (s.rgTrackPeak > 0) j.num("rgTrackPeak", s.rgTrackPeak);
+    if (s.rgAlbumPeak > 0) j.num("rgAlbumPeak", s.rgAlbumPeak);
     j.end();
     return j.text();
 }
@@ -95,6 +99,7 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
         error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
         return false;
     }
+    dsp_.reset();   // salida nueva: filtros limpios (el consumidor está detenido)
     dsdMode_ = mode;
     caps_ = caps;
     wire_ = wireFor(src_, mode, caps);
@@ -431,6 +436,7 @@ void Engine::endOfTrack() {
     if (conv_ && !keepConv) {
         std::vector<int32_t> tail;
         conv_->drain(tail);
+        applyGain(nullptr, tail);   // la cola del filtro: con la ganancia de la pista que termina
         writeOut(tail);
     }
     std::lock_guard<std::mutex> g(mu_);
@@ -485,6 +491,7 @@ void Engine::decodeLoop() {
         }
         bool eof = false;
         decodeChunk(*cur_, out, eof);
+        if (!eof) applyGain(&cur_->format(), out);
         if (eof) {
             // Con conversión, vaciar el filtro corta la continuidad con la pista siguiente. Si la app todavía no la
             // entregó (pistas cortas), se espera mientras queden más de 200 ms en la cola.
@@ -567,7 +574,8 @@ size_t Engine::pull(int32_t* out, size_t frames) {
 
 void Engine::setVolume(double gain) { volTarget_ = std::clamp(gain, 0.0, 1.0); }
 
-// Consumidor. Al 100 % (y sin rampa en curso) no toca nada: bit-perfect.
+// Consumidor. Al 100 %, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect.
+// Si no, pasa a doble precisión: DSP (ecualizador, crossfeed, balance), volumen y dither TPDF de ±1 LSB de la salida.
 void Engine::applyVolume(int32_t* out, size_t frames) {
     const double target = volTarget_.load(std::memory_order_relaxed);
     if (target != gainGoal_) {
@@ -575,7 +583,9 @@ void Engine::applyVolume(int32_t* out, size_t frames) {
         gainLeft_ = rampLen_;
         gainInc_ = (target - gain_) / rampLen_;
     }
-    if (gain_ == 1.0 && gainLeft_ == 0) return;
+    const bool dsp = wire_.sampleRate > 0 && dsp_.update(wire_.sampleRate);
+    const bool rg = rgMode_.load(std::memory_order_relaxed) != 0;   // ya aplicado al decodificar: aquí solo falta el dither
+    if (gain_ == 1.0 && gainLeft_ == 0 && !dsp && !rg) return;
     const uint32_t ch = wire_.channels;
     const uint32_t bits = std::clamp<uint32_t>(outBits_.load(std::memory_order_relaxed), 8, 32);
     const double lsb = std::ldexp(1.0, 32 - (int)bits);
@@ -584,19 +594,85 @@ void Engine::applyVolume(int32_t* out, size_t frames) {
         rng_ ^= rng_ >> 12; rng_ ^= rng_ << 25; rng_ ^= rng_ >> 27;
         return (double)((rng_ * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
     };
-    for (size_t f = 0; f < frames; ++f) {
-        if (gainLeft_ > 0) {
-            gain_ += gainInc_;
-            if (--gainLeft_ == 0) gain_ = gainGoal_;
+    if (!dsp && !rg) {   // solo volumen (como antes)
+        for (size_t f = 0; f < frames; ++f) {
+            if (gainLeft_ > 0) {
+                gain_ += gainInc_;
+                if (--gainLeft_ == 0) gain_ = gainGoal_;
+            }
+            if (gain_ == 1.0 && gainLeft_ == 0) break;   // la rampa llegó al 100 %: el resto pasa intacto
+            for (uint32_t c = 0; c < ch; ++c) {
+                int32_t& v = out[f * ch + c];
+                double q = std::nearbyint((double)v * gain_ / lsb + uniform() - uniform());
+                q = std::clamp(q, minQ, maxQ);
+                v = (int32_t)(q * lsb);
+            }
         }
-        if (gain_ == 1.0 && gainLeft_ == 0) break;   // la rampa llegó al 100 %: el resto pasa intacto
-        for (uint32_t c = 0; c < ch; ++c) {
-            int32_t& v = out[f * ch + c];
-            // Ganancia en doble precisión y dither TPDF de ±1 LSB de la salida antes de redondear.
-            double q = std::nearbyint((double)v * gain_ / lsb + uniform() - uniform());
-            q = std::clamp(q, minQ, maxQ);
-            v = (int32_t)(q * lsb);
+        return;
+    }
+    constexpr double kIn = 1.0 / 2147483648.0;
+    const double scale = 2147483648.0 / lsb;
+    if (dbuf_.size() < Dsp::kBlock * ch) dbuf_.resize(Dsp::kBlock * ch);   // solo la primera vez
+    uint64_t clipped = 0;
+    for (size_t done = 0; done < frames;) {
+        const size_t n = std::min(frames - done, Dsp::kBlock);
+        int32_t* o = out + done * ch;
+        double* d = dbuf_.data();
+        for (size_t i = 0; i < n * ch; ++i) d[i] = (double)o[i] * kIn;
+        if (dsp) dsp_.process(d, n, ch);
+        for (size_t f = 0; f < n; ++f) {
+            if (gainLeft_ > 0) {
+                gain_ += gainInc_;
+                if (--gainLeft_ == 0) gain_ = gainGoal_;
+            }
+            for (uint32_t c = 0; c < ch; ++c) {
+                double q = std::nearbyint(d[f * ch + c] * gain_ * scale + uniform() - uniform());
+                if (q > maxQ) { q = maxQ; ++clipped; } else if (q < minQ) { q = minQ; ++clipped; }
+                o[f * ch + c] = (int32_t)(q * lsb);
+            }
         }
+        done += n;
+    }
+    if (clipped) clips_.fetch_add(clipped, std::memory_order_relaxed);
+}
+
+void Engine::setReplayGain(int mode, double untaggedDb, bool preventClip) {
+    rgUntagged_ = untaggedDb;
+    rgClip_ = preventClip;
+    rgMode_ = mode;
+    rgVersion_.fetch_add(1);
+}
+
+// Decodificador: ganancia de la pista (o del álbum) sobre el PCM, en doble precisión y redondeada a 32 bits
+// (el dither a los bits del DAC lo hace el consumidor). No toca DSD nativo ni DoP.
+static bool sameRg(const SourceFormat& a, const SourceFormat& b) {
+    auto eq = [](double x, double y) { return (std::isnan(x) && std::isnan(y)) || x == y; };
+    return eq(a.rgTrackGain, b.rgTrackGain) && eq(a.rgAlbumGain, b.rgAlbumGain) && a.rgTrackPeak == b.rgTrackPeak && a.rgAlbumPeak == b.rgAlbumPeak;
+}
+
+void Engine::applyGain(const SourceFormat* s, std::vector<int32_t>& v) {
+    const int mode = rgMode_.load(std::memory_order_relaxed);
+    if (mode == 0 || wire_.dop || wire_.nativeDsd || v.empty()) { if (mode == 0) rgAppliedDb_ = 0; return; }
+    const uint64_t ver = rgVersion_.load();
+    // La ganancia depende solo de los valores de las etiquetas y de los ajustes: con eso se decide si recalcular.
+    if (s && (ver != rgSeen_ || !sameRg(*s, rgKey_))) {
+        rgKey_ = *s;
+        rgSeen_ = ver;
+        const SourceFormat& k = *s;
+        double g = NAN, peak = 0;
+        if (mode == 2 && !std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
+        else if (!std::isnan(k.rgTrackGain)) { g = k.rgTrackGain; peak = k.rgTrackPeak; }
+        else if (!std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
+        if (std::isnan(g)) { g = rgUntagged_.load(); peak = 0; }
+        double lin = std::pow(10.0, g / 20.0);
+        if (rgClip_.load() && peak > 0 && lin * peak > 1.0) lin = 1.0 / peak;
+        rgGain_ = lin;
+        rgAppliedDb_ = 20 * std::log10(lin);
+    }
+    if (rgGain_ == 1.0) return;
+    for (int32_t& x : v) {
+        const double y = std::nearbyint((double)x * rgGain_);
+        x = (int32_t)std::clamp(y, -2147483648.0, 2147483647.0);
     }
 }
 
@@ -668,7 +744,8 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("trackId", trackId).num("position", position).num("duration", duration)
         .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
         .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
-        .boolean("eof", endState_.load() != kProducing).boolean("finished", ended);
+        .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
+        .num("clips", (unsigned long long)clips_.load()).num("rgDb", rgAppliedDb_.load());
     j.end();
     return j.text();
 }

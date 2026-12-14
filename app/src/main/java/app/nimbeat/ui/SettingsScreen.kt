@@ -59,6 +59,8 @@ sealed interface SettingsPage {
     data object Playback : SettingsPage
     data object Engine : SettingsPage
     data object Outputs : SettingsPage
+    data object Equalizer : SettingsPage
+    data object AutoEq : SettingsPage
     data object Appearance : SettingsPage
     data object Diagnostics : SettingsPage
     data object About : SettingsPage
@@ -76,7 +78,9 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(player, back)
         SettingsPage.Engine -> EnginePage(back)
-        SettingsPage.Outputs -> OutputsPage(player, back)
+        SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) })
+        SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
+        SettingsPage.AutoEq -> AutoEqPage(player, back)
         SettingsPage.Appearance -> AppearancePage(ui, back)
         SettingsPage.Diagnostics -> DiagnosticsPage(player, back, onCopy, onShare)
         SettingsPage.About -> AboutPage(back)
@@ -102,6 +106,10 @@ private val INDEX = listOf(
     Entry("Pausar al desconectar", "04 Reproducción", "audifonos bluetooth desconectar", SettingsPage.Playback),
     Entry("Gapless", "04 Reproducción", "sin pausa encadenar", SettingsPage.Playback),
     Entry("ReplayGain", "04 Reproducción", "normalizar volumen ganancia", SettingsPage.Playback),
+    Entry("Ecualizador", "06 Ecualizador", "eq gráfico paramétrico bandas graves agudos preset curva", SettingsPage.Equalizer),
+    Entry("AutoEQ", "06 Ecualizador", "audifonos corrección autoeq importar equalizer apo parametric", SettingsPage.Equalizer),
+    Entry("Crossfeed", "06 Ecualizador", "crossfeed audifonos bs2b mezcla canales", SettingsPage.Equalizer),
+    Entry("Balance", "06 Ecualizador", "balance izquierda derecha canal oido", SettingsPage.Equalizer),
     Entry("Remuestreo", "05 Motor", "soxr frecuencia khz sample rate", SettingsPage.Engine),
     Entry("DSD a PCM", "05 Motor", "dsd dop nativo convertir", SettingsPage.Engine),
     Entry("Dither", "05 Motor", "volumen software bits", SettingsPage.Engine),
@@ -171,7 +179,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
                 Node("03", "Descargas y caché", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
                 Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
-                Node("06", "Ecualizador", "Apagado · llega en la fase 5", null, Nb.muted),
+                Node("06", "Ecualizador", eqSummary(player), SettingsPage.Equalizer, if (player.dsp.active) Nb.accent else Nb.good),
                 Node("07", "Salidas", player.target?.let { "En ${player.nameOf(it)}" } ?: (player.deviceLabel + if (player.deviceKey != Player.PHONE) " · ${player.output.label}" else ""), SettingsPage.Outputs, Nb.good),
             )
             Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
@@ -200,6 +208,14 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
             }
         }
     }
+}
+
+private fun eqSummary(player: Player): String {
+    val s = player.dsp
+    val parts = listOfNotNull(
+        s.preset.name.takeIf { s.eqActive }, "crossfeed".takeIf { s.crossfeed > 0 }, "balance".takeIf { s.balance != 0.0 },
+    )
+    return (if (parts.isEmpty()) "Apagado" else parts.joinToString(" · ")) + " · ${player.dspOutputName()}"
 }
 
 private class Node(val step: String, val title: String, val detail: String, val page: SettingsPage?, val color: Color? = null)

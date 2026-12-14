@@ -80,16 +80,16 @@ object Formats {
     }
 
     /**
-     * El plan para [s] en un equipo con [caps]. Con [forceConvert] (ajuste del equipo, para los que fallan con algún
-     * formato) siempre se convierte.
+     * El plan para [s] en un equipo con [caps]. Con [forceConvert] (el motivo: el ajuste del equipo para los que fallan
+     * con algún formato, o el ecualizador activo) siempre se convierte.
      */
-    fun plan(s: Source, caps: Caps, forceConvert: Boolean = false): Plan {
+    fun plan(s: Source, caps: Caps, forceConvert: String? = null): Plan {
         val accepted = caps.mimes.map(::normalize).toSet()
         val tooHigh = !s.dsd && (s.sampleRate > caps.maxRate || s.bits > caps.maxBits)
         val original = originalMimes(s).firstOrNull { it.first in accepted }
-        if (!forceConvert && original != null && !tooHigh) return Plan.Original(original.second)
+        if (forceConvert == null && original != null && !tooHigh) return Plan.Original(original.second)
         val reason = when {
-            forceConvert -> "el equipo está configurado para recibir siempre PCM"
+            forceConvert != null -> forceConvert
             s.dsd && original == null -> "el equipo no acepta DSD"
             tooHigh -> "el equipo acepta hasta ${caps.maxBits} bit / ${khz(caps.maxRate)}"
             else -> "el equipo no acepta ${s.codec}"

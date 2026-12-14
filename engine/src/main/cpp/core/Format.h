@@ -1,4 +1,5 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct SourceFormat {
     bool floatSource = false;
     bool lossless = true;        // false para MP3, AAC, Opus, Vorbis (el decodificador entrega float: se pasa a 32 bits).
     std::string codec;
+    // ReplayGain de las etiquetas (NAN si no hay). Picos lineales (0 si no hay).
+    double rgTrackGain = NAN, rgAlbumGain = NAN, rgTrackPeak = 0, rgAlbumPeak = 0;
 };
 
 // Cómo se envía DSD al DAC.

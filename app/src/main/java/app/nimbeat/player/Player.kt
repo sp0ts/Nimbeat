@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import app.nimbeat.engine.AndroidMixer
 import app.nimbeat.engine.NativeEngine
@@ -97,7 +98,11 @@ class Player(private val context: Context) {
         REMOTE_ORIGINAL("Archivo original al equipo", Tone.GOOD),
         REMOTE_PCM("PCM sin cambios al equipo", Tone.GOOD),
         REMOTE_CONVERTED("Convertido para el equipo", Tone.NEUTRAL),
+        PROCESSED("Sin pérdida, procesado", Tone.GOOD),
     }
+
+    /** ReplayGain (D-126). Automático: el del álbum si suena un álbum en orden; el de cada canción si no. */
+    enum class RgMode(val label: String) { OFF("Apagado"), TRACK("Canción"), ALBUM("Álbum"), AUTO("Automático") }
 
     /** Tipos de salida de este teléfono (D-125). */
     enum class LocalKind(val label: String) { USB("DAC USB"), BLUETOOTH("Bluetooth"), WIRED("Con cable"), SPEAKER("Altavoz") }
@@ -127,6 +132,8 @@ class Player(private val context: Context) {
     data class Source(
         val codec: String, val dsd: Boolean, val sampleRate: Int, val channels: Int, val bits: Int,
         val seconds: Double, val lossless: Boolean, val floatSource: Boolean, val bitrate: Int, val dsdMultiple: Int,
+        /** ReplayGain de las etiquetas (dB; picos lineales), si las hay. */
+        val rgTrack: Double? = null, val rgAlbum: Double? = null, val rgTrackPeak: Double? = null, val rgAlbumPeak: Double? = null,
     )
 
     data class Stage(val title: String, val detail: String)
@@ -184,6 +191,21 @@ class Player(private val context: Context) {
     private var unshuffled: List<Long> = emptyList()   // orden original (claves) de lo que venía al mezclar
 
     val current: Track? get() = queue.getOrNull(index)
+
+    // Fase 5 (D-126): ecualizador, crossfeed y balance de la salida donde suena, y ReplayGain.
+    /** Ajustes de la salida [dspKey] (cada salida tiene los suyos, D-63). */
+    var dsp by mutableStateOf(Eq.Settings()); private set
+    var dspKey by mutableStateOf(""); private set
+    /** Presets guardados por el usuario (los incluidos están en [Eq.BUILT_IN]). */
+    val userPresets = mutableStateListOf<Eq.Preset>()
+    var rgMode by mutableStateOf(RgMode.OFF); private set
+    /** Ganancia para canciones sin etiquetas de ReplayGain. */
+    var rgUntaggedDb by mutableStateOf(0.0); private set
+    /** No subir más de lo que permite el pico (evita saturar). */
+    var rgPreventClip by mutableStateOf(true); private set
+    /** Muestras que saturaron desde que se abrió la salida (para avisar que baje la preamplificación). */
+    var clips by mutableStateOf(0L); private set
+    private var engineUsed = false   // el motor nativo ya se cargó (las pruebas de pantallas en el PC no lo cargan)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val ops = Mutex()   // una operación del motor a la vez (abrir, saltar, avanzar)
@@ -287,7 +309,16 @@ class Player(private val context: Context) {
         runCatching { JSONObject(prefs.getString("dacs", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> knownDacs[k] = o.getString(k) } }
         runCatching { JSONObject(prefs.getString("names", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> names[k] = o.getString(k) } }
         prefs.getString("foldedKinds", "")!!.split(',').filter { it.isNotBlank() }.forEach { foldedKinds += it }
+        runCatching { org.json.JSONArray(prefs.getString("eqPresets", "[]")!!) }.getOrNull()?.let { a ->
+            for (k in 0 until a.length()) a.optJSONObject(k)?.let(Eq::presetOf)?.let { userPresets += it }
+        }
+        rgMode = runCatching { RgMode.valueOf(prefs.getString("rgMode", RgMode.OFF.name)!!) }.getOrDefault(RgMode.OFF)
+        rgUntaggedDb = prefs.getFloat("rgUntagged", 0f).toDouble()
+        rgPreventClip = prefs.getBoolean("rgPreventClip", true)
         syncDevice(first = true)
+        syncDsp()
+        // Cada salida tiene su ecualizador: al cambiar dónde suena, se cargan los ajustes de esa salida.
+        scope.launch { snapshotFlow { target?.id ?: localKey }.collect { syncDsp() } }
     }
 
     // ---------------------------------------------------------------- perfiles por dispositivo (4a)
@@ -492,9 +523,13 @@ class Player(private val context: Context) {
             meta.clear()
             suspended = false
             add("Cola", "${tracks.size} pistas" + (tracks.firstOrNull()?.folder?.let { " · $it" } ?: ""))
+            pushRg()
             playIndex(start)
         }
     }
+
+    /** Un aviso para la pantalla (por ejemplo, un archivo que no se pudo importar). */
+    fun notify(text: String) { message = text }
 
     fun loadFiles(uris: List<Uri>) = setQueue(uris.map { Track(it, displayName(it), "") })
 
@@ -572,6 +607,7 @@ class Player(private val context: Context) {
                 queue.addAll(items.map { it.first })
                 formats.clear()
                 items.forEachIndexed { i, (_, f) -> if (f != null) formats[i] = f }
+                pushRg()
                 if (queue.getOrNull(nextOf(index))?.key != oldNext?.key) {
                     if (target != null) { if (playing) remoteQueueNext() }
                     else if (playing && decoderAt <= index) relinkNext()
@@ -671,6 +707,7 @@ class Player(private val context: Context) {
     fun toggleShuffle() {
         val on = !shuffle
         shuffle = on
+        pushRg()
         editQueue { items, first ->
             if (items.size <= first) return@editQueue
             val upcoming = items.subList(first, items.size)
@@ -1102,6 +1139,10 @@ class Player(private val context: Context) {
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
     private suspend fun startOutput(src: Source): Boolean {
+        engineUsed = true
+        engine.setDsp(dsp.engineConfig())
+        engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        clips = 0
         nextQueuedFor = -1
         gaplessNext = null
         val ok = if (!deviceKey.startsWith("usb:")) startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
@@ -1161,6 +1202,8 @@ class Player(private val context: Context) {
         // DSD a PCM (D-26, D-113): con volumen por software, para poder bajarlo, o si el DAC no acepta este DSD.
         dsdPcmReason = when {
             !src.dsd -> null
+            dsp.active && dsp.dsdProcessed -> "Con el ecualizador, el crossfeed o el balance activos, el DSD se convierte a PCM para procesarlo. " +
+                "Para mantener el DSD nativo sin procesar en esta salida: Ecualizador › DSD."
             volumeMode == VolumeMode.SOFTWARE -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
             !dacAcceptsDsd(src.sampleRate, nativeDsd) -> "El DAC no acepta DSD${src.dsdMultiple} ni nativo ni por DoP: Nimbeat lo convierte a PCM a la mejor frecuencia que admite."
             else -> null
@@ -1347,6 +1390,8 @@ class Player(private val context: Context) {
         seconds = info.getDouble("seconds"), lossless = info.optBoolean("lossless", true),
         floatSource = info.optBoolean("floatSource"), bitrate = info.optInt("bitrate"),
         dsdMultiple = info.optInt("dsdMultiple"),
+        rgTrack = info.optDouble("rgTrack").takeUnless { it.isNaN() }, rgAlbum = info.optDouble("rgAlbum").takeUnless { it.isNaN() },
+        rgTrackPeak = info.optDouble("rgTrackPeak").takeUnless { it.isNaN() }, rgAlbumPeak = info.optDouble("rgAlbumPeak").takeUnless { it.isNaN() },
     )
 
     // ---------------------------------------------------------------- etiquetas
@@ -1406,6 +1451,7 @@ class Player(private val context: Context) {
         while (scope.isActive && playing) {
             val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
             val e = s.getJSONObject("engine")
+            clips = e.optLong("clips")
             val out = playingOutput
             val sb = StringBuilder()
             var xruns = 0
@@ -1528,6 +1574,9 @@ class Player(private val context: Context) {
             else -> "PCM $wBits bit / ${khz(wRate)} · sin conversión" +
                 (if (!src.floatSource && src.bits < wBits) " · la pista de ${src.bits} bit va dentro del cable de $wBits (relleno con ceros, sin alterar)" else "")
         })
+        val pcmWire = !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+        stages += processingStages(src, pcmWire)
+        val processed = pcmWire && (dsp.active || rgMode != RgMode.OFF)
         val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
@@ -1591,6 +1640,7 @@ class Player(private val context: Context) {
                     else "Android mezcla con las otras apps y puede remuestrear."
             }
         }
+        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages)
         return Path(level, note, stages)
     }
 
@@ -1657,8 +1707,14 @@ class Player(private val context: Context) {
             t.artPath, m?.art, t.info?.copy?.offline == true)
     }
 
-    private suspend fun prepareRemote(i: Int, r: Renderer): Publisher.Prepared =
-        publisher.prepare(songOf(queue[i]), r, remoteAlwaysPcm(r.device.id))
+    private suspend fun prepareRemote(i: Int, r: Renderer): Publisher.Prepared {
+        val force = when {
+            remoteAlwaysPcm(r.device.id) -> "el equipo está configurado para recibir siempre PCM"
+            dsp.active || rgMode != RgMode.OFF -> "el ecualizador, el crossfeed, el balance o ReplayGain están activos: Nimbeat procesa la señal"
+            else -> null
+        }
+        return publisher.prepare(songOf(queue[i]), r, force, processing())
+    }
 
     /** Carga la pista [i] en el equipo desde [at] segundos. Con [ops] tomado. */
     private suspend fun remoteStart(i: Int, at: Double, play: Boolean = true) {
@@ -1912,6 +1968,7 @@ class Player(private val context: Context) {
             "${src.bits} bit / ${khz(src.sampleRate)}" + if (src.lossless) " · sin pérdida" else " · con pérdida")
         val d = prep.item.delivery
         stages += Stage("Envío", deliveryText(prep.item))
+        if (d is RemoteItem.Delivery.Converted) stages += processingStages(sourceOf(src), true)
         stages += Stage("Equipo", "${r.device.kind.label} · ${r.device.name}" + when (r.device.kind) {
             RemoteDevice.Kind.CAST -> " · el receptor de Google decodifica (hasta 24 bit / 96 kHz)"
             RemoteDevice.Kind.DLNA -> " · el equipo decodifica"
@@ -1927,12 +1984,169 @@ class Player(private val context: Context) {
             is RemoteItem.Delivery.Converted ->
                 if (!src.dsd && src.lossless && d.sampleRate == src.sampleRate && d.bits >= src.bits) Level.REMOTE_PCM else Level.REMOTE_CONVERTED
         }
+        if (d is RemoteItem.Delivery.Converted && (dsp.active || rgMode != RgMode.OFF) && level == Level.REMOTE_PCM)
+            return Path(Level.PROCESSED, processedNote() + " Desde ahí decide el equipo.", stages)
         val note = when (level) {
             Level.REMOTE_PCM -> "Cambia el envase (${d.let { (it as RemoteItem.Delivery.Converted).container.mime }}), no el sonido: las muestras llegan iguales. Desde ahí decide el equipo."
             Level.REMOTE_CONVERTED -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
             else -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
         }
         return Path(level, note, stages)
+    }
+
+    // ---------------------------------------------------------------- fase 5: ecualizador y ReplayGain (D-126)
+
+    /** Lo que necesita un motor que convierte para un equipo de la red. */
+    private fun processing() = Publisher.Processing(dsp.engineConfig(), rgEngineMode(), rgUntaggedDb, rgPreventClip)
+
+    private fun loadDsp(key: String): Eq.Settings =
+        prefs.getString("dsp:$key", null)?.let { runCatching { Eq.settingsOf(JSONObject(it)) }.getOrNull() } ?: Eq.Settings()
+
+    /** Carga los ajustes de la salida donde suena, si cambió. */
+    private fun syncDsp() {
+        val key = target?.id ?: localKey
+        if (key == dspKey) return
+        dspKey = key
+        dsp = loadDsp(key)
+        pushDsp()
+    }
+
+    /** El nombre de la salida dueña de [dsp], para mostrar "Ecualizador de …". */
+    fun dspOutputName(): String = target?.let { nameOf(it) } ?: localOutputs.firstOrNull { it.key == dspKey }?.let { nameOf(it) } ?: deviceLabel
+
+    /** ¿La salida dueña de [dsp] es un DAC USB? (solo ahí tiene sentido elegir DSD nativo o procesado). */
+    fun dspIsDac(): Boolean = target == null && dspKey.startsWith("usb:")
+
+    /** Cambia los ajustes de la salida actual: suenan al instante (el motor funde la curva en 20 ms). */
+    fun updateDsp(s: Eq.Settings) {
+        val before = dsp
+        if (s == before) return
+        dsp = s
+        prefs.edit().putString("dsp:$dspKey", Eq.toJson(s).toString()).apply()
+        pushDsp()
+        // DSD sonando nativo o por DoP: si ahora hay que procesarlo (o deja de hacer falta), se reabre en el mismo punto.
+        val needs = { e: Eq.Settings -> e.active && e.dsdProcessed }
+        if (target == null && playing && source?.dsd == true && needs(before) != needs(s)) reopenHere("Ecualizador")
+    }
+
+    private fun pushDsp() {
+        if (engineUsed) engine.setDsp(dsp.engineConfig())
+        if (target != null) publisher.update(processing())
+        refreshPath()
+    }
+
+    fun savePreset(name: String) {
+        val p = dsp.preset.copy(name = name.trim().take(40).ifEmpty { "Mi preset" })
+        val i = userPresets.indexOfFirst { it.name == p.name }
+        if (i >= 0) userPresets[i] = p else userPresets += p
+        savePresets()
+        updateDsp(dsp.copy(preset = p, base = p.name))
+    }
+
+    /** Agrega un preset importado (AutoEQ, archivo) y lo deja sonando. */
+    fun addPreset(p: Eq.Preset) {
+        val i = userPresets.indexOfFirst { it.name == p.name }
+        if (i >= 0) userPresets[i] = p else userPresets += p
+        savePresets()
+        updateDsp(dsp.copy(eqOn = true, preset = p, base = p.name))
+    }
+
+    fun deletePreset(name: String) {
+        userPresets.removeAll { it.name == name }
+        savePresets()
+    }
+
+    private fun savePresets() {
+        prefs.edit().putString("eqPresets", org.json.JSONArray().apply { userPresets.forEach { put(Eq.toJson(it)) } }.toString()).apply()
+    }
+
+    fun changeReplayGain(mode: RgMode = rgMode, untaggedDb: Double = rgUntaggedDb, preventClip: Boolean = rgPreventClip) {
+        rgMode = mode
+        rgUntaggedDb = untaggedDb
+        rgPreventClip = preventClip
+        prefs.edit().putString("rgMode", mode.name).putFloat("rgUntagged", untaggedDb.toFloat()).putBoolean("rgPreventClip", preventClip).apply()
+        pushRg()
+    }
+
+    /** 0 apagado, 1 canción, 2 álbum (lo que entiende el motor). */
+    private fun rgEngineMode(): Int = when (rgMode) {
+        RgMode.OFF -> 0
+        RgMode.TRACK -> 1
+        RgMode.ALBUM -> 2
+        RgMode.AUTO -> if (albumInOrder()) 2 else 1
+    }
+
+    /** Suena un álbum en orden: varias canciones del mismo álbum y sin aleatorio. */
+    fun albumInOrder(): Boolean {
+        if (shuffle || queue.size < 2) return false
+        val keys = queue.map { it.info?.album ?: meta[it.uri]?.album ?: it.tags?.album ?: it.folder }
+        return keys.first().isNotBlank() && keys.all { it == keys.first() }
+    }
+
+    private fun pushRg() {
+        if (engineUsed) engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        if (target != null) publisher.update(processing())
+        refreshPath()
+    }
+
+    /** La ganancia de ReplayGain para [src] con los ajustes actuales, y de dónde sale (igual que el motor). */
+    fun replayGainFor(src: Source): Pair<Double, String>? {
+        val mode = rgEngineMode()
+        if (mode == 0) return null
+        val (g, peak, from) = when {
+            mode == 2 && src.rgAlbum != null -> Triple(src.rgAlbum, src.rgAlbumPeak, "del álbum")
+            src.rgTrack != null -> Triple(src.rgTrack, src.rgTrackPeak, "de la canción")
+            src.rgAlbum != null -> Triple(src.rgAlbum, src.rgAlbumPeak, "del álbum (la canción no tiene)")
+            else -> Triple(rgUntaggedDb, null, "sin etiquetas")
+        }
+        var lin = Math.pow(10.0, g / 20)
+        var limited = false
+        if (rgPreventClip && peak != null && peak > 0 && lin * peak > 1) { lin = 1 / peak; limited = true }
+        return 20 * kotlin.math.log10(lin) to (from + if (limited) ", limitada por el pico" else "")
+    }
+
+    /** Etapas de la ruta de señal para el procesado (D-64: todo esto quita el bit-perfect). */
+    private fun processingStages(src: Source, pcm: Boolean): List<Stage> {
+        val out = mutableListOf<Stage>()
+        if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) "No se aplica al DSD nativo ni al DoP" else
+            replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) "álbum" else "canción"})" else "") +
+                ": ${Eq.db(db)}, $from" })
+        if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) "No se aplica: el DSD va nativo (Ecualizador › DSD)" else
+            "${dsp.preset.name} · ${dsp.preset.bands.size} bandas · preamplificación ${Eq.db(dsp.preset.preampDb)}" +
+                (if (dsp.preset.autoPreamp) " (automática)" else "") + " · doble precisión")
+        if (dsp.crossfeed > 0) out += Stage("Crossfeed", if (!pcm) "No se aplica al DSD nativo" else "${Eq.CROSSFEED[dsp.crossfeed]} (método de Bauer)")
+        if (dsp.balance != 0.0) out += Stage("Balance", if (!pcm) "No se aplica al DSD nativo" else balanceText(dsp.balance))
+        return out
+    }
+
+    private fun processedNote(): String {
+        val what = listOfNotNull(
+            "el ecualizador".takeIf { dsp.eqActive }, "el crossfeed".takeIf { dsp.crossfeed > 0 }, "el balance".takeIf { dsp.balance != 0.0 },
+            "ReplayGain".takeIf { rgMode != RgMode.OFF },
+        )
+        val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + " y " + what.last() else what.firstOrNull() ?: "el procesado"
+        return "${list.replaceFirstChar { it.uppercase() }} cambia${if (what.size > 1) "n" else ""} la señal en doble precisión con dither: " +
+            "sin pérdida, pero no es bit-perfect. Al apagarlo vuelve la ruta bit-perfect." +
+            if (clips > 0) " Saturó $clips muestras: baja la preamplificación." else ""
+    }
+
+    private fun refreshPath() {
+        val src = source ?: return
+        if (target != null) { val r = renderer; val n = remoteNow; if (r != null && n != null) path = remotePath(n, r) }
+        else if (playing && lastWire != null) path = buildPath(src)
+    }
+
+    /** Vuelve a abrir la salida en el mismo punto (cambió algo que decide el formato de cable). */
+    private fun reopenHere(why: String) {
+        scope.launch {
+            ops.withLock {
+                if (!playing || target != null) return@withLock
+                val at = live?.position ?: 0.0
+                add(why, "Se reabre la salida en el mismo punto")
+                stopLocked()
+                fullStart(index, at)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- avisos del sistema
@@ -2065,6 +2279,12 @@ class Player(private val context: Context) {
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
         fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))
+        fun balanceText(b: Double): String = when {
+            b == 0.0 -> "Centro"
+            b < 0 -> "Derecha ${Math.round(-b * 100)} % más baja"
+            else -> "Izquierda ${Math.round(b * 100)} % más baja"
+        }
+        private val BIT_PERFECT_LEVELS = setOf(Level.PATH_BIT_PERFECT, Level.BIT_PERFECT_REQUESTED, Level.NO_RESAMPLING, Level.DIGITAL_VOLUME)
         fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(Locale("es"), hz / 1000.0)
         fun time(s: Double): String {
             val t = s.toLong().coerceAtLeast(0)

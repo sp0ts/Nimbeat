@@ -32,6 +32,10 @@ class NativeEngine : AutoCloseable {
         nativePrepare(handle, dsdMode.code, rates, dsdToPcm)
     /** Volumen por software, ganancia lineal 0..1 (1 = sin tocar la señal). */
     fun setVolume(gain: Double) = nativeSetVolume(handle, gain)
+    /** Ecualizador, crossfeed y balance: [eqOn, preampDb, balance, crossfeed, bandas, (tipo, Hz, dB, Q)…]. */
+    fun setDsp(config: DoubleArray) = nativeSetDsp(handle, config)
+    /** ReplayGain: modo 0 apagado, 1 pista, 2 álbum. */
+    fun setReplayGain(mode: Int, untaggedDb: Double, preventClip: Boolean) = nativeSetReplayGain(handle, mode, untaggedDb, preventClip)
     /** Volumen del DAC por USB: {"available", "minDb", "maxDb", "resDb", "currentDb"}. */
     fun usbVolume(): String = nativeUsbVolume(handle)
     fun usbSetVolume(db: Double): Boolean = nativeUsbSetVolume(handle, db)
@@ -74,6 +78,8 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeSetPaused(h: Long, paused: Boolean)
         @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int, rates: IntArray, dsdToPcm: Boolean): String
         @JvmStatic external fun nativeSetVolume(h: Long, gain: Double)
+        @JvmStatic external fun nativeSetDsp(h: Long, config: DoubleArray)
+        @JvmStatic external fun nativeSetReplayGain(h: Long, mode: Int, untaggedDb: Double, preventClip: Boolean)
         @JvmStatic external fun nativeUsbVolume(h: Long): String
         @JvmStatic external fun nativeUsbSetVolume(h: Long, db: Double): Boolean
         @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String

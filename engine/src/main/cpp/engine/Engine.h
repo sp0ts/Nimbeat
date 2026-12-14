@@ -9,6 +9,7 @@
 #include "core/RingBuffer.h"
 #include "decoder/Decoder.h"
 #include "engine/Converter.h"
+#include "engine/Dsp.h"
 
 namespace nimbeat {
 
@@ -60,6 +61,11 @@ public:
     // calcula en 64 bits con dither TPDF al nivel de bits de la salida. Los cambios entran con una rampa de 10 ms.
     void setVolume(double gain);
     double volume() const { return volTarget_.load(); }
+    // Ecualizador, crossfeed y balance (D-126): entran al instante, con fundido. Solo afectan al PCM.
+    void setDsp(const DspConfig& c) { dsp_.set(c); }
+    // ReplayGain (D-126): 0 apagado, 1 pista, 2 álbum. untaggedDb: ganancia para archivos sin etiquetas.
+    // preventClip: no subir más de lo que permite el pico. Se aplica al decodificar (entra en ~1 s, lo que hay en la cola).
+    void setReplayGain(int mode, double untaggedDb, bool preventClip);
     // Bits que realmente llegan al DAC (para el dither). Lo fija la salida al arrancar.
     void setOutputBits(uint32_t bits) { outBits_ = bits; }
     // Descripción de la conversión activa ("" si no hay).
@@ -100,6 +106,7 @@ private:
     bool writeOut(const std::vector<int32_t>& v);       // false si un comando interrumpió la escritura
     void endOfTrack();
     void applyVolume(int32_t* out, size_t frames);
+    void applyGain(const SourceFormat* s, std::vector<int32_t>& v);   // nullptr: la ganancia ya calculada   // ReplayGain, en el decodificador
     uint64_t wireFrames(const SourceFormat& s, uint64_t srcUnits) const;
     uint64_t sourceUnits(const SourceFormat& s, double seconds) const;
     int32_t applyDop(int32_t v);
@@ -141,6 +148,19 @@ private:
     double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
     uint32_t gainLeft_ = 0;
     uint64_t rng_ = 0x9E3779B97F4A7C15ull;
+    Dsp dsp_;
+    std::vector<double> dbuf_;
+    std::atomic<uint64_t> clips_{0};
+
+    // ReplayGain
+    std::atomic<int> rgMode_{0};
+    std::atomic<double> rgUntagged_{0};
+    std::atomic<bool> rgClip_{true};
+    std::atomic<uint64_t> rgVersion_{0};
+    std::atomic<double> rgAppliedDb_{0};
+    SourceFormat rgKey_;                    // del hilo decodificador
+    uint64_t rgSeen_ = ~0ull;
+    double rgGain_ = 1;
 
     std::atomic<uint64_t> framesReal_{0};
     std::atomic<uint64_t> framesSilence_{0};

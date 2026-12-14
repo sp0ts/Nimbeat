@@ -121,8 +121,9 @@ class RemoteTest {
         assertTrue(Formats.plan(src("m4a", "ALAC", 44_100, 16), Formats.CAST) is Formats.Plan.Convert)
         assertTrue(Formats.plan(src("ape", "APE", 44_100, 16), Formats.CAST) is Formats.Plan.Convert)
         // "Siempre PCM".
-        val forced = Formats.plan(src("flac", "FLAC", 44_100, 16), Formats.CAST, forceConvert = true) as Formats.Plan.Convert
+        val forced = Formats.plan(src("flac", "FLAC", 44_100, 16), Formats.CAST, forceConvert = "el ecualizador está activo") as Formats.Plan.Convert
         assertEquals(Formats.Container.WAV24, forced.container)
+        assertEquals("el ecualizador está activo", forced.reason)
     }
 
     @Test fun dlnaPlansFollowProtocolInfo() {

@@ -26,12 +26,30 @@ class Publisher(
 ) {
     class Prepared(val item: RemoteItem, val source: Formats.Source)
 
+    /** Ecualizador y ReplayGain para los motores que convierten (D-126): [dsp] como lo recibe [NativeEngine.setDsp]. */
+    class Processing(val dsp: DoubleArray, val rgMode: Int, val rgUntaggedDb: Double, val rgPreventClip: Boolean) {
+        fun applyTo(e: NativeEngine) {
+            e.setDsp(dsp)
+            e.setReplayGain(rgMode, rgUntaggedDb, rgPreventClip)
+        }
+    }
+
+    @Volatile private var processing: Processing? = null
+    private val running = java.util.concurrent.CopyOnWriteArraySet<NativeEngine>()
+
+    /** Cambió el ecualizador o ReplayGain: se aplica también a lo que se está convirtiendo. */
+    fun update(p: Processing) {
+        processing = p
+        running.forEach { runCatching { p.applyTo(it) } }
+    }
+
     data class Song(
         val key: Long, val uri: Uri, val fileName: String, val title: String, val artist: String?, val album: String?,
         val artPath: String?, val artBytes: ByteArray?, val offline: Boolean,
     )
 
-    suspend fun prepare(song: Song, renderer: Renderer, forceConvert: Boolean): Prepared = withContext(Dispatchers.IO) {
+    suspend fun prepare(song: Song, renderer: Renderer, forceConvert: String?, processing: Processing): Prepared = withContext(Dispatchers.IO) {
+        this@Publisher.processing = processing
         val ip = RemoteDevices.localAddress(context)?.hostAddress ?: throw RemoteException("El teléfono no está en una red Wi-Fi.")
         server.start()
         val base = "http://$ip:${server.port}"
@@ -122,9 +140,11 @@ class Publisher(
         init {
             val pfd = runBlocking { openFd(uri) } ?: run { engine.close(); throw java.io.IOException("no se pudo abrir la canción") }
             var ok = pfd.use { !JSONObject(engine.openFile(it.fd, 0)).has("error") }
+            processing?.applyTo(engine)
             if (ok && startSeconds > 0) engine.seek(0, startSeconds)
             ok = ok && !JSONObject(engine.prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = true)).has("error")
             if (!ok) { engine.close(); throw java.io.IOException("el motor no pudo convertir la canción") }
+            running += engine
         }
 
         override fun read(buf: ByteArray, off: Int, len: Int): Int {
@@ -139,6 +159,7 @@ class Publisher(
         }
 
         override fun close() {
+            running -= engine
             engine.stop()
             engine.close()
         }

@@ -66,7 +66,8 @@ private enum class Panel(val label: String) { COVER("Portada"), LYRICS("Letras")
  * tamaño), controles abajo y los botones de panel encima del menú. En pantallas anchas, dos columnas (3d).
  */
 @Composable
-fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs) {
+fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
+                  onEqualizer: () -> Unit = {}) {
     val track = player.current
     if (track == null) {
         NothingPlaying(player)
@@ -77,7 +78,7 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
         val top: @Composable () -> Unit = { TopLine(player, track, onSignalPath, volume, { volume = !volume }, onPicker) }
-        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onPicker, m) }
+        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onPicker, onEqualizer, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
             TrackInfo(player, track, library, open)
             SeekBar(player)
@@ -162,7 +163,7 @@ private fun QualityPlaceholder() {
 
 /** El área grande: portada, letras, cola o ecualizador. Los avisos y el volumen van encima. */
 @Composable
-private fun Stage(player: Player, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, modifier: Modifier) {
+private fun Stage(player: Player, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         when (panel) {
             Panel.COVER -> {
@@ -171,7 +172,7 @@ private fun Stage(player: Player, track: Player.Track, panel: Panel, volume: Boo
             }
             Panel.LYRICS -> SoonPanel("Letras", "Las letras sincronizadas llegan en la fase 8: la línea que suena se resalta.", "Fase 8")
             Panel.QUEUE -> QueuePanel(player)
-            Panel.EQ -> EqPanel()
+            Panel.EQ -> EqQuickPanel(player, onEqualizer)
         }
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             player.message?.let { Banner(it) }
@@ -198,32 +199,6 @@ private fun SoonPanel(title: String, text: String, phase: String) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PhaseTag(phase)
             Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-        }
-    }
-}
-
-@Composable
-private fun EqPanel() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        NbCard(spacing = 12.dp) {
-            Row {
-                Text("Ecualizador", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                Text("Apagado", fontSize = 13.sp, color = Nb.soft)
-            }
-            Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k").forEach { b ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.width(4.dp).height(110.dp).background(Nb.surface2, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(14.dp).background(Nb.muted, CircleShape))
-                        }
-                        Text(b, fontFamily = Mono, fontSize = 9.sp, color = Nb.muted)
-                    }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PhaseTag("Fase 5")
-                Text("Encenderlo quita el bit-perfect y lo avisa.", fontSize = 12.sp, color = Nb.soft)
-            }
         }
     }
 }

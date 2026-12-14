@@ -2,7 +2,9 @@
 #include <linux/usbdevice_fs.h>
 #include <sys/ioctl.h>
 #include <cerrno>
+#include <algorithm>
 #include <cstring>
+#include <vector>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -138,6 +140,33 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNI
 
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetVolume(JNIEnv*, jclass, jlong h, jdouble gain) {
     H(h)->engine.setVolume(gain);
+}
+
+// [eqOn, preampDb, balance, crossfeed, bandas, (tipo, frecuencia, ganancia, Q) × bandas]
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetDsp(JNIEnv* env, jclass, jlong h, jdoubleArray cfg) {
+    const jsize n = env->GetArrayLength(cfg);
+    std::vector<double> v(n);
+    env->GetDoubleArrayRegion(cfg, 0, n, v.data());
+    DspConfig c;
+    if (n >= 5) {
+        c.eqOn = v[0] != 0;
+        c.preampDb = v[1];
+        c.balance = v[2];
+        c.crossfeed = (int)v[3];
+        c.bands = std::min<int>((int)v[4], DspConfig::kMaxBands);
+        for (int i = 0; i < c.bands && 5 + i * 4 + 3 < n; ++i) {
+            const double* b = &v[5 + i * 4];
+            c.band[i].type = static_cast<EqType>(std::clamp((int)b[0], 0, 6));
+            c.band[i].freq = b[1];
+            c.band[i].gainDb = b[2];
+            c.band[i].q = b[3];
+        }
+    }
+    H(h)->engine.setDsp(c);
+}
+
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetReplayGain(JNIEnv*, jclass, jlong h, jint mode, jdouble untaggedDb, jboolean preventClip) {
+    H(h)->engine.setReplayGain(mode, untaggedDb, preventClip);
 }
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbVolume(JNIEnv* env, jclass, jlong h) {

@@ -129,11 +129,15 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 - **dev20 (probada: pruebas 1, 3 y 4 bien; la 2 pidió cambiar el nombre en el mismo chip; guía `docs/fase4/PRUEBAS-4-dev20.md`; D-125):** altavoz, con cable, Bluetooth y cada DAC como salidas que se eligen; Salidas en cuadrícula por tipo, con grupos que se pliegan y nombres editables; el aviso del volumen de Android solo con DAC y en la ruta de señal; DLNA cambia de canción en pantalla casi junto con el equipo.
 - **dev21 (probada: el lápiz funciona bien; guía `docs/fase4/PRUEBAS-4-dev21.md`; D-125):** el nombre de cada salida se cambia en su propio chip (lápiz o pulsación larga), sin tarjeta aparte.
 
-## Fase 5: Ecualizador ⬜
-- Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61).
-- Preamplificación automática y curva de respuesta en vivo.
-- Importar AutoEQ y Equalizer APO; presets por dispositivo de salida.
-- ReplayGain (pista y álbum), que también desactiva el bit-perfect.
+## Fase 5: Ecualizador 🟡
+Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
+- Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61). ✅ dev22
+- Preamplificación automática y curva de respuesta en vivo; cambios sin clics. ✅ dev22
+- Importar AutoEQ y Equalizer APO, y buscar en la base de AutoEQ; un ecualizador por salida. ✅ dev22
+- Balance y crossfeed. ✅ dev22
+- ReplayGain (canción, álbum y automático), que también desactiva el bit-perfect. ✅ dev22
+- DSD: se procesa como PCM, o nativo sin procesar por DAC. Chromecast y DLNA reciben la señal procesada. ✅ dev22
+- Pendiente: pruebas del usuario de la dev22 (`docs/fase5/PRUEBAS-5.md`).
 
 ## Fase 6: Playlists unificadas e importación ⬜
 - Motor de emparejamiento (D-52), con pantalla para revisar y vincular canciones sin emparejar.

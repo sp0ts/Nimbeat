@@ -104,7 +104,7 @@ private fun sectionsOf(player: Player): List<OutSection> {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OutputsPage(player: Player, onBack: () -> Unit) {
+internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> Unit = {}) {
     DisposableEffect(Unit) {
         player.remotes.watch()
         onDispose { player.remotes.unwatch() }
@@ -146,7 +146,11 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard("Ecualizador", "Un preset para cada salida.", soon = "Fase 5") { Segmented(listOf("Plano", "Preset"), 0, {}) }
+            OptionCard("Ecualizador", "Cada salida guarda su ecualizador, crossfeed y balance; al cambiar de salida cambian solos.",
+                badge = if (player.dsp.active) "Activo" else "Apagado") {
+                Text("Ahora, de ${player.dspOutputName()}: " + if (player.dsp.eqActive) player.dsp.preset.name else "apagado", fontSize = 12.sp, color = Nb.soft)
+                Actions { TextAction("Abrir ecualizador", onEqualizer) }
+            }
         }
     }
     info?.let { (title, body) ->

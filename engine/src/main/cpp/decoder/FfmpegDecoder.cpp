@@ -10,6 +10,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libavutil/replaygain.h>
 }
 
 namespace nimbeat {
@@ -99,6 +100,7 @@ public:
             if (bits <= 0 && fmt.lossless) bits = st->codecpar->bits_per_coded_sample;
             fmt.bitsPerSample = (uint32_t)(bits > 0 && bits <= container ? bits : container);
         }
+        readReplayGain(st);
         if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
             fmt.totalFrames = (uint64_t)av_rescale_q(st->duration, st->time_base, AVRational{1, codec_->sample_rate});
         else if (fmt_->duration > 0)
@@ -107,6 +109,42 @@ public:
         // final del AAC, que FFmpeg no recorta (gapless). En otros contenedores puede ser una estimación.
         if (strncmp(fmt_->iformat->name, "mov", 3) == 0 && !fmt.lossless && st->duration > 0) limit_ = fmt.totalFrames;
         return true;
+    }
+
+    // ReplayGain (D-126): lo que FFmpeg ya interpretó de las etiquetas (FLAC/Vorbis, ID3 TXXX, APE, MP4) o, si no,
+    // las etiquetas tal cual. Opus usa R128_*_GAIN (Q7.8, referencia −23 LUFS: +5 dB para llevarlo a la de ReplayGain).
+    void readReplayGain(AVStream* st) {
+        const AVPacketSideData* sd = av_packet_side_data_get(st->codecpar->coded_side_data, st->codecpar->nb_coded_side_data, AV_PKT_DATA_REPLAYGAIN);
+        if (sd && sd->size >= (int)sizeof(AVReplayGain)) {
+            const AVReplayGain* g = (const AVReplayGain*)sd->data;
+            if (g->track_gain != INT32_MIN) fmt.rgTrackGain = g->track_gain / 100000.0;
+            if (g->album_gain != INT32_MIN) fmt.rgAlbumGain = g->album_gain / 100000.0;
+            if (g->track_peak) fmt.rgTrackPeak = g->track_peak / 100000.0;
+            if (g->album_peak) fmt.rgAlbumPeak = g->album_peak / 100000.0;
+        }
+        auto tag = [&](const char* k) -> const char* {
+            const AVDictionaryEntry* e = av_dict_get(st->metadata, k, nullptr, 0);
+            if (!e) e = av_dict_get(fmt_->metadata, k, nullptr, 0);
+            return e ? e->value : nullptr;
+        };
+        auto num = [](const char* v, double& out) {
+            if (!v) return false;
+            char* end = nullptr;
+            const double d = strtod(v, &end);
+            if (end == v || !std::isfinite(d)) return false;
+            out = d;
+            return true;
+        };
+        double d;
+        if (std::isnan(fmt.rgTrackGain) && num(tag("REPLAYGAIN_TRACK_GAIN"), d)) fmt.rgTrackGain = d;
+        if (std::isnan(fmt.rgAlbumGain) && num(tag("REPLAYGAIN_ALBUM_GAIN"), d)) fmt.rgAlbumGain = d;
+        if (fmt.rgTrackPeak == 0 && num(tag("REPLAYGAIN_TRACK_PEAK"), d) && d > 0) fmt.rgTrackPeak = d;
+        if (fmt.rgAlbumPeak == 0 && num(tag("REPLAYGAIN_ALBUM_PEAK"), d) && d > 0) fmt.rgAlbumPeak = d;
+        if (std::isnan(fmt.rgTrackGain) && num(tag("R128_TRACK_GAIN"), d)) fmt.rgTrackGain = d / 256.0 + 5.0;
+        if (std::isnan(fmt.rgAlbumGain) && num(tag("R128_ALBUM_GAIN"), d)) fmt.rgAlbumGain = d / 256.0 + 5.0;
+        // Valores absurdos (etiquetas rotas): se ignoran.
+        if (!std::isnan(fmt.rgTrackGain) && std::fabs(fmt.rgTrackGain) > 60) fmt.rgTrackGain = NAN;
+        if (!std::isnan(fmt.rgAlbumGain) && std::fabs(fmt.rgAlbumGain) > 60) fmt.rgAlbumGain = NAN;
     }
 
     const SourceFormat& format() const override { return fmt; }
