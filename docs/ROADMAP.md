@@ -21,7 +21,7 @@ App de laboratorio **Nimbeat Lab** (ahora en `lab/`) y motor (`engine/`). Instru
 **0b. LG G7/V50 y segundo DAC (pospuesta)**
 - USB directo en Android 9, 10 y 11; Quad DAC (sonda, AAudio exclusivo, comparación con UAPP, `dumpsys media.audio_flinger`); DAC ALC5686.
 
-## Fase 1: Motor de audio 🟦 (aprobada el 2026-12-03)
+## Fase 1: Motor de audio ✅ (aprobada el 2026-12-03, cerrada el 2026-12-14)
 Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisional (carpeta del teléfono → cola → reproducción y ruta de señal); Nimbeat Lab sigue como app de diagnóstico. FFmpeg para todo el PCM (D-12). Incluye conversión de DSD a PCM, remuestreo con libsoxr y volumen (D-26) porque los modos de D-27 los necesitan. Orden: **1a** núcleo del motor → **1b** cola, gapless y seek → **1c** modos del DAC y volumen → **1d** sesión multimedia y ruta de señal.
 
 **1a. Núcleo del motor ✅ (2026-12-03)** · guía: [`fase1/PRUEBAS-1a.md`](fase1/PRUEBAS-1a.md)
@@ -40,7 +40,7 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - MP3/OGG cortados en Compartido: el motor entregaba todo; la prueba de la dev3 mostró que es Android a 24 bit con 44,1 kHz (también con FLAC), no a 16 ni 32. Corregido en la dev4: más de 16 bit va a 32 bit (D-109).
 - Dato: tras usar el DAC en Exclusivo, en una ocasión Android no volvió a sonar ni desconectando; con otro cable sí.
 
-**1c. Modos del DAC, volumen y conversión 🟦 (entregada el 2026-12-03, falta la prueba en el S24)** · guía: [`fase1/PRUEBAS-1c.md`](fase1/PRUEBAS-1c.md)
+**1c. Modos del DAC, volumen y conversión ✅ (2026-12-03, probada con el HiMAX y el Q11)** · guía: [`fase1/PRUEBAS-1c.md`](fase1/PRUEBAS-1c.md)
 - Modo **Automático** del DAC (D-27), ahora por defecto: compartido mientras alcance, exclusivo con DSD o con frecuencias que Android no ofrece, y ahí se queda hasta reconectar el cable.
 - **Remuestreo** con libsoxr 0.1.3 (LGPL, dinámica) cuando la salida no admite la frecuencia (D-15, D-111). En Compartido, 88,2 kHz se convierte a 96 kHz en Nimbeat y Android ya no remuestrea.
 - **DSD → PCM** propio (D-30, D-110) para Compartido, Sistema y Exclusivo con volumen por software.
@@ -57,13 +57,15 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - dev8 en el HiMAX: **confirmado y resuelto**. El DAC tiene dos relojes: 27 para los micrófonos y 30 para la reproducción. Con el 30, 44,1 kHz suena bien con los tres alt, y además el DAC resulta admitir 44,1, 48, 96, 192 y 384 kHz (antes se leían las frecuencias del reloj del micrófono: 44,1 y 48). La dev9 quita el selector temporal.
 - dev10: reloj del DAC robusto (D-114): árbol de reloj por alt, selectores entre cristales, comprobación de validez y deducción cuando falta la terminal. Reloj a mano en Salida · Avanzado (D-115). Pruebas en el PC con un DAC simulado: selector con dos cristales (44,1 → un cristal, 96 → el otro), reloj que no queda válido, terminal inexistente con micrófono y modo manual.
 
-**1d. Sesión multimedia y ruta de señal 🟦 (entregada el 2026-12-04, falta la prueba en el teléfono)** · guía: [`fase1/PRUEBAS-1d.md`](fase1/PRUEBAS-1d.md)
+**1d. Sesión multimedia y ruta de señal ✅ (2026-12-04, probada en el S24)** · guía: [`fase1/PRUEBAS-1d.md`](fase1/PRUEBAS-1d.md)
 - Sesión Media3 (D-16, D-116): `MediaSessionService` + `SimpleBasePlayer` sobre el reproductor. Notificación con portada, pantalla de bloqueo, Bluetooth y reproducción en segundo plano. El reproductor vive con el proceso.
 - Botones de volumen con la app cerrada en exclusivo (sesión de volumen remoto, 30 pasos de 2 dB).
 - Foco de audio (pausa con otras apps y llamadas, retoma tras una interrupción pasajera), pausa al desconectar audífonos o Bluetooth, pausa larga de 5 minutos que cierra la salida (D-29) y CPU despierta mientras suena por USB.
 - Título, artista, álbum y portada provisionales (lector de Android) en la notificación y en la pantalla.
 - **Ruta de señal** con datos reales del motor: hecha en la 1a a 1c (formato negociado, frecuencia confirmada, reloj, conversión y volumen).
 - Pruebas en el PC: posición siempre en el tiempo de la pista, con remuestreo, gapless, seek, DSD → PCM y latencia de la salida. Encontraron un fallo: en gapless con remuestreo, la pista siguiente empezaba a contar ~8 ms antes de que terminara de sonar la anterior (retardo del filtro). Corregido: error 0,00 ms. Gapless, formatos y seek ya estaban cubiertos.
+- S24 + Q11 (dev11): las cinco pruebas de la guía, bien (segundo plano con la pantalla apagada en Exclusivo, notificación, volumen con la app cerrada, foco de audio, Bluetooth y pausa larga).
+- HiMAX (dev11): reloj Auto, 27 y 30 en Avanzado, bien. Sin diferencia audible al elegir el 27: es lo esperado, porque ese DAC no tiene selector y la reproducción siempre usa el reloj 30; elegir el 27 solo cambia qué reloj recibe la frecuencia, y el 30 ya estaba a la correcta.
 
 ## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión ⬜
 - Base de datos Room con FTS y el modelo pista canónica / instancias (D-50, D-51).
