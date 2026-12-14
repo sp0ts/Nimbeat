@@ -102,11 +102,18 @@ Alcance de la fase:
 - Caché de streaming y **descargas sin conexión** (D-47).
 - Escaneo con progreso visible, reanudable y cancelable.
 
-## Fase 3: Interfaz de usuario ⬜ (el diseño se conversa en paralelo desde ya)
-- Sistema de diseño: tipografía, color dinámico según la portada, movimiento y componentes.
-- Navegación, biblioteca (álbumes, artistas, canciones, carpetas), búsqueda y pantalla de reproducción.
-- Pantalla de la ruta de señal y estado del DAC.
-- Estados vacíos, de carga y de error cuidados; tableta en horizontal.
+## Fase 3: Interfaz de usuario 🟦 (aprobada el 2026-12-14)
+Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pantallas, en claude.ai) se revisa antes de escribir código; los cambios de diseño se conversan sobre ella.
+
+**Maqueta visual 🟦 (por revisar):** Inicio, Biblioteca, Álbum, Artista, Buscar, Reproductor, Cola, Ruta de señal, Ajustes, Fuentes y cuentas, Apariencia. Paleta Nocturno, Manrope + JetBrains Mono para los datos técnicos.
+
+**3a. Sistema de diseño y navegación ⬜:** tipografía, colores y componentes; 6 paletas (D-102); barra inferior Inicio · Biblioteca · Buscar · Ajustes con minirreproductor (D-108); Ajustes › Fuentes y cuentas (fuentes, descargas y caché salen de la biblioteca), Audio y Apariencia.
+
+**3b. Biblioteca y Buscar ⬜:** álbumes, artistas, canciones y carpetas con orden y filtros; páginas de álbum y artista (con *Aparece en*); selector de biblioteca (D-105, D-106); búsqueda agrupada; estados vacío, escaneando, sin conexión y error.
+
+**3c. Reproductor ⬜:** pantalla de reproducción (D-107) con chip de calidad que abre la ruta de señal; cola editable (reordenar, quitar, reproducir a continuación); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como botones que se activan en sus fases.
+
+**3d. Inicio y tableta ⬜:** seguir escuchando, agregados recientemente y para redescubrir (requiere historial de escucha); diseño horizontal para tableta.
 
 ## Fase 4: Chromecast y UPnP/DLNA ⬜
 - Servidor HTTP local que sirve el archivo original o una conversión.
