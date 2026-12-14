@@ -102,7 +102,7 @@ Alcance de la fase:
 - Caché de streaming y **descargas sin conexión** (D-47).
 - Escaneo con progreso visible, reanudable y cancelable.
 
-## Fase 3: Interfaz de usuario 🟦 (aprobada el 2026-12-14)
+## Fase 3: Interfaz de usuario ✅ (aprobada el 2026-12-14, probada con la dev18)
 Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pantallas, en claude.ai) se revisa antes de escribir código; los cambios de diseño se conversan sobre ella.
 
 **Maqueta visual ✅ (aprobada 2026-12-14):** Inicio, Biblioteca, Álbum, Artista, Buscar, Reproductor E, Cola, Ruta de señal, Ajustes (tablero + cadena) con sus submenús y opciones por fuente. Paleta Nocturno, Manrope + JetBrains Mono para los datos técnicos. Decisiones D-121 y D-122.
@@ -112,7 +112,7 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 - En gris con su fase: organizar por y portada por fuente, al abrir y canciones repetidas (3b); color según la portada (3c); ReplayGain, filtro de remuestreo y ecualizador (fase 5); copia de ajustes, solo Wi-Fi, letras y Android Auto (fase 8).
 - Corregido de paso: los avisos de "audífonos desconectados" y "DAC USB desconectado" nunca se registraban (desde la 1a), porque el reproductor los registraba antes de crearlos.
 
-**3b, 3c y 3d 🟦 (dev18, por probar; guía `docs/fase3/PRUEBAS-3b-3d.md`):**
+**3b, 3c y 3d ✅ (dev18, probada por el usuario: todo funciona; guía `docs/fase3/PRUEBAS-3b-3d.md`):**
 - **3b. Biblioteca y Buscar:** álbumes, artistas, canciones y carpetas con orden y filtros (Sin conexión, Hi-Res); páginas de álbum (Reproducir, Aleatorio, A la cola, descargas) y de artista (con *Aparece en*); selector de biblioteca en botones o menú (D-105, D-106); búsqueda agrupada en artistas, álbumes y canciones; estados vacío, escaneando, reagrupando, sin conexión y error. Opciones de D-122 activas: organizar por etiquetas o carpetas y portada por fuente (se reagrupa en el teléfono, sin volver a leer), al abrir y canciones repetidas. Base de datos v3 (migración automática).
 - **3c. Reproductor:** Reproductor E (D-121) con origen, álbum, formato, bits/kHz, bitrate y tamaño; chip de calidad que abre la ruta de señal; aleatorio y repetir; cola editable con reemplazo de la siguiente en el motor (D-123); color según la portada con contraste AA (D-103, D-104). Letras y Ecualizador como paneles "llega en la fase 8/5".
 - **3d. Inicio y tableta:** historial de escucha (D-123); Inicio con seguir escuchando, agregados recientemente y para redescubrir; desde 600 dp de ancho, menú lateral y reproductor en dos columnas.
