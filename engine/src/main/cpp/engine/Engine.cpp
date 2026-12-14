@@ -180,13 +180,14 @@ std::string Engine::conversion() const {
     return convDesc_;
 }
 
-std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId) {
+std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDecoding) {
     if (!dec) return "{\"error\":\"sin decodificador\"}";
     const SourceFormat s = dec->format();
     const bool gapless = ring_ && fits(s);
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     {
         std::lock_guard<std::mutex> g(mu_);
+        if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return "{\"error\":\"taken\"}";
         next_ = std::move(dec);
         nextId_ = trackId;
     }
@@ -197,10 +198,12 @@ std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId) {
     return j;
 }
 
-void Engine::clearNext() {
+bool Engine::clearNext(int ifDecoding) {
     std::lock_guard<std::mutex> g(mu_);
+    if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return false;
     next_.reset();
     nextId_ = -1;
+    return true;
 }
 
 std::string Engine::advance() {

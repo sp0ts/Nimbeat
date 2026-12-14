@@ -1,5 +1,6 @@
 package app.nimbeat.library.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Fts4
@@ -18,11 +19,26 @@ data class SourceEntity(
     val cursor: String? = null,       // listado incremental de la nube
     val lastScanAt: Long = 0,
     val lastError: String? = null,
+    /** D-122: de dónde salen artista, álbum y título ([Organize]). */
+    @ColumnInfo(defaultValue = Organize.TAGS) val organizeBy: String = Organize.TAGS,
+    /** D-122: qué portada se prefiere ([Cover]); si falta, se usa la otra. */
+    @ColumnInfo(defaultValue = Cover.FOLDER) val coverFrom: String = Cover.FOLDER,
 )
 
 object SourceKind {
     const val LOCAL = "LOCAL"
     const val DROPBOX = "DROPBOX"
+}
+
+object Organize {
+    const val TAGS = "TAGS"
+    /** `Artista/Álbum/NN - Título`: la biblioteca aparece con el listado, las etiquetas solo completan datos. */
+    const val FOLDERS = "FOLDERS"
+}
+
+object Cover {
+    const val FOLDER = "FOLDER"
+    const val EMBEDDED = "EMBEDDED"
 }
 
 /**
@@ -136,4 +152,20 @@ data class OfflineEntity(
     val rev: String,
     val size: Long,
     val addedAt: Long,
+)
+
+/**
+ * Una escucha (fase 3d): la copia que sonó, por fuente y ubicación, para que el historial sobreviva a reagrupar la
+ * biblioteca (las canciones pueden cambiar de id; las copias no).
+ */
+@Entity(
+    tableName = "plays",
+    indices = [Index("playedAt"), Index(value = ["sourceId", "location"])],
+    foreignKeys = [ForeignKey(entity = SourceEntity::class, parentColumns = ["id"], childColumns = ["sourceId"], onDelete = ForeignKey.CASCADE)],
+)
+data class PlayEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceId: Long,
+    val location: String,
+    val playedAt: Long,
 )

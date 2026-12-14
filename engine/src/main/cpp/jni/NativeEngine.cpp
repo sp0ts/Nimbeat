@@ -67,6 +67,21 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeClearNext(JNIE
     x->engine.clearNext();
 }
 
+// Editar la cola mientras suena: cambia (fd >= 0) o quita (fd < 0) la siguiente solo si el decodificador sigue en
+// la pista ifDecoding. Si ya empezó a leer la siguiente devuelve {"error":"taken"}.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReplaceNext(JNIEnv* env, jclass, jlong h, jint fd, jint trackId, jint ifDecoding) {
+    auto* x = H(h);
+    if (fd < 0) {
+        std::lock_guard<std::mutex> g(x->lock);
+        return S(env, x->engine.clearNext(ifDecoding) ? "{}" : "{\"error\":\"taken\"}");
+    }
+    std::string e;
+    auto dec = openDecoder(fd, e);
+    if (!dec) return S(env, err(e));
+    std::lock_guard<std::mutex> g(x->lock);
+    return S(env, x->engine.setNext(std::move(dec), trackId, ifDecoding));
+}
+
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeAdvance(JNIEnv* env, jclass, jlong h) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);

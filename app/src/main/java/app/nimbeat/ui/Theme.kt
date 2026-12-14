@@ -43,13 +43,15 @@ object Palettes {
  */
 object Nb {
     var palette by mutableStateOf(Palettes.Nocturno)
+    /** Acento tomado de la portada que suena (D-103), o null: el de la paleta. La base de la paleta no cambia. */
+    var tint by mutableStateOf<Tint?>(null)
     val bg get() = palette.bg
     val surface get() = palette.surface
     val surface2 get() = palette.surface2
-    val selected get() = palette.selected
-    val accent get() = palette.accent
+    val selected get() = tint?.selected ?: palette.selected
+    val accent get() = tint?.accent ?: palette.accent
     val muted get() = palette.muted
-    val onAccent get() = palette.onAccent
+    val onAccent get() = tint?.onAccent ?: palette.onAccent
     val text = Color(0xFFECE8F4)
     /** Texto secundario más claro que [muted], para ayudas dentro de tarjetas. */
     val soft = Color(0xFFA9A1B9)
@@ -60,6 +62,10 @@ object Nb {
     val phone = Color(0xFF7FD18F)
     val line = Color(0x14FFFFFF)
 }
+
+/** Acento según la portada: [accent] cumple contraste AA (4,5:1) sobre el fondo y [onAccent] sobre el acento (D-104). */
+@Immutable
+data class Tint(val accent: Color, val onAccent: Color, val selected: Color)
 
 @OptIn(ExperimentalTextApi::class)
 private fun variable(res: Int, weight: Int) =
@@ -89,14 +95,14 @@ private val NbTypography = typography()
 fun NimbeatTheme(content: @Composable () -> Unit) {
     val p = Nb.palette
     val scheme = darkColorScheme(
-        primary = p.accent, onPrimary = p.onAccent,
+        primary = Nb.accent, onPrimary = Nb.onAccent,
         secondary = Nb.good, onSecondary = Color(0xFF0F1A13),
         background = p.bg, onBackground = Nb.text,
         surface = p.surface, onSurface = Nb.text,
         surfaceVariant = p.surface2, onSurfaceVariant = p.muted,
         surfaceContainerHighest = p.surface2, surfaceContainerHigh = p.surface2, surfaceContainer = p.surface,
-        secondaryContainer = p.selected, onSecondaryContainer = Nb.text,
-        outline = p.selected, outlineVariant = p.surface2,
+        secondaryContainer = Nb.selected, onSecondaryContainer = Nb.text,
+        outline = Nb.selected, outlineVariant = p.surface2,
         error = Nb.danger,
     )
     MaterialTheme(colorScheme = scheme, typography = NbTypography, content = content)

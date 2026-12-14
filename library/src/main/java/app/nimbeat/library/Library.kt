@@ -38,6 +38,15 @@ import java.util.concurrent.TimeUnit
 data class Playable(
     val trackId: Long, val uri: String, val title: String, val artist: String, val album: String,
     val artPath: String?, val durationMs: Long, val folder: String,
+    /** La copia elegida (D-121: el reproductor muestra su origen y sus datos técnicos). */
+    val copy: CopyInfo? = null,
+)
+
+/** De dónde sale lo que suena: fuente, ruta y datos del archivo. */
+data class CopyInfo(
+    val sourceId: Long, val location: String, val sourceName: String, val sourceKind: String, val path: String,
+    val format: String, val sampleRate: Int, val bitDepth: Int, val channels: Int, val bitrateKbps: Int, val size: Long,
+    val year: Int, val offline: Boolean,
 )
 
 /**
@@ -56,7 +65,15 @@ class Library(
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     /** Caché de streaming (D-47): canciones escuchadas, hasta el límite elegido. */
     val streamCache = StreamCache(context, File(context.cacheDir, "stream"), prefs.getLong(CACHE_LIMIT, DEFAULT_CACHE_MB) shl 20)
-    private val scanner = Scanner(db, art)
+    /** D-122: unir las copias de una misma canción (por defecto) o mostrarlas todas. */
+    var mergeDuplicates: Boolean
+        get() = prefs.getBoolean(MERGE, true)
+        set(v) {
+            if (v == mergeDuplicates) return
+            prefs.edit().putBoolean(MERGE, v).apply()
+            regroup(null)
+        }
+    private val scanner = Scanner(db, art) { mergeDuplicates }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
@@ -122,14 +139,17 @@ class Library(
         scope.launch { if (dao.sources().none { it.kind == SourceKind.DROPBOX && it.account == accountId }) dropbox.forget(accountId) }
     }
 
-    fun scan(sourceId: Long) {
+    fun scan(sourceId: Long) = runJob(sourceId) { s, report -> scanner.scan(sourceId, sourceOf(s), report) }
+
+    /** Un trabajo de la fuente (escaneo o portadas), uno a la vez por fuente, con su progreso en [scans]. */
+    private fun runJob(sourceId: Long, work: suspend (SourceEntity, (ScanState) -> Unit) -> Unit) {
         synchronized(jobs) {
             if (jobs[sourceId]?.isActive == true) return
             jobs[sourceId] = scope.launch {
                 val s = dao.source(sourceId) ?: return@launch
                 val report: (ScanState) -> Unit = { st -> _scans.update { it + (sourceId to st) } }
                 try {
-                    scanner.scan(sourceId, sourceOf(s), report)
+                    work(s, report)
                 } catch (e: CancellationException) {
                     report(ScanState(ScanState.Phase.CANCELLED, detail = "Cancelado: lo leído queda guardado"))
                     throw e
@@ -172,6 +192,62 @@ class Library(
 
     /** Búsqueda por palabras (prefijos): "beat abb" encuentra "Abbey Road" de The Beatles. */
     fun search(text: String) = dao.search(ftsQuery(text))
+    fun searchArtists(text: String) = dao.searchArtists(likePattern(text))
+    fun searchAlbums(text: String) = dao.searchAlbums(likePattern(text))
+
+    // ------------------------------------------------------------------ opciones por fuente (D-122)
+
+    private val _regrouping = MutableStateFlow(false)
+    /** Se está reagrupando la biblioteca tras cambiar una opción (segundos, sin red). */
+    val regrouping: StateFlow<Boolean> = _regrouping
+
+    /** Organizar la fuente por etiquetas o por carpetas: solo se reagrupa lo guardado, no se vuelve a escanear. */
+    fun setOrganizeBy(sourceId: Long, organizeBy: String) = scope.launch {
+        if (dao.source(sourceId)?.organizeBy == organizeBy) return@launch
+        dao.setOrganizeBy(sourceId, organizeBy)
+        regroupNow(listOf(sourceId))
+    }
+
+    /** Portada preferida de la fuente: baja la que falte, una por carpeta (con el escaneo de esa fuente detenido). */
+    fun setCoverFrom(sourceId: Long, coverFrom: String) {
+        scope.launch {
+            if (dao.source(sourceId)?.coverFrom == coverFrom) return@launch
+            dao.setCoverFrom(sourceId, coverFrom)
+            refreshCovers(sourceId)
+        }
+    }
+
+    private fun refreshCovers(sourceId: Long) = runJob(sourceId) { s, report -> scanner.refreshCovers(sourceId, sourceOf(s), report) }
+
+    private fun regroup(sourceIds: List<Long>?) { scope.launch { regroupNow(sourceIds) } }
+
+    /**
+     * Vuelve a armar canciones, álbumes y artistas desde las copias guardadas (D-122). Las portadas se conservan por
+     * carpeta. Las descargas e historial van por copia, así que no se pierden.
+     */
+    internal suspend fun regroupNow(sourceIds: List<Long>?) = withContext(Dispatchers.IO) {
+        _regrouping.value = true
+        try {
+            val ids = sourceIds ?: dao.sources().map { it.id }
+            if (ids.isEmpty()) return@withContext
+            Librarian.regroup(db, ids) { mergeDuplicates }
+        } finally {
+            _regrouping.value = false
+        }
+    }
+
+    // ------------------------------------------------------------------ historial (fase 3d)
+
+    /** Anota que sonó [p] (desde la biblioteca). Se guardan los últimos 2 años. */
+    fun recordPlay(p: Playable) {
+        val c = p.copy ?: return
+        scope.launch {
+            dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = c.sourceId, location = c.location, playedAt = System.currentTimeMillis()))
+            dao.deletePlaysBefore(System.currentTimeMillis() - 730L * 24 * 3600 * 1000)
+        }
+    }
+
+    fun clearHistory() = scope.launch { dao.clearPlays() }
 
     /**
      * Las canciones listas para reproducir, cada una con su copia elegida (D-53): primero la que está en el
@@ -179,8 +255,15 @@ class Library(
      */
     suspend fun playables(tracks: List<TrackEntity>): List<Playable> = playablesFrom(dao, tracks)
 
+    /** Las canciones [ids] en ese orden, listas para reproducir. */
+    suspend fun playablesOf(ids: List<Long>): List<Playable> = withContext(Dispatchers.IO) {
+        val byId = ids.chunked(900).flatMap { dao.tracks(it) }.associateBy { it.id }
+        playablesFrom(dao, ids.mapNotNull { byId[it] })
+    }
+
     internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {
-        val kinds = dao.sources().associate { it.id to it.kind }
+        val sources = dao.sources().associateBy { it.id }
+        val kinds = sources.mapValues { it.value.kind }
         tracks.mapNotNull { t ->
             val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
             val offline = validOffline(dao, instances)
@@ -188,7 +271,12 @@ class Library(
             val best = instances.maxWithOrNull(compareBy(onDevice).then(QUALITY).thenBy { kinds[it.sourceId] == SourceKind.LOCAL })
                 ?: return@mapNotNull null
             val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
-            Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder)
+            val s = sources.getValue(best.sourceId)
+            val copy = CopyInfo(
+                best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
+                best.channels, best.bitrateKbps, best.size, t.year, best.id in offline,
+            )
+            Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
         }
     }
 
@@ -244,6 +332,9 @@ class Library(
 
     companion object {
         fun ftsQuery(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString(" ") { "$it*" }
+        /** Para buscar en las claves normalizadas: "%te%para%" (sin tildes ni signos). */
+        fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
+        private const val MERGE = "mergeDuplicates"
         private val LOSSLESS = setOf("FLAC", "WAV", "W64", "AIFF", "ALAC", "APE", "WV", "TTA", "DSF", "DFF")
         /** Calidad de una copia: sin pérdida, después frecuencia × bits, después bitrate. */
         val QUALITY = compareBy<InstanceEntity>({ it.format in LOSSLESS }, { it.sampleRate.toLong() * maxOf(it.bitDepth, 1) }, { it.bitrateKbps })

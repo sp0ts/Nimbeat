@@ -13,6 +13,11 @@ class NativeEngine : AutoCloseable {
     /** Pista siguiente para encadenar sin pausa. JSON con su formato y "gapless". */
     fun setNext(fd: Int, trackId: Int): String = nativeSetNext(handle, fd, trackId)
     fun clearNext() = nativeClearNext(handle)
+    /**
+     * Cambia (fd >= 0) o quita (fd < 0) la pista siguiente solo si el decodificador sigue en [ifDecoding]: para editar
+     * la cola mientras suena. Si ya empezó a leer la siguiente devuelve {"error":"taken"} y no cambia nada.
+     */
+    fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String = nativeReplaceNext(handle, fd, trackId, ifDecoding)
     /** Tras terminar en un cambio de formato: la siguiente pasa a ser la actual. Después: prepare + salida. */
     fun advance(): String = nativeAdvance(handle)
     /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless"); si no, "restart". */
@@ -62,6 +67,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeOpenFile(h: Long, fd: Int, trackId: Int): String
         @JvmStatic external fun nativeSetNext(h: Long, fd: Int, trackId: Int): String
         @JvmStatic external fun nativeClearNext(h: Long)
+        @JvmStatic external fun nativeReplaceNext(h: Long, fd: Int, trackId: Int, ifDecoding: Int): String
         @JvmStatic external fun nativeAdvance(h: Long): String
         @JvmStatic external fun nativeJump(h: Long, fd: Int, trackId: Int): String
         @JvmStatic external fun nativeSeek(h: Long, trackId: Int, seconds: Double): Boolean

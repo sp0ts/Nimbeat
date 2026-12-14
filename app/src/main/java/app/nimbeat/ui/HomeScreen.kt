@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,24 +44,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
-import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.player.Player
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * Inicio, provisional hasta la 3d (que suma seguir escuchando y agregados recientemente con el historial):
- * dónde suena, lo que suena, cuánto hay en la biblioteca y álbumes para redescubrir.
+ * Inicio (D-121, fase 3d): lo que suena, seguir escuchando (historial), agregados recientemente y para redescubrir
+ * (álbumes al azar que no sonaron hace poco).
  */
 @Composable
-fun HomeScreen(library: Library, player: Player, nav: Navigation) {
+fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongActions) {
     val count by remember { library.dao.trackCount() }.collectAsState(0)
     val albums by remember { library.dao.albums() }.collectAsState(emptyList())
+    val plays by remember { library.dao.recentAlbums(40) }.collectAsState(emptyList())
     val seed = rememberSaveable { (0..Int.MAX_VALUE).random() }
-    val shuffled = remember(albums, seed) { albums.shuffled(kotlin.random.Random(seed)).take(12) }
+    val byId = remember(albums) { albums.associateBy { it.id } }
+    val recent = remember(plays, byId) { plays.mapNotNull { byId[it.albumId] }.take(12) }
+    val added = remember(albums) { albums.sortedByDescending { it.addedAt }.take(12) }
+    val rediscover = remember(albums, plays, seed) {
+        val heard = plays.map { it.albumId }.toSet()
+        albums.filter { it.id !in heard }.ifEmpty { albums }.shuffled(kotlin.random.Random(seed)).take(12)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ScreenTitle("Inicio", modifier = Modifier.weight(1f))
+                ScreenTitle(greeting(), modifier = Modifier.weight(1f))
                 OutputChip(player) { nav.openSettings(SettingsPage.Outputs) }
             }
         }
@@ -90,27 +97,52 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation) {
                     Actions { TextAction("Agregar música", { nav.openSettings(SettingsPage.Sources) }) }
                 }
             }
-        } else {
-            item {
-                SectionLabel("Para redescubrir")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(shuffled, key = { it.id }) { a ->
-                        Column(Modifier.width(132.dp).clickable { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f))
-                            Text(a.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(a.artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            return@LazyColumn
+        }
+        if (recent.isNotEmpty()) item { AlbumShelf("Seguir escuchando", recent, nav, actions) }
+        item { AlbumShelf("Agregados recientemente", added, nav, actions) }
+        item { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
+        item {
+            SectionLabel("Biblioteca")
+            NbCard(onClick = { nav.select(MainTab.LIBRARY) }) {
+                Text(plural(count, "canción", "canciones") + " · " + plural(albums.size, "álbum", "álbumes"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                val hi = albums.count { hiRes(it.rate, it.bits, it.dsd) }
+                if (hi > 0) Text(plural(hi, "álbum", "álbumes") + " en alta resolución", fontSize = 12.sp, color = Nb.muted)
+            }
+        }
+    }
+}
+
+private fun greeting(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> "Buenos días"
+    in 12..19 -> "Buenas tardes"
+    else -> "Buenas noches"
+}
+
+/** Una fila de álbumes que se desliza de lado: tocar abre el álbum; el botón lo reproduce. */
+@Composable
+private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow>, nav: Navigation, actions: SongActions) {
+    if (list.isEmpty()) return
+    Column {
+        SectionLabel(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list, key = { it.id }) { a ->
+                Column(Modifier.width(132.dp).clickable(onClickLabel = "Abrir ${a.title}") { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box {
+                        ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(34.dp).clip(CircleShape).background(Nb.accent)
+                            .clickable(onClickLabel = "Reproducir ${a.title}") { actions.playAlbums(listOf(a.id), false) }
+                            .semantics { contentDescription = "Reproducir ${a.title}" },
+                            contentAlignment = Alignment.Center) {
+                            Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(18.dp))
                         }
                     }
-                }
-            }
-            item {
-                SectionLabel("Biblioteca")
-                NbCard(onClick = { nav.select(MainTab.LIBRARY) }) {
-                    Text(plural(count, "canción", "canciones") + " · " + plural(albums.size, "álbum", "álbumes"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    Text("Seguir escuchando y agregados recientemente llegan en la fase 3d.", fontSize = 12.sp, color = Nb.muted)
+                    Text(a.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(a.artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -131,19 +163,38 @@ internal fun OutputChip(player: Player, onClick: () -> Unit) {
     }
 }
 
-/** Buscar (D-121): canciones, artistas y álbumes en una búsqueda que no distingue tildes. Agrupada en la 3b. */
+/** Buscar (D-121, 3b): artistas, álbumes y canciones agrupados; sin tildes ni mayúsculas. */
 @Composable
-fun SearchScreen(library: Library, play: (List<TrackEntity>, Int) -> Unit) {
+fun SearchScreen(library: Library, actions: SongActions) {
     var query by rememberSaveable { mutableStateOf("") }
-    val results by remember(query) {
-        if (Library.ftsQuery(query).isBlank()) flowOf(emptyList()) else library.search(query)
-    }.collectAsState(emptyList())
+    val blank = Library.ftsQuery(query).isBlank()
+    val songs by remember(query) { if (blank) flowOf(emptyList()) else library.search(query) }.collectAsState(emptyList())
+    val artists by remember(query) { if (blank) flowOf(emptyList()) else library.searchArtists(query) }.collectAsState(emptyList())
+    val albums by remember(query) { if (blank) flowOf(emptyList()) else library.searchAlbums(query) }.collectAsState(emptyList())
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle("Buscar") }
         item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Canciones, artistas o álbumes") }
-        if (query.isNotBlank()) {
-            item { SectionLabel(plural(results.size, "canción", "canciones")) }
-            itemsIndexed(results, key = { _, t -> t.id }) { i, t -> SongRow(t, showAlbum = true) { play(results, i) } }
+        if (blank) {
+            item { Text("Busca por palabras sueltas: \"cerati boc\" encuentra Bocanada.", fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 14.dp)) }
+            return@LazyColumn
+        }
+        if (songs.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
+            item { Text("Sin resultados para \"$query\".", fontSize = 14.sp, color = Nb.soft, modifier = Modifier.padding(top = 14.dp)) }
+            return@LazyColumn
+        }
+        if (artists.isNotEmpty()) {
+            item { SectionLabel("Artistas") }
+            items(artists.take(5), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
+        }
+        if (albums.isNotEmpty()) item {
+            SectionLabel("Álbumes")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(albums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
+            }
+        }
+        if (songs.isNotEmpty()) {
+            item { SectionLabel(plural(songs.size, "canción", "canciones")) }
+            itemsIndexed(songs, key = { _, t -> "t${t.id}" }) { i, t -> TrackLine(t, actions) { actions.play(songs.map { it.id }, i, false) } }
         }
     }
 }

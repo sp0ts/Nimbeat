@@ -44,8 +44,10 @@ public:
     void stop();
 
     // Pista siguiente, ya abierta. JSON con su formato y "gapless" (si se encadenará sin pausa).
-    std::string setNext(std::unique_ptr<Decoder> dec, int trackId);
-    void clearNext();
+    // Con ifDecoding >= 0 solo se cambia si el decodificador sigue en esa pista (la siguiente no se empezó a
+    // leer): si ya la tomó devuelve {"error":"taken"} y no toca nada. Sirve para editar la cola mientras suena.
+    std::string setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDecoding = -1);
+    bool clearNext(int ifDecoding = -1);
     // Tras terminar en un cambio de formato: la siguiente pasa a ser la actual. Después: prepare().
     std::string advance();
     // Cambia de pista sin cerrar la salida si el formato cabe. false: la app debe reabrir todo.

@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +43,10 @@ import app.nimbeat.player.Player
 // ---------------------------------------------------------------- 02 Biblioteca (lo que vale para todas las fuentes, D-122)
 
 @Composable
-internal fun LibrarySettingsPage(ui: UiSettings, onBack: () -> Unit, onSources: () -> Unit) {
+internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSettings, onBack: () -> Unit, onSources: () -> Unit) {
+    var merge by remember { mutableStateOf(library.mergeDuplicates) }
+    val regrouping by library.regrouping.collectAsState()
+    var clearAsk by remember { mutableStateOf(false) }
     SubPage("Biblioteca", onBack, step = "02", subtitle = "Vale para todas las fuentes y reordena al instante, sin volver a escanear.") {
         item {
             NbCard(onClick = onSources, color = Nb.bg, padding = 12.dp, modifier = Modifier.border(1.dp, Nb.selected, RoundedCornerShape(14.dp))) {
@@ -60,14 +64,28 @@ internal fun LibrarySettingsPage(ui: UiSettings, onBack: () -> Unit, onSources: 
             }
         }
         item {
-            OptionCard("Al abrir la app", "Qué biblioteca se muestra primero.", soon = "3B") {
-                Segmented(listOf("Biblioteca unificada", "La última usada"), 0, {})
+            OptionCard("Al abrir la app", "Qué biblioteca se muestra primero.") {
+                Segmented(listOf("Biblioteca unificada", "La última usada"), if (ui.openLastLibrary) 1 else 0, { ui.changeOpenLastLibrary(it == 1) })
+                OptionNote("La biblioteca se elige arriba en Biblioteca: Todo o una fuente.")
             }
         }
         item {
-            OptionCard("Canciones repetidas", "La misma canción en el teléfono y en la nube.", soon = "3B") {
-                Segmented(listOf("Unir copias", "Mostrar todas"), 0, {})
-                OptionNote("Hoy se unen: aparece una vez y suena la copia de mejor calidad; a igual calidad, la del teléfono.")
+            OptionCard("Canciones repetidas", "La misma canción en el teléfono y en la nube.") {
+                Segmented(listOf("Unir copias", "Mostrar todas"), if (merge) 0 else 1, {
+                    merge = it == 0
+                    library.mergeDuplicates = merge
+                }, enabled = !regrouping)
+                OptionNote(if (merge) "Aparece una vez y suena la copia de mejor calidad; a igual calidad, la del teléfono."
+                           else "Cada copia aparece por separado, con su fuente.")
+                if (regrouping) Text("Reorganizando…", fontSize = 12.sp, color = Nb.accent)
+            }
+        }
+        item {
+            OptionCard("Historial de escucha", "Para Seguir escuchando y Para redescubrir, en Inicio. Solo queda en el teléfono.") {
+                Actions {
+                    TextAction(if (clearAsk) "¿Seguro? Borrar" else "Borrar el historial", { if (clearAsk) { library.clearHistory(); clearAsk = false } else clearAsk = true }, color = Nb.danger)
+                    if (clearAsk) TextAction("No", { clearAsk = false })
+                }
             }
         }
     }
@@ -260,13 +278,16 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard("Color según la portada", "Los acentos se tiñen con la portada que suena, siempre con texto legible.", soon = "3C") {
-                SwitchLine("Teñir con la portada", null, false, {})
+            OptionCard("Color según la portada", "Los acentos se tiñen con la portada que suena, siempre con texto legible.") {
+                SwitchLine("Teñir con la portada", "La base sigue siendo la paleta. Las portadas en blanco y negro dejan el acento de la paleta.",
+                    ui.coverColor, ui::changeCoverColor)
             }
         }
         item {
-            OptionCard("Selector de bibliotecas", "Cómo se eligen las fuentes arriba de la Biblioteca.", soon = "3B") {
-                Segmented(listOf("Íconos", "Menú desplegable"), 0, {})
+            OptionCard("Selector de bibliotecas", "Cómo se eligen las fuentes arriba de la Biblioteca.") {
+                Segmented(listOf("Botones", "Menú desplegable"), if (ui.selectorMenu) 1 else 0, { ui.changeSelectorMenu(it == 1) })
+                OptionNote(if (ui.selectorMenu) "Un menú agrupado por tipo: Nube y En el teléfono. Para cuando hay muchas fuentes."
+                           else "Una fila: Todo, y un botón por fuente.")
             }
         }
     }

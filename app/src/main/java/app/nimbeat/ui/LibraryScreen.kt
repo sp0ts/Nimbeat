@@ -1,10 +1,15 @@
 package app.nimbeat.ui
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,16 +26,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,7 +52,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,49 +65,98 @@ import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.ArtistRow
+import app.nimbeat.library.db.SongRow
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.SourceRow
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.player.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
-/** Páginas de la pestaña Biblioteca. Provisional hasta la 3b (orden, filtros, carpetas y selector de fuentes). */
+/** Páginas de la pestaña Biblioteca (D-121). */
 sealed interface Page {
     data object Home : Page
     data class Album(val id: Long) : Page
     data class Artist(val id: Long, val name: String) : Page
+    /** Una carpeta de una fuente ("" es la raíz). */
+    data class Folder(val sourceId: Long, val path: String, val title: String) : Page
 }
 
-private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones") }
+/** Lo que se puede hacer con canciones desde cualquier lista (por id de canción). */
+class SongActions(
+    val play: (ids: List<Long>, start: Int, shuffle: Boolean) -> Unit,
+    val playNext: (List<Long>) -> Unit,
+    val addToQueue: (List<Long>) -> Unit,
+    val open: (Page) -> Unit,
+    /** Todas las canciones de estos álbumes, en orden (artista entero). */
+    val playAlbums: (albumIds: List<Long>, shuffle: Boolean) -> Unit,
+)
+
+private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas") }
+
+private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Título"), YEAR("Año"), ADDED("Agregados recientemente") }
+private enum class SongSort(val label: String) { TITLE("Título"), ARTIST("Artista"), ALBUM("Álbum"), ADDED("Agregadas recientemente") }
+private enum class ArtistSort(val label: String) { NAME("Nombre"), TRACKS("Más canciones") }
 
 /** Las páginas de la biblioteca con su propia pila para "atrás". */
 @Composable
-internal fun LibraryBrowser(
-    library: Library, play: (List<TrackEntity>, Int) -> Unit,
-    stack: MutableList<Page> = remember { mutableStateListOf(Page.Home) },
-    artistsPerTrack: Boolean = false, onAddMusic: () -> Unit = {},
-) {
+internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: MutableList<Page>, onSources: () -> Unit) {
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     when (val page = stack.last()) {
-        Page.Home -> LibraryHome(library, play, open = { stack += it }, artistsPerTrack, onAddMusic)
-        is Page.Album -> AlbumPage(library, page.id, play, back)
-        is Page.Artist -> ArtistPage(library, page, open = { stack += it }, back)
+        Page.Home -> LibraryHome(library, ui, actions, onSources)
+        is Page.Album -> AlbumPage(library, page.id, actions, back)
+        is Page.Artist -> ArtistPage(library, page, ui.artistsPerTrack, actions, back)
+        is Page.Folder -> FolderPage(library, page, actions, back)
     }
 }
 
 @Composable
-internal fun LibraryHome(
-    library: Library, play: (List<TrackEntity>, Int) -> Unit, open: (Page) -> Unit,
-    artistsPerTrack: Boolean, onAddMusic: () -> Unit,
-) {
+internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
+    var albumSort by rememberSaveable { mutableStateOf(AlbumSort.ARTIST) }
+    var songSort by rememberSaveable { mutableStateOf(SongSort.TITLE) }
+    var artistSort by rememberSaveable { mutableStateOf(ArtistSort.NAME) }
+    var onlyOffline by rememberSaveable { mutableStateOf(false) }
+    var onlyHiRes by rememberSaveable { mutableStateOf(false) }
+
+    val sources by remember { library.dao.sourceRows() }.collectAsState(null)
+    val known = sources ?: return   // todavía cargando: no se muestra "vacía" un instante
+    val src = ui.librarySource.takeIf { id -> known.any { it.id == id } } ?: 0L
     val count by remember { library.dao.trackCount() }.collectAsState(0)
-    val albums by remember { library.dao.albums() }.collectAsState(emptyList())
-    val artists by remember(artistsPerTrack) { library.dao.artists(artistsPerTrack) }.collectAsState(emptyList())
-    val songs by remember(tab) { if (tab == Tab.SONGS) library.dao.allTracks() else flowOf(emptyList()) }.collectAsState(emptyList())
+    val albums by remember(src) { library.dao.albumsIn(src) }.collectAsState(emptyList())
+    val artists by remember(src, ui.artistsPerTrack) { library.dao.artistsIn(ui.artistsPerTrack, src) }.collectAsState(emptyList())
+    val songs by remember(src, tab) { if (tab == Tab.SONGS) library.dao.songsIn(src) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val folders by remember(src, tab) { if (tab == Tab.FOLDERS && src != 0L) library.dao.folders(src) else flowOf(emptyList()) }.collectAsState(emptyList())
     val scans by library.scans.collectAsState()
-    val scanning = scans.values.firstOrNull { it.running }
+    val regrouping by library.regrouping.collectAsState()
+    val online = rememberOnline()
+    val scanning = scans.entries.firstOrNull { it.value.running }
+
+    val shownAlbums = remember(albums, albumSort, onlyOffline, onlyHiRes) {
+        albums.filter { (!onlyOffline || it.offlineTracks >= it.tracks) && (!onlyHiRes || hiRes(it.rate, it.bits, it.dsd)) }
+            .let { list ->
+                when (albumSort) {
+                    AlbumSort.ARTIST -> list
+                    AlbumSort.TITLE -> list.sortedBy { it.title.lowercase(Locale.ROOT) }
+                    AlbumSort.YEAR -> list.sortedWith(compareByDescending<AlbumRow> { it.year }.thenBy { it.title.lowercase(Locale.ROOT) })
+                    AlbumSort.ADDED -> list.sortedByDescending { it.addedAt }
+                }
+            }
+    }
+    val shownSongs = remember(songs, songSort, onlyOffline, onlyHiRes) {
+        songs.filter { (!onlyOffline || it.available) && (!onlyHiRes || hiRes(it.rate, it.bits, it.dsd)) }.let { list ->
+            when (songSort) {
+                SongSort.TITLE -> list
+                SongSort.ARTIST -> list.sortedWith(compareBy<SongRow> { it.artist.lowercase(Locale.ROOT) }.thenBy { it.album.lowercase(Locale.ROOT) }.thenBy { it.disc }.thenBy { it.number })
+                SongSort.ALBUM -> list.sortedWith(compareBy<SongRow> { it.album.lowercase(Locale.ROOT) }.thenBy { it.disc }.thenBy { it.number })
+                SongSort.ADDED -> list.sortedByDescending { it.addedAt }
+            }
+        }
+    }
+    val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
@@ -103,53 +165,272 @@ internal fun LibraryHome(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenTitle("Biblioteca", plural(count, "canción", "canciones"))
-        }
-        if (scanning != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            NbCard(spacing = 6.dp, padding = 12.dp) {
-                Text(if (scanning.phase == ScanState.Phase.READING) "Leyendo etiquetas: ${scanning.done} de ${scanning.total}" else "Buscando archivos… ${scanning.done}",
-                    fontSize = 13.sp, color = Nb.text)
-                ThinProgress(if (scanning.total > 0) scanning.done.toFloat() / scanning.total else null)
+        full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
+        if (known.size > 1) full { LibrarySelector(known, src, ui.selectorMenu) { ui.selectLibrary(it) } }
+
+        // Estados: escaneando, reagrupando, sin conexión, errores (3b).
+        scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
+        if (regrouping) full { Banner("Reorganizando la biblioteca con las opciones nuevas… (sin volver a escanear)", Nb.accent) }
+        val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
+        if (!online && cloudShown) full {
+            NbCard(spacing = 8.dp, padding = 14.dp) {
+                Text("Sin conexión", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
+                Text("Lo de la nube que no está descargado no va a sonar hasta que vuelva la red.", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+                if (!onlyOffline) Actions { TextAction("Ver solo lo disponible", { onlyOffline = true }) }
             }
         }
-        if (count == 0 && scanning == null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                NbCard(spacing = 10.dp) {
-                    Text("La biblioteca está vacía", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text("Las fuentes se agregan en Ajustes › Fuentes y cuentas: carpetas del teléfono o Dropbox.",
-                        fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                    Actions { TextAction("Agregar música", onAddMusic) }
+        known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
+            full {
+                NbCard(spacing = 6.dp, padding = 14.dp) {
+                    Text("${s.name}: no se pudo actualizar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
+                    Text(s.lastError.orEmpty(), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                    Actions {
+                        TextAction("Reintentar", { library.scan(s.id) })
+                        TextAction("Fuentes", onSources)
+                    }
                 }
             }
+        }
+
+        if (known.isEmpty()) {
+            full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono o tu Dropbox en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
             return@LazyVerticalGrid
         }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] })
+        if (count == 0 && scanning == null) {
+            full { EmptyCard("Todavía no hay canciones", "Las fuentes no tienen archivos de audio o falta actualizarlas.", "Ver fuentes", onSources) }
+            return@LazyVerticalGrid
         }
+        full { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
         when (tab) {
-            Tab.ALBUMS -> items(albums, key = { it.id }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
-            Tab.ARTISTS -> items(artists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { open(Page.Artist(a.id, a.name)) } }
-            Tab.SONGS -> itemsIndexedFull(songs) { i, t -> SongRow(t, showAlbum = true) { play(songs, i) } }
+            Tab.ALBUMS -> {
+                full {
+                    Toolbar(AlbumSort.entries.map { it.label }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
+                        FilterChip("Sin conexión", onlyOffline) { onlyOffline = !onlyOffline }
+                        FilterChip("Hi-Res", onlyHiRes) { onlyHiRes = !onlyHiRes }
+                    }
+                }
+                if (shownAlbums.isEmpty()) full { NoneText(if (scanning != null) "Los álbumes aparecen a medida que se leen." else "Ningún álbum con este filtro.") }
+                items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
+            }
+            Tab.ARTISTS -> {
+                full {
+                    Toolbar(ArtistSort.entries.map { it.label }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
+                        Text(if (ui.artistsPerTrack) "Artistas de cada canción" else "Artistas del álbum", fontSize = 12.sp, color = Nb.muted)
+                    }
+                }
+                items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
+            }
+            Tab.SONGS -> {
+                full {
+                    Toolbar(SongSort.entries.map { it.label }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
+                        FilterChip("Sin conexión", onlyOffline) { onlyOffline = !onlyOffline }
+                        FilterChip("Hi-Res", onlyHiRes) { onlyHiRes = !onlyHiRes }
+                    }
+                }
+                if (shownSongs.isNotEmpty()) full {
+                    Actions {
+                        TextAction("Reproducir todo", { actions.play(shownSongs.map { it.id }, 0, false) })
+                        TextAction("Aleatorio", { actions.play(shownSongs.map { it.id }, 0, true) })
+                    }
+                }
+                items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
+                    val ids = remember(shownSongs) { shownSongs.map { it.id } }
+                    SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
+                }
+            }
+            Tab.FOLDERS -> {
+                if (src == 0L) {
+                    full { NoneText("Cada fuente tiene sus carpetas:") }
+                    items(known, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                        FolderLine(s.name, plural(s.files, "archivo", "archivos"), cloud = s.kind != SourceKind.LOCAL) {
+                            actions.open(Page.Folder(s.id, "", s.name))
+                        }
+                    }
+                } else {
+                    val children = childFolders(folders, "")
+                    items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
+                        FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), cloud = known.firstOrNull { it.id == src }?.kind != SourceKind.LOCAL) {
+                            actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.grid.LazyGridScope.itemsIndexedFull(
-    list: List<TrackEntity>, content: @Composable (Int, TrackEntity) -> Unit,
-) = items(list.size, key = { list[it].id }, span = { GridItemSpan(maxLineSpan) }) { content(it, list[it]) }
+private fun LazyGridScope.full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
+
+internal fun hiRes(rate: Int, bits: Int, dsd: Boolean) = dsd || rate > 48000 || bits > 16
+
+/** "24/96", "16/44,1", "DSD"; vacío si no se sabe. */
+internal fun qualityLabel(rate: Int, bits: Int, dsd: Boolean, format: String? = null): String = when {
+    dsd -> if (rate > 0) "DSD${rate / 44100}" else "DSD"
+    rate <= 0 -> format.orEmpty()
+    else -> (if (bits > 0) "$bits/" else "") + (if (rate % 1000 == 0) "${rate / 1000}" else "%.1f".format(Locale("es"), rate / 1000.0))
+}
+
+/** Las subcarpetas directas de [path] con cuántos archivos tienen dentro (en cualquier nivel). */
+internal fun childFolders(all: List<app.nimbeat.library.db.FolderCount>, path: String): List<Pair<String, Int>> {
+    val prefix = if (path.isEmpty()) "" else "$path/"
+    val out = LinkedHashMap<String, Int>()
+    for (f in all) {
+        if (!f.folder.startsWith(prefix) || f.folder == path) continue
+        val child = prefix + f.folder.removePrefix(prefix).substringBefore('/')
+        out[child] = (out[child] ?: 0) + f.files
+    }
+    return out.entries.map { it.key to it.value }.sortedBy { it.first.lowercase(Locale.ROOT) }
+}
+
+// ---------------------------------------------------------------- selector, barras y estados
+
+/** D-105: una fila de botones (por defecto) o un menú desplegable agrupado por tipo. */
+@Composable
+private fun LibrarySelector(sources: List<SourceRow>, selected: Long, menu: Boolean, onSelect: (Long) -> Unit) {
+    if (!menu) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectorChip("Todo", selected == 0L, null) { onSelect(0) }
+            sources.forEach { s -> SelectorChip(shortName(s), selected == s.id, s.kind != SourceKind.LOCAL) { onSelect(s.id) } }
+        }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    val current = sources.firstOrNull { it.id == selected }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(20.dp)).background(Nb.surface2).clickable(onClickLabel = "Elegir biblioteca") { open = true }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            current?.let { SourceDot(it.kind != SourceKind.LOCAL) }
+            Text(current?.let(::shortName) ?: "Biblioteca unificada", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
+            DropdownMenuItem({ Text("Biblioteca unificada", color = Nb.text) }, { open = false; onSelect(0) })
+            val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL }, "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
+            groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
+                Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
+                list.forEach { s -> DropdownMenuItem({ Text(shortName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { SourceDot(s.kind != SourceKind.LOCAL) }) }
+            }
+        }
+    }
+}
+
+private fun shortName(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') } else s.name
 
 @Composable
-private fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
+private fun SelectorChip(label: String, on: Boolean, cloud: Boolean?, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Nb.selected else Nb.surface)
+            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        cloud?.let { SourceDot(it) }
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft, maxLines = 1)
+    }
+}
+
+/** Orden (menú) y filtros de una pestaña. */
+@Composable
+private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filters: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            Row(
+                Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Cambiar el orden") { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(LineIcons.Sort, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+                Text(sorts[sort], fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, maxLines = 1)
+            }
+            DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
+                sorts.forEachIndexed { i, label ->
+                    DropdownMenuItem({ Text(label, color = if (i == sort) Nb.accent else Nb.text, fontWeight = if (i == sort) FontWeight.Bold else FontWeight.Normal) },
+                        { open = false; onSort(i) })
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        filters()
+    }
+}
+
+@Composable
+private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
+            .clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 11.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun ScanCard(name: String?, st: ScanState) {
+    NbCard(spacing = 6.dp, padding = 12.dp) {
+        val what = if (st.detail == "Portadas") "Portadas" else "Leyendo etiquetas"
+        Text(
+            (name?.let { "$it · " } ?: "") + when (st.phase) {
+                ScanState.Phase.READING -> "$what: ${st.done} de ${st.total}"
+                else -> "Buscando archivos… ${st.done}"
+            },
+            fontSize = 13.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        ThinProgress(if (st.total > 0) st.done.toFloat() / st.total else null)
+        if (st.detail.startsWith("La biblioteca ya está armada")) Text("Ya puedes navegar: las etiquetas completan duración y calidad.", fontSize = 12.sp, color = Nb.soft)
+    }
+}
+
+@Composable
+internal fun EmptyCard(title: String, text: String, action: String?, onAction: () -> Unit) {
+    NbCard(spacing = 10.dp) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+        if (action != null) Actions { TextAction(action, onAction) }
+    }
+}
+
+@Composable
+private fun NoneText(text: String) = Text(text, fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(vertical = 4.dp))
+
+/** Conexión a internet, para el aviso "sin conexión" (3b). */
+@Composable
+internal fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    val cm = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    var online by remember { mutableStateOf(cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: true) }
+    DisposableEffect(cm) {
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { online = true }
+            override fun onLost(network: Network) { online = cm.activeNetwork != null && cm.activeNetwork != network }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }
+        onDispose { runCatching { cm.unregisterNetworkCallback(cb) } }
+    }
+    return online
+}
+
+// ---------------------------------------------------------------- filas y tarjetas
+
+@Composable
+internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val q = qualityLabel(a.rate, a.bits, a.dsd)
+            if (q.isNotEmpty()) Text(q, fontFamily = Mono, fontSize = 10.sp, color = if (hiRes(a.rate, a.bits, a.dsd)) Nb.accent else Nb.muted)
+            if (a.onPhone) SourceDot(cloud = false, size = 6.dp)
+            if (a.inCloud) SourceDot(cloud = true, size = 6.dp)
+            if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
+                Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = "Descargado" })
+        }
     }
 }
 
 @Composable
-private fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
+internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).background(Nb.surface2, CircleShape), contentAlignment = Alignment.Center) {
             Text(a.name.take(1).uppercase(), fontWeight = FontWeight.ExtraBold, color = Nb.accent)
@@ -163,29 +444,83 @@ private fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SongRow(t: TrackEntity, showAlbum: Boolean, offline: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!showAlbum) Text(if (t.number > 0) "${t.number}" else "·", fontFamily = Mono, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(30.dp))
+private fun FolderLine(name: String, detail: String, cloud: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(LineIcons.Folder, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (showAlbum) "${t.artist} · ${t.album}" else t.artist, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name.ifEmpty { "/" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = Nb.muted, fontSize = 12.sp)
         }
-        if (offline) Text("↓", color = Nb.accent, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "Descargada" })
-        if (t.durationMs > 0) Text(Player.time(t.durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp)
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
     }
 }
 
+/** Una canción de una lista, con su menú: a continuación, a la cola, ir al álbum. */
 @Composable
-private fun AlbumPage(library: Library, id: Long, play: (List<TrackEntity>, Int) -> Unit, onBack: () -> Unit) {
+internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false, onClick: () -> Unit) {
+    SongLineView(
+        id = s.id, title = s.title, sub = if (showAlbum) "${s.artist} · ${s.album}" else s.artist,
+        number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
+        quality = qualityLabel(s.rate, s.bits, s.dsd).takeIf { hiRes(s.rate, s.bits, s.dsd) },
+        available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
+        actions = actions, onClick = onClick,
+    )
+}
+
+/** Variante para listas que solo tienen la canción (carpetas, artista). */
+@Composable
+internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit) = SongLineView(
+    id = t.id, title = t.title, sub = "${t.artist} · ${t.album}", number = null, quality = null, available = true,
+    durationMs = t.durationMs, albumId = t.albumId, actions = actions, onClick = onClick,
+)
+
+@Composable
+private fun SongLineView(
+    id: Long, title: String, sub: String, number: String?, quality: String?, available: Boolean, durationMs: Long,
+    albumId: Long?, actions: SongActions, onClick: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (number != null) Text(number, fontFamily = Mono, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(30.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (quality != null) Text(quality, fontFamily = Mono, fontSize = 10.sp, color = Nb.accent, modifier = Modifier.padding(end = 8.dp))
+        if (!available) SourceDot(cloud = true, size = 6.dp)
+        if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+        Box {
+            IconTap(LineIcons.More, "Más opciones de $title", { menu = true }, tint = Nb.muted)
+            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
+                DropdownMenuItem({ Text("Reproducir a continuación", color = Nb.text) }, { menu = false; actions.playNext(listOf(id)) })
+                DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
+                if (albumId != null) DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- páginas
+
+@Composable
+private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: () -> Unit) {
     val album by remember(id) { library.dao.album(id) }.collectAsState(null)
+    val songs by remember(id) { library.dao.albumSongs(id) }.collectAsState(emptyList())
     val tracks by remember(id) { library.dao.albumTracks(id) }.collectAsState(emptyList())
+    val rows by remember(id) { library.dao.albumsByIds(listOf(id)) }.collectAsState(emptyList())
     val cloud by remember(id) { library.dao.albumCloudTrackIds(id) }.collectAsState(emptyList())
     val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
+    val artistId by produceState<Long?>(null, album?.artist) {
+        value = album?.artist?.let { name -> withContext(Dispatchers.IO) { library.dao.artistId(app.nimbeat.library.Names.key(name)) } }
+    }
     val dl by library.downloads.state.collectAsState()
     val a = album
+    val row = rows.firstOrNull()
     val cloudTracks = tracks.filter { it.id in cloud }
     val downloaded = cloudTracks.count { it.id in offline }
-    val discs = tracks.map { it.disc }.distinct().size > 1
+    val discs = songs.map { it.disc }.distinct().size > 1
+    val ids = songs.map { it.id }
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
         item { SubpageHeader("", onBack) }
         if (a == null) return@LazyColumn
@@ -194,46 +529,102 @@ private fun AlbumPage(library: Library, id: Long, play: (List<TrackEntity>, Int)
                 ArtImage(a.artPath, Modifier.fillMaxWidth(0.66f).aspectRatio(1f), corner = 16.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(a.artist + (if (a.year > 0) " · ${a.year}" else "") + " · " + plural(tracks.size, "canción", "canciones"), color = Nb.soft, fontSize = 14.sp)
+                Text(a.artist, color = Nb.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = artistId != null, onClickLabel = "Ir al artista") {
+                        artistId?.let { actions.open(Page.Artist(it, a.artist)) }
+                    }.padding(horizontal = 6.dp, vertical = 2.dp))
+                val total = songs.sumOf { it.durationMs } / 60000
+                Text(listOfNotNull(a.year.takeIf { it > 0 }?.toString(), plural(songs.size, "canción", "canciones"), total.takeIf { it > 0 }?.let { "$it min" })
+                    .joinToString(" · "), color = Nb.soft, fontSize = 13.sp)
+                row?.let { r ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        qualityLabel(r.rate, r.bits, r.dsd).takeIf { it.isNotEmpty() }?.let { MonoPill(it) }
+                        if (r.onPhone) MonoPill("teléfono", Nb.phone)
+                        if (r.inCloud) MonoPill("nube", Nb.cloud)
+                    }
+                }
                 Actions {
-                    TextAction("Reproducir", { play(tracks, 0) }, enabled = tracks.isNotEmpty())
-                    if (cloudTracks.isNotEmpty()) {
+                    TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
+                    TextAction("Aleatorio", { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
+                    TextAction("A la cola", { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
+                }
+                if (cloudTracks.isNotEmpty()) {
+                    Actions {
                         if (downloaded < cloudTracks.size) TextAction("Descargar", { library.downloads.enqueue(cloudTracks) })
                         if (downloaded > 0) TextAction("Quitar descarga", { library.downloads.remove(cloudTracks) })
                     }
+                    Text("Sin conexión: $downloaded de ${cloudTracks.size} descargadas" + if (dl.active) " · descargando…" else "",
+                        color = Nb.muted, fontSize = 12.sp)
                 }
-                if (cloudTracks.isNotEmpty()) Text(
-                    "Sin conexión: $downloaded de ${cloudTracks.size} descargadas" + if (dl.active) " · descargando…" else "",
-                    color = Nb.muted, fontSize = 12.sp,
-                )
                 Spacer(Modifier.height(6.dp))
             }
         }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            if (discs && (i == 0 || tracks[i - 1].disc != t.disc)) Text("Disco ${t.disc}", fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
-            SongRow(t, showAlbum = false, offline = t.id in offline) { play(tracks, i) }
+        itemsIndexed(songs, key = { _, t -> t.id }) { i, s ->
+            if (discs && (i == 0 || songs[i - 1].disc != s.disc)) Text("Disco ${s.disc}", fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
+            SongLine(s, showAlbum = false, actions = actions, number = true) { actions.play(ids, i, false) }
         }
     }
 }
 
 @Composable
-private fun ArtistPage(library: Library, page: Page.Artist, open: (Page) -> Unit, onBack: () -> Unit) {
+private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, actions: SongActions, onBack: () -> Unit) {
     val albums by remember(page.id) { library.dao.albumsBy(page.id) }.collectAsState(emptyList())
     val appears by remember(page.id) { library.dao.appearsOn(page.id) }.collectAsState(emptyList())
+    val songs by remember(page.id, perTrack) { if (perTrack) library.dao.tracksBy(page.id) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val own = remember(albums) { albums.map { it.id }.toSet() }
+    val loose = songs.filter { it.albumId !in own }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { SubpageHeader(page.name, onBack) }
+        full { SubpageHeader(page.name, onBack, subtitle = plural(albums.size, "álbum", "álbumes") + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else "")) }
+        if (albums.isNotEmpty()) full {
+            Actions {
+                TextAction("Reproducir todo", { actions.playAlbums(albums.map { it.id }, false) })
+                TextAction("Aleatorio", { actions.playAlbums(albums.map { it.id }, true) })
+            }
+        }
         if (albums.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Álbumes") }
-            items(albums, key = { "a${it.id}" }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
+            full { SectionLabel("Álbumes") }
+            items(albums, key = { "a${it.id}" }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
         }
         if (appears.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Aparece en") }
-            items(appears, key = { "p${it.id}" }) { a -> AlbumTile(a) { open(Page.Album(a.id)) } }
+            full { SectionLabel("Aparece en") }
+            items(appears, key = { "p${it.id}" }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
         }
+        if (loose.isNotEmpty()) {
+            full { SectionLabel("Canciones en otros álbumes") }
+            items(loose.size, key = { "t${loose[it].id}" }, span = { GridItemSpan(maxLineSpan) }) { i ->
+                TrackLine(loose[i], actions) { actions.play(loose.map { it.id }, i, false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions, onBack: () -> Unit) {
+    val folders by remember(page.sourceId) { library.dao.folders(page.sourceId) }.collectAsState(emptyList())
+    val tracks by remember(page) { library.dao.folderTracks(page.sourceId, page.path) }.collectAsState(emptyList())
+    val children = remember(folders, page.path) { childFolders(folders, page.path) }
+    val ids = tracks.map { it.id }
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        item { SubpageHeader(page.title.ifEmpty { "/" }, onBack, subtitle = page.path.ifEmpty { null }) }
+        items(children.size) { i ->
+            val (path, files) = children[i]
+            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), cloud = false) {
+                actions.open(Page.Folder(page.sourceId, path, path.substringAfterLast('/')))
+            }
+        }
+        if (tracks.isNotEmpty()) item {
+            Actions {
+                TextAction("Reproducir", { actions.play(ids, 0, false) })
+                TextAction("Aleatorio", { actions.play(ids, 0, true) })
+                TextAction("A la cola", { actions.addToQueue(ids) })
+            }
+        }
+        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t -> TrackLine(t, actions) { actions.play(ids, i, false) } }
+        if (children.isEmpty() && tracks.isEmpty()) item { NoneText("Carpeta vacía.") }
     }
 }
 
@@ -241,18 +632,19 @@ private fun ArtistPage(library: Library, page: Page.Artist, open: (Page) -> Unit
 
 private val artCache = LruCache<String, ImageBitmap>(80)
 
-/** Portada desde el archivo de la biblioteca, reducida a ~300 px y guardada en memoria. */
+/** Portada desde el archivo de la biblioteca, reducida a ~[px] px y guardada en memoria. */
 @Composable
-internal fun ArtImage(path: String?, modifier: Modifier, corner: Dp = 12.dp) {
-    val bitmap by produceState(path?.let { artCache.get(it) }, path) {
+internal fun ArtImage(path: String?, modifier: Modifier, corner: Dp = 12.dp, px: Int = 300) {
+    val key = path?.let { "$it@$px" }
+    val bitmap by produceState(key?.let { artCache.get(it) }, key) {
         if (path != null && value == null) value = withContext(Dispatchers.IO) {
             runCatching {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, o)
                 var sample = 1
-                while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 300) sample *= 2
+                while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= px) sample *= 2
                 BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-            }.getOrNull()?.also { artCache.put(path, it) }
+            }.getOrNull()?.also { artCache.put(key, it) }
         }
     }
     Box(modifier.clip(RoundedCornerShape(corner)).background(Nb.surface2), contentAlignment = Alignment.Center) {
@@ -261,4 +653,3 @@ internal fun ArtImage(path: String?, modifier: Modifier, corner: Dp = 12.dp) {
         else Text("♪", color = Nb.muted, fontSize = 22.sp)
     }
 }
-

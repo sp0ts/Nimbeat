@@ -72,7 +72,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Main -> SettingsMain(library, player, open)
         SettingsPage.Sources -> SourcesPage(library, back, open)
         is SettingsPage.Source -> SourcePage(library, page.id, back)
-        SettingsPage.Library -> LibrarySettingsPage(ui, back, onSources = { open(SettingsPage.Sources) })
+        SettingsPage.Library -> LibrarySettingsPage(library, ui, back, onSources = { open(SettingsPage.Sources) })
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(player, back)
         SettingsPage.Engine -> EnginePage(back)
@@ -94,6 +94,7 @@ private val INDEX = listOf(
     Entry("Artistas del álbum o de cada canción", "02 Biblioteca", "artista invitados aparece en featuring", SettingsPage.Library),
     Entry("Biblioteca al abrir la app", "02 Biblioteca", "unificada ultima inicio", SettingsPage.Library),
     Entry("Canciones repetidas", "02 Biblioteca", "duplicados copias emparejar unir", SettingsPage.Library),
+    Entry("Historial de escucha", "02 Biblioteca", "historial borrar seguir escuchando privacidad", SettingsPage.Library),
     Entry("Descargas sin conexión", "03 Descargas y caché", "offline descargar avion espacio", SettingsPage.Storage),
     Entry("Límite de la caché", "03 Descargas y caché", "cache streaming espacio vaciar gb", SettingsPage.Storage),
     Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),
@@ -110,6 +111,7 @@ private val INDEX = listOf(
     Entry("Reloj del DAC", "07 Salidas", "reloj clock fuente avanzado", SettingsPage.Outputs),
     Entry("Paleta de colores", "Apariencia", "tema color nocturno medianoche bosque ambar vino grafito oled", SettingsPage.Appearance),
     Entry("Color según la portada", "Apariencia", "color portada acento", SettingsPage.Appearance),
+    Entry("Selector de bibliotecas", "Apariencia", "fuentes botones menu desplegable", SettingsPage.Appearance),
     Entry("Informe y registro", "Diagnóstico", "log error copiar compartir informe", SettingsPage.Diagnostics),
     Entry("Versión y licencias", "Acerca de", "version licencia ffmpeg soxr", SettingsPage.About),
 )

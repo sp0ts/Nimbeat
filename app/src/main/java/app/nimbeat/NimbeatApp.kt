@@ -7,6 +7,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
 import app.nimbeat.ui.UiSettings
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
@@ -26,6 +31,24 @@ class NimbeatApp : Application() {
                 pending.set(false)
                 Snapshot.sendApplyNotifications()
             }
+        }
+        recordPlays()
+    }
+
+    /**
+     * Historial de escucha (fase 3d): una canción de la biblioteca cuenta como escuchada tras 30 s sonando (o la mitad, si
+     * es más corta). Vive con el proceso, así que cuenta también con la pantalla cerrada.
+     */
+    private fun recordPlays() = MainScope().launch {
+        snapshotFlow { player.current?.takeIf { it.info != null } }.collectLatest { t ->
+            val p = t?.info ?: return@collectLatest
+            val need = minOf(30L, (p.durationMs / 2000).takeIf { it > 0 } ?: 30L)
+            var heard = 0L
+            while (heard < need) {
+                delay(1000)
+                if (player.playing && !player.paused) heard++
+            }
+            library.recordPlay(p)
         }
     }
 }

@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 
 /**
  * Ajustes de la interfaz y de la biblioteca que valen para todas las fuentes (D-121, D-122). Se guardan en el
- * teléfono al cambiarlos. Los de cada fuente (organizar por, portada) se guardan con la fuente, en la 3b.
+ * teléfono al cambiarlos. Los de cada fuente (organizar por, portada) se guardan con la fuente; "canciones repetidas" va en la biblioteca.
  */
 class UiSettings(context: Context) {
     private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
@@ -20,7 +20,44 @@ class UiSettings(context: Context) {
     var artistsPerTrack by mutableStateOf(prefs.getBoolean("artistsPerTrack", false))
         private set
 
+    /** Color según la portada que suena (D-103): apagado por defecto. */
+    var coverColor by mutableStateOf(prefs.getBoolean("coverColor", false))
+        private set
+
+    /** Al abrir la app: true = la última biblioteca usada, false = la unificada (D-106, por defecto). */
+    var openLastLibrary by mutableStateOf(prefs.getBoolean("openLastLibrary", false))
+        private set
+
+    /** Selector de bibliotecas: false = fila de botones (por defecto), true = menú desplegable (D-105). */
+    var selectorMenu by mutableStateOf(prefs.getBoolean("selectorMenu", false))
+        private set
+
+    /** La biblioteca elegida (id de la fuente; 0 = unificada). Al abrir parte de la última solo si [openLastLibrary]. */
+    var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
+        private set
+
     init { Nb.palette = Palettes.byId(paletteId) }
+
+    fun changeCoverColor(v: Boolean) {
+        coverColor = v
+        if (!v) Nb.tint = null
+        prefs.edit().putBoolean("coverColor", v).apply()
+    }
+
+    fun changeOpenLastLibrary(v: Boolean) {
+        openLastLibrary = v
+        prefs.edit().putBoolean("openLastLibrary", v).apply()
+    }
+
+    fun changeSelectorMenu(v: Boolean) {
+        selectorMenu = v
+        prefs.edit().putBoolean("selectorMenu", v).apply()
+    }
+
+    fun selectLibrary(sourceId: Long) {
+        librarySource = sourceId
+        prefs.edit().putLong("librarySource", sourceId).apply()
+    }
 
     fun setPalette(p: Palette) {
         paletteId = p.id

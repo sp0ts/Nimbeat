@@ -413,6 +413,44 @@ static void testGapless() {
     printf("  Gapless 24 → 16 bit → encadenado en el mismo cable, bit a bit\n");
 }
 
+static void testReplaceNext() {
+    // Cola editable (D-123): la app cambia la siguiente mientras suena la actual. Si el decodificador sigue en la
+    // pista 1, el reemplazo vale y el cable sale a → c sin corte; si ya pasó a la siguiente, se rechaza ("taken").
+    const size_t total = 60000, cut = 21111;
+    auto ref = refSignal(total, 2, 24, 96000);
+    std::string a = makeFlac("rn_a", slice(ref, 0, cut), 96000, 24);
+    std::string b = makeFlac("rn_b", refSignal(30000, 2, 16, 44100), 44100, 16);
+    std::string c = makeFlac("rn_c", slice(ref, cut, total - cut), 96000, 24);
+    Engine e;
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 1);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    CHECK(e.setNext(decoderFor(b), 2).find("\"gapless\":false") != std::string::npos);
+    CHECK(e.setNext(decoderFor(c), 3, 1).find("\"gapless\":true") != std::string::npos);
+    auto v = drain(e, total + 10);
+    CHECK(sameWire(v, ref, 24, 0, "Siguiente reemplazada"));
+    CHECK(statNum(stats(e), "trackId") == 3);
+    CHECK(e.setNext(decoderFor(b), 4, 1).find("taken") != std::string::npos);
+    CHECK(!e.clearNext(1));
+    printf("  Cola editable: la siguiente se reemplaza antes de leerla (a → c sin corte) y se rechaza después\n");
+
+    // Quitar la siguiente: al terminar la pista 1 no queda nada en cola.
+    Engine e2;
+    fd = open(a.c_str(), O_RDONLY);
+    e2.openFile(fd, 1);
+    close(fd);
+    CHECK(e2.prepare(DsdMode::DoP, err));
+    CHECK(e2.setNext(decoderFor(c), 2).find("\"gapless\":true") != std::string::npos);
+    CHECK(e2.clearNext(1));
+    auto w = drain(e2, total + 10);
+    CHECK(sameWire(w, slice(ref, 0, cut), 24, 0, "Siguiente quitada"));
+    CHECK(e2.finished());
+    CHECK(stats(e2).find("\"hasNext\":false") != std::string::npos);
+    printf("  Cola editable: quitar la siguiente termina en el límite exacto de la pista 1\n");
+}
+
 static void testFormatChange() {
     auto r96 = refSignal(20000, 2, 24, 96000), r44 = refSignal(15000, 2, 16, 44100);
     std::string a = makeFlac("fc_a", r96, 96000, 24), b = makeFlac("fc_b", r44, 44100, 16);
@@ -1104,6 +1142,7 @@ int main() {
     testLossy();
     testGapless();
     testFormatChange();
+    testReplaceNext();
     testSeekPauseJump();
     testSeekDsdAndLossy(dsf);
     testRates();

@@ -4,7 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
+import app.nimbeat.library.db.Cover
+import app.nimbeat.library.db.Organize
 import app.nimbeat.library.db.OfflineUsage
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.SourceRow
@@ -171,6 +176,8 @@ private fun ScanLines(s: SourceRow, scan: ScanState?) {
 internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val scans by library.scans.collectAsState()
+    val regrouping by library.regrouping.collectAsState()
+    val sample by remember(id) { library.dao.sampleInstance(id) }.collectAsState(null)
     var confirm by remember { mutableStateOf(false) }
     val s = sources?.firstOrNull { it.id == id }
     if (sources != null && s == null) {   // se quitó: vuelve a la lista
@@ -194,15 +201,22 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
         item {
-            OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.", soon = "3B") {
-                Segmented(listOf("Etiquetas", "Carpetas"), 0, {})
-                OptionNote("Lo que dicen los archivos. Con Carpetas (Artista/Álbum/NN - Título) la biblioteca de la nube aparece en segundos.")
+            val byFolders = s.organizeBy == Organize.FOLDERS
+            OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.") {
+                Segmented(listOf("Etiquetas", "Carpetas"), if (byFolders) 1 else 0,
+                    { library.setOrganizeBy(s.id, if (it == 1) Organize.FOLDERS else Organize.TAGS) }, enabled = !regrouping)
+                OptionNote(if (byFolders) "Artista/Álbum/NN - Título. Lo nuevo aparece con el listado, en segundos; las etiquetas solo completan duración, calidad y disco."
+                           else "Lo que dicen las etiquetas de cada archivo. Si un archivo no tiene, se usa la ruta.")
+                sample?.let { i -> OrganizeExample(i, byFolders) }
             }
         }
         item {
-            OptionCard("Portada", "Cuál usar primero. Si falta, se usa la otra.", soon = "3B") {
-                Segmented(listOf("Imagen de la carpeta", "Incrustada"), 0, {})
-                OptionNote("cover, folder, front o album en la carpeta del álbum.")
+            val embedded = s.coverFrom == Cover.EMBEDDED
+            OptionCard("Portada", "Cuál usar primero. Si falta, se usa la otra.") {
+                Segmented(listOf("Imagen de la carpeta", "Incrustada"), if (embedded) 1 else 0,
+                    { library.setCoverFrom(s.id, if (it == 1) Cover.EMBEDDED else Cover.FOLDER) }, enabled = scan?.running != true)
+                OptionNote(if (embedded) "La que trae la primera canción de cada álbum. Al cambiar se lee una canción por álbum."
+                           else "cover, folder, front o album en la carpeta del álbum. Al cambiar se baja una imagen por álbum.")
             }
         }
         item {
@@ -308,3 +322,17 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
     }
 }
 
+/** Un archivo real de la fuente: qué sale de la ruta y qué de las etiquetas en cada modo (D-122). */
+@Composable
+private fun OrganizeExample(i: app.nimbeat.library.db.InstanceEntity, byFolders: Boolean) {
+    val v = if (byFolders) app.nimbeat.library.Librarian.fromFoldersOf(i) else i
+    Column(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(i.path, fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, maxLines = 2)
+        listOf("Artista" to v.albumArtist.ifBlank { v.artist }, "Álbum" to v.album, "Título" to (if (v.number > 0) "${v.number}. " else "") + v.title).forEach { (k, value) ->
+            Row {
+                Text(k, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.width(64.dp))
+                Text(value.ifBlank { "—" }, fontSize = 12.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}

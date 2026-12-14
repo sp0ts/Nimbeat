@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -29,6 +30,7 @@ import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
 import app.nimbeat.player.Player
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -118,7 +120,13 @@ class AppScreensTest {
         compose.waitForIdle()
     }
 
-    private fun back() { compose.onNodeWithContentDescription("Volver").performClick(); compose.waitForIdle() }
+    /** "Atrás" del sistema (el botón Volver puede haber quedado fuera de la pantalla tras desplazar). */
+    private fun back() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+
+    private fun idleMain() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    private fun seeSome(text: String) =
+        compose.waitUntil(15000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     /** El reproductor escucha "audífonos desconectados" y "DAC desconectado" (antes se registraban cuando todavía eran null). */
     @Test fun playerListensForDisconnects() {
@@ -152,6 +160,7 @@ class AppScreensTest {
 
         // Inicio y Biblioteca
         see("PARA REDESCUBRIR")
+        see("AGREGADOS RECIENTEMENTE")
         shot("00-inicio")
         tab("Biblioteca")
         see("5 canciones")
@@ -170,8 +179,19 @@ class AppScreensTest {
         see("Descargar")
         see("Sin conexión: 0 de 2 descargadas")
         see("(En) El Séptimo Día")
+        see("Aleatorio")
         shot("04-album")
         back()
+        see("5 canciones")
+        tap("Carpetas")
+        tap("Música")
+        see("Soda Stereo")
+        see("Cerati")
+        shot("04b-carpetas")
+        tap("Soda Stereo")
+        tap("Canción Animal")
+        see("(En) El Séptimo Día")
+        back(); back(); back()
         see("5 canciones")
 
         // Buscar sin tildes, y Reproduciendo vacío
@@ -179,9 +199,13 @@ class AppScreensTest {
         compose.onNode(hasSetTextAction()).performTextInput("te para")
         see("Té Para Tres (feat. Andrea Álvarez)")
         shot("05-buscar")
+        compose.onNode(hasSetTextAction()).performTextReplacement("soda")
+        see("ARTISTAS")
+        see("ÁLBUMES")
+        see("Soda Stereo")
+        shot("05b-buscar-agrupado")
         tab("Reproduciendo")
         see("Nada sonando")
-        see("Ruta de señal")
         shot("06-reproduciendo")
 
         // Ajustes: tablero, cadena y cada submenú
@@ -200,7 +224,8 @@ class AppScreensTest {
         shot("09-fuentes")
         tap("Opciones")
         see("Organizar por")
-        see("Quitar esta fuente")
+        see("Carpetas")
+        scrollTo("Quitar esta fuente")
         shot("10-fuente")
         back(); back()
 
@@ -222,6 +247,7 @@ class AppScreensTest {
         tap("Apariencia")
         see("Paleta")
         tap("Bosque")
+        see("Teñir con la portada")
         shot("16-apariencia-bosque")
         tap("Nocturno")
         back()
@@ -243,5 +269,77 @@ class AppScreensTest {
         shot("19-buscar-ajuste")
         tap("DSD nativo o DoP")
         see("Modo")
+    }
+
+    private fun sampleLibrary(): Library {
+        val context = compose.activity
+        val library = Library(context, "clave", MemoryCredentials())
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
+            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
+                "Soda Stereo/Canción Animal/01.flac" to flac("TITLE=(En) El Séptimo Día", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=1", "DATE=1990"),
+                "Soda Stereo/Canción Animal/02.flac" to flac("TITLE=Un Millón de Años Luz", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2", "DATE=1990"),
+                "Soda Stereo/Canción Animal/03.flac" to flac("TITLE=De Música Ligera", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=3", "DATE=1990"),
+            ))) {}
+        }
+        return library
+    }
+
+    /** Reproductor E (D-121) con una cola cargada (sin el motor): datos de la copia, paneles, cola editable y ruta de señal. */
+    @Test fun playerScreen() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        val tracks = runBlocking {
+            val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+            library.playablesOf(ids).map(::trackOf)
+        }
+        player.showQueueForTest(tracks, 0)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Reproduciendo")
+        see("(En) El Séptimo Día")
+        see("Reproduciendo de Canción Animal")
+        see("Dropbox · /Soda Stereo/Canción Animal")
+        see("FLAC")
+        shot("20-reproductor")
+        tap("Cola")
+        seeSome("Sonando")
+        see("DESPUÉS, DE CANCIÓN ANIMAL")
+        shot("21-cola")
+        // Bajar la segunda: queda tercera (la cola se edita sin motor porque no está sonando)
+        compose.onNodeWithContentDescription("Bajar Un Millón de Años Luz").performClick()
+        compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
+        compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
+        compose.waitUntil(5000) { idleMain(); player.queue.size == 2 }
+        tap("Letras")
+        seeSome("letras sincronizadas")
+        tap("Ecualizador")
+        see("Encenderlo quita el bit-perfect y lo avisa.")
+        shot("22-ecualizador")
+        compose.onNodeWithContentDescription("Ruta de señal: sin datos").performClick()
+        compose.waitForIdle()
+        see("Del archivo al oído")
+        shot("23-ruta-de-senal")
+        back()
+        see("Ecualizador")
+    }
+
+    /** Tableta u horizontal (3d): el menú pasa a un riel y el reproductor a dos columnas. */
+    @Config(qualifiers = "w900dp-h600dp-land-mdpi")
+    @Test fun tabletLayout() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("PARA REDESCUBRIR")
+        shot("30-tableta-inicio")
+        tab("Biblioteca")
+        scrollTo("Canción Animal")
+        shot("31-tableta-biblioteca")
+        val tracks = runBlocking { library.playablesOf(library.dao.allTracks().first().map { it.id }).map(::trackOf) }
+        player.showQueueForTest(tracks, 0)
+        tab("Reproduciendo")
+        see("Reproduciendo de Canción Animal")
+        shot("32-tableta-reproductor")
     }
 }

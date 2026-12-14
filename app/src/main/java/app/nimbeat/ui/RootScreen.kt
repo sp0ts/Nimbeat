@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +44,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
-import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.player.Player
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Las 5 pestañas del menú inferior, siempre visible (D-121). */
 enum class MainTab(val label: String, val icon: ImageVector) {
@@ -61,11 +67,14 @@ class Navigation {
     var tab by mutableStateOf(MainTab.HOME)
     val library = mutableStateListOf<Page>(Page.Home)
     val settings = mutableStateListOf<SettingsPage>(SettingsPage.Main)
+    /** Reproduciendo › Ruta de señal a pantalla completa. */
+    var signalPath by mutableStateOf(false)
 
     fun select(t: MainTab) {
         if (t == tab) when (t) {   // tocar la pestaña activa vuelve a su raíz
             MainTab.LIBRARY -> library.retainRoot()
             MainTab.SETTINGS -> settings.retainRoot()
+            MainTab.PLAYING -> signalPath = false
             else -> Unit
         }
         tab = t
@@ -86,6 +95,7 @@ class Navigation {
     val canGoBack get() = when (tab) {
         MainTab.LIBRARY -> library.size > 1
         MainTab.SETTINGS -> settings.size > 1
+        MainTab.PLAYING -> signalPath
         else -> false
     } || tab != MainTab.HOME
 
@@ -93,6 +103,7 @@ class Navigation {
         when {
             tab == MainTab.LIBRARY && library.size > 1 -> library.removeAt(library.lastIndex)
             tab == MainTab.SETTINGS && settings.size > 1 -> settings.removeAt(settings.lastIndex)
+            tab == MainTab.PLAYING && signalPath -> signalPath = false
             else -> tab = MainTab.HOME
         }
     }
@@ -105,30 +116,82 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val nav = remember { Navigation() }
     BackHandler(enabled = nav.canGoBack) { nav.back() }
     val scope = rememberCoroutineScope()
-    val play: (List<TrackEntity>, Int) -> Unit = { tracks, start ->
-        scope.launch {
-            val ps = library.playables(tracks)
-            if (ps.isEmpty()) return@launch
-            val first = tracks.getOrNull(start)?.id
-            player.setQueue(
-                ps.map { p -> Player.Track(Uri.parse(p.uri), p.title, p.folder, Player.TrackMeta(p.title, p.artist, p.album, null), p.artPath) },
-                ps.indexOfFirst { it.trackId == first }.coerceAtLeast(0),
-            )
-        }
+    val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
+    val actions = remember(library, player) {
+        SongActions(
+            play = { ids, start, shuffle ->
+                scope.launch {
+                    val tracks = tracksOf(ids)
+                    if (tracks.isEmpty()) return@launch
+                    val first = ids.getOrNull(start)
+                    if (shuffle) player.setQueue(tracks.shuffled(), 0)
+                    else player.setQueue(tracks, tracks.indexOfFirst { it.info?.trackId == first }.coerceAtLeast(0))
+                }
+            },
+            playNext = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::playNext) } },
+            addToQueue = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::addToQueue) } },
+            open = { page -> if (nav.tab == MainTab.LIBRARY) nav.library += page else nav.openLibrary(page) },
+            playAlbums = { albumIds, shuffle ->
+                scope.launch {
+                    val ids = withContext(Dispatchers.IO) { albumIds.flatMap { library.dao.albumTracks(it).first() }.map { it.id } }
+                    val tracks = tracksOf(ids)
+                    if (tracks.isNotEmpty()) player.setQueue(if (shuffle) tracks.shuffled() else tracks, 0)
+                }
+            },
+        )
     }
-    Column(Modifier.fillMaxSize().background(Nb.bg)) {
-        Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) {
+    // Color según la portada (D-103, D-104): el acento sigue a la portada que suena; la base es la paleta.
+    val art = player.current?.artPath
+    LaunchedEffect(art, ui.coverColor, Nb.palette) {
+        Nb.tint = if (!ui.coverColor || art == null) null
+            else withContext(Dispatchers.Default) { runCatching { CoverColor.tintFor(art, Nb.palette.bg) }.getOrNull() }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Nb.bg)) {
+        // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
+        val rail = maxWidth >= 600.dp
+        val content: @Composable () -> Unit = {
             when (nav.tab) {
-                MainTab.HOME -> HomeScreen(library, player, nav)
-                MainTab.LIBRARY -> LibraryBrowser(library, play, nav.library, ui.artistsPerTrack,
-                    onAddMusic = { nav.openSettings(SettingsPage.Sources) })
-                MainTab.PLAYING -> PlayingScreen(player, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
-                MainTab.SEARCH -> SearchScreen(library, play)
+                MainTab.HOME -> HomeScreen(library, player, nav, actions)
+                MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) })
+                MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                MainTab.SEARCH -> SearchScreen(library, actions)
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }
         }
-        if (nav.tab != MainTab.PLAYING) MiniPlayer(player) { nav.select(MainTab.PLAYING) }
-        BottomBar(nav.tab, nav::select)
+        if (rail) {
+            Row(Modifier.fillMaxSize()) {
+                SideRail(nav.tab, nav::select)
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
+                    if (nav.tab != MainTab.PLAYING) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player) { nav.select(MainTab.PLAYING) } }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
+                if (nav.tab != MainTab.PLAYING) MiniPlayer(player) { nav.select(MainTab.PLAYING) }
+                BottomBar(nav.tab, nav::select)
+            }
+        }
+    }
+}
+
+/** Una pista de la cola desde la biblioteca: con sus etiquetas, portada y la copia elegida. */
+internal fun trackOf(p: app.nimbeat.library.Playable) =
+    Player.Track(Uri.parse(p.uri), p.title, p.folder, Player.TrackMeta(p.title, p.artist, p.album, null), p.artPath, info = p)
+
+/** El menú de 5 como riel vertical, para tableta y horizontal (3d). */
+@Composable
+internal fun SideRail(current: MainTab, onSelect: (MainTab) -> Unit) {
+    Row(Modifier.fillMaxHeight().background(Nb.surface.copy(alpha = 0.6f).compositeOver(Nb.bg))) {
+        Column(
+            Modifier.fillMaxHeight().width(88.dp).statusBarsPadding().navigationBarsPadding().testTag("menu"),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            MainTab.entries.forEach { t -> TabButton(t, t == current, Modifier.fillMaxWidth().height(64.dp)) { onSelect(t) } }
+        }
+        Box(Modifier.fillMaxHeight().width(1.dp).background(Nb.line))
     }
 }
 
@@ -137,23 +200,24 @@ internal fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
     Column(Modifier.fillMaxWidth().background(Nb.surface.copy(alpha = 0.6f).compositeOver(Nb.bg))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(72.dp).testTag("menu")) {
-            MainTab.entries.forEach { t ->
-                val on = t == current
-                Column(
-                    Modifier.weight(1f).fillMaxSize().clickable(role = Role.Tab, onClickLabel = t.label) { onSelect(t) }
-                        .semantics { selected = on },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier.size(width = 52.dp, height = 30.dp).clip(RoundedCornerShape(15.dp))
-                            .background(if (on) Nb.selected else androidx.compose.ui.graphics.Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(t.icon, null, tint = if (on) Nb.accent.lighten() else Nb.muted, modifier = Modifier.size(22.dp)) }
-                    Spacer(Modifier.height(4.dp))
-                    FitText(t.label, 10.sp, if (on) Nb.text else Nb.muted, FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
-                }
-            }
+            MainTab.entries.forEach { t -> TabButton(t, t == current, Modifier.weight(1f).fillMaxSize()) { onSelect(t) } }
         }
+    }
+}
+
+@Composable
+private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clickable(role = Role.Tab, onClickLabel = t.label, onClick = onClick).semantics { selected = on },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(width = 52.dp, height = 30.dp).clip(RoundedCornerShape(15.dp))
+                .background(if (on) Nb.selected else androidx.compose.ui.graphics.Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) { Icon(t.icon, null, tint = if (on) Nb.accent.lighten() else Nb.muted, modifier = Modifier.size(22.dp)) }
+        Spacer(Modifier.height(4.dp))
+        FitText(t.label, 10.sp, if (on) Nb.text else Nb.muted, FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }
 
@@ -183,6 +247,6 @@ internal fun MiniPlayer(player: Player, onOpen: () -> Unit) {
         val playingNow = player.playing && !player.paused
         IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, if (playingNow) "Pausa" else "Reproducir",
             { if (!player.busy) player.togglePause() })
-        IconTap(TransportIcons.Next, "Siguiente", { if (player.index + 1 < player.queue.size) player.next() })
+        IconTap(TransportIcons.Next, "Siguiente", { if (player.hasNext) player.next() })
     }
 }

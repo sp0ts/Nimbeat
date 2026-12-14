@@ -144,4 +144,76 @@ class ScanTest {
         assertEquals(2020, albums[0].year)
         assertEquals(2, dao.allTracks().first().size)
     }
+
+    /** D-122: por carpetas los nombres salen de la ruta; cambiar de modo solo reagrupa (no lee archivos). */
+    @Test fun organizeByFoldersRegroupsWithoutReading() = runBlocking {
+        val id = source()
+        val src = FakeSource()
+        // Etiquetas "desordenadas": un invitado como artista y el álbum escrito distinto en una pista
+        src.files["Cerati/Bocanada/01 - Tabú.flac"] = "1" to flac("TITLE=Tabu", "ARTIST=Gustavo Cerati", "ALBUM=Bocanada", "TRACKNUMBER=1", "DATE=1999")
+        src.files["Cerati/Bocanada/02 - Engaña.flac"] = "1" to flac("TITLE=Engaña", "ARTIST=Cerati & Invitado", "ALBUM=Bocanada (Remaster)", "TRACKNUMBER=2")
+        scan(id, src)
+        assertEquals(2, dao.albums().first().size)   // por etiquetas: dos álbumes
+        val opened = src.opened
+
+        dao.setOrganizeBy(id, app.nimbeat.library.db.Organize.FOLDERS)
+        Librarian.regroup(db, listOf(id)) { true }
+        assertEquals(opened, src.opened)   // no se leyó nada
+        val albums = dao.albums().first()
+        assertEquals(listOf("Bocanada"), albums.map { it.title })
+        assertEquals("Cerati", albums[0].artist)
+        assertEquals(1999, albums[0].year)
+        assertEquals(listOf("Tabú", "Engaña"), dao.albumTracks(albums[0].id).first().map { it.title })
+        // Las etiquetas siguen guardadas: volver a etiquetas deja todo como antes
+        dao.setOrganizeBy(id, app.nimbeat.library.db.Organize.TAGS)
+        Librarian.regroup(db, listOf(id)) { true }
+        assertEquals(2, dao.albums().first().size)
+        assertEquals(listOf("Tabu", "Engaña").sorted(), dao.allTracks().first().map { it.title }.sorted())
+    }
+
+    /** Por carpetas, lo nuevo aparece antes de leer etiquetas; la lectura completa duración y calidad sin cambiar nombres. */
+    @Test fun foldersModeScan() = runBlocking {
+        val id = dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "p", root = "x", organizeBy = app.nimbeat.library.db.Organize.FOLDERS))
+        val src = FakeSource()
+        src.files["Soda Stereo/Signos/03 - Prófugos.flac"] = "1" to flac("TITLE=Profugos", "ARTIST=Soda", "ALBUM=Signos (1986)", "TRACKNUMBER=3", seconds = 250)
+        val seen = mutableListOf<ScanState>()
+        runBlocking { scanner.scan(id, src) { seen += it } }
+        assert(seen.any { it.detail.startsWith("La biblioteca ya está armada") })
+        val t = dao.allTracks().first().single()
+        assertEquals("Prófugos", t.title)
+        assertEquals("Soda Stereo", t.albumArtist)
+        assertEquals(3, t.number)
+        assertEquals(250_000L, t.durationMs)
+        // Leída: tiene su revisión real (no se vuelve a leer)
+        assertEquals(0, scan(id, src).total)
+    }
+
+    /** D-122 "Canciones repetidas: mostrar todas": cada copia es su propia canción. */
+    @Test fun showAllDuplicates() = runBlocking {
+        val a = source()
+        val b = source()
+        scan(a, FakeSource().apply { files["X/Y/01.flac"] = "1" to flac("TITLE=Canción", "ARTIST=Grupo", "ALBUM=Disco", "TRACKNUMBER=1") })
+        scan(b, FakeSource().apply { files["Z/1.flac"] = "1" to flac("TITLE=Canción", "ARTIST=Grupo", "ALBUM=Disco", "TRACKNUMBER=1") })
+        assertEquals(1, dao.allTracks().first().size)
+        Librarian.regroup(db, listOf(a, b)) { false }
+        assertEquals(2, dao.allTracks().first().size)
+        assertEquals(1, dao.albums().first().size)
+        Librarian.regroup(db, listOf(a, b)) { true }
+        assertEquals(1, dao.allTracks().first().size)
+    }
+
+    /** Filtro por fuente y búsqueda agrupada de artistas y álbumes. */
+    @Test fun sourceFilterAndGroupedSearch() = runBlocking {
+        val a = source()
+        val b = source()
+        scan(a, FakeSource().apply { files["S/C/01.flac"] = "1" to flac("TITLE=Té para tres", "ARTIST=Soda Stereo", "ALBUM=Canción Animal") })
+        scan(b, FakeSource().apply { files["G/B/01.flac"] = "1" to flac("TITLE=Tabú", "ARTIST=Gustavo Cerati", "ALBUM=Bocanada") })
+        assertEquals(listOf("Canción Animal"), dao.albumsIn(a).first().map { it.title })
+        assertEquals(2, dao.albumsIn(0).first().size)
+        assertEquals(listOf("Gustavo Cerati"), dao.artistsIn(false, b).first().map { it.name })
+        assertEquals(listOf("Gustavo Cerati"), dao.searchArtists(Library.likePattern("cerati")).first().map { it.name })
+        assertEquals(listOf("Canción Animal"), dao.searchAlbums(Library.likePattern("cancion")).first().map { it.title })
+        assertEquals(listOf("Té para tres"), dao.songsIn(a).first().map { it.title })
+        assert(dao.songsIn(a).first().single().available)   // en el teléfono
+    }
 }

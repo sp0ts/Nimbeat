@@ -89,8 +89,19 @@ class Player(private val context: Context) {
 
     enum class Tone { GOOD, WARN, NEUTRAL }
 
+    enum class Repeat(val label: String) { OFF("Repetir: no"), ALL("Repetir la cola"), ONE("Repetir esta canción") }
+
     /** Una pista de la cola. Desde la biblioteca llega con sus etiquetas ([tags]) y su portada ([artPath]). */
-    data class Track(val uri: Uri, val name: String, val folder: String, val tags: TrackMeta? = null, val artPath: String? = null)
+    data class Track(
+        val uri: Uri, val name: String, val folder: String, val tags: TrackMeta? = null, val artPath: String? = null,
+        /** Desde la biblioteca: la canción y la copia elegida (origen y datos técnicos para Reproduciendo, D-121). */
+        val info: app.nimbeat.library.Playable? = null,
+        /** Agregada a mano ("Agregar a la cola"): la cola la muestra aparte (D-121). */
+        val addedByUser: Boolean = false,
+    ) {
+        /** Identidad en la cola: la misma canción puede estar dos veces. */
+        val key: Long = nextKey.incrementAndGet()
+    }
 
     data class Source(
         val codec: String, val dsd: Boolean, val sampleRate: Int, val channels: Int, val bits: Int,
@@ -143,6 +154,11 @@ class Player(private val context: Context) {
     /** Pausar al desconectar audífonos, Bluetooth o el DAC en Compartido/Sistema. */
     var pauseOnDisconnect by mutableStateOf(true); private set
     val log = mutableStateListOf<String>()
+    /** Repetir (D-121): nada, toda la cola o la canción que suena. */
+    var repeat by mutableStateOf(Repeat.OFF); private set
+    /** Aleatorio: mezcla lo que viene; al apagarlo vuelve el orden original. */
+    var shuffle by mutableStateOf(false); private set
+    private var unshuffled: List<Long> = emptyList()   // orden original (claves) de lo que venía al mezclar
 
     val current: Track? get() = queue.getOrNull(index)
 
@@ -176,6 +192,8 @@ class Player(private val context: Context) {
     private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
     private var nextQueuedFor = -1    // pista del decodificador para la que ya se entregó la siguiente
     private var queueing = false
+    /** Pista que lee el decodificador (puede ir una por delante de lo que suena, en gapless). */
+    private var decoderAt = -1
     private var jumpTarget = -1       // tras un salto, se ignora la pista anterior hasta que la salida llegue a esta
     // Datos de la salida abierta, para rehacer la ruta de señal cuando cambia la pista sin reabrirla.
     private var lastWire: JSONObject? = null
@@ -227,6 +245,99 @@ class Player(private val context: Context) {
         }
     }
 
+    /** Solo para pruebas en el PC (sin motor nativo): una cola con [i] como actual, sin reproducir. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showQueueForTest(tracks: List<Track>, i: Int) {
+        queue.clear()
+        queue.addAll(tracks)
+        index = i
+    }
+
+    // ---------------------------------------------------------------- cola editable (D-121)
+
+    /**
+     * Primera posición de la cola que se puede cambiar: la que sigue a lo que suena, o una más si el motor ya la está
+     * leyendo (gapless: esa ya está en camino al DAC).
+     */
+    val firstEditable: Int get() = index + 1 + (if (playing && decoderAt > index) 1 else 0)
+
+    /** "Reproducir a continuación": justo después de lo que suena. Sin cola, empieza a sonar. */
+    fun playNext(tracks: List<Track>) {
+        if (queue.isEmpty() || index < 0) return setQueue(tracks)
+        editQueue { items, first -> items.addAll(first.coerceAtMost(items.size), tracks.map { it.copy(addedByUser = true) }.map { it to null }) }
+        message = if (tracks.size == 1) "Sonará a continuación" else "${tracks.size} canciones sonarán a continuación"
+    }
+
+    /** "Agregar a la cola": después de las que ya agregaste a mano, antes del resto. */
+    fun addToQueue(tracks: List<Track>) {
+        if (queue.isEmpty() || index < 0) return setQueue(tracks)
+        editQueue { items, first ->
+            var at = first.coerceAtMost(items.size)
+            while (at < items.size && items[at].first.addedByUser) at++
+            items.addAll(at, tracks.map { it.copy(addedByUser = true) to null })
+        }
+        message = if (tracks.size == 1) "Agregada a la cola" else "${tracks.size} canciones agregadas a la cola"
+    }
+
+    fun removeFromQueue(t: Track) = editQueue { items, first ->
+        val i = items.indexOfFirst { it.first.key == t.key }
+        if (i >= first) items.removeAt(i)
+    }
+
+    /** Mueve [t] a la posición [to] (entre las que se pueden cambiar). */
+    fun moveInQueue(t: Track, to: Int) = editQueue { items, first ->
+        val i = items.indexOfFirst { it.first.key == t.key }
+        if (i < first) return@editQueue
+        val item = items.removeAt(i)
+        items.add(to.coerceIn(first, items.size), item)
+    }
+
+    /** Quita todo lo que viene después (lo que suena sigue). */
+    fun clearUpcoming() = editQueue { items, first -> while (items.size > first) items.removeAt(items.lastIndex) }
+
+    /**
+     * Cambia la cola con el motor quieto ([ops]): los números de pista del motor son posiciones de la cola, así que
+     * solo se toca lo que viene después de [firstEditable]; si cambió la siguiente, se le entrega la nueva al motor.
+     */
+    private fun editQueue(edit: (MutableList<Pair<Track, Source?>>, Int) -> Unit) {
+        scope.launch {
+            ops.withLock {
+                val first = firstEditable
+                val oldNext = queue.getOrNull(nextOf(index))
+                val items = queue.mapIndexed { i, t -> t to formats[i] }.toMutableList()
+                edit(items, first)
+                if (items.map { it.first.key } == queue.map { it.key }) return@withLock
+                queue.clear()
+                queue.addAll(items.map { it.first })
+                formats.clear()
+                items.forEachIndexed { i, (_, f) -> if (f != null) formats[i] = f }
+                if (playing && decoderAt <= index && queue.getOrNull(nextOf(index))?.key != oldNext?.key) relinkNext()
+            }
+        }
+    }
+
+    /** Le da al motor la nueva pista siguiente (o ninguna), si todavía no empezó a leerla. Con [ops] tomado. */
+    private suspend fun relinkNext() {
+        val n = nextOf(index)
+        val r = withContext(Dispatchers.IO) {
+            if (n in queue.indices) withFd(queue[n].uri) { JSONObject(engine.replaceNext(it, n, index)) }
+            else JSONObject(engine.replaceNext(-1, index + 1, index))
+        }
+        when {
+            r == null -> add("Cola", "No se pudo abrir la nueva siguiente: se abrirá al llegar")
+            r.optString("error") == "taken" -> add("Cola", "El motor ya estaba leyendo la siguiente")
+            r.has("error") -> add("Cola", "La nueva siguiente no se pudo abrir: ${r.optString("error")}")
+            n in queue.indices -> {
+                formats[n] = parseSource(r)
+                gaplessNext = r.optBoolean("gapless")
+                nextQueuedFor = index
+                loadMeta(n)
+                add("Cola", "Nueva siguiente: ${queue[n].name}")
+            }
+            else -> { gaplessNext = null; nextQueuedFor = index; add("Cola", "Ya no hay siguiente") }
+        }
+    }
+
     private fun displayName(u: Uri): String =
         runCatching {
             context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -252,6 +363,7 @@ class Player(private val context: Context) {
                         formats[i] = src
                         jumpTarget = i
                         index = i
+                        decoderAt = i
                         source = src
                         path = buildPath(src)
                         nextQueuedFor = -1
@@ -267,7 +379,45 @@ class Player(private val context: Context) {
         }
     }
 
-    fun next() { if (index + 1 < queue.size) playIndex(index + 1) }
+    /** La pista que suena después de [i] según Repetir, o -1. */
+    private fun nextOf(i: Int): Int = when {
+        repeat == Repeat.ONE && i in queue.indices -> i
+        i + 1 < queue.size -> i + 1
+        repeat == Repeat.ALL && queue.isNotEmpty() -> 0
+        else -> -1
+    }
+
+    /** Hay algo para el botón Siguiente (con Repetir la cola, después de la última vuelve a la primera). */
+    val hasNext: Boolean get() = index + 1 < queue.size || (repeat == Repeat.ALL && queue.isNotEmpty())
+
+    fun next() {
+        when {
+            index + 1 < queue.size -> playIndex(index + 1)
+            repeat == Repeat.ALL && queue.isNotEmpty() -> playIndex(0)
+        }
+    }
+
+    fun cycleRepeat() {
+        repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]
+        // La siguiente que tiene el motor puede cambiar (la misma canción, la primera de la cola o ninguna).
+        scope.launch { ops.withLock { if (playing && decoderAt <= index) relinkNext() } }
+    }
+
+    fun toggleShuffle() {
+        val on = !shuffle
+        shuffle = on
+        editQueue { items, first ->
+            if (items.size <= first) return@editQueue
+            val upcoming = items.subList(first, items.size)
+            if (on) {
+                unshuffled = upcoming.map { it.first.key }
+                upcoming.shuffle()
+            } else {
+                val order = unshuffled.withIndex().associate { it.value to it.index }
+                upcoming.sortWith(compareBy { order[it.first.key] ?: Int.MAX_VALUE })   // las agregadas después quedan al final
+            }
+        }
+    }
 
     fun previous() {
         if (positionSeconds() > 3.0 || index == 0) seek(0.0) else playIndex(index - 1)
@@ -659,6 +809,7 @@ class Player(private val context: Context) {
             val src = parseSource(info)
             formats[i] = src
             index = i
+            decoderAt = i
             source = src
             loadMeta(i)
             add("Pista ${i + 1}: ${t.name}", info.toString(2))
@@ -820,7 +971,7 @@ class Player(private val context: Context) {
 
     /** Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). */
     private suspend fun queueNext(after: Int) {
-        val n = after + 1
+        val n = nextOf(after)
         nextQueuedFor = after
         if (n !in queue.indices) { gaplessNext = null; return }
         val r = withContext(Dispatchers.IO) { withFd(queue[n].uri) { JSONObject(engine.setNext(it, n)) } }
@@ -840,7 +991,7 @@ class Player(private val context: Context) {
             poll?.cancel()
             poll = null
             playing = false
-            val n = index + 1
+            val n = nextOf(index)
             if (!hasNext || n !in queue.indices) {
                 add("Fin de la cola", liveSummary())
                 engine.stop()
@@ -857,6 +1008,7 @@ class Player(private val context: Context) {
             val src = parseSource(info)
             formats[n] = src
             index = n
+            decoderAt = n
             source = src
             loadMeta(n)
             busy = true
@@ -1041,6 +1193,7 @@ class Player(private val context: Context) {
             }
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
+            decoderAt = decoderTrack
             if (!e.optBoolean("hasNext") && nextQueuedFor != decoderTrack && !queueing && !ended) {
                 queueing = true
                 scope.launch { try { ops.withLock { if (playing) queueNext(decoderTrack) } } finally { queueing = false } }
@@ -1250,6 +1403,7 @@ class Player(private val context: Context) {
     }
 
     companion object {
+        private val nextKey = java.util.concurrent.atomic.AtomicLong()
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
         const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
