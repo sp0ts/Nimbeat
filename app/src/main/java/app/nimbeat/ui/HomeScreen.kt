@@ -150,7 +150,7 @@ private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow
 @Composable
 internal fun OutputChip(player: Player, onClick: () -> Unit) {
     val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
-    val label = player.target?.name ?: player.dacName?.takeIf { exclusive } ?: player.deviceLabel.takeIf { player.deviceKey != Player.PHONE } ?: player.output.label
+    val label = player.target?.let(player::nameOf) ?: player.deviceLabel
     Row(
         Modifier.background(Nb.surface, RoundedCornerShape(50)).border(1.dp, Nb.surface2, RoundedCornerShape(50))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),

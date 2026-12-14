@@ -37,6 +37,7 @@ import app.nimbeat.remote.RemoteDevice
 import app.nimbeat.remote.RemoteDevices
 import app.nimbeat.remote.RemoteItem
 import app.nimbeat.remote.RemoteState
+import app.nimbeat.remote.RemoteStatus
 import app.nimbeat.remote.Renderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,12 @@ class Player(private val context: Context) {
         REMOTE_PCM("PCM sin cambios al equipo", Tone.GOOD),
         REMOTE_CONVERTED("Convertido para el equipo", Tone.NEUTRAL),
     }
+
+    /** Tipos de salida de este teléfono (D-125). */
+    enum class LocalKind(val label: String) { USB("DAC USB"), BLUETOOTH("Bluetooth"), WIRED("Con cable"), SPEAKER("Altavoz") }
+
+    /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
+    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
 
     /** Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. */
     data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float)
@@ -231,6 +238,18 @@ class Player(private val context: Context) {
     var deviceLabel by mutableStateOf("Este teléfono"); private set
     /** Los DAC que Nimbeat ya conoce (clave → nombre), conectados o no. */
     val knownDacs = mutableStateMapOf<String, String>()
+    /** Las salidas de este teléfono (D-125): altavoz, con cable, Bluetooth y los DAC USB conocidos. */
+    val localOutputs = mutableStateListOf<LocalOutput>()
+    /** La salida local donde suena (o sonaría): la elegida, o la que usaría Android. */
+    var localKey by mutableStateOf(SPEAKER); private set
+    /** La salida elegida a mano (null = la que use Android; al conectar algo, suena ahí). */
+    private var localChoice: String? = null
+    /** Dispositivo de Android elegido a mano para la salida (0 = Android decide). */
+    private var localDeviceId = 0
+    /** Nombres puestos por el usuario (clave de la salida → nombre). */
+    val names = mutableStateMapOf<String, String>()
+    /** Tipos de salida plegados en Ajustes › Salidas. */
+    val foldedKinds = mutableStateListOf<String>()
 
     /** Equipos de la red (Chromecast y DLNA). */
     val remotes by lazy { RemoteDevices(context) }
@@ -266,6 +285,8 @@ class Player(private val context: Context) {
         resumeAfterInterruption = prefs.getBoolean("resumeAfterInterruption", true)
         pauseOnDisconnect = prefs.getBoolean("pauseOnDisconnect", true)
         runCatching { JSONObject(prefs.getString("dacs", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> knownDacs[k] = o.getString(k) } }
+        runCatching { JSONObject(prefs.getString("names", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> names[k] = o.getString(k) } }
+        prefs.getString("foldedKinds", "")!!.split(',').filter { it.isNotBlank() }.forEach { foldedKinds += it }
         syncDevice(first = true)
     }
 
@@ -280,25 +301,110 @@ class Player(private val context: Context) {
      */
     private fun syncDevice(excluding: String? = null, first: Boolean = false) {
         val d = runCatching { usb.findAudioDevices() }.getOrDefault(emptyList()).firstOrNull { it.deviceName != excluding }
-        val key = d?.let(::usbKey) ?: PHONE
+        if (d != null && knownDacs[usbKey(d)] == null) { knownDacs[usbKey(d)] = usbName(d); saveDacs() }
+        refreshLocal(d)
+        val chosen = localChoice?.let { k -> localOutputs.firstOrNull { it.key == k && it.connected } }
+        if (chosen == null) localChoice = null
+        // Elegida a mano: esa. Si no, el DAC conectado; si no, la que use Android.
+        val local = chosen ?: localOutputs.firstOrNull { it.connected && it.kind == LocalKind.USB } ?: defaultLocal()
+        localKey = local?.key ?: SPEAKER
+        localDeviceId = if (chosen != null && chosen.kind != LocalKind.USB) chosen.deviceId else 0
+        val key = if (local?.kind == LocalKind.USB) local.key else PHONE
+        val label = local?.let { nameOf(it) } ?: "Este teléfono"
         if (first) {
-            if (d != null && knownDacs[key] == null) { knownDacs[key] = usbName(d); saveDacs() }
             deviceKey = key
-            deviceLabel = d?.let(::usbName) ?: "Este teléfono"
+            deviceLabel = label
             applyProfile(stored(key))
             return
         }
-        if (key == deviceKey && d == null) return
-        if (d != null && knownDacs[key] == null) {
-            knownDacs[key] = usbName(d)
-            saveDacs()
-        }
+        deviceLabel = label
         if (key == deviceKey) return
         saveProfile()
         deviceKey = key
-        deviceLabel = d?.let(::usbName) ?: "Este teléfono"
         applyProfile(stored(key))
         add("Dispositivo", "$deviceLabel · ${output.label}" + if (key != PHONE) " (sus ajustes)" else "")
+    }
+
+    /** Vuelve a mirar las salidas del teléfono ([dac] = el DAC USB conectado, si hay). */
+    private fun refreshLocal(dac: UsbDevice? = runCatching { usb.findAudioDevices() }.getOrDefault(emptyList()).firstOrNull()) {
+        val list = mutableListOf<LocalOutput>()
+        val outs = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+        knownDacs.entries.sortedBy { it.value }.forEach { (k, name) ->
+            val on = dac != null && usbKey(dac) == k
+            list += LocalOutput(k, LocalKind.USB, name, if (on) outs.firstOrNull(AndroidMixer::isUsb)?.id ?: 0 else 0, on)
+        }
+        outs.filter { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+            .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, "Audífonos con cable", it.id, true) }
+        outs.filter { it.type in BT_TYPES }.forEach { o ->
+            val name = o.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+            val key = "bt:" + (o.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" } ?: name)
+            if (list.none { it.key == key }) list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true)
+        }
+        outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, "Altavoz del teléfono", it.id, true) }
+        if (list != localOutputs.toList()) { localOutputs.clear(); localOutputs.addAll(list) }
+    }
+
+    /** La que usaría Android sin elegir nada: con cable, después Bluetooth, después el altavoz. */
+    private fun defaultLocal(): LocalOutput? =
+        localOutputs.firstOrNull { it.connected && it.kind == LocalKind.WIRED }
+            ?: localOutputs.firstOrNull { it.connected && it.kind == LocalKind.BLUETOOTH }
+            ?: localOutputs.firstOrNull { it.kind == LocalKind.SPEAKER }
+
+    fun nameOf(o: LocalOutput): String = names[o.key] ?: o.defaultName
+
+    /** Volumen de Android (altavoz, con cable y Bluetooth), 0..1. */
+    fun changeAndroidVolume(v: Float) {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v.coerceIn(0f, 1f) * max), 0)
+        readAndroidVolume()
+    }
+
+    fun readAndroidVolume() {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+    }
+    fun nameOf(d: RemoteDevice): String = names[d.id] ?: d.name
+
+    /** Cambia el nombre de una salida (vacío = el original). */
+    fun rename(key: String, name: String) {
+        val n = name.trim().take(40)
+        if (n.isEmpty()) names.remove(key) else names[key] = n
+        prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+        localOutputs.firstOrNull { it.key == key }?.let { if (it.key == localKey) deviceLabel = nameOf(it) }
+    }
+
+    fun toggleKind(kind: String) {
+        if (kind in foldedKinds) foldedKinds.remove(kind) else foldedKinds.add(kind)
+        prefs.edit().putString("foldedKinds", foldedKinds.joinToString(",")).apply()
+    }
+
+    /**
+     * Suena en una salida de este teléfono ([key]: el altavoz, con cable, un Bluetooth o el DAC), aunque Android prefiera
+     * otra. Si estaba en un equipo de la red, vuelve. Lo que sonaba sigue en el mismo punto.
+     */
+    fun selectLocal(key: String) {
+        if (connecting != null) return
+        if (target == null && key == localKey) {   // ya suena (o sonaría) ahí: solo queda elegida
+            localChoice = key
+            return
+        }
+        scope.launch {
+            ops.withLock {
+                val o = localOutputs.firstOrNull { it.key == key && it.connected } ?: return@withLock
+                val i = index
+                val at = positionSeconds()
+                val had = i in queue.indices && (playing || suspended || busy)
+                val wasPlaying = playing && !paused
+                if (target != null) remoteDisconnect() else if (playing) stopLocked()
+                // El DAC tomado en exclusivo vuelve a Android al irse a otra salida.
+                if (o.kind != LocalKind.USB && dacName != null) releaseDac("cambio a ${nameOf(o)}")
+                localChoice = key
+                syncDevice()
+                warning = null
+                add("Salida", nameOf(o))
+                if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
+            }
+        }
     }
 
     private fun template() = Profile(
@@ -358,7 +464,10 @@ class Player(private val context: Context) {
         if (key == deviceKey) return
         knownDacs.remove(key)
         saveDacs()
-        prefs.edit().remove("profile:$key").apply()
+        prefs.edit().remove("profile:$key").remove("names").apply()
+        names.remove(key)
+        prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+        refreshLocal()
     }
 
     private fun saveDacs() {
@@ -995,7 +1104,8 @@ class Player(private val context: Context) {
     private suspend fun startOutput(src: Source): Boolean {
         nextQueuedFor = -1
         gaplessNext = null
-        val ok = when (output) {
+        val ok = if (!deviceKey.startsWith("usb:")) startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+        else when (output) {
             Output.AUTO -> startAuto(src)
             Output.EXCLUSIVE -> startExclusive(src)
             Output.SHARED -> startAndroid(src, shared = true, auto = false)
@@ -1077,7 +1187,7 @@ class Player(private val context: Context) {
      * En Automático ([auto]) no se convierte nada: lo que no cabe hace que la salida se reabra en exclusivo.
      * Sistema: Android elige el dispositivo y remuestrea si quiere; el DSD se convierte a PCM.
      */
-    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean): Boolean {
+    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean, deviceIdOverride: Int = 0): Boolean {
         val dev = if (shared) usbDacDevice() else null
         if (shared && dev == null) {
             fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
@@ -1101,6 +1211,7 @@ class Player(private val context: Context) {
             add("Mezclador de Android", "${outcome.result}: ${outcome.detail}\nOfrecidos: ${outcome.offered}")
         } else {
             mixer.clear()
+            deviceId = deviceIdOverride   // el altavoz, con cable o un Bluetooth elegidos a mano (0 = Android decide)
             container = NativeEngine.Container.FLOAT   // D-22: Android mezcla en float de todos modos
         }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.androidStart(deviceId, container)) }
@@ -1359,7 +1470,9 @@ class Player(private val context: Context) {
             }
             if (volumeControl == VolumeControl.ANDROID) {
                 val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val before = androidVolume
                 androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+                if (lastMix != null && (before >= 1f) != (androidVolume >= 1f)) source?.let { path = buildPath(it) }
             }
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
@@ -1379,13 +1492,16 @@ class Player(private val context: Context) {
 
     private fun liveSummary(): String = live?.let { "%s de %s\n%s".format(time(it.position), time(it.duration), it.line) } ?: ""
 
+    /** Con un DAC por Android (Compartido): si el volumen de Android no está al 100 %, se dice en la ruta de señal. */
     private fun volumeNote() {
-        val v = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (v < max) {
-            warning = "El volumen de Android está al ${v * 100 / max.coerceAtLeast(1)} %. Para la mejor calidad, súbelo al 100 % y controla el volumen con el DAC."
-            add("Aviso", warning!!)
-        } else if (!stallWarned) warning = null
+        if (!stallWarned) warning = null   // los avisos de la salida anterior ya no corresponden
+        val pct = androidPercent()
+        if (lastMix != null && pct < 100) add("Volumen de Android", "Al $pct %: con un DAC conviene dejarlo al 100 % y usar el volumen del DAC.")
+    }
+
+    private fun androidPercent(): Int {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
     }
 
     // ---------------------------------------------------------------- ruta de señal (D-73)
@@ -1449,6 +1565,9 @@ class Player(private val context: Context) {
             val mix = lastMix
             if (mix != null) {
                 stages += Stage("Android", "Mezclador ${mix.detail}")
+                androidPercent().takeIf { it < 100 }?.let {
+                    stages += Stage("Volumen", "Android al $it %: para la mejor calidad, súbelo al 100 % y controla el volumen con el DAC.")
+                }
                 stages += Stage("Salida", "DAC USB por Android · AAudio ${khz(actual)} $fmt")
                 level = when {
                     mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
@@ -1465,7 +1584,8 @@ class Player(private val context: Context) {
                     else -> null
                 }
             } else {
-                stages += Stage("Salida", "Android elige el dispositivo · AAudio ${khz(actual)} $fmt")
+                val where = if (localDeviceId != 0) "$deviceLabel (elegida)" else "Android elige el dispositivo (ahora: $deviceLabel)"
+                stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
                 level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
                 note = if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
                     else "Android mezcla con las otras apps y puede remuestrear."
@@ -1562,6 +1682,7 @@ class Player(private val context: Context) {
             remoteNow = prep
             remoteNext = null
             remoteNextIndex = -1
+            warning = null
             index = i
             decoderAt = i
             ended = false
@@ -1621,7 +1742,9 @@ class Player(private val context: Context) {
         var errors = 0
         var lastPos = 0.0
         while (scope.isActive && playing && target != null) {
-            delay(1000)
+            // Cerca del final se pregunta más seguido: así la pantalla cambia de canción casi junto con el equipo.
+            val left = remoteNow?.source?.seconds?.minus(lastPos) ?: 99.0
+            delay(if (remoteNext != null && !paused && left < 4) 250 else 1000)
             val r = renderer ?: return
             val now = remoteNow ?: return
             val st = try { r.status() } catch (e: Exception) {
@@ -1640,9 +1763,9 @@ class Player(private val context: Context) {
             // El equipo pasó solo a la siguiente: por la dirección que informa o porque volvió a empezar al terminar.
             val wrapped = nx != null && st.state == RemoteState.PLAYING && lastPos > now.source.seconds - 6 && st.position < 3 && now.source.seconds > 8
             if (nx != null && ((st.currentUrl != null && st.currentUrl == nx.item.url && now.item.url != nx.item.url) || wrapped)) {
-                ops.withLock { remoteAdvanced() }
+                ops.withLock { remoteAdvanced(st) }
                 sawPlay = true
-                lastPos = 0.0
+                lastPos = st.position
                 continue
             }
             val fresh = System.currentTimeMillis() - remoteCommandAt > 2500
@@ -1674,7 +1797,7 @@ class Player(private val context: Context) {
     }
 
     /** El equipo pasó a la siguiente que tenía por adelantado. Con [ops] tomado. */
-    private suspend fun remoteAdvanced() {
+    private suspend fun remoteAdvanced(st: RemoteStatus) {
         val nx = remoteNext ?: return
         val r = renderer ?: return
         val n = remoteNextIndex
@@ -1689,7 +1812,9 @@ class Player(private val context: Context) {
             add("En ${r.device.name} → pista ${n + 1}", queue[n].name)
         }
         path = remotePath(nx, r)
-        remoteQueueNext()
+        // La posición de la nueva ya, sin esperar la próxima consulta.
+        live = Live(st.position, nx.source.seconds, 0, 0, "${r.device.name} · reproduciendo")
+        scope.launch { ops.withLock { if (remoteNow === nx) remoteQueueNext() } }   // preparar la otra no demora la pantalla
     }
 
     /** Terminó la canción y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
@@ -1847,10 +1972,16 @@ class Player(private val context: Context) {
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
-            if (added.any(AndroidMixer::isUsb)) {
-                add("Android ve un DAC USB", added.filter(AndroidMixer::isUsb).joinToString { "${it.productName} (id ${it.id})" })
-                if (!playing && !busy) syncDevice()
-            }
+            if (added.any(AndroidMixer::isUsb)) add("Android ve un DAC USB", added.filter(AndroidMixer::isUsb).joinToString { "${it.productName} (id ${it.id})" })
+            val outputs = added.filter { AndroidMixer.isUsb(it) || it.type in BT_TYPES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            if (outputs.isEmpty()) return
+            localChoice = null   // se conectó algo: suena ahí, como hace Android
+            if (!playing && !busy) syncDevice() else refreshShown()
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            if (!playing && !busy) syncDevice() else refreshShown()
         }
     }
 
@@ -1858,6 +1989,12 @@ class Player(private val context: Context) {
         ContextCompat.registerReceiver(context, usbDetached, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
         ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_EXPORTED)
         am.registerAudioDeviceCallback(devices, null)
+    }
+
+    /** Sonando: solo se actualiza la lista y qué salida se muestra (la salida no se toca en plena canción). */
+    private fun refreshShown() {
+        refreshLocal()
+        if (deviceKey == PHONE && localChoice == null) defaultLocal()?.let { localKey = it.key; deviceLabel = nameOf(it) }
     }
 
     // Va después de declarar los receptores: Kotlin inicializa en el orden del archivo. Antes se registraban desde el
@@ -1917,6 +2054,10 @@ class Player(private val context: Context) {
     companion object {
         private val nextKey = java.util.concurrent.atomic.AtomicLong()
         const val PHONE = "phone"
+        const val SPEAKER = "speaker"
+        const val WIRED = "wired"
+        /** A2DP, y LE Audio (auriculares, parlante, difusión). */
+        private val BT_TYPES = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27, 30)
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
         const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)

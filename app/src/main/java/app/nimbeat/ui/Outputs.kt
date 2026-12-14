@@ -3,7 +3,12 @@ package app.nimbeat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,12 +55,44 @@ import androidx.compose.ui.unit.sp
 import app.nimbeat.player.Player
 import app.nimbeat.remote.RemoteDevice
 
-// ---------------------------------------------------------------- 07 Salidas (D-121, fase 4)
+// ---------------------------------------------------------------- 07 Salidas (D-121, D-124, D-125)
+
+/** Una salida en la cuadrícula: del teléfono (altavoz, con cable, Bluetooth, DAC) o de la red. */
+private data class OutItem(val key: String, val name: String, val detail: String, val live: Boolean, val icon: ImageVector)
+
+/** Un tipo de salida: se pliega tocando su título. */
+private data class OutSection(val id: String, val title: String, val items: List<OutItem>)
+
+private fun sectionsOf(player: Player): List<OutSection> {
+    fun local(kind: Player.LocalKind, icon: ImageVector) = player.localOutputs.filter { it.kind == kind }.map { o ->
+        val live = player.target == null && player.localKey == o.key
+        val detail = when {
+            !o.connected -> "Sin conectar"
+            live && kind == Player.LocalKind.USB && o.key == player.deviceKey -> "Suena aquí · ${player.output.label}"
+            live -> "Suena aquí"
+            kind == Player.LocalKind.USB -> "Conectado"
+            else -> kind.label
+        }
+        OutItem(o.key, player.nameOf(o), detail, live, icon)
+    }
+    val net = remoteList(player).map { d ->
+        OutItem(d.id, player.nameOf(d), if (player.target?.id == d.id) "${d.kind.label} · suena aquí" else listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "),
+            player.target?.id == d.id, if (d.kind == RemoteDevice.Kind.CAST) LineIcons.Cast else LineIcons.Speaker)
+    }
+    return listOf(
+        OutSection("usb", "DAC USB", local(Player.LocalKind.USB, LineIcons.Dac)),
+        OutSection("bt", "Bluetooth", local(Player.LocalKind.BLUETOOTH, LineIcons.Volume)),
+        OutSection("wired", "Con cable", local(Player.LocalKind.WIRED, LineIcons.Volume)),
+        OutSection("speaker", "Altavoz", local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
+        OutSection("net", "En tu red", net),
+    )
+}
 
 /**
- * Salidas: primero se elige el dispositivo (el teléfono, cada DAC conocido y los equipos de la red) y debajo se ven sus
- * opciones. Cada DAC recuerda las suyas y se aplican al conectarlo (4a).
+ * Salidas: todas las salidas agrupadas por tipo, en cuadrícula. Al tocar una se ven sus opciones debajo de su grupo;
+ * cada grupo se pliega tocando su título, y cada salida se puede renombrar.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OutputsPage(player: Player, onBack: () -> Unit) {
     DisposableEffect(Unit) {
@@ -62,31 +100,39 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit) {
         onDispose { player.remotes.unwatch() }
     }
     var info by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val current = chosen ?: player.target?.id ?: player.deviceKey
-    val remotes = remoteList(player)
+    val current = chosen ?: player.target?.id ?: player.localKey
+    val sections = sectionsOf(player)
     SubPage("Salidas", onBack, step = "07", stepColor = Nb.good, subtitle = "Dónde suena Nimbeat y cómo llega el sonido. Cada DAC recuerda sus ajustes.") {
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DeviceChip("Este teléfono", if (player.deviceKey == Player.PHONE) "Altavoz, jack, Bluetooth" else "Sin uso: hay un DAC",
-                    on = current == Player.PHONE, live = player.deviceKey == Player.PHONE && player.target == null) { chosen = Player.PHONE }
-                player.knownDacs.entries.sortedBy { it.value }.forEach { (key, name) ->
-                    val connected = key == player.deviceKey
-                    DeviceChip(name, if (connected) "USB · conectado" else "USB · sin conectar", on = current == key,
-                        live = connected && player.target == null) { chosen = key }
-                }
-                remotes.forEach { d ->
-                    DeviceChip(d.name, d.kind.label + if (player.target?.id == d.id) " · sonando" else "", on = current == d.id,
-                        live = player.target?.id == d.id) { chosen = d.id }
+        sections.forEach { sec ->
+            if (sec.items.isEmpty() && sec.id != "net") return@forEach
+            val folded = sec.id in player.foldedKinds
+            item(key = "h-" + sec.id) { SectionHeader(sec.title, sec.items.size, folded) { player.toggleKind(sec.id) } }
+            if (folded) return@forEach
+            if (sec.id == "net") item(key = "net-line") { NetworkLine(player) }
+            if (sec.items.isNotEmpty()) item(key = "g-" + sec.id) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
+                    sec.items.forEach { it -> DeviceChip(it, on = current == it.key, Modifier.weight(1f)) { chosen = it.key } }
+                    if (sec.items.size % 2 == 1) Spacer(Modifier.weight(1f))
                 }
             }
-        }
-        item { NetworkLine(player) }
-        when {
-            current == Player.PHONE -> phonePanel(player)
-            current.startsWith("usb:") -> if (current == player.deviceKey) dacPanel(player) { info = it } else storedDacPanel(player, current) { chosen = null }
-            else -> remotes.firstOrNull { it.id == current }?.let { remotePanel(player, it) }
-                ?: item { OptionCard("Equipo no encontrado", "Ya no aparece en la red. Revisa que esté encendido y en la misma Wi-Fi, y toca Buscar.") }
+            sec.items.firstOrNull { it.key == current }?.let { sel ->
+                val rename = { renaming = sel.key to sel.name }
+                val local = player.localOutputs.firstOrNull { it.key == sel.key }
+                when {
+                    local == null -> remoteList(player).firstOrNull { it.id == sel.key }?.let { remotePanel(player, it, rename) }
+                    local.kind == Player.LocalKind.USB && local.key == player.deviceKey && local.connected -> {
+                        localHeader(player, local, rename)
+                        dacPanel(player) { info = it }
+                    }
+                    local.kind == Player.LocalKind.USB -> storedDacPanel(player, local, rename) { chosen = null }
+                    else -> localHeader(player, local, rename)
+                }
+                renaming?.takeIf { it.first == sel.key }?.let { (key, name) ->
+                    item(key = "r-$key") { RenameCard(name, onDone = { player.rename(key, it); renaming = null }, onCancel = { renaming = null }) }
+                }
+            }
         }
         item {
             OptionCard("Ecualizador", "Un preset para cada salida.", soon = "Fase 5") { Segmented(listOf("Plano", "Preset"), 0, {}) }
@@ -110,6 +156,19 @@ private fun remoteList(player: Player): List<RemoteDevice> {
 }
 
 @Composable
+private fun SectionHeader(title: String, count: Int, folded: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = if (folded) "Mostrar $title" else "Ocultar $title", onClick = onToggle).padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Nb.muted, modifier = Modifier.weight(1f))
+        if (count > 0) Text("$count", fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(end = 6.dp))
+        Icon(if (folded) LineIcons.Down else LineIcons.Up, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
 private fun NetworkLine(player: Player) {
     val r = player.remotes
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -127,15 +186,25 @@ private fun NetworkLine(player: Player) {
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.phonePanel(player: Player) {
-    item {
-        OptionCard("Este teléfono", "Sin un DAC USB, Nimbeat usa la salida de Android: altavoz, audífonos con cable o Bluetooth. " +
-            "Android maneja el volumen, mezcla con las otras apps y puede remuestrear. La ruta de señal lo indica.") {
-            if (player.deviceKey != Player.PHONE) OptionNote("Ahora hay un DAC conectado (${player.deviceLabel}): mandan sus ajustes.")
-            else if (player.target == null) VolumeSlider(player)
-            else OptionNote("Ahora suena en ${player.target?.name}. Para volver al teléfono, elígelo en Reproducir en.")
+/** La tarjeta de arriba de cada salida del teléfono: qué es, si suena ahí, y elegirla o renombrarla. */
+private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: Player, o: Player.LocalOutput, onRename: () -> Unit) {
+    item(key = "p-" + o.key) {
+        val here = player.target == null && player.localKey == o.key
+        OptionCard(player.nameOf(o), explainLocal(o.kind), badge = if (here) "Suena aquí" else o.kind.label) {
+            if (here && o.kind != Player.LocalKind.USB) AndroidVolumeSlider(player)
+            Actions {
+                if (!here) TextAction("Reproducir aquí", { player.selectLocal(o.key) }, enabled = player.connecting == null)
+                TextAction("Cambiar nombre", onRename)
+            }
         }
     }
+}
+
+private fun explainLocal(kind: Player.LocalKind) = when (kind) {
+    Player.LocalKind.SPEAKER -> "El altavoz del teléfono. Android maneja el volumen, mezcla con las otras apps y puede remuestrear."
+    Player.LocalKind.WIRED -> "Audífonos o equipo en el conector del teléfono. Android maneja el volumen y puede remuestrear."
+    Player.LocalKind.BLUETOOTH -> "Bluetooth comprime el audio (el códec lo eligen el teléfono y el equipo). Android maneja el volumen."
+    Player.LocalKind.USB -> "DAC por USB: aquí eliges cómo le llega el sonido. Sus ajustes se guardan solo para él."
 }
 
 /** El DAC conectado: los ajustes de siempre, ahora guardados solo para él. */
@@ -179,12 +248,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dacPanel(player: Play
     }
 }
 
-/** Un DAC que no está conectado: sus ajustes se pueden cambiar y se aplican al conectarlo. */
-private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player: Player, key: String, onForget: () -> Unit) {
-    item {
+/** Un DAC que no es la salida actual (desconectado, u otra salida elegida): sus ajustes se aplican al usarlo. */
+private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player: Player, o: Player.LocalOutput, onRename: () -> Unit, onForget: () -> Unit) {
+    val key = o.key
+    item(key = "p-" + key) {
         var p by remember(key) { mutableStateOf(player.profileOf(key)) }
         fun set(n: Player.Profile) { p = n; player.editProfile(key, n) }
-        OptionCard(player.knownDacs[key] ?: "DAC", "No está conectado. Estos ajustes se aplican solos cuando lo conectes.") {
+        OptionCard(player.nameOf(o), if (o.connected) "Conectado, pero ahora suena en otra salida. Estos ajustes se aplican al elegirlo."
+            else "No está conectado. Estos ajustes se aplican solos cuando lo conectes.", badge = "DAC USB") {
             Text("Modo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Segmented(Player.Output.entries.map { it.short }, p.output.ordinal, { set(p.copy(output = Player.Output.entries[it])) })
             Text("Volumen en exclusivo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
@@ -192,27 +263,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player
             Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Segmented(Player.DsdPref.entries.map { it.label }, p.dsdPref.ordinal, { set(p.copy(dsdPref = Player.DsdPref.entries[it])) })
             OptionNote("Volumen guardado: ${Player.dbText(p.volume)}")
-            Actions { TextAction("Olvidar este DAC", { player.forgetDac(key); onForget() }, color = Nb.warn) }
+            Actions {
+                if (o.connected) TextAction("Reproducir aquí", { player.selectLocal(key) }, enabled = player.connecting == null)
+                TextAction("Cambiar nombre", onRename)
+                if (!o.connected) TextAction("Olvidar", { player.forgetDac(key); onForget() }, color = Nb.warn)
+            }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: Player, d: RemoteDevice) {
+private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: Player, d: RemoteDevice, onRename: () -> Unit) {
     val here = player.target?.id == d.id
-    item {
-        OptionCard(d.name, listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "), badge = if (here) "Sonando" else null) {
+    item(key = "p-" + d.id) {
+        OptionCard(player.nameOf(d), listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "), badge = if (here) "Sonando" else null) {
             when {
                 player.connecting?.id == d.id -> OptionNote("Conectando…")
                 here -> {
                     player.remoteInfo?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft) }
                     if (player.volumeControl == Player.VolumeControl.REMOTE) VolumeSlider(player)
-                    Actions { TextAction("Volver al teléfono", { player.selectTarget(null) }) }
+                    Actions {
+                        TextAction("Volver al teléfono", { player.selectTarget(null) })
+                        TextAction("Cambiar nombre", onRename)
+                    }
                 }
-                else -> Actions { TextAction("Reproducir aquí", { player.selectTarget(d) }, enabled = player.connecting == null) }
+                else -> Actions {
+                    TextAction("Reproducir aquí", { player.selectTarget(d) }, enabled = player.connecting == null)
+                    TextAction("Cambiar nombre", onRename)
+                }
             }
         }
     }
-    item {
+    item(key = "f-" + d.id) {
         var pcm by remember(d.id) { mutableStateOf(player.remoteAlwaysPcm(d.id)) }
         OptionCard("Formato", "Original: el archivo tal cual, si el equipo lo acepta; si no, Nimbeat lo convierte a PCM. " +
             "Siempre PCM: para equipos que fallan con algún formato.") {
@@ -220,7 +301,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: P
             OptionNote(if (pcm) "Se aplica desde la próxima canción." else "Lo que el equipo no acepta (DSD, ALAC, APE…) se convierte igual.")
         }
     }
-    item {
+    item(key = "e-" + d.id) {
         OptionCard("Cómo suena aquí", null) {
             Text(if (d.kind == RemoteDevice.Kind.CAST) EXPLAIN_CAST else EXPLAIN_DLNA, fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
         }
@@ -228,25 +309,54 @@ private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: P
 }
 
 @Composable
-private fun DeviceChip(name: String, detail: String, on: Boolean, live: Boolean, onClick: () -> Unit) {
+private fun DeviceChip(it: OutItem, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.widthIn(min = 132.dp, max = 200.dp).clip(shape).background(if (on) Nb.surface2 else Nb.surface, shape)
+        modifier.clip(shape).background(if (on) Nb.surface2 else Nb.surface, shape)
             .border(1.dp, if (on) Nb.accent else Nb.surface, shape)
-            .clickable(role = Role.Tab, onClickLabel = name, onClick = onClick).semantics { selected = on }.padding(14.dp),
+            .clickable(role = Role.Tab, onClickLabel = it.name, onClick = onClick).semantics { selected = on }.padding(14.dp),
     ) {
-        Box(Modifier.size(10.dp).background(if (live) Nb.good else Nb.muted.copy(alpha = 0.6f), CircleShape))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(it.icon, null, tint = if (on) Nb.accent else Nb.soft, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(10.dp).background(if (it.live) Nb.good else Nb.muted.copy(alpha = 0.4f), CircleShape))
+        }
         Spacer(Modifier.height(10.dp))
-        Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(it.detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-// ---------------------------------------------------------------- Reproducir en (selector de salida, 4a)
+/** El volumen de Android, para las salidas que maneja Android (altavoz, con cable, Bluetooth). */
+@Composable
+private fun AndroidVolumeSlider(player: Player) {
+    LaunchedEffect(Unit) { player.readAndroidVolume() }
+    androidx.compose.material3.Slider(value = player.androidVolume, onValueChange = { player.changeAndroidVolume(it) }, colors = sliderColors())
+    Text("Volumen de Android: ${Math.round(player.androidVolume * 100)} %", fontSize = 12.sp, color = Nb.soft)
+}
+
+/** Cambiar el nombre de una salida: aparece debajo de sus opciones. Vacío vuelve al nombre original. */
+@Composable
+private fun RenameCard(current: String, onDone: (String) -> Unit, onCancel: () -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    OptionCard("Cambiar nombre", "Vacío vuelve al nombre original.") {
+        Box(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).border(1.dp, Nb.selected, RoundedCornerShape(12.dp)).padding(12.dp)) {
+            BasicTextField(text, { text = it.take(40) }, singleLine = true,
+                textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, color = Nb.text), cursorBrush = SolidColor(Nb.accent),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nombre" })
+        }
+        Actions {
+            TextAction("Guardar", { onDone(text) })
+            TextAction("Cancelar", onCancel, color = Nb.soft)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Reproducir en (selector de salida, 4a, D-125)
 
 /**
- * "Reproducir en": este teléfono (con el DAC si hay uno) o un equipo de la red. Se abre desde Reproduciendo y desde el
- * minirreproductor; al elegir, lo que suena sigue en el mismo punto en el destino nuevo.
+ * "Reproducir en": las salidas del teléfono (altavoz, con cable, Bluetooth, DAC) y los equipos de la red. Se abre desde
+ * Reproduciendo y el minirreproductor; al elegir, lo que suena sigue en el mismo punto en el destino nuevo.
  */
 @Composable
 internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () -> Unit) {
@@ -262,26 +372,25 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
         Column(
             Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Nb.surface)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+                .navigationBarsPadding().heightIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Reproducir en", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
                 IconTap(LineIcons.Close, "Cerrar", onDismiss, tint = Nb.soft)
             }
-            val dac = player.deviceKey != Player.PHONE
-            PickerRow(
-                icon = if (dac) LineIcons.Dac else LineIcons.Phone, name = if (dac) player.deviceLabel else "Este teléfono",
-                detail = if (dac) "DAC USB · ${player.output.label}" else "Altavoz, audífonos o Bluetooth",
-                on = player.target == null, busy = false,
-            ) { player.selectTarget(null); onDismiss() }
-            SectionLabel("En tu red", Modifier.padding(top = 0.dp))
-            remoteList(player).forEach { d ->
-                PickerRow(
-                    icon = if (d.kind == RemoteDevice.Kind.CAST) LineIcons.Cast else LineIcons.Speaker, name = d.name,
-                    detail = listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "),
-                    on = player.target?.id == d.id, busy = player.connecting?.id == d.id,
-                ) { player.selectTarget(d); onDismiss() }
+            sectionsOf(player).forEach { sec ->
+                val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
+                if (sec.id == "net") SectionLabel("En tu red", Modifier.padding(top = 0.dp))
+                else if (items.isEmpty()) return@forEach
+                items.forEach { i ->
+                    val remote = sec.id == "net"
+                    PickerRow(i.icon, i.name, if (remote) i.detail else sec.title + if (i.live) " · suena aquí" else "", on = i.live,
+                        busy = remote && player.connecting?.id == i.key) {
+                        if (remote) remoteList(player).firstOrNull { it.id == i.key }?.let(player::selectTarget) else player.selectLocal(i.key)
+                        onDismiss()
+                    }
+                }
             }
             NetworkLine(player)
             Actions { TextAction("Ajustes de salidas ›", onSettings) }

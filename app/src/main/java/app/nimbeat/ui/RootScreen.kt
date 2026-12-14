@@ -247,12 +247,12 @@ internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () ->
         ArtImage(t.artPath, Modifier.size(44.dp), corner = 10.dp)
         Column(Modifier.weight(1f)) {
             Text(m?.title ?: t.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val where = player.target?.let { "En ${it.name}" }
+            val where = player.target?.let { "En ${player.nameOf(it)}" }
             Text(where ?: listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
                 color = if (where != null) Nb.accent else Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val playingNow = player.playing && !player.paused
-        if (player.target != null || player.remotes.devices.isNotEmpty())
+        if (player.target != null || player.remotes.devices.isNotEmpty() || player.localOutputs.count { it.connected } > 1)
             IconTap(LineIcons.Cast, "Reproducir en", onPicker, tint = if (player.target != null) Nb.accent else Nb.soft)
         IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, if (playingNow) "Pausa" else "Reproducir",
             { if (!player.busy) player.togglePause() })

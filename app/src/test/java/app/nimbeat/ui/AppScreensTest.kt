@@ -243,6 +243,34 @@ class AppScreensTest {
             back()
         }
 
+        // Salidas por tipo (D-125): el altavoz y un Bluetooth, en grupos que se pliegan, con nombre editable.
+        val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
+        compose.runOnUiThread {
+            audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+                .setType(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build(), true)
+            audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+                .setType(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build(), true)
+        }
+        idleMain()
+        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        compose.onAllNodes(salidas)[0].performClick()
+        compose.waitForIdle()
+        see("BLUETOOTH")
+        see("ALTAVOZ")
+        seeSome("Altavoz del teléfono")
+        shot("15b-salidas-tipos")
+        tap("robolectric")   // el chip del Bluetooth (Robolectric lo llama así)
+        tap("Cambiar nombre")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Audífonos de viaje")
+        tap("Guardar")
+        seeSome("Audífonos de viaje")
+        org.junit.Assert.assertEquals("Audífonos de viaje", player.names.values.first())
+        tap("Bluetooth".uppercase())   // plegar
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Audífonos de viaje").fetchSemanticsNodes().isEmpty() }
+        tap("Bluetooth".uppercase())
+        back()
+
         scrollTo("Apariencia")
         tap("Apariencia")
         see("Paleta")
@@ -268,7 +296,7 @@ class AppScreensTest {
         see("DSD nativo o DoP")
         shot("19-buscar-ajuste")
         tap("DSD nativo o DoP")
-        see("Buscar de nuevo")
+        see("BLUETOOTH")
     }
 
     private fun sampleLibrary(): Library {
@@ -326,7 +354,6 @@ class AppScreensTest {
         compose.onNodeWithContentDescription("Reproducir en").performClick()
         compose.waitForIdle()
         see("EN TU RED")
-        see("Este teléfono")
         shot("24-reproducir-en")
         back()
         compose.waitUntil(5000) { compose.onAllNodesWithText("EN TU RED").fetchSemanticsNodes().isEmpty() }

@@ -136,14 +136,14 @@ private fun TopLine(player: Player, track: Player.Track, onSignalPath: () -> Uni
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             when {
-                remote != null -> "En ${remote.name}"
+                remote != null -> "En ${player.nameOf(remote)}"
                 album.isNullOrBlank() -> "Reproduciendo"
                 else -> "Reproduciendo de $album"
             },
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 4.dp),
         )
-        IconTap(LineIcons.Cast, if (remote != null) "Reproducir en: ${remote.name}" else "Reproducir en", onPicker,
+        IconTap(LineIcons.Cast, if (remote != null) "Reproducir en: ${player.nameOf(remote)}" else "Reproducir en", onPicker,
             tint = if (remote != null || player.connecting != null) Nb.accent else Nb.soft)
         IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
         val level = player.path?.level

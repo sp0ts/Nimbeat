@@ -172,7 +172,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
                 Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
                 Node("06", "Ecualizador", "Apagado · llega en la fase 5", null, Nb.muted),
-                Node("07", "Salidas", player.target?.let { "En ${it.name}" } ?: (player.output.label + if (exclusive && player.dacName != null) " · ${player.dacName}" else ""), SettingsPage.Outputs, Nb.good),
+                Node("07", "Salidas", player.target?.let { "En ${player.nameOf(it)}" } ?: (player.deviceLabel + if (player.deviceKey != Player.PHONE) " · ${player.output.label}" else ""), SettingsPage.Outputs, Nb.good),
             )
             Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
         }
@@ -246,8 +246,11 @@ private fun OutputTile(player: Player, onClick: () -> Unit) {
     val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
     val level = player.path?.level
     val good = level?.tone == Player.Tone.GOOD
-    val name = player.dacName?.takeIf { exclusive } ?: if (player.output == Player.Output.SYSTEM) "Android" else player.output.label
+    val dac = player.deviceKey != Player.PHONE
+    val name = player.target?.let(player::nameOf) ?: player.deviceLabel
     val detail = when {
+        player.target != null -> player.target!!.kind.label + " · en tu red"
+        !dac -> player.localOutputs.firstOrNull { it.key == player.localKey }?.kind?.label ?: "Este teléfono"
         exclusive -> "USB directo · exclusivo · volumen ${player.volumeMode.label.lowercase()}"
         player.output == Player.Output.SHARED -> "Por Android, a la frecuencia del archivo"
         player.output == Player.Output.AUTO -> "Automático: compartido hasta que haga falta exclusivo"

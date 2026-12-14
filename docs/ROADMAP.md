@@ -119,12 +119,14 @@ Orden: maqueta visual → 3a → 3b → 3c → 3d. La maqueta navegable (11 pant
 
 ## Fase 4: Chromecast y UPnP/DLNA 🟦
 
-**4a a 4d (dev19, por probar; guía `docs/fase4/PRUEBAS-4.md`; decisión D-124):**
+**4a a 4d (dev19, probada; guía `docs/fase4/PRUEBAS-4.md`; decisión D-124):**
 - **4a. Salidas por dispositivo:** cada DAC recuerda modo, volumen, DSD y volumen en exclusivo; Ajustes › Salidas por dispositivo (teléfono, DAC conocidos y equipos de la red); selector "Reproducir en" desde Reproduciendo y el minirreproductor.
 - **4b. Servidor local:** HTTP con Range y cabeceras DLNA; archivo original o conversión del motor a WAV 24/16 o L16, a la mejor frecuencia que acepte el equipo.
 - **4c. Chromecast:** receptor estándar de Google, cola con precarga, volumen; Dropbox directo cuando no hay que convertir.
 - **4d. UPnP/DLNA:** búsqueda SSDP, formatos por `GetProtocolInfo`, control de reproducción y volumen, siguiente por adelantado (gapless) si el equipo lo admite.
-- Probado en el PC: servidor (rangos, rutas no publicadas), qué se manda a cada equipo, conversión exacta a WAV/L16 y adelantar, y DLNA contra un reproductor simulado. Sin probar con equipos reales.
+- Probado en el PC: servidor (rangos, rutas no publicadas), qué se manda a cada equipo, conversión exacta a WAV/L16 y adelantar, y DLNA contra un reproductor simulado.
+- dev19 probada por el usuario: todas las pruebas bien (Q11, Chromecast y DLNA).
+- **dev20 (por probar; guía `docs/fase4/PRUEBAS-4-dev20.md`; D-125):** altavoz, con cable, Bluetooth y cada DAC como salidas que se eligen; Salidas en cuadrícula por tipo, con grupos que se pliegan y nombres editables; el aviso del volumen de Android solo con DAC y en la ruta de señal; DLNA cambia de canción en pantalla casi junto con el equipo.
 
 ## Fase 5: Ecualizador ⬜
 - Gráfico de 5, 10 y 15 bandas y paramétrico (D-60, D-61).
