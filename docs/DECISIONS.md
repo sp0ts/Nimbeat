@@ -113,12 +113,13 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 
 | ID | Decisión |
 |---|---|
-| D-40 | **Orden:** Dropbox → OneDrive → Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → Box → Google Drive. |
+| D-40 | **Orden:** Dropbox → OneDrive → Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → Box → Google Drive. Cambiado por D-120: OneDrive pasa después de los servidores. |
 | D-41 | **Dos familias de fuentes:** *servidores* (ya traen metadatos; se usa su API) y *almacenamiento* (solo archivos; Nimbeat los indexa leyendo las etiquetas con peticiones parciales HTTP Range). |
 | D-42 | **Indexado del almacenamiento:** listado incremental (cursor o delta de cada API), lectura de las etiquetas de los primeros KB (con una segunda lectura si los metadatos están al final, como en MP4 con `moov` al final), respaldo por la ruta `Artista/Álbum/NN - Título`, y nueva lectura solo si cambia la revisión o el hash. Con progreso visible, reanudable y cancelable. |
 | D-43 | **Servidores:** pedir **siempre el archivo original** (sin conversión) y comprobar el formato recibido. Si el servidor convirtió el audio, se indica en la ruta de señal. |
 | D-44 | **Dropbox:** se crea una **app de Dropbox nueva "Nimbeat"**, con OAuth2 PKCE y token offline, sin *app secret*. No se reutiliza la app key del mod, porque la revisión de producción de Dropbox se hace por app. |
-| D-45 | **OneDrive:** Microsoft Graph, app registrada en Azure (Entra ID), cuenta personal y de trabajo. |
+| D-45 | **OneDrive:** Microsoft Graph, app registrada en Azure (Entra ID), cuenta personal y de trabajo. Pasa a la fase 7 (D-120). |
+| D-120 | **Las demás nubes de almacenamiento al final** (2026-12-14, cambia D-40): la fase 2 se cierra con el teléfono y Dropbox (2a-2c). OneDrive, Google Drive, Box y las demás pasan a la fase 7, después de los servidores. Nuevo orden: Dropbox → Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → OneDrive → Box → Google Drive. |
 | D-46 | **Google Drive** al final: el permiso `drive.readonly` es restringido y exige una auditoría de seguridad (CASA) para Play. |
 | D-47 | **Descargas sin conexión desde el inicio:** cada descarga es una "copia local" de la pista. Además hay una caché de streaming separada, con límite de tamaño configurable. |
 | D-48 | **Varias cuentas del mismo servicio:** cada fuente es un servicio más una cuenta (por ejemplo, dos Dropbox: "Personal" y "Trabajo"). Cada una tiene sus propios tokens, cursor e índice, y un apodo editable. Al conectar una cuenta nueva se fuerza la elección de cuenta en el login: Dropbox con `force_reauthentication=true`; Microsoft y Google con `prompt=select_account`. Para los servidores, varias instancias o usuarios. La biblioteca unificada une los duplicados entre cuentas. |

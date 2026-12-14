@@ -67,8 +67,8 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - S24 + Q11 (dev11): las cinco pruebas de la guía, bien (segundo plano con la pantalla apagada en Exclusivo, notificación, volumen con la app cerrada, foco de audio, Bluetooth y pausa larga).
 - HiMAX (dev11): reloj Auto, 27 y 30 en Avanzado, bien. Sin diferencia audible al elegir el 27: es lo esperado, porque ese DAC no tiene selector y la reproducción siempre usa el reloj 30; elegir el 27 solo cambia qué reloj recibe la frecuencia, y el 30 seguramente ya estaba a la correcta de antes (con otra frecuencia previa volvería a sonar mal, como en la dev7).
 
-## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión 🟦 (aprobada el 2026-12-14)
-Orden: 2a → 2b → 2c → 2d.
+## Fase 2: Biblioteca, Dropbox y modo sin conexión 🟦 (aprobada el 2026-12-14)
+Orden: 2a → 2b → 2c. OneDrive (antes 2d) pasa a la fase 7 (D-120).
 
 **2a. Biblioteca y carpetas del teléfono ✅ (probada en la dev14)** · guía: [`fase2/PRUEBAS-2a.md`](fase2/PRUEBAS-2a.md)
 - Módulo `:library`: base de datos Room con FTS, pistas canónicas e instancias, álbumes, artistas del álbum y de la pista (D-50, D-51, D-56, D-117).
@@ -94,12 +94,10 @@ Orden: 2a → 2b → 2c → 2d.
 - Pruebas en el PC: lectura por partes (orden, seek, corte de red, varias lecturas a la vez), migración de la base de datos, descarga preferida y descarga vencida al cambiar la `rev`, y la interfaz.
 - Riesgos a mirar en el teléfono: velocidad del descriptor proxy con hi-res y DSD, cortes con red lenta, descargas solo con la app abierta.
 
-**2d. OneDrive ⬜**
 
 Alcance de la fase:
 - Base de datos Room con FTS y el modelo pista canónica / instancias (D-50, D-51).
 - Fuente **Dropbox**: OAuth PKCE, listado incremental, lector de etiquetas por Range, portadas y enlaces temporales.
-- Fuente **OneDrive** (Graph: delta y descargas con Range).
 - Archivos locales del teléfono (MediaStore y SAF).
 - Caché de streaming y **descargas sin conexión** (D-47).
 - Escaneo con progreso visible, reanudable y cancelable.
@@ -129,7 +127,7 @@ Alcance de la fase:
 - Elección de la mejor copia al reproducir (D-53).
 
 ## Fase 7: Más fuentes ⬜
-Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → Box → Google Drive (D-40, D-43).
+Navidrome/Subsonic → Jellyfin → Plex → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
 ## Fase 8: Pulido y publicación ⬜
 - Detección de MQA (D-31), letras sincronizadas, Android Auto y widgets.
