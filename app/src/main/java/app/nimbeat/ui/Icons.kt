@@ -74,6 +74,10 @@ object LineIcons {
     val Eq = icon("ecualizador", 1.8f, "M6 4v6M6 14v6M12 4v2M12 10v10M18 4v10M18 18v2M4 12h4M10 8h4M16 16h4")
     val Heart = icon("me gusta", 2f, "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z")
     val Unified = icon("biblioteca unificada", 2f, circle(6f, 5f, 2.2f), circle(6f, 19f, 2.2f), circle(18f, 12f, 2.2f), "M8 6.2c4 1.3 5 4 7.8 5.3M8 17.8c4-1.3 5-4 7.8-5.3")
+    // Sellos de calidad (D-128): diseños propios, no el logo oficial "Hi-Res Audio".
+    val HiRes = icon("alta resolución", 2.4f, "M3 15h3v-4h3V6h3v8h3v-3h3v4h3")
+    val DsdBars = icon("DSD", 2f, "M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2")
+    val Disc = icon("calidad CD", 2f, circle(12f, 12f, 9f), circle(12f, 12f, 2.5f))
     val Dice = icon("al azar", 1.8f, "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", "M9 9h.01M15 9h.01M9 15h.01M15 15h.01")
 }
 

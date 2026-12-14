@@ -416,12 +416,13 @@ internal fun rememberOnline(): Boolean {
 @Composable
 internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
+            ArtImage(a.artPath, Modifier.matchParentSize())
+            CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps))
+        }
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val q = qualityLabel(a.rate, a.bits, a.dsd)
-            if (q.isNotEmpty()) Text(q, fontFamily = Mono, fontSize = 10.sp, color = if (hiRes(a.rate, a.bits, a.dsd)) Nb.accent else Nb.muted)
             if (a.onPhone) SourceDot(cloud = false, size = 6.dp)
             if (a.inCloud) SourceDot(cloud = true, size = 6.dp)
             if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
@@ -463,7 +464,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
     SongLineView(
         id = s.id, title = s.title, sub = if (showAlbum) "${s.artist} · ${s.album}" else s.artist,
         number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
-        quality = qualityLabel(s.rate, s.bits, s.dsd).takeIf { hiRes(s.rate, s.bits, s.dsd) },
+        quality = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps),
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
         actions = actions, onClick = onClick,
     )
@@ -478,7 +479,7 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 
 @Composable
 private fun SongLineView(
-    id: Long, title: String, sub: String, number: String?, quality: String?, available: Boolean, durationMs: Long,
+    id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
     albumId: Long?, actions: SongActions, onClick: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -488,7 +489,7 @@ private fun SongLineView(
             Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (quality != null) Text(quality, fontFamily = Mono, fontSize = 10.sp, color = Nb.accent, modifier = Modifier.padding(end = 8.dp))
+        if (quality != null) SongQuality(quality)
         if (!available) SourceDot(cloud = true, size = 6.dp)
         if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {
@@ -527,7 +528,10 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
         if (a == null) return@LazyColumn
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                ArtImage(a.artPath, Modifier.fillMaxWidth(0.66f).aspectRatio(1f), corner = 16.dp)
+                Box(Modifier.fillMaxWidth(0.66f).aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
+                    ArtImage(a.artPath, Modifier.matchParentSize(), corner = 16.dp)
+                    row?.let { r -> CoverBadges(qualityOf(r.rate, r.bits, r.dsd, r.formats, r.kbps)) }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                 Text(a.artist, color = Nb.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
@@ -539,7 +543,6 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     .joinToString(" · "), color = Nb.soft, fontSize = 13.sp)
                 row?.let { r ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        qualityLabel(r.rate, r.bits, r.dsd).takeIf { it.isNotEmpty() }?.let { MonoPill(it) }
                         if (r.onPhone) MonoPill("teléfono", Nb.phone)
                         if (r.inCloud) MonoPill("nube", Nb.cloud)
                     }

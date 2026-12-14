@@ -351,7 +351,8 @@ class Library(
         /** Para buscar en las claves normalizadas: "%te%para%" (sin tildes ni signos). */
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
-        private val LOSSLESS = setOf("FLAC", "WAV", "W64", "AIFF", "ALAC", "APE", "WV", "TTA", "DSF", "DFF")
+        /** Formatos sin pérdida (D-128). */
+        val LOSSLESS = setOf("FLAC", "WAV", "W64", "AIFF", "ALAC", "APE", "WV", "TTA", "DSF", "DFF")
         /** Calidad de una copia: sin pérdida, después frecuencia × bits, después bitrate. */
         val QUALITY = compareBy<InstanceEntity>({ it.format in LOSSLESS }, { it.sampleRate.toLong() * maxOf(it.bitDepth, 1) }, { it.bitrateKbps })
         /** Identifica una versión concreta de un archivo de la nube en la caché. */

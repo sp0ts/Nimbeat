@@ -14,13 +14,14 @@ import kotlinx.coroutines.flow.Flow
 data class AlbumRow(
     val id: Long, val title: String, val artist: String, val year: Int, val artPath: String?, val tracks: Int,
     val rate: Int = 0, val bits: Int = 0, val dsd: Boolean = false, val onPhone: Boolean = false, val inCloud: Boolean = false,
-    val addedAt: Long = 0, val offlineTracks: Int = 0,
+    val addedAt: Long = 0, val offlineTracks: Int = 0, val formats: String? = null, val kbps: Int = 0,
 )
 
 /** Una canción para las listas, con la mejor calidad de sus copias y si se puede escuchar sin conexión. */
 data class SongRow(
     val id: Long, val title: String, val artist: String, val album: String, val albumId: Long, val disc: Int, val number: Int,
     val year: Int, val durationMs: Long, val rate: Int, val bits: Int, val dsd: Boolean, val available: Boolean, val addedAt: Long,
+    val formats: String? = null, val kbps: Int = 0,
 )
 
 data class FolderCount(val folder: String, val files: Int)
@@ -31,6 +32,7 @@ data class AlbumPlay(val albumId: Long, val lastPlayed: Long)
 /** Columnas de [AlbumRow]: álbum + canciones + copias (+ descargas vigentes). Termina en el FROM: falta WHERE/GROUP BY. */
 const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id) AS tracks,
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
+    GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
     MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind != 'LOCAL') AS inCloud, MIN(i.scannedAt) AS addedAt,
     COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END) AS offlineTracks
     FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
@@ -38,6 +40,7 @@ const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, C
 
 const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs,
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
+    GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
     MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL) AS available, MIN(i.scannedAt) AS addedAt
     FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""

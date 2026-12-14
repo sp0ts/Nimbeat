@@ -45,21 +45,21 @@ internal fun LibraryTiles(
     onSelect: (Long) -> Unit, onAdd: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LibraryTile(LineIcons.Unified, Nb.accent, "Unificada", plural(total, "canción", "canciones"), selected == 0L, null) { onSelect(0) }
+        LibraryTile(LineIcons.Unified, Nb.accent, "Unificada", "Todas", plural(total, "canción", "canciones"), selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
             val cloud = s.kind != SourceKind.LOCAL
             LibraryTile(
                 if (cloud) LineIcons.Cloud else LineIcons.Phone, if (cloud) Nb.cloud else Nb.phone,
-                libraryName(s), plural(s.files, "archivo", "archivos"), selected == s.id, scans[s.id]?.takeIf { it.running },
+                tileTitle(s), tileFolder(s), plural(s.files, "archivo", "archivos"), selected == s.id, scans[s.id]?.takeIf { it.running },
             ) { onSelect(s.id) }
         }
-        LibraryTile(LineIcons.Plus, Nb.muted, "Agregar", "Fuente", false, null, dashed = true, onClick = onAdd)
+        LibraryTile(LineIcons.Plus, Nb.muted, "Agregar", "Fuente", "", false, null, dashed = true, onClick = onAdd)
     }
 }
 
 @Composable
 private fun LibraryTile(
-    icon: ImageVector, tint: Color, name: String, sub: String, on: Boolean, scan: ScanState?,
+    icon: ImageVector, tint: Color, name: String, folder: String, sub: String, on: Boolean, scan: ScanState?,
     dashed: Boolean = false, onClick: () -> Unit,
 ) {
     Column(
@@ -74,6 +74,7 @@ private fun LibraryTile(
             Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         }
         Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(folder, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
         if (scan != null) {
             val f = if (scan.total > 0) scan.done.toFloat() / scan.total else 0f
             Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Nb.surface2)) {
@@ -81,11 +82,14 @@ private fun LibraryTile(
             }
             Text(if (scan.total > 0) "${thousands(scan.done)} de ${thousands(scan.total)}" else "Buscando…", fontSize = 11.sp, color = Nb.soft, maxLines = 1)
         } else {
-            Spacer(Modifier.height(0.dp))
             Text(sub, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
+
+/** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
+private fun tileTitle(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) "Dropbox" else if (s.kind == SourceKind.LOCAL) "Teléfono" else s.kind.lowercase().replaceFirstChar { it.uppercase() }
+private fun tileFolder(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" } else s.name
 
 /** "Dropbox · Libreria", o el nombre de la carpeta del teléfono. */
 internal fun libraryName(s: SourceRow) =

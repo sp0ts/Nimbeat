@@ -327,6 +327,9 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         copy != null && copy.sampleRate > 0 -> "${copy.bitDepth}/${kilo(copy.sampleRate)}"
         else -> null
     }
+    val dsd = src?.dsd == true || format == "DSF" || format == "DFF"
+    val quality = copy?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
+        ?: src?.let { qualityOf(it.sampleRate, it.bits, it.dsd, format, it.bitrate / 1000) }
     val (outName, outIcon) = liveOutput(player)
     val shape = RoundedCornerShape(14.dp)
     Row(
@@ -345,7 +348,8 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
             modifier = Modifier.padding(start = 6.dp).widthIn(max = 120.dp))
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
+        // Sello de calidad del archivo (D-128); sin él, el punto del color del nivel.
+        if (quality != null && quality.tier != Quality.Tier.LOSSY) QualityTag(quality, 18.dp) else Box(Modifier.size(7.dp).background(color, CircleShape))
         Text(level?.label ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 6.dp))
         val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
