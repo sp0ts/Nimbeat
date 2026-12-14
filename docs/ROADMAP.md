@@ -65,7 +65,7 @@ Se crea la app real (`app.nimbeat`) con una pantalla de reproducción provisiona
 - **Ruta de señal** con datos reales del motor: hecha en la 1a a 1c (formato negociado, frecuencia confirmada, reloj, conversión y volumen).
 - Pruebas en el PC: posición siempre en el tiempo de la pista, con remuestreo, gapless, seek, DSD → PCM y latencia de la salida. Encontraron un fallo: en gapless con remuestreo, la pista siguiente empezaba a contar ~8 ms antes de que terminara de sonar la anterior (retardo del filtro). Corregido: error 0,00 ms. Gapless, formatos y seek ya estaban cubiertos.
 - S24 + Q11 (dev11): las cinco pruebas de la guía, bien (segundo plano con la pantalla apagada en Exclusivo, notificación, volumen con la app cerrada, foco de audio, Bluetooth y pausa larga).
-- HiMAX (dev11): reloj Auto, 27 y 30 en Avanzado, bien. Sin diferencia audible al elegir el 27: es lo esperado, porque ese DAC no tiene selector y la reproducción siempre usa el reloj 30; elegir el 27 solo cambia qué reloj recibe la frecuencia, y el 30 ya estaba a la correcta.
+- HiMAX (dev11): reloj Auto, 27 y 30 en Avanzado, bien. Sin diferencia audible al elegir el 27: es lo esperado, porque ese DAC no tiene selector y la reproducción siempre usa el reloj 30; elegir el 27 solo cambia qué reloj recibe la frecuencia, y el 30 seguramente ya estaba a la correcta de antes (con otra frecuencia previa volvería a sonar mal, como en la dev7).
 
 ## Fase 2: Biblioteca, Dropbox, OneDrive y modo sin conexión ⬜
 - Base de datos Room con FTS y el modelo pista canónica / instancias (D-50, D-51).
