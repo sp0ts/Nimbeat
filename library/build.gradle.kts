@@ -41,8 +41,10 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
+    api(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.okhttp.mockwebserver)
 }

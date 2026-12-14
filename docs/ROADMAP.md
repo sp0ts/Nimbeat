@@ -77,7 +77,11 @@ Orden: 2a → 2b → 2c → 2d.
 - Pantalla de biblioteca provisional: álbumes, artistas (del álbum / todos, con *Aparece en*), canciones, búsqueda y minirreproductor.
 - Pruebas en el PC: 11 del lector de etiquetas y 3 del escaneo (álbumes, recopilatorios, emparejamiento entre fuentes, reescaneo incremental), también en la CI.
 
-**2b. Dropbox ⬜:** login OAuth PKCE (app "Nimbeat"), varias cuentas, tokens con Keystore, escaneo incremental con progreso.
+**2b. Dropbox 🟦 (dev13, por probar)** · guía: [`fase2/PRUEBAS-2b.md`](fase2/PRUEBAS-2b.md)
+- App de Dropbox "Nimbeat" (D-44). Login OAuth PKCE en el navegador, tokens cifrados con el Keystore (D-84), varias cuentas (D-48) y selector de carpeta (D-118).
+- Escaneo incremental con el cursor de `list_folder`, etiquetas por Range, progreso, cancelación y reconexión.
+- Reproducción provisional: descarga entera a una caché de 2 GB hasta el streaming de la 2c.
+- Pruebas en el PC (servidor simulado): login PKCE, renovación del token, 429 y 401, listado completo e incremental, cursor vencido, corte de red y caché.
 
 **2c. Streaming en el motor y sin conexión ⬜:** lectura por partes con caché en disco, descargas (D-47, D-53).
 

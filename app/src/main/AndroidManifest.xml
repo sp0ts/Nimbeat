@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- El USB directo no mantiene despierto el teléfono por sí solo: sin esto, con la pantalla apagada se corta. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Fuentes en la nube (fase 2). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".NimbeatApp"
@@ -32,6 +34,21 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_audio_devices" />
+        </activity>
+        <!-- Vuelta del login de Dropbox (OAuth PKCE, D-44). El esquema sale de la app key. -->
+        <activity
+            android:name=".DropboxRedirectActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${dropboxScheme}" android:host="oauth2" />
+            </intent-filter>
         </activity>
         <service
             android:name=".playback.PlaybackService"

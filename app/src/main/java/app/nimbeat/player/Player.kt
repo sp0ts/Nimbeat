@@ -624,7 +624,7 @@ class Player(private val context: Context) {
             ended = false
             val t = queue[i]
             val info = withContext(Dispatchers.IO) { withFd(t.uri) { JSONObject(engine.openFile(it, i)) } }
-                ?: JSONObject().put("error", "Android no entregó el archivo")
+                ?: JSONObject().put("error", if (isLocal(t.uri)) "Android no entregó el archivo" else "no se pudo descargar de la nube (¿sin conexión?)")
             if (info.has("error")) {
                 fail("No se pudo abrir \"${t.name}\": ${info.getString("error")}")
                 return
@@ -869,8 +869,15 @@ class Player(private val context: Context) {
         return (0 until alts.length()).any { alts.getJSONObject(it).optBoolean("rawDsd") }
     }
 
-    private fun <T> withFd(u: Uri, block: (Int) -> T): T? =
-        runCatching { context.contentResolver.openFileDescriptor(u, "r")?.use { block(it.fd) } }.getOrNull()   // el motor duplica el fd
+    /** Cómo abrir una URI que no es del teléfono (la biblioteca: copias de la nube, D-53). Sin esto, solo URIs locales. */
+    var openable: (suspend (Uri) -> Uri?)? = null
+
+    private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
+
+    private suspend fun <T> withFd(u: Uri, block: (Int) -> T): T? {
+        val local = if (isLocal(u)) u else openable?.invoke(u) ?: return null
+        return runCatching { context.contentResolver.openFileDescriptor(local, "r")?.use { block(it.fd) } }.getOrNull()   // el motor duplica el fd
+    }
 
     private fun parseSource(info: JSONObject) = Source(
         codec = info.getString("codec"), dsd = info.getString("kind") == "DSD",

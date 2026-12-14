@@ -9,6 +9,10 @@ import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
+import app.nimbeat.library.dropbox.DropboxAccount
+import app.nimbeat.library.dropbox.DropboxConnector
+import app.nimbeat.library.dropbox.DropboxFolderListing
+import app.nimbeat.library.dropbox.DropboxSource
 import app.nimbeat.library.scan.LibrarySource
 import app.nimbeat.library.scan.LocalFolderSource
 import app.nimbeat.library.scan.ScanState
@@ -23,6 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** Lo necesario para reproducir una canción de la biblioteca: la copia elegida y sus datos para mostrar. */
 data class Playable(
@@ -33,10 +40,17 @@ data class Playable(
 /**
  * Biblioteca de Nimbeat (fase 2): las fuentes, el índice (Room, D-50) y los escaneos. Vive con el proceso.
  */
-class Library(private val context: Context) {
+class Library(
+    private val context: Context,
+    dropboxAppKey: String,
+    credentials: Credentials = KeystoreCredentials(context),
+) {
     val db = LibraryDatabase.open(context)
     val dao = db.dao()
     private val art = ArtStore(context)
+    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    val dropbox = DropboxConnector(context, dropboxAppKey, credentials, http)
+    private val remote = RemoteCache(File(context.cacheDir, "remote"))
     private val scanner = Scanner(db, art)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = HashMap<Long, Job>()
@@ -53,6 +67,34 @@ class Library(private val context: Context) {
             val id = existing?.id ?: dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = folderName(tree), root = tree.toString()))
             scan(id)
         }
+    }
+
+    /** La vuelta del navegador tras el login de Dropbox. */
+    fun completeDropboxLogin(uri: Uri) { scope.launch { dropbox.complete(uri) } }
+
+    /** Para elegir la carpeta de música: las subcarpetas de [path] ("" es todo Dropbox). */
+    suspend fun dropboxFolders(accountId: String, path: String): DropboxFolderListing =
+        dropbox.client(accountId).folder(path) { it.substringAfterLast('.', "") in LibrarySource.AUDIO }
+
+    /** Agrega (o reconecta) una carpeta de Dropbox y la escanea. */
+    fun addDropbox(account: DropboxAccount, root: String) {
+        val path = DropboxSource.normalizeRoot(root)
+        dropbox.reset()
+        scope.launch {
+            val existing = dao.sources().firstOrNull { it.kind == SourceKind.DROPBOX && it.account == account.accountId && it.root.equals(path, true) }
+            val id = existing?.id ?: dao.insertSource(SourceEntity(
+                kind = SourceKind.DROPBOX, name = account.displayName.ifBlank { "Dropbox" } + " · " + path.ifEmpty { "/" },
+                root = path, account = account.accountId,
+            ))
+            existing?.let { dao.updateSource(it.copy(lastError = null)) }
+            scan(id)
+        }
+    }
+
+    /** Se cerró el selector de carpeta sin elegir: si la cuenta no tiene carpetas, su token no se guarda. */
+    fun cancelDropbox(accountId: String) {
+        dropbox.reset()
+        scope.launch { if (dao.sources().none { it.kind == SourceKind.DROPBOX && it.account == accountId }) dropbox.forget(accountId) }
     }
 
     fun scan(sourceId: Long) {
@@ -93,6 +135,11 @@ class Library(private val context: Context) {
         if (s?.kind == SourceKind.LOCAL) runCatching {
             context.contentResolver.releasePersistableUriPermission(Uri.parse(s.root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        if (s?.kind == SourceKind.DROPBOX) {
+            dropboxListing(sourceId).delete()
+            // el token se borra cuando ya ninguna carpeta usa esa cuenta
+            if (dao.sources().none { it.kind == SourceKind.DROPBOX && it.account == s.account }) dropbox.forget(s.account)
+        }
         _scans.update { it - sourceId }
         art.prune(dao.artPaths())
     }
@@ -105,18 +152,41 @@ class Library(private val context: Context) {
      * entre las fuentes que se pueden abrir. Las descargas y la velocidad de la fuente llegan en la 2c.
      */
     suspend fun playables(tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {
-        val playableKinds = setOf(SourceKind.LOCAL)
         val kinds = dao.sources().associate { it.id to it.kind }
+        // a igual calidad, la del teléfono: no hay que descargar nada
+        val order = quality.thenBy { kinds[it.sourceId] == SourceKind.LOCAL }
         tracks.mapNotNull { t ->
-            val best = dao.instancesOf(t.id).filter { kinds[it.sourceId] in playableKinds }.maxWithOrNull(quality) ?: return@mapNotNull null
+            val best = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }.maxWithOrNull(order) ?: return@mapNotNull null
             Playable(t.id, best.uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder)
         }
     }
 
     private val quality = compareBy<InstanceEntity>({ it.format in LOSSLESS }, { it.sampleRate.toLong() * maxOf(it.bitDepth, 1) }, { it.bitrateKbps })
 
+    /**
+     * Lo que el motor puede abrir para una copia: la misma URI si está en el teléfono; si está en la nube, una copia
+     * entera en la caché, descargada ahora si hace falta. Provisional hasta el streaming de la 2c. Null si no se pudo.
+     */
+    suspend fun openable(uri: Uri): Uri? {
+        if (uri.scheme != DropboxSource.SCHEME) return uri
+        val sourceId = uri.authority?.toLongOrNull() ?: return null
+        val id = uri.pathSegments.firstOrNull() ?: return null
+        return withContext(Dispatchers.IO) {
+            val s = dao.source(sourceId) ?: return@withContext null
+            val inst = dao.instance(sourceId, id) ?: return@withContext null
+            val ext = inst.path.substringAfterLast('.', "bin").lowercase()
+            remote.get("$sourceId|$id|${inst.rev}", ext) { target -> dropbox.client(s.account).downloadTo(id, target) }?.let(Uri::fromFile)
+        }
+    }
+
+    private fun dropboxListing(sourceId: Long) = File(context.filesDir, "dropbox/$sourceId.list")
+
     private fun sourceOf(s: SourceEntity): LibrarySource = when (s.kind) {
         SourceKind.LOCAL -> LocalFolderSource(context, Uri.parse(s.root))
+        SourceKind.DROPBOX -> {
+            if (!dropbox.hasLogin(s.account)) throw Scanner.SourceFailure(DropboxSource.RECONNECT)
+            DropboxSource(s.id, s.root, dropbox.client(s.account), dropboxListing(s.id))
+        }
         else -> error("Fuente ${s.kind} todavía no disponible")
     }
 

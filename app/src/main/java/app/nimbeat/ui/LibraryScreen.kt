@@ -1,5 +1,6 @@
 package app.nimbeat.ui
 
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,7 +67,12 @@ import app.nimbeat.library.Library
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.ArtistRow
 import app.nimbeat.library.db.SourceRow
+import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
+import app.nimbeat.library.dropbox.DropboxAccount
+import app.nimbeat.library.dropbox.DropboxConnector
+import app.nimbeat.library.dropbox.DropboxFolderListing
+import app.nimbeat.library.dropbox.DropboxSource
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.player.Player
 import kotlinx.coroutines.Dispatchers
@@ -180,26 +190,93 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.itemsIndexedFull
 private fun Sources(library: Library) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val scans by library.scans.collectAsState()
+    val login by library.dropbox.state.collectAsState()
+    val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) library.addLocalFolder(uri)
     }
+    val connectDropbox = {
+        val url = library.dropbox.begin(chooseAccount = sources.any { it.kind == SourceKind.DROPBOX })
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        Unit
+    }
     Card("Fuentes") {
-        if (sources.isEmpty()) Text("Agrega una carpeta del teléfono con tu música. Nimbeat lee las etiquetas y arma la biblioteca; " +
+        if (sources.isEmpty()) Text("Agrega una carpeta del teléfono o conecta Dropbox. Nimbeat lee las etiquetas y arma la biblioteca; " +
             "los archivos no se tocan.", color = Nocturno.Muted, fontSize = 13.sp, lineHeight = 18.sp)
-        sources.forEach { s -> SourceLine(library, s, scans[s.id]) }
+        sources.forEach { s -> SourceLine(library, s, scans[s.id], onReconnect = connectDropbox) }
+        when (val l = login) {
+            DropboxConnector.State.Waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Esperando el login de Dropbox en el navegador…", color = Nocturno.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { library.dropbox.reset() }) { Text("Cancelar") }
+            }
+            DropboxConnector.State.Working -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text("Conectando con Dropbox…", color = Nocturno.Muted, fontSize = 13.sp)
+            }
+            is DropboxConnector.State.Failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(l.message, color = Nocturno.Warn, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { library.dropbox.reset() }) { Text("Cerrar") }
+            }
+            is DropboxConnector.State.Choose -> DropboxFolderDialog(library, l.account)
+            DropboxConnector.State.Idle -> Unit
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { picker.launch(null) }) { Text("Agregar carpeta") }
-            if (sources.isNotEmpty()) OutlinedButton(onClick = { library.scanAll() }) { Text("Actualizar todo") }
+            FilledTonalButton(onClick = connectDropbox) { Text("Conectar Dropbox") }
         }
+        if (sources.size > 1) OutlinedButton(onClick = { library.scanAll() }) { Text("Actualizar todo") }
     }
 }
 
+/** Elegir la carpeta de música dentro de Dropbox, navegando desde la raíz. */
 @Composable
-private fun SourceLine(library: Library, s: SourceRow, scan: ScanState?) {
+private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
+    var path by rememberSaveable { mutableStateOf("") }
+    val listing by produceState<Result<DropboxFolderListing>?>(null, path) {
+        value = null
+        value = runCatching { library.dropboxFolders(account.accountId, path) }
+    }
+    AlertDialog(
+        onDismissRequest = { library.cancelDropbox(account.accountId) },
+        title = { Text("Carpeta de música") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${account.displayName} · ${account.email}", color = Nocturno.Muted, fontSize = 12.sp)
+                Text(path.ifEmpty { "/ (todo Dropbox)" }, fontWeight = FontWeight.SemiBold)
+                val r = listing
+                when {
+                    r == null -> CircularProgressIndicator(Modifier.size(24.dp))
+                    r.isFailure -> Text("No se pudo leer la carpeta: ${r.exceptionOrNull()?.message}", color = Nocturno.Warn, fontSize = 13.sp)
+                    else -> {
+                        val l = r.getOrThrow()
+                        if (l.audioFiles > 0) Text("${l.audioFiles} canciones directamente aquí (más las de las subcarpetas)", color = Nocturno.Muted, fontSize = 12.sp)
+                        LazyColumn(Modifier.height(300.dp)) {
+                            if (path.isNotEmpty()) item {
+                                Text("↑ Subir", color = Nocturno.Primary, modifier = Modifier.fillMaxWidth()
+                                    .clickable { path = path.substringBeforeLast('/', "") }.padding(vertical = 10.dp))
+                            }
+                            items(l.folders.size) { i ->
+                                val f = l.folders[i]
+                                Text("📁 ${f.name}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().clickable { path = f.path }.padding(vertical = 10.dp))
+                            }
+                            if (l.folders.isEmpty()) item { Text("Sin subcarpetas", color = Nocturno.Muted, fontSize = 13.sp) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { library.addDropbox(account, path) }) { Text("Usar esta carpeta") } },
+        dismissButton = { TextButton(onClick = { library.cancelDropbox(account.accountId) }) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun SourceLine(library: Library, s: SourceRow, scan: ScanState?, onReconnect: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Nocturno.SurfaceHigh, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("${if (s.kind == "LOCAL") "Teléfono" else s.kind} · ${s.name}", fontWeight = FontWeight.SemiBold)
+        Text("${if (s.kind == SourceKind.LOCAL) "Teléfono" else "Dropbox"} · ${s.name}", fontWeight = FontWeight.SemiBold)
         val status = when (scan?.phase) {
             ScanState.Phase.LISTING -> "Buscando archivos… ${scan.done}"
             ScanState.Phase.READING -> "Leyendo etiquetas: ${scan.done} de ${scan.total}"
@@ -215,6 +292,8 @@ private fun SourceLine(library: Library, s: SourceRow, scan: ScanState?) {
         Row {
             if (scan?.running == true) TextButton(onClick = { library.cancel(s.id) }) { Text("Cancelar") }
             else TextButton(onClick = { library.scan(s.id) }) { Text("Actualizar") }
+            if (s.kind == SourceKind.DROPBOX && scan?.running != true && (s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT))
+                TextButton(onClick = onReconnect) { Text("Reconectar") }
             TextButton(onClick = { if (confirm) library.remove(s.id) else confirm = true }) {
                 Text(if (confirm) "¿Seguro? Quitar" else "Quitar", color = if (confirm) Nocturno.Warn else Nocturno.Primary)
             }

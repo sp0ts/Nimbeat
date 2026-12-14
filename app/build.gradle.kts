@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+// App keys públicas (D-84): gradle.properties, o local.properties si se quiere usar otra sin tocar el repositorio.
+val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
+val dropboxAppKey = localProps.getProperty("nimbeat.dropboxAppKey") ?: providers.gradleProperty("nimbeat.dropboxAppKey").get()
 
 android {
     namespace = "app.nimbeat"
@@ -13,8 +19,10 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.1.0-dev12"
+        versionCode = 13
+        versionName = "0.1.0-dev13"
+        buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
+        manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
     }
 
     buildTypes {
@@ -28,6 +36,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
