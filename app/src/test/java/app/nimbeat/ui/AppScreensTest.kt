@@ -90,20 +90,38 @@ class AppScreensTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** Room responde en otro hilo: se espera a que el texto aparezca (hasta 15 s) y que se vea. */
-    private fun see(text: String) {
-        compose.waitUntil(15000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    /**
+     * Room responde en otro hilo: se espera a que el texto aparezca (hasta 15 s) y que se vea. Bajo Robolectric, una
+     * consulta de Room que se suscribe a la vez que otras a veces no entrega su primer resultado (pasa desde la dev24 en
+     * la CI, con los datos ya en la base): con [retry] se sale y se vuelve a la pantalla una vez, como haría una persona.
+     */
+    private fun see(text: String, retry: (() -> Unit)? = null) {
+        if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
         compose.onNodeWithText(text).assertIsDisplayed()
     }
 
-    /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
-    private fun scrollTo(text: String) {
+    private fun waitText(text: String): Boolean {
         val until = System.currentTimeMillis() + 15000
+        while (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) {
+            if (System.currentTimeMillis() > until) return false
+            compose.mainClock.advanceTimeBy(50)   // como en scrollTo: deja correr lo que espera un cuadro
+            Thread.sleep(20)
+        }
+        return true
+    }
+
+    /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
+    private fun scrollTo(text: String, retry: (() -> Unit)? = null) {
+        var retryLeft = retry
+        var until = System.currentTimeMillis() + 15000
         while (true) {
             compose.waitForIdle()
             val ok = runCatching { compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(text)) }
             if (ok.isSuccess) break
-            if (System.currentTimeMillis() > until) throw ok.exceptionOrNull()!!
+            if (System.currentTimeMillis() > until) {
+                val r = retryLeft ?: throw ok.exceptionOrNull()!!
+                retryLeft = null; r(); until = System.currentTimeMillis() + 15000
+            }
             compose.mainClock.advanceTimeBy(50)   // el reloj de Compose en la prueba: deja correr lo que espera un cuadro
             Thread.sleep(20)
         }
@@ -174,11 +192,19 @@ class AppScreensTest {
         tab("Biblioteca")
         see("Biblioteca unificada")
         see("Calidad CD")
-        scrollTo("Canción Animal")
+        scrollTo("Canción Animal") { tab("Inicio"); tab("Biblioteca") }
         shot("01-biblioteca")
         tap("Artistas")
         scrollTo("Gustavo Cerati")
         shot("02-artistas")
+        // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y Cambiar imagen
+        tap("Gustavo Cerati")
+        see("Cambiar imagen")
+        see("1 álbum")
+        shot("02b-artista")
+        back()
+        see("Biblioteca unificada")
+        tap("Artistas")
         tap("Canciones")
         scrollTo("Tabú")
         shot("03-canciones")
@@ -210,7 +236,7 @@ class AppScreensTest {
         see("Té Para Tres (feat. Andrea Álvarez)")
         shot("05-buscar")
         compose.onNode(hasSetTextAction()).performTextReplacement("soda")
-        see("ARTISTAS")
+        see("ARTISTAS") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("ÁLBUMES")
         see("Soda Stereo")
         shot("05b-buscar-agrupado")

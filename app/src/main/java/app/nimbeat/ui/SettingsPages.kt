@@ -37,6 +37,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
 import app.nimbeat.BuildConfig
 import app.nimbeat.player.Player
 
@@ -63,6 +67,7 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
                            else "Un álbum con invitados queda bajo un solo artista. Los invitados lo ven en \"Aparece en\".")
             }
         }
+        item { ArtistImageOptions(library, ui) }
         item {
             OptionCard("Al abrir la app", "Qué biblioteca se muestra primero.") {
                 Segmented(listOf("Biblioteca unificada", "La última usada"), if (ui.openLastLibrary) 1 else 0, { ui.changeOpenLastLibrary(it == 1) })
@@ -88,6 +93,67 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
                 }
             }
         }
+    }
+}
+
+/** Imagen de los artistas (D-129): respaldo, búsqueda en internet (apagada por defecto) y clave de fanart.tv. */
+@Composable
+private fun ArtistImageOptions(library: app.nimbeat.library.Library, ui: UiSettings) {
+    val web by library.artistWeb.collectAsState()
+    val st by library.artistImages.collectAsState()
+    OptionCard("Imagen de los artistas", "Lo que elijas a mano en la página de un artista (un álbum suyo o una foto) pasa siempre delante.") {
+        val opts = ArtistFallback.entries
+        Segmented(opts.map { it.label }, ui.artistFallback.ordinal, { ui.changeArtistFallback(opts[it]) })
+        OptionNote("Si no hay imagen elegida ni de internet: " + when (ui.artistFallback) {
+            ArtistFallback.LAST -> "la portada de su álbum más nuevo."
+            ArtistFallback.MOSAIC2 -> "sus dos álbumes más nuevos, en mitades."
+            ArtistFallback.MOSAIC4 -> "sus cuatro álbumes más nuevos, en cuadrícula."
+        })
+        SwitchLine("Buscar en internet",
+            "Envía los nombres de tus artistas y algunos títulos de canciones a MusicBrainz y Wikidata (y a fanart.tv si pones tu clave). " +
+                "Solo se acepta un artista si tiene un álbum con una canción igual a una tuya.",
+            web, { library.artistWebEnabled = it })
+        if (web) {
+            Text(
+                when {
+                    st.running -> "Buscando: ${thousands(st.done)} de ${thousands(st.total)} · ${thousands(st.found)} con foto"
+                    st.error != null -> "Se cortó (${st.error}). Lo que falta se busca la próxima vez."
+                    st.total > 0 -> "Listo: ${thousands(st.found)} fotos nuevas de ${thousands(st.total)} artistas revisados."
+                    else -> "Al día. Los artistas nuevos se buscan al terminar cada escaneo."
+                },
+                fontSize = 12.sp, lineHeight = 17.sp, color = if (st.error != null) Nb.warn else Nb.soft,
+            )
+            FanartKeyField(library)
+            Actions { TextAction("Buscar todo de nuevo", { library.refreshArtistImages(again = true) }, enabled = !st.running) }
+        }
+    }
+}
+
+/** Clave personal de fanart.tv (opcional): mejores fotos. Se guarda cifrada en el teléfono. */
+@Composable
+private fun FanartKeyField(library: app.nimbeat.library.Library) {
+    var saved by remember { mutableStateOf(library.fanartKey != null) }
+    var text by remember { mutableStateOf("") }
+    Text("Clave de fanart.tv (opcional)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+    if (saved) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Guardada en el teléfono. Se usa antes que Wikidata.", fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+            TextAction("Quitar", { library.fanartKey = null; saved = false }, color = Nb.danger)
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().height(44.dp).background(Nb.bg, RoundedCornerShape(12.dp)).border(1.dp, Nb.selected, RoundedCornerShape(12.dp))
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (text.isEmpty()) Text("Tu clave personal", fontSize = 14.sp, color = Nb.muted)
+                BasicTextField(text, { text = it.trim().take(64) }, singleLine = true, textStyle = TextStyle(fontFamily = Mono, fontSize = 13.sp, color = Nb.text),
+                    cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Clave de fanart.tv" })
+            }
+            TextAction("Guardar", { library.fanartKey = text; text = ""; saved = true }, enabled = text.length >= 8)
+        }
+        OptionNote("Se pide gratis en fanart.tv (Profile › API key). Sin clave se usan las fotos de Wikidata.")
     }
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -157,6 +158,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         Nb.tint = if (!ui.coverColor || art == null) null
             else withContext(Dispatchers.Default) { runCatching { CoverColor.tintFor(art, Nb.palette.bg) }.getOrNull() }
     }
+    CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui)) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Nb.bg)) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
         val rail = maxWidth >= 600.dp
@@ -189,6 +191,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         }
         if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
             onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) })
+    }
     }
 }
 

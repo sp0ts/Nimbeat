@@ -65,6 +65,15 @@ class UiSettings(context: Context) {
         prefs.edit().putString("palette", p.id).apply()
     }
 
+    /** Imagen de respaldo de los artistas (D-129): último álbum o mosaico de 2 o 4. */
+    var artistFallback by mutableStateOf(ArtistFallback.entries.getOrElse(prefs.getInt("artistFallback", 2)) { ArtistFallback.MOSAIC4 })
+        private set
+
+    fun changeArtistFallback(v: ArtistFallback) {
+        artistFallback = v
+        prefs.edit().putInt("artistFallback", v.ordinal).apply()
+    }
+
     fun changeArtistsPerTrack(v: Boolean) {
         artistsPerTrack = v
         prefs.edit().putBoolean("artistsPerTrack", v).apply()

@@ -1,6 +1,14 @@
 package app.nimbeat.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.heightIn
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.AlertDialog
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.net.Uri
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
@@ -434,9 +442,7 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
 @Composable
 internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).background(Nb.surface2, CircleShape), contentAlignment = Alignment.Center) {
-            Text(a.name.take(1).uppercase(), fontWeight = FontWeight.ExtraBold, color = Nb.accent)
-        }
+        ArtistAvatar(a, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(a.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -577,12 +583,17 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
     val songs by remember(page.id, perTrack) { if (perTrack) library.dao.tracksBy(page.id) else flowOf(emptyList()) }.collectAsState(emptyList())
     val own = remember(albums) { albums.map { it.id }.toSet() }
     val loose = songs.filter { it.albumId !in own }
+    val row by remember(page.id) { library.dao.artistRow(page.id) }.collectAsState(null)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        full { SubpageHeader(page.name, onBack, subtitle = plural(albums.size, "álbum", "álbumes") + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else "")) }
+        full { SubpageHeader("", onBack) }
+        full {
+            ArtistHeader(library, page, row, albums + appears,
+                plural(albums.size, "álbum", "álbumes") + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else ""))
+        }
         if (albums.isNotEmpty()) full {
             Actions {
                 TextAction("Reproducir todo", { actions.playAlbums(albums.map { it.id }, false) })
@@ -603,6 +614,58 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
                 TrackLine(loose[i], actions) { actions.play(loose.map { it.id }, i, false) }
             }
         }
+    }
+}
+
+/** Cabecera del artista (D-129): su imagen, el nombre y "Cambiar imagen" (un álbum suyo, una foto o lo automático). */
+@Composable
+private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, albums: List<AlbumRow>, subtitle: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var chooseAlbum by remember { mutableStateOf(false) }
+    val key = row?.key.orEmpty()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri == null || key.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() }
+            bytes?.let { library.setArtistPhoto(key, it) }
+        }
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ArtistAvatar(row ?: ArtistRow(page.id, page.name, 0, 0), 150.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(page.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, fontSize = 13.sp, color = Nb.soft)
+        if (key.isNotEmpty()) Box {
+            TextAction("Cambiar imagen", { menu = true })
+            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
+                if (albums.any { it.artPath != null }) DropdownMenuItem({ Text("Un álbum suyo…", color = Nb.text) }, { menu = false; chooseAlbum = true })
+                DropdownMenuItem({ Text("Una foto del teléfono…", color = Nb.text) }, {
+                    menu = false
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+                if (row?.userPath != null || row?.userAlbumArt != null)
+                    DropdownMenuItem({ Text("Volver a lo automático", color = Nb.text) }, { menu = false; library.clearArtistChoice(key) })
+            }
+        }
+    }
+    if (chooseAlbum) {
+        AlertDialog(
+            onDismissRequest = { chooseAlbum = false }, containerColor = Nb.surface,
+            title = { Text("Imagen de ${page.name}", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(max = 420.dp)) {
+                    items(albums.filter { it.artPath != null }, key = { it.id }) { a ->
+                        ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f).clickable(onClickLabel = "Usar ${a.title}") {
+                            library.setArtistAlbum(key, a.id); chooseAlbum = false
+                        }.semantics { contentDescription = a.title }, corner = 10.dp, px = 200)
+                    }
+                }
+            },
+            confirmButton = { TextAction("Cancelar", { chooseAlbum = false }) },
+        )
     }
 }
 
@@ -634,7 +697,7 @@ private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions
 
 // ---------------------------------------------------------------- portadas
 
-private val artCache = LruCache<String, ImageBitmap>(80)
+internal val artCache = LruCache<String, ImageBitmap>(80)
 
 /** Portada desde el archivo de la biblioteca, reducida a ~[px] px y guardada en memoria. */
 @Composable

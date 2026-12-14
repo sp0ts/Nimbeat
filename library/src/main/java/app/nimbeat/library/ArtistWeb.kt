@@ -19,7 +19,7 @@ import java.net.URLEncoder
  *
  * MusicBrainz pide como máximo una consulta por segundo: se respeta aquí.
  */
-class ArtistWeb(
+open class ArtistWeb(
     private val http: OkHttpClient,
     private val userAgent: String,
     private val musicBrainz: String = "https://musicbrainz.org",
@@ -35,7 +35,7 @@ class ArtistWeb(
     private var lastMb = 0L
 
     /** Busca al artista [name] verificándolo con [titles] (canciones suyas en la biblioteca). Lanza IOException si falla la red. */
-    suspend fun find(name: String, titles: List<String>, fanartKey: String?): Result {
+    open suspend fun find(name: String, titles: List<String>, fanartKey: String?): Result {
         val wanted = titles.map(Names::key).filter { it.isNotEmpty() }.toSet()
         if (name.isBlank() || wanted.isEmpty()) return Result(null, null)
         val candidates = searchArtists(name)
