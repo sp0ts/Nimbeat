@@ -93,6 +93,18 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
                 }
             }
         }
+        item {
+            // D-140: lo que encontró el análisis al sonar (no se analiza nada aparte).
+            val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null) { value = library.analysisCounts() }
+            OptionCard("MQA y Hi-Res dudoso", "Mientras suena una canción, Nimbeat mira sus primeros 30 segundos: si es MQA, si sus bits " +
+                "o su frecuencia son menos de lo que dice el archivo, o si tiene el corte de un MP3. No cambia el audio.") {
+                Text(counts?.let { (m, d) -> "Analizadas hasta ahora: $m MQA · $d con algo dudoso" } ?: "…", fontSize = 13.sp, color = Nb.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AnalysisTag(mqa = true, doubt = true)
+                    Text("Aparecen en el reproductor y en las listas.", fontSize = 12.sp, color = Nb.soft)
+                }
+            }
+        }
     }
 }
 

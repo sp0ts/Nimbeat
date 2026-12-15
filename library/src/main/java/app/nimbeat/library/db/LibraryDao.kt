@@ -26,6 +26,8 @@ data class SongRow(
     val id: Long, val title: String, val artist: String, val album: String, val albumId: Long, val disc: Int, val number: Int,
     val year: Int, val durationMs: Long, val rate: Int, val bits: Int, val dsd: Boolean, val available: Boolean, val addedAt: Long,
     val formats: String? = null, val kbps: Int = 0,
+    /** D-140: lo que dijo el análisis al sonar (MQA; algo dudoso: corte bajo, reconvertido o bits rellenados). */
+    val mqa: Boolean = false, val doubt: Boolean = false,
 )
 
 data class FolderCount(val folder: String, val files: Int)
@@ -45,9 +47,11 @@ const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, C
 const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs,
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
     GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
-    MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL) AS available, MIN(i.scannedAt) AS addedAt
+    MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL) AS available, MIN(i.scannedAt) AS addedAt,
+    MAX(COALESCE(an.mqa, 0) >= 2) AS mqa, MAX(COALESCE(an.upsampled OR an.lossy OR an.padded, 0)) AS doubt
     FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
-    LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""
+    LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
+    LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev"""
 
 /** Columnas e uniones de la imagen de un artista (D-129). */
 private const val ARTIST_IMAGE = "ar.`key` AS `key`, im.userPath AS userPath, ua.artPath AS userAlbumArt, im.webPath AS webPath"
@@ -376,6 +380,11 @@ interface LibraryDao {
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId") fun sourceInstances(sourceId: Long): List<InstanceEntity>
     @Query("SELECT DISTINCT matchKey FROM playlist_items it JOIN playlists p ON p.id = it.playlistId WHERE p.origin NOT IN ('TIDAL_SYNC', 'SERVER_SYNC') AND matchKey IS NOT NULL")
     fun ownPlaylistMatchKeys(): List<String>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertAnalysis(a: AnalysisEntity)
+    @Query("SELECT * FROM analysis WHERE instanceId = :instanceId") fun analysisOf(instanceId: Long): AnalysisEntity?
+    @Query("SELECT COUNT(*) FROM analysis WHERE mqa >= 2") fun mqaCount(): Int
+    @Query("SELECT COUNT(*) FROM analysis WHERE upsampled OR lossy OR padded") fun doubtCount(): Int
+    @Query("DELETE FROM analysis WHERE instanceId NOT IN (SELECT id FROM instances)") fun pruneAnalysis()
     @Query("SELECT EXISTS(SELECT 1 FROM likes WHERE matchKey = :key)") fun isLiked(key: String): Boolean
     @Query("SELECT * FROM playlists WHERE origin = :origin") fun playlistsByOrigin(origin: String): List<PlaylistEntity>
     /** El id de la canción de una copia de Tidal ([location] = id de pista en Tidal). */

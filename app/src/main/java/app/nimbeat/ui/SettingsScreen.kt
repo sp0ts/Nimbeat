@@ -124,6 +124,7 @@ private val INDEX = listOf(
     Entry("Biblioteca al abrir la app", "02 Biblioteca", "unificada ultima inicio", SettingsPage.Library),
     Entry("Canciones repetidas", "02 Biblioteca", "duplicados copias emparejar unir", SettingsPage.Library),
     Entry("Historial de escucha", "02 Biblioteca", "historial borrar seguir escuchando privacidad", SettingsPage.Library),
+    Entry("MQA y Hi-Res dudoso", "02 Biblioteca", "mqa falso hires hi-res upsampling bits corte espectro", SettingsPage.Library),
     Entry("Descargas sin conexión", "03 Descargas y caché", "offline descargar avion espacio", SettingsPage.Storage),
     Entry("Límite de la caché", "03 Descargas y caché", "cache streaming espacio vaciar gb", SettingsPage.Storage),
     Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),

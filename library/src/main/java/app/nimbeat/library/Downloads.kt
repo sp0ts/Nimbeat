@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.security.MessageDigest
 
-/** Cómo va la cola de descargas (mientras la app esté abierta). */
+/** Cómo va la cola de descargas. */
 data class DownloadState(val queued: Int = 0, val done: Int = 0, val failed: Int = 0, val current: String = "", val lastError: String? = null) {
     val active: Boolean get() = queued > 0
 }
@@ -26,6 +26,9 @@ data class DownloadState(val queued: Int = 0, val done: Int = 0, val failed: Int
  * Descargas para escuchar sin conexión (D-47): copias enteras en el almacenamiento de la app, que no se borran
  * solas (a diferencia de la caché de streaming). Se baja la mejor copia de la nube de cada canción; si la canción ya
  * está en el teléfono, no hace falta. Dos a la vez, sin frenar la reproducción.
+ *
+ * La cola se guarda en un archivo (D-141): si Android cierra la app, al volver a abrirse el proceso (por la app o por
+ * el trabajo en segundo plano que la mantiene viva mientras descarga) sigue donde quedó.
  */
 class Downloads(
     private val dao: LibraryDao,
@@ -40,9 +43,39 @@ class Downloads(
     private val _state = MutableStateFlow(DownloadState())
     val state: StateFlow<DownloadState> = _state
 
+    private val queueFile = File(dir.parentFile, dir.name + "-queue.txt")   // fuera de la carpeta de audio
+
     init {
         dir.mkdirs()
         repeat(WORKERS) { scope.launch { for (id in queue) work(id) } }
+        // Lo que quedó pendiente la última vez.
+        val saved = runCatching { queueFile.readLines().mapNotNull { it.trim().toLongOrNull() } }.getOrDefault(emptyList())
+        if (saved.isNotEmpty()) scope.launch { for (id in saved) add(id) }
+    }
+
+    private suspend fun add(instanceId: Long) {
+        val added = synchronized(pending) { pending.add(instanceId).also { if (it) savePending() } }
+        if (added) {
+            _state.update { it.copy(queued = it.queued + 1) }
+            queue.send(instanceId)
+        }
+    }
+
+    /** Con el candado de [pending]. */
+    private fun savePending() {
+        runCatching {
+            val tmp = File(queueFile.path + ".tmp")
+            tmp.writeText(pending.joinToString("\n"))
+            tmp.renameTo(queueFile)
+        }
+    }
+
+    /**
+     * Vacía la cola (lo que ya se bajó queda). Las que esperaban se saltan al llegarles el turno; las que se están
+     * bajando terminan.
+     */
+    fun cancelAll() {
+        synchronized(pending) { pending.clear(); savePending() }
     }
 
     /** Pone en la cola las canciones que todavía no se pueden escuchar sin conexión. */
@@ -54,15 +87,15 @@ class Downloads(
             val valid = dao.offlineOf(instances.map { it.id }).filter { o -> instances.any { it.id == o.instanceId && it.rev == o.rev } && File(o.path).exists() }
             if (valid.isNotEmpty()) continue
             val best = instances.filter { downloader(sources[it.sourceId]!!) != null }.maxWithOrNull(Library.QUALITY) ?: continue
-            val added = synchronized(pending) { pending.add(best.id) }
-            if (added) {
-                _state.update { it.copy(queued = it.queued + 1) }
-                queue.send(best.id)
-            }
+            add(best.id)
         }
     }
 
     private suspend fun work(instanceId: Long) {
+        if (synchronized(pending) { instanceId !in pending }) {   // se canceló mientras esperaba
+            _state.update { it.copy(queued = (it.queued - 1).coerceAtLeast(0)) }
+            return
+        }
         try {
             val inst = dao.instanceById(instanceId) ?: return
             val source = dao.source(inst.sourceId) ?: return
@@ -86,7 +119,7 @@ class Downloads(
         } catch (e: Exception) {
             _state.update { it.copy(failed = it.failed + 1, lastError = e.message ?: e.javaClass.simpleName) }
         } finally {
-            synchronized(pending) { pending.remove(instanceId) }
+            synchronized(pending) { pending.remove(instanceId); savePending() }
             _state.update { val q = it.queued - 1; if (q <= 0) it.copy(queued = 0, current = "") else it.copy(queued = q) }
         }
     }

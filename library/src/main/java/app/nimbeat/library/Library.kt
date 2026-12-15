@@ -9,6 +9,7 @@ import app.nimbeat.library.playlists.PlaylistFiles
 import app.nimbeat.library.playlists.Playlists
 import app.nimbeat.library.playlists.LinkReader
 import app.nimbeat.library.dropbox.DropboxEntry
+import app.nimbeat.library.db.AnalysisEntity
 import app.nimbeat.library.db.ArtistImageEntity
 import app.nimbeat.library.db.InstanceEntity
 import app.nimbeat.library.db.LibraryDao
@@ -65,6 +66,8 @@ data class CopyInfo(
     val sourceId: Long, val location: String, val sourceName: String, val sourceKind: String, val path: String,
     val format: String, val sampleRate: Int, val bitDepth: Int, val channels: Int, val bitrateKbps: Int, val size: Long,
     val year: Int, val offline: Boolean,
+    /** La instancia y su versión (D-140: el análisis se guarda por copia). 0 si no está en la biblioteca. */
+    val instanceId: Long = 0, val rev: String = "",
 )
 
 /**
@@ -291,6 +294,7 @@ class Library(
         }
         _scans.update { it - sourceId }
         art.prune(dao.artPaths())
+        dao.pruneAnalysis()
         downloads.cleanup()
     }
 
@@ -461,6 +465,21 @@ class Library(
 
     fun clearHistory() = scope.launch { dao.clearPlays() }
 
+    /** Guarda lo que el motor encontró al analizar una copia mientras sonaba (D-140). */
+    fun saveAnalysis(a: AnalysisEntity) = scope.launch {
+        if (a.instanceId <= 0) return@launch
+        val inst = dao.instanceById(a.instanceId) ?: return@launch
+        if (inst.rev == a.rev) dao.insertAnalysis(a)
+    }
+
+    /** El análisis guardado de esa copia, si sigue al día con el archivo. */
+    suspend fun analysisOf(instanceId: Long, rev: String): AnalysisEntity? = withContext(Dispatchers.IO) {
+        dao.analysisOf(instanceId)?.takeIf { it.rev == rev }
+    }
+
+    /** Cuántas copias son MQA y cuántas tienen algo dudoso (Ajustes › Biblioteca). */
+    suspend fun analysisCounts(): Pair<Int, Int> = withContext(Dispatchers.IO) { dao.mqaCount() to dao.doubtCount() }
+
     /** Me gusta (D-127). Si la canción tiene copia en Tidal, también se marca en la cuenta (D-132). */
     fun setLiked(trackId: Long, liked: Boolean) = scope.launch {
         if (liked) dao.like(trackId, System.currentTimeMillis()) else dao.unlike(trackId)
@@ -568,7 +587,7 @@ class Library(
             val s = sources.getValue(best.sourceId)
             val copy = CopyInfo(
                 best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
-                best.channels, best.bitrateKbps, best.size, t.year, best.id in offline,
+                best.channels, best.bitrateKbps, best.size, t.year, best.id in offline, best.id, best.rev,
             )
             Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
         }

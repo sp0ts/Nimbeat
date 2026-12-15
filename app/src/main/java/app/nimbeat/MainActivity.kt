@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -36,6 +39,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         openWith(intent)
+        askNotificationsForDownloads(app)
+    }
+
+    /**
+     * Android 13 o más: la primera vez que hay descargas en la cola se pide permiso para mostrar su notificación
+     * (D-141). Sin él, las descargas siguen igual, solo que sin el aviso de progreso.
+     */
+    private fun askNotificationsForDownloads(app: NimbeatApp) {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        if (prefs.getBoolean("askedNotifications", false)) return
+        lifecycleScope.launch {
+            app.library.downloads.state.first { it.active }
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                prefs.edit().putBoolean("askedNotifications", true).apply()
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41)   // sin respuesta que esperar
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

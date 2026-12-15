@@ -8,10 +8,14 @@ import app.nimbeat.library.Library
 import app.nimbeat.player.Player
 import app.nimbeat.ui.UiSettings
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
@@ -26,7 +30,8 @@ class NimbeatApp : Application() {
     val ui: UiSettings by lazy { UiSettings(this) }
     /** La prueba de la salida directa del teléfono (D-137). */
     val directProbe by lazy { app.nimbeat.player.DirectProbeRunner(this) }
-    val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink } }
+    val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink
+        it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) } } }
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +47,26 @@ class NimbeatApp : Application() {
             }
         }
         recordPlays()
+        watchDownloads()
+        watchWidgets()
+    }
+
+    /** Los widgets (D-142) siguen la canción, la pausa y la portada. */
+    private fun watchWidgets() = MainScope().launch {
+        snapshotFlow {
+            val t = player.current
+            listOf(t?.uri, t?.let { player.meta[it.uri]?.title }, t?.let { player.meta[it.uri]?.art != null }, player.playing && !player.paused)
+        }.distinctUntilChanged().collectLatest {
+            delay(150)
+            withContext(Dispatchers.Default) { runCatching { Widgets.update(this@NimbeatApp, player) } }
+        }
+    }
+
+    /** Mientras haya descargas en la cola, un trabajo en segundo plano mantiene viva la app (D-141). */
+    private fun watchDownloads() = MainScope().launch {
+        library.downloads.state.map { it.active }.distinctUntilChanged().collect { active ->
+            if (active) DownloadWorker.start(this@NimbeatApp)
+        }
     }
 
     /**

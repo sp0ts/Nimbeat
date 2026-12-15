@@ -10,6 +10,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import app.nimbeat.library.db.AnalysisEntity
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -178,6 +179,17 @@ class Player(private val context: Context) {
      * Códec Bluetooth por audífono (D-139). [btStatus]/[btError]: lo último leído de cada audífono (clave de salida
      * "bt:DIRECCIÓN"). [btPlaying]: el códec con que suena ahora (o null). [btNote]: qué pasó al pedir el códec.
      */
+    /**
+     * D-140: el análisis de la pista que suena (MQA, falso Hi-Res). Sale del motor a los ~30 s de sonar y se guarda en
+     * la biblioteca; si ya estaba guardado, se muestra desde el principio.
+     */
+    var analysis by mutableStateOf<AnalysisEntity?>(null); private set
+    private var analysisFor = -1
+    private val analysisSaved = HashSet<String>()
+    /** Cómo leer y guardar el análisis en la biblioteca (lo conecta NimbeatApp). */
+    var loadAnalysisFn: (suspend (instanceId: Long, rev: String) -> AnalysisEntity?)? = null
+    var saveAnalysisFn: ((AnalysisEntity) -> Unit)? = null
+
     val bt = BtCodecs(context)
     val btStatus = mutableStateMapOf<String, BtCodecs.Status>()
     val btError = mutableStateMapOf<String, String>()
@@ -1598,6 +1610,53 @@ class Player(private val context: Context) {
     // ---------------------------------------------------------------- etiquetas
 
     /** Lee título, artista, álbum y portada de la pista [i] (con lo que entiende Android), una sola vez por archivo. */
+    /** El análisis guardado de la pista que suena (si cambió la pista). */
+    private fun loadAnalysis(i: Int) {
+        if (analysisFor == i && analysis != null) return
+        analysisFor = i
+        analysis = null
+        val c = queue.getOrNull(i)?.info?.copy ?: return
+        if (c.instanceId <= 0) return
+        scope.launch {
+            val a = loadAnalysisFn?.invoke(c.instanceId, c.rev) ?: return@launch
+            if (analysisFor == i && analysis == null) { analysis = a; source?.let { path = buildPath(it) } }
+        }
+    }
+
+    /** El motor terminó de analizar la pista [i] (D-140). */
+    private fun onAnalysis(i: Int, j: JSONObject) {
+        val t = queue.getOrNull(i) ?: return
+        val c = t.info?.copy
+        val a = AnalysisEntity(
+            instanceId = c?.instanceId ?: 0, rev = c?.rev ?: "", mqa = j.optInt("mqa"), mqaRate = j.optInt("mqaRate"),
+            mqaStudio = j.optBoolean("mqaStudio"), upsampled = j.optBoolean("upsampled"), lossy = j.optBoolean("lossy"),
+            padded = j.optBoolean("padded"), realBits = j.optInt("realBits"), cutoffHz = j.optInt("cutoffHz"),
+            analyzedAt = System.currentTimeMillis(),
+        )
+        val key = "${t.uri}|$i"
+        if (j.optString("verdict") == "short" || j.optString("verdict") == "skipped") return
+        if (analysisFor == i && analysis?.copy(analyzedAt = 0) == a.copy(analyzedAt = 0)) return
+        analysisFor = i
+        analysis = a
+        source?.let { path = buildPath(it) }
+        if (analysisSaved.add(key)) {
+            add("Análisis", analysisText(a) + " · " + j.toString())
+            if (a.instanceId > 0) saveAnalysisFn?.invoke(a)
+        }
+    }
+
+    /** Lo que dice el análisis, en una línea (D-140). */
+    fun analysisText(a: AnalysisEntity): String {
+        val parts = mutableListOf<String>()
+        if (a.mqa >= 2) parts += (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${khz(a.mqaRate)}" else "")
+        else if (a.mqa == 1) parts += "Posible firma MQA (una sola vez)"
+        if (a.upsampled) parts += "Hi-Res dudoso: corte en ${khz(a.cutoffHz)}, parece venir de 44,1 o 48 kHz"
+        if (a.lossy) parts += "Corte en ${khz(a.cutoffHz)}: puede venir de un MP3 o AAC"
+        if (a.padded) parts += "Bits reales: ${a.realBits} (los de abajo siempre en cero)"
+        if (parts.isEmpty()) parts += "Sin señales de falso Hi-Res" + (if (a.cutoffHz > 0) " · corte en ${khz(a.cutoffHz)}" else "")
+        return parts.joinToString(" · ")
+    }
+
     private fun loadMeta(i: Int) {
         val t = queue.getOrNull(i) ?: return
         if (meta.containsKey(t.uri)) return
@@ -1719,6 +1778,7 @@ class Player(private val context: Context) {
                 formats[playingTrack]?.let { source = it; path = buildPath(it) }
                 loadMeta(playingTrack)
             }
+            e.optJSONObject("analysis")?.let { onAnalysis(playingTrack, it) }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
             val conv = e.optString("conversion")
             if (conv != conversion) {   // una pista encadenada usa otra conversión
@@ -1768,6 +1828,8 @@ class Player(private val context: Context) {
         val stages = mutableListOf<Stage>()
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
             "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) " · sin pérdida" else " · con pérdida, ${src.bitrate / 1000} kbps"))
+        if (analysisFor != index) loadAnalysis(index)
+        analysis?.let { stages += Stage("Análisis", analysisText(it)) }
         stages += Stage("Decodificador", when {
             src.dsd -> "Lector DSD de Nimbeat"
             else -> "FFmpeg" + (if (src.floatSource) " (decodifica en float; se entrega en 32 bit sin recortar)" else "") +

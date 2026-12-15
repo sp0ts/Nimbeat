@@ -540,7 +540,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
         number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
         quality = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps),
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
-        actions = actions, onClick = onClick,
+        actions = actions, onClick = onClick, mqa = s.mqa, doubt = s.doubt,
     )
 }
 
@@ -554,7 +554,7 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 @Composable
 private fun SongLineView(
     id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
-    albumId: Long?, actions: SongActions, onClick: () -> Unit,
+    albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, doubt: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -563,7 +563,7 @@ private fun SongLineView(
             Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (quality != null) SongQuality(quality)
+        if (quality != null) SongQuality(quality, mqa, doubt)
         if (!available) SourceDot(cloud = true, size = 6.dp)
         if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {

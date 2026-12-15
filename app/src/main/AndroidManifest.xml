@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Para pedir el mezclador del DAC a la frecuencia del archivo (modo Compartido, D-27). Permiso normal, sin diálogo. -->
@@ -7,6 +8,9 @@
     <!-- Reproducción en segundo plano (D-16): servicio en primer plano de tipo multimedia. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Descargas sin conexión con la app cerrada (D-141): trabajo de WorkManager en primer plano y su notificación. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- El USB directo no mantiene despierto el teléfono por sí solo: sin esto, con la pantalla apagada se corta. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Fuentes en la nube (fase 2). -->
@@ -89,6 +93,36 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <receiver
+            android:name=".DownloadStopReceiver"
+            android:exported="false" />
+        <!-- Widgets de la pantalla de inicio (D-142). -->
+        <receiver
+            android:name=".WidgetSmall"
+            android:exported="true"
+            android:label="Nimbeat">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".WidgetLarge"
+            android:exported="true"
+            android:label="Nimbeat grande">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_large_info" />
+        </receiver>
         <!-- Portadas para Android Auto (D-136): solo lectura y solo las carpetas de imágenes. -->
         <provider
             android:name=".playback.ArtProvider"

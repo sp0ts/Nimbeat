@@ -328,3 +328,26 @@ data class LyricsEntity(
     val ref: String? = null,
     val updatedAt: Long,
 )
+
+/**
+ * Lo que el motor encontró al analizar una copia mientras sonaba (D-140): MQA y señales de un falso Hi-Res. Por
+ * instancia y versión del archivo ([rev]): si el archivo cambia, el análisis ya no vale.
+ */
+@Entity(tableName = "analysis")
+data class AnalysisEntity(
+    @PrimaryKey val instanceId: Long,
+    val rev: String,
+    /** Firmas MQA encontradas (0: no es MQA; 1: posible; 2 o más: MQA). */
+    val mqa: Int,
+    val mqaRate: Int,
+    val mqaStudio: Boolean,
+    /** Parece venir de 44,1/48 kHz llevado a más frecuencia. */
+    val upsampled: Boolean,
+    /** Corte de frecuencia propio de un MP3/AAC. */
+    val lossy: Boolean,
+    /** 24 bits con los de abajo siempre en cero (un 16 bits rellenado). */
+    val padded: Boolean,
+    val realBits: Int,
+    val cutoffHz: Int,
+    val analyzedAt: Long,
+)

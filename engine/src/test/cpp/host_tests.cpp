@@ -16,6 +16,7 @@
 #include <map>
 #include <functional>
 #include "engine/Engine.h"
+#include "engine/Analyzer.h"
 #include "output/UsbAudioOutput.h"
 #include "output/UsbDescriptors.h"
 #include "output/ElfSymbols.h"
@@ -1306,6 +1307,94 @@ static void testElfSymbols() {
     CHECK(!missing.open("libnoexiste.so") && !missing.error().empty());
 }
 
+// ---------------------------------------------------------------- D-140: análisis (MQA, bits reales, corte)
+
+static std::vector<int32_t> noise(size_t frames, int bits, uint32_t seed, double amp = 0.3) {
+    std::vector<int32_t> v;
+    const double maxv = (double)((1 << (bits - 1)) - 1);
+    uint32_t r = seed;
+    for (size_t i = 0; i < frames * 2; ++i) {
+        r = r * 1664525u + 1013904223u;
+        v.push_back((int32_t)(((double)(r >> 8) / 16777216.0 * 2 - 1) * amp * maxv));
+    }
+    return v;
+}
+
+// Pasa un archivo entero por un analizador (como lo hace el motor) y devuelve su JSON.
+static std::string analyzeFile(const std::string& path) {
+    auto d = decoderFor(path);
+    if (!d) return "";
+    Analyzer a(d->format());
+    std::vector<int32_t> buf(4096 * d->format().channels);
+    size_t got;
+    while (!a.done() && (got = d->readPcm(buf.data(), 4096)) > 0) a.feed(buf.data(), got);
+    a.finish();
+    return a.json();
+}
+
+static bool has(const std::string& j, const char* s) { return j.find(s) != std::string::npos; }
+
+static void testAnalyzer() {
+    const int sec = 12;
+    // 1) Ruido 24/96 de banda completa: bien, sin corte ni MQA.
+    std::string full = makeFlac("an_full", noise(96000 * sec, 24, 7), 96000, 24);
+    std::string j = analyzeFile(full);
+    printf("  análisis 24/96 banda completa: %s\n", j.c_str());
+    CHECK(has(j, "\"verdict\":\"ok\"") && has(j, "\"cutoffHz\":0") && has(j, "\"realBits\":24") && has(j, "\"mqa\":0"));
+
+    // 2) Un 44,1 kHz llevado a 96 kHz: corte cerca de 22 kHz.
+    std::string cd = makeFlac("an_cd", noise(44100 * sec, 24, 9), 44100, 24);
+    std::string up = tmpDir + "/an_up.flac";
+    CHECK(ffmpegConvert(cd, up, "-ar 96000 -c:a flac -sample_fmt s32"));
+    j = analyzeFile(up);
+    printf("  análisis 44,1 → 96: %s\n", j.c_str());
+    CHECK(has(j, "\"upsampled\":true") && has(j, "\"verdict\":\"suspect\""));
+
+    // 3) Un CD que salió de un MP3 de 128 kbps: corte bajo (con pérdida).
+    std::string mp3 = tmpDir + "/an.mp3", fromMp3 = tmpDir + "/an_mp3.flac";
+    CHECK(ffmpegConvert(cd, mp3, "-c:a libmp3lame -b:a 128k"));
+    CHECK(ffmpegConvert(mp3, fromMp3, "-c:a flac -sample_fmt s16"));
+    j = analyzeFile(fromMp3);
+    printf("  análisis CD desde MP3: %s\n", j.c_str());
+    CHECK(has(j, "\"lossy\":true") && has(j, "\"upsampled\":false"));
+
+    // 4) 24 bits rellenado desde 16: los 8 bits de abajo siempre en cero.
+    std::vector<int32_t> pad = noise(48000 * sec, 16, 11);
+    for (int32_t& v : pad) v *= 256;
+    j = analyzeFile(makeFlac("an_pad", pad, 48000, 24));
+    printf("  análisis 24 rellenado: %s\n", j.c_str());
+    CHECK(has(j, "\"padded\":true") && has(j, "\"realBits\":16"));
+
+    // 5) Firma MQA en el bit 4 de (izq XOR der), varias veces.
+    std::vector<int32_t> mqa = noise(44100 * sec, 24, 13);
+    const uint64_t sync = 0xBE0498C88ull;
+    // Después de la firma: frecuencia original 96 kHz (código 9: base 48 kHz, múltiplo 2) y origen 12 (Studio).
+    auto after = [](int m) -> int {
+        const unsigned c = 9, prov = 12;
+        if (m >= 3 && m <= 6) return (c >> (6 - m)) & 1;
+        if (m >= 29 && m <= 33) return (prov >> (33 - m)) & 1;
+        return 0;
+    };
+    for (size_t start = 5000; start + 80 < 44100 * (size_t)sec; start += 20000)
+        for (int b = 0; b < 36 + 34; ++b) {
+            const int bit = b < 36 ? (int)((sync >> (35 - b)) & 1) : after(b - 35);
+            int32_t& l = mqa[(start + b) * 2];
+            int32_t& r = mqa[(start + b) * 2 + 1];
+            if ((((l ^ r) >> 4) & 1) != bit) r ^= 1 << 4;
+        }
+    j = analyzeFile(makeFlac("an_mqa", mqa, 44100, 24));
+    printf("  análisis con firma MQA: %s\n", j.c_str());
+    CHECK(has(j, "\"mqaBit\":4") && !has(j, "\"mqa\":0") && !has(j, "\"mqa\":1,"));
+    CHECK(has(j, "\"mqaRate\":96000") && has(j, "\"mqaStudio\":true"));
+
+    // 6) El motor publica el análisis de la pista que suena (en las estadísticas).
+    Engine e;
+    OutputCaps caps;
+    play(up, caps, e);
+    const std::string st = e.statsJson();
+    CHECK(has(st, "\"analysis\":{") && has(st, "\"upsampled\":true"));
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1336,6 +1425,7 @@ int main() {
     testEqChangeWithoutClick();
     testBalanceAndCrossfeed();
     testReplayGain();
+    testAnalyzer();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

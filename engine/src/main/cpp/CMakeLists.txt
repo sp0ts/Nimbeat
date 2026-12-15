@@ -23,7 +23,7 @@ add_library(nimbeat_engine SHARED
     decoder/FfmpegDecoder.cpp
     decoder/DsdReader.cpp
     decoder/OpenDecoder.cpp
-    engine/Engine.cpp
+    engine/Engine.cpp engine/Analyzer.cpp
     engine/Converter.cpp
     engine/Dsp.cpp
     output/AAudioOutput.cpp

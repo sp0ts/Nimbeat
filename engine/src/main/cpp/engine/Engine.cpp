@@ -1,4 +1,6 @@
 #include "engine/Engine.h"
+
+#include "engine/Analyzer.h"
 #include <chrono>
 #include <algorithm>
 #include <cmath>
@@ -65,8 +67,30 @@ std::string Engine::formatJson(const SourceFormat& s) {
     return j.text();
 }
 
+void Engine::analyze(Decoder& d, const int32_t* pcm, size_t frames) {
+    if (!d.analyzer) d.analyzer = std::make_unique<Analyzer>(d.format());
+    Analyzer& a = *d.analyzer;
+    if (a.done()) return;
+    if (frames) a.feed(pcm, frames);
+    else a.finish();   // fin de la pista: con lo que haya
+    if (!a.done()) return;
+    std::lock_guard<std::mutex> g(anMu_);
+    analyses_[curId_] = a.json();
+    while (analyses_.size() > 64) analyses_.erase(analyses_.begin());
+}
+
+std::string Engine::analysisJson(int trackId) const {
+    std::lock_guard<std::mutex> g(anMu_);
+    auto it = analyses_.find(trackId);
+    return it == analyses_.end() ? std::string() : it->second;
+}
+
 std::string Engine::openFile(int fd, int trackId) {
     stop();
+    {
+        std::lock_guard<std::mutex> g(anMu_);
+        analyses_.clear();
+    }
     std::string err;
     cur_ = openDecoder(fd, err);
     prev_.reset();
@@ -372,6 +396,7 @@ size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
     if (s.kind == StreamKind::Pcm) {
         pcm.resize(kChunk * ch);
         got = d.readPcm(pcm.data(), kChunk);
+        analyze(d, pcm.data(), got);
     } else {
         const size_t per = wire_.dop ? 2 : 4;   // bytes DSD por canal en cada frame de cable
         dsd.resize(kChunk * per * ch);
@@ -746,6 +771,8 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
         .num("clips", (unsigned long long)clips_.load()).num("rgDb", rgAppliedDb_.load());
+    const std::string an = analysisJson(trackId);
+    if (!an.empty()) j.raw("analysis", an);
     j.end();
     return j.text();
 }

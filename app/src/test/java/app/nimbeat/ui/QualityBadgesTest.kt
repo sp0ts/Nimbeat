@@ -64,6 +64,9 @@ class QualityBadgesTest {
                     listOf(albums[0], albums[1], albums[2], albums[3]).forEach { a ->
                         qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)?.let { SongQuality(it) }
                     }
+                    // Análisis (D-140): MQA y Hi-Res dudoso.
+                    qualityOf(48000, 24, false, "FLAC", 0)?.let { SongQuality(it, mqa = true) }
+                    qualityOf(96000, 24, false, "FLAC", 0)?.let { SongQuality(it, doubt = true) }
                 }
             }
         }

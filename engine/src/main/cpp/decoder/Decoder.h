@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include "core/Format.h"
+#include "engine/Analyzer.h"
 
 namespace nimbeat {
 
@@ -33,6 +34,8 @@ public:
     virtual size_t readDsd(uint8_t* out, size_t frames) { return 0; }
     // Posición exacta en unidades del archivo (PCM: frames; DSD: bytes por canal). false si no se pudo.
     virtual bool seek(uint64_t pos) { return false; }
+    // Análisis de la pista (D-140): lo crea y alimenta el motor mientras decodifica.
+    std::unique_ptr<Analyzer> analyzer;
 };
 
 // Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla.

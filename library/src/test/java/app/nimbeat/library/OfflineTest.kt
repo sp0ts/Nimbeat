@@ -113,6 +113,52 @@ class OfflineTest {
         }
     }
 
+    /** D-141: la cola se guarda; si la app se cierra, al volver sigue. Detener vacía lo que esperaba. */
+    @Test fun queueSurvivesRestartAndCanBeCancelled() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).allowMainThreadQueries().build()
+        val dao = db.dao()
+        val dir = File(context.filesDir, "offline-q").apply { deleteRecursively() }
+        File(context.filesDir, "offline-q-queue.txt").delete()
+        val first = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val second = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val id = dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Dropbox", root = "/M", account = "a"))
+            val files = (1..4).associate { n -> "A/B/0$n.flac" to ("r1" to flac("TITLE=T$n", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=$n")) }
+            Scanner(db, ArtStore(context)).scan(id, Fake(files)) {}
+            val tracks = dao.albumTracks(dao.albums().first().single().id).first()
+            val cache = StreamCache(context, File(context.cacheDir, "s-q"), 1L shl 30)
+            // Primera vez: la red no responde (se queda esperando) y la app "se cierra".
+            val stuck = Downloads(dao, dir, cache, first) { s -> if (s.kind == SourceKind.DROPBOX) { _, _ -> delay(60_000) } else null }
+            stuck.enqueue(tracks).join()
+            withTimeout(5000) { while (stuck.state.value.queued < 4) delay(20) }
+            first.cancel()
+            // Al volver a abrir: sigue con las 4.
+            var fetched = 0
+            val again = Downloads(dao, dir, cache, second) { s -> if (s.kind == SourceKind.DROPBOX) { _, t -> fetched++; t.writeBytes(ByteArray(10)) } else null }
+            withTimeout(5000) { while (dao.offlineTrackIds().first().size < 4) delay(20) }
+            assertEquals(4, fetched)
+            withTimeout(5000) { while (again.state.value.active) delay(20) }
+            // Detener: lo que esperaba no se baja.
+            run {
+                val slow = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+                val d = Downloads(dao, File(context.filesDir, "offline-q2").apply { deleteRecursively() }, cache, slow) { s ->
+                    if (s.kind == SourceKind.DROPBOX) { _, t -> delay(300); t.writeBytes(ByteArray(10)) } else null
+                }
+                d.remove(tracks).join()
+                d.enqueue(tracks).join()
+                delay(50)
+                d.cancelAll()
+                withTimeout(5000) { while (d.state.value.active) delay(20) }
+                assertTrue(dao.offlineTrackIds().first().size <= 2)   // solo las dos que ya se estaban bajando
+                slow.cancel()
+            }
+        } finally {
+            second.cancel()
+            db.close()
+        }
+    }
+
     /** Library.playables sobre la base de la prueba (Library tiene la suya). */
     private suspend fun playablesWith(library: Library, db: LibraryDatabase, tracks: List<app.nimbeat.library.db.TrackEntity>): List<String> =
         library.playablesFrom(db.dao(), tracks).map { it.uri }

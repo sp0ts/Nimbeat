@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -84,6 +85,7 @@ public:
     bool finished() const;
     // latencyFrames: lo que la salida tiene pedido pero aún no suena (para calcular la posición audible).
     std::string statsJson(int64_t latencyFrames = 0) const;
+    std::string analysisJson(int trackId) const;   // D-140: el análisis de esa pista, o "" si todavía no hay
 
     static std::string formatJson(const SourceFormat& s);
 
@@ -125,6 +127,9 @@ private:
 
     mutable std::mutex mu_;                // protege next_, cmd_ y segments_
     std::unique_ptr<Decoder> next_;
+    mutable std::mutex anMu_;              // protege analyses_
+    std::map<int, std::string> analyses_;  // D-140: por pista (trackId), cuando el análisis terminó
+    void analyze(Decoder& d, const int32_t* pcm, size_t frames);   // del hilo decodificador
     int nextId_ = -1;
     Command cmd_;
     std::vector<Segment> segments_;

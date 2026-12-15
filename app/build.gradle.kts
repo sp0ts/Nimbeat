@@ -28,8 +28,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.1.0-dev35"
+        versionCode = 36
+        versionName = "0.1.0-dev36"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         tidalKeys.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
@@ -69,7 +69,9 @@ dependencies {
     implementation(project(":engine"))
     implementation(project(":library"))
     implementation(libs.androidx.core.ktx)
-    implementation(libs.hiddenapibypass)   // códec Bluetooth (D-139): llegar a las funciones no públicas de Android
+    implementation(libs.hiddenapibypass)
+    // Descargas sin conexión que siguen con la app cerrada (D-141).
+    implementation(libs.work.runtime)   // códec Bluetooth (D-139): llegar a las funciones no públicas de Android
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.media3.session)   // solo la sesión multimedia (D-16)
     implementation(libs.androidx.activity.compose)
