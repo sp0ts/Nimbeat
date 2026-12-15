@@ -573,6 +573,24 @@ class Tidal internal constructor(
     suspend fun artistTopTracks(id: Long): List<TTrack> = requireApi().artistTopTracks(id)
     suspend fun search(query: String): TSearch = requireApi().search(query)
 
+    /**
+     * La letra de una pista de Tidal (D-133): (LRC, texto sin tiempos); null si no hay sesión o Tidal no la tiene.
+     * Sin conexión lanza [app.nimbeat.library.lyrics.LyricsOffline] para no recordarla como "sin letra".
+     */
+    suspend fun lyrics(trackId: Long): Pair<String?, String?>? {
+        val api = api ?: return null
+        if (api.session.value == null) return null
+        return try {
+            val o = api.get("tracks/$trackId/lyrics")
+            val lrc = o.optString("subtitles").takeIf { it.isNotBlank() && it != "null" }
+            val plain = o.optString("lyrics").takeIf { it.isNotBlank() && it != "null" }
+            if (lrc == null && plain == null) null else lrc to plain
+        } catch (e: TidalException) {
+            if (e.offline) throw app.nimbeat.library.lyrics.LyricsOffline("Sin conexión con Tidal")
+            null
+        }
+    }
+
     @Volatile private var releases: Pair<Long, List<TAlbum>>? = null
 
     /** Novedades de los artistas que sigues: lo publicado en los últimos 6 meses, lo más nuevo primero. */

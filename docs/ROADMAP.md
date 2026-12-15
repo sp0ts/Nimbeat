@@ -154,8 +154,9 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **7a. Tidal (dev29, guía `docs/fase7/PRUEBAS-dev29.md`; D-132):** portado de la prueba de concepto (`c6d9d70`), con la interfaz de la ronda 3. Login web (PKCE, Hi-Res) y respaldo con código; biblioteca sincronizada (me gusta, álbumes, artistas seguidos, playlists de solo lectura con "Duplicar para editar"); me gusta en las dos direcciones; catálogo, páginas de álbum y artista y Buscar con alcance por fuente; reproducción CD y Hi-Res (DASH) por el motor; calidad por Wi-Fi y datos; "Preferir mi copia / Preferir Tidal"; Ajustes › Tidal con registro de cambios.
 - Después: Navidrome/Subsonic → Jellyfin → Plex (con sus playlists) → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
-## Fase 8: Pulido y publicación ⬜
-- Detección de MQA (D-31), letras sincronizadas, Android Auto y widgets.
+## Fase 8: Pulido y publicación 🧪 (letras en dev30)
+- **8a. Letras sincronizadas (dev30, guía `docs/fase8/PRUEBAS-dev30.md`; D-133):** incrustadas, `.lrc` al lado, Tidal y LRCLIB (sin clave); panel con la línea que suena; buscar otra, editar, importar, quitar, sincronizar a mano y desfase; Ajustes › Letras.
+- Detección de MQA (D-31), Android Auto y widgets.
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 

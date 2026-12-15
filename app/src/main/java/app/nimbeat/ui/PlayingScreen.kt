@@ -72,7 +72,8 @@ private enum class Panel(val label: String, val icon: androidx.compose.ui.graphi
  */
 @Composable
 fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
-                  onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {}) {
+                  onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {},
+                  onLyrics: (LyricsPage) -> Unit = {}) {
     val track = player.current
     if (track == null) {
         NothingPlaying(player, library, actions, onSources)
@@ -83,7 +84,7 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
         val top: @Composable () -> Unit = { TopLine(player, track, volume) { volume = !volume } }
-        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, track, panel, volume, onPicker, onEqualizer, m) }
+        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, library, track, panel, volume, onPicker, onEqualizer, onLyrics, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
             TrackInfo(player, track, library, open, onSignalPath)
             SeekBar(player)
@@ -211,14 +212,15 @@ private fun QualityPlaceholder() {
 
 /** El área grande: portada, letras, cola o ecualizador. Los avisos y el volumen van encima. */
 @Composable
-private fun Stage(player: Player, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
+private fun Stage(player: Player, library: Library, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, onEqualizer: () -> Unit,
+                  onLyrics: (LyricsPage) -> Unit, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         when (panel) {
             Panel.COVER -> {
                 val side = min(maxWidth, maxHeight) - 8.dp
                 ArtImage(track.artPath, Modifier.size(side).align(Alignment.Center), corner = 20.dp, px = 900)
             }
-            Panel.LYRICS -> SoonPanel("Letras", "Las letras sincronizadas llegan en la fase 8: la línea que suena se resalta.", "Fase 8")
+            Panel.LYRICS -> LyricsPanel(player, library, track, onLyrics)
             Panel.QUEUE -> QueuePanel(player)
             Panel.EQ -> EqQuickPanel(player, onEqualizer)
         }
@@ -234,19 +236,6 @@ private fun Stage(player: Player, track: Player.Track, panel: Panel, volume: Boo
                 }
                 VolumeSlider(player)
             }
-        }
-    }
-}
-
-@Composable
-private fun SoonPanel(title: String, text: String, phase: String) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
-        listOf(0.6f, 0.8f).forEach { Box(Modifier.fillMaxWidth(it).height(14.dp).background(Nb.surface2, RoundedCornerShape(7.dp))) }
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.accent)
-        listOf(0.72f, 0.56f).forEach { Box(Modifier.fillMaxWidth(it).height(14.dp).background(Nb.surface2, RoundedCornerShape(7.dp))) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PhaseTag(phase)
-            Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
         }
     }
 }

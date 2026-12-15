@@ -67,6 +67,7 @@ sealed interface SettingsPage {
     data object Appearance : SettingsPage
     data object Diagnostics : SettingsPage
     data object About : SettingsPage
+    data object Lyrics : SettingsPage
 }
 
 @Composable
@@ -89,6 +90,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Appearance -> AppearancePage(ui, back)
         SettingsPage.Diagnostics -> DiagnosticsPage(player, library.tidal.diagnostics.collectAsState().value, back, onCopy, onShare)
         SettingsPage.About -> AboutPage(back)
+        SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
     }
 }
 
@@ -98,6 +100,7 @@ private class Entry(val title: String, val where: String, val words: String, val
 private val INDEX = listOf(
     Entry("Agregar carpeta del teléfono", "01 Fuentes y cuentas", "fuente local almacenamiento escanear", SettingsPage.Sources),
     Entry("Conectar Dropbox", "01 Fuentes y cuentas", "nube cuenta login escanear actualizar", SettingsPage.Sources),
+    Entry("Letras", "La app", "letra lyrics lrc lrclib sincronizar karaoke desfase buscar", SettingsPage.Lyrics),
     Entry("Tidal", "01 Fuentes y cuentas", "streaming cuenta conectar me gusta favoritos calidad hi-res sincronizar", SettingsPage.Tidal),
     Entry("Organizar por etiquetas o carpetas", "01 Fuentes y cuentas › una fuente", "carpetas etiquetas tags rapido", SettingsPage.Sources),
     Entry("Portada de la carpeta o incrustada", "01 Fuentes y cuentas › una fuente", "cover caratula imagen arte", SettingsPage.Sources),
@@ -197,7 +200,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
                 AppItem("Diagnóstico", "Informe y registro", SettingsPage.Diagnostics),
                 AppItem("Copia de ajustes", "Exportar e importar · fase 8", null),
                 AppItem("Acerca de", "${BuildConfig.VERSION_NAME} · licencias", SettingsPage.About),
-                AppItem("Letras", "Fase 8", null),
+                AppItem("Letras", lyricsSummary(library), SettingsPage.Lyrics),
                 AppItem("Android Auto", "Y widgets · fase 8", null),
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

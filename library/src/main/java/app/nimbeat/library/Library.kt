@@ -25,6 +25,11 @@ import app.nimbeat.library.scan.LocalFolderSource
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.stream.StreamCache
+import app.nimbeat.library.lyrics.LrcLib
+import app.nimbeat.library.lyrics.Lyrics
+import app.nimbeat.library.lyrics.LyricsRequest
+import app.nimbeat.library.scan.SourceFile
+import app.nimbeat.library.tags.AudioTagReader
 import app.nimbeat.library.tidal.Tidal
 import app.nimbeat.library.tidal.TidalKeys
 import kotlinx.coroutines.CancellationException
@@ -74,6 +79,8 @@ class Library(
     tidalKeys: TidalKeys = TidalKeys("", "", "", ""),
     /** Para pruebas: otras direcciones de la API de Tidal (api, auth). */
     tidalHosts: Pair<String, String>? = null,
+    /** Para pruebas: otra dirección de LRCLIB. */
+    lrclibBase: String? = null,
 ) {
     val db = LibraryDatabase.open(context)
     val dao = db.dao()
@@ -133,6 +140,10 @@ class Library(
         report = { sid, st -> _scans.update { it + (sid to st) } },
         afterSync = { playlists.rematch(); scope.launch { runCatching { art.prune(dao.artPaths()) } } },
         apiBase = tidalHosts?.first, authBase = tidalHosts?.second)
+
+    /** Letras (D-133): incrustadas, .lrc al lado, Tidal y LRCLIB. */
+    val lyrics = Lyrics(context, dao, LrcLib(http, userAgent, lrclibBase ?: "https://lrclib.net/api/"), tidal,
+        embedded = ::embeddedLyrics, sidecar = ::sidecarLyrics)
 
     init {
         // Al abrir la app y cada 15 minutos mientras siga abierta.
@@ -578,6 +589,60 @@ class Library(
     fun clearStreamCache() = scope.launch { streamCache.clear() }
 
     private fun dropboxListing(sourceId: Long) = File(context.filesDir, "dropbox/$sourceId.list")
+
+    // ------------------------------------------------------------------ letras (D-133)
+
+    private fun instanceOf(r: LyricsRequest): InstanceEntity? {
+        val sid = r.sourceId ?: return null
+        return dao.instanceAt(sid, r.location ?: return null)
+    }
+
+    /** La letra incrustada en la copia que suena: del teléfono (archivo o descarga) o leyendo solo las etiquetas en la nube. */
+    private suspend fun embeddedLyrics(r: LyricsRequest): String? = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(r.uri)
+        if (uri.scheme == "file" || uri.scheme == "content") {
+            return@withContext LocalFolderSource(context, uri).open(SourceFile("", r.uri, "", 0, "")) { AudioTagReader.read(it, false)?.tags?.lyrics }
+        }
+        val inst = instanceOf(r) ?: return@withContext null
+        val s = dao.source(inst.sourceId)?.takeIf { it.kind != SourceKind.TIDAL } ?: return@withContext null
+        sourceOf(s).open(SourceFile(inst.location, inst.uri, inst.path, inst.size, inst.rev)) { AudioTagReader.read(it, false)?.tags?.lyrics }
+    }
+
+    /** El archivo .lrc con el mismo nombre, en la misma carpeta (teléfono o Dropbox). */
+    private suspend fun sidecarLyrics(r: LyricsRequest): String? = withContext(Dispatchers.IO) {
+        val inst = instanceOf(r) ?: return@withContext null
+        val s = dao.source(inst.sourceId) ?: return@withContext null
+        val max = 512 * 1024
+        when (s.kind) {
+            SourceKind.LOCAL -> {
+                val id = inst.location.substringBeforeLast('.', "").takeIf { it.isNotEmpty() } ?: return@withContext null
+                val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(Uri.parse(s.root), "$id.lrc")
+                runCatching { context.contentResolver.openInputStream(doc)?.use { String(it.readNBytesCompat(max), Charsets.UTF_8) } }.getOrNull()
+            }
+            SourceKind.DROPBOX -> {
+                if (!dropbox.hasLogin(s.account)) return@withContext null
+                val rel = inst.path.substringBeforeLast('.', "").takeIf { it.isNotEmpty() } ?: return@withContext null
+                val path = s.root.trimEnd('/') + "/" + rel + ".lrc"
+                runCatching {
+                    var bytes = ByteArray(0)
+                    dropbox.client(s.account).fetchFrom(path, 0) { input -> bytes = input.readNBytesCompat(max) }
+                    String(bytes, Charsets.UTF_8)
+                }.getOrNull()
+            }
+            else -> null
+        }?.trimStart('\uFEFF')
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (out.size() < max) {
+            val n = read(buf, 0, minOf(buf.size, max - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     private fun sourceOf(s: SourceEntity): LibrarySource = when (s.kind) {
         SourceKind.LOCAL -> LocalFolderSource(context, Uri.parse(s.root))

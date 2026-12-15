@@ -78,12 +78,14 @@ class Navigation {
     var signalPath by mutableStateOf(false)
     /** "Reproducir en" abierto encima de todo (4a). */
     var outputPicker by mutableStateOf(false)
+    /** Reproduciendo › Letras: buscar otra, editar o sincronizar a mano (D-133). */
+    val lyrics = mutableStateListOf<LyricsPage>()
 
     fun select(t: MainTab) {
         if (t == tab) when (t) {   // tocar la pestaña activa vuelve a su raíz
             MainTab.LIBRARY -> library.retainRoot()
             MainTab.SETTINGS -> settings.retainRoot()
-            MainTab.PLAYING -> signalPath = false
+            MainTab.PLAYING -> { signalPath = false; lyrics.clear() }
             else -> Unit
         }
         tab = t
@@ -104,7 +106,7 @@ class Navigation {
     val canGoBack get() = when (tab) {
         MainTab.LIBRARY -> library.size > 1
         MainTab.SETTINGS -> settings.size > 1
-        MainTab.PLAYING -> signalPath
+        MainTab.PLAYING -> signalPath || lyrics.isNotEmpty()
         else -> false
     } || tab != MainTab.HOME || outputPicker
 
@@ -113,6 +115,7 @@ class Navigation {
             outputPicker -> outputPicker = false
             tab == MainTab.LIBRARY && library.size > 1 -> library.removeAt(library.lastIndex)
             tab == MainTab.SETTINGS && settings.size > 1 -> settings.removeAt(settings.lastIndex)
+            tab == MainTab.PLAYING && lyrics.isNotEmpty() -> lyrics.removeAt(lyrics.lastIndex)
             tab == MainTab.PLAYING && signalPath -> signalPath = false
             else -> tab = MainTab.HOME
         }
@@ -124,6 +127,8 @@ class Navigation {
 @Composable
 fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit) {
     val nav = remember { Navigation() }
+    // Reproduciendo recuerda su panel (Letras, Cola…) al volver de Buscar o Editar letra.
+    val playingState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Enlace de playlist compartido desde Spotify, Apple Music o Tidal (D-131): abre Importar con él.
     val shared by IncomingLink.text.collectAsState()
     LaunchedEffect(shared) { shared?.let { nav.openLibrary(Page.Import(it)); IncomingLink.text.value = null } }
@@ -193,10 +198,15 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 MainTab.HOME -> HomeScreen(library, player, nav, actions, ui)
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) },
                     onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
-                MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                MainTab.PLAYING -> when (val lp = nav.lyrics.lastOrNull()) {
+                    is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
+                    is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = { nav.lyrics += it })
+                    is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = { nav.lyrics.clear() }, onBack = { nav.back() })
+                    null -> playingState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
-                        onPicker = { nav.outputPicker = true })
+                        onPicker = { nav.outputPicker = true }, onLyrics = { nav.lyrics += it }) }
+                }
                 MainTab.SEARCH -> SearchScreen(library, actions)
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }

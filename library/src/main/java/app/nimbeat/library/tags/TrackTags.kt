@@ -20,6 +20,8 @@ data class TrackTags(
     val replayGainAlbum: Float = 0f,
     val isrc: String = "",           // Nimbeat: para emparejar copias (D-52)
     val mbRecording: String = "",    // Nimbeat: id de grabación de MusicBrainz (D-52)
+    /** Nimbeat (D-133): letra incrustada; si es sincronizada, en formato LRC. Vacía si el archivo no trae. */
+    val lyrics: String = "",
 )
 
 class TagResult(val tags: TrackTags, val picture: ByteArray?)
@@ -44,6 +46,8 @@ internal class TagBuilder {
     var rgAlbum: Float? = null
     var isrc = ""
     var mbRecording = ""
+    /** Nimbeat (D-133): la letra incrustada; una sincronizada gana a una sin tiempos. */
+    var lyrics = ""
     /** Base64 FLAC picture blocks from Ogg comments, decoded only when the album needs a cover. */
     val pictureBlocks = ArrayList<String>()
 
@@ -68,6 +72,8 @@ internal class TagBuilder {
             "METADATA_BLOCK_PICTURE" -> pictureBlocks += value
             "ISRC", "TSRC" -> if (isrc.isEmpty()) isrc = value.uppercase().filter { it.isLetterOrDigit() }
             "MUSICBRAINZ_TRACKID", "MUSICBRAINZ TRACK ID" -> if (mbRecording.isEmpty()) mbRecording = value.lowercase()
+            "LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS", "UNSYNCED_LYRICS", "SYNCEDLYRICS", "SYNCED LYRICS", "LYRICS_SYNCED" ->
+                if (lyrics.isEmpty() || (!hasTimes(lyrics) && hasTimes(value))) lyrics = value.replace("\r\n", "\n").replace('\r', '\n')
         }
     }
 
@@ -87,6 +93,7 @@ internal class TagBuilder {
         if (durationMs == 0L) durationMs = o.durationMs
         if (isrc.isEmpty()) isrc = o.isrc
         if (mbRecording.isEmpty()) mbRecording = o.mbRecording
+        if (lyrics.isEmpty()) lyrics = o.lyrics
     }
 
     fun build() = TrackTags(
@@ -107,6 +114,7 @@ internal class TagBuilder {
         replayGainAlbum = rgAlbum ?: 0f,
         isrc = isrc,
         mbRecording = mbRecording,
+        lyrics = lyrics,
     )
 
     companion object {
@@ -114,6 +122,10 @@ internal class TagBuilder {
         private val LEADING_NUMBER = Regex("""^\s*(\d{1,4})""")
         private val GAIN = Regex("""[-+]?\d+(?:[.,]\d+)?""")
         private val GENRE_REF = Regex("""^\((\d{1,3})\)(.*)$""")
+        private val LRC_TIME = Regex("""\[\d{1,3}:\d{2}""")
+
+        /** Si un texto de letra trae marcas de tiempo LRC ([mm:ss…]). */
+        fun hasTimes(text: String) = LRC_TIME.containsMatchIn(text)
 
         fun yearOf(value: String): Int = YEAR.find(value)?.groupValues?.get(1)?.toInt()?.takeIf { it in 1000..2999 } ?: 0
         fun numberOf(value: String): Int = LEADING_NUMBER.find(value)?.groupValues?.get(1)?.toInt() ?: 0

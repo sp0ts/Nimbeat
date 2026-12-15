@@ -90,6 +90,15 @@ internal object Id3 {
                         if (z > 0 && u.ascii(0, z) == "http://musicbrainz.org" && z + 1 < u.size)
                             b.field("MUSICBRAINZ_TRACKID", u.ascii(z + 1, u.size - z - 1))
                     }
+                    // Nimbeat (D-133): letras. USLT/ULT sin tiempos; SYLT/SLT sincronizadas (se pasan a LRC).
+                    id == "USLT" || id == "ULT" -> {
+                        val u = src.get(dataPos, dataLen.toInt()).let { if (unsync) deUnsync(it) else it }
+                        if (u.size > 4) text(byteArrayOf(u[0]) + u.copyOfRange(4, u.size)).lastOrNull()?.let { b.field("UNSYNCEDLYRICS", it) }
+                    }
+                    id == "SYLT" || id == "SLT" -> {
+                        val u = src.get(dataPos, dataLen.toInt()).let { if (unsync) deUnsync(it) else it }
+                        sylt(u)?.let { b.field("SYNCEDLYRICS", it) }
+                    }
                     id == "TXXX" || id == "TXX" -> {
                         val values = text(src.get(dataPos, dataLen.toInt()).let { if (unsync) deUnsync(it) else it })
                         if (values.size >= 2) b.field(values[0], values[1])
@@ -141,6 +150,35 @@ internal object Id3 {
             } else i += if (wide) 2 else 1
         }
         return out.filter { it.isNotBlank() }
+    }
+
+    /**
+     * Nimbeat (D-133): un SYLT (codificación, idioma, formato de tiempo, tipo, descripción y pares texto + tiempo) como LRC.
+     * Solo con tiempos en milisegundos (formato 2); en cuadros MPEG (1) no se puede convertir sin el audio.
+     */
+    fun sylt(p: ByteArray): String? {
+        if (p.size < 7 || p.u8(4) != 2) return null
+        val (charset, wide) = charsetOf(p.u8(0))
+        val step = if (wide) 2 else 1
+        fun end(from: Int): Int {
+            var i = from
+            while (i + step - 1 < p.size) {
+                if (p[i].toInt() == 0 && (!wide || p[i + 1].toInt() == 0)) return i
+                i += step
+            }
+            return p.size
+        }
+        var at = end(6) + step   // salta la descripción
+        val out = StringBuilder()
+        while (at < p.size) {
+            val stop = end(at)
+            if (stop + step + 4 > p.size) break
+            val line = String(p, at, stop - at, charset).trim('\uFEFF', '\n', '\r', ' ')
+            val ms = p.be32(stop + step)
+            out.append('[').append(String.format(java.util.Locale.ROOT, "%02d:%02d.%02d", ms / 60000, ms / 1000 % 60, ms % 1000 / 10)).append(']').append(line).append('\n')
+            at = stop + step + 4
+        }
+        return out.toString().trimEnd().ifEmpty { null }
     }
 
     private fun charsetOf(enc: Int): Pair<Charset, Boolean> = when (enc) {

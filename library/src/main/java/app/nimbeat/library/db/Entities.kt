@@ -289,3 +289,29 @@ data class TidalChangeEntity(
  */
 @Entity(tableName = "tidal_pins")
 data class TidalPinEntity(@PrimaryKey val trackId: Long, val json: String, val addedAt: Long)
+
+/** De dónde salió la letra de una canción (D-133). [NONE]: el usuario la quitó y no se vuelve a buscar sola. */
+object LyricsSource {
+    const val EMBEDDED = "EMBEDDED"
+    const val FILE = "FILE"
+    const val TIDAL = "TIDAL"
+    const val LRCLIB = "LRCLIB"
+    const val USER = "USER"
+    const val NONE = "NONE"
+}
+
+/**
+ * La letra guardada de una canción (D-133), por la clave de la canción ([TrackEntity.matchKey]) para que sobreviva a
+ * reorganizar la biblioteca; fuera de la biblioteca, "tidal:<id>" o "uri:<dirección>". [text]: LRC o texto plano.
+ * [offsetMs]: desfase elegido por el usuario (positivo = la letra va antes).
+ */
+@Entity(tableName = "lyrics")
+data class LyricsEntity(
+    @PrimaryKey val key: String,
+    val source: String,
+    val text: String,
+    val synced: Boolean,
+    @ColumnInfo(defaultValue = "0") val offsetMs: Long = 0,
+    val ref: String? = null,
+    val updatedAt: Long,
+)

@@ -543,9 +543,9 @@ class AppScreensTest {
         }
     }
 
-    private fun sampleLibrary(): Library {
+    private fun sampleLibrary(lrclib: String? = null): Library {
         val context = compose.activity
-        val library = Library(context, "clave", MemoryCredentials())
+        val library = Library(context, "clave", MemoryCredentials(), lrclibBase = lrclib)
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
@@ -584,8 +584,9 @@ class AppScreensTest {
         compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
         compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
         compose.waitUntil(5000) { idleMain(); player.queue.size == 2 }
+        library.lyrics.online = false
         tap("Letras")
-        seeSome("letras sincronizadas")
+        see("Sin letra para esta canción")
         tap("Ecualizador")
         seeSome("Abrir ›")
         shot("22-ecualizador")
@@ -602,6 +603,79 @@ class AppScreensTest {
         shot("24-reproducir-en")
         back()
         compose.waitUntil(5000) { compose.onAllNodesWithText("EN TU RED").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Letras (D-133): LRCLIB simulado, panel sincronizado, desfase, buscar otra, editar, sincronizar, quitar y Ajustes. */
+    @Test fun lyricsScreens() {
+        val synced = "[00:00.50]Estoy aquí sentado\n[00:04.00]esperando el séptimo día\n[00:08.00]sin novedad\n[00:12.00]y no hay nada más"
+        fun item(id: Int, sync: Boolean) = org.json.JSONObject().put("id", id).put("trackName", "(En) El Séptimo Día").put("artistName", "Soda Stereo")
+            .put("albumName", "Canción Animal").put("duration", 215).put("instrumental", false)
+            .put("plainLyrics", synced.replace(Regex("\\[[^]]+]"), "")).put("syncedLyrics", if (sync) synced else org.json.JSONObject.NULL)
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/get") -> okhttp3.mockwebserver.MockResponse().setBody(item(1, true).toString())
+                    path.startsWith("/api/search") -> okhttp3.mockwebserver.MockResponse().setBody(org.json.JSONArray().put(item(1, true)).put(item(2, false)).toString())
+                    else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val library = sampleLibrary(server.url("/api/").toString())
+            val player = Player(compose.activity)
+            val ui = UiSettings(compose.activity)
+            val tracks = runBlocking {
+                val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+                library.playablesOf(ids).map(::trackOf)
+            }
+            player.showQueueForTest(tracks, 0)
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            tab("Reproduciendo")
+            tap("Letras")
+            see("Estoy aquí sentado")
+            seeSome("LRCLIB · sincronizada")
+            shot("47-letras")
+            tapDesc("Opciones de la letra")
+            tap("Ajustar desfase")
+            tap("Adelantar")
+            seeSome("desfase +0,25 s")
+            shot("48-letras-desfase")
+            tapDesc("Opciones de la letra")
+            tap("Buscar otra letra")
+            see("Buscar letra")
+            seeSome("SINCRONIZADA")
+            seeSome("SIN TIEMPOS")
+            shot("49-letras-buscar")
+            back()
+            see("Estoy aquí sentado")
+            tapDesc("Opciones de la letra")
+            tap("Editar letra")
+            seeSome("[00:04.00]esperando el séptimo día")
+            shot("50-letras-editar")
+            tap("Sincronizar")
+            see("Toca Marcar justo cuando empieza cada línea.")
+            see("Marcar línea 1")
+            shot("51-letras-sincronizar")
+            back()
+            back()
+            see("Estoy aquí sentado")
+            tapDesc("Opciones de la letra")
+            tap("Quitar letra")
+            see("Quitaste la letra")
+            shot("52-letras-quitada")
+            tab("Ajustes")
+            scrollTo("Letras")
+            tap("Letras")
+            see("Dónde se busca")
+            shot("53-letras-ajustes")
+            scrollTo("Quitadas")
+            shot("54-letras-ajustes-abajo")
+        } finally {
+            server.shutdown()
+        }
     }
 
     /** Tableta u horizontal (3d): el menú pasa a un riel y el reproductor a dos columnas. */

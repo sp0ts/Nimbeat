@@ -115,6 +115,7 @@ internal object Mp4 {
             "©gen" -> b.field("GENRE", text())
             "gnre" -> if (len >= 2) TagBuilder.ID3V1_GENRES.getOrNull(p.be16(at) - 1)?.let { b.field("GENRE", it) }
             "©day" -> b.field("DATE", text())
+            "©lyr" -> b.field("LYRICS", text())   // Nimbeat (D-133)
             "trkn" -> if (len >= 4) p.be16(at + 2).takeIf { it > 0 }?.let { b.field("TRACKNUMBER", it.toString()) }
             "disk" -> if (len >= 4) p.be16(at + 2).takeIf { it > 0 }?.let { b.field("DISCNUMBER", it.toString()) }
             "----" -> if (kind == 1 && freeformName.isNotBlank()) b.field(freeformName, text())

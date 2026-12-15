@@ -384,6 +384,18 @@ interface LibraryDao {
     @Query("UPDATE instances SET sampleRate = :rate, bitDepth = :bits WHERE sourceId = :sourceId AND location = :location")
     fun setTidalFormat(sourceId: Long, location: String, rate: Int, bits: Int)
 
+    // ------------------------------------------------------------------ letras (D-133)
+
+    @Query("SELECT * FROM lyrics WHERE `key` = :key") fun lyricsOf(key: String): LyricsEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putLyrics(l: LyricsEntity)
+    @Query("DELETE FROM lyrics WHERE `key` = :key") fun deleteLyrics(key: String)
+    @Query("SELECT COUNT(*) FROM lyrics WHERE source = :source") fun lyricsCount(source: String): Flow<Int>
+    /** Lo encontrado solo (archivo, Tidal, LRCLIB): se vuelve a buscar. Lo del usuario y las quitadas se quedan. */
+    @Query("DELETE FROM lyrics WHERE source IN ('EMBEDDED', 'FILE', 'TIDAL', 'LRCLIB')") fun clearFoundLyrics()
+    @Query("SELECT COUNT(*) FROM lyrics WHERE source IN ('EMBEDDED', 'FILE', 'TIDAL', 'LRCLIB')") fun foundLyricsCount(): Flow<Int>
+    @Query("SELECT matchKey FROM tracks WHERE id = :id") fun matchKeyOf(id: Long): String?
+    @Query("SELECT * FROM instances WHERE sourceId = :sourceId AND location = :location LIMIT 1") fun instanceAt(sourceId: Long, location: String): InstanceEntity?
+
     /** Copias cuyo archivo se llama [name] (sin importar mayúsculas): para emparejar rutas de un M3U. */
     @Query("SELECT * FROM instances WHERE trackId IS NOT NULL AND (path = :name COLLATE NOCASE OR path LIKE :pattern ESCAPE '\\')")
     fun instancesByFileName(name: String, pattern: String): List<InstanceEntity>
