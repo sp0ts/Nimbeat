@@ -72,7 +72,7 @@ sealed interface SettingsPage {
 
 @Composable
 fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigation, onCopy: () -> Unit, onShare: () -> Unit) {
-    val open: (SettingsPage) -> Unit = { nav.settings += it }
+    val open: (SettingsPage) -> Unit = nav::pushSettings
     val back: () -> Unit = { nav.back() }
     when (val page = nav.settings.last()) {
         SettingsPage.Main -> SettingsMain(library, player, open)

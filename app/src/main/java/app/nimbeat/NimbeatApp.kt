@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
 class NimbeatApp : Application() {
+    companion object { private const val CRASH_FILE = "last_crash.txt" }
     val library: Library by lazy {
         Library(this, BuildConfig.DROPBOX_APP_KEY, userAgent = "Nimbeat/${BuildConfig.VERSION_NAME} (Android music player)",
             // Claves de cliente de Tidal (D-132): llegan al compilar desde local.properties o los secretos de la CI; sin ellas, no hay Tidal.
@@ -27,6 +28,7 @@ class NimbeatApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        recordCrashes()
         // El estado del reproductor es estado de Compose. Sin pantalla abierta (por ejemplo, si la reproducción la
         // retoma un botón Bluetooth), nadie publicaría sus cambios: la sesión multimedia no se enteraría.
         val main = Handler(Looper.getMainLooper())
@@ -39,6 +41,24 @@ class NimbeatApp : Application() {
         }
         recordPlays()
     }
+
+    /**
+     * Si la app se cierra por un error, guarda qué pasó (sin datos de cuentas) para el informe de Diagnóstico; luego deja
+     * que Android la cierre como siempre.
+     */
+    private fun recordCrashes() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            runCatching {
+                val at = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+                java.io.File(filesDir, CRASH_FILE).writeText("$at · ${BuildConfig.VERSION_NAME} · hilo ${thread.name}\n" + e.stackTraceToString().take(12_000))
+            }
+            previous?.uncaughtException(thread, e)
+        }
+    }
+
+    /** El último cierre inesperado, para el informe; null si no hubo. */
+    fun lastCrash(): String? = runCatching { java.io.File(filesDir, CRASH_FILE).takeIf { it.exists() }?.readText() }.getOrNull()
 
     /**
      * Historial de escucha (fase 3d): una canción de la biblioteca cuenta como escuchada tras 30 s sonando (o la mitad, si

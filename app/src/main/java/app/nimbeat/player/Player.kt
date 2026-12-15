@@ -786,7 +786,7 @@ class Player(private val context: Context) {
 
     private fun setPausedState(p: Boolean) {
         paused = p
-        engine.setPaused(p)
+        if (engineUsed) engine.setPaused(p)   // el motor recién cargado empieza sin pausa
         if (p) resumeOnFocus = false
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
@@ -861,7 +861,7 @@ class Player(private val context: Context) {
     private fun stopLocked() {
         poll?.cancel()
         poll = null
-        engine.stop()
+        if (engineUsed) engine.stop()   // si nunca sonó, no hay nada que detener (y no se carga el motor por esto)
         if (playing) add("Detenido", liveSummary())
         playing = false
         playingOutput = null

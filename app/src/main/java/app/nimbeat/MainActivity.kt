@@ -79,10 +79,16 @@ class MainActivity : ComponentActivity() {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Informe Nimbeat", report()))
     }
 
-    /** El informe del reproductor y, si hay cuenta de Tidal, su registro (sin datos de la cuenta ni claves, D-132). */
+    /**
+     * El informe del reproductor, el registro de Tidal si hay cuenta (sin datos de la cuenta ni claves, D-132) y el último
+     * cierre inesperado de la app, si lo hubo.
+     */
     private fun report(): String {
-        val tidal = (application as NimbeatApp).library.tidal.diagnostics.value
-        return player.report() + if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")
+        val app = application as NimbeatApp
+        val tidal = app.library.tidal.diagnostics.value
+        return player.report() +
+            (if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")) +
+            (app.lastCrash()?.let { "\n\n== Último cierre inesperado ==\n$it" } ?: "")
     }
 
     private fun shareReport() {

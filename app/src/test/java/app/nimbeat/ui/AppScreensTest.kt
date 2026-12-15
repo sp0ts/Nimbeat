@@ -475,7 +475,7 @@ class AppScreensTest {
                     path.endsWith("/search") -> ok(org.json.JSONObject()
                         .put("artists", page(listOf(artist(5, "Gustavo Cerati"))))
                         .put("albums", page(listOf(album(200, "Ahí vamos (2026 Remaster)", "2026-11-20", true))))
-                        .put("tracks", page(tracks)))
+                        .put("tracks", page(tracks + track(3, "Bocanada", 3))))
                     request.method == "POST" || request.method == "DELETE" -> ok("{}")
                     else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
                 }
@@ -527,6 +527,24 @@ class AppScreensTest {
             scrollTo("EN EL CATÁLOGO DE TIDAL")
             scrollTo("Siguiendo")   // el artista ya se sigue en la cuenta
             shot("44-tidal-buscar")
+            // Armar la cola de Tidal desde el hilo principal, como en el teléfono al tocar una canción: no debe consultar la
+            // base en ese hilo (Room lo prohíbe y la app se cerraba en la dev29/dev30 con las del catálogo).
+            assertEquals(android.os.Looper.getMainLooper().thread, Thread.currentThread())
+            val found = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.tidal.search("cerati").tracks }
+            val fromMain = runBlocking { tidalPlayerTracks(library, found) }
+            assertEquals(listOf("Crimen", "Adiós", "Bocanada"), fromMain.map { it.name })
+            assertEquals(listOf(true, true, false), fromMain.map { it.info != null })   // Bocanada no está en la biblioteca
+            // Reproducir una canción del catálogo que no está en la biblioteca (la dev29/dev30 se cerraba aquí: la base se
+            // consultaba en el hilo principal). Sin motor en el PC no suena, pero la cola queda con ella y sin cierre.
+            scrollTo("Bocanada")
+            tap("Bocanada")
+            // Sin motor en el PC la pista no abre (no hay openRemote): queda en la cola con el aviso, sin cerrar la app.
+            compose.waitUntil(15000) { idleMain(); player.queue.isNotEmpty() && player.message != null }
+            assertEquals(listOf("Crimen", "Adiós", "Bocanada"), player.queue.map { it.name })
+            val bocanada = player.queue[2]
+            assertEquals("tidal", bocanada.uri.scheme)
+            assertEquals(null, bocanada.info)   // no está en la biblioteca: es la que cerraba la app
+            assertEquals(true, player.message!!.startsWith("No se pudo abrir \"Bocanada\""))
 
             tab("Ajustes")
             compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)

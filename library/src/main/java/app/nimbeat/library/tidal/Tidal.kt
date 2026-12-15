@@ -623,8 +623,11 @@ class Tidal internal constructor(
 
     // ------------------------------------------------------------------ reproducción
 
-    /** URI de una pista de Tidal para el reproductor (aunque no esté en la biblioteca). */
-    fun uriOf(trackId: Long): String? = sourceId()?.let { "$SCHEME://$it/$trackId" }
+    /**
+     * URI de una pista de Tidal para el reproductor (aunque no esté en la biblioteca). Lee la base: va en IO, porque Room
+     * no deja consultarla desde el hilo principal (eso cerraba la app al reproducir desde Buscar en la dev29/dev30).
+     */
+    suspend fun uriOf(trackId: Long): String? = withContext(Dispatchers.IO) { sourceId()?.let { "$SCHEME://$it/$trackId" } }
 
     /**
      * Abre una pista para el motor: desde la caché si ya se escuchó en esta calidad o mejor; si no, por streaming.

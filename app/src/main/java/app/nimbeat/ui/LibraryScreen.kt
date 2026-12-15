@@ -126,10 +126,11 @@ private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Tít
 private enum class SongSort(val label: String) { TITLE("Título"), ARTIST("Artista"), ALBUM("Álbum"), ADDED("Agregadas recientemente") }
 private enum class ArtistSort(val label: String) { NAME("Nombre"), TRACKS("Más canciones") }
 
-/** Las páginas de la biblioteca con su propia pila para "atrás". */
+/** Las páginas de la biblioteca: muestra la de arriba de la pila; "atrás" lo resuelve la navegación (D-134). */
 @Composable
-internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: MutableList<Page>, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
-    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: List<Page>, onBack: () -> Unit, onSources: () -> Unit,
+                            onTidalSettings: () -> Unit = onSources) {
+    val back = onBack   // vuelve a donde se estaba (D-134), no solo a la página de abajo
     // Cada página guarda su estado (pestaña, orden, posición de la lista) al abrir otra encima: "atrás" vuelve igual.
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val page = stack.last()

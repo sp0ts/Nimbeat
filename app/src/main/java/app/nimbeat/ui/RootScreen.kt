@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -67,22 +68,50 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 }
 
 /**
- * Estado de la navegación: la pestaña activa y una pila de páginas por pestaña (Biblioteca y Ajustes tienen
- * subpáginas). "Atrás" vuelve dentro de la pestaña; en la raíz de una pestaña vuelve a Inicio.
+ * Estado de la navegación: la pestaña activa, las páginas abiertas en cada una (Biblioteca, Ajustes y las de
+ * Reproduciendo) y un **historial** de dónde estuvo el usuario. "Atrás" (el del sistema y la flecha de cada página)
+ * vuelve siempre al lugar exacto desde donde se tocó, aunque fuera otra pestaña; sin historial, vuelve a Inicio.
+ * Tocar Ajustes en el menú abre siempre su menú principal.
  */
 class Navigation {
-    var tab by mutableStateOf(MainTab.HOME)
+    var tab by mutableStateOf(MainTab.HOME); private set
     val library = mutableStateListOf<Page>(Page.Home)
     val settings = mutableStateListOf<SettingsPage>(SettingsPage.Main)
     /** Reproduciendo › Ruta de señal a pantalla completa. */
-    var signalPath by mutableStateOf(false)
-    /** "Reproducir en" abierto encima de todo (4a). */
+    var signalPath by mutableStateOf(false); private set
+    /** "Reproducir en" abierto encima de todo (4a). No entra al historial: Atrás solo lo cierra. */
     var outputPicker by mutableStateOf(false)
     /** Reproduciendo › Letras: buscar otra, editar o sincronizar a mano (D-133). */
     val lyrics = mutableStateListOf<LyricsPage>()
 
-    fun select(t: MainTab) {
-        if (t == tab) when (t) {   // tocar la pestaña activa vuelve a su raíz
+    /** Un lugar de la app: lo que hace falta para volver a dibujarlo igual. */
+    private data class Spot(val tab: MainTab, val library: List<Page>, val settings: List<SettingsPage>,
+                            val signalPath: Boolean, val lyrics: List<LyricsPage>)
+    private val history = mutableStateListOf<Spot>()
+
+    private fun here() = Spot(tab, library.toList(), settings.toList(), signalPath, lyrics.toList())
+
+    private fun restore(s: Spot) {
+        library.replaceWith(s.library)
+        settings.replaceWith(s.settings)
+        lyrics.replaceWith(s.lyrics)
+        signalPath = s.signalPath
+        tab = s.tab
+    }
+
+    /** Cambia de lugar y recuerda de dónde se vino (si de verdad cambió algo). */
+    private fun go(change: () -> Unit) {
+        val before = here()
+        change()
+        if (here() != before) {
+            history += before
+            if (history.size > MAX_HISTORY) history.removeAt(0)
+        }
+    }
+
+    /** Una pestaña del menú. La activa vuelve a su raíz; Ajustes abre siempre su menú principal. */
+    fun select(t: MainTab) = go {
+        if (t == tab || t == MainTab.SETTINGS) when (t) {
             MainTab.LIBRARY -> library.retainRoot()
             MainTab.SETTINGS -> settings.retainRoot()
             MainTab.PLAYING -> { signalPath = false; lyrics.clear() }
@@ -91,37 +120,47 @@ class Navigation {
         tab = t
     }
 
-    fun openSettings(vararg path: SettingsPage) {
+    /** Ajustes en una página concreta (por ejemplo, Salidas desde Reproduciendo). */
+    fun openSettings(vararg path: SettingsPage) = go {
         settings.retainRoot()
         settings.addAll(path)
         tab = MainTab.SETTINGS
     }
 
-    fun openLibrary(page: Page) {
-        library.retainRoot()
-        if (page != Page.Home) library += page
+    /** Una subpágina dentro de Ajustes. */
+    fun pushSettings(page: SettingsPage) = go { settings += page }
+
+    /** Una página de la biblioteca: encima de la actual si ya se está en Biblioteca; si no, sobre su inicio. */
+    fun openLibrary(page: Page) = go {
+        if (tab != MainTab.LIBRARY) library.retainRoot()
+        if (page != library.last()) library += page
         tab = MainTab.LIBRARY
     }
 
-    val canGoBack get() = when (tab) {
-        MainTab.LIBRARY -> library.size > 1
-        MainTab.SETTINGS -> settings.size > 1
-        MainTab.PLAYING -> signalPath || lyrics.isNotEmpty()
-        else -> false
-    } || tab != MainTab.HOME || outputPicker
+    fun showSignalPath() = go { signalPath = true; tab = MainTab.PLAYING }
+
+    fun openLyrics(page: LyricsPage) = go { lyrics += page; tab = MainTab.PLAYING }
+
+    /** Guardada la letra: vuelve al panel de Letras, como si se tocara Atrás en cada página de letras abierta. */
+    fun finishLyrics() {
+        while (lyrics.isNotEmpty() && history.isNotEmpty()) back()
+        lyrics.clear()
+    }
+
+    val canGoBack get() = outputPicker || history.isNotEmpty() || tab != MainTab.HOME
 
     fun back() {
         when {
             outputPicker -> outputPicker = false
-            tab == MainTab.LIBRARY && library.size > 1 -> library.removeAt(library.lastIndex)
-            tab == MainTab.SETTINGS && settings.size > 1 -> settings.removeAt(settings.lastIndex)
-            tab == MainTab.PLAYING && lyrics.isNotEmpty() -> lyrics.removeAt(lyrics.lastIndex)
-            tab == MainTab.PLAYING && signalPath -> signalPath = false
-            else -> tab = MainTab.HOME
+            history.isNotEmpty() -> restore(history.removeAt(history.lastIndex))
+            else -> restore(Spot(MainTab.HOME, listOf(Page.Home), listOf(SettingsPage.Main), false, emptyList()))
         }
     }
 
     private fun <T> MutableList<T>.retainRoot() { while (size > 1) removeAt(lastIndex) }
+    private fun <T> MutableList<T>.replaceWith(items: List<T>) { clear(); addAll(items) }
+
+    private companion object { const val MAX_HISTORY = 100 }
 }
 
 @Composable
@@ -149,7 +188,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             },
             playNext = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::playNext) } },
             addToQueue = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::addToQueue) } },
-            open = { page -> if (nav.tab == MainTab.LIBRARY) nav.library += page else nav.openLibrary(page) },
+            open = { page -> nav.openLibrary(page) },
             playAlbums = { albumIds, shuffle ->
                 scope.launch {
                     val ids = withContext(Dispatchers.IO) { albumIds.flatMap { library.dao.albumTracks(it).first() }.map { it.id } }
@@ -162,8 +201,15 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 scope.launch {
                     val playable = list.filter { it.streamable }
                     val first = list.getOrNull(start)?.let(playable::indexOf)?.coerceAtLeast(0) ?: 0
-                    val tracks = tidalPlayerTracks(library, playable)
-                    if (tracks.isEmpty()) return@launch
+                    val tracks = try {
+                        tidalPlayerTracks(library, playable)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {   // un fallo inesperado avisa; no cierra la app
+                        player.notify("No se pudo reproducir desde Tidal: ${e.message ?: e.javaClass.simpleName}")
+                        return@launch
+                    }
+                    if (tracks.isEmpty()) { player.notify("Tidal no entregó estas canciones (¿sesión cerrada o sin conexión?)."); return@launch }
                     when (mode) {
                         QueueMode.PLAY -> player.setQueue(tracks, first.coerceAtMost(tracks.lastIndex))
                         QueueMode.SHUFFLE -> player.setQueue(tracks.shuffled(), 0)
@@ -196,16 +242,16 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val content: @Composable () -> Unit = {
             when (nav.tab) {
                 MainTab.HOME -> HomeScreen(library, player, nav, actions, ui)
-                MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) },
+                MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onBack = nav::back, onSources = { nav.openSettings(SettingsPage.Sources) },
                     onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
                 MainTab.PLAYING -> when (val lp = nav.lyrics.lastOrNull()) {
                     is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
-                    is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = { nav.lyrics += it })
-                    is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = { nav.lyrics.clear() }, onBack = { nav.back() })
-                    null -> playingState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
-                    else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
+                    is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
+                    is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
+                    null -> playingState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
-                        onPicker = { nav.outputPicker = true }, onLyrics = { nav.lyrics += it }) }
+                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics) }
                 }
                 MainTab.SEARCH -> SearchScreen(library, actions)
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)

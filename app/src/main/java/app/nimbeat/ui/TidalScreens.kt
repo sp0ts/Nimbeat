@@ -61,6 +61,8 @@ import app.nimbeat.library.tidal.TTrack
 import app.nimbeat.library.tidal.TidalException
 import app.nimbeat.library.tidal.TidalState
 import app.nimbeat.player.Player
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,12 +76,12 @@ enum class QueueMode { PLAY, SHUFFLE, NEXT, QUEUE }
  * Canciones del catálogo listas para el reproductor. Si una ya está en tu biblioteca (en Tidal o en otra fuente) entra
  * como canción de la biblioteca, con la copia que corresponda (D-53); si no, por streaming desde Tidal.
  */
-internal suspend fun tidalPlayerTracks(library: Library, list: List<TTrack>): List<Player.Track> {
+internal suspend fun tidalPlayerTracks(library: Library, list: List<TTrack>): List<Player.Track> = withContext(Dispatchers.IO) {
     val tidal = library.tidal
     val locals = list.map { runCatching { tidal.localTrackOf(it) }.getOrNull() }
     val byId = library.playablesOf(locals.filterNotNull().distinct()).associateBy { it.trackId }
     val covers = HashMap<String?, String?>()
-    return list.mapIndexedNotNull { i, t ->
+    list.mapIndexedNotNull { i, t ->
         locals[i]?.let(byId::get)?.let(::trackOf) ?: run {
             val uri = tidal.uriOf(t.id)
             if (!t.streamable || uri == null) null
