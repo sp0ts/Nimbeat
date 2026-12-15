@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -213,6 +214,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: P
             if (here && o.kind != Player.LocalKind.USB) AndroidVolumeSlider(player)
             if (!here) Actions { TextAction("Reproducir aquí", { player.selectLocal(o.key) }, enabled = player.connecting == null) }
         }
+    }
+    if (o.kind == Player.LocalKind.WIRED && player.quadDacPhone) item(key = "quad") { QuadDacCard(player) }
+}
+
+/** La salida directa al Quad DAC de LG (D-138), en la salida con cable. */
+@Composable
+private fun QuadDacCard(player: Player) {
+    val context = LocalContext.current
+    OptionCard("Quad DAC · directo", "Con audífonos con cable, el audio va al Quad DAC sin el mezclador de Android, en 24 bit a la frecuencia del archivo.",
+        badge = when {
+            !player.quadDirect -> "Apagado"
+            player.directNow -> "Suena así"
+            player.directNote != null -> "No disponible"
+            else -> "Encendido"
+        }) {
+        SwitchLine("Usar la salida directa", "Si Android no la da, suena por el mezclador y se dice por qué.", player.quadDirect, player::changeQuadDirect)
+        player.directNote?.let { OptionNote(it) }
+        if (player.quadDirect) OptionNote("Solo una app a la vez puede usarla: si LG Music u otro reproductor la tiene (aunque esté en pausa), ciérralo. " +
+            "Los ecualizadores de otras apps también la impiden. El volumen sigue en los botones del teléfono; lo aplica el Quad DAC.")
+        Actions { TextAction("Ajustes Hi-Fi Quad DAC", { app.nimbeat.player.openLgHifiSettings(context) }) }
     }
 }
 

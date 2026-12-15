@@ -11,6 +11,7 @@
 #include "core/Json.h"
 #include "engine/Engine.h"
 #include "output/AAudioOutput.h"
+#include "output/DirectOutput.h"
 #include "output/UsbAudioOutput.h"
 
 using namespace nimbeat;
@@ -21,10 +22,12 @@ struct Handle {
     Engine engine;
     std::unique_ptr<UsbAudioOutput> usb;
     std::unique_ptr<AAudioOutput> android;
+    std::unique_ptr<DirectOutput> direct;   // salida directa del teléfono (D-138)
     std::string lastStats = "{}";
     // Antes de tocar el motor (abrir o preparar), ninguna salida puede estar leyendo de él.
     void stopOutputs() {
         if (android) android->stop();
+        if (direct) direct->stop();
         if (usb) usb->stop();
     }
 };
@@ -221,6 +224,7 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStop(JNIEnv*, 
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
     x->android.reset();
+    x->direct.reset();
     x->engine.stop();
 }
 
@@ -229,10 +233,28 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeAndroidStar
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
+    x->direct.reset();
     x->android = std::make_unique<AAudioOutput>(deviceId, static_cast<Container>(container));
     std::string e;
     if (!x->android->start(&x->engine, e)) { x->android.reset(); return S(env, err(e)); }
     return S(env, x->android->statsJson());
+}
+
+// Salida directa del teléfono (D-138). Si no se puede, {"error":..., "reason":...} y la app usa la salida normal.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDirectStart(JNIEnv* env, jclass, jlong h) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    x->stopOutputs();
+    x->android.reset();
+    x->direct = std::make_unique<DirectOutput>();
+    std::string e, reason;
+    if (!x->direct->start(&x->engine, e, reason)) {
+        x->direct.reset();
+        Json j;
+        j.begin().str("error", e).str("reason", reason).end();
+        return S(env, j.text());
+    }
+    return S(env, x->direct->statsJson());
 }
 
 JNIEXPORT jint JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReadWire(JNIEnv* env, jclass, jlong h, jobject buffer, jint maxBytes, jint container) {
@@ -246,10 +268,13 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStats(JNIEn
     // Si otro hilo está abriendo o preparando (puede tardar), se devuelve el último informe en vez de esperar.
     std::unique_lock<std::mutex> g(x->lock, std::try_to_lock);
     if (!g.owns_lock()) return S(env, x->lastStats);
-    const int64_t latency = x->android ? x->android->latencyFrames() : 0;   // USB: ~16 ms en vuelo, se ignora
+    // USB: ~16 ms en vuelo, se ignora
+    const int64_t latency = x->android ? x->android->latencyFrames() : x->direct ? x->direct->latencyFrames() : 0;
     std::string s = "{\"engine\":" + x->engine.statsJson(latency);
     if (x->usb) s += ",\"usb\":" + x->usb->statsJson();
+    // La salida directa se informa como "android" (mismos campos, con "direct":true).
     if (x->android) s += ",\"android\":" + x->android->statsJson();
+    else if (x->direct) s += ",\"android\":" + x->direct->statsJson();
     s += "}";
     x->lastStats = s;
     return S(env, s);

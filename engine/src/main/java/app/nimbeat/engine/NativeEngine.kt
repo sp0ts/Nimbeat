@@ -46,6 +46,12 @@ class NativeEngine : AutoCloseable {
     fun usbSetClock(sourceId: Int): String = nativeUsbSetClock(handle, sourceId)
     /** Salida de Android por AAudio. deviceId 0 = la que elija el sistema. */
     fun androidStart(deviceId: Int, container: Container): String = nativeAndroidStart(handle, deviceId, container.code)
+    /**
+     * Salida directa del teléfono (D-138; Quad DAC de LG, Android 9 a 11), PCM 24 bit a la frecuencia del cable. Si no se
+     * puede: {"error", "reason"} con reason "unavailable", "busy" (otra app la tiene o hay un efecto activo), "rate" o
+     * "rejected". Sus estadísticas salen en stats() como "android" con "direct":true.
+     */
+    fun directStart(): String = nativeDirectStart(handle)
     fun stop() = nativeStop(handle)
     fun readWire(buffer: ByteBuffer, maxBytes: Int, container: Container): Int =
         nativeReadWire(handle, buffer, maxBytes, container.code)
@@ -88,6 +94,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeUsbSetClock(h: Long, sourceId: Int): String
         @JvmStatic external fun nativeStop(h: Long)
         @JvmStatic external fun nativeAndroidStart(h: Long, deviceId: Int, container: Int): String
+        @JvmStatic external fun nativeDirectStart(h: Long): String
         @JvmStatic external fun nativeReadWire(h: Long, buf: ByteBuffer, max: Int, container: Int): Int
         @JvmStatic external fun nativeStats(h: Long): String
         @JvmStatic external fun nativeUsbReconnectKernel(fd: Int, interfaces: IntArray): String

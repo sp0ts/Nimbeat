@@ -780,4 +780,37 @@ class AppScreensTest {
         back()
         see("Salida directa del teléfono")
     }
+
+    /** D-138: con audífonos con cable en un LG con Quad DAC, Salidas muestra la salida directa y se puede apagar. */
+    @Test fun quadDacCard() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        player.quadDacPhone = true
+        val ui = UiSettings(compose.activity)
+        val audio = org.robolectric.Shadows.shadowOf(compose.activity.getSystemService(android.media.AudioManager::class.java))
+        compose.runOnUiThread {
+            audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+                .setType(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build(), true)
+            audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
+                .setType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build(), true)
+        }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Ajustes")
+        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        compose.onAllNodes(salidas)[0].performClick()
+        compose.waitForIdle()
+        see("CON CABLE")
+        tap("Audífonos con cable")
+        scrollTo("Usar la salida directa")
+        see("Quad DAC · directo")
+        shot("47-quad-dac")
+        assertEquals(true, player.quadDirect)
+        tap("Usar la salida directa")
+        compose.waitForIdle()
+        assertEquals(false, player.quadDirect)
+        see("APAGADO")
+        tap("Usar la salida directa")
+        assertEquals(true, player.quadDirect)
+    }
 }

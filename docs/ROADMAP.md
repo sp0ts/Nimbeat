@@ -160,7 +160,8 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **Dev31 (arreglos):** reproducir desde Buscar una canción del catálogo de Tidal que no está en la biblioteca cerraba la app (se consultaba la base en el hilo principal; ya no). Navegación con historial (D-134). El informe de Diagnóstico trae el último cierre inesperado. Guía `docs/fase8/PRUEBAS-dev31.md`.
 - **Hecho en dev32:** Buscar recuerda el texto, el filtro y la posición al volver con Atrás (cada pestaña guarda su estado, como Biblioteca).
 - Detección de MQA (D-31) y widgets. (Android Auto se adelantó a la dev32, D-136.)
-- **Quad DAC de LG directo (D-137):** dev33 trae la prueba (Diagnóstico › Salida directa del teléfono). Si funciona, la salida «Quad DAC · directo» en el motor.
+- **Quad DAC de LG directo (D-137, D-138):** la prueba funcionó en el G7 (24/96 directo, dev33). dev34: la salida «Quad DAC · directo» en el motor, con respaldo a la salida normal. Falta probarla en el V50.
+- **Bluetooth (a conversar):** códec y sus propiedades, perfil por audífono que se aplique solo al conectarlo.
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 

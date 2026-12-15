@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -30,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import app.nimbeat.engine.AndroidMixer
+import app.nimbeat.engine.DIRECT_RATES
+import app.nimbeat.engine.DirectProbe
 import app.nimbeat.engine.NativeEngine
 import app.nimbeat.engine.UsbDac
 import app.nimbeat.remote.MediaServer
@@ -95,6 +98,7 @@ class Player(private val context: Context) {
         RATE_MISMATCH("El DAC no confirmó la frecuencia", Tone.WARN),
         CLOCK_INVALID("El reloj del DAC no quedó válido", Tone.WARN),
         MIXED("Mezclado por Android", Tone.NEUTRAL),
+        DIRECT("Directo al Quad DAC", Tone.GOOD),
         REMOTE_ORIGINAL("Archivo original al equipo", Tone.GOOD),
         REMOTE_PCM("PCM sin cambios al equipo", Tone.GOOD),
         REMOTE_CONVERTED("Convertido para el equipo", Tone.NEUTRAL),
@@ -157,6 +161,18 @@ class Player(private val context: Context) {
     var exclusiveVolume by mutableStateOf(1f); private set
     var androidVolume by mutableStateOf(1f); private set
     var autoExclusive by mutableStateOf(false); private set   // Automático ya pasó a exclusivo (hasta reconectar)
+
+    /**
+     * Salida directa al DAC del teléfono (D-138): en un LG con Quad DAC (Android 9 a 11), con audífonos con cable, el audio
+     * va al DAC sin el mezclador de Android. [quadDacPhone]: este teléfono lo declara. [quadDirect]: el usuario la quiere
+     * (encendida por defecto). [directNow]: suena así ahora. [directNote]: por qué no se usó la última vez (o null).
+     */
+    var quadDacPhone: Boolean = Build.MANUFACTURER.equals("LGE", ignoreCase = true) && Build.VERSION.SDK_INT in 28..30 &&
+        runCatching { DirectProbe.property("persist.product.lge.hifiquaddac") == "true" }.getOrDefault(false)
+        internal set   // las pruebas lo encienden
+    var quadDirect by mutableStateOf(true); private set
+    var directNow by mutableStateOf(false); private set
+    var directNote by mutableStateOf<String?>(null); private set
     var playing by mutableStateOf(false); private set
     var paused by mutableStateOf(false); private set
     var busy by mutableStateOf(false); private set
@@ -306,6 +322,7 @@ class Player(private val context: Context) {
         pauseOnOtherApp = prefs.getBoolean("pauseOnOtherApp", true)
         resumeAfterInterruption = prefs.getBoolean("resumeAfterInterruption", true)
         pauseOnDisconnect = prefs.getBoolean("pauseOnDisconnect", true)
+        quadDirect = prefs.getBoolean("quadDirect", true)
         runCatching { JSONObject(prefs.getString("dacs", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> knownDacs[k] = o.getString(k) } }
         runCatching { JSONObject(prefs.getString("names", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> names[k] = o.getString(k) } }
         prefs.getString("foldedKinds", "")!!.split(',').filter { it.isNotBlank() }.forEach { foldedKinds += it }
@@ -865,6 +882,7 @@ class Player(private val context: Context) {
         if (playing) add("Detenido", liveSummary())
         playing = false
         playingOutput = null
+        directNow = false
         volumeControl = VolumeControl.NONE
         setPausedState(false)
         if (wakeLock.isHeld) wakeLock.release()
@@ -938,6 +956,15 @@ class Player(private val context: Context) {
                 if (wasPlaying && index >= 0 && target == null) fullStart(index, at)
             }
         }
+    }
+
+    /** Usar o no la salida directa al Quad DAC (D-138). Si suena por los audífonos con cable, se reabre en el mismo punto. */
+    fun changeQuadDirect(on: Boolean) {
+        if (on == quadDirect) return
+        quadDirect = on
+        prefs.edit().putBoolean("quadDirect", on).apply()
+        if (!on) directNote = null
+        if (localKey == WIRED) reopenHere(if (on) "Quad DAC directo: encendido" else "Quad DAC directo: apagado")
     }
 
     fun setDsdPreference(d: DsdPref) {
@@ -1175,7 +1202,7 @@ class Player(private val context: Context) {
         clips = 0
         nextQueuedFor = -1
         gaplessNext = null
-        val ok = if (!deviceKey.startsWith("usb:")) startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+        val ok = if (!deviceKey.startsWith("usb:")) startPhone(src)
         else when (output) {
             Output.AUTO -> startAuto(src)
             Output.EXCLUSIVE -> startExclusive(src)
@@ -1183,6 +1210,45 @@ class Player(private val context: Context) {
             Output.SYSTEM -> startAndroid(src, shared = false, auto = false)
         }
         if (ok) queueNext(index)
+        return ok
+    }
+
+    /**
+     * Las salidas del teléfono (altavoz, con cable, Bluetooth). Con audífonos con cable en un LG con Quad DAC, primero la
+     * salida directa (D-138); si Android no la da (otra app la tiene, un efecto activo), la normal, y se dice por qué.
+     */
+    private suspend fun startPhone(src: Source): Boolean {
+        if (!(quadDacPhone && quadDirect && localKey == WIRED)) {
+            directNote = null
+            return startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+        }
+        // Las frecuencias de la salida directa: lo demás lo remuestrea Nimbeat; el DSD va a PCM. Si al final suena por la
+        // salida normal, el motor ya quedó preparado así (Android mezcla igual).
+        val w = prepare(NativeEngine.DsdMode.DOP, DIRECT_RATES, dsdToPcm = true) ?: return false
+        val r = withContext(Dispatchers.IO) { JSONObject(engine.directStart()) }
+        if (!r.has("error")) {
+            directNote = null
+            add("Salida · Quad DAC directo", "Cable: ${w.toString(2)}\nDirecta: ${r.toString(2)}")
+            lastWire = w; lastUsb = null; lastAaudio = r; lastMix = null
+            conversion = w.optString("conversion")
+            directNow = true
+            began(Output.SYSTEM)
+            setupVolume(w)
+            path = buildPath(src)
+            volumeNote()
+            return true
+        }
+        val reason = r.optString("reason")
+        add("Quad DAC directo: no se pudo", "$reason: ${r.optString("error")}")
+        directNote = when (reason) {
+            "busy" -> "Otra app tiene tomado el Quad DAC directo (por ejemplo LG Music, aunque esté en pausa) o hay un efecto de sonido activo. " +
+                "Suena por el mezclador de Android: cierra esa app y vuelve a reproducir."
+            "rate" -> "El Quad DAC directo no corre a ${khz(w.getInt("sampleRate"))}: suena por el mezclador de Android."
+            "unavailable" -> "Este teléfono no permite la salida directa (${r.optString("error")}): suena por el mezclador de Android."
+            else -> "Android no aceptó la salida directa (${r.optString("error")}): suena por el mezclador de Android."
+        }
+        val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
+        if (ok) directNote?.let { warning = it }
         return ok
     }
 
@@ -1247,7 +1313,7 @@ class Player(private val context: Context) {
             return false
         }
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
-        lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null
+        lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
         conversion = w.optString("conversion")
         began(Output.EXCLUSIVE)
         setupVolume(w)
@@ -1260,7 +1326,7 @@ class Player(private val context: Context) {
      * En Automático ([auto]) no se convierte nada: lo que no cabe hace que la salida se reabra en exclusivo.
      * Sistema: Android elige el dispositivo y remuestrea si quiere; el DSD se convierte a PCM.
      */
-    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean, deviceIdOverride: Int = 0): Boolean {
+    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean, deviceIdOverride: Int = 0, prepared: JSONObject? = null): Boolean {
         val dev = if (shared) usbDacDevice() else null
         if (shared && dev == null) {
             fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
@@ -1268,7 +1334,7 @@ class Player(private val context: Context) {
             return false
         }
         val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
-        val w = prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
+        val w = prepared ?: prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
         conversion = w.optString("conversion")
         val rate = w.getInt("sampleRate")
         var outcome: AndroidMixer.Outcome? = null
@@ -1294,7 +1360,7 @@ class Player(private val context: Context) {
             return false
         }
         add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
-        lastWire = w; lastUsb = null; lastAaudio = r; lastMix = outcome
+        lastWire = w; lastUsb = null; lastAaudio = r; lastMix = outcome; directNow = false
         began(if (shared) Output.SHARED else Output.SYSTEM)
         setupVolume(w)
         path = buildPath(src)
@@ -1506,7 +1572,17 @@ class Player(private val context: Context) {
                 val a = s.optJSONObject("android")
                 if (a != null) {
                     xruns = a.optInt("xruns")
-                    sb.append("AAudio ${a.optInt("sampleRate")} Hz ${a.optString("format")} · dispositivo ${a.optInt("deviceId")} · ráfaga ${a.optInt("framesPerBurst")} · búfer ${a.optInt("bufferFrames")} · xruns $xruns")
+                    if (a.optBoolean("direct")) sb.append("Quad DAC directo · salida ${a.optInt("output")} a ${a.optInt("sampleRate")} Hz ${a.optString("format")} · " +
+                        "dispositivo ${a.optInt("deviceId")} · búfer ${a.optInt("bufferFrames")} · cortes $xruns")
+                    else sb.append("AAudio ${a.optInt("sampleRate")} Hz ${a.optString("format")} · dispositivo ${a.optInt("deviceId")} · ráfaga ${a.optInt("framesPerBurst")} · búfer ${a.optInt("bufferFrames")} · xruns $xruns")
+                    if (a.optBoolean("direct") && (a.optBoolean("disconnected") || a.has("writeError"))) {
+                        // Se desconectaron los audífonos (o se reinició el audio de Android): sigue en la salida que toque.
+                        add("Quad DAC directo cerrado", "Android cerró la salida directa (error ${a.optInt("writeError")})")
+                        delay(500)
+                        syncDevice()
+                        reopenHere("Salida directa cerrada")
+                        return
+                    }
                     if (a.optBoolean("disconnected")) {
                         fail("La salida de Android se desconectó. Reproducción detenida.")
                         ops.withLock { stopLocked() }
@@ -1662,11 +1738,26 @@ class Player(private val context: Context) {
                     Level.RESAMPLED_NIMBEAT -> "Android no ofrece ${khz(src.sampleRate)} para este DAC: Nimbeat remuestrea con soxr en muy alta calidad y Android ya no vuelve a hacerlo."
                     else -> null
                 }
+            } else if (a?.optBoolean("direct") == true) {
+                stages += Stage("Android", "Sin mezclador: salida directa ${a.optInt("output")} a ${khz(actual)}")
+                stages += Stage("Volumen", "Volumen de Android al ${androidPercent()} %: lo aplica el sistema de LG en el Quad DAC.")
+                stages += Stage("Salida", "Quad DAC de $deviceLabel · PCM 24 bit / ${khz(actual)}")
+                level = when {
+                    dsdPcm -> Level.DSD_TO_PCM
+                    resampled -> Level.RESAMPLED_NIMBEAT
+                    else -> Level.DIRECT
+                }
+                note = when (level) {
+                    Level.DSD_TO_PCM -> "El Quad DAC no recibe DSD: Nimbeat lo convierte a PCM y va directo, sin el mezclador de Android."
+                    Level.RESAMPLED_NIMBEAT -> "El Quad DAC directo no admite ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr y va directo, sin el mezclador de Android."
+                    else -> "Android no mezcla ni remuestrea: llega al Quad DAC en 24 bit a ${khz(actual)}. El volumen lo aplica el sistema de LG " +
+                        "en el DAC; como Nimbeat no puede comprobar ese último tramo, no dice bit-perfect."
+                }
             } else {
                 val where = if (localDeviceId != 0) "$deviceLabel (elegida)" else "Android elige el dispositivo (ahora: $deviceLabel)"
                 stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
                 level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
-                note = if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
+                note = directNote ?: if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
                     else "Android mezcla con las otras apps y puede remuestrear."
             }
         }
@@ -2314,7 +2405,7 @@ class Player(private val context: Context) {
             b < 0 -> "Derecha ${Math.round(-b * 100)} % más baja"
             else -> "Izquierda ${Math.round(b * 100)} % más baja"
         }
-        private val BIT_PERFECT_LEVELS = setOf(Level.PATH_BIT_PERFECT, Level.BIT_PERFECT_REQUESTED, Level.NO_RESAMPLING, Level.DIGITAL_VOLUME)
+        private val BIT_PERFECT_LEVELS = setOf(Level.PATH_BIT_PERFECT, Level.BIT_PERFECT_REQUESTED, Level.NO_RESAMPLING, Level.DIGITAL_VOLUME, Level.DIRECT)
         fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(Locale("es"), hz / 1000.0)
         fun time(s: Double): String {
             val t = s.toLong().coerceAtLeast(0)
