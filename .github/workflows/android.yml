@@ -61,6 +61,12 @@ jobs:
         run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --console=plain
 
       - name: Compilar APKs
+        # Claves de cliente de Tidal (D-132), opcionales: sin los secretos el APK sale con Tidal desactivado.
+        env:
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
         run: ./gradlew :app:assembleRelease :lab:assembleRelease --console=plain
 
       - uses: actions/upload-artifact@v4

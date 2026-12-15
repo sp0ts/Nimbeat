@@ -85,12 +85,19 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
     }
     val local = sources.filter { it.kind == SourceKind.LOCAL }
     val cloud = sources.filter { it.kind != SourceKind.LOCAL }
+    val tidal by library.tidal.state.collectAsState()
+    val optionsOf = { s: SourceRow -> if (s.kind == SourceKind.TIDAL) SettingsPage.Tidal else SettingsPage.Source(s.id) }
     SubPage("Fuentes y cuentas", onBack, step = "01",
         subtitle = "De dónde sale tu música. Nimbeat lee las etiquetas y arma la biblioteca; los archivos no se tocan.") {
         if (local.isNotEmpty()) item { SectionLabel("En el teléfono", Modifier.padding(top = 0.dp)) }
-        local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(SettingsPage.Source(s.id)) }, onReconnect = connectDropbox) } }
-        if (cloud.isNotEmpty()) item { SectionLabel("Nube", Modifier.padding(top = 0.dp)) }
-        cloud.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(SettingsPage.Source(s.id)) }, onReconnect = connectDropbox) } }
+        local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = connectDropbox) } }
+        if (cloud.isNotEmpty()) item { SectionLabel("Nube y streaming", Modifier.padding(top = 0.dp)) }
+        cloud.forEach { s ->
+            item(key = s.id) {
+                SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) },
+                    onReconnect = { if (s.kind == SourceKind.TIDAL) open(SettingsPage.TidalLogin) else connectDropbox() })
+            }
+        }
         item {
             when (val l = login) {
                 DropboxConnector.State.Waiting -> NbCard(padding = 12.dp) {
@@ -114,9 +121,10 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 AddButton("Agregar carpeta del teléfono", { picker.launch(null) })
                 AddButton("Conectar Dropbox", connectDropbox)
+                if (tidal.available && !tidal.connected) AddButton("Conectar Tidal", { open(SettingsPage.TidalLogin) })
                 if (login is DropboxConnector.State.Failed) Actions { TextAction("Cerrar el aviso", { library.dropbox.reset() }) }
                 if (sources.size > 1) Actions { TextAction("Actualizar todo", { library.scanAll() }) }
-                Text("Servidores (Navidrome, Jellyfin, Plex), OneDrive y Google Drive llegan en la fase 7.",
+                Text("Servidores (Navidrome, Jellyfin, Plex), OneDrive y Google Drive llegan más adelante en la fase 7.",
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -128,10 +136,15 @@ private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.pha
     ScanState.Phase.READING -> "Leyendo etiquetas: ${scan.done} de ${scan.total}"
     ScanState.Phase.DONE -> "Listo: ${scan.detail}" + if (scan.total > 0) " (${scan.total} leídos)" else " (sin cambios)"
     ScanState.Phase.CANCELLED, ScanState.Phase.ERROR -> scan.detail
-    null -> "${thousands(s.files)} archivos" + (s.lastError?.let { " · último error: $it" } ?: "")
+    null -> (if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else "${thousands(s.files)} archivos") +
+        (s.lastError?.let { " · último error: $it" } ?: "")
 }
 
-private fun sourceTitle(s: SourceRow) = if (s.kind == SourceKind.LOCAL) s.name else "Dropbox · ${s.name}"
+private fun sourceTitle(s: SourceRow) = when (s.kind) {
+    SourceKind.LOCAL -> s.name
+    SourceKind.TIDAL -> "Tidal"
+    else -> "Dropbox · ${s.name}"
+}
 
 @Composable
 private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptions: () -> Unit, onReconnect: () -> Unit) {
@@ -146,17 +159,20 @@ private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptio
     }
 }
 
-private fun needsReconnect(s: SourceRow, scan: ScanState?) =
-    s.kind == SourceKind.DROPBOX && scan?.running != true && (s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT)
+private fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != true && when (s.kind) {
+    SourceKind.DROPBOX -> s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT
+    SourceKind.TIDAL -> (scan?.detail ?: s.lastError)?.contains("caducó") == true
+    else -> false
+}
 
 @Composable
 private fun SourceHeading(s: SourceRow) {
-    val cloud = s.kind != SourceKind.LOCAL
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(if (cloud) LineIcons.Cloud else LineIcons.Phone, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(22.dp))
+        Icon(kindIcon(s.kind), null, tint = kindColor(s.kind), modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f)) {
             Text(sourceTitle(s), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (cloud) s.root.ifEmpty { "/" } else "Carpeta del teléfono", fontFamily = Mono, fontSize = 11.sp, color = Nb.muted,
+            Text(when (s.kind) { SourceKind.LOCAL -> "Carpeta del teléfono"; SourceKind.TIDAL -> "Tu cuenta · streaming"; else -> s.root.ifEmpty { "/" } },
+                fontFamily = Mono, fontSize = 11.sp, color = Nb.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -166,9 +182,9 @@ private fun SourceHeading(s: SourceRow) {
 private fun ScanLines(s: SourceRow, scan: ScanState?) {
     Text(scanStatus(s, scan), fontSize = 13.sp, color = if (scan?.phase == ScanState.Phase.ERROR) Nb.warn else Nb.soft)
     if (scan?.phase == ScanState.Phase.READING && scan.total > 0) {
-        ThinProgress(scan.done.toFloat() / scan.total, color = if (s.kind == SourceKind.LOCAL) Nb.phone else Nb.cloud)
+        ThinProgress(scan.done.toFloat() / scan.total, color = kindColor(s.kind))
         Text("Los álbumes aparecen mientras se leen. Si se corta, sigue donde quedó.", fontSize = 12.sp, color = Nb.muted)
-    } else if (scan?.running == true) ThinProgress(null, color = if (s.kind == SourceKind.LOCAL) Nb.phone else Nb.cloud)
+    } else if (scan?.running == true) ThinProgress(null, color = kindColor(s.kind))
 }
 
 /** 01 › una fuente: su estado, cómo se organiza (D-122) y quitarla. */

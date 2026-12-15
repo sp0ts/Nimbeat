@@ -60,6 +60,8 @@ object Nb {
     val danger = Color(0xFFF2A0A0)
     val cloud = Color(0xFF6C9CF2)
     val phone = Color(0xFF7FD18F)
+    /** Tidal (D-132): sigla TD en un gris claro, sin logo. */
+    val tidal = Color(0xFFE9E6EF)
     val line = Color(0x14FFFFFF)
 }
 

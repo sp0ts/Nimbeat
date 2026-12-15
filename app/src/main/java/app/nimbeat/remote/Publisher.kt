@@ -55,7 +55,8 @@ class Publisher(
         val base = "http://$ip:${server.port}"
         val ext = song.fileName.substringAfterLast('.', "").lowercase()
         val (src, size) = probe(song.uri, ext)
-        val plan = Formats.plan(src, renderer.caps, forceConvert)
+        // Tidal (D-132): el audio llega en otro envase (MP4 por segmentos) y su dirección caduca; se entrega convertido.
+        val plan = Formats.plan(src, renderer.caps, forceConvert ?: if (song.uri.scheme == "tidal") "Tidal se entrega convertido" else null)
         val art = artPath(song)?.let { "$base$it" }
         val item = when (plan) {
             is Formats.Plan.Original -> {

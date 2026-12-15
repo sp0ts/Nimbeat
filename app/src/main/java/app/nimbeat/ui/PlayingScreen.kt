@@ -298,7 +298,7 @@ private fun LikeButton(library: Library, trackId: Long) {
     val liked by remember(trackId) { library.dao.likedFlow(trackId) }.collectAsState(false)
     val scope = rememberCoroutineScope()
     IconTap(if (liked) HeartFilled else LineIcons.Heart, if (liked) "Quitar de Me gusta" else "Me gusta", {
-        scope.launch(Dispatchers.IO) { if (liked) library.dao.unlike(trackId) else library.dao.like(trackId, System.currentTimeMillis()) }
+        library.setLiked(trackId, !liked)
     }, tint = if (liked) Like else Nb.text)
 }
 
@@ -314,12 +314,13 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     val src = player.source
     val level = player.path?.level
     val color = level?.let { toneColor(it.tone) } ?: Nb.muted
-    val cloud = copy != null && copy.sourceKind != SourceKind.LOCAL && !copy.offline
+    val kind = sourceKindOf(track)
     val from = when {
-        copy == null || copy.sourceKind == SourceKind.LOCAL -> "Teléfono"
-        copy.offline -> "Descargada"
-        else -> "Dropbox"
+        copy?.offline == true -> "Descargada"
+        else -> kindName(kind)
     }
+    val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
+    val fromColor = if (copy?.offline == true) Nb.phone else kindColor(kind)
     val format = copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
     val res = when {
         src?.dsd == true -> "DSD${src.dsdMultiple}"
@@ -338,7 +339,7 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
             .semantics { contentDescription = "Ruta de señal: ${level?.label ?: "sin datos"}" }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (cloud) LineIcons.Cloud else LineIcons.Phone, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(16.dp))
+        Icon(fromIcon, null, tint = fromColor, modifier = Modifier.size(16.dp))
         Text(from, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
         Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
         Text(listOfNotNull(format, res).joinToString(" "), fontSize = 11.sp, fontFamily = Mono, color = Nb.text, maxLines = 1)
@@ -393,8 +394,13 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
-/** "Dropbox · /Soda Stereo/Canción Animal", "Descargada de Dropbox · …", "Teléfono · Música/…". */
+/** El tipo de fuente de lo que suena: la copia elegida o, para el catálogo de Tidal, el esquema tidal://. */
+internal fun sourceKindOf(track: Player.Track): String =
+    track.info?.copy?.sourceKind ?: if (track.uri.scheme == "tidal") SourceKind.TIDAL else SourceKind.LOCAL
+
+/** "Dropbox · /Soda Stereo/Canción Animal", "Descargada de Dropbox · …", "Teléfono · Música/…", "Tidal · streaming, sin descarga". */
 private fun origin(track: Player.Track): String {
+    if (sourceKindOf(track) == SourceKind.TIDAL) return "Tidal · streaming, sin descarga"
     val c = track.info?.copy ?: return "Teléfono" + (track.folder.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
     val folder = "/" + c.path.substringBeforeLast('/', "")
     return when {
@@ -511,7 +517,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
             NbCard(spacing = 6.dp) {
                 Text("Archivo", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                 Text(origin(track), fontSize = 13.sp, color = Nb.soft)
-                track.info?.copy?.let { c ->
+                track.info?.copy?.takeIf { it.sourceKind != SourceKind.TIDAL }?.let { c ->
                     Text(c.path.substringAfterLast('/'), fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
                     if (c.size > 0) Text("${megabytes(c.size)} · ${c.format}", fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
                 }

@@ -113,6 +113,7 @@ internal fun originName(origin: String) = when (origin) {
     PlaylistOrigin.SPOTIFY -> "Spotify"
     PlaylistOrigin.APPLE -> "Apple Music"
     PlaylistOrigin.TIDAL -> "Tidal"
+    PlaylistOrigin.TIDAL_SYNC -> "tu cuenta de Tidal"
     PlaylistOrigin.M3U -> "M3U"
     PlaylistOrigin.PLS -> "PLS"
     "CSV" -> "CSV"
@@ -122,7 +123,7 @@ internal fun originName(origin: String) = when (origin) {
 private fun originColor(origin: String) = when (origin) {
     PlaylistOrigin.SPOTIFY -> Color(0xFF1ED760)
     PlaylistOrigin.APPLE -> Color(0xFFFA586A)
-    PlaylistOrigin.TIDAL -> Color(0xFFECE8F4)
+    PlaylistOrigin.TIDAL, PlaylistOrigin.TIDAL_SYNC -> Nb.tidal
     else -> Nb.accent
 }
 
@@ -346,6 +347,10 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
     val missing = list.count { it.trackId == null }
     val totalMs = list.sumOf { it.durationMs }
     val ids = trackIds.distinct()
+    // Playlists de tu cuenta de Tidal (D-132): se actualizan solas desde Tidal y no se editan aquí.
+    val readOnly = p != null && PlaylistOrigin.readOnly(p.origin)
+    val uiScope = rememberCoroutineScope()
+    val duplicate = { uiScope.launch { actions.open(Page.PlaylistEdit(pl.duplicate(id))) }; Unit }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "header") {
@@ -359,10 +364,11 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                         DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
                             DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                             DropdownMenuItem({ Text("Agregar a otra playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty())
-                            DropdownMenuItem({ Text("Editar", color = Nb.text) }, { menu = false; actions.open(Page.PlaylistEdit(id)) })
+                            if (readOnly) DropdownMenuItem({ Text("Duplicar para editar", color = Nb.text) }, { menu = false; duplicate() })
+                            else DropdownMenuItem({ Text("Editar", color = Nb.text) }, { menu = false; actions.open(Page.PlaylistEdit(id)) })
                             if (p != null && PlaylistOrigin.isLink(p.origin))
                                 DropdownMenuItem({ Text("Actualizar desde el enlace", color = Nb.text) }, { menu = false; actions.open(Page.PlaylistUpdate(id)) })
-                            DropdownMenuItem({ Text("Borrar playlist", color = Nb.danger) }, { menu = false; confirmDelete = true })
+                            if (!readOnly) DropdownMenuItem({ Text("Borrar playlist", color = Nb.danger) }, { menu = false; confirmDelete = true })
                         }
                     }
                 }
@@ -382,7 +388,8 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                         .padding(start = 10.dp, end = if (link) 6.dp else 12.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(originColor(p.origin)))
-                        Text("Desde ${originName(p.origin)}" + (relativeDay(if (link) p.refreshedAt else p.createdAt).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
+                        Text("Desde ${originName(p.origin)}" + (if (readOnly) " · se actualiza sola" else "") +
+                            (relativeDay(if (link || readOnly) p.refreshedAt else p.createdAt).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
                             fontSize = 12.sp, color = Nb.soft)
                         if (link) Icon(LineIcons.Refresh, null, tint = Nb.accent, modifier = Modifier.size(16.dp))
                     }
@@ -390,10 +397,24 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                 Row(Modifier.padding(top = 16.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     PillButton("Reproducir", TransportIcons.Play, { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
                     PillButton("Aleatorio", LineIcons.Shuffle, { actions.play(ids, 0, true) }, filled = false, enabled = ids.isNotEmpty())
+                    val editLabel = if (readOnly) "Duplicar para editar" else "Editar la playlist"
                     Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, Nb.line.copy(alpha = .3f), CircleShape).background(Nb.surface)
-                        .clickable(onClickLabel = "Editar la playlist") { actions.open(Page.PlaylistEdit(id)) }
-                        .semantics { contentDescription = "Editar la playlist" }, contentAlignment = Alignment.Center) {
+                        .clickable(onClickLabel = editLabel) { if (readOnly) duplicate() else actions.open(Page.PlaylistEdit(id)) }
+                        .semantics { contentDescription = editLabel }, contentAlignment = Alignment.Center) {
                         Icon(LineIcons.Edit, null, tint = Nb.text, modifier = Modifier.size(18.dp))
+                    }
+                }
+                if (readOnly) Text("Es de tu cuenta de Tidal y se actualiza sola. Para cambiarla, usa Duplicar para editar o edítala en Tidal.",
+                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 6.dp))
+                val kinds = remember(looks) { looks.values.mapNotNull { l -> l.copies.firstOrNull { it.plays }?.kind }.groupingBy { it }.eachCount() }
+                if (kinds.size > 1) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(SourceKind.LOCAL, SourceKind.DROPBOX, SourceKind.TIDAL).forEach { k ->
+                        kinds[k]?.let { n ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                SourceMark(k); Text(thousands(n), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)
+                            }
+                        }
                     }
                 }
             }
@@ -403,7 +424,7 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                 prefer = !prefer; library.preferQuality = prefer
             }
         }
-        if (list.isEmpty()) item {
+        if (list.isEmpty() && !readOnly) item {
             NbCard(Modifier.padding(16.dp), spacing = 8.dp) {
                 Text("Playlist vacía", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                 Text("Agrega canciones de tu biblioteca. También puedes usar \"Agregar a playlist\" desde el menú ⋮ de cualquier canción o álbum.",
@@ -414,8 +435,8 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
         val shown = if (onlyMissing) list.withIndex().filter { it.value.trackId == null } else list.withIndex().toList()
         items(shown, key = { it.value.id }) { (_, item) ->
             PlaylistSongRow(item, item.trackId?.let(looks::get),
-                onPlay = { item.trackId?.let { t -> actions.play(ids, ids.indexOf(t).coerceAtLeast(0), false) } ?: run { linking = item } },
-                onLink = { linking = item }, onRemove = { pl.remove(item.id) }, actions = actions)
+                onPlay = { item.trackId?.let { t -> actions.play(ids, ids.indexOf(t).coerceAtLeast(0), false) } ?: run { if (!readOnly) linking = item } },
+                onLink = { linking = item }, onRemove = { pl.remove(item.id) }, actions = actions, readOnly = readOnly)
         }
     }
     if (confirmDelete) AlertDialog(
@@ -468,7 +489,13 @@ private fun CoverageCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(TransportIcons.Play, null, tint = Nb.accent, modifier = Modifier.size(12.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (prefer) "Suena la copia de mejor calidad" else "Suena la copia del teléfono", fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+            val kinds = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.kind }
+            val onlyTidal = kinds.isNotEmpty() && kinds.all { it == SourceKind.TIDAL }
+            Text(when {
+                onlyTidal -> "Todas suenan desde Tidal, por streaming"
+                prefer -> "Suena la copia de mejor calidad"
+                else -> "Suena la copia del teléfono"
+            }, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
             Text("Cambiar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Cambiar qué copia suena", onClick = onChangePrefer).padding(4.dp))
         }
@@ -508,6 +535,7 @@ private fun RowThumb(look: Library.TrackLook?, missing: Boolean, size: Dp = 48.d
 @Composable
 private fun PlaylistSongRow(
     item: PlaylistItemRow, look: Library.TrackLook?, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit, actions: SongActions,
+    readOnly: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val found = item.trackId != null
@@ -546,8 +574,10 @@ private fun PlaylistSongRow(
                     DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(t)) })
                     DropdownMenuItem({ Text("Agregar a otra playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(t)) })
                 }
-                DropdownMenuItem({ Text(if (found) "Cambiar la canción vinculada…" else "Buscar en tu biblioteca…", color = Nb.text) }, { menu = false; onLink() })
-                DropdownMenuItem({ Text("Quitar de la playlist", color = Nb.danger) }, { menu = false; onRemove() })
+                if (!readOnly) {
+                    DropdownMenuItem({ Text(if (found) "Cambiar la canción vinculada…" else "Buscar en tu biblioteca…", color = Nb.text) }, { menu = false; onLink() })
+                    DropdownMenuItem({ Text("Quitar de la playlist", color = Nb.danger) }, { menu = false; onRemove() })
+                }
             }
         }
     }
@@ -568,7 +598,7 @@ private fun CopyPill(c: Library.TrackCopy) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (c.plays) Text("▶", fontSize = 8.sp, color = Nb.accent)
-        Box(Modifier.size(6.dp).clip(CircleShape).background(if (c.cloud) Nb.cloud else Nb.phone))
+        Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(c.kind)))
         Text(c.source + (if (detail.isNotEmpty()) " · $detail" else "") + (if (c.downloaded) " ↓" else ""), fontFamily = Mono, fontSize = 10.sp,
             color = if (c.plays) Nb.text else Nb.soft, maxLines = 1)
     }
@@ -859,7 +889,8 @@ internal fun NbTextField(
 /** Elegir a qué playlist agregar canciones, o crear una nueva con ellas. */
 @Composable
 internal fun AddToPlaylistDialog(library: Library, ids: List<Long>, onDismiss: () -> Unit) {
-    val rows by remember { library.playlists.all() }.collectAsState(emptyList())
+    // Las playlists de tu cuenta de Tidal no se editan aquí (D-132).
+    val rows by remember { library.playlists.all().map { l -> l.filterNot { PlaylistOrigin.readOnly(it.origin) } } }.collectAsState(emptyList())
     val arts by remember { library.dao.playlistArts().map(::groupArts) }.collectAsState(emptyMap())
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }

@@ -54,6 +54,9 @@ sealed interface SettingsPage {
     data object Main : SettingsPage
     data object Sources : SettingsPage
     data class Source(val id: Long) : SettingsPage
+    /** 01 › Tidal (D-132) y su inicio de sesión. */
+    data object Tidal : SettingsPage
+    data object TidalLogin : SettingsPage
     data object Library : SettingsPage
     data object Storage : SettingsPage
     data object Playback : SettingsPage
@@ -74,6 +77,8 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Main -> SettingsMain(library, player, open)
         SettingsPage.Sources -> SourcesPage(library, back, open)
         is SettingsPage.Source -> SourcePage(library, page.id, back)
+        SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) })
+        SettingsPage.TidalLogin -> TidalLoginPage(library, back, onDone = back)
         SettingsPage.Library -> LibrarySettingsPage(library, ui, back, onSources = { open(SettingsPage.Sources) })
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(library, player, back)
@@ -82,7 +87,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
         SettingsPage.AutoEq -> AutoEqPage(player, back)
         SettingsPage.Appearance -> AppearancePage(ui, back)
-        SettingsPage.Diagnostics -> DiagnosticsPage(player, back, onCopy, onShare)
+        SettingsPage.Diagnostics -> DiagnosticsPage(player, library.tidal.diagnostics.collectAsState().value, back, onCopy, onShare)
         SettingsPage.About -> AboutPage(back)
     }
 }
@@ -93,6 +98,7 @@ private class Entry(val title: String, val where: String, val words: String, val
 private val INDEX = listOf(
     Entry("Agregar carpeta del teléfono", "01 Fuentes y cuentas", "fuente local almacenamiento escanear", SettingsPage.Sources),
     Entry("Conectar Dropbox", "01 Fuentes y cuentas", "nube cuenta login escanear actualizar", SettingsPage.Sources),
+    Entry("Tidal", "01 Fuentes y cuentas", "streaming cuenta conectar me gusta favoritos calidad hi-res sincronizar", SettingsPage.Tidal),
     Entry("Organizar por etiquetas o carpetas", "01 Fuentes y cuentas › una fuente", "carpetas etiquetas tags rapido", SettingsPage.Sources),
     Entry("Portada de la carpeta o incrustada", "01 Fuentes y cuentas › una fuente", "cover caratula imagen arte", SettingsPage.Sources),
     Entry("Artistas del álbum o de cada canción", "02 Biblioteca", "artista invitados aparece en featuring", SettingsPage.Library),
@@ -174,7 +180,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
         item {
             val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
             val nodes = listOf(
-                Node("01", "Fuentes y cuentas", sources.joinToString { if (it.kind == SourceKind.LOCAL) "Teléfono" else "Dropbox" }.ifEmpty { "Agrega carpetas del teléfono o Dropbox" }, SettingsPage.Sources),
+                Node("01", "Fuentes y cuentas", sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { "Agrega carpetas del teléfono, Dropbox o Tidal" }, SettingsPage.Sources),
                 Node("02", "Biblioteca", "Artistas, al abrir, canciones repetidas", SettingsPage.Library),
                 Node("03", "Descargas y caché", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),

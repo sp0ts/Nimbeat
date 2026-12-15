@@ -47,10 +47,10 @@ internal fun LibraryTiles(
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LibraryTile(LineIcons.Unified, Nb.accent, "Unificada", "Todas", plural(total, "canción", "canciones"), selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
-            val cloud = s.kind != SourceKind.LOCAL
             LibraryTile(
-                if (cloud) LineIcons.Cloud else LineIcons.Phone, if (cloud) Nb.cloud else Nb.phone,
-                tileTitle(s), tileFolder(s), plural(s.files, "archivo", "archivos"), selected == s.id, scans[s.id]?.takeIf { it.running },
+                kindIcon(s.kind), kindColor(s.kind), tileTitle(s), tileFolder(s),
+                if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else plural(s.files, "archivo", "archivos"),
+                selected == s.id, scans[s.id]?.takeIf { it.running },
             ) { onSelect(s.id) }
         }
         LibraryTile(LineIcons.Plus, Nb.muted, "Agregar", "Fuente", "", false, null, dashed = true, onClick = onAdd)
@@ -87,13 +87,27 @@ private fun LibraryTile(
     }
 }
 
-/** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
-private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: if (s.kind == SourceKind.DROPBOX) "Dropbox" else if (s.kind == SourceKind.LOCAL) "Teléfono" else s.kind.lowercase().replaceFirstChar { it.uppercase() }
-private fun tileFolder(s: SourceRow) = if (s.kind == SourceKind.DROPBOX) s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" } else s.name
+/** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono", "Tidal") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
+private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: kindName(s.kind)
+private fun tileFolder(s: SourceRow) = when (s.kind) {
+    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" }
+    SourceKind.TIDAL -> "Tu cuenta"
+    else -> s.name
+}
 
-/** "Dropbox · Libreria", o el nombre de la carpeta del teléfono. */
-internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?:
-    if (s.kind == SourceKind.DROPBOX) "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') } else s.name
+/** Icono de cada tipo de fuente. */
+internal fun kindIcon(kind: String) = when (kind) {
+    SourceKind.LOCAL -> LineIcons.Phone
+    SourceKind.TIDAL -> LineIcons.Tidal
+    else -> LineIcons.Cloud
+}
+
+/** "Dropbox · Libreria", "Tidal", o el nombre de la carpeta del teléfono. */
+internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: when (s.kind) {
+    SourceKind.DROPBOX -> "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') }
+    SourceKind.TIDAL -> "Tidal"
+    else -> s.name
+}
 
 /** Filtro por calidad de la Biblioteca (D-127). */
 internal enum class QualityFilter(val label: String) {

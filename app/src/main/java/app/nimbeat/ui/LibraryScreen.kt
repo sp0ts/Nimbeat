@@ -100,6 +100,10 @@ sealed interface Page {
     data object Liked : Page
     /** Importar por enlace (D-131); [link] llega al compartir desde Spotify, Apple Music o Tidal. */
     data class Import(val link: String = "") : Page
+    /** Catálogo de Tidal (D-132): un álbum, un artista o un mix que no tienen que estar en la biblioteca. */
+    data class TidalAlbum(val id: Long, val title: String) : Page
+    data class TidalArtist(val id: Long, val name: String) : Page
+    data class TidalMix(val id: String, val title: String) : Page
 }
 
 /** Lo que se puede hacer con canciones desde cualquier lista (por id de canción). */
@@ -112,6 +116,8 @@ class SongActions(
     val playAlbums: (albumIds: List<Long>, shuffle: Boolean) -> Unit,
     /** Abre el diálogo para agregar estas canciones a una playlist. */
     val addToPlaylist: (List<Long>) -> Unit = {},
+    /** Canciones del catálogo de Tidal (D-132): las que ya están en la biblioteca suenan con su copia. */
+    val playTidal: (tracks: List<app.nimbeat.library.tidal.TTrack>, start: Int, mode: QueueMode) -> Unit = { _, _, _ -> },
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
@@ -122,18 +128,18 @@ private enum class ArtistSort(val label: String) { NAME("Nombre"), TRACKS("Más 
 
 /** Las páginas de la biblioteca con su propia pila para "atrás". */
 @Composable
-internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: MutableList<Page>, onSources: () -> Unit) {
+internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: MutableList<Page>, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     // Cada página guarda su estado (pestaña, orden, posición de la lista) al abrir otra encima: "atrás" vuelve igual.
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val page = stack.last()
-    saved.SaveableStateProvider(page.toString()) { LibraryPageContent(library, ui, actions, page, back, onSources) }
+    saved.SaveableStateProvider(page.toString()) { LibraryPageContent(library, ui, actions, page, back, onSources, onTidalSettings) }
 }
 
 @Composable
-private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongActions, page: Page, back: () -> Unit, onSources: () -> Unit) {
+private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongActions, page: Page, back: () -> Unit, onSources: () -> Unit, onTidalSettings: () -> Unit) {
     when (page) {
-        Page.Home -> LibraryHome(library, ui, actions, onSources)
+        Page.Home -> LibraryHome(library, ui, actions, onSources, onTidalSettings)
         is Page.Album -> AlbumPage(library, page.id, actions, back)
         is Page.Artist -> ArtistPage(library, page, ui.artistsPerTrack, actions, back)
         is Page.Folder -> FolderPage(library, page, actions, back)
@@ -143,17 +149,21 @@ private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongAc
         is Page.PlaylistEdit -> PlaylistEditPage(library, page.id, actions, back)
         is Page.PlaylistAdd -> PlaylistAddPage(library, page.id, back)
         is Page.PlaylistUpdate -> PlaylistUpdatePage(library, page.id, back)
+        is Page.TidalAlbum -> TidalAlbumPage(library, page, actions, back)
+        is Page.TidalArtist -> TidalArtistPage(library, page, actions, back)
+        is Page.TidalMix -> TidalMixPage(library, page, actions, back)
     }
 }
 
 @Composable
-internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit) {
+internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
     var tab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
     var albumSort by rememberSaveable { mutableStateOf(AlbumSort.ARTIST) }
     var songSort by rememberSaveable { mutableStateOf(SongSort.TITLE) }
     var artistSort by rememberSaveable { mutableStateOf(ArtistSort.NAME) }
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
     var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
+    var tidalCatalogView by rememberSaveable { mutableStateOf(false) }
 
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val known = sources ?: return   // todavía cargando: no se muestra "vacía" un instante
@@ -173,6 +183,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val regrouping by library.regrouping.collectAsState()
     val online = rememberOnline()
     val scanning = scans.entries.firstOrNull { it.value.running }
+    val tidalShown = known.firstOrNull { it.id == src }?.kind == SourceKind.TIDAL
+    val catalog = rememberTidalCatalog(library, tidalShown && tidalCatalogView)
 
     val shownAlbums = remember(albums, albumSort, onlyOffline, quality) {
         albums.filter { (!onlyOffline || it.offlineTracks >= it.tracks) && quality.accepts(it.rate, it.bits, it.dsd) }
@@ -211,7 +223,15 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
         if (known.isNotEmpty()) {
             full { LibrarySelector(known, count, src, scans, ui.selectorMenu, { ui.selectLibrary(it) }, onSources) }
-            full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
+            // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
+            if (!tidalShown) full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
+        }
+        if (tidalShown) {
+            full { TidalLibraryCard(library, tidalCatalogView, { tidalCatalogView = it }, onTidalSettings) }
+            if (tidalCatalogView) {
+                tidalCatalog(library, catalog, actions)
+                return@LazyVerticalGrid
+            }
         }
 
         // Estados: escaneando, reagrupando, sin conexión, errores (3b).
@@ -239,7 +259,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         }
 
         if (known.isEmpty()) {
-            full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono o tu Dropbox en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
+            full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono, tu Dropbox o tu cuenta de Tidal en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
             return@LazyVerticalGrid
         }
         if (count == 0 && scanning == null) {
@@ -287,11 +307,13 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             Tab.FOLDERS -> {
                 if (src == 0L) {
                     full { NoneText("Cada fuente tiene sus carpetas:") }
-                    items(known, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                    items(known.filter { it.kind != SourceKind.TIDAL }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
                         FolderLine(s.name, plural(s.files, "archivo", "archivos"), cloud = s.kind != SourceKind.LOCAL) {
                             actions.open(Page.Folder(s.id, "", s.name))
                         }
                     }
+                } else if (tidalShown) {
+                    full { NoneText("Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.") }
                 } else {
                     val children = childFolders(folders, "")
                     items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
@@ -348,7 +370,7 @@ private fun LibrarySelector(
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            current?.let { SourceDot(it.kind != SourceKind.LOCAL) }
+            current?.let { KindDot(it.kind) }
             Text(current?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
         }
@@ -357,7 +379,7 @@ private fun LibrarySelector(
             val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL }, "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
             groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                 Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
-                list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { SourceDot(s.kind != SourceKind.LOCAL) }) }
+                list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { KindDot(s.kind) }) }
             }
         }
     }
@@ -370,7 +392,7 @@ private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists:
     NbCard(spacing = 4.dp, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (source == null) Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(18.dp))
-            else SourceDot(source.kind != SourceKind.LOCAL)
+            else KindDot(source.kind)
             Text(source?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -380,6 +402,7 @@ private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists:
             when {
                 source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
                 source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
+                source.kind == SourceKind.TIDAL -> "Tu cuenta de Tidal · streaming"
                 else -> "En la nube · " + source.root.ifEmpty { "/" }
             },
             fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -469,8 +492,9 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (a.onPhone) SourceDot(cloud = false, size = 6.dp)
-            if (a.inCloud) SourceDot(cloud = true, size = 6.dp)
+            if (a.onPhone) SourceMark(SourceKind.LOCAL)
+            if (a.inCloud) SourceMark(SourceKind.DROPBOX)
+            if (a.inTidal) SourceMark(SourceKind.TIDAL)
             if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
                 Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = "Descargado" })
         }

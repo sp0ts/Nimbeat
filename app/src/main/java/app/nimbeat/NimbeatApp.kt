@@ -16,7 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** El reproductor vive con el proceso: la pantalla puede cerrarse mientras la sesión multimedia sigue sonando. */
 class NimbeatApp : Application() {
-    val library: Library by lazy { Library(this, BuildConfig.DROPBOX_APP_KEY, userAgent = "Nimbeat/${BuildConfig.VERSION_NAME} (Android music player)") }
+    val library: Library by lazy {
+        Library(this, BuildConfig.DROPBOX_APP_KEY, userAgent = "Nimbeat/${BuildConfig.VERSION_NAME} (Android music player)",
+            // Claves de cliente de Tidal (D-132): llegan al compilar desde local.properties o los secretos de la CI; sin ellas, no hay Tidal.
+            tidalKeys = app.nimbeat.library.tidal.TidalKeys(BuildConfig.TIDAL_DEVICE_CLIENT_ID, BuildConfig.TIDAL_DEVICE_CLIENT_SECRET,
+                BuildConfig.TIDAL_PKCE_CLIENT_ID, BuildConfig.TIDAL_PKCE_CLIENT_SECRET))
+    }
     val ui: UiSettings by lazy { UiSettings(this) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink } }
 

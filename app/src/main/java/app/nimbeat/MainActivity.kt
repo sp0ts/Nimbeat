@@ -76,13 +76,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyReport() {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Informe Nimbeat", player.report()))
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Informe Nimbeat", report()))
+    }
+
+    /** El informe del reproductor y, si hay cuenta de Tidal, su registro (sin datos de la cuenta ni claves, D-132). */
+    private fun report(): String {
+        val tidal = (application as NimbeatApp).library.tidal.diagnostics.value
+        return player.report() + if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")
     }
 
     private fun shareReport() {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "Informe Nimbeat")
-            .putExtra(Intent.EXTRA_TEXT, player.report())
+            .putExtra(Intent.EXTRA_TEXT, report())
         startActivity(Intent.createChooser(send, "Compartir informe"))
     }
 }

@@ -46,6 +46,11 @@ import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
 import kotlinx.coroutines.flow.flowOf
+import app.nimbeat.library.db.SourceKind
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 
 /**
  * Inicio (D-121, fase 3d): lo que suena, seguir escuchando (historial), agregados recientemente y para redescubrir
@@ -162,39 +167,84 @@ internal fun OutputChip(player: Player, onClick: () -> Unit) {
     }
 }
 
-/** Buscar (D-121, 3b): artistas, álbumes y canciones agrupados; sin tildes ni mayúsculas. */
+/**
+ * Buscar (D-121, 3b): artistas, álbumes y canciones agrupados; sin tildes ni mayúsculas. Con Tidal conectado (D-132),
+ * eliges dónde buscar y, en "Todo" o "Tidal", se suman los resultados del catálogo de Tidal.
+ */
 @Composable
 fun SearchScreen(library: Library, actions: SongActions) {
     var query by rememberSaveable { mutableStateOf("") }
+    var scope by rememberSaveable { mutableStateOf<String?>(null) }   // null = todo; si no, un tipo de fuente
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val tidal by library.tidal.state.collectAsState()
+    val kinds = remember(sources) { listOf(SourceKind.LOCAL, SourceKind.DROPBOX, SourceKind.TIDAL).filter { k -> sources.any { it.kind == k } } }
+    val where = scope?.takeIf { it in kinds }
     val blank = Library.ftsQuery(query).isBlank()
-    val songs by remember(query) { if (blank) flowOf(emptyList()) else library.search(query) }.collectAsState(emptyList())
-    val artists by remember(query) { if (blank) flowOf(emptyList()) else library.searchArtists(query) }.collectAsState(emptyList())
-    val albums by remember(query) { if (blank) flowOf(emptyList()) else library.searchAlbums(query) }.collectAsState(emptyList())
+    val songs by remember(query, where) { if (blank) flowOf(emptyList()) else library.search(query, where) }.collectAsState(emptyList())
+    val artists by remember(query, where) { if (blank) flowOf(emptyList()) else library.searchArtists(query, where) }.collectAsState(emptyList())
+    val albums by remember(query, where) { if (blank) flowOf(emptyList()) else library.searchAlbums(query, where) }.collectAsState(emptyList())
+    val catalogOn = tidal.connected && (where == null || where == SourceKind.TIDAL)
+    val catalog = rememberTidalSearch(library, if (blank) "" else query, catalogOn)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle("Buscar") }
-        item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Canciones, artistas o álbumes") }
+        item {
+            Spacer(Modifier.height(14.dp))
+            SearchField(query, { query = it }, when (where) {
+                null -> if (tidal.connected) "Buscar en tu biblioteca y en Tidal" else "Canciones, artistas o álbumes"
+                else -> "Buscar en " + when (where) { SourceKind.LOCAL -> "el teléfono"; SourceKind.TIDAL -> "Tidal"; else -> "Dropbox" }
+            })
+        }
+        if (kinds.size > 1) item {
+            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScopeChip("Todo", null, where == null) { scope = null }
+                kinds.forEach { k -> ScopeChip(kindName(k), k, where == k) { scope = k } }
+            }
+        }
         if (blank) {
             item { Text("Busca por palabras sueltas: \"cerati boc\" encuentra Bocanada.", fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 14.dp)) }
             return@LazyColumn
         }
-        if (songs.isEmpty() && artists.isEmpty() && albums.isEmpty()) {
+        val mine = songs.isNotEmpty() || artists.isNotEmpty() || albums.isNotEmpty()
+        if (!mine && !catalogOn) {
             item { Text("Sin resultados para \"$query\".", fontSize = 14.sp, color = Nb.soft, modifier = Modifier.padding(top = 14.dp)) }
             return@LazyColumn
         }
+        val label = when (where) {
+            null -> "En tu biblioteca"
+            SourceKind.TIDAL -> "En tu biblioteca · desde Tidal"
+            else -> "En " + kindName(where)
+        }
+        if (!mine) item { SectionLabel(label); Text("Nada con \"$query\" aquí.", fontSize = 13.sp, color = Nb.soft) }
         if (artists.isNotEmpty()) {
-            item { SectionLabel("Artistas") }
+            item { SectionLabel("$label · artistas") }
             items(artists.take(5), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
         }
         if (albums.isNotEmpty()) item {
-            SectionLabel("Álbumes")
+            SectionLabel("$label · álbumes")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(albums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
             }
         }
         if (songs.isNotEmpty()) {
-            item { SectionLabel(plural(songs.size, "canción", "canciones")) }
+            item { SectionLabel("$label · " + plural(songs.size, "canción", "canciones")) }
             itemsIndexed(songs, key = { _, t -> "t${t.id}" }) { i, t -> TrackLine(t, actions) { actions.play(songs.map { it.id }, i, false) } }
         }
+        if (catalogOn) tidalSearchResults(library, catalog, actions, "En el catálogo de Tidal")
+    }
+}
+
+/** Un filtro de Buscar: dónde buscar, con la sigla de la fuente. */
+@Composable
+private fun ScopeChip(text: String, kind: String?, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.height(32.dp).clip(shape).background(if (on) Nb.selected else Nb.surface, shape)
+            .border(1.dp, if (on) (kind?.let(::kindColor) ?: Nb.accent).copy(alpha = 0.6f) else Nb.line, shape)
+            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (kind != null) SourceMark(kind) else Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(14.dp))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft)
     }
 }
 

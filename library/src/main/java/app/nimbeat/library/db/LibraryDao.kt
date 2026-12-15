@@ -15,6 +15,8 @@ data class AlbumRow(
     val id: Long, val title: String, val artist: String, val year: Int, val artPath: String?, val tracks: Int,
     val rate: Int = 0, val bits: Int = 0, val dsd: Boolean = false, val onPhone: Boolean = false, val inCloud: Boolean = false,
     val addedAt: Long = 0, val offlineTracks: Int = 0, val formats: String? = null, val kbps: Int = 0,
+    /** Tiene copias en Tidal (D-132): streaming, no se descarga. [inCloud] es solo la nube propia (Dropbox). */
+    val inTidal: Boolean = false,
 )
 
 /** Una canción para las listas, con la mejor calidad de sus copias y si se puede escuchar sin conexión. */
@@ -33,7 +35,7 @@ data class AlbumPlay(val albumId: Long, val lastPlayed: Long)
 const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id) AS tracks,
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
     GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
-    MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind != 'LOCAL') AS inCloud, MIN(i.scannedAt) AS addedAt,
+    MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS inCloud, MAX(s.kind = 'TIDAL') AS inTidal, MIN(i.scannedAt) AS addedAt,
     COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END) AS offlineTracks
     FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""
@@ -213,6 +215,12 @@ interface LibraryDao {
               ORDER BY t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.disc, t.number LIMIT 300""")
     fun search(query: String): Flow<List<TrackEntity>>
 
+    /** Buscar dentro de un tipo de fuente (Buscar › Teléfono, Dropbox o Tidal). */
+    @Query("""SELECT t.* FROM tracks t JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH :query
+              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
+              ORDER BY t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.disc, t.number LIMIT 300""")
+    fun searchIn(query: String, kind: String): Flow<List<TrackEntity>>
+
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
 
     /** Búsqueda agrupada: artistas y álbumes por su clave normalizada (sin tildes ni mayúsculas). */
@@ -220,6 +228,12 @@ interface LibraryDao {
               FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
               WHERE ar.`key` LIKE :pattern GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
     fun searchArtists(pattern: String): Flow<List<ArtistRow>>
+    @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
+              FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
+              WHERE ar.`key` LIKE :pattern
+              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
+              GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
+    fun searchArtistsIn(pattern: String, kind: String): Flow<List<ArtistRow>>
     @Query("$ALBUM_SELECT WHERE a.`key` LIKE :pattern GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
     fun searchAlbums(pattern: String): Flow<List<AlbumRow>>
 
@@ -277,8 +291,8 @@ interface LibraryDao {
     @Query("SELECT DISTINCT i.trackId FROM offline o JOIN instances i ON i.id = o.instanceId WHERE o.rev = i.rev AND i.trackId IS NOT NULL")
     fun offlineTrackIds(): Flow<List<Long>>
     @Query("SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline") fun offlineUsage(): Flow<OfflineUsage>
-    /** Pistas del álbum que tienen alguna copia en la nube (las que tiene sentido descargar). */
-    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind != 'LOCAL'")
+    /** Pistas del álbum que tienen alguna copia en la nube propia (las que tiene sentido descargar; Tidal no se descarga). */
+    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind NOT IN ('LOCAL', 'TIDAL')")
     fun albumCloudTrackIds(albumId: Long): Flow<List<Long>>
 
     // ------------------------------------------------------------------ playlists (fase 6)
@@ -341,6 +355,34 @@ interface LibraryDao {
     fun unmatchedItems(): List<PlaylistItemEntity>
 
     @Query("SELECT * FROM tracks WHERE id = :id") fun track(id: Long): TrackEntity?
+
+    // ------------------------------------------------------------------ Tidal (D-132)
+
+    @Insert fun insertTidalChange(c: TidalChangeEntity): Long
+    @Update fun updateTidalChange(c: TidalChangeEntity)
+    @Query("SELECT * FROM tidal_changes WHERE pending = 1 ORDER BY id") fun pendingTidalChanges(): List<TidalChangeEntity>
+    @Query("SELECT * FROM tidal_changes WHERE outbound = 1 AND pending = 0 AND error IS NULL AND at > :since ORDER BY id") fun sentTidalChangesSince(since: Long): List<TidalChangeEntity>
+    @Query("SELECT * FROM tidal_changes ORDER BY id DESC LIMIT :limit") fun tidalChanges(limit: Int): Flow<List<TidalChangeEntity>>
+    @Query("DELETE FROM tidal_changes WHERE id NOT IN (SELECT id FROM tidal_changes ORDER BY id DESC LIMIT :keep) AND pending = 0") fun trimTidalChanges(keep: Int)
+    @Query("DELETE FROM tidal_changes") fun clearTidalChanges()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putTidalPin(p: TidalPinEntity)
+    @Query("SELECT * FROM tidal_pins") fun tidalPins(): List<TidalPinEntity>
+    @Query("DELETE FROM tidal_pins WHERE trackId IN (:ids)") fun deleteTidalPins(ids: List<Long>)
+    @Query("DELETE FROM tidal_pins") fun clearTidalPins()
+
+    @Query("SELECT * FROM instances WHERE sourceId = :sourceId") fun sourceInstances(sourceId: Long): List<InstanceEntity>
+    @Query("SELECT DISTINCT matchKey FROM playlist_items it JOIN playlists p ON p.id = it.playlistId WHERE p.origin != 'TIDAL_SYNC' AND matchKey IS NOT NULL")
+    fun ownPlaylistMatchKeys(): List<String>
+    @Query("SELECT EXISTS(SELECT 1 FROM likes WHERE matchKey = :key)") fun isLiked(key: String): Boolean
+    @Query("SELECT * FROM playlists WHERE origin = :origin") fun playlistsByOrigin(origin: String): List<PlaylistEntity>
+    /** El id de la canción de una copia de Tidal ([location] = id de pista en Tidal). */
+    @Query("SELECT trackId FROM instances WHERE sourceId = :sourceId AND location = :location") fun trackOf(sourceId: Long, location: String): Long?
+    /** La pista de Tidal de una canción, si tiene copia en Tidal. */
+    @Query("SELECT i.location FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = :trackId AND s.kind = 'TIDAL' LIMIT 1")
+    fun tidalLocationOf(trackId: Long): String?
+    @Query("UPDATE instances SET sampleRate = :rate, bitDepth = :bits WHERE sourceId = :sourceId AND location = :location")
+    fun setTidalFormat(sourceId: Long, location: String, rate: Int, bits: Int)
 
     /** Copias cuyo archivo se llama [name] (sin importar mayúsculas): para emparejar rutas de un M3U. */
     @Query("SELECT * FROM instances WHERE trackId IS NOT NULL AND (path = :name COLLATE NOCASE OR path LIKE :pattern ESCAPE '\\')")

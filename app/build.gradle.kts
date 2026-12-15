@@ -9,6 +9,15 @@ plugins {
 // App keys públicas (D-84): gradle.properties, o local.properties si se quiere usar otra sin tocar el repositorio.
 val localProps = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 val dropboxAppKey = localProps.getProperty("nimbeat.dropboxAppKey") ?: providers.gradleProperty("nimbeat.dropboxAppKey").get()
+// Tidal (D-132): claves de cliente fuera del repositorio. local.properties en el PC, o variables de entorno
+// (secretos de GitHub Actions). Sin ellas la app compila igual, con Tidal desactivado.
+fun tidalKey(name: String, env: String): String = localProps.getProperty("nimbeat.tidal.$name") ?: System.getenv(env) ?: ""
+val tidalKeys = mapOf(
+    "TIDAL_DEVICE_CLIENT_ID" to tidalKey("deviceClientId", "NIMBEAT_TIDAL_DEVICE_CLIENT_ID"),
+    "TIDAL_DEVICE_CLIENT_SECRET" to tidalKey("deviceClientSecret", "NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET"),
+    "TIDAL_PKCE_CLIENT_ID" to tidalKey("pkceClientId", "NIMBEAT_TIDAL_PKCE_CLIENT_ID"),
+    "TIDAL_PKCE_CLIENT_SECRET" to tidalKey("pkceClientSecret", "NIMBEAT_TIDAL_PKCE_CLIENT_SECRET"),
+)
 
 android {
     namespace = "app.nimbeat"
@@ -19,9 +28,10 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.1.0-dev28"
+        versionCode = 29
+        versionName = "0.1.0-dev29"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
+        tidalKeys.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
     }
 

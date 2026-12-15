@@ -84,6 +84,8 @@ object LineIcons {
     val HiRes = icon("alta resolución", 2.4f, "M3 15h3v-4h3V6h3v8h3v-3h3v4h3")
     val DsdBars = icon("DSD", 2f, "M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2")
     val Disc = icon("calidad CD", 2f, circle(12f, 12f, 9f), circle(12f, 12f, 2.5f))
+    /** Tidal: tres rombos, sin el logo de la marca. */
+    val Tidal = icon("Tidal", 1.8f, "M4 9l3-3 3 3-3 3z", "M10 9l3-3 3 3-3 3z", "M16 9l3-3 3 3-3 3z", "M10 15l3-3 3 3-3 3z")
     val Dice = icon("al azar", 1.8f, "M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", "M9 9h.01M15 9h.01M9 15h.01M15 15h.01")
 }
 

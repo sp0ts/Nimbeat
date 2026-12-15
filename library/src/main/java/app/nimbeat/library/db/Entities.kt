@@ -30,6 +30,8 @@ data class SourceEntity(
 object SourceKind {
     const val LOCAL = "LOCAL"
     const val DROPBOX = "DROPBOX"
+    /** Tidal (D-132): favoritos, álbumes, artistas seguidos y playlists de la cuenta; se escucha por streaming. */
+    const val TIDAL = "TIDAL"
 }
 
 object Organize {
@@ -225,6 +227,10 @@ object PlaylistOrigin {
     const val SPOTIFY = "SPOTIFY"
     const val APPLE = "APPLE"
     const val TIDAL = "TIDAL"
+    /** Una playlist de la cuenta de Tidal (D-132): se actualiza sola desde Tidal y no se edita en Nimbeat. */
+    const val TIDAL_SYNC = "TIDAL_SYNC"
+    /** Solo lectura: se duplica para editarla. */
+    fun readOnly(origin: String) = origin == TIDAL_SYNC
     /** Importada por enlace de un servicio: se puede actualizar desde el enlace. */
     fun isLink(origin: String) = origin == SPOTIFY || origin == APPLE || origin == TIDAL
 }
@@ -258,3 +264,28 @@ data class PlaylistItemEntity(
     /** Agregada a mano por el usuario (no viene del enlace): actualizar desde el enlace nunca la quita. */
     @ColumnInfo(defaultValue = "0") val userAdded: Boolean = false,
 )
+
+/**
+ * Registro de "me gusta" y seguidos entre Nimbeat y Tidal (D-132): [outbound] de Nimbeat a Tidal, si no de Tidal a
+ * Nimbeat. Un cambio hacia Tidal queda [pending] mientras no se pudo enviar (sin conexión) y se reintenta.
+ */
+@Entity(tableName = "tidal_changes", indices = [Index("pending")])
+data class TidalChangeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    val outbound: Boolean,
+    /** tracks, albums, artists o playlists (como en la API de Tidal). */
+    val kind: String,
+    val ref: String,
+    val title: String,
+    val on: Boolean,
+    val pending: Boolean = false,
+    val error: String? = null,
+)
+
+/**
+ * Una canción del catálogo de Tidal agregada a una playlist de Nimbeat sin ser favorita (D-132): queda en la
+ * biblioteca mientras alguna playlist la use. [json]: sus datos, para armarla sin volver a pedirlos.
+ */
+@Entity(tableName = "tidal_pins")
+data class TidalPinEntity(@PrimaryKey val trackId: Long, val json: String, val addedAt: Long)

@@ -153,6 +153,20 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 }
             },
             addToPlaylist = { ids -> if (ids.isNotEmpty()) addToPlaylist = ids },
+            playTidal = { list, start, mode ->
+                scope.launch {
+                    val playable = list.filter { it.streamable }
+                    val first = list.getOrNull(start)?.let(playable::indexOf)?.coerceAtLeast(0) ?: 0
+                    val tracks = tidalPlayerTracks(library, playable)
+                    if (tracks.isEmpty()) return@launch
+                    when (mode) {
+                        QueueMode.PLAY -> player.setQueue(tracks, first.coerceAtMost(tracks.lastIndex))
+                        QueueMode.SHUFFLE -> player.setQueue(tracks.shuffled(), 0)
+                        QueueMode.NEXT -> player.playNext(tracks)
+                        QueueMode.QUEUE -> player.addToQueue(tracks)
+                    }
+                }
+            },
         )
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
@@ -177,7 +191,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val content: @Composable () -> Unit = {
             when (nav.tab) {
                 MainTab.HOME -> HomeScreen(library, player, nav, actions, ui)
-                MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) })
+                MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onSources = { nav.openSettings(SettingsPage.Sources) },
+                    onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
                 MainTab.PLAYING -> if (nav.signalPath) SignalPathPage(player, onBack = { nav.signalPath = false }, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else PlayingScreen(player, library, open = actions.open, onSignalPath = { nav.signalPath = true }, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },

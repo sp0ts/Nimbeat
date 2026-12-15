@@ -162,6 +162,7 @@ class Playlists(
 
     private fun addNow(id: Long, trackIds: List<Long>) {
         if (trackIds.isEmpty()) return
+        if (dao.playlist(id)?.origin?.let(PlaylistOrigin::readOnly) == true) return   // las de Tidal se duplican para editarlas
         var pos = dao.lastPosition(id) + 1
         val now = now()
         dao.insertPlaylistItems(trackIds.mapNotNull(dao::track).map { t ->
@@ -210,6 +211,29 @@ class Playlists(
                 dao.insertPlaylistItems(items + userAdded)
             }
             id to matched
+        }
+    }
+
+    /**
+     * Copia de una playlist de la cuenta de Tidal (D-132): solo lectura, se reemplaza entera en cada sincronización.
+     * [imagePath]: la imagen de Tidal ya descargada (o null).
+     */
+    suspend fun saveMirror(p: ImportedPlaylist, description: String, imagePath: String?): Long = withContext(Dispatchers.IO) {
+        val (id, _) = save(p, PlaylistOrigin.TIDAL_SYNC)
+        lock.withLock {
+            dao.playlist(id)?.let { dao.updatePlaylist(it.copy(name = p.name.ifBlank { it.name }, description = description, imagePath = imagePath ?: it.imagePath, refreshedAt = now())) }
+        }
+        id
+    }
+
+    /** Una copia propia y editable de la playlist [id] (para las de Tidal, que son de solo lectura). */
+    suspend fun duplicate(id: Long): Long = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val p = dao.playlist(id) ?: return@withLock id
+            val now = now()
+            val copy = dao.insertPlaylist(PlaylistEntity(name = "${p.name} (copia)", description = p.description, createdAt = now, updatedAt = now))
+            dao.insertPlaylistItems(dao.playlistItemEntities(id).mapIndexed { i, e -> e.copy(id = 0, playlistId = copy, position = i, userAdded = true, addedAt = now) })
+            copy
         }
     }
 

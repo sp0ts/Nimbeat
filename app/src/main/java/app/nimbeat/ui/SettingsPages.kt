@@ -297,8 +297,9 @@ private fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, onC
 // ---------------------------------------------------------------- Diagnóstico
 
 @Composable
-internal fun DiagnosticsPage(player: Player, onBack: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit) {
+internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit) {
     var showLog by remember { mutableStateOf(false) }
+    var showTidal by remember { mutableStateOf(false) }
     SubPage("Diagnóstico", onBack, subtitle = "Si algo suena mal o falla, el informe ayuda a encontrar la causa.") {
         item {
             OptionCard("Informe", "El DAC, la salida, la ruta de señal y lo último que pasó. No incluye tus cuentas ni tus archivos.") {
@@ -313,6 +314,12 @@ internal fun DiagnosticsPage(player: Player, onBack: () -> Unit, onCopy: () -> U
             OptionCard("Registro", "${player.log.size} eventos de esta sesión.") {
                 Actions { TextAction(if (showLog) "Ocultar registro" else "Ver registro", { showLog = !showLog }) }
                 if (showLog) player.log.asReversed().take(40).forEach { MonoBlock(it) }
+            }
+        }
+        if (tidalLog.isNotEmpty()) item {
+            OptionCard("Tidal", "${tidalLog.size} eventos: login, sincronización y reproducción. No incluye tokens ni tu contraseña.") {
+                Actions { TextAction(if (showTidal) "Ocultar registro" else "Ver registro", { showTidal = !showTidal }) }
+                if (showTidal) tidalLog.asReversed().take(40).forEach { MonoBlock(it) }
             }
         }
     }

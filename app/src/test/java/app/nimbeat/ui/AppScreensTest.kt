@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
@@ -299,8 +300,8 @@ class AppScreensTest {
         see("Té Para Tres (feat. Andrea Álvarez)")
         shot("05-buscar")
         compose.onNode(hasSetTextAction()).performTextReplacement("soda")
-        see("ARTISTAS") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
-        see("ÁLBUMES") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
+        see("EN TU BIBLIOTECA · ARTISTAS") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
+        see("EN TU BIBLIOTECA · ÁLBUMES") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("Soda Stereo")
         shot("05b-buscar-agrupado")
         tab("Reproduciendo")
@@ -436,6 +437,110 @@ class AppScreensTest {
         shot("19-buscar-ajuste")
         tap("DSD nativo o DoP")
         see("BLUETOOTH")
+    }
+
+    /**
+     * Tidal (D-132) contra un servidor simulado, con una sesión ya guardada: tarjeta y catálogo en la Biblioteca, álbum
+     * del catálogo, Buscar con el catálogo, playlist de tu cuenta (solo lectura) y Ajustes › Tidal.
+     */
+    @Test fun tidalScreens() {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        fun ok(body: Any) = okhttp3.mockwebserver.MockResponse().setBody(body.toString()).setHeader("Content-Type", "application/json")
+        fun page(items: List<org.json.JSONObject>) = org.json.JSONObject().put("items", org.json.JSONArray(items)).put("totalNumberOfItems", items.size)
+        fun artist(id: Long, name: String) = org.json.JSONObject().put("id", id).put("name", name)
+        fun album(id: Long, title: String, released: String, hiRes: Boolean) = org.json.JSONObject().put("id", id).put("title", title)
+            .put("numberOfTracks", 2).put("duration", 400).put("releaseDate", released).put("type", "ALBUM")
+            .put("audioQuality", if (hiRes) "HI_RES_LOSSLESS" else "LOSSLESS").put("artists", org.json.JSONArray().put(artist(5, "Gustavo Cerati")))
+            .put("mediaMetadata", org.json.JSONObject().put("tags", org.json.JSONArray().put("LOSSLESS").apply { if (hiRes) put("HIRES_LOSSLESS") }))
+        fun track(id: Long, title: String, n: Int) = org.json.JSONObject().put("id", id).put("title", title).put("trackNumber", n)
+            .put("volumeNumber", 1).put("duration", 200).put("isrc", "ARX00000000$id").put("audioQuality", "HI_RES_LOSSLESS")
+            .put("streamReady", true).put("allowStreaming", true).put("artists", org.json.JSONArray().put(artist(5, "Gustavo Cerati")))
+            .put("album", org.json.JSONObject().put("id", 200).put("title", "Ahí vamos (2026 Remaster)"))
+            .put("mediaMetadata", org.json.JSONObject().put("tags", org.json.JSONArray().put("LOSSLESS").put("HIRES_LOSSLESS")))
+        val tracks = listOf(track(1, "Crimen", 1), track(2, "Adiós", 2))
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.endsWith("/favorites/tracks") && request.method == "GET" -> ok(page(listOf(org.json.JSONObject().put("item", tracks[0]))))
+                    path.endsWith("/favorites/albums") -> ok(page(emptyList()))
+                    path.endsWith("/favorites/artists") -> ok(page(listOf(org.json.JSONObject().put("item", artist(5, "Gustavo Cerati")))))
+                    path.endsWith("/favorites/playlists") -> ok(page(emptyList()))
+                    path.endsWith("/users/7/playlists") -> ok(page(listOf(org.json.JSONObject().put("uuid", "p1").put("title", "Viaje")
+                        .put("lastUpdated", "2026-12-01").put("numberOfTracks", 2))))
+                    path.endsWith("/playlists/p1/items") -> ok(page(tracks.map { org.json.JSONObject().put("type", "track").put("item", it) }))
+                    path.endsWith("/artists/5/albums") -> ok(page(listOf(album(200, "Ahí vamos (2026 Remaster)", "2026-11-20", true))))
+                    path.endsWith("/albums/200") -> ok(album(200, "Ahí vamos (2026 Remaster)", "2026-11-20", true))
+                    path.endsWith("/albums/200/tracks") -> ok(page(tracks))
+                    path.endsWith("/search") -> ok(org.json.JSONObject()
+                        .put("artists", page(listOf(artist(5, "Gustavo Cerati"))))
+                        .put("albums", page(listOf(album(200, "Ahí vamos (2026 Remaster)", "2026-11-20", true))))
+                        .put("tracks", page(tracks)))
+                    request.method == "POST" || request.method == "DELETE" -> ok("{}")
+                    else -> okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val context = compose.activity
+            val credentials = MemoryCredentials()
+            credentials.put(app.nimbeat.library.tidal.TidalApi.SESSION, app.nimbeat.library.tidal.TidalSession("tok", "ref", "Bearer",
+                System.currentTimeMillis() + 3_600_000, 7, "CL", "s", pkce = true).toJson())
+            val library = Library(context, "clave", credentials, tidalKeys = app.nimbeat.library.tidal.TidalKeys("d", "ds", "p", "ps"),
+                tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.tidal.sync() }
+            val player = Player(context)
+            val ui = UiSettings(context)
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+
+            tab("Biblioteca")
+            tap("Tidal")
+            see("En tu biblioteca")
+            seeSome("canción con me gusta")
+            scrollTo("Ahí vamos (2026 Remaster)") { tab("Inicio"); tab("Biblioteca") }
+            shot("40-tidal-biblioteca")
+            tap("Catálogo de Tidal")
+            scrollTo("NOVEDADES DE ARTISTAS QUE SIGUES")
+            scrollTo("Ahí vamos (2026 Remaster)")
+            shot("41-tidal-catalogo")
+            tap("Ahí vamos (2026 Remaster)")
+            see("Álbum del catálogo de Tidal")
+            see("Agregar a la biblioteca")
+            scrollTo("Adiós")
+            shot("42-tidal-album")
+            back()
+            tap("En tu biblioteca")
+
+            // Playlist de tu cuenta: solo lectura, con "Duplicar para editar".
+            tap("Playlists")
+            scrollTo("Viaje")
+            tap("Viaje")
+            seeSome("se actualiza sola")
+            seeSome("Todas suenan desde Tidal")
+            compose.onAllNodesWithContentDescription("Duplicar para editar")[0].assertExists()
+            shot("43-tidal-playlist")
+            back()
+
+            tab("Buscar")
+            compose.onNode(hasSetTextAction()).performTextInput("cerati")
+            scrollTo("EN EL CATÁLOGO DE TIDAL")
+            scrollTo("Siguiendo")   // el artista ya se sigue en la cuenta
+            shot("44-tidal-buscar")
+
+            tab("Ajustes")
+            compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
+            tap("Fuentes y cuentas")
+            scrollTo("Tidal")
+            tap("Opciones")
+            see("Cuenta conectada")
+            see("inicio de sesión web · hasta Hi-Res")
+            shot("45-tidal-ajustes")
+            scrollTo("Calidad con datos móviles")
+            shot("46-tidal-ajustes-calidad")
+        } finally {
+            server.shutdown()
+        }
     }
 
     private fun sampleLibrary(): Library {

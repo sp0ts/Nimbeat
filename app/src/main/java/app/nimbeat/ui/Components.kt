@@ -282,3 +282,39 @@ fun RoundButton(icon: ImageVector, label: String, enabled: Boolean, big: Boolean
 fun SourceDot(cloud: Boolean, size: Dp = 8.dp) {
     Box(Modifier.size(size).background(if (cloud) Nb.cloud else Nb.phone, CircleShape))
 }
+
+/** Punto de color de una fuente por su tipo (Teléfono, Dropbox, Tidal). */
+@Composable
+fun KindDot(kind: String, size: Dp = 8.dp) {
+    Box(Modifier.size(size).background(kindColor(kind), CircleShape))
+}
+
+/** Color de cada tipo de fuente: verde teléfono, azul Dropbox, blanco Tidal. */
+fun kindColor(kind: String): Color = when (kind) {
+    app.nimbeat.library.db.SourceKind.LOCAL -> Nb.phone
+    app.nimbeat.library.db.SourceKind.TIDAL -> Nb.tidal
+    else -> Nb.cloud
+}
+
+/** Sigla de cada tipo de fuente (ronda 3 de Tidal): TE, DB, TD. */
+fun kindMark(kind: String): String = when (kind) {
+    app.nimbeat.library.db.SourceKind.LOCAL -> "TE"
+    app.nimbeat.library.db.SourceKind.TIDAL -> "TD"
+    else -> "DB"
+}
+
+/** Nombre corto de cada tipo de fuente. */
+fun kindName(kind: String): String = when (kind) {
+    app.nimbeat.library.db.SourceKind.LOCAL -> "Teléfono"
+    app.nimbeat.library.db.SourceKind.TIDAL -> "Tidal"
+    else -> "Dropbox"
+}
+
+/** La sigla de una fuente en una píldora con su color: dónde está un álbum o una canción. */
+@Composable
+fun SourceMark(kind: String, modifier: Modifier = Modifier) {
+    val c = kindColor(kind)
+    Text(kindMark(kind), fontFamily = Mono, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1,
+        modifier = modifier.border(1.dp, c.copy(alpha = 0.55f), RoundedCornerShape(5.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
+            .semantics { contentDescription = kindName(kind) })
+}

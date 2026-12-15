@@ -25,14 +25,18 @@ import app.nimbeat.library.scan.LocalFolderSource
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.stream.StreamCache
+import app.nimbeat.library.tidal.Tidal
+import app.nimbeat.library.tidal.TidalKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -66,6 +70,10 @@ class Library(
     web: ArtistWeb? = null,
     /** Para pruebas: otro lector de enlaces de playlists. */
     links: LinkReader? = null,
+    /** Claves de cliente de Tidal (D-132): se inyectan al compilar; sin ellas, Tidal no aparece. */
+    tidalKeys: TidalKeys = TidalKeys("", "", "", ""),
+    /** Para pruebas: otras direcciones de la API de Tidal (api, auth). */
+    tidalHosts: Pair<String, String>? = null,
 ) {
     val db = LibraryDatabase.open(context)
     val dao = db.dao()
@@ -120,6 +128,22 @@ class Library(
     /** Progreso de cada fuente (la última pasada, mientras la app siga abierta). */
     val scans: StateFlow<Map<Long, ScanState>> = _scans
 
+    /** Tidal (D-132): cuenta, sincronización, catálogo y reproducción. */
+    val tidal = Tidal(context, db, http, tidalKeys, credentials, art, playlists, streamCache, scope, { mergeDuplicates },
+        report = { sid, st -> _scans.update { it + (sid to st) } },
+        afterSync = { playlists.rematch(); scope.launch { runCatching { art.prune(dao.artPaths()) } } },
+        apiBase = tidalHosts?.first, authBase = tidalHosts?.second)
+
+    init {
+        // Al abrir la app y cada 15 minutos mientras siga abierta.
+        if (tidal.api != null) scope.launch {
+            while (true) {
+                tidal.syncNow()?.join()
+                delay(Tidal.SYNC_EVERY_MS)
+            }
+        }
+    }
+
     /** Agrega una carpeta del teléfono (con permiso permanente) y la escanea. */
     fun addLocalFolder(tree: Uri) {
         context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -158,7 +182,13 @@ class Library(
         scope.launch { if (dao.sources().none { it.kind == SourceKind.DROPBOX && it.account == accountId }) dropbox.forget(accountId) }
     }
 
-    fun scan(sourceId: Long) = runJob(sourceId) { s, report -> scanner.scan(sourceId, sourceOf(s), report) }
+    fun scan(sourceId: Long) {
+        // Tidal no se escanea: se sincroniza con la cuenta.
+        scope.launch {
+            if (dao.source(sourceId)?.kind == SourceKind.TIDAL) tidal.syncNow()
+            else runJob(sourceId) { s, report -> scanner.scan(sourceId, sourceOf(s), report) }
+        }
+    }
 
     /** Un trabajo de la fuente (escaneo o portadas), uno a la vez por fuente, con su progreso en [scans]. */
     private fun runJob(sourceId: Long, work: suspend (SourceEntity, (ScanState) -> Unit) -> Unit) {
@@ -203,6 +233,7 @@ class Library(
         if (s?.kind == SourceKind.LOCAL) runCatching {
             context.contentResolver.releasePersistableUriPermission(Uri.parse(s.root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        if (s?.kind == SourceKind.TIDAL) tidal.forget()
         if (s?.kind == SourceKind.DROPBOX) {
             dropboxListing(sourceId).delete()
             // el token se borra cuando ya ninguna carpeta usa esa cuenta
@@ -315,9 +346,15 @@ class Library(
     private fun pruneArtistArt() = runCatching { artistArt.prune(dao.artistImagePaths()) }
 
     /** Búsqueda por palabras (prefijos): "beat abb" encuentra "Abbey Road" de The Beatles. */
-    fun search(text: String) = dao.search(ftsQuery(text))
-    fun searchArtists(text: String) = dao.searchArtists(likePattern(text))
-    fun searchAlbums(text: String) = dao.searchAlbums(likePattern(text))
+    /** Buscar en toda la biblioteca o, con [kind], solo en lo de ese tipo de fuente. */
+    fun search(text: String, kind: String? = null) = if (kind == null) dao.search(ftsQuery(text)) else dao.searchIn(ftsQuery(text), kind)
+    fun searchArtists(text: String, kind: String? = null) =
+        if (kind == null) dao.searchArtists(likePattern(text)) else dao.searchArtistsIn(likePattern(text), kind)
+    fun searchAlbums(text: String, kind: String? = null) = dao.searchAlbums(likePattern(text)).map { list ->
+        if (kind == null) list else list.filter {
+            when (kind) { SourceKind.LOCAL -> it.onPhone; SourceKind.TIDAL -> it.inTidal; else -> it.inCloud }
+        }
+    }
 
     // ------------------------------------------------------------------ opciones por fuente (D-122)
 
@@ -374,6 +411,25 @@ class Library(
 
     fun clearHistory() = scope.launch { dao.clearPlays() }
 
+    /** Me gusta (D-127). Si la canción tiene copia en Tidal, también se marca en la cuenta (D-132). */
+    fun setLiked(trackId: Long, liked: Boolean) = scope.launch {
+        if (liked) dao.like(trackId, System.currentTimeMillis()) else dao.unlike(trackId)
+        tidal.likeChanged(trackId, liked)
+    }
+
+    /**
+     * Orden de las copias (D-53): la que está en el teléfono (o la de mejor calidad con [preferQuality]). Tidal va
+     * al final (D-132): si tienes la canción en el teléfono o en Dropbox, suena tu copia. Con "Preferir Tidal" va
+     * primero mientras haya conexión.
+     */
+    private fun copyOrder(kind: (InstanceEntity) -> String?, offline: Map<Long, String>): Comparator<InstanceEntity> {
+        val onDevice = { i: InstanceEntity -> kind(i) == SourceKind.LOCAL || i.id in offline }
+        val tidalFirst = tidal.tidalFirst()
+        val own = compareBy<InstanceEntity> { (kind(it) != SourceKind.TIDAL) != tidalFirst }
+        val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
+        return own.then(order).thenBy { kind(it) == SourceKind.LOCAL }
+    }
+
     /**
      * Las canciones listas para reproducir, cada una con su copia elegida (D-53): primero la que está en el
      * teléfono (archivo local o descarga vigente), después la de mayor calidad; a igual calidad, la local.
@@ -415,6 +471,8 @@ class Library(
     data class TrackCopy(
         val sourceId: Long, val source: String, val cloud: Boolean, val format: String, val rate: Int, val bits: Int,
         val kbps: Int, val downloaded: Boolean, val plays: Boolean,
+        /** Tipo de la fuente (Teléfono, Dropbox, Tidal): da el color y la sigla de la copia. */
+        val kind: String = if (cloud) SourceKind.DROPBOX else SourceKind.LOCAL,
     )
 
     /** Cómo se ve una canción en una playlist: imagen (portada, si no la foto del artista) y sus copias. */
@@ -427,14 +485,12 @@ class Library(
         ids.distinct().chunked(900).flatMap { dao.tracks(it) }.associate { t ->
             val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
             val offline = validOffline(dao, instances)
-            val onDevice = { i: InstanceEntity -> sources[i.sourceId]?.kind == SourceKind.LOCAL || i.id in offline }
-            val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
-            val full = order.thenBy { sources[it.sourceId]?.kind == SourceKind.LOCAL }
+            val full = copyOrder({ sources[it.sourceId]?.kind }, offline)
             val best = instances.maxWithOrNull(full)
             val copies = instances.sortedWith(full.reversed()).map { i ->
                 val s = sources.getValue(i.sourceId)
-                TrackCopy(i.sourceId, s.label ?: if (s.kind == SourceKind.DROPBOX) "Dropbox" else "Teléfono", s.kind != SourceKind.LOCAL,
-                    i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best)
+                TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; else -> "Teléfono" }, s.kind != SourceKind.LOCAL,
+                    i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind)
             }
             val cover = dao.artOf(t.albumId)
             val photo = if (cover == null) dao.mainArtistKey(t.id)?.let(dao::artistImage)?.let { im ->
@@ -456,9 +512,7 @@ class Library(
         tracks.mapNotNull { t ->
             val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
             val offline = validOffline(dao, instances)
-            val onDevice = { i: InstanceEntity -> kinds[i.sourceId] == SourceKind.LOCAL || i.id in offline }
-            val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
-            val best = instances.maxWithOrNull(order.thenBy { kinds[it.sourceId] == SourceKind.LOCAL })
+            val best = instances.maxWithOrNull(copyOrder({ kinds[it.sourceId] }, offline))
                 ?: return@mapNotNull null
             val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
             val s = sources.getValue(best.sourceId)
@@ -484,6 +538,7 @@ class Library(
      * mientras baja, desde la caché si ya se escuchó entera. Null si no se pudo (sin conexión, sin permiso).
      */
     suspend fun open(uri: Uri): ParcelFileDescriptor? {
+        if (uri.scheme == Tidal.SCHEME) return tidal.open(uri)
         if (uri.scheme != DropboxSource.SCHEME) return null
         val sourceId = uri.authority?.toLongOrNull() ?: return null
         val id = uri.pathSegments.firstOrNull() ?: return null

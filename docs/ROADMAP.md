@@ -150,8 +150,9 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **6c (dev27, D-131). Importar por enlace:** pegar el enlace o Compartir → Nimbeat desde Spotify, Apple Music o Tidal, sin cuenta ni app registrada; se quitaron CSV y las conexiones con Spotify/Tidal. Actualizar desde el enlace con elección de las quitadas (todas, elegir, ninguna). Rediseño según la maqueta: pestaña en cuadrícula con mosaico, página con cobertura por calidad, copias de cada canción con la que suena, editar (arrastrar, quitar con deshacer, nombre, descripción, imagen) y agregar canciones. **Dev28:** Spotify trae la playlist completa (vía del reproductor web, autorizada en D-131).
 - Las playlists de servidores (Navidrome, Jellyfin, Plex) pasan a la fase 7.
 
-## Fase 7: Más fuentes ⬜
-Navidrome/Subsonic → Jellyfin → Plex (con sus playlists) → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
+## Fase 7: Más fuentes 🧪 (Tidal en dev29; D-132)
+- **7a. Tidal (dev29, guía `docs/fase7/PRUEBAS-dev29.md`; D-132):** portado de la prueba de concepto (`c6d9d70`), con la interfaz de la ronda 3. Login web (PKCE, Hi-Res) y respaldo con código; biblioteca sincronizada (me gusta, álbumes, artistas seguidos, playlists de solo lectura con "Duplicar para editar"); me gusta en las dos direcciones; catálogo, páginas de álbum y artista y Buscar con alcance por fuente; reproducción CD y Hi-Res (DASH) por el motor; calidad por Wi-Fi y datos; "Preferir mi copia / Preferir Tidal"; Ajustes › Tidal con registro de cambios.
+- Después: Navidrome/Subsonic → Jellyfin → Plex (con sus playlists) → FTP/SFTP/SMB/WebDAV → OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
 ## Fase 8: Pulido y publicación ⬜
 - Detección de MQA (D-31), letras sincronizadas, Android Auto y widgets.
