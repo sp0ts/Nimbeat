@@ -157,6 +157,7 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 ## Fase 8: Pulido y publicación 🧪 (letras en dev30)
 - **8a. Letras sincronizadas (dev30, guía `docs/fase8/PRUEBAS-dev30.md`; D-133):** incrustadas, `.lrc` al lado, Tidal y LRCLIB (sin clave); panel con la línea que suena; buscar otra, editar, importar, quitar, sincronizar a mano y desfase; Ajustes › Letras.
 - **Dev31 (arreglos):** reproducir desde Buscar una canción del catálogo de Tidal que no está en la biblioteca cerraba la app (se consultaba la base en el hilo principal; ya no). Navegación con historial (D-134). El informe de Diagnóstico trae el último cierre inesperado. Guía `docs/fase8/PRUEBAS-dev31.md`.
+- **Próxima versión:** Buscar recuerda el texto, el filtro y la posición al volver con Atrás (cada pestaña guarda su estado, como Biblioteca).
 - Detección de MQA (D-31), Android Auto y widgets.
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
