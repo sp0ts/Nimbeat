@@ -19,8 +19,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.1.0-dev27"
+        versionCode = 28
+        versionName = "0.1.0-dev28"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
     }

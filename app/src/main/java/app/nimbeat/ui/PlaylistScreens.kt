@@ -305,7 +305,7 @@ internal fun ImportStatus(state: Playlists.ImportState, actions: SongActions, on
                 fontSize = 12.sp, lineHeight = 17.sp, color = Amber)
             state.remoteTotal?.let { total ->
                 Text(if (total > 0) "La página de ${originName(state.origin)} mostró ${thousands(state.imported)} de ${thousands(total)}."
-                    else "La página de Spotify muestra solo las primeras ${Playlists.SPOTIFY_PAGE}: si tiene más, por ahora quedan afuera.",
+                    else "Spotify no entregó el resto: llegaron solo las primeras ${Playlists.SPOTIFY_PAGE}. Prueba Actualizar más tarde.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
             }
             Actions {
@@ -990,7 +990,7 @@ internal fun ImportPage(library: Library, initial: String, actions: SongActions,
         item { SectionLabel("Funciona con", Modifier.padding(top = 0.dp)) }
         item {
             NbCard(spacing = 10.dp, padding = 14.dp) {
-                ServiceLine(PlaylistOrigin.SPOTIFY, "Por ahora las primeras ${Playlists.SPOTIFY_PAGE} canciones de cada playlist")
+                ServiceLine(PlaylistOrigin.SPOTIFY, "La playlist completa")
                 ServiceLine(PlaylistOrigin.APPLE, "La playlist completa")
                 ServiceLine(PlaylistOrigin.TIDAL, "Las canciones que muestra su reproductor público")
                 OptionNote("Solo playlists públicas. No necesitas cuenta: Nimbeat lee la página pública del enlace y nunca reproduce desde el servicio.")

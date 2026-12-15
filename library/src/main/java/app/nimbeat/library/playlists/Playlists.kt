@@ -286,7 +286,7 @@ class Playlists(
                         }
                         dao.insertPlaylistItems(items)
                         _state.value = ImportState(name = page.name, origin = link.origin, matched = matched, imported = total,
-                            remoteTotal = page.total?.takeIf { it > total } ?: (if (link.origin == PlaylistOrigin.SPOTIFY && total >= SPOTIFY_PAGE) -1 else null),
+                            remoteTotal = if (page.total != null) page.total.takeIf { it > total } else if (link.origin == PlaylistOrigin.SPOTIFY && total >= SPOTIFY_PAGE) -1 else null,
                             result = "$matched de $total encontradas", playlistId = id)
                         id
                     }
@@ -307,7 +307,7 @@ class Playlists(
         val service: String,
         val added: List<Candidate>,
         val removed: List<PlaylistItemEntity>,
-        /** La página mostró solo una parte (Spotify ≤ 100): no se pueden saber las quitadas. */
+        /** La página mostró solo una parte (p. ej. Spotify con solo su página para insertar, ≤ 100): no se pueden saber las quitadas. */
         val partial: Boolean,
         val name: String,
         val remoteTotal: Int?,

@@ -143,11 +143,11 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **dev25 (guía `docs/fase5/PRUEBAS-dev25.md`; D-129):** imagen de los artistas: lo elegido a mano (un álbum suyo o una foto), internet si se activa (MusicBrainz verifica con tus canciones; foto de fanart.tv con tu clave o de Wikidata) y, si no, mosaico de 2 o 4 álbumes o el último álbum.
 - **Siguiente, sin aprobar todavía:** nombre editable para cada biblioteca; usar el identificador de MusicBrainz de las etiquetas para los artistas.
 
-## Fase 6: Playlists unificadas e importación 🧪 (dev26, dev27; D-130, D-131)
+## Fase 6: Playlists unificadas e importación 🧪 (dev26 a dev28; D-130, D-131)
 - **6a. Arreglos:** búsqueda de fotos de artistas con reintentos (el HTTP 503 de la dev25) y por identificador de MusicBrainz; contador de artistas; nombre editable de cada biblioteca; opción "Copia que suena" (D-53).
 - **6b. Playlists:** crear, editar y reordenar; Me gusta como lista; importar M3U/M3U8/PLS del teléfono y de Dropbox; emparejamiento (D-52, D-130) con vínculo a mano.
 - ~~**6c. Importar de servicios:** CSV, Spotify y Tidal con la app propia del usuario (dev26).~~ Reemplazado por D-131.
-- **6c (dev27, D-131). Importar por enlace:** pegar el enlace o Compartir → Nimbeat desde Spotify, Apple Music o Tidal, sin cuenta ni app registrada; se quitaron CSV y las conexiones con Spotify/Tidal. Actualizar desde el enlace con elección de las quitadas (todas, elegir, ninguna). Rediseño según la maqueta: pestaña en cuadrícula con mosaico, página con cobertura por calidad, copias de cada canción con la que suena, editar (arrastrar, quitar con deshacer, nombre, descripción, imagen) y agregar canciones. Pendiente: Spotify más allá de 100 canciones (ver D-131).
+- **6c (dev27, D-131). Importar por enlace:** pegar el enlace o Compartir → Nimbeat desde Spotify, Apple Music o Tidal, sin cuenta ni app registrada; se quitaron CSV y las conexiones con Spotify/Tidal. Actualizar desde el enlace con elección de las quitadas (todas, elegir, ninguna). Rediseño según la maqueta: pestaña en cuadrícula con mosaico, página con cobertura por calidad, copias de cada canción con la que suena, editar (arrastrar, quitar con deshacer, nombre, descripción, imagen) y agregar canciones. **Dev28:** Spotify trae la playlist completa (vía del reproductor web, autorizada en D-131).
 - Las playlists de servidores (Navidrome, Jellyfin, Plex) pasan a la fase 7.
 
 ## Fase 7: Más fuentes ⬜

@@ -190,6 +190,22 @@ class PlaylistsTest {
         assertTrue(runCatching { PlaylistLinks.parseSpotify("<html></html>") }.isFailure)
     }
 
+    @Test fun spotifyWebPlayerIsRead() {
+        assertEquals("tok123", PlaylistLinks.spotifyToken("""<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":
+            {"settings":{"session":{"accessToken":"tok123","isAnonymous":true}}}}}}</script>"""))
+        val chunk = PlaylistLinks.parseSpotifyQuery("""{"data":{"playlistV2":{"__typename":"Playlist","name":"All Out 80s","content":{"totalCount":150,"items":[
+            {"itemV2":{"__typename":"TrackResponseWrapper","data":{"name":"Danger Zone","trackDuration":{"totalMilliseconds":215133},
+              "artists":{"items":[{"profile":{"name":"Kenny Loggins"}}]},"albumOfTrack":{"name":"Top Gun"}}}},
+            {"itemV2":{"__typename":"LocalTrackResponseWrapper","data":{"name":"x"}}}]}}}}""")!!
+        assertEquals("All Out 80s", chunk.name)
+        assertEquals(150, chunk.total)
+        assertEquals(2, chunk.read)
+        assertEquals(listOf(Candidate("Danger Zone", "Kenny Loggins", "Top Gun", 215_133)), chunk.items)
+        assertEquals(null, PlaylistLinks.parseSpotifyQuery("""{"errors":[{"message":"PersistedQueryNotFound"}]}"""))
+        val hash = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e"
+        assertEquals(hash, PlaylistLinks.spotifyQueryHash("""let mx=new a1.l("fetchPlaylist","query","$hash",null)"""))
+    }
+
     @Test fun updateFromLinkAsksAboutRemoved() = runBlocking(Dispatchers.IO) {
         val pl = library.playlists
         val (id, _) = pl.save(ImportedPlaylist("Mix", listOf(

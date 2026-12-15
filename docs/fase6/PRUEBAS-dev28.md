@@ -1,6 +1,6 @@
-# Pruebas de la fase 6 · dev27 (playlists por enlace, D-131)
+# Pruebas de la fase 6 · dev27 y dev28 (playlists por enlace, D-131)
 
-Instala `nimbeat-0.1.0-dev27.apk` encima de la dev26. La biblioteca y las playlists se conservan: la base de datos se actualiza sola. Lo de Spotify y Tidal con app propia y el CSV ya no están; las sesiones guardadas de esos servicios se borran solas.
+Instala `nimbeat-0.1.0-dev28.apk` (o la dev27) encima de la dev26. La biblioteca y las playlists se conservan: la base de datos se actualiza sola. Lo de Spotify y Tidal con app propia y el CSV ya no están; las sesiones guardadas de esos servicios se borran solas.
 
 ## 1. Importar por enlace
 
@@ -9,7 +9,7 @@ Instala `nimbeat-0.1.0-dev27.apk` encima de la dev26. La biblioteca y las playli
 
 **Qué debe pasar:** debajo del campo aparece el servicio reconocido ("Spotify · playlist"). Al importar se ve el avance y al final "N de M encontradas", con **Abrir**.
 
-- Spotify: por ahora trae las primeras 100 canciones; si la playlist tiene más, lo avisa.
+- Spotify: desde la dev28 trae la playlist completa, con el álbum de cada canción. Prueba una de más de 100. Si dice "Spotify no entregó el resto", avísame.
 - Apple Music: debe traer la playlist completa.
 - Tidal: dime cuántas trae y cuántas tiene la playlist en Tidal.
 

@@ -4,6 +4,8 @@ import app.nimbeat.library.db.PlaylistOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -13,7 +15,10 @@ import java.io.IOException
 /**
  * Importar playlists por enlace (D-131): sin cuenta, sin app registrada y sin API. Se lee la página pública de la
  * playlist, la misma que ve cualquiera con el enlace:
- *  - Spotify: el reproductor para insertar (`open.spotify.com/embed/playlist/…`), con hasta 100 canciones.
+ *  - Spotify: el reproductor para insertar (`open.spotify.com/embed/playlist/…`), con hasta 100 canciones. Para el
+ *    resto se usa lo mismo que su reproductor web sin iniciar sesión: la credencial anónima que trae esa página y la
+ *    consulta `fetchPlaylist` de `api-partner.spotify.com` (vía no oficial, autorizada por el usuario en D-131). Si
+ *    falla, queda lo de la página para insertar, marcado como parcial.
  *  - Apple Music: la página de la playlist (`music.apple.com/…/playlist/…/pl.…`), con la lista completa.
  *  - Tidal: el reproductor para insertar (`embed.tidal.com/playlists/…`).
  *
@@ -103,6 +108,43 @@ object PlaylistLinks {
         return Page(entity.optString("name").ifBlank { entity.optString("title") }.trim(), items)
     }
 
+    /** La credencial anónima que trae la página para insertar de Spotify (la usa su propio reproductor). */
+    fun spotifyToken(html: String): String? {
+        val json = scriptJson(html, Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)) ?: return null
+        return json.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")?.optJSONObject("settings")
+            ?.optJSONObject("session")?.optString("accessToken")?.takeIf { it.isNotBlank() }
+    }
+
+    /** Una página de la consulta `fetchPlaylist` del reproductor web de Spotify. */
+    class SpotifyChunk(val name: String, val items: List<Candidate>, val read: Int, val total: Int)
+
+    /** Lee la respuesta de `fetchPlaylist`; `null` si no tiene la forma esperada (consulta cambiada o rechazada). */
+    fun parseSpotifyQuery(text: String): SpotifyChunk? {
+        val pl = runCatching { JSONObject(text) }.getOrNull()?.optJSONObject("data")?.optJSONObject("playlistV2") ?: return null
+        val content = pl.optJSONObject("content") ?: return null
+        val list = content.optJSONArray("items") ?: return null
+        val items = ArrayList<Candidate>()
+        for (i in 0 until list.length()) {
+            val w = list.optJSONObject(i)?.optJSONObject("itemV2") ?: continue
+            if (w.optString("__typename") != "TrackResponseWrapper") continue
+            val t = w.optJSONObject("data") ?: continue
+            val title = t.optString("name").trim()
+            if (title.isEmpty()) continue
+            val artists = t.optJSONObject("artists")?.optJSONArray("items")
+            val artist = (0 until (artists?.length() ?: 0)).mapNotNull {
+                artists!!.optJSONObject(it)?.optJSONObject("profile")?.optString("name")?.trim()?.takeIf { n -> n.isNotEmpty() }
+            }.joinToString(", ")
+            items += Candidate(title = title, artist = artist,
+                album = t.optJSONObject("albumOfTrack")?.optString("name").orEmpty().trim(),
+                durationMs = t.optJSONObject("trackDuration")?.optLong("totalMilliseconds") ?: 0)
+        }
+        return SpotifyChunk(pl.optString("name").trim(), items, list.length(), content.optInt("totalCount", list.length()))
+    }
+
+    /** El identificador de la consulta `fetchPlaylist` dentro del código del reproductor web (cambia con sus versiones). */
+    fun spotifyQueryHash(js: String): String? =
+        Regex("\"fetchPlaylist\",\"query\",\"([0-9a-f]{64})\"").find(js)?.groupValues?.get(1)
+
     /** Apple Music: JSON `serialized-server-data` con cada canción (título, artista, álbum, duración). */
     fun parseApple(html: String): Page {
         val json = scriptJson(html, Regex("""<script type="application/json" id="serialized-server-data">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL))
@@ -191,6 +233,9 @@ object PlaylistLinks {
 
 /** Descarga la página pública de un enlace y la lee con [PlaylistLinks]. */
 open class LinkReader(private val http: OkHttpClient, private val userAgent: String) {
+    /** Identificador conocido de la consulta `fetchPlaylist` (reproductor web de Spotify, diciembre de 2026). */
+    @Volatile private var spotifyHash = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e"
+
     /** Resuelve el enlace (también los cortos de Spotify) a una playlist conocida. */
     open suspend fun resolve(text: String): PlaylistLinks.Link = withContext(Dispatchers.IO) {
         PlaylistLinks.detect(text)?.let { return@withContext it }
@@ -204,7 +249,7 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
     open suspend fun read(link: PlaylistLinks.Link): PlaylistLinks.Page = withContext(Dispatchers.IO) {
         val (_, html) = get(link.pageUrl)
         val page = when (link.origin) {
-            app.nimbeat.library.db.PlaylistOrigin.SPOTIFY -> PlaylistLinks.parseSpotify(html)
+            app.nimbeat.library.db.PlaylistOrigin.SPOTIFY -> spotifyComplete(link, html, PlaylistLinks.parseSpotify(html))
             app.nimbeat.library.db.PlaylistOrigin.APPLE -> PlaylistLinks.parseApple(html)
             else -> PlaylistLinks.parseTidal(html)
         }
@@ -212,10 +257,70 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
         page
     }
 
-    /** Devuelve la dirección final (tras redirecciones) y el texto. */
-    private fun get(url: String): Pair<String, String> {
-        val req = Request.Builder().url(url)
+    /**
+     * Spotify completo: la página para insertar trae ≤ 100 canciones; el resto se pide como su reproductor web.
+     * Si eso falla de cualquier forma, se devuelve [embed] tal cual (Nimbeat la marca como parcial).
+     */
+    private fun spotifyComplete(link: PlaylistLinks.Link, html: String, embed: PlaylistLinks.Page): PlaylistLinks.Page {
+        val token = PlaylistLinks.spotifyToken(html) ?: return embed
+        return try {
+            val items = ArrayList<Candidate>()
+            var offset = 0
+            var total = Int.MAX_VALUE
+            var name = ""
+            while (offset < total && offset < SPOTIFY_MAX) {
+                val chunk = spotifyChunk(link.id, token, offset) ?: return embed
+                if (offset == 0) name = chunk.name
+                total = chunk.total
+                items += chunk.items
+                if (chunk.read == 0) break
+                offset += chunk.read
+            }
+            if (items.isEmpty()) embed
+            else PlaylistLinks.Page(name.ifBlank { embed.name }, items, items.size.coerceAtLeast(embed.items.size))
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            embed
+        }
+    }
+
+    /** Una página de `fetchPlaylist`; si la consulta guardada ya no sirve, busca la actual una vez y reintenta. */
+    private fun spotifyChunk(id: String, token: String, offset: Int): PlaylistLinks.SpotifyChunk? {
+        PlaylistLinks.parseSpotifyQuery(spotifyQuery(id, token, offset, spotifyHash))?.let { return it }
+        val fresh = discoverSpotifyHash(id) ?: return null
+        if (fresh == spotifyHash) return null
+        spotifyHash = fresh
+        return PlaylistLinks.parseSpotifyQuery(spotifyQuery(id, token, offset, fresh))
+    }
+
+    private fun spotifyQuery(id: String, token: String, offset: Int, hash: String): String {
+        val body = JSONObject()
+            .put("variables", JSONObject().put("uri", "spotify:playlist:$id").put("offset", offset).put("limit", SPOTIFY_CHUNK)
+                .put("enableWatchFeedEntrypoint", false))
+            .put("operationName", "fetchPlaylist")
+            .put("extensions", JSONObject().put("persistedQuery", JSONObject().put("version", 1).put("sha256Hash", hash)))
+        val req = Request.Builder().url("https://api-partner.spotify.com/pathfinder/v2/query")
             .header("User-Agent", userAgent)
+            .header("Authorization", "Bearer $token")
+            .header("App-Platform", "WebPlayer")
+            .post(body.toString().toRequestBody("application/json;charset=UTF-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { r -> return if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+    }
+
+    /** Lee la página del reproductor web y su código para saber el identificador actual de `fetchPlaylist`. */
+    private fun discoverSpotifyHash(id: String): String? {
+        // La versión móvil del reproductor no trae la consulta: se pide la de escritorio.
+        val (_, page) = get("https://open.spotify.com/playlist/$id", DESKTOP_UA)
+        val script = Regex("""src="(https://[^"]+/web-player\.[0-9a-f]+\.js)"""").find(page)?.groupValues?.get(1) ?: return null
+        return PlaylistLinks.spotifyQueryHash(get(script).second)
+    }
+
+    /** Devuelve la dirección final (tras redirecciones) y el texto. */
+    private fun get(url: String, agent: String = userAgent): Pair<String, String> {
+        val req = Request.Builder().url(url)
+            .header("User-Agent", agent)
             .header("Accept", "text/html,application/xhtml+xml")
             .header("Accept-Language", "es,en;q=0.8")
             .build()
@@ -224,5 +329,12 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
             if (!r.isSuccessful) throw IOException("El servicio respondió HTTP ${r.code}")
             return r.request.url.toString() to (r.body?.string() ?: "")
         }
+    }
+
+    private companion object {
+        const val SPOTIFY_CHUNK = 100
+        /** Tope de seguridad (Spotify admite playlists de hasta 10 000 canciones). */
+        const val SPOTIFY_MAX = 10_000
+        const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     }
 }
