@@ -94,14 +94,26 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
             }
         }
         item {
-            // D-140: lo que encontró el análisis al sonar (no se analiza nada aparte).
-            val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null) { value = library.analysisCounts() }
-            OptionCard("MQA y Hi-Res dudoso", "Mientras suena una canción, Nimbeat mira sus primeros 30 segundos: si es MQA, si sus bits " +
-                "o su frecuencia son menos de lo que dice el archivo, o si tiene el corte de un MP3. No cambia el audio.") {
-                Text(counts?.let { (m, d) -> "Analizadas hasta ahora: $m MQA · $d con algo dudoso" } ?: "…", fontSize = 13.sp, color = Nb.text)
+            // D-145: MQA se revisa en segundo plano al agregar canciones; solo se marca lo que es MQA.
+            val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            val scan = (context as? app.nimbeat.NimbeatApp)?.mqaScan
+            val st = scan?.state?.collectAsState()?.value
+            val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, st?.checked, st?.running) { value = library.analysisCounts() }
+            var on by remember { mutableStateOf(scan?.enabled ?: false) }
+            OptionCard("MQA", "Al agregar canciones, Nimbeat revisa en segundo plano cuáles son MQA, varias a la vez y sin " +
+                "reproducirlas. Las del teléfono se leen directo; de la nube baja solo los primeros megas, y solo con Wi-Fi.") {
+                SwitchLine("Revisar MQA al agregar canciones", null, on, { v -> on = v; scan?.enabled = v }, enabled = scan != null)
+                Text(counts?.let { (found, left) ->
+                    "MQA encontradas: $found · " + when {
+                        st?.running == true -> "revisando… faltan $left"
+                        left == 0 -> "todo revisado"
+                        st?.waitingWifi == true -> "faltan $left de la nube: se revisan con Wi-Fi"
+                        else -> "faltan $left"
+                    }
+                } ?: "…", fontSize = 13.sp, color = Nb.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnalysisTag(mqa = true, doubt = true)
-                    Text("Aparecen en el reproductor y en las listas.", fontSize = 12.sp, color = Nb.soft)
+                    AnalysisTag(mqa = true)
+                    Text("Aparece en el reproductor, las listas y la información de la canción.", fontSize = 12.sp, color = Nb.soft)
                 }
             }
         }

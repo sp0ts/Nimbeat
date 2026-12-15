@@ -1,0 +1,126 @@
+package app.nimbeat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nimbeat.library.CopyDetails
+import app.nimbeat.library.Library
+import app.nimbeat.library.SongDetails
+import app.nimbeat.library.db.LyricsSource
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.player.Player
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Metadatos de una canción (D-144), al mantenerla presionada o desde ⋮ › Información: las etiquetas y, por cada
+ * copia (teléfono, Dropbox, Tidal, servidores…), su archivo, calidad y si está descargada. La primera copia es la que suena.
+ */
+@Composable
+internal fun SongInfoDialog(library: Library, trackId: Long, onDismiss: () -> Unit) {
+    val details by produceState<SongDetails?>(null, trackId) { value = library.songDetails(trackId) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Nb.surface,
+        title = { Text(details?.track?.title ?: "Información", color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
+        text = {
+            val d = details
+            if (d == null) ThinProgress(null) else SongInfoContent(d)
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Cerrar", color = Nb.accent, fontWeight = FontWeight.Bold) } },
+    )
+}
+
+@Composable
+internal fun SongInfoContent(d: SongDetails) {
+    val t = d.track
+    Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel("Etiquetas")
+        InfoRow("Título", t.title)
+        InfoRow("Artista", t.artist)
+        InfoRow("Álbum", t.album)
+        InfoRow("Artista del álbum", t.albumArtist)
+        InfoRow("Disco · pista", listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
+        InfoRow("Año", t.year.takeIf { it > 0 }?.toString())
+        InfoRow("Género", t.genre)
+        InfoRow("Duración", t.durationMs.takeIf { it > 0 }?.let { Player.time(it / 1000.0) })
+        InfoRow("ISRC", t.isrc)
+        InfoRow("MusicBrainz", t.mbRecording)
+        InfoRow("Letra", d.lyrics?.let(::lyricsName))
+        d.copies.forEachIndexed { n, c -> CopyBlock(c, first = n == 0, count = d.copies.size) }
+    }
+}
+
+@Composable
+private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
+    val i = c.instance
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SourceMark(c.sourceKind)
+        Text(c.sourceName, color = Nb.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
+        if (first && count > 1) Text("SUENA ESTA", fontFamily = Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Nb.onAccent,
+            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Nb.accent).padding(horizontal = 6.dp, vertical = 2.dp))
+        c.analysis?.takeIf { it.mqa >= 2 }?.let { a -> AnalysisTag(mqa = true, studio = a.mqaStudio) }
+    }
+    qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
+        Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
+    }
+    InfoRow("Formato", listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
+    InfoRow("Frecuencia", i.sampleRate.takeIf { it > 0 }?.let(::rate))
+    InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
+    InfoRow("Tasa de bits", i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
+    InfoRow("Tamaño", i.size.takeIf { it > 0 }?.let(::bytes))
+    c.analysis?.takeIf { it.mqa >= 2 }?.let { a ->
+        InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${rate(a.mqaRate)}" else ""))
+    }
+    InfoRow(if (c.sourceKind == SourceKind.TIDAL) "Id en Tidal" else "Ruta", if (c.sourceKind == SourceKind.TIDAL) i.location else i.path)
+    InfoRow("Sin conexión", when {
+        c.sourceKind == SourceKind.LOCAL -> "En el teléfono"
+        c.sourceKind == SourceKind.TIDAL -> "Streaming de Tidal"
+        c.offline -> "Descargada"
+        else -> "No descargada"
+    })
+    if (i.fromPath) InfoRow("Datos", "Sacados de la ruta (el archivo no tenía etiquetas legibles)")
+    InfoRow("Agregada", SimpleDateFormat("d MMM yyyy, HH:mm", Locale("es")).format(Date(i.scannedAt)))
+}
+
+@Composable
+private fun InfoRow(label: String, value: String?) {
+    if (value.isNullOrBlank()) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Text(label, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(118.dp))
+        Text(value, color = Nb.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+private fun rate(hz: Int) = if (hz >= 1_000_000) "DSD${hz / 44100}" else
+    (if (hz % 1000 == 0) "${hz / 1000}" else String.format(Locale("es"), "%.1f", hz / 1000.0)) + " kHz"
+private fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> "estéreo"; else -> "$n canales" }
+private fun lyricsName(source: String) = when (source) {
+    LyricsSource.EMBEDDED -> "En el archivo"
+    LyricsSource.FILE -> "Archivo .lrc"
+    LyricsSource.TIDAL -> "Tidal"
+    LyricsSource.LRCLIB -> "LRCLIB"
+    LyricsSource.USER -> "Escrita por ti"
+    LyricsSource.NONE -> "Quitada"
+    else -> source
+}

@@ -3,6 +3,8 @@ package app.nimbeat.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -21,6 +23,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.Library
 import app.nimbeat.library.playlists.Candidate
@@ -119,7 +123,11 @@ class AppScreensTest {
         var until = System.currentTimeMillis() + 15000
         while (true) {
             compose.waitForIdle()
-            val ok = runCatching { compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(text)) }
+            // La lista vertical de la pantalla (no una fila horizontal de portadas que haya dentro).
+            val ok = runCatching {
+                compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))[0]
+                    .performScrollToNode(hasText(text))
+            }
             if (ok.isSuccess) break
             if (System.currentTimeMillis() > until) {
                 val r = retryLeft ?: throw ok.exceptionOrNull()!!
@@ -509,6 +517,13 @@ class AppScreensTest {
             see("Agregar a la biblioteca")
             scrollTo("Adiós")
             shot("42-tidal-album")
+            // D-143: agregar el álbum a la biblioteca sin me gusta en Tidal.
+            scrollTo("Agregar a la biblioteca")
+            tap("Agregar a la biblioteca")
+            see("En tu biblioteca. En Tidal no se marcó nada.")
+            assertEquals(true, 200L in library.tidal.kept.value.albums)
+            assertEquals(false, 200L in library.tidal.favorites.value.albums)
+            shot("42b-tidal-album-agregado")
             back()
             tap("En tu biblioteca")
 
@@ -729,6 +744,30 @@ class AppScreensTest {
         seeSome("Canción Animal")
         compose.onNode(hasSetTextAction() and hasText("animal")).assertExists()
         shot("43-buscar-al-volver")
+    }
+
+    /** D-144: mantener presionada una canción abre sus metadatos; ⋮ ofrece descargarla sola. */
+    @Test fun songInfoAndSingleDownload() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Buscar")
+        compose.onNode(hasSetTextAction()).performTextInput("animal")
+        tap("Canción Animal")
+        scrollTo("Un Millón de Años Luz")
+        compose.onAllNodes(hasText("Un Millón de Años Luz") and hasClickAction())[0].performTouchInput { longClick() }
+        // El diálogo lee los datos en otro hilo: se deja correr el hilo principal (como en la cola de Tidal).
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
+        see("ETIQUETAS")
+        seeSome("Soda Stereo/Canción Animal/02.flac")
+        seeSome("No descargada")
+        shot("62-informacion-cancion")
+        tap("Cerrar")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Información").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(2, compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().size)   // la del álbum y la de la canción
+        shot("63-menu-cancion")
     }
 
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */

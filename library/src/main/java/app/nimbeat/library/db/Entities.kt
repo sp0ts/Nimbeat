@@ -303,6 +303,13 @@ data class TidalChangeEntity(
 @Entity(tableName = "tidal_pins")
 data class TidalPinEntity(@PrimaryKey val trackId: Long, val json: String, val addedAt: Long)
 
+/**
+ * Canción (kind "TRACK") o álbum ("ALBUM") de Tidal agregado a la biblioteca **sin** me gusta (D-143):
+ * queda en Nimbeat aunque no esté en tus favoritos de Tidal. [json]: los datos de la canción, para armarla sin pedirlos.
+ */
+@Entity(tableName = "tidal_kept", primaryKeys = ["kind", "ref"])
+data class TidalKeptEntity(val kind: String, val ref: Long, val json: String, val addedAt: Long)
+
 /** De dónde salió la letra de una canción (D-133). [NONE]: el usuario la quitó y no se vuelve a buscar sola. */
 object LyricsSource {
     const val EMBEDDED = "EMBEDDED"

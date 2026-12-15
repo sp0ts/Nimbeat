@@ -57,9 +57,8 @@ class WidgetsTest {
         fun a(mqa: Int = 0, rate: Int = 0, studio: Boolean = false, up: Boolean = false, lossy: Boolean = false, padded: Boolean = false, bits: Int = 24, cut: Int = 0) =
             AnalysisEntity(1, "r", mqa, rate, studio, up, lossy, padded, bits, cut, 0)
         assertEquals("MQA Studio · original 96 kHz", p.analysisText(a(mqa = 5, rate = 96000, studio = true)))
-        assertTrue(p.analysisText(a(up = true, cut = 22000)).startsWith("Hi-Res dudoso: corte en 22"))
-        assertTrue(p.analysisText(a(lossy = true, cut = 16500)).contains("MP3 o AAC"))
-        assertTrue(p.analysisText(a(padded = true, bits = 16)).contains("Bits reales: 16"))
-        assertTrue(p.analysisText(a(cut = 47000)).startsWith("Sin señales de falso Hi-Res"))
+        assertEquals("MQA · original 44,1 kHz", p.analysisText(a(mqa = 2, rate = 44100)))
+        // D-145: sin "dudosos": lo demás solo dice que no es MQA.
+        assertEquals("No es MQA", p.analysisText(a(up = true, cut = 22000)))
     }
 }

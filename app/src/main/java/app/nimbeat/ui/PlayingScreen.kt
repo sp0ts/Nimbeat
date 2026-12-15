@@ -340,9 +340,8 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         // Sello de calidad del archivo (D-128); sin él, el punto del color del nivel.
         if (quality != null && quality.tier != Quality.Tier.LOSSY) QualityTag(quality, 18.dp) else Box(Modifier.size(7.dp).background(color, CircleShape))
-        player.analysis?.let { a ->   // D-140: MQA o "dudoso", según el análisis
-            val doubt = a.upsampled || a.lossy || a.padded
-            if (a.mqa >= 2 || doubt) { Spacer(Modifier.width(4.dp)); AnalysisTag(a.mqa >= 2, doubt, 18.dp, a.mqaStudio) }
+        player.analysis?.takeIf { it.mqa >= 2 }?.let { a ->   // D-145: solo MQA
+            Spacer(Modifier.width(4.dp)); AnalysisTag(true, 18.dp, a.mqaStudio)
         }
         Text(level?.label ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 6.dp))

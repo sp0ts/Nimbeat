@@ -9,7 +9,9 @@ import app.nimbeat.library.scan.Listing
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.library.tidal.TAlbum
 import app.nimbeat.library.tidal.TStream
+import app.nimbeat.library.tidal.TTrack
 import app.nimbeat.library.tidal.TidalKeys
 import app.nimbeat.library.tidal.TidalMedia
 import app.nimbeat.library.tidal.TidalQuality
@@ -29,6 +31,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -60,6 +63,8 @@ class TidalTest {
         2L to track(2, "Prófugos", 10, "Signos", 1, "ARF018600001", quality = "LOSSLESS"),
         31L to track(31, "En la Ciudad de la Furia", 100, "Doble Vida", 1, "ARF018800001"),
         32L to track(32, "Corazón Delator", 100, "Doble Vida", 2, "ARF018800002"),
+        41L to track(41, "Zoom", 300, "Sueño Stereo", 1, "ARF019500001"),
+        51L to track(51, "Ella usó mi cabeza", 200, "Sueño Stereo", 2, "ARF019500002"),
     )
 
     private fun page(items: List<JSONObject>) = JSONObject().put("items", JSONArray(items)).put("totalNumberOfItems", items.size).toString()
@@ -88,6 +93,7 @@ class TidalTest {
                         .put("lastUpdated", playlistUpdated).put("numberOfTracks", 2))))
                     path.endsWith("/playlists/p1/items") -> ok(page(listOf(2L, 1L).map { JSONObject().put("type", "track").put("item", tracks.getValue(it)) }))
                     path.endsWith("/albums/100/tracks") -> ok(page(listOf(tracks.getValue(31), tracks.getValue(32))))
+                    path.endsWith("/albums/200/tracks") -> ok(page(listOf(tracks.getValue(51))))
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -171,6 +177,69 @@ class TidalTest {
             assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).isEmpty())
             assertEquals(1, library.dao.instancesOf(profugos).size)
             assertFalse(tidal.state.first { !it.connected }.connected)
+        } finally {
+            library.db.close()
+        }
+    }
+
+    /** D-143: agregar de Tidal a la biblioteca sin me gusta; D-144: metadatos; D-145: qué falta revisar de MQA. */
+    @Test fun keepWithoutLikeDetailsAndMqaPending() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "pkce", "pkcesecret"),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://x"))
+            val bytes = flac("TITLE=Prófugos", "ARTIST=Soda Stereo", "ALBUM=Signos", "TRACKNUMBER=1", seconds = 200)
+            Scanner(library.db, ArtStore(context)).scan(phone, object : LibrarySource {
+                override val concurrency = 1
+                override suspend fun list(onFound: (Int) -> Unit) =
+                    Listing(listOf(SourceFile("a", "content://x/a.flac", "Soda Stereo/Signos/01 - Prófugos.flac", bytes.size.toLong(), "1")), emptyList())
+                override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T =
+                    block(RangeReader(bytes.size.toLong()) { o, l -> bytes.copyOfRange(o.toInt(), (o + l).toInt()) })
+                override suspend fun image(file: SourceFile, max: Int): ByteArray? = null
+            }) {}
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            tidal.sync()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+
+            // Una canción y un álbum del catálogo, a la biblioteca sin me gusta: no se manda nada a Tidal.
+            requests.clear()
+            assertEquals(1, tidal.keepTracks(listOf(TTrack.from(tracks.getValue(41))!!)))
+            val album = TAlbum.from(JSONObject().put("id", 200).put("title", "Sueño Stereo").put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo"))))!!
+            assertEquals(1, tidal.keepAlbum(album, listOf(TTrack.from(tracks.getValue(51))!!)))
+            assertTrue(requests.none { it.method == "POST" || it.method == "PUT" })
+            val zoom = library.dao.trackOf(sid, "41")!!
+            assertNotNull(library.dao.trackOf(sid, "51"))
+            assertFalse(library.dao.likedFlow(zoom).first())
+            assertEquals(setOf(41L), tidal.kept.value.tracks); assertEquals(setOf(200L), tidal.kept.value.albums)
+
+            // La sincronización las respeta aunque no estén en tus favoritos.
+            tidal.sync()
+            assertNotNull(library.dao.trackOf(sid, "41")); assertNotNull(library.dao.trackOf(sid, "51"))
+
+            // Información de la canción: etiquetas y su copia de Tidal.
+            val d = library.songDetails(zoom)!!
+            assertEquals("Zoom", d.track.title)
+            assertEquals(SourceKind.TIDAL, d.copies.single().sourceKind)
+            // Prófugos: la del teléfono va primero (es la que suena).
+            val profugos = library.dao.trackOf(sid, "2")!!
+            assertEquals(SourceKind.LOCAL, library.songDetails(profugos)!!.copies.first().sourceKind)
+
+            // Quitar lo agregado: sale en la siguiente sincronización.
+            tidal.unkeep(trackIds = listOf(41L))?.join()
+            tidal.sync()
+            assertNull(library.dao.trackOf(sid, "41"))
+            assertNotNull(library.dao.trackOf(sid, "51"))
+
+            // MQA pendiente: la copia FLAC del teléfono sí (Tidal nunca); al guardar su análisis ya no.
+            val pending = library.dao.mqaPending(all = false, skip = emptyList(), limit = 10)
+            assertEquals(listOf(SourceKind.LOCAL), pending.map { it.kind })
+            val inst = pending.single()
+            library.dao.insertAnalysis(app.nimbeat.library.db.AnalysisEntity(inst.id, inst.rev, 0, 0, false, false, false, false, 0, 0, 1))
+            assertTrue(library.dao.mqaPending(all = true, skip = emptyList(), limit = 10).isEmpty())
+            assertEquals(0, library.dao.mqaPendingCount())
         } finally {
             library.db.close()
         }

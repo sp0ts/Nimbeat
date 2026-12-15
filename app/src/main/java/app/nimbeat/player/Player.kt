@@ -1648,12 +1648,9 @@ class Player(private val context: Context) {
     /** Lo que dice el análisis, en una línea (D-140). */
     fun analysisText(a: AnalysisEntity): String {
         val parts = mutableListOf<String>()
+        // D-145: solo se informa MQA; la calidad la dice el archivo.
         if (a.mqa >= 2) parts += (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${khz(a.mqaRate)}" else "")
-        else if (a.mqa == 1) parts += "Posible firma MQA (una sola vez)"
-        if (a.upsampled) parts += "Hi-Res dudoso: corte en ${khz(a.cutoffHz)}, parece venir de 44,1 o 48 kHz"
-        if (a.lossy) parts += "Corte en ${khz(a.cutoffHz)}: puede venir de un MP3 o AAC"
-        if (a.padded) parts += "Bits reales: ${a.realBits} (los de abajo siempre en cero)"
-        if (parts.isEmpty()) parts += "Sin señales de falso Hi-Res" + (if (a.cutoffHz > 0) " · corte en ${khz(a.cutoffHz)}" else "")
+        else parts += "No es MQA"
         return parts.joinToString(" · ")
     }
 
@@ -1829,7 +1826,7 @@ class Player(private val context: Context) {
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
             "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) " · sin pérdida" else " · con pérdida, ${src.bitrate / 1000} kbps"))
         if (analysisFor != index) loadAnalysis(index)
-        analysis?.let { stages += Stage("Análisis", analysisText(it)) }
+        analysis?.takeIf { it.mqa >= 2 }?.let { stages += Stage("MQA", analysisText(it)) }
         stages += Stage("Decodificador", when {
             src.dsd -> "Lector DSD de Nimbeat"
             else -> "FFmpeg" + (if (src.floatSource) " (decodifica en float; se entrega en 32 bit sin recortar)" else "") +

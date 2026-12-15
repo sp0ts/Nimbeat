@@ -113,7 +113,12 @@ private fun mmss(sec: Int) = "%d:%02d".format(sec / 60, sec % 60)
 @Composable
 internal fun rememberNotice(): (String) -> Unit {
     val context = LocalContext.current
-    return remember(context) { { text: String -> Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
+    // Siempre en el hilo principal: también se llama al terminar trabajos en segundo plano (agregar a la biblioteca).
+    return remember(context) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper());
+        val show: (String) -> Unit = { text -> main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
+        show
+    }
 }
 
 /** Texto de un error del catálogo, en palabras del usuario. */
@@ -220,22 +225,44 @@ private fun MixTile(library: Library, m: TMix, onClick: () -> Unit) {
 /** Un álbum del catálogo, con + para agregarlo a la biblioteca (y a tus favoritos de Tidal). */
 @Composable
 internal fun CatalogAlbumTile(library: Library, a: TAlbum, onClick: () -> Unit) {
-    val favorites by library.tidal.favorites.collectAsState()
-    val added = a.id in favorites.albums
-    val notice = rememberNotice()
+    val keep = rememberAlbumKeep(library, a)
     Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
             ArtImage(rememberTidalImage(library, a.coverUrl), Modifier.matchParentSize())
             CoverBadges(tidalQuality(a.quality, a.hiRes))
-            AddBubble(added, Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                library.tidal.favoriteAlbum(a, !added)
-                notice(if (added) "Quitado de tu biblioteca y de tus favoritos de Tidal." else "Agregado a tu biblioteca y a tus favoritos de Tidal.")
-            }
+            AddBubble(keep.added, Modifier.align(Alignment.TopEnd).padding(6.dp)) { keep.toggle(null) }
         }
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SourceMark(SourceKind.TIDAL)
             Text(a.artist + (a.year?.let { " · $it" } ?: ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * Agregar un álbum del catálogo a la biblioteca **sin** me gusta (D-143). Está "en la biblioteca" si se agregó así o
+ * si tiene me gusta en Tidal; quitarlo solo deshace lo agregado aquí (el me gusta se quita con el corazón).
+ */
+internal class AlbumKeep(val added: Boolean, val liked: Boolean, val toggle: (tracks: List<TTrack>?) -> Unit)
+
+@Composable
+internal fun rememberAlbumKeep(library: Library, a: TAlbum): AlbumKeep {
+    val favorites by library.tidal.favorites.collectAsState()
+    val kept by library.tidal.kept.collectAsState()
+    val notice = rememberNotice()
+    val scope = rememberCoroutineScope()
+    val liked = a.id in favorites.albums
+    val mine = a.id in kept.albums
+    return AlbumKeep(liked || mine, liked) { tracks ->
+        scope.launch {
+            when {
+                mine -> { library.tidal.unkeep(albumIds = listOf(a.id)); notice(if (liked) "Sigue en tu biblioteca por el me gusta de Tidal." else "Quitado de tu biblioteca.") }
+                liked -> notice("Está en tu biblioteca por el me gusta de Tidal: quítalo con el corazón.")
+                else -> runCatching { library.tidal.keepAlbum(a, tracks) }
+                    .onSuccess { notice("Agregado a tu biblioteca. No se marcó me gusta en Tidal.") }
+                    .onFailure { notice(tidalError(it)) }
+            }
         }
     }
 }
@@ -270,7 +297,32 @@ internal fun TidalHeart(library: Library, t: TTrack) {
     ) { Icon(if (on) HeartFilled else LineIcons.Heart, null, tint = if (on) Like else Nb.muted, modifier = Modifier.size(20.dp)) }
 }
 
-/** Una canción del catálogo: número o portada, título, artista, calidad, corazón. */
+/** + / ✓ de una canción del catálogo: agregarla a la biblioteca sin me gusta (D-143). */
+@Composable
+internal fun TidalKeepButton(library: Library, t: TTrack) {
+    val favorites by library.tidal.favorites.collectAsState()
+    val kept by library.tidal.kept.collectAsState()
+    val notice = rememberNotice()
+    val scope = rememberCoroutineScope()
+    val mine = t.id in kept.tracks
+    val other = t.id in favorites.tracks || t.albumId in favorites.albums || t.albumId in kept.albums
+    val added = mine || other
+    val label = if (added) "En tu biblioteca" else "Agregar a la biblioteca"
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+            scope.launch {
+                when {
+                    mine -> { library.tidal.unkeep(trackIds = listOf(t.id)); notice(if (other) "Sigue en tu biblioteca por su me gusta o su álbum." else "Quitada de tu biblioteca.") }
+                    other -> notice("Ya está en tu biblioteca (por su me gusta o su álbum).")
+                    else -> { library.tidal.keepTracks(listOf(t)); notice("Agregada a tu biblioteca. No se marcó me gusta en Tidal.") }
+                }
+            }
+        }.semantics { contentDescription = label; stateDescription = if (added) "En tu biblioteca" else "No está en tu biblioteca" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.good else Nb.muted, modifier = Modifier.size(19.dp)) }
+}
+
+/** Una canción del catálogo: número o portada, título, artista, calidad, agregar, corazón. */
 @Composable
 internal fun TidalTrackLine(library: Library, t: TTrack, number: Int?, cover: Boolean, onClick: () -> Unit) {
     val dim = !t.streamable
@@ -291,14 +343,16 @@ internal fun TidalTrackLine(library: Library, t: TTrack, number: Int?, cover: Bo
         }
         if (t.hiRes) QualityTag(tidalQuality(t.quality, true), 18.dp)
         Text(mmss(t.durationSec), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, modifier = Modifier.padding(start = 8.dp))
+        if (!dim) TidalKeepButton(library, t)
         TidalHeart(library, t)
     }
 }
 
 /** Reproducir, Aleatorio y Agregar a playlist para unas canciones del catálogo. */
 @Composable
-private fun CatalogActions(library: Library, tracks: List<TTrack>, actions: SongActions) {
+private fun CatalogActions(library: Library, tracks: List<TTrack>, actions: SongActions, keepAll: Boolean = true) {
     val scope = rememberCoroutineScope()
+    val notice = rememberNotice()
     val any = tracks.any { it.streamable }
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +363,12 @@ private fun CatalogActions(library: Library, tracks: List<TTrack>, actions: Song
             TextAction("A la cola", { actions.playTidal(tracks, 0, QueueMode.QUEUE) }, enabled = any)
             // Agregar a una playlist no pone me gusta: las canciones quedan en la biblioteca mientras alguna playlist las use.
             TextAction("Agregar a playlist", { scope.launch { actions.addToPlaylist(library.tidal.pin(tracks.filter { it.streamable })) } }, enabled = any)
+        }
+        // Todas a la biblioteca, sin me gusta (D-143).
+        if (keepAll) Actions {
+            TextAction("Agregar todas a la biblioteca", {
+                scope.launch { val n = library.tidal.keepTracks(tracks); notice("$n agregadas a tu biblioteca, sin me gusta en Tidal.") }
+            }, enabled = any)
         }
     }
 }
@@ -348,10 +408,8 @@ private fun CatalogHeader(library: Library, image: String?, kicker: String, titl
 @Composable
 internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: SongActions, back: () -> Unit) {
     val loaded = rememberLoad(page.id) { library.tidal.album(page.id) to library.tidal.albumTracks(page.id) }
-    val favorites by library.tidal.favorites.collectAsState()
     val notice = rememberNotice()
     val (album, tracks) = loaded.value ?: (null to emptyList())
-    val added = page.id in favorites.albums
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
             CatalogHeader(library, album?.coverUrl, "Álbum del catálogo de Tidal", album?.title ?: page.title,
@@ -366,13 +424,25 @@ internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: So
                     QualityTag(tidalQuality(album.quality, album.hiRes))
                     if (album.explicit) MonoPill("E")
                 }
-                LibraryToggle(added) {
-                    library.tidal.favoriteAlbum(album, !added)
-                    notice(if (added) "Quitado de tu biblioteca y de tus favoritos de Tidal." else "Agregado a tu biblioteca y a tus favoritos de Tidal.")
+                val keep = rememberAlbumKeep(library, album)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LibraryToggle(keep.added) { keep.toggle(tracks) }
+                    // Me gusta del álbum en Tidal, aparte (D-143).
+                    val label = if (keep.liked) "Quitar me gusta del álbum" else "Me gusta al álbum en Tidal"
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).border(1.dp, Nb.line, CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+                            library.tidal.favoriteAlbum(album, !keep.liked)
+                            notice(if (keep.liked) "Quitado de tus favoritos de Tidal." else "Agregado a tu biblioteca y a tus favoritos de Tidal.")
+                        }.semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(if (keep.liked) HeartFilled else LineIcons.Heart, null, tint = if (keep.liked) Like else Nb.muted, modifier = Modifier.size(20.dp)) }
                 }
-                Text(if (added) "Listo: también quedó en tus álbumes favoritos de Tidal." else "Se guarda en tu biblioteca y en tus favoritos de Tidal.",
-                    fontSize = 12.sp, color = if (added) Nb.good else Nb.muted)
-                CatalogActions(library, tracks, actions)
+                Text(when {
+                    keep.liked -> "En tu biblioteca y en tus álbumes favoritos de Tidal."
+                    keep.added -> "En tu biblioteca. En Tidal no se marcó nada."
+                    else -> "Se agrega solo a Nimbeat. El corazón además lo marca en tus favoritos de Tidal."
+                }, fontSize = 12.sp, color = if (keep.added) Nb.good else Nb.muted)
+                CatalogActions(library, tracks, actions, keepAll = false)
             }
         }
         val discs = tracks.map { it.disc }.distinct().size > 1
@@ -538,7 +608,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.tidalSearchResults(l
         item(key = "tdt${t.id}") { TidalTrackLine(library, t, null, cover = true) { actions.playTidal(r.tracks, i, QueueMode.PLAY) } }
     }
     item(key = "tdNote") {
-        Text("El corazón agrega a tu biblioteca y queda como favorito en tu cuenta de Tidal. Quitarlo lo saca de los dos lados.",
+        Text("+ agrega solo a tu biblioteca de Nimbeat; en Tidal no se marca nada. El corazón además la deja como favorita en tu cuenta de Tidal (quitarlo la saca de los dos lados).",
             fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(top = 8.dp))
     }
 }

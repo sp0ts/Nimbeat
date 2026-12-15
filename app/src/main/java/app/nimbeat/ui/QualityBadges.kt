@@ -131,37 +131,30 @@ internal fun BoxScope.CoverBadges(q: Quality?, compact: Boolean = false) {
     }
 }
 
-/**
- * Lo que dijo el análisis al sonar (D-140): MQA (verde azulado) o "dudoso" (ámbar, con borde: algo no calza con lo
- * que dice el archivo). Son sellos propios, no el logo de MQA.
- */
+/** MQA según el análisis (D-140, D-145), en verde azulado. Es un sello propio, no el logo de MQA. */
 @Composable
-internal fun AnalysisTag(mqa: Boolean, doubt: Boolean, height: Dp = 18.dp, studio: Boolean = false) {
-    if (!mqa && !doubt) return
+internal fun AnalysisTag(mqa: Boolean, height: Dp = 18.dp, studio: Boolean = false) {
+    if (!mqa) return
     val size = (height.value * .46f).sp
     val style = TextStyle(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both))
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (mqa) Box(Modifier.height(height).clip(RoundedCornerShape(6.dp)).background(MqaColor).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
             Text(if (studio) "MQA STUDIO" else "MQA", fontSize = size, lineHeight = size, fontWeight = FontWeight.ExtraBold, letterSpacing = .5.sp, color = Ink, maxLines = 1, style = style)
         }
-        if (doubt) Box(Modifier.height(height).clip(RoundedCornerShape(6.dp)).border(1.dp, DoubtColor, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-            Text("DUDOSO", fontSize = size, lineHeight = size, fontWeight = FontWeight.ExtraBold, letterSpacing = .5.sp, color = DoubtColor, maxLines = 1, style = style)
-        }
     }
 }
 
 internal val MqaColor = Color(0xFF5FD4C4)
-internal val DoubtColor = Color(0xFFF2B35B)
 
-/** En la fila de una canción: la etiqueta y la calidad (y MQA o "dudoso" si el análisis lo dijo, D-140). */
+/** En la fila de una canción: la etiqueta y la calidad (y MQA si el análisis lo encontró, D-145). */
 @Composable
-internal fun SongQuality(q: Quality, mqa: Boolean = false, doubt: Boolean = false) {
+internal fun SongQuality(q: Quality, mqa: Boolean = false) {
     Row(Modifier.padding(end = 8.dp).semantics(mergeDescendants = true) {
-            contentDescription = q.spoken() + (if (mqa) ", MQA" else "") + (if (doubt) ", calidad dudosa" else "")
+            contentDescription = q.spoken() + (if (mqa) ", MQA" else "")
         },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         QualityTag(q, 18.dp)
-        AnalysisTag(mqa, doubt, 18.dp)
+        AnalysisTag(mqa, 18.dp)
         if (q.tier != Quality.Tier.LOSSY || q.detail.isNotEmpty()) Text(q.detail, fontFamily = Mono, fontSize = 10.sp, color = Nb.soft, maxLines = 1)
     }
 }

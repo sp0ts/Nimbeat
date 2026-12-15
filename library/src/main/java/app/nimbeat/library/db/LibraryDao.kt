@@ -26,9 +26,14 @@ data class SongRow(
     val id: Long, val title: String, val artist: String, val album: String, val albumId: Long, val disc: Int, val number: Int,
     val year: Int, val durationMs: Long, val rate: Int, val bits: Int, val dsd: Boolean, val available: Boolean, val addedAt: Long,
     val formats: String? = null, val kbps: Int = 0,
-    /** D-140: lo que dijo el análisis al sonar (MQA; algo dudoso: corte bajo, reconvertido o bits rellenados). */
-    val mqa: Boolean = false, val doubt: Boolean = false,
+    /** D-140: el análisis encontró MQA en alguna copia. */
+    val mqa: Boolean = false,
+    /** Tiene copia en una nube propia (se puede descargar; Tidal no) y si alguna ya está descargada (D-144). */
+    val cloud: Boolean = false, val offline: Boolean = false,
 )
+
+/** Una copia por revisar si es MQA (D-145). */
+data class MqaCandidate(val id: Long, val uri: String, val rev: String, val size: Long, val bitrateKbps: Int, val kind: String)
 
 data class FolderCount(val folder: String, val files: Int)
 data class SourceFolder(val sourceId: Long, val folder: String)
@@ -48,7 +53,7 @@ const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
     GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
     MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL) AS available, MIN(i.scannedAt) AS addedAt,
-    MAX(COALESCE(an.mqa, 0) >= 2) AS mqa, MAX(COALESCE(an.upsampled OR an.lossy OR an.padded, 0)) AS doubt
+    MAX(COALESCE(an.mqa, 0) >= 2) AS mqa, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS cloud, MAX(o.instanceId IS NOT NULL) AS offline
     FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
     LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev"""
@@ -376,6 +381,10 @@ interface LibraryDao {
     @Query("SELECT * FROM tidal_pins") fun tidalPins(): List<TidalPinEntity>
     @Query("DELETE FROM tidal_pins WHERE trackId IN (:ids)") fun deleteTidalPins(ids: List<Long>)
     @Query("DELETE FROM tidal_pins") fun clearTidalPins()
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putTidalKept(k: TidalKeptEntity)
+    @Query("SELECT * FROM tidal_kept") fun tidalKept(): List<TidalKeptEntity>
+    @Query("DELETE FROM tidal_kept WHERE kind = :kind AND ref IN (:refs)") fun deleteTidalKept(kind: String, refs: List<Long>)
+    @Query("DELETE FROM tidal_kept") fun clearTidalKept()
 
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId") fun sourceInstances(sourceId: Long): List<InstanceEntity>
     @Query("SELECT DISTINCT matchKey FROM playlist_items it JOIN playlists p ON p.id = it.playlistId WHERE p.origin NOT IN ('TIDAL_SYNC', 'SERVER_SYNC') AND matchKey IS NOT NULL")
@@ -383,8 +392,24 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertAnalysis(a: AnalysisEntity)
     @Query("SELECT * FROM analysis WHERE instanceId = :instanceId") fun analysisOf(instanceId: Long): AnalysisEntity?
     @Query("SELECT COUNT(*) FROM analysis WHERE mqa >= 2") fun mqaCount(): Int
-    @Query("SELECT COUNT(*) FROM analysis WHERE upsampled OR lossy OR padded") fun doubtCount(): Int
-    @Query("DELETE FROM analysis WHERE instanceId NOT IN (SELECT id FROM instances)") fun pruneAnalysis()
+        @Query("DELETE FROM analysis WHERE instanceId NOT IN (SELECT id FROM instances)") fun pruneAnalysis()
+    /**
+     * Copias que falta revisar si son MQA (D-145): FLAC, WAV o AIFF estéreo a 44,1–96 kHz, sin análisis vigente.
+     * De la nube solo las de 24 bit (las de 16 bit casi nunca son MQA y habría que bajar todo); del teléfono también 16.
+     * Tidal no (ya no tiene MQA). [all] = false: solo las del teléfono (sin Wi-Fi).
+     */
+    @Query("""SELECT i.id, i.uri, i.rev, i.size, i.bitrateKbps, s.kind FROM instances i JOIN sources s ON s.id = i.sourceId
+        LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev
+        WHERE an.instanceId IS NULL AND s.kind != 'TIDAL' AND i.format IN ('FLAC', 'WAV', 'AIFF') AND i.channels = 2
+        AND i.sampleRate IN (44100, 48000, 88200, 96000) AND (i.bitDepth >= 24 OR (s.kind = 'LOCAL' AND i.bitDepth >= 16))
+        AND (:all OR s.kind = 'LOCAL') AND i.id NOT IN (:skip)
+        ORDER BY s.kind = 'LOCAL' DESC, i.scannedAt DESC LIMIT :limit""")
+    fun mqaPending(all: Boolean, skip: List<Long>, limit: Int): List<MqaCandidate>
+    @Query("""SELECT COUNT(*) FROM instances i JOIN sources s ON s.id = i.sourceId
+        LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev
+        WHERE an.instanceId IS NULL AND s.kind != 'TIDAL' AND i.format IN ('FLAC', 'WAV', 'AIFF') AND i.channels = 2
+        AND i.sampleRate IN (44100, 48000, 88200, 96000) AND (i.bitDepth >= 24 OR (s.kind = 'LOCAL' AND i.bitDepth >= 16))""")
+    fun mqaPendingCount(): Int
     @Query("SELECT EXISTS(SELECT 1 FROM likes WHERE matchKey = :key)") fun isLiked(key: String): Boolean
     @Query("SELECT * FROM playlists WHERE origin = :origin") fun playlistsByOrigin(origin: String): List<PlaylistEntity>
     /** El id de la canción de una copia de Tidal ([location] = id de pista en Tidal). */

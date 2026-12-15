@@ -5,6 +5,7 @@
 #include <complex>
 
 #include "core/Json.h"
+#include "decoder/Decoder.h"
 
 namespace nimbeat {
 
@@ -49,6 +50,17 @@ Analyzer::Analyzer(const SourceFormat& s) : fmt_(s), ch_(std::max<uint32_t>(1, s
     if (!enabled_) { done_ = true; verdict_ = "skipped"; }
 }
 
+Analyzer::Analyzer(const SourceFormat& s, double seconds, bool mqaOnly) : Analyzer(s) {
+    mqaOnly_ = mqaOnly;
+    if (mqaOnly) {
+        // MQA solo existe en PCM entero estéreo; el espectro no hace falta.
+        enabled_ = s.kind == StreamKind::Pcm && !s.floatSource && s.channels >= 2;
+        done_ = !enabled_;
+        if (!enabled_) verdict_ = "skipped";
+    }
+    limit_ = (uint64_t)(s.sampleRate * seconds);
+}
+
 void Analyzer::feed(const int32_t* pcm, size_t frames) {
     if (done_) return;
     const bool stereo = ch_ >= 2;
@@ -68,6 +80,10 @@ void Analyzer::feed(const int32_t* pcm, size_t frames) {
                     ++mqaHits_[p];
                     if (tailPos_ < 0 && mqaRate_ == 0) { tailPos_ = p; tailN_ = 0; tail_ = 0; }
                 }
+            }
+            // Solo MQA: con dos firmas en la misma posición y la cola leída ya no hace falta seguir.
+            if (mqaOnly_ && tailPos_ < 0 && mqaRate_ != 0) {
+                for (int p = 0; p < 24; ++p) if (mqaHits_[p] >= 2) { finish(); return; }
             }
         }
         buf_.push_back(((double)l + (double)r) / 4294967296.0);   // (l + r) / 2, a ±1
@@ -98,7 +114,9 @@ void Analyzer::window() {
     double sum = 0;
     for (double v : buf_) sum += v * v;
     const double rms = std::sqrt(sum / (double)buf_.size());
-    if (rms >= kSilence) {
+    if (rms >= kSilence && mqaOnly_) {
+        seen_ += kFft;
+    } else if (rms >= kSilence) {
         std::vector<std::complex<double>> a(kFft);
         for (int i = 0; i < kFft; ++i) {
             const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / (kFft - 1));
@@ -208,6 +226,22 @@ std::string Analyzer::json() const {
         .boolean("mqaStudio", mqaStudio_)
         .end();
     return j.text();
+}
+
+std::string analyzeMqaFile(int fd, double seconds) {
+    std::string err;
+    auto dec = openDecoder(fd, err);
+    if (!dec) return std::string("{\"error\":\"") + (err.empty() ? "no se pudo abrir" : "decodificador") + "\"}";
+    Analyzer a(dec->format(), seconds, true);
+    const uint32_t ch = std::max<uint32_t>(1, dec->format().channels);
+    std::vector<int32_t> buf((size_t)4096 * ch);
+    while (!a.done()) {
+        const size_t n = dec->readPcm(buf.data(), 4096);
+        if (n == 0) break;   // fin del archivo (o del trozo bajado)
+        a.feed(buf.data(), n);
+    }
+    a.finish();
+    return a.json();
 }
 
 }  // namespace nimbeat

@@ -1387,6 +1387,21 @@ static void testAnalyzer() {
     CHECK(has(j, "\"mqaBit\":4") && !has(j, "\"mqa\":0") && !has(j, "\"mqa\":1,"));
     CHECK(has(j, "\"mqaRate\":96000") && has(j, "\"mqaStudio\":true"));
 
+    // 5b) D-145: lo mismo sin reproducir, solo MQA, desde el archivo (y uno sin firma).
+    {
+        std::string f = makeFlac("an_mqa2", mqa, 44100, 24);
+        int fd = open(f.c_str(), O_RDONLY);
+        std::string m = analyzeMqaFile(fd, 10.0);
+        close(fd);
+        printf("  solo MQA, desde el archivo: %s\n", m.c_str());
+        CHECK(has(m, "\"mqaBit\":4") && has(m, "\"mqaRate\":96000") && !has(m, "\"mqa\":0") && !has(m, "\"mqa\":1,"));
+        fd = open(full.c_str(), O_RDONLY);
+        m = analyzeMqaFile(fd, 10.0);
+        close(fd);
+        printf("  solo MQA, sin firma: %s\n", m.c_str());
+        CHECK(has(m, "\"mqa\":0"));
+    }
+
     // 6) El motor publica el análisis de la pista que suena (en las estadísticas).
     Engine e;
     OutputCaps caps;

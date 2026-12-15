@@ -14,6 +14,7 @@ import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TidalChangeEntity
 import app.nimbeat.library.db.TidalPinEntity
+import app.nimbeat.library.db.TidalKeptEntity
 import app.nimbeat.library.playlists.Candidate
 import app.nimbeat.library.playlists.ImportedPlaylist
 import app.nimbeat.library.playlists.Playlists
@@ -61,6 +62,9 @@ data class TidalState(
 )
 
 /** Qué tiene marcado la cuenta, para los corazones y los botones "Seguir" y "Agregar". */
+/** Lo de Tidal agregado a la biblioteca sin me gusta (D-143). */
+data class TidalKept(val tracks: Set<Long> = emptySet(), val albums: Set<Long> = emptySet())
+
 data class TidalFavorites(val tracks: Set<Long> = emptySet(), val albums: Set<Long> = emptySet(), val artists: Set<Long> = emptySet())
 
 /**
@@ -106,6 +110,9 @@ class Tidal internal constructor(
     val state: StateFlow<TidalState> = _state
     private val _favorites = MutableStateFlow(TidalFavorites())
     val favorites: StateFlow<TidalFavorites> = _favorites
+    private val _kept = MutableStateFlow(TidalKept())
+    /** Canciones y álbumes agregados a la biblioteca sin me gusta (D-143). */
+    val kept: StateFlow<TidalKept> = _kept
     /** Registro ←/→ de me gusta y seguidos. */
     fun changes(limit: Int = 30) = dao.tidalChanges(limit)
 
@@ -189,6 +196,8 @@ class Tidal internal constructor(
         lock.withLock {
             dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).forEach { p -> p.imagePath?.let { File(it).delete() }; dao.deletePlaylist(p.id) }
             dao.clearTidalPins()
+            dao.clearTidalKept()
+            _kept.value = TidalKept()
             dao.clearTidalChanges()
             dir.deleteRecursively(); dir.mkdirs()
             imageDir.deleteRecursively(); imageDir.mkdirs()
@@ -210,6 +219,7 @@ class Tidal internal constructor(
     private fun sourceId(): Long? = dao.sources().firstOrNull { it.kind == SourceKind.TIDAL }?.id
 
     private fun refreshState() = scope.launch {
+        loadKept()
         val sid = sourceId()
         val counts = prefs.getString(COUNTS, null)?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty()
         val session = api?.session?.value
@@ -278,10 +288,16 @@ class Tidal internal constructor(
 
             // Canciones del catálogo agregadas a playlists de Nimbeat: se quedan mientras alguna playlist las use.
             pins(sid).forEach { t -> desired.putIfAbsent(t.id, t to t.albumArtist) }
+            // Agregadas a la biblioteca sin me gusta (D-143).
+            val kept = dao.tidalKept()
+            kept.filter { it.kind == KEPT_TRACK }.forEach { k ->
+                runCatching { TTrack.from(JSONObject(k.json)) }.getOrNull()?.let { t -> desired.putIfAbsent(t.id, t to t.albumArtist) }
+            }
 
             // Álbumes favoritos y, si se eligió, los de los artistas seguidos.
             val albums = LinkedHashMap<Long, TAlbum?>()
             favAlbums.filter { it.id in albumIds }.forEach { albums[it.id] = it }
+            kept.filter { it.kind == KEPT_ALBUM }.forEach { albums.putIfAbsent(it.ref, null) }
             recent.filter { it.on && it.kind == ALBUMS }.forEach { c -> c.ref.toLongOrNull()?.let { albums.putIfAbsent(it, null) } }
             if (followAlbums) favArtists.filter { it.id in artistIds }.forEachIndexed { n, a ->
                 progress("Tidal: álbumes de ${a.name}", n, favArtists.size)
@@ -526,6 +542,48 @@ class Tidal internal constructor(
         tracks.mapNotNull { dao.trackOf(sid, it.id.toString()) }
     }
 
+    /**
+     * Agrega canciones del catálogo a la biblioteca **sin** me gusta (D-143): quedan hasta que se quiten, aunque no
+     * estén en tus favoritos ni en playlists. No cambia nada en tu cuenta de Tidal.
+     */
+    suspend fun keepTracks(tracks: List<TTrack>): Int = withContext(Dispatchers.IO) {
+        val sid = sourceId() ?: return@withContext 0
+        val list = tracks.filter { it.streamable }
+        val now = System.currentTimeMillis()
+        list.forEach { dao.putTidalKept(TidalKeptEntity(KEPT_TRACK, it.id, it.toJson().toString(), now)) }
+        apply(sid, list.associate { it.id to (it to it.albumArtist) }, emptySet(), removeOthers = false)
+        loadKept()
+        afterSync()
+        list.size
+    }
+
+    /** Agrega un álbum entero del catálogo a la biblioteca sin me gusta (D-143). */
+    suspend fun keepAlbum(album: TAlbum, tracks: List<TTrack>? = null): Int = withContext(Dispatchers.IO) {
+        val sid = sourceId() ?: return@withContext 0
+        val list = (tracks ?: albumTracks(album.id)).filter { it.streamable }
+        dao.putTidalKept(TidalKeptEntity(KEPT_ALBUM, album.id, "", System.currentTimeMillis()))
+        apply(sid, list.associate { it.id to (it to album.artist.ifBlank { it.albumArtist }) }, emptySet(), removeOthers = false)
+        loadKept()
+        afterSync()
+        list.size
+    }
+
+    /**
+     * Quita de la biblioteca lo agregado sin me gusta. Lo que además tenga me gusta, esté en un álbum favorito o en una
+     * playlist se queda (lo decide la sincronización, que corre enseguida).
+     */
+    suspend fun unkeep(trackIds: List<Long> = emptyList(), albumIds: List<Long> = emptyList()) = withContext(Dispatchers.IO) {
+        if (trackIds.isNotEmpty()) dao.deleteTidalKept(KEPT_TRACK, trackIds)
+        if (albumIds.isNotEmpty()) dao.deleteTidalKept(KEPT_ALBUM, albumIds)
+        loadKept()
+        syncNow()
+    }
+
+    private fun loadKept() {
+        val all = dao.tidalKept()
+        _kept.value = TidalKept(all.filter { it.kind == KEPT_TRACK }.map { it.ref }.toSet(), all.filter { it.kind == KEPT_ALBUM }.map { it.ref }.toSet())
+    }
+
     /** El id de la canción en Nimbeat de una pista de Tidal (si está en la biblioteca, en Tidal o en otra fuente). */
     suspend fun localTrackOf(t: TTrack): Long? = withContext(Dispatchers.IO) {
         sourceId()?.let { dao.trackOf(it, t.id.toString()) }
@@ -706,6 +764,8 @@ class Tidal internal constructor(
         }
 
     companion object {
+        internal const val KEPT_TRACK = "TRACK"
+        internal const val KEPT_ALBUM = "ALBUM"
         const val SCHEME = "tidal"
         private const val TRACKS = "tracks"
         private const val ALBUMS = "albums"

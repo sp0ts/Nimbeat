@@ -9,14 +9,14 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [SourceEntity::class, InstanceEntity::class, AlbumEntity::class, ArtistEntity::class, TrackEntity::class,
         TrackArtistEntity::class, TrackFts::class, OfflineEntity::class, PlayEntity::class, LikeEntity::class, ArtistImageEntity::class, PlaylistEntity::class, PlaylistItemEntity::class,
-        TidalChangeEntity::class, TidalPinEntity::class, LyricsEntity::class, AnalysisEntity::class],
-    version = 10,
+        TidalChangeEntity::class, TidalPinEntity::class, TidalKeptEntity::class, LyricsEntity::class, AnalysisEntity::class],
+    version = 11,
     exportSchema = true,
     // 2: descargas sin conexión (fase 2c). Las migraciones conservan la biblioteca: no hay que volver a escanear.
     // 3: opciones por fuente (D-122) e historial de escucha (fase 3d). 4: Me gusta (D-127). 5: imagen de los artistas (D-129).
     // 6: playlists (fase 6) y nombre propio de cada biblioteca. 7: playlists por enlace (D-131). 8: Tidal (D-132).
-    // 9: letras (D-133).
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
+    // 9: letras (D-133). 10: análisis MQA (D-140). 11: Tidal agregado sin me gusta (D-143).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao

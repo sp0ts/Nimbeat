@@ -17,6 +17,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,6 +119,10 @@ class SongActions(
     val addToPlaylist: (List<Long>) -> Unit = {},
     /** Canciones del catálogo de Tidal (D-132): las que ya están en la biblioteca suenan con su copia. */
     val playTidal: (tracks: List<app.nimbeat.library.tidal.TTrack>, start: Int, mode: QueueMode) -> Unit = { _, _, _ -> },
+    /** Descargar (true) o quitar la descarga (false) de estas canciones, sueltas (D-144). */
+    val download: (ids: List<Long>, on: Boolean) -> Unit = { _, _ -> },
+    /** Abrir la hoja con los metadatos de la canción (D-144). */
+    val info: (Long) -> Unit = {},
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
@@ -540,7 +545,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
         number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
         quality = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps),
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
-        actions = actions, onClick = onClick, mqa = s.mqa, doubt = s.doubt,
+        actions = actions, onClick = onClick, mqa = s.mqa, cloud = s.cloud, offline = s.offline,
     )
 }
 
@@ -552,18 +557,21 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 )
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun SongLineView(
     id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
-    albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, doubt: Boolean = false,
+    albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, cloud: Boolean = false, offline: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Mantener presionada: los metadatos de la canción (D-144).
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = "Ver información", onLongClick = { actions.info(id) })
+        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Text(number, fontFamily = Mono, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(30.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (quality != null) SongQuality(quality, mqa, doubt)
+        if (quality != null) SongQuality(quality, mqa)
         if (!available) SourceDot(cloud = true, size = 6.dp)
         if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {
@@ -573,6 +581,10 @@ private fun SongLineView(
                 DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
                 DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
                 if (albumId != null) DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
+                // Descarga de una sola canción (D-144): solo las que tienen copia en una nube propia.
+                if (cloud && !offline && !available) DropdownMenuItem({ Text("Descargar", color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
+                if (offline) DropdownMenuItem({ Text("Quitar descarga", color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
+                DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(id) })
             }
         }
     }

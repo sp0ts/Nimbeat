@@ -30,6 +30,8 @@ class NimbeatApp : Application() {
     val ui: UiSettings by lazy { UiSettings(this) }
     /** La prueba de la salida directa del teléfono (D-137). */
     val directProbe by lazy { app.nimbeat.player.DirectProbeRunner(this) }
+    /** Revisión de MQA en segundo plano (D-145). */
+    val mqaScan by lazy { MqaScan(this, library, MainScope()) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink
         it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) } } }
 
@@ -49,6 +51,18 @@ class NimbeatApp : Application() {
         recordPlays()
         watchDownloads()
         watchWidgets()
+        watchMqa()
+    }
+
+    /** Al terminar de agregar canciones (cualquier escaneo) y al abrir la app: revisar MQA de lo nuevo (D-145). */
+    private fun watchMqa() = MainScope().launch {
+        mqaScan.kick(delayMs = 20_000)
+        var wasRunning = false
+        library.scans.collect { states ->
+            val running = states.values.any { it.running }
+            if (wasRunning && !running) mqaScan.kick(delayMs = 2_000)
+            wasRunning = running
+        }
     }
 
     /** Los widgets (D-142) siguen la canción, la pausa y la portada. */

@@ -176,6 +176,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val scope = rememberCoroutineScope()
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
     var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
+    var infoFor by remember { mutableStateOf<Long?>(null) }
     val actions = remember(library, player) {
         SongActions(
             play = { ids, start, shuffle ->
@@ -198,6 +199,14 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 }
             },
             addToPlaylist = { ids -> if (ids.isNotEmpty()) addToPlaylist = ids },
+            download = { ids, on ->
+                scope.launch {
+                    val tracks = withContext(Dispatchers.IO) { ids.mapNotNull(library.dao::track) }
+                    if (on) library.downloads.enqueue(tracks) else library.downloads.remove(tracks)
+                    player.notify(if (on) "Descargando para escuchar sin conexión." else "Descarga quitada.")
+                }
+            },
+            info = { id -> infoFor = id },
             playTidal = { list, start, mode ->
                 scope.launch {
                     val playable = list.filter { it.streamable }
@@ -222,6 +231,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         )
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
+    infoFor?.let { id -> SongInfoDialog(library, id) { infoFor = null } }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
     LaunchedEffect(Unit) {
         val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect

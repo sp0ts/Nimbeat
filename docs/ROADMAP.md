@@ -155,11 +155,12 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **7b. Servidores y carpetas de red (dev32, guía `docs/fase7/PRUEBAS-dev32.md`; D-135):** Navidrome/Subsonic, Jellyfin y Plex (con sus playlists, de solo lectura) y carpetas SMB, SFTP, FTP/FTPS y WebDAV. Con ellos, **Android Auto** (D-136) y Buscar que recuerda la búsqueda al volver.
 - Más adelante (decidido por el usuario): OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
-## Fase 8: Pulido y publicación 🧪 (letras en dev30; MQA, descargas y widgets en dev36)
+## Fase 8: Pulido y publicación 🧪 (letras en dev30; MQA, descargas y widgets en dev36; pedidos en dev37)
 - **8a. Letras sincronizadas (dev30, guía `docs/fase8/PRUEBAS-dev30.md`; D-133):** incrustadas, `.lrc` al lado, Tidal y LRCLIB (sin clave); panel con la línea que suena; buscar otra, editar, importar, quitar, sincronizar a mano y desfase; Ajustes › Letras.
 - **Dev31 (arreglos):** reproducir desde Buscar una canción del catálogo de Tidal que no está en la biblioteca cerraba la app (se consultaba la base en el hilo principal; ya no). Navegación con historial (D-134). El informe de Diagnóstico trae el último cierre inesperado. Guía `docs/fase8/PRUEBAS-dev31.md`.
 - **Hecho en dev32:** Buscar recuerda el texto, el filtro y la posición al volver con Atrás (cada pestaña guarda su estado, como Biblioteca).
 - **8b. Análisis, descargas y widgets (dev36, guía `docs/fase8/PRUEBAS-dev36.md`):** detección de MQA y de Hi-Res dudoso mientras suena (D-140), descargas que siguen con la app cerrada (D-141) y widgets chico y grande (D-142). (Android Auto se adelantó a la dev32, D-136.)
+- **8c. Pedidos de la dev37 (guía `docs/fase8/PRUEBAS-dev37.md`):** MQA revisado en segundo plano al agregar canciones, sin la marca "dudoso" (D-145); agregar de Tidal sin me gusta (D-143); descargar canciones sueltas y ver sus metadatos al mantenerlas presionadas (D-144).
 - Por conversar: la regla de qué copia suena dentro de una playlist cuando una canción está en varias fuentes.
 - **Quad DAC de LG directo (D-137, D-138):** la prueba funcionó en el G7 (24/96 directo, dev33). dev34: la salida «Quad DAC · directo» en el motor, con respaldo a la salida normal. Falta probarla en el V50.
 - **Bluetooth (dev35, D-139, por probar):** códec, frecuencia, bits y calidad LDAC por audífono; modos Android, Fijo (se aplica al conectar) y Según la canción. Guía `docs/fase0/PRUEBAS-dev35.md`.

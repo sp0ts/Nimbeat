@@ -19,6 +19,8 @@ namespace nimbeat {
 class Analyzer {
 public:
     explicit Analyzer(const SourceFormat& s);
+    // Solo MQA (D-145): sin espectro, mira [seconds] con sonido y para apenas encuentra la firma.
+    Analyzer(const SourceFormat& s, double seconds, bool mqaOnly);
     // Frames entrelazados de la pista, int32 justificado a la izquierda (como los entrega el decodificador).
     void feed(const int32_t* pcm, size_t frames);
     bool done() const { return done_; }
@@ -35,6 +37,7 @@ private:
     SourceFormat fmt_;
     uint32_t ch_;
     bool enabled_;
+    bool mqaOnly_ = false;
     bool done_ = false;
     uint64_t limit_;            // frames a analizar (30 s)
     uint64_t seen_ = 0;         // frames con sonido analizados
@@ -66,5 +69,9 @@ private:
     bool upsampled_ = false, lossy_ = false, padded_ = false;
     std::string verdict_ = "pending";
 };
+
+// Revisa MQA en un archivo sin reproducirlo (D-145): decodifica hasta [seconds] con sonido. JSON del análisis, o
+// {"error":...} si no se pudo abrir.
+std::string analyzeMqaFile(int fd, double seconds);
 
 }  // namespace nimbeat

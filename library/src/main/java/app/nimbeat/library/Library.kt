@@ -61,6 +61,12 @@ data class Playable(
     val copy: CopyInfo? = null,
 )
 
+/** Todo lo que se sabe de una canción, para la hoja de información (D-144). [copies]: la primera es la que suena. */
+data class SongDetails(val track: TrackEntity, val copies: List<CopyDetails>, val lyrics: String?)
+
+/** Una copia de la canción con su fuente, si está descargada y lo que dijo el análisis MQA. */
+data class CopyDetails(val instance: InstanceEntity, val sourceName: String, val sourceKind: String, val offline: Boolean, val analysis: AnalysisEntity?)
+
 /** De dónde sale lo que suena: fuente, ruta y datos del archivo. */
 data class CopyInfo(
     val sourceId: Long, val location: String, val sourceName: String, val sourceKind: String, val path: String,
@@ -478,7 +484,8 @@ class Library(
     }
 
     /** Cuántas copias son MQA y cuántas tienen algo dudoso (Ajustes › Biblioteca). */
-    suspend fun analysisCounts(): Pair<Int, Int> = withContext(Dispatchers.IO) { dao.mqaCount() to dao.doubtCount() }
+    /** Canciones MQA encontradas y copias que falta revisar (D-145). */
+    suspend fun analysisCounts(): Pair<Int, Int> = withContext(Dispatchers.IO) { dao.mqaCount() to dao.mqaPendingCount() }
 
     /** Me gusta (D-127). Si la canción tiene copia en Tidal, también se marca en la cuenta (D-132). */
     fun setLiked(trackId: Long, liked: Boolean) = scope.launch {
@@ -573,6 +580,21 @@ class Library(
     suspend fun playablesOf(ids: List<Long>): List<Playable> = withContext(Dispatchers.IO) {
         val byId = ids.chunked(900).flatMap { dao.tracks(it) }.associateBy { it.id }
         playablesFrom(dao, ids.mapNotNull { byId[it] })
+    }
+
+    /** Metadatos de una canción en todas sus copias, la que suena primero al principio (D-144). */
+    suspend fun songDetails(trackId: Long): SongDetails? = withContext(Dispatchers.IO) {
+        val t = dao.track(trackId) ?: return@withContext null
+        val sources = dao.sources().associateBy { it.id }
+        val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
+        val offline = validOffline(dao, instances)
+        val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
+        val copies = ordered.map { i ->
+            val s = sources.getValue(i.sourceId)
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev })
+        }
+        val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
+        SongDetails(t, copies, lyrics)
     }
 
     internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {

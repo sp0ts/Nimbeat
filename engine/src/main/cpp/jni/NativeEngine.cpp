@@ -303,3 +303,8 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbReconnec
 }
 
 }  // extern "C"
+
+// D-145: revisar MQA de un archivo sin reproducirlo (no usa el motor: se puede llamar en paralelo).
+extern "C" JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_MqaCheck_nativeAnalyzeMqa(JNIEnv* env, jclass, jint fd, jdouble seconds) {
+    return env->NewStringUTF(nimbeat::analyzeMqaFile(fd, seconds).c_str());
+}
