@@ -21,6 +21,7 @@ ftpserver = "1.2.1"
 sshd = "2.15.0"
 
 [libraries]
+hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version = "6.1" }
 smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }

@@ -370,5 +370,6 @@ private val LICENSES = listOf(
     "Mod Aurora / Aurora" to "Apache 2.0. Lector de etiquetas y cliente de Dropbox portados, con la atribución en cada archivo.",
     "Manrope y JetBrains Mono" to "SIL Open Font License 1.1.",
     "AndroidX, Jetpack Compose, Room, Media3 y OkHttp" to "Apache 2.0.",
+    "HiddenApiBypass (LSPosed)" to "Apache License 2.0. Para leer y cambiar el códec Bluetooth.",
 )
 

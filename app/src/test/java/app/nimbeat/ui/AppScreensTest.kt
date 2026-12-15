@@ -782,6 +782,42 @@ class AppScreensTest {
     }
 
     /** D-138: con audífonos con cable en un LG con Quad DAC, Salidas muestra la salida directa y se puede apagar. */
+    @Test fun btCodecCard() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        fun m(vararg hz: Int) = hz.fold(0) { a, r -> a or app.nimbeat.player.BtCodecs.rateMask(r) }
+        val B = app.nimbeat.player.BtCodecs.Companion
+        val ldac = app.nimbeat.player.BtCodecs.Config(B.LDAC, m(44_100, 48_000, 88_200, 96_000), 0x1 or 0x2 or 0x4, 0x2, 0)
+        val aac = app.nimbeat.player.BtCodecs.Config(B.AAC, m(44_100, 48_000), 0x1, 0x2, 0)
+        val sbc = app.nimbeat.player.BtCodecs.Config(B.SBC, m(44_100, 48_000), 0x1, 0x3, 0)
+        val current = app.nimbeat.player.BtCodecs.Config(B.LDAC, m(96_000), 0x2, 0x2, 1003L)
+        player.bt.testStatus = { app.nimbeat.player.BtCodecs.Status(current, listOf(sbc, aac, ldac), listOf(sbc, aac, ldac)) }
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
+        }
+        tab("Ajustes")
+        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        compose.onAllNodes(salidas)[0].performClick()
+        compose.waitForIdle()
+        tap("Sony WH-1000XM4")
+        scrollTo("Códec Bluetooth")
+        see("Ahora: LDAC adaptativo · 24 bit / 96 kHz")
+        tap("Fijo")
+        compose.waitForIdle()
+        assertEquals(app.nimbeat.player.BtProfile.Mode.FIXED, player.btProfileOf("bt:00:11:22:33:44:55").mode)
+        scrollTo("Calidad LDAC")
+        see("Frecuencia")
+        scrollTo("Aplicar ahora")
+        tap("990")
+        compose.waitForIdle()
+        assertEquals(1000L, player.btProfileOf("bt:00:11:22:33:44:55").ldac)
+        scrollTo("Aplicar ahora")
+        shot("48-bt-codec")
+    }
+
     @Test fun quadDacCard() {
         val library = sampleLibrary()
         val player = Player(compose.activity)

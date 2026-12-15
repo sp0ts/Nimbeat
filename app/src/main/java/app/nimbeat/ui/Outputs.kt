@@ -1,5 +1,16 @@
 package app.nimbeat.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import app.nimbeat.player.BtCodecs
+import app.nimbeat.player.BtPlan
+import app.nimbeat.player.BtProfile
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -216,7 +227,90 @@ private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: P
         }
     }
     if (o.kind == Player.LocalKind.WIRED && player.quadDacPhone) item(key = "quad") { QuadDacCard(player) }
+    if (o.kind == Player.LocalKind.BLUETOOTH && o.connected && player.btAddress(o.key) != null) item(key = "btc-" + o.key) { BtCodecCard(player, o.key) }
 }
+
+/** El códec Bluetooth de estos audífonos y su perfil (D-139). */
+@Composable
+private fun BtCodecCard(player: Player, key: String) {
+    val addr = player.btAddress(key) ?: return   // sin dirección no se puede pedir su códec (la tarjeta no se muestra)
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val association = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { tick++ }
+    LaunchedEffect(key, tick) { player.refreshBt(key) }
+    val status = player.btStatus[key]
+    val p = player.btProfileOf(key)
+    OptionCard("Códec Bluetooth", "Nimbeat puede elegir el códec, la frecuencia y los bits de estos audífonos, y recordarlos.",
+        badge = status?.current?.name ?: "—") {
+        when {
+            !player.bt.hasPermission() -> {
+                OptionNote("Para leer y cambiar el códec, Nimbeat necesita el permiso «Dispositivos cercanos».")
+                Actions { TextAction("Permitir", { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) }) }
+            }
+            else -> {
+                Text(status?.let { "Ahora: ${it.current.text}" } ?: "No se pudo leer el códec" + (player.btError[key]?.let { ": $it" } ?: ""),
+                    fontSize = 13.sp, color = if (status != null) Nb.text else Nb.soft)
+                if (player.bt.needsAuthorization && !player.bt.isAuthorized(addr)) {
+                    OptionNote("Desde Android 14, para cambiar el códec hay que autorizar estos audífonos una vez (ventana del sistema).")
+                    Actions {
+                        TextAction("Autorizar estos audífonos", {
+                            if (Build.VERSION.SDK_INT >= 33) player.bt.authorize(addr,
+                                { sender -> association.launch(IntentSenderRequest.Builder(sender).build()) },
+                                { ok, why -> message = if (ok) null else "No quedó autorizado" + (why?.let { ": $it" } ?: ""); tick++ })
+                        })
+                    }
+                }
+                Segmented(BtProfile.Mode.entries.map { it.label }, p.mode.ordinal, { player.setBtProfile(key, p.copy(mode = BtProfile.Mode.entries[it])) })
+                OptionNote(p.mode.hint)
+                val type = p.codec?.takeIf { t -> status?.selectable?.any { it.type == t } == true } ?: status?.current?.type
+                val cap = status?.selectable?.firstOrNull { it.type == type }
+                if (p.mode != BtProfile.Mode.SYSTEM && status != null) {
+                    val codecs = status.selectable.map { it.type }.distinct()
+                    if (codecs.size > 1) {
+                        Label("Códec")
+                        Segmented(codecs.map { BtCodecs.codecName(it) }, codecs.indexOf(type).coerceAtLeast(0),
+                            { player.setBtProfile(key, p.copy(codec = codecs[it], rate = 0, bits = 0)) })
+                    }
+                    if (p.mode == BtProfile.Mode.FIXED && cap != null) {
+                        val rates = cap.rateList.filter { it >= 44_100 }
+                        if (rates.size > 1) {
+                            Label("Frecuencia")
+                            val r = BtPlan.rates(status, p, cap).first()
+                            Segmented(rates.map { khzShort(it) }, rates.indexOf(r).coerceAtLeast(0), { player.setBtProfile(key, p.copy(rate = rates[it])) })
+                        }
+                        val bits = cap.bitList
+                        if (bits.size > 1) {
+                            Label("Bits")
+                            val b = p.bits.takeIf { it in bits } ?: BtCodecs.bestBits(cap)
+                            Segmented(bits.map { "$it" }, bits.indexOf(b).coerceAtLeast(0), { player.setBtProfile(key, p.copy(bits = bits[it])) })
+                        }
+                    }
+                    if (type == BtCodecs.LDAC) {
+                        Label("Calidad LDAC")
+                        val q = p.ldac.takeIf { it != 0L } ?: status.current.specific1.takeIf { status.current.type == BtCodecs.LDAC } ?: 1003L
+                        val qs = BtCodecs.LDAC_QUALITY
+                        Segmented(qs.map { it.second.removeSuffix(" kbps") }, qs.indexOfFirst { it.first == q }.coerceAtLeast(0),
+                            { player.setBtProfile(key, p.copy(ldac = qs[it].first)) })
+                    }
+                    Actions {
+                        TextAction("Aplicar ahora", { player.applyBtNow(key); scope.launch { kotlinx.coroutines.delay(3500); tick++ } })
+                        TextAction("Leer de nuevo", { tick++ })
+                    }
+                }
+                (message ?: player.btNote.takeIf { player.localKey == key })?.let { OptionNote(it) }
+                if (p.mode == BtProfile.Mode.FOLLOW) OptionNote("Con «Según la canción» Nimbeat convierte con soxr a la frecuencia del códec cuando el archivo no calza; " +
+                    "Android y los audífonos igual comprimen el audio (el Bluetooth no es sin pérdida).")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 6.dp))
+
+private fun khzShort(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(java.util.Locale.ROOT, "%.1f", hz / 1000.0).replace('.', ',')
 
 /** La salida directa al Quad DAC de LG (D-138), en la salida con cable. */
 @Composable
@@ -240,7 +334,7 @@ private fun QuadDacCard(player: Player) {
 private fun explainLocal(kind: Player.LocalKind) = when (kind) {
     Player.LocalKind.SPEAKER -> "El altavoz del teléfono. Android maneja el volumen, mezcla con las otras apps y puede remuestrear."
     Player.LocalKind.WIRED -> "Audífonos o equipo en el conector del teléfono. Android maneja el volumen y puede remuestrear."
-    Player.LocalKind.BLUETOOTH -> "Bluetooth comprime el audio (el códec lo eligen el teléfono y el equipo). Android maneja el volumen."
+    Player.LocalKind.BLUETOOTH -> "Bluetooth comprime el audio con un códec; abajo puedes elegirlo y Nimbeat lo recuerda para estos audífonos. Android maneja el volumen."
     Player.LocalKind.USB -> "DAC por USB: aquí eliges cómo le llega el sonido. Sus ajustes se guardan solo para él."
 }
 
