@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
         val tidal = app.library.tidal.diagnostics.value
         return player.report() +
             (if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")) +
+            app.directProbe.report() +
             (app.lastCrash()?.let { "\n\n== Último cierre inesperado ==\n$it" } ?: "")
     }
 

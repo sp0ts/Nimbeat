@@ -18,6 +18,8 @@
 #include "engine/Engine.h"
 #include "output/UsbAudioOutput.h"
 #include "output/UsbDescriptors.h"
+#include "output/ElfSymbols.h"
+#include <dlfcn.h>
 
 using namespace nimbeat;
 
@@ -1289,6 +1291,21 @@ static void testReplayGain() {
     }
 }
 
+// D-137: el lector de símbolos encuentra una función de una biblioteca ya cargada en la misma dirección que dlsym.
+static void testElfSymbols() {
+    int e = 0;
+    volatile double y = frexp(0.75, &e);
+    (void)y;
+    ElfSymbols lib;
+    CHECK(lib.open("libm.so.6"));
+    void* mine = lib.find("frexp");
+    void* sys = dlsym(dlopen("libm.so.6", RTLD_NOW | RTLD_NOLOAD), "frexp");
+    CHECK(mine != nullptr && mine == sys);
+    CHECK(lib.find("no_existe_esta_funcion") == nullptr);
+    ElfSymbols missing;
+    CHECK(!missing.open("libnoexiste.so") && !missing.error().empty());
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1324,6 +1341,7 @@ int main() {
     testDescriptorsWithMic();
     testClockSelector();
     testClockGuess();
+    testElfSymbols();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
     return failures ? 1 : 0;

@@ -29,6 +29,8 @@ add_library(nimbeat_engine SHARED
     output/AAudioOutput.cpp
     output/UsbDescriptors.cpp
     output/UsbAudioOutput.cpp
+    output/ElfSymbols.cpp
+    output/DirectProbe.cpp
     jni/NativeEngine.cpp)
 
 target_include_directories(nimbeat_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${FFMPEG_DIR}/include ${SOXR_DIR}/include)

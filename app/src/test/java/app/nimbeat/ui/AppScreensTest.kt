@@ -758,4 +758,26 @@ class AppScreensTest {
         back()
         see("Fuentes y cuentas")
     }
+
+    /** D-137: la prueba de la salida directa se abre desde Diagnóstico y, sin el motor nativo (JVM), no se cae. */
+    @Test fun directProbePage() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Ajustes")
+        scrollTo("Diagnóstico")
+        tap("Diagnóstico")
+        scrollTo("Salida directa del teléfono")
+        shot("44-diagnostico")
+        tap("Abrir prueba")
+        see("Hi-Fi Quad DAC")
+        seeSome("Funciones del sistema: no se pudo cargar el motor")
+        shot("45-salida-directa")
+        scrollTo("Comprobar con adb")
+        see("Directo · 24 bit")
+        shot("46-salida-directa-intentos")
+        back()
+        see("Salida directa del teléfono")
+    }
 }

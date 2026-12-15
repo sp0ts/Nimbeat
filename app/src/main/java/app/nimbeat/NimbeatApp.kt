@@ -24,6 +24,8 @@ class NimbeatApp : Application() {
                 BuildConfig.TIDAL_PKCE_CLIENT_ID, BuildConfig.TIDAL_PKCE_CLIENT_SECRET))
     }
     val ui: UiSettings by lazy { UiSettings(this) }
+    /** La prueba de la salida directa del teléfono (D-137). */
+    val directProbe by lazy { app.nimbeat.player.DirectProbeRunner(this) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink } }
 
     override fun onCreate() {

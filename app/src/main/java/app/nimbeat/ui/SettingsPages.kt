@@ -297,7 +297,8 @@ private fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, onC
 // ---------------------------------------------------------------- Diagnóstico
 
 @Composable
-internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit) {
+internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit,
+                             onDirectProbe: () -> Unit) {
     var showLog by remember { mutableStateOf(false) }
     var showTidal by remember { mutableStateOf(false) }
     SubPage("Diagnóstico", onBack, subtitle = "Si algo suena mal o falla, el informe ayuda a encontrar la causa.") {
@@ -310,6 +311,11 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
             }
         }
         player.live?.let { live -> item { OptionCard("En vivo", null) { MonoBlock(live.line) } } }
+        item {
+            OptionCard("Salida directa del teléfono", "Prueba si el Quad DAC de LG (G7, V50) puede recibir el audio sin el mezclador de Android. Android 9 a 11.", badge = "PRUEBA") {
+                Actions { TextAction("Abrir prueba", onDirectProbe) }
+            }
+        }
         item {
             OptionCard("Registro", "${player.log.size} eventos de esta sesión.") {
                 Actions { TextAction(if (showLog) "Ocultar registro" else "Ver registro", { showLog = !showLog }) }
@@ -326,7 +332,7 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
 }
 
 @Composable
-private fun MonoBlock(text: String) {
+internal fun MonoBlock(text: String) {
     SelectionContainer {
         Text(text, fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Nb.text,
             modifier = Modifier.fillMaxWidth().background(Nb.surface2, RoundedCornerShape(10.dp)).padding(10.dp))

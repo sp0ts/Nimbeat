@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,7 @@ sealed interface SettingsPage {
     data object AutoEq : SettingsPage
     data object Appearance : SettingsPage
     data object Diagnostics : SettingsPage
+    data object DirectProbe : SettingsPage
     data object About : SettingsPage
     data object Lyrics : SettingsPage
 }
@@ -94,7 +96,13 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
         SettingsPage.AutoEq -> AutoEqPage(player, back)
         SettingsPage.Appearance -> AppearancePage(ui, back)
-        SettingsPage.Diagnostics -> DiagnosticsPage(player, library.tidal.diagnostics.collectAsState().value, back, onCopy, onShare)
+        SettingsPage.Diagnostics -> DiagnosticsPage(player, library.tidal.diagnostics.collectAsState().value, back, onCopy, onShare,
+            onDirectProbe = { open(SettingsPage.DirectProbe) })
+        SettingsPage.DirectProbe -> {
+            val context = LocalContext.current.applicationContext
+            val probe = (context as? app.nimbeat.NimbeatApp)?.directProbe ?: remember { app.nimbeat.player.DirectProbeRunner(context) }
+            DirectProbePage(probe, player, back)
+        }
         SettingsPage.About -> AboutPage(back)
         SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
     }
@@ -140,6 +148,7 @@ private val INDEX = listOf(
     Entry("Color según la portada", "Apariencia", "color portada acento", SettingsPage.Appearance),
     Entry("Selector de bibliotecas", "Apariencia", "fuentes botones menu desplegable", SettingsPage.Appearance),
     Entry("Informe y registro", "Diagnóstico", "log error copiar compartir informe", SettingsPage.Diagnostics),
+    Entry("Prueba del Quad DAC de LG", "Salida directa", "quad dac lg hifi directo bit-perfect g7 v50", SettingsPage.DirectProbe),
     Entry("Versión y licencias", "Acerca de", "version licencia ffmpeg soxr", SettingsPage.About),
 )
 
