@@ -62,6 +62,10 @@ object Nb {
     val phone = Color(0xFF7FD18F)
     /** Tidal (D-132): sigla TD en un gris claro, sin logo. */
     val tidal = Color(0xFFE9E6EF)
+    /** Servidores propios (D-135): Navidrome/Subsonic, Jellyfin y Plex. */
+    val server = Color(0xFFF29A6C)
+    /** Carpetas de red (D-135): SMB, SFTP, FTP y WebDAV. */
+    val network = Color(0xFF5FC9C2)
     val line = Color(0x14FFFFFF)
 }
 

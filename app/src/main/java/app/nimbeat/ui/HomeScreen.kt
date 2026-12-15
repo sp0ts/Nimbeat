@@ -177,7 +177,7 @@ fun SearchScreen(library: Library, actions: SongActions) {
     var scope by rememberSaveable { mutableStateOf<String?>(null) }   // null = todo; si no, un tipo de fuente
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val tidal by library.tidal.state.collectAsState()
-    val kinds = remember(sources) { listOf(SourceKind.LOCAL, SourceKind.DROPBOX, SourceKind.TIDAL).filter { k -> sources.any { it.kind == k } } }
+    val kinds = remember(sources) { ALL_KINDS.filter { k -> sources.any { it.kind == k } } }
     val where = scope?.takeIf { it in kinds }
     val blank = Library.ftsQuery(query).isBlank()
     val songs by remember(query, where) { if (blank) flowOf(emptyList()) else library.search(query, where) }.collectAsState(emptyList())
@@ -191,7 +191,7 @@ fun SearchScreen(library: Library, actions: SongActions) {
             Spacer(Modifier.height(14.dp))
             SearchField(query, { query = it }, when (where) {
                 null -> if (tidal.connected) "Buscar en tu biblioteca y en Tidal" else "Canciones, artistas o álbumes"
-                else -> "Buscar en " + when (where) { SourceKind.LOCAL -> "el teléfono"; SourceKind.TIDAL -> "Tidal"; else -> "Dropbox" }
+                else -> "Buscar en " + when (where) { SourceKind.LOCAL -> "el teléfono"; else -> kindName(where) }
             })
         }
         if (kinds.size > 1) item {

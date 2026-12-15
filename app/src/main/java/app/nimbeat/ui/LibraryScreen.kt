@@ -308,17 +308,19 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             Tab.FOLDERS -> {
                 if (src == 0L) {
                     full { NoneText("Cada fuente tiene sus carpetas:") }
-                    items(known.filter { it.kind != SourceKind.TIDAL }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                        FolderLine(s.name, plural(s.files, "archivo", "archivos"), cloud = s.kind != SourceKind.LOCAL) {
+                    items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                        FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, plural(s.files, "archivo", "archivos"), color = kindColor(s.kind)) {
                             actions.open(Page.Folder(s.id, "", s.name))
                         }
                     }
                 } else if (tidalShown) {
                     full { NoneText("Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.") }
+                } else if (known.firstOrNull { it.id == src }?.kind in SourceKind.SERVERS) {
+                    full { NoneText("El servidor ordena su música por álbumes, artistas y playlists; aquí no hay carpetas.") }
                 } else {
                     val children = childFolders(folders, "")
                     items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
-                        FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), cloud = known.firstOrNull { it.id == src }?.kind != SourceKind.LOCAL) {
+                        FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
                             actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
                         }
                     }
@@ -377,7 +379,9 @@ private fun LibrarySelector(
         }
         DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
             DropdownMenuItem({ Text("Biblioteca unificada", color = Nb.text) }, { open = false; onSelect(0) })
-            val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL }, "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
+            val own = sources.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
+            val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL && it !in own }, "Servidores y red" to own,
+                "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
             groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                 Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
                 list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { KindDot(s.kind) }) }
@@ -404,6 +408,8 @@ private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists:
                 source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
                 source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
                 source.kind == SourceKind.TIDAL -> "Tu cuenta de Tidal · streaming"
+                source.kind in SourceKind.SERVERS -> kindName(source.kind) + " · " + source.root.substringAfter("://")
+                source.kind in SourceKind.NETWORK -> "En la red · " + source.root
                 else -> "En la nube · " + source.root.ifEmpty { "/" }
             },
             fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -493,9 +499,8 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (a.onPhone) SourceMark(SourceKind.LOCAL)
-            if (a.inCloud) SourceMark(SourceKind.DROPBOX)
-            if (a.inTidal) SourceMark(SourceKind.TIDAL)
+            val kinds = a.kinds.orEmpty().split(',')
+            ALL_KINDS.filter { it in kinds }.forEach { SourceMark(it) }
             if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
                 Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = "Descargado" })
         }
@@ -515,9 +520,9 @@ internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FolderLine(name: String, detail: String, cloud: Boolean, onClick: () -> Unit) {
+private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(LineIcons.Folder, null, tint = if (cloud) Nb.cloud else Nb.phone, modifier = Modifier.size(24.dp))
+        Icon(LineIcons.Folder, null, tint = color, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name.ifEmpty { "/" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -613,8 +618,8 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     .joinToString(" · "), color = Nb.soft, fontSize = 13.sp)
                 row?.let { r ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (r.onPhone) MonoPill("teléfono", Nb.phone)
-                        if (r.inCloud) MonoPill("nube", Nb.cloud)
+                        val kinds = r.kinds.orEmpty().split(',')
+                        ALL_KINDS.filter { it in kinds }.forEach { k -> MonoPill(kindName(k).lowercase(), kindColor(k)) }
                     }
                 }
                 Actions {
@@ -744,7 +749,7 @@ private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions
         item { SubpageHeader(page.title.ifEmpty { "/" }, onBack, subtitle = page.path.ifEmpty { null }) }
         items(children.size) { i ->
             val (path, files) = children[i]
-            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), cloud = false) {
+            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = Nb.phone) {
                 actions.open(Page.Folder(page.sourceId, path, path.substringAfterLast('/')))
             }
         }

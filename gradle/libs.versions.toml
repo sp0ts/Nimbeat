@@ -14,8 +14,18 @@ robolectric = "4.18"
 documentfile = "1.1.0"
 castFramework = "22.3.1"
 mediarouter = "1.8.1"
+smbj = "0.15.0"
+jsch = "2.28.8"
+commonsNet = "3.13.0"
+ftpserver = "1.2.1"
+sshd = "2.15.0"
 
 [libraries]
+smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
+jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
+commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }
+ftpserver-core = { group = "org.apache.ftpserver", name = "ftpserver-core", version.ref = "ftpserver" }
+sshd-sftp = { group = "org.apache.sshd", name = "sshd-sftp", version.ref = "sshd" }
 play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "castFramework" }
 androidx-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version.ref = "mediarouter" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }

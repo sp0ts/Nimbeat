@@ -92,6 +92,8 @@ private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: kin
 private fun tileFolder(s: SourceRow) = when (s.kind) {
     SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" }
     SourceKind.TIDAL -> "Tu cuenta"
+    in SourceKind.SERVERS -> s.name
+    in SourceKind.NETWORK -> s.name.substringBefore(" · ")
     else -> s.name
 }
 
@@ -99,6 +101,8 @@ private fun tileFolder(s: SourceRow) = when (s.kind) {
 internal fun kindIcon(kind: String) = when (kind) {
     SourceKind.LOCAL -> LineIcons.Phone
     SourceKind.TIDAL -> LineIcons.Tidal
+    in SourceKind.SERVERS -> LineIcons.Server
+    in SourceKind.NETWORK -> LineIcons.Network
     else -> LineIcons.Cloud
 }
 
@@ -106,6 +110,8 @@ internal fun kindIcon(kind: String) = when (kind) {
 internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: when (s.kind) {
     SourceKind.DROPBOX -> "Dropbox" + s.name.substringAfter(" · ", "").let { if (it.isEmpty() || it == "/") "" else " · " + it.substringAfterLast('/') }
     SourceKind.TIDAL -> "Tidal"
+    in SourceKind.SERVERS -> kindName(s.kind).let { k -> if (s.name.equals(k, true)) k else "$k · ${s.name}" }
+    in SourceKind.NETWORK -> kindName(s.kind) + " · " + s.name.substringBefore(" · ")
     else -> s.name
 }
 

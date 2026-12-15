@@ -167,7 +167,8 @@ class Navigation {
 fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit) {
     val nav = remember { Navigation() }
     // Reproduciendo recuerda su panel (Letras, Cola…) al volver de Buscar o Editar letra.
-    val playingState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    // Cada pestaña guarda su estado (texto de Buscar, filtros, posición de las listas) mientras se está en otra.
+    val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Enlace de playlist compartido desde Spotify, Apple Music o Tidal (D-131): abre Importar con él.
     val shared by IncomingLink.text.collectAsState()
     LaunchedEffect(shared) { shared?.let { nav.openLibrary(Page.Import(it)); IncomingLink.text.value = null } }
@@ -241,19 +242,19 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val rail = maxWidth >= 600.dp
         val content: @Composable () -> Unit = {
             when (nav.tab) {
-                MainTab.HOME -> HomeScreen(library, player, nav, actions, ui)
+                MainTab.HOME -> tabState.SaveableStateProvider("home") { HomeScreen(library, player, nav, actions, ui) }
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onBack = nav::back, onSources = { nav.openSettings(SettingsPage.Sources) },
                     onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
                 MainTab.PLAYING -> when (val lp = nav.lyrics.lastOrNull()) {
                     is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
                     is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
-                    null -> playingState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                    null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics) }
                 }
-                MainTab.SEARCH -> SearchScreen(library, actions)
+                MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions) }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }
         }

@@ -714,4 +714,48 @@ class AppScreensTest {
         see("Reproduciendo desde")
         shot("32-tableta-reproductor")
     }
+
+    /** Buscar recuerda el texto y los resultados al volver de un álbum (otra pestaña) con Atrás. */
+    @Test fun searchKeepsItsQueryAfterBack() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Buscar")
+        compose.onNode(hasSetTextAction()).performTextInput("animal")
+        tap("Canción Animal")
+        see("Aleatorio")
+        back()
+        seeSome("Canción Animal")
+        compose.onNode(hasSetTextAction() and hasText("animal")).assertExists()
+        shot("43-buscar-al-volver")
+    }
+
+    /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */
+    @Test fun serverAndNetworkPages() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Ajustes")
+        tap("Fuentes y cuentas")
+        scrollTo("Conectar un servidor")
+        shot("40-fuentes")
+        tap("Conectar un servidor")
+        see("Navidrome / Subsonic")
+        seeSome("Probar")
+        shot("41-conectar-servidor")
+        tap("Plex")
+        see("Iniciar sesión en Plex")
+        back()
+        scrollTo("Agregar carpeta de red")
+        tap("Agregar carpeta de red")
+        see("SMB")
+        seeSome("Probar y elegir carpeta")
+        shot("42-carpeta-de-red")
+        tap("SFTP")
+        seeSome("huella")
+        back()
+        see("Fuentes y cuentas")
+    }
 }

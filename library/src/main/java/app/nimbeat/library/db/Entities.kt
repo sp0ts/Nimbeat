@@ -32,6 +32,17 @@ object SourceKind {
     const val DROPBOX = "DROPBOX"
     /** Tidal (D-132): favoritos, álbumes, artistas seguidos y playlists de la cuenta; se escucha por streaming. */
     const val TIDAL = "TIDAL"
+    /** Servidores propios (D-135): la API da los datos de cada canción; se escucha el original por streaming. */
+    const val SUBSONIC = "SUBSONIC"
+    const val JELLYFIN = "JELLYFIN"
+    const val PLEX = "PLEX"
+    /** Carpetas de red (D-135): se escanean como las de Dropbox, leyendo las etiquetas. */
+    const val SMB = "SMB"
+    const val SFTP = "SFTP"
+    const val FTP = "FTP"
+    const val WEBDAV = "WEBDAV"
+    val SERVERS = setOf(SUBSONIC, JELLYFIN, PLEX)
+    val NETWORK = setOf(SMB, SFTP, FTP, WEBDAV)
 }
 
 object Organize {
@@ -229,8 +240,10 @@ object PlaylistOrigin {
     const val TIDAL = "TIDAL"
     /** Una playlist de la cuenta de Tidal (D-132): se actualiza sola desde Tidal y no se edita en Nimbeat. */
     const val TIDAL_SYNC = "TIDAL_SYNC"
+    /** Una playlist de un servidor propio (D-135): como las de Tidal, se actualiza sola y no se edita en Nimbeat. */
+    const val SERVER_SYNC = "SERVER_SYNC"
     /** Solo lectura: se duplica para editarla. */
-    fun readOnly(origin: String) = origin == TIDAL_SYNC
+    fun readOnly(origin: String) = origin == TIDAL_SYNC || origin == SERVER_SYNC
     /** Importada por enlace de un servicio: se puede actualizar desde el enlace. */
     fun isLink(origin: String) = origin == SPOTIFY || origin == APPLE || origin == TIDAL
 }

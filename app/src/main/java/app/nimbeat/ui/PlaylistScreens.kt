@@ -114,6 +114,7 @@ internal fun originName(origin: String) = when (origin) {
     PlaylistOrigin.APPLE -> "Apple Music"
     PlaylistOrigin.TIDAL -> "Tidal"
     PlaylistOrigin.TIDAL_SYNC -> "tu cuenta de Tidal"
+    PlaylistOrigin.SERVER_SYNC -> "tu servidor"
     PlaylistOrigin.M3U -> "M3U"
     PlaylistOrigin.PLS -> "PLS"
     "CSV" -> "CSV"
@@ -124,6 +125,7 @@ private fun originColor(origin: String) = when (origin) {
     PlaylistOrigin.SPOTIFY -> Color(0xFF1ED760)
     PlaylistOrigin.APPLE -> Color(0xFFFA586A)
     PlaylistOrigin.TIDAL, PlaylistOrigin.TIDAL_SYNC -> Nb.tidal
+    PlaylistOrigin.SERVER_SYNC -> Nb.server
     else -> Nb.accent
 }
 
@@ -404,12 +406,13 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                         Icon(LineIcons.Edit, null, tint = Nb.text, modifier = Modifier.size(18.dp))
                     }
                 }
-                if (readOnly) Text("Es de tu cuenta de Tidal y se actualiza sola. Para cambiarla, usa Duplicar para editar o edítala en Tidal.",
+                if (readOnly) Text(if (p?.origin == PlaylistOrigin.SERVER_SYNC) "Es de tu servidor y se actualiza sola. Para cambiarla, usa Duplicar para editar o edítala en el servidor."
+                    else "Es de tu cuenta de Tidal y se actualiza sola. Para cambiarla, usa Duplicar para editar o edítala en Tidal.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.padding(bottom = 6.dp))
                 val kinds = remember(looks) { looks.values.mapNotNull { l -> l.copies.firstOrNull { it.plays }?.kind }.groupingBy { it }.eachCount() }
                 if (kinds.size > 1) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(SourceKind.LOCAL, SourceKind.DROPBOX, SourceKind.TIDAL).forEach { k ->
+                    ALL_KINDS.forEach { k ->
                         kinds[k]?.let { n ->
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 SourceMark(k); Text(thousands(n), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)
@@ -872,7 +875,7 @@ internal fun NameDialog(title: String, initial: String, confirm: String, onDone:
 @Composable
 internal fun NbTextField(
     value: String, onChange: (String) -> Unit, label: String, mono: Boolean = false, singleLine: Boolean = true,
-    leading: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    leading: androidx.compose.ui.graphics.vector.ImageVector? = null, password: Boolean = false,
 ) {
     Row(Modifier.fillMaxWidth().background(Nb.surface2, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -881,7 +884,12 @@ internal fun NbTextField(
             if (value.isEmpty()) Text(label, fontSize = 14.sp, color = Nb.muted)
             BasicTextField(value, onChange, singleLine = singleLine, minLines = if (singleLine) 1 else 2,
                 textStyle = TextStyle(fontFamily = if (mono) Mono else Manrope, fontSize = if (mono) 13.sp else 15.sp, color = Nb.text),
-                cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+                cursorBrush = SolidColor(Nb.accent),
+                visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false)
+                    else if (mono) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrectEnabled = false)
+                    else androidx.compose.foundation.text.KeyboardOptions.Default,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
         }
     }
 }

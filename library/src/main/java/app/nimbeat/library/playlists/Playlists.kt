@@ -218,8 +218,8 @@ class Playlists(
      * Copia de una playlist de la cuenta de Tidal (D-132): solo lectura, se reemplaza entera en cada sincronización.
      * [imagePath]: la imagen de Tidal ya descargada (o null).
      */
-    suspend fun saveMirror(p: ImportedPlaylist, description: String, imagePath: String?): Long = withContext(Dispatchers.IO) {
-        val (id, _) = save(p, PlaylistOrigin.TIDAL_SYNC)
+    suspend fun saveMirror(p: ImportedPlaylist, description: String, imagePath: String?, origin: String = PlaylistOrigin.TIDAL_SYNC): Long = withContext(Dispatchers.IO) {
+        val (id, _) = save(p, origin)
         lock.withLock {
             dao.playlist(id)?.let { dao.updatePlaylist(it.copy(name = p.name.ifBlank { it.name }, description = description, imagePath = imagePath ?: it.imagePath, refreshedAt = now())) }
         }

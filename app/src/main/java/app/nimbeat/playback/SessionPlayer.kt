@@ -51,6 +51,8 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS,
             COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_MEDIA_ITEM,
             COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE, COMMAND_GET_METADATA, COMMAND_RELEASE,
+            // Android Auto y "Reproducir…" por voz (D-136): la cola la arma AutoLibraryCallback antes de llegar aquí.
+            COMMAND_SET_MEDIA_ITEM,
         )
         val b = State.Builder()
         // Volumen remoto solo cuando Nimbeat controla el volumen del DAC; si es fijo, los botones no hacen nada.
@@ -101,9 +103,19 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        // Tras elegir algo en el auto, Media3 manda "reproducir" enseguida: la cola nueva ya empieza sola y un "reproducir"
+        // adelantado reabriría la pista anterior.
+        if (playWhenReady && android.os.SystemClock.elapsedRealtime() < holdPlayUntil) return done
         if (playWhenReady) p.play() else p.pause()
         return done
     }
+
+    /** La cola la acaba de poner Android Auto (D-136): se ignora el "reproducir" que llega detrás. */
+    fun queueSetByBrowser() { holdPlayUntil = android.os.SystemClock.elapsedRealtime() + 2_000 }
+    private var holdPlayUntil = 0L
+
+    // La cola ya la puso AutoLibraryCallback (con la copia elegida de cada canción); aquí no hay nada más que hacer.
+    override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> = done
 
     override fun handlePrepare(): ListenableFuture<*> = done
 

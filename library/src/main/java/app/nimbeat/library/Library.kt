@@ -32,6 +32,10 @@ import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.AudioTagReader
 import app.nimbeat.library.tidal.Tidal
 import app.nimbeat.library.tidal.TidalKeys
+import app.nimbeat.library.net.NetAddress
+import app.nimbeat.library.net.Network
+import app.nimbeat.library.server.PlexServer
+import app.nimbeat.library.server.Servers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +115,12 @@ class Library(
     }
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
-        if (s.kind == SourceKind.DROPBOX) { inst, target -> dropbox.client(s.account).downloadTo(inst.location, target, priority = false) } else null
+        when (s.kind) {
+            SourceKind.DROPBOX -> { inst, target -> dropbox.client(s.account).downloadTo(inst.location, target, priority = false) }
+            in SourceKind.SERVERS -> { inst, target -> servers.downloadTo(s, inst, target) }
+            in SourceKind.NETWORK -> { inst, target -> network.downloadTo(s, inst, target) }
+            else -> null
+        }
     }
 
     init {
@@ -140,6 +149,12 @@ class Library(
         report = { sid, st -> _scans.update { it + (sid to st) } },
         afterSync = { playlists.rematch(); scope.launch { runCatching { art.prune(dao.artPaths()) } } },
         apiBase = tidalHosts?.first, authBase = tidalHosts?.second)
+
+    /** Servidores propios (D-135): Navidrome/Subsonic, Jellyfin y Plex. */
+    val servers = Servers(context, db, http, credentials, art, playlists, streamCache) { mergeDuplicates }
+
+    /** Carpetas de red (D-135): SMB, SFTP, FTP y WebDAV. */
+    val network = Network(http, credentials, streamCache)
 
     /** Letras (D-133): incrustadas, .lrc al lado, Tidal y LRCLIB. */
     val lyrics = Lyrics(context, dao, LrcLib(http, userAgent, lrclibBase ?: "https://lrclib.net/api/"), tidal,
@@ -194,11 +209,33 @@ class Library(
     }
 
     fun scan(sourceId: Long) {
-        // Tidal no se escanea: se sincroniza con la cuenta.
+        // Tidal no se escanea: se sincroniza con la cuenta. Los servidores tampoco: su API da los datos.
         scope.launch {
-            if (dao.source(sourceId)?.kind == SourceKind.TIDAL) tidal.syncNow()
-            else runJob(sourceId) { s, report -> scanner.scan(sourceId, sourceOf(s), report) }
+            when (dao.source(sourceId)?.kind) {
+                SourceKind.TIDAL -> tidal.syncNow()
+                in SourceKind.SERVERS -> runJob(sourceId) { s, report -> servers.sync(s, report) }
+                else -> runJob(sourceId) { s, report -> scanner.scan(sourceId, sourceOf(s), report) }
+            }
         }
+    }
+
+    /** Conecta un servidor con usuario y clave (Navidrome/Subsonic o Jellyfin) y lo sincroniza. Lanza el motivo si falla. */
+    suspend fun connectServer(kind: String, url: String, user: String, password: String): Long =
+        servers.connect(kind, url, user, password).also { scan(it) }
+
+    /** Conecta un servidor de Plex elegido tras el PIN y lo sincroniza. */
+    suspend fun connectPlex(server: PlexServer, uri: String, account: String): Long =
+        servers.connectPlex(server, uri, account).also { scan(it) }
+
+    /** Agrega una carpeta de red ya probada (o la vuelve a conectar con otra clave) y la escanea. */
+    suspend fun addNetworkFolder(address: NetAddress, user: String, password: String, hostKey: String?): Long = withContext(Dispatchers.IO) {
+        val root = address.toString()
+        val existing = dao.sources().firstOrNull { it.kind == address.kind && it.root.equals(root, true) && it.account == user.trim() }
+        val id = existing?.id ?: dao.insertSource(SourceEntity(kind = address.kind, name = Network.displayName(address), root = root, account = user.trim()))
+        existing?.let { dao.updateSource(it.copy(lastError = null)) }
+        network.saveSecret(id, password, hostKey)
+        scan(id)
+        id
     }
 
     /** Un trabajo de la fuente (escaneo o portadas), uno a la vez por fuente, con su progreso en [scans]. */
@@ -245,6 +282,8 @@ class Library(
             context.contentResolver.releasePersistableUriPermission(Uri.parse(s.root), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (s?.kind == SourceKind.TIDAL) tidal.forget()
+        if (s != null && s.kind in SourceKind.SERVERS) servers.forget(sourceId)
+        if (s != null && s.kind in SourceKind.NETWORK) network.forget(sourceId)
         if (s?.kind == SourceKind.DROPBOX) {
             dropboxListing(sourceId).delete()
             // el token se borra cuando ya ninguna carpeta usa esa cuenta
@@ -363,7 +402,7 @@ class Library(
         if (kind == null) dao.searchArtists(likePattern(text)) else dao.searchArtistsIn(likePattern(text), kind)
     fun searchAlbums(text: String, kind: String? = null) = dao.searchAlbums(likePattern(text)).map { list ->
         if (kind == null) list else list.filter {
-            when (kind) { SourceKind.LOCAL -> it.onPhone; SourceKind.TIDAL -> it.inTidal; else -> it.inCloud }
+            it.kinds.orEmpty().split(',').contains(kind)
         }
     }
 
@@ -500,7 +539,7 @@ class Library(
             val best = instances.maxWithOrNull(full)
             val copies = instances.sortedWith(full.reversed()).map { i ->
                 val s = sources.getValue(i.sourceId)
-                TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; else -> "Teléfono" }, s.kind != SourceKind.LOCAL,
+                TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; SourceKind.LOCAL -> "Teléfono"; else -> s.name.substringBefore(" · ") }, s.kind != SourceKind.LOCAL,
                     i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind)
             }
             val cover = dao.artOf(t.albumId)
@@ -550,6 +589,7 @@ class Library(
      */
     suspend fun open(uri: Uri): ParcelFileDescriptor? {
         if (uri.scheme == Tidal.SCHEME) return tidal.open(uri)
+        if (uri.scheme == Servers.SCHEME || uri.scheme == Network.SCHEME) return openOther(uri)
         if (uri.scheme != DropboxSource.SCHEME) return null
         val sourceId = uri.authority?.toLongOrNull() ?: return null
         val id = uri.pathSegments.firstOrNull() ?: return null
@@ -567,11 +607,26 @@ class Library(
         }
     }
 
+    /** Servidores y carpetas de red: la descarga si existe; si no, por la caché de streaming. */
+    private suspend fun openOther(uri: Uri): ParcelFileDescriptor? = withContext(Dispatchers.IO) {
+        val sourceId = uri.authority?.toLongOrNull() ?: return@withContext null
+        val location = uri.pathSegments.joinToString("/").ifEmpty { return@withContext null }
+        val s = dao.source(sourceId) ?: return@withContext null
+        val inst = dao.instance(sourceId, location) ?: return@withContext null
+        validOffline(dao, listOf(inst))[inst.id]?.let { return@withContext ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY) }
+        if (s.kind in SourceKind.SERVERS) servers.open(inst) else network.open(s, inst, streamKey(inst))
+    }
+
     /**
      * Enlace directo de la nube para un equipo de la red (Chromecast, D-124). Null si la copia está descargada en el
      * teléfono (entonces la entrega el teléfono) o si no se pudo pedir.
      */
     suspend fun directLink(uri: Uri): String? {
+        if (uri.scheme == Servers.SCHEME) return withContext(Dispatchers.IO) {
+            val sourceId = uri.authority?.toLongOrNull() ?: return@withContext null
+            val inst = dao.instance(sourceId, uri.pathSegments.joinToString("/")) ?: return@withContext null
+            if (validOffline(dao, listOf(inst)).isNotEmpty()) null else servers.directLink(inst)
+        }
         if (uri.scheme != DropboxSource.SCHEME) return null
         val sourceId = uri.authority?.toLongOrNull() ?: return null
         val id = uri.pathSegments.firstOrNull() ?: return null
@@ -629,6 +684,10 @@ class Library(
                     String(bytes, Charsets.UTF_8)
                 }.getOrNull()
             }
+            in SourceKind.NETWORK -> {
+                val rel = inst.location.substringBeforeLast('.', "").takeIf { it.isNotEmpty() } ?: return@withContext null
+                network.small(s, "$rel.lrc", max)?.let { String(it, Charsets.UTF_8) }
+            }
             else -> null
         }?.trimStart('\uFEFF')
     }
@@ -650,6 +709,7 @@ class Library(
             if (!dropbox.hasLogin(s.account)) throw Scanner.SourceFailure(DropboxSource.RECONNECT)
             DropboxSource(s.id, s.root, dropbox.client(s.account), dropboxListing(s.id))
         }
+        in SourceKind.NETWORK -> network.source(s)
         else -> error("Fuente ${s.kind} todavía no disponible")
     }
 

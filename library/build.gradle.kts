@@ -19,6 +19,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Nombres de archivo con tildes en las pruebas de carpetas de red, como en Android (UTF-8).
+        unitTests.all { it.environment("LC_ALL", "C.UTF-8"); it.systemProperty("sun.jnu.encoding", "UTF-8") }
     }
 
     compileOptions {
@@ -45,10 +47,16 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.kotlinx.coroutines.android)
     api(libs.okhttp)
+    // Carpetas de red (D-135): SMB, SFTP y FTP. Licencias Apache 2.0 y BSD (ver README).
+    implementation(libs.smbj)
+    implementation(libs.jsch)
+    implementation(libs.commons.net)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.ftpserver.core)
+    testImplementation(libs.sshd.sftp)
 }

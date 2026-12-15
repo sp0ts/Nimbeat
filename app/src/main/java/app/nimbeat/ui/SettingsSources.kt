@@ -84,7 +84,8 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         Unit
     }
     val local = sources.filter { it.kind == SourceKind.LOCAL }
-    val cloud = sources.filter { it.kind != SourceKind.LOCAL }
+    val own = sources.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
+    val cloud = sources.filter { it.kind != SourceKind.LOCAL && it !in own }
     val tidal by library.tidal.state.collectAsState()
     val optionsOf = { s: SourceRow -> if (s.kind == SourceKind.TIDAL) SettingsPage.Tidal else SettingsPage.Source(s.id) }
     SubPage("Fuentes y cuentas", onBack, step = "01",
@@ -92,10 +93,18 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         if (local.isNotEmpty()) item { SectionLabel("En el teléfono", Modifier.padding(top = 0.dp)) }
         local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = connectDropbox) } }
         if (cloud.isNotEmpty()) item { SectionLabel("Nube y streaming", Modifier.padding(top = 0.dp)) }
-        cloud.forEach { s ->
+        (cloud + own).forEachIndexed { i, s ->
+            if (i == cloud.size) item { SectionLabel("Servidores y red de la casa", Modifier.padding(top = 0.dp)) }
             item(key = s.id) {
                 SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) },
-                    onReconnect = { if (s.kind == SourceKind.TIDAL) open(SettingsPage.TidalLogin) else connectDropbox() })
+                    onReconnect = {
+                        when (s.kind) {
+                            SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
+                            in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
+                            in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))
+                            else -> connectDropbox()
+                        }
+                    })
             }
         }
         item {
@@ -122,9 +131,11 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                 AddButton("Agregar carpeta del teléfono", { picker.launch(null) })
                 AddButton("Conectar Dropbox", connectDropbox)
                 if (tidal.available && !tidal.connected) AddButton("Conectar Tidal", { open(SettingsPage.TidalLogin) })
+                AddButton("Conectar un servidor", { open(SettingsPage.ConnectServer()) })
+                AddButton("Agregar carpeta de red", { open(SettingsPage.AddNetwork()) })
                 if (login is DropboxConnector.State.Failed) Actions { TextAction("Cerrar el aviso", { library.dropbox.reset() }) }
                 if (sources.size > 1) Actions { TextAction("Actualizar todo", { library.scanAll() }) }
-                Text("Servidores (Navidrome, Jellyfin, Plex), OneDrive y Google Drive llegan más adelante en la fase 7.",
+                Text("Servidor: Navidrome, Subsonic, Jellyfin o Plex. Carpeta de red: SMB, SFTP, FTP o WebDAV (un NAS o un PC de la casa).",
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -136,14 +147,15 @@ private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.pha
     ScanState.Phase.READING -> "Leyendo etiquetas: ${scan.done} de ${scan.total}"
     ScanState.Phase.DONE -> "Listo: ${scan.detail}" + if (scan.total > 0) " (${scan.total} leídos)" else " (sin cambios)"
     ScanState.Phase.CANCELLED, ScanState.Phase.ERROR -> scan.detail
-    null -> (if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else "${thousands(s.files)} archivos") +
+    null -> (if (hasNoFolders(s.kind)) plural(s.files, "canción", "canciones") else "${thousands(s.files)} archivos") +
         (s.lastError?.let { " · último error: $it" } ?: "")
 }
 
 private fun sourceTitle(s: SourceRow) = when (s.kind) {
     SourceKind.LOCAL -> s.name
     SourceKind.TIDAL -> "Tidal"
-    else -> "Dropbox · ${s.name}"
+    SourceKind.DROPBOX -> "Dropbox · ${s.name}"
+    else -> libraryName(s)
 }
 
 @Composable
@@ -162,6 +174,10 @@ private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptio
 private fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != true && when (s.kind) {
     SourceKind.DROPBOX -> s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT
     SourceKind.TIDAL -> (scan?.detail ?: s.lastError)?.contains("caducó") == true
+    in SourceKind.SERVERS -> (scan?.detail ?: s.lastError) == app.nimbeat.library.server.Servers.RECONNECT ||
+        (scan?.phase == ScanState.Phase.ERROR || s.lastError != null) && (scan?.detail ?: s.lastError).orEmpty().contains("clave", true)
+    in SourceKind.NETWORK -> (scan?.phase == ScanState.Phase.ERROR || s.lastError != null) &&
+        (scan?.detail ?: s.lastError).orEmpty().let { it.contains("clave", true) || it.contains("huella", true) }
     else -> false
 }
 
@@ -171,7 +187,12 @@ private fun SourceHeading(s: SourceRow) {
         Icon(kindIcon(s.kind), null, tint = kindColor(s.kind), modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f)) {
             Text(sourceTitle(s), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(when (s.kind) { SourceKind.LOCAL -> "Carpeta del teléfono"; SourceKind.TIDAL -> "Tu cuenta · streaming"; else -> s.root.ifEmpty { "/" } },
+            Text(when (s.kind) {
+                SourceKind.LOCAL -> "Carpeta del teléfono"; SourceKind.TIDAL -> "Tu cuenta · streaming"
+                in SourceKind.SERVERS -> s.root.substringAfter("://") + (if (s.account.isNotEmpty() && s.kind != SourceKind.PLEX) " · ${s.account}" else "")
+                in SourceKind.NETWORK -> s.root + (if (s.account.isNotEmpty()) " · ${s.account}" else "")
+                else -> s.root.ifEmpty { "/" }
+            },
                 fontFamily = Mono, fontSize = 11.sp, color = Nb.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -189,7 +210,7 @@ private fun ScanLines(s: SourceRow, scan: ScanState?) {
 
 /** 01 › una fuente: su estado, cómo se organiza (D-122) y quitarla. */
 @Composable
-internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
+internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (SettingsPage) -> Unit = {}) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val scans by library.scans.collectAsState()
     val regrouping by library.regrouping.collectAsState()
@@ -200,7 +221,8 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
         androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
         return
     }
-    SubPage(if (s == null) "" else if (s.kind == SourceKind.LOCAL) "Carpeta" else "Dropbox", onBack, step = "01") {
+    SubPage(when { s == null -> ""; s.kind == SourceKind.LOCAL -> "Carpeta"; s.kind in SourceKind.NETWORK -> "Carpeta de red"; else -> kindName(s.kind) },
+        onBack, step = "01", stepColor = s?.let { kindColor(it.kind) } ?: Nb.accent) {
         if (s == null) return@SubPage
         val scan = scans[s.id]
         item {
@@ -209,10 +231,16 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
                 ScanLines(s, scan)
                 Actions {
                     if (scan?.running == true) TextAction("Cancelar", { library.cancel(s.id) }) else TextAction("Actualizar", { library.scan(s.id) })
+                    if (s.kind in SourceKind.SERVERS) TextAction("Cambiar usuario o clave", { open(SettingsPage.ConnectServer(s.id)) }, color = Nb.soft)
+                    if (s.kind in SourceKind.NETWORK) TextAction("Cambiar usuario o clave", { open(SettingsPage.AddNetwork(s.id)) }, color = Nb.soft)
                 }
             }
         }
-        item {
+        if (s.kind in SourceKind.SERVERS) item {
+            Text("La música la ordena el servidor: artista, álbum y portadas salen de él. Sus playlists se copian aquí y se actualizan solas (solo lectura).",
+                fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        }
+        if (s.kind !in SourceKind.SERVERS) item {
             Text("Solo para esta fuente. Cambiar una opción reordena al instante, sin volver a escanear.",
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
@@ -226,7 +254,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
                 }
             }
         }
-        item {
+        if (s.kind !in SourceKind.SERVERS) item {
             val byFolders = s.organizeBy == Organize.FOLDERS
             OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.") {
                 Segmented(listOf("Etiquetas", "Carpetas"), if (byFolders) 1 else 0,
@@ -236,7 +264,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit) {
                 sample?.let { i -> OrganizeExample(i, byFolders) }
             }
         }
-        item {
+        if (s.kind !in SourceKind.SERVERS) item {
             val embedded = s.coverFrom == Cover.EMBEDDED
             OptionCard("Portada", "Cuál usar primero. Si falta, se usa la otra.") {
                 Segmented(listOf("Imagen de la carpeta", "Incrustada"), if (embedded) 1 else 0,

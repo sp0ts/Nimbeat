@@ -293,6 +293,8 @@ fun KindDot(kind: String, size: Dp = 8.dp) {
 fun kindColor(kind: String): Color = when (kind) {
     app.nimbeat.library.db.SourceKind.LOCAL -> Nb.phone
     app.nimbeat.library.db.SourceKind.TIDAL -> Nb.tidal
+    in app.nimbeat.library.db.SourceKind.SERVERS -> Nb.server
+    in app.nimbeat.library.db.SourceKind.NETWORK -> Nb.network
     else -> Nb.cloud
 }
 
@@ -300,6 +302,13 @@ fun kindColor(kind: String): Color = when (kind) {
 fun kindMark(kind: String): String = when (kind) {
     app.nimbeat.library.db.SourceKind.LOCAL -> "TE"
     app.nimbeat.library.db.SourceKind.TIDAL -> "TD"
+    app.nimbeat.library.db.SourceKind.SUBSONIC -> "SU"
+    app.nimbeat.library.db.SourceKind.JELLYFIN -> "JF"
+    app.nimbeat.library.db.SourceKind.PLEX -> "PX"
+    app.nimbeat.library.db.SourceKind.SMB -> "SMB"
+    app.nimbeat.library.db.SourceKind.SFTP -> "SF"
+    app.nimbeat.library.db.SourceKind.FTP -> "FTP"
+    app.nimbeat.library.db.SourceKind.WEBDAV -> "WD"
     else -> "DB"
 }
 
@@ -307,8 +316,26 @@ fun kindMark(kind: String): String = when (kind) {
 fun kindName(kind: String): String = when (kind) {
     app.nimbeat.library.db.SourceKind.LOCAL -> "Teléfono"
     app.nimbeat.library.db.SourceKind.TIDAL -> "Tidal"
+    app.nimbeat.library.db.SourceKind.SUBSONIC -> "Subsonic"
+    app.nimbeat.library.db.SourceKind.JELLYFIN -> "Jellyfin"
+    app.nimbeat.library.db.SourceKind.PLEX -> "Plex"
+    app.nimbeat.library.db.SourceKind.SMB -> "SMB"
+    app.nimbeat.library.db.SourceKind.SFTP -> "SFTP"
+    app.nimbeat.library.db.SourceKind.FTP -> "FTP"
+    app.nimbeat.library.db.SourceKind.WEBDAV -> "WebDAV"
     else -> "Dropbox"
 }
+
+/** Todos los tipos de fuente, en el orden en que se muestran (filtros de Buscar, resúmenes). */
+val ALL_KINDS = listOf(
+    app.nimbeat.library.db.SourceKind.LOCAL, app.nimbeat.library.db.SourceKind.DROPBOX, app.nimbeat.library.db.SourceKind.TIDAL,
+    app.nimbeat.library.db.SourceKind.SUBSONIC, app.nimbeat.library.db.SourceKind.JELLYFIN, app.nimbeat.library.db.SourceKind.PLEX,
+    app.nimbeat.library.db.SourceKind.SMB, app.nimbeat.library.db.SourceKind.SFTP, app.nimbeat.library.db.SourceKind.FTP,
+    app.nimbeat.library.db.SourceKind.WEBDAV,
+)
+
+/** Fuentes cuya música no está en carpetas propias (la ordena el servicio): Tidal y los servidores. */
+fun hasNoFolders(kind: String) = kind == app.nimbeat.library.db.SourceKind.TIDAL || kind in app.nimbeat.library.db.SourceKind.SERVERS
 
 /** La sigla de una fuente en una píldora con su color: dónde está un álbum o una canción. */
 @Composable

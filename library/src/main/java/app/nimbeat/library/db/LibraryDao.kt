@@ -17,6 +17,8 @@ data class AlbumRow(
     val addedAt: Long = 0, val offlineTracks: Int = 0, val formats: String? = null, val kbps: Int = 0,
     /** Tiene copias en Tidal (D-132): streaming, no se descarga. [inCloud] es solo la nube propia (Dropbox). */
     val inTidal: Boolean = false,
+    /** Los tipos de fuente con copias, separados por coma (para las marcas de cada fuente). */
+    val kinds: String? = null,
 )
 
 /** Una canción para las listas, con la mejor calidad de sus copias y si se puede escuchar sin conexión. */
@@ -35,7 +37,7 @@ data class AlbumPlay(val albumId: Long, val lastPlayed: Long)
 const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id) AS tracks,
     MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
     GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
-    MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS inCloud, MAX(s.kind = 'TIDAL') AS inTidal, MIN(i.scannedAt) AS addedAt,
+    MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS inCloud, MAX(s.kind = 'TIDAL') AS inTidal, GROUP_CONCAT(DISTINCT s.kind) AS kinds, MIN(i.scannedAt) AS addedAt,
     COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END) AS offlineTracks
     FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""
@@ -64,7 +66,7 @@ data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
-    val organizeBy: String, val coverFrom: String, val label: String? = null,
+    val organizeBy: String, val coverFrom: String, val label: String? = null, val account: String = "",
 )
 
 /** Una playlist para la lista (fase 6): cuántas canciones tiene, cuántas faltan emparejar y una portada. */
@@ -95,7 +97,7 @@ interface LibraryDao {
     @Query("UPDATE sources SET organizeBy = :organizeBy WHERE id = :id") fun setOrganizeBy(id: Long, organizeBy: String)
     @Query("UPDATE sources SET coverFrom = :coverFrom WHERE id = :id") fun setCoverFrom(id: Long, coverFrom: String)
     @Query("UPDATE sources SET label = :label WHERE id = :id") fun setSourceLabel(id: Long, label: String?)
-    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label
+    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account
               FROM sources s LEFT JOIN instances i ON i.sourceId = s.id GROUP BY s.id ORDER BY s.id""")
     fun sourceRows(): Flow<List<SourceRow>>
 
@@ -372,7 +374,7 @@ interface LibraryDao {
     @Query("DELETE FROM tidal_pins") fun clearTidalPins()
 
     @Query("SELECT * FROM instances WHERE sourceId = :sourceId") fun sourceInstances(sourceId: Long): List<InstanceEntity>
-    @Query("SELECT DISTINCT matchKey FROM playlist_items it JOIN playlists p ON p.id = it.playlistId WHERE p.origin != 'TIDAL_SYNC' AND matchKey IS NOT NULL")
+    @Query("SELECT DISTINCT matchKey FROM playlist_items it JOIN playlists p ON p.id = it.playlistId WHERE p.origin NOT IN ('TIDAL_SYNC', 'SERVER_SYNC') AND matchKey IS NOT NULL")
     fun ownPlaylistMatchKeys(): List<String>
     @Query("SELECT EXISTS(SELECT 1 FROM likes WHERE matchKey = :key)") fun isLiked(key: String): Boolean
     @Query("SELECT * FROM playlists WHERE origin = :origin") fun playlistsByOrigin(origin: String): List<PlaylistEntity>

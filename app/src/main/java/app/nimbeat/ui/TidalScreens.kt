@@ -484,16 +484,21 @@ internal fun TidalMixPage(library: Library, page: Page.TidalMix, actions: SongAc
 internal fun rememberTidalSearch(library: Library, query: String, enabled: Boolean): Loaded2 =
     produceState(Loaded2(null, null, false), query, enabled) {
         if (!enabled || query.trim().length < 2) { value = Loaded2(null, null, false); return@produceState }
+        // Al volver a Buscar con Atrás, la misma búsqueda aparece al instante (y la lista queda donde estaba).
+        lastTidalSearch?.takeIf { it.first == query.trim() }?.let { value = Loaded2(it.second, null, false); return@produceState }
         value = Loaded2(value.result, null, true)
         delay(450)
         value = try {
-            Loaded2(library.tidal.search(query.trim()), null, false)
+            Loaded2(library.tidal.search(query.trim()).also { lastTidalSearch = query.trim() to it }, null, false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Loaded2(null, tidalError(e), false)
         }
     }.value
+
+/** La última búsqueda en el catálogo de Tidal. */
+private var lastTidalSearch: Pair<String, TSearch>? = null
 
 internal class Loaded2(val result: TSearch?, val error: String?, val loading: Boolean)
 

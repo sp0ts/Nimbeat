@@ -57,6 +57,10 @@ sealed interface SettingsPage {
     /** 01 › Tidal (D-132) y su inicio de sesión. */
     data object Tidal : SettingsPage
     data object TidalLogin : SettingsPage
+    /** 01 › Conectar un servidor (D-135); con [sourceId], volver a iniciar sesión en uno ya agregado. */
+    data class ConnectServer(val sourceId: Long? = null) : SettingsPage
+    /** 01 › Agregar carpeta de red (D-135); con [sourceId], volver a pedir la clave. */
+    data class AddNetwork(val sourceId: Long? = null) : SettingsPage
     data object Library : SettingsPage
     data object Storage : SettingsPage
     data object Playback : SettingsPage
@@ -77,9 +81,11 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
     when (val page = nav.settings.last()) {
         SettingsPage.Main -> SettingsMain(library, player, open)
         SettingsPage.Sources -> SourcesPage(library, back, open)
-        is SettingsPage.Source -> SourcePage(library, page.id, back)
+        is SettingsPage.Source -> SourcePage(library, page.id, back, open)
         SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) })
         SettingsPage.TidalLogin -> TidalLoginPage(library, back, onDone = back)
+        is SettingsPage.ConnectServer -> ConnectServerPage(library, null, page.sourceId, back, onDone = back)
+        is SettingsPage.AddNetwork -> AddNetworkPage(library, page.sourceId, back, onDone = back)
         SettingsPage.Library -> LibrarySettingsPage(library, ui, back, onSources = { open(SettingsPage.Sources) })
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(library, player, back)
@@ -100,6 +106,8 @@ private class Entry(val title: String, val where: String, val words: String, val
 private val INDEX = listOf(
     Entry("Agregar carpeta del teléfono", "01 Fuentes y cuentas", "fuente local almacenamiento escanear", SettingsPage.Sources),
     Entry("Conectar Dropbox", "01 Fuentes y cuentas", "nube cuenta login escanear actualizar", SettingsPage.Sources),
+    Entry("Conectar un servidor", "01 Fuentes y cuentas", "navidrome subsonic airsonic gonic jellyfin plex servidor propio streaming", SettingsPage.ConnectServer()),
+    Entry("Agregar carpeta de red", "01 Fuentes y cuentas", "nas smb samba windows compartida sftp ssh ftp webdav nextcloud red casa", SettingsPage.AddNetwork()),
     Entry("Letras", "La app", "letra lyrics lrc lrclib sincronizar karaoke desfase buscar", SettingsPage.Lyrics),
     Entry("Tidal", "01 Fuentes y cuentas", "streaming cuenta conectar me gusta favoritos calidad hi-res sincronizar", SettingsPage.Tidal),
     Entry("Organizar por etiquetas o carpetas", "01 Fuentes y cuentas › una fuente", "carpetas etiquetas tags rapido", SettingsPage.Sources),
@@ -183,7 +191,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
         item {
             val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
             val nodes = listOf(
-                Node("01", "Fuentes y cuentas", sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { "Agrega carpetas del teléfono, Dropbox o Tidal" }, SettingsPage.Sources),
+                Node("01", "Fuentes y cuentas", sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { "Agrega el teléfono, Dropbox, Tidal, un servidor o una carpeta de red" }, SettingsPage.Sources),
                 Node("02", "Biblioteca", "Artistas, al abrir, canciones repetidas", SettingsPage.Library),
                 Node("03", "Descargas y caché", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),

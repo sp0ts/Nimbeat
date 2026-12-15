@@ -394,6 +394,8 @@ private fun origin(track: Player.Track): String {
     val folder = "/" + c.path.substringBeforeLast('/', "")
     return when {
         c.sourceKind == SourceKind.LOCAL -> "Teléfono · ${c.sourceName}$folder".trimEnd('/')
+        c.sourceKind in SourceKind.SERVERS -> (if (c.offline) "Descargada de " else "") + "${kindName(c.sourceKind)} · ${c.sourceName}"
+        c.sourceKind in SourceKind.NETWORK -> (if (c.offline) "Descargada de " else "") + "${c.sourceName.substringBefore(" · ")} · $folder".trimEnd('/')
         c.offline -> "Descargada de Dropbox · $folder"
         else -> "Dropbox · $folder"
     }

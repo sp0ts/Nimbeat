@@ -54,6 +54,8 @@ object LineIcons {
     val Phone = icon("telefono", 1.8f, "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M11 18h2")
     val Plus = icon("agregar", 2f, "M12 5v14M5 12h14")
     val Dac = icon("dac", 1.8f, "M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z", circle(15f, 12f, 2.5f), "M7 10h3M7 14h3")
+    val Server = icon("servidor", 1.8f, "M5 4h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M5 14h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z", "M8 7h.01M8 17h.01")
+    val Network = icon("carpeta de red", 1.8f, "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M12 15v3", "M6 20h12", circle(12f, 20f, 0.6f))
     val Folder = icon("carpeta", 1.8f, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")
     val Close = icon("cerrar", 2f, "M6 6l12 12M18 6 6 18")
     val Cast = icon("transmitir", 1.8f, "M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6", "M3 12a8 8 0 0 1 8 8", "M3 16a4 4 0 0 1 4 4", "M3 20h.01")
