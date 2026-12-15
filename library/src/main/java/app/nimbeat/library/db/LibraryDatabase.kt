@@ -9,12 +9,12 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [SourceEntity::class, InstanceEntity::class, AlbumEntity::class, ArtistEntity::class, TrackEntity::class,
         TrackArtistEntity::class, TrackFts::class, OfflineEntity::class, PlayEntity::class, LikeEntity::class, ArtistImageEntity::class, PlaylistEntity::class, PlaylistItemEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // 2: descargas sin conexión (fase 2c). Las migraciones conservan la biblioteca: no hay que volver a escanear.
     // 3: opciones por fuente (D-122) e historial de escucha (fase 3d). 4: Me gusta (D-127). 5: imagen de los artistas (D-129).
     // 6: playlists (fase 6) y nombre propio de cada biblioteca.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
 )
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun dao(): LibraryDao

@@ -2,16 +2,15 @@ package app.nimbeat.library.playlists
 
 import app.nimbeat.library.PathTags
 
-/** Archivos de playlist (D-54): M3U, M3U8 y PLS, y CSV exportados de Spotify, Apple Music, Tidal… */
+/** Archivos de playlist (D-54): M3U, M3U8 y PLS. */
 object PlaylistFiles {
-    val EXTENSIONS = setOf("m3u", "m3u8", "pls", "csv")
+    val EXTENSIONS = setOf("m3u", "m3u8", "pls")
 
-    /** Lee un archivo según su extensión. Un CSV puede traer varias playlists (columna "Playlist name"). */
+    /** Lee un archivo según su extensión. */
     fun parse(fileName: String, text: String): List<ImportedPlaylist> {
         val name = fileName.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Playlist" }
         return when (fileName.substringAfterLast('.', "").lowercase()) {
             "pls" -> listOf(parsePls(name, text))
-            "csv" -> CsvPlaylists.parse(name, text)
             else -> listOf(parseM3u(name, text))
         }.filter { it.items.isNotEmpty() }
     }

@@ -7,8 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import app.nimbeat.library.playlists.PlaylistFiles
 import app.nimbeat.library.playlists.Playlists
-import app.nimbeat.library.playlists.SpotifyImport
-import app.nimbeat.library.playlists.TidalImport
+import app.nimbeat.library.playlists.LinkReader
 import app.nimbeat.library.dropbox.DropboxEntry
 import app.nimbeat.library.db.ArtistImageEntity
 import app.nimbeat.library.db.InstanceEntity
@@ -65,6 +64,8 @@ class Library(
     userAgent: String = "Nimbeat",
     /** Para pruebas: otro buscador de imágenes de artistas. */
     web: ArtistWeb? = null,
+    /** Para pruebas: otro lector de enlaces de playlists. */
+    links: LinkReader? = null,
 ) {
     val db = LibraryDatabase.open(context)
     val dao = db.dao()
@@ -87,7 +88,12 @@ class Library(
     private val scanner = Scanner(db, art) { mergeDuplicates }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Playlists unificadas e importación (fase 6). */
-    val playlists = Playlists(context, db, scope, SpotifyImport(http, credentials), TidalImport(http, credentials))
+    val playlists = Playlists(context, db, scope, links ?: LinkReader(http, "Mozilla/5.0 (Linux; Android) $userAgent"))
+
+    init {
+        // dev26 guardaba sesiones de Spotify y Tidal; desde D-131 se importa solo por enlace y no se usan.
+        listOf("spotify", "tidal").forEach { s -> listOf("clientId", "refresh", "access", "expires").forEach { credentials.remove("$s.$it") } }
+    }
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
         if (s.kind == SourceKind.DROPBOX) { inst, target -> dropbox.client(s.account).downloadTo(inst.location, target, priority = false) } else null
@@ -385,7 +391,7 @@ class Library(
     /** El nombre propio de una biblioteca (vacío: el automático). */
     fun setLabel(sourceId: Long, label: String?) = scope.launch { dao.setSourceLabel(sourceId, label?.trim()?.takeIf { it.isNotEmpty() }) }
 
-    /** Archivos de playlist (M3U, M3U8, PLS, CSV) dentro de las carpetas de Dropbox conectadas. */
+    /** Archivos de playlist (M3U, M3U8, PLS) dentro de las carpetas de Dropbox conectadas. */
     suspend fun dropboxPlaylistFiles(): List<Pair<Long, DropboxEntry>> = withContext(Dispatchers.IO) {
         dao.sources().filter { it.kind == SourceKind.DROPBOX }.flatMap { s ->
             val client = dropbox.client(s.account)
@@ -403,6 +409,39 @@ class Library(
     fun importDropboxPlaylist(sourceId: Long, entry: DropboxEntry) = scope.launch {
         val s = dao.sources().firstOrNull { it.id == sourceId } ?: return@launch
         playlists.importDropbox(dropbox.client(s.account), entry.id, entry.size)
+    }
+
+    /** Una copia de una canción, para mostrar en las playlists (D-131): de dónde, en qué calidad y si es la que suena. */
+    data class TrackCopy(
+        val sourceId: Long, val source: String, val cloud: Boolean, val format: String, val rate: Int, val bits: Int,
+        val kbps: Int, val downloaded: Boolean, val plays: Boolean,
+    )
+
+    /** Cómo se ve una canción en una playlist: imagen (portada, si no la foto del artista) y sus copias. */
+    data class TrackLook(val art: String?, val artistPhoto: Boolean, val copies: List<TrackCopy>)
+
+    /** [TrackLook] de cada canción [ids], con la copia que sonaría según "Copia que suena" (D-53). */
+    suspend fun looksOf(ids: Collection<Long>): Map<Long, TrackLook> = withContext(Dispatchers.IO) {
+        val sources = dao.sources().associateBy { it.id }
+        val web = artistWebEnabled
+        ids.distinct().chunked(900).flatMap { dao.tracks(it) }.associate { t ->
+            val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
+            val offline = validOffline(dao, instances)
+            val onDevice = { i: InstanceEntity -> sources[i.sourceId]?.kind == SourceKind.LOCAL || i.id in offline }
+            val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
+            val full = order.thenBy { sources[it.sourceId]?.kind == SourceKind.LOCAL }
+            val best = instances.maxWithOrNull(full)
+            val copies = instances.sortedWith(full.reversed()).map { i ->
+                val s = sources.getValue(i.sourceId)
+                TrackCopy(i.sourceId, s.label ?: if (s.kind == SourceKind.DROPBOX) "Dropbox" else "Teléfono", s.kind != SourceKind.LOCAL,
+                    i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best)
+            }
+            val cover = dao.artOf(t.albumId)
+            val photo = if (cover == null) dao.mainArtistKey(t.id)?.let(dao::artistImage)?.let { im ->
+                im.userPath ?: im.userAlbumKey?.let { k -> dao.albumByKey(k)?.artPath } ?: im.webPath?.takeIf { web }
+            }?.takeIf { File(it).exists() } else null
+            t.id to TrackLook(cover ?: photo, cover == null && photo != null, copies)
+        }
     }
 
     /** Las canciones [ids] en ese orden, listas para reproducir. */

@@ -5,10 +5,10 @@ import app.nimbeat.library.db.PlaylistOrigin
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.playlists.Candidate
-import app.nimbeat.library.playlists.CsvPlaylists
 import app.nimbeat.library.playlists.ImportedPlaylist
 import app.nimbeat.library.playlists.Match
 import app.nimbeat.library.playlists.PlaylistFiles
+import app.nimbeat.library.playlists.PlaylistLinks
 import app.nimbeat.library.playlists.PlaylistMatcher
 import app.nimbeat.library.playlists.Playlists
 import app.nimbeat.library.scan.LibrarySource
@@ -28,7 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Playlists (fase 6): lectura de M3U/PLS/CSV, emparejamiento D-52 y edición. */
+/** Playlists (fase 6, D-131): M3U/PLS, enlaces de servicios, emparejamiento D-52, edición y actualizar. */
 @RunWith(RobolectricTestRunner::class)
 class PlaylistsTest {
     private class Fake(val files: Map<String, ByteArray>) : LibrarySource {
@@ -94,16 +94,6 @@ class PlaylistsTest {
         val pls = PlaylistFiles.parse("x.pls", "[playlist]\nFile1=a/b/02 - Uno.mp3\nTitle1=Banda - Uno\nLength1=200\nNumberOfEntries=1\n").single()
         assertEquals(Candidate("Uno", "Banda", "b", 200_000, path = "a/b/02 - Uno.mp3"), pls.items.single())
 
-        // Exportify (Spotify): comillas, comas dentro de un campo y duración en ms
-        val exportify = CsvPlaylists.parse("Favoritas", "\"Track URI\",\"Track Name\",\"Artist Name(s)\",\"Album Name\",\"Duration (ms)\",\"ISRC\"\n" +
-            "\"spotify:track:1\",\"Puente\",\"Gustavo Cerati\",\"Bocanada\",\"300000\",\"ARX\"\n" +
-            "\"spotify:track:2\",\"Té Para Tres, en vivo\",\"Soda Stereo, Andrea Álvarez\",\"Comfort\",\"200000\",\"\"\n").single()
-        assertEquals("Favoritas", exportify.name)
-        assertEquals(Candidate("Té Para Tres, en vivo", "Soda Stereo, Andrea Álvarez", "Comfort", 200_000, ""), exportify.items[1])
-        // TuneMyMusic: punto y coma, varias playlists en un archivo y duración "m:ss"
-        val tmm = CsvPlaylists.parse("x", "Track name;Artist name;Album;Playlist name;Duration\nA;B;C;Uno;3:05\nD;E;F;Dos;\n")
-        assertEquals(listOf("Uno", "Dos"), tmm.map { it.name })
-        assertEquals(185_000, tmm[0].items[0].durationMs)
         // Codificación de M3U viejos de Windows
         assertEquals("Canción", Playlists.decode("Canción".toByteArray(charset("windows-1252"))))
     }
@@ -114,7 +104,7 @@ class PlaylistsTest {
             Candidate("Puente", "Gustavo Cerati"),
             Candidate("Persiana Americana", "Soda Stereo"),
             Candidate("Un Millón de Años Luz", "Soda Stereo"),
-        ), ref = "spotify-123"), PlaylistOrigin.SPOTIFY)
+        ), ref = "mix.m3u"), PlaylistOrigin.M3U)
         assertEquals(2, matched)
         var items = pl.items(id).first()
         assertEquals(listOf("Puente", "Persiana Americana", "Un Millón de Años Luz"), items.map { it.title })
@@ -133,7 +123,7 @@ class PlaylistsTest {
 
         // Volver a importar la misma playlist: se reemplaza y el vínculo a mano se conserva
         val (again, _) = pl.save(ImportedPlaylist("Mix 2", listOf(Candidate("Persiana Americana", "Soda Stereo"), Candidate("Nueva", "X")),
-            ref = "spotify-123"), PlaylistOrigin.SPOTIFY)
+            ref = "mix.m3u"), PlaylistOrigin.M3U)
         assertEquals(id, again)
         items = pl.items(id).first()
         assertEquals("Mix 2", pl.all().first().single().name)
@@ -156,5 +146,88 @@ class PlaylistsTest {
         assertEquals(false, library.preferQuality)
         library.preferQuality = true
         assertEquals(true, library.preferQuality)
+    }
+
+    @Test fun linksAreRecognized() {
+        fun d(u: String) = PlaylistLinks.detect(u)?.let { it.origin + ":" + it.id }
+        assertEquals("SPOTIFY:37i9dQZF1DWXRqgorJj26U", d("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=abc"))
+        assertEquals("SPOTIFY:37i9dQZF1DWXRqgorJj26U", d("Escucha esto en Spotify: https://open.spotify.com/intl-es/playlist/37i9dQZF1DWXRqgorJj26U"))
+        assertEquals("SPOTIFY:37i9dQZF1DWXRqgorJj26U", d("open.spotify.com/embed/playlist/37i9dQZF1DWXRqgorJj26U"))
+        assertNull(d("https://open.spotify.com/album/37i9dQZF1DWXRqgorJj26U"))
+        assertEquals("APPLE:pl.8bcfc932e5d14db0baabaa95726b1aed", d("https://music.apple.com/cl/playlist/classic-rock-bbq/pl.8bcfc932e5d14db0baabaa95726b1aed"))
+        assertEquals("cl", PlaylistLinks.detect("https://music.apple.com/cl/playlist/x/pl.abc123")?.country)
+        assertEquals("TIDAL:36ea71a8-445e-41a4-82ab-6628c581535d", d("https://tidal.com/browse/playlist/36ea71a8-445e-41a4-82ab-6628c581535d"))
+        assertEquals("TIDAL:36ea71a8-445e-41a4-82ab-6628c581535d", d("https://listen.tidal.com/playlist/36EA71A8-445E-41A4-82AB-6628C581535D"))
+        assertNull(d("https://www.youtube.com/playlist?list=PL123"))
+        assertTrue(PlaylistLinks.isShortLink("https://spotify.link/AbCdEf"))
+    }
+
+    @Test fun servicePagesAreRead() {
+        val spotify = PlaylistLinks.parseSpotify("""<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":
+            {"entity":{"name":"Rock Classics","trackList":[{"title":"Dreams - 2004 Remaster","subtitle":"Fleetwood Mac","duration":257800,"entityType":"track"},
+            {"title":"Ep","subtitle":"x","duration":1,"entityType":"episode"}]}}}}}}</script></html>""")
+        assertEquals("Rock Classics", spotify.name)
+        assertEquals(listOf(Candidate("Dreams - 2004 Remaster", "Fleetwood Mac", durationMs = 257_800)), spotify.items)
+
+        val apple = PlaylistLinks.parseApple("""<title>&#x200e;Classic Rock BBQ - Playlist - Apple Music</title>
+            <script type="application/json" id="serialized-server-data">{"data":[{"sections":[{"items":[
+            {"id":"a1","title":"My Generation","artistName":"The Who","duration":198707,"tertiaryLinks":[{"title":"My Generation (Deluxe)"}]},
+            {"id":"a1","title":"My Generation","artistName":"The Who","duration":198707},
+            {"id":"a2","title":"Gimme Shelter","artistName":"The Rolling Stones","duration":"270000"}]}]}]}</script>"trackCount":3""")
+        assertEquals("Classic Rock BBQ", apple.name)
+        assertEquals(3, apple.total)
+        assertEquals(listOf(Candidate("My Generation", "The Who", "My Generation (Deluxe)", 198_707),
+            Candidate("Gimme Shelter", "The Rolling Stones", "", 270_000)), apple.items)
+
+        val tidal = PlaylistLinks.parseTidal("""<h1 class="media-album" title="Album: Pop Hits"><a href="x">Pop Hits</a></h1>
+            <list-item tabindex="1" role="listitem" product-id="570268437" product-type="track" >
+            <span slot="title">Housewife</span><span slot="artist"><a href="x">Tate McRae</a></span><time slot="duration">3:29</time></list-item>
+            <list-item product-id="9" product-type="video"><span slot="title">Vid</span></list-item>
+            <script>window.tidalMediaSessionMetadata={"570268437":{"album":"So Close","artist":"Tate McRae","title":"Housewife"}};</script>""")
+        assertEquals("Pop Hits", tidal.name)
+        assertEquals(listOf(Candidate("Housewife", "Tate McRae", "So Close", 209_000)), tidal.items)
+
+        assertTrue(runCatching { PlaylistLinks.parseSpotify("<html></html>") }.isFailure)
+    }
+
+    @Test fun updateFromLinkAsksAboutRemoved() = runBlocking(Dispatchers.IO) {
+        val pl = library.playlists
+        val (id, _) = pl.save(ImportedPlaylist("Mix", listOf(
+            Candidate("Puente", "Gustavo Cerati"), Candidate("Vieja", "X"), Candidate("Otra vieja", "Y"),
+        ), ref = "https://tidal.com/playlist/1"), PlaylistOrigin.TIDAL)
+        val puente = library.dao.tracksByKey("gustavo cerati|puente").first().id
+        pl.add(id, listOf(puente)).join()     // agregada a mano: nunca cuenta como quitada
+        val entity = library.dao.playlist(id)!!
+        val page = PlaylistLinks.Page("Mix", listOf(Candidate("Puente", "Gustavo Cerati"), Candidate("Persiana Americana", "Soda Stereo")))
+        val u = Playlists.diff(entity, library.dao.playlistItemEntities(id), page, PlaylistOrigin.TIDAL)
+        assertEquals(listOf("Persiana Americana"), u.added.map { it.title })
+        assertEquals(listOf("Vieja", "Otra vieja"), u.removed.map { it.title })
+        // El usuario elige quitar solo "Vieja"
+        pl.applyUpdate(u, setOf(u.removed.first().id))
+        val titles = pl.items(id).first().map { it.title }
+        assertEquals(listOf("Puente", "Otra vieja", "Puente", "Persiana Americana"), titles)
+        assertTrue(pl.items(id).first()[2].userAdded)
+        // Spotify mostró 100: no se puede saber qué se quitó
+        val partial = Playlists.diff(entity, library.dao.playlistItemEntities(id),
+            PlaylistLinks.Page("Mix", List(100) { Candidate("T$it", "A") }), PlaylistOrigin.SPOTIFY)
+        assertTrue(partial.partial); assertTrue(partial.removed.isEmpty())
+    }
+
+    @Test fun undoAndCopies() = runBlocking(Dispatchers.IO) {
+        val pl = library.playlists
+        val puente = library.dao.tracksByKey("gustavo cerati|puente").first().id
+        val id = pl.create("Mías", listOf(puente), description = "para el auto")
+        assertEquals("para el auto", pl.all().first().single { it.id == id }.description)
+        val item = pl.items(id).first().single()
+        val removed = pl.removeForUndo(item.id)!!
+        assertTrue(pl.items(id).first().isEmpty())
+        pl.restore(removed).join()
+        assertEquals(listOf(puente), pl.items(id).first().map { it.trackId })
+        pl.reorder(id, listOf(item.id)).join()
+
+        val look = library.looksOf(listOf(puente)).getValue(puente)
+        assertEquals(1, look.copies.size)
+        assertTrue(look.copies.single().plays)
+        assertEquals(false, look.copies.single().cloud)
     }
 }

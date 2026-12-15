@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Las 5 pestañas del menú inferior, siempre visible (D-121). */
+/** Texto compartido a Nimbeat desde otra app (Compartir › Nimbeat). */
+object IncomingLink {
+    val text = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+}
+
 enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Inicio", LineIcons.Home),
     LIBRARY("Biblioteca", LineIcons.Library),
@@ -118,6 +124,9 @@ class Navigation {
 @Composable
 fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit) {
     val nav = remember { Navigation() }
+    // Enlace de playlist compartido desde Spotify, Apple Music o Tidal (D-131): abre Importar con él.
+    val shared by IncomingLink.text.collectAsState()
+    LaunchedEffect(shared) { shared?.let { nav.openLibrary(Page.Import(it)); IncomingLink.text.value = null } }
     BackHandler(enabled = nav.canGoBack) { nav.back() }
     val scope = rememberCoroutineScope()
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }

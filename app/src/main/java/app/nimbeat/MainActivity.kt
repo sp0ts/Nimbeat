@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
 
     /** "Abrir con Nimbeat" desde otra app: suena sin agregarse a la biblioteca (D-127). */
     private fun openWith(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            // Compartir una playlist desde Spotify, Apple Music o Tidal (D-131).
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { app.nimbeat.ui.IncomingLink.text.value = it }
+            intent.action = null
+            return
+        }
         val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
         intent.data = null
         player.loadFiles(listOf(uri))

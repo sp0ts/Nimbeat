@@ -72,6 +72,12 @@ object LineIcons {
     val Lyrics = icon("letras", 1.8f, "M4 5h16v11H9l-5 4z", "M8 9h8M8 12h5")
     val Queue = icon("cola", 1.8f, "M4 6h12M4 11h12M4 16h7", "M15 14v6l5-3z")
     val Eq = icon("ecualizador", 1.8f, "M6 4v6M6 14v6M12 4v2M12 10v10M18 4v10M18 18v2M4 12h4M10 8h4M16 16h4")
+    val Note = icon("nota", 1.8f, circle(7f, 17.5f, 2.8f), circle(17f, 15.5f, 2.8f), "M9.8 17.5V6l10-2v11.5")
+    val Link = icon("enlace", 1.9f, "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")
+    val Refresh = icon("actualizar", 1.9f, "M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4")
+    val Image = icon("imagen", 1.8f, "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", circle(9f, 9f, 1.6f), "M20 16l-5-5-9 9")
+    val Minus = icon("quitar", 2f, circle(12f, 12f, 9f), "M8 12h8")
+    val Share = icon("compartir", 1.8f, "M12 15V4", "M8 8l4-4 4 4", "M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6")
     val Heart = icon("me gusta", 2f, "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z")
     val Unified = icon("biblioteca unificada", 2f, circle(6f, 5f, 2.2f), circle(6f, 19f, 2.2f), circle(18f, 12f, 2.2f), "M8 6.2c4 1.3 5 4 7.8 5.3M8 17.8c4-1.3 5-4 7.8-5.3")
     // Sellos de calidad (D-128): diseños propios, no el logo oficial "Hi-Res Audio".

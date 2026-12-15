@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.Library
+import app.nimbeat.library.playlists.Candidate
 import app.nimbeat.library.MemoryCredentials
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
@@ -34,6 +35,7 @@ import app.nimbeat.player.Player
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -166,9 +168,21 @@ class AppScreensTest {
      * La app entera (D-121): menú de 5, Biblioteca, Buscar, Reproduciendo y cada página de Ajustes, con una captura
      * de cada una. El reproductor es el real, pero sin el motor nativo (se carga recién al reproducir).
      */
+    /** Lee "enlaces" sin red: la página que devuelve se puede cambiar para probar Actualizar. */
+    private class FakeLinks : app.nimbeat.library.playlists.LinkReader(okhttp3.OkHttpClient(), "test") {
+        var next = app.nimbeat.library.playlists.PlaylistLinks.Page("Clásicos", listOf(
+            Candidate("Vieja que se quita", "Nadie"),
+            Candidate("Tabú", "Gustavo Cerati"),
+            Candidate("Canción que no tengo", "Otra banda"),
+        ))
+        override suspend fun resolve(text: String) = app.nimbeat.library.playlists.PlaylistLinks.detect(text)!!
+        override suspend fun read(link: app.nimbeat.library.playlists.PlaylistLinks.Link) = next
+    }
+    private val links = FakeLinks()
+
     @Test fun appPagesRender() {
         val context = compose.activity
-        val library = Library(context, "clave", MemoryCredentials())
+        val library = Library(context, "clave", MemoryCredentials(), links = links)
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
@@ -230,26 +244,50 @@ class AppScreensTest {
         back(); back(); back()
         see("Biblioteca unificada")
 
-        // Playlists (fase 6): la pestaña, una playlist con su canción y la página de importar.
+        // Playlists (fase 6, D-131): la pestaña, una playlist con copias, editar, agregar, importar por enlace y actualizar.
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val tabu = library.dao.search(Library.ftsQuery("tabu")).first().first().id
-            library.playlists.create("Para el auto", listOf(tabu))
+            library.playlists.create("Para el auto", listOf(tabu), description = "Lo que suena en la ruta")
         }
+        library.playlists.importLink("https://music.apple.com/cl/playlist/clasicos/pl.abc123")
+        compose.waitUntil(15000) { library.playlists.state.value.result != null || library.playlists.state.value.error != null }
+        assertEquals(null, library.playlists.state.value.error)
+        library.playlists.clearState()
         tap("Playlists")
         see("Me gusta")
         scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
-        see("Nueva playlist")
+        see("Importar enlace")
         shot("04c-playlists")
         tap("Para el auto")
         see("Tabú")
-        see("Cambiar nombre")
+        see("Suena la copia del teléfono")
+        seeSome("Dropbox · FLAC")   // la copia que suena, cuando termina de calcularse
         shot("04d-playlist")
-        back()
-        scrollTo("Importar")
-        tap("Importar")
-        see("Un archivo del teléfono")
-        scrollTo("Spotify")
-        scrollTo("nimbeat://tidal")
+        tapDesc("Editar la playlist")
+        see("Editar playlist")
+        see("Lo que suena en la ruta")
+        shot("04f-editar")
+        tap("Agregar canciones")
+        see("Ya está en la playlist")
+        shot("04g-agregar")
+        back(); back(); back()
+        scrollTo("Clásicos")
+        tap("Clásicos")
+        see("No está en tu biblioteca")
+        shot("04h-playlist-enlace")
+        links.next = links.next.copy(items = links.next.items.drop(1) + Candidate("Persiana Americana", "Soda Stereo"))
+        tap("Desde Apple Music · hoy")
+        see("Canción nueva")
+        see("Se quitaron en Apple Music")
+        tap("Elegir")
+        shot("04i-actualizar")
+        back(); back()
+        scrollTo("Importar enlace")
+        tap("Importar enlace")
+        see("Importar playlist")
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x")
+        see("Spotify · playlist")
+        scrollTo("FUNCIONA CON")
         shot("04e-importar")
         back()
         tap("Álbumes")

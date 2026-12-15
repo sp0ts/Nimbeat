@@ -208,15 +208,25 @@ data class PlaylistEntity(
     val originRef: String = "",
     val createdAt: Long,
     val updatedAt: Long,
+    /** Texto libre del usuario (D-131). */
+    @ColumnInfo(defaultValue = "") val description: String = "",
+    /** Imagen elegida por el usuario (archivo propio de la app); null = mosaico de portadas. */
+    val imagePath: String? = null,
+    /** Cuándo se leyó por última vez del enlace (0 = nunca o no es de un servicio). */
+    @ColumnInfo(defaultValue = "0") val refreshedAt: Long = 0,
+    /** Cuántas canciones dice tener en el servicio, si lo dice (para avisar si la página mostró menos). */
+    val remoteTotal: Int? = null,
 )
 
 object PlaylistOrigin {
     const val NIMBEAT = "NIMBEAT"
     const val M3U = "M3U"
     const val PLS = "PLS"
-    const val CSV = "CSV"
     const val SPOTIFY = "SPOTIFY"
+    const val APPLE = "APPLE"
     const val TIDAL = "TIDAL"
+    /** Importada por enlace de un servicio: se puede actualizar desde el enlace. */
+    fun isLink(origin: String) = origin == SPOTIFY || origin == APPLE || origin == TIDAL
 }
 
 /**
@@ -245,4 +255,6 @@ data class PlaylistItemEntity(
     /** Cómo se emparejó: [Match] (MBID, ISRC, RUTA, DATOS, APROX, MANO) o vacío si falta. */
     val matchedBy: String = "",
     val addedAt: Long = 0,
+    /** Agregada a mano por el usuario (no viene del enlace): actualizar desde el enlace nunca la quita. */
+    @ColumnInfo(defaultValue = "0") val userAdded: Boolean = false,
 )

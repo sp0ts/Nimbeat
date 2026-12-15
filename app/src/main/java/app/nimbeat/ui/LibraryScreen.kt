@@ -81,6 +81,7 @@ import app.nimbeat.library.scan.ScanState
 import app.nimbeat.player.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -93,8 +94,12 @@ sealed interface Page {
     data class Folder(val sourceId: Long, val path: String, val title: String) : Page
     /** Playlists (fase 6). */
     data class Playlist(val id: Long) : Page
+    data class PlaylistEdit(val id: Long) : Page
+    data class PlaylistAdd(val id: Long) : Page
+    data class PlaylistUpdate(val id: Long) : Page
     data object Liked : Page
-    data object Import : Page
+    /** Importar por enlace (D-131); [link] llega al compartir desde Spotify, Apple Music o Tidal. */
+    data class Import(val link: String = "") : Page
 }
 
 /** Lo que se puede hacer con canciones desde cualquier lista (por id de canción). */
@@ -134,7 +139,10 @@ private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongAc
         is Page.Folder -> FolderPage(library, page, actions, back)
         is Page.Playlist -> PlaylistPage(library, page.id, actions, back)
         Page.Liked -> LikedPage(library, actions, back)
-        Page.Import -> ImportPage(library, actions, back)
+        is Page.Import -> ImportPage(library, page.link, actions, back)
+        is Page.PlaylistEdit -> PlaylistEditPage(library, page.id, actions, back)
+        is Page.PlaylistAdd -> PlaylistAddPage(library, page.id, back)
+        is Page.PlaylistUpdate -> PlaylistUpdatePage(library, page.id, back)
     }
 }
 
@@ -157,6 +165,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val folders by remember(src, tab) { if (tab == Tab.FOLDERS && src != 0L) library.dao.folders(src) else flowOf(emptyList()) }.collectAsState(emptyList())
     val playlistRows by remember(tab) { if (tab == Tab.PLAYLISTS) library.playlists.all() else flowOf(emptyList()) }.collectAsState(emptyList())
     val liked by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.likedSongs(0) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val playlistArts by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.playlistArts().map(::groupArts) else flowOf(emptyMap()) }.collectAsState(emptyMap())
     val importState by library.playlists.state.collectAsState()
     var newPlaylist by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
@@ -273,8 +282,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
                 }
             }
-            Tab.PLAYLISTS -> playlistsTab(playlistRows, liked.size, importState, actions,
-                onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import) }, onClearState = library.playlists::clearState)
+            Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
+                onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
             Tab.FOLDERS -> {
                 if (src == 0L) {
                     full { NoneText("Cada fuente tiene sus carpetas:") }
