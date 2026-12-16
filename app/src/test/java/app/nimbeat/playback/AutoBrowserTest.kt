@@ -68,6 +68,7 @@ class AutoBrowserTest {
         flac("TITLE=$title", "ARTIST=$artist", "ALBUM=$album", "TRACKNUMBER=$n", "DATE=1990")
 
     private fun library(): Library = Library(context, "clave", MemoryCredentials()).also { library ->
+        library.onlineCheck = { true }
         runBlocking(Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Música", root = "content://x"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(

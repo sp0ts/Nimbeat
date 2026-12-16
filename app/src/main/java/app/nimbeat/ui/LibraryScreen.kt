@@ -125,6 +125,12 @@ class SongActions(
     val info: (Long) -> Unit = {},
     /** Para las listas que no traen el estado de descarga (Buscar, carpetas, artista, playlists): se consulta al abrir ⋮. */
     val downloadState: suspend (Long) -> app.nimbeat.library.TrackDownload? = { null },
+    /**
+     * Reproducir con una regla de copia (D-147): la de una playlist ([rule], con las copias fijadas en [pins]) y, si no es
+     * "Según ajustes", el modo de la cola ([mode]).
+     */
+    val playWith: (ids: List<Long>, start: Int, shuffle: Boolean, rule: app.nimbeat.library.CopyPolicy, pins: Map<Long, Long>, mode: app.nimbeat.library.CopyMode) -> Unit =
+        { ids, start, shuffle, _, _, _ -> play(ids, start, shuffle) },
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
@@ -642,7 +648,12 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     }
                 }
                 Actions {
-                    TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
+                    var modes by remember { mutableStateOf(false) }
+                    Box {
+                        // Mantener presionado (D-147): reproducir en máxima calidad, ahorrando datos o solo lo del teléfono.
+                        TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), onLongClick = { modes = true })
+                        PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
+                    }
                     TextAction("Aleatorio", { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
                     TextAction("A la cola", { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                 }

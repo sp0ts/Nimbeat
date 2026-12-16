@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -79,6 +80,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import app.nimbeat.library.CopyMode
+import app.nimbeat.library.CopyPolicy
 import app.nimbeat.library.Library
 import app.nimbeat.library.Names
 import app.nimbeat.library.db.PlaylistArt
@@ -257,13 +260,16 @@ private fun PlaylistTile(p: PlaylistRow, arts: List<String>, onClick: () -> Unit
 
 /** Botón de píldora: relleno con el acento (principal) o con borde (secundario). */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit, filled: Boolean = true,
-                        enabled: Boolean = true, modifier: Modifier = Modifier) {
+                        enabled: Boolean = true, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(50)
     Row(
         modifier.height(40.dp).clip(shape)
             .then(if (filled) Modifier.background(if (enabled) Nb.accent else Nb.surface2) else Modifier.border(1.dp, Nb.line.copy(alpha = .3f), shape).background(Nb.surface))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp),
+            .then(if (onLongClick == null) Modifier.clickable(enabled = enabled, onClick = onClick)
+                else Modifier.combinedClickable(enabled = enabled, onLongClickLabel = "Más formas de reproducir", onLongClick = onLongClick, onClick = onClick))
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
         val c = if (!enabled) Nb.muted else if (filled) Nb.onAccent else Nb.text
@@ -338,10 +344,21 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
     val items by remember(id) { pl.items(id) }.collectAsState(null)
     val arts by remember(id) { library.dao.playlistArts().map { l -> l.filter { it.playlistId == id }.map { it.artPath }.take(4) } }.collectAsState(emptyList())
     val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
-    var prefer by remember { mutableStateOf(library.preferQuality) }
     val list = items ?: return
     val trackIds = remember(list) { list.mapNotNull { it.trackId } }
-    val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), trackIds, prefer, offline.size) { value = library.looksOf(trackIds) }
+    // D-147: la regla de esta playlist, las copias fijadas por canción y, sin conexión, solo lo del teléfono.
+    val rule = CopyPolicy(CopyMode.of(playlist?.copyRule), CopyPolicy.parseOrder(playlist?.copyOrder.orEmpty()))
+    val pins = remember(list) { list.mapNotNull { r -> r.trackId?.let { t -> r.pinInstance?.let { t to it } } }.toMap() }
+    // La conexión la decide la biblioteca (la misma que elige la copia); el aviso de Android solo hace volver a mirar.
+    val net = rememberOnline()
+    val online = remember(net) { library.isOnline() }
+    val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), trackIds, rule, pins, offline.size, online) {
+        value = library.looksOf(trackIds) { tid -> rule.copy(pin = pins[tid]) }
+    }
+    val sources = rememberSources(library)
+    var ruleDialog by remember { mutableStateOf(false) }
+    var playModes by remember { mutableStateOf(false) }
+    val play: (Int, Boolean, CopyMode) -> Unit = { start, shuffle, mode -> actions.playWith(ids0(trackIds), start, shuffle, rule, pins, mode) }
     var onlyMissing by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -398,8 +415,12 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                     }
                 }
                 Row(Modifier.padding(top = 16.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillButton("Reproducir", TransportIcons.Play, { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
-                    PillButton("Aleatorio", LineIcons.Shuffle, { actions.play(ids, 0, true) }, filled = false, enabled = ids.isNotEmpty())
+                    Box {
+                        // Mantener presionado (D-147): máxima calidad, ahorrar datos o solo lo del teléfono, para esta cola.
+                        PillButton("Reproducir", TransportIcons.Play, { play(0, false, CopyMode.SETTINGS) }, enabled = ids.isNotEmpty(), onLongClick = { playModes = true })
+                        PlayModesMenu(playModes, { playModes = false }) { m -> play(0, false, m) }
+                    }
+                    PillButton("Aleatorio", LineIcons.Shuffle, { play(0, true, CopyMode.SETTINGS) }, filled = false, enabled = ids.isNotEmpty())
                     val editLabel = if (readOnly) "Duplicar para editar" else "Editar la playlist"
                     Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, Nb.line.copy(alpha = .3f), CircleShape).background(Nb.surface)
                         .clickable(onClickLabel = editLabel) { if (readOnly) duplicate() else actions.open(Page.PlaylistEdit(id)) }
@@ -424,9 +445,8 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
             }
         }
         if (list.isNotEmpty()) item(key = "coverage") {
-            CoverageCard(list, looks, missing, onlyMissing, { onlyMissing = !onlyMissing }, prefer, p?.remoteTotal, p?.origin.orEmpty()) {
-                prefer = !prefer; library.preferQuality = prefer
-            }
+            CoverageCard(list, looks, missing, onlyMissing, { onlyMissing = !onlyMissing }, ruleLabel(rule.mode, rule.order, sources, playlist = true),
+                rule.mode != CopyMode.SETTINGS, online, p?.remoteTotal, p?.origin.orEmpty()) { ruleDialog = true }
         }
         if (list.isEmpty() && !readOnly) item {
             NbCard(Modifier.padding(16.dp), spacing = 8.dp) {
@@ -439,8 +459,9 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
         val shown = if (onlyMissing) list.withIndex().filter { it.value.trackId == null } else list.withIndex().toList()
         items(shown, key = { it.value.id }) { (_, item) ->
             PlaylistSongRow(item, item.trackId?.let(looks::get),
-                onPlay = { item.trackId?.let { t -> actions.play(ids, ids.indexOf(t).coerceAtLeast(0), false) } ?: run { if (!readOnly) linking = item } },
-                onLink = { linking = item }, onRemove = { pl.remove(item.id) }, actions = actions, readOnly = readOnly)
+                onPlay = { item.trackId?.let { t -> play(ids.indexOf(t).coerceAtLeast(0), false, CopyMode.SETTINGS) } ?: run { if (!readOnly) linking = item } },
+                onLink = { linking = item }, onRemove = { pl.remove(item.id) }, actions = actions, readOnly = readOnly,
+                onPin = { instanceId -> library.pinPlaylistItem(item.id, instanceId) })
         }
     }
     if (confirmDelete) AlertDialog(
@@ -451,13 +472,18 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
         dismissButton = { TextAction("Cancelar", { confirmDelete = false }, color = Nb.muted) },
     )
     linking?.let { LinkDialog(library, it) { linking = null } }
+    if (ruleDialog) CopyModeDialog("Qué copia suena en esta playlist", PLAYLIST_MODES, rule.mode, rule.order, sources, playlist = true,
+        onApply = { m, o, _ -> ruleDialog = false; library.setPlaylistPolicy(id, CopyPolicy(m, if (m == CopyMode.ORDER) o.take(1) else emptyList())) },
+        onDismiss = { ruleDialog = false })
 }
+
+private fun ids0(trackIds: List<Long>) = trackIds.distinct()
 
 /** "48 de 50 en tu biblioteca", la barra de calidades y qué copia suena. */
 @Composable
 private fun CoverageCard(
     list: List<PlaylistItemRow>, looks: Map<Long, Library.TrackLook>, missing: Int, onlyMissing: Boolean, onToggleMissing: () -> Unit,
-    prefer: Boolean, remoteTotal: Int?, origin: String, onChangePrefer: () -> Unit,
+    rule: String, custom: Boolean, online: Boolean, remoteTotal: Int?, origin: String, onChangeRule: () -> Unit,
 ) {
     val tiers = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.quality()?.tier }
     val counts = listOf(
@@ -495,13 +521,17 @@ private fun CoverageCard(
             Spacer(Modifier.width(6.dp))
             val kinds = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.kind }
             val onlyTidal = kinds.isNotEmpty() && kinds.all { it == SourceKind.TIDAL }
-            Text(when {
-                onlyTidal -> "Todas suenan desde Tidal, por streaming"
-                prefer -> "Suena la copia de mejor calidad"
-                else -> "Suena la copia del teléfono"
-            }, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+            Text(if (onlyTidal && !custom) "Todas suenan desde Tidal, por streaming" else "Suena: $rule",
+                fontSize = 12.sp, color = if (custom) Nb.text else Nb.soft, fontWeight = if (custom) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
             Text("Cambiar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Cambiar qué copia suena", onClick = onChangePrefer).padding(4.dp))
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Cambiar qué copia suena en esta playlist", onClick = onChangeRule).padding(4.dp))
+        }
+        // D-147: sin conexión solo suenan las copias del teléfono (y las descargadas); el resto se ve atenuado y se salta.
+        if (!online) {
+            val found = list.mapNotNull { it.trackId }
+            val ready = found.count { t -> looks[t]?.copies?.any { it.plays } == true }
+            Text("Sin conexión: ${thousands(ready)} de ${thousands(found.size)} suenan desde el teléfono",
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Amber)
         }
         if (remoteTotal != null && remoteTotal > list.count { true } && PlaylistOrigin.isLink(origin))
             OptionNote("${originName(origin)} dice que tiene ${thousands(remoteTotal)} canciones, pero su página mostró menos.")
@@ -539,16 +569,17 @@ private fun RowThumb(look: Library.TrackLook?, missing: Boolean, size: Dp = 48.d
 @Composable
 private fun PlaylistSongRow(
     item: PlaylistItemRow, look: Library.TrackLook?, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit, actions: SongActions,
-    readOnly: Boolean = false,
+    readOnly: Boolean = false, onPin: (Long?) -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val found = item.trackId != null
     val playing = look?.copies?.firstOrNull { it.plays }
+    val blocked = found && look != null && playing == null   // sin copia que pueda sonar ahora (D-147)
     val dl by produceState<app.nimbeat.library.TrackDownload?>(null, menu, item.trackId) {
         item.trackId?.takeIf { menu }?.let { value = actions.downloadState(it) }
     }
     // Mantener presionada: los metadatos de la canción (D-144).
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onPlay, onLongClickLabel = "Ver información",
+    Row(Modifier.fillMaxWidth().alpha(if (blocked) .45f else 1f).combinedClickable(onClick = onPlay, onLongClickLabel = "Ver información",
         onLongClick = { item.trackId?.let(actions.info) }).padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RowThumb(look, !found)
@@ -563,7 +594,8 @@ private fun PlaylistSongRow(
             if (found) {
                 val copies = look?.copies.orEmpty()
                 if (copies.isNotEmpty()) FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) { copies.forEach { CopyPill(it) } }
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) { copies.forEach { CopyPill(it, if (readOnly || copies.size < 2) null else onPin) } }
+                if (blocked) Text("Sin copia en el teléfono: se salta sin conexión", fontSize = 11.sp, color = Nb.muted)
                 if (item.matchedBy == Match.FUZZY) Text("Encontrada por parecido: revisa que sea la correcta.", fontSize = 11.sp, color = Nb.muted)
             } else {
                 Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -597,22 +629,33 @@ private fun PlaylistSongRow(
 
 /** Una copia: fuente (punto de color) y calidad; la que suena va marcada con ▶ y el acento; ↓ si está descargada. */
 @Composable
-private fun CopyPill(c: Library.TrackCopy) {
+private fun CopyPill(c: Library.TrackCopy, onPin: ((Long?) -> Unit)? = null) {
     val q = c.quality()
     val detail = listOfNotNull(c.format.takeIf { it.isNotEmpty() }, q?.detail?.takeIf { it.isNotEmpty() }).joinToString(" ")
     val shape = RoundedCornerShape(11.dp)
+    var menu by remember { mutableStateOf(false) }
+    Box {
     Row(
-        Modifier.height(22.dp).clip(shape)
+        Modifier.height(22.dp).alpha(if (c.blocked) .5f else 1f).clip(shape)
             .then(if (c.plays) Modifier.background(Nb.accent.copy(alpha = .16f)).border(1.dp, Nb.accent.copy(alpha = .8f), shape)
                 else Modifier.background(Nb.surface2))
+            .then(if (onPin != null) Modifier.clickable(onClickLabel = "Opciones de la copia de ${c.source}") { menu = true } else Modifier)
             .padding(horizontal = 8.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${c.source}, $detail" + (if (c.plays) ", es la que suena" else "") + (if (c.downloaded) ", descargada" else "") },
+            .semantics(mergeDescendants = true) { contentDescription = "${c.source}, $detail" + (if (c.plays) ", es la que suena" else "") +
+                (if (c.pinned) ", fijada en esta playlist" else "") + (if (c.downloaded) ", descargada" else "") },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (c.plays) Text("▶", fontSize = 8.sp, color = Nb.accent)
+        if (c.pinned) Icon(LineIcons.Lock, null, tint = if (c.plays) Nb.accent else Nb.soft, modifier = Modifier.size(10.dp))
+        else if (c.plays) Text("▶", fontSize = 8.sp, color = Nb.accent)
         Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(c.kind)))
         Text(c.source + (if (detail.isNotEmpty()) " · $detail" else "") + (if (c.downloaded) " ↓" else ""), fontFamily = Mono, fontSize = 10.sp,
             color = if (c.plays) Nb.text else Nb.soft, maxLines = 1)
+    }
+    // D-147: fijar esta copia para la canción en esta playlist (o volver a la regla).
+    if (onPin != null) DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
+        if (c.pinned) DropdownMenuItem({ Text("Volver a la regla de la playlist", color = Nb.text) }, { menu = false; onPin(null) })
+        else DropdownMenuItem({ Text("Usar esta en esta playlist", color = Nb.text) }, { menu = false; onPin(c.instanceId) })
+    }
     }
 }
 

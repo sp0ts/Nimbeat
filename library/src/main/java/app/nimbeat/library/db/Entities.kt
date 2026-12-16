@@ -229,6 +229,12 @@ data class PlaylistEntity(
     @ColumnInfo(defaultValue = "0") val refreshedAt: Long = 0,
     /** Cuántas canciones dice tener en el servicio, si lo dice (para avisar si la página mostró menos). */
     val remoteTotal: Int? = null,
+    /** Copia que suena en esta playlist (D-147): nombre de [app.nimbeat.library.CopyMode]; vacío = según Ajustes. */
+    @ColumnInfo(defaultValue = "") val copyRule: String = "",
+    /** Para "Orden propio": ids de fuente separados por coma, la primera manda. */
+    @ColumnInfo(defaultValue = "") val copyOrder: String = "",
+    /** Calidad de descarga de esta playlist (D-148); vacío = la de Ajustes › Descargas. */
+    @ColumnInfo(defaultValue = "") val downloadQuality: String = "",
 )
 
 object PlaylistOrigin {
@@ -276,6 +282,8 @@ data class PlaylistItemEntity(
     val addedAt: Long = 0,
     /** Agregada a mano por el usuario (no viene del enlace): actualizar desde el enlace nunca la quita. */
     @ColumnInfo(defaultValue = "0") val userAdded: Boolean = false,
+    /** Copia fijada para esta canción en esta playlist (id de instancia, D-147); si desaparece, vuelve la regla. */
+    val pinInstance: Long? = null,
 )
 
 /**

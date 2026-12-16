@@ -61,6 +61,7 @@ object LineIcons {
     val Cast = icon("transmitir", 1.8f, "M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6", "M3 12a8 8 0 0 1 8 8", "M3 16a4 4 0 0 1 4 4", "M3 20h.01")
     val Speaker = icon("parlante", 1.8f, "M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", circle(12f, 14f, 3.5f), "M12 7v.01")
     val Check = icon("elegido", 2.2f, "M5 12.5l4.5 4.5L19 7.5")
+    val Lock = icon("fijada", 2f, "M6 11h12v9H6z", "M8.5 11V8a3.5 3.5 0 0 1 7 0v3")
     val Shuffle = icon("aleatorio", 1.9f, "M4 7h3c4 0 6 10 10 10h3", "M4 17h3c1.6 0 2.8-1.6 3.9-3.6M13.2 9.6C14.2 8 15.4 7 17 7h3", "M18 4l3 3-3 3", "M18 14l3 3-3 3")
     val Repeat = icon("repetir", 1.9f, "M4 11V9a2 2 0 0 1 2-2h13", "M16 4l3 3-3 3", "M20 13v2a2 2 0 0 1-2 2H5", "M8 20l-3-3 3-3")
     val RepeatOne = icon("repetir una", 1.9f, "M4 11V9a2 2 0 0 1 2-2h13", "M16 4l3 3-3 3", "M20 13v2a2 2 0 0 1-2 2H5", "M8 20l-3-3 3-3", "M11.5 10.5 12.5 10v4.5")

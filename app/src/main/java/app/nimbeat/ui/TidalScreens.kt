@@ -369,6 +369,8 @@ private fun CatalogActions(library: Library, tracks: List<TTrack>, actions: Song
             PillButton("Reproducir", TransportIcons.Play, { actions.playTidal(tracks, 0, QueueMode.PLAY) }, enabled = any)
             PillButton("Aleatorio", LineIcons.Shuffle, { actions.playTidal(tracks, 0, QueueMode.SHUFFLE) }, filled = false, enabled = any)
         }
+        // D-147: en qué calidad suena (y se descarga) lo del catálogo.
+        TidalQualityChip(library, Modifier.padding(top = 4.dp))
         Actions {
             TextAction("A la cola", { actions.playTidal(tracks, 0, QueueMode.QUEUE) }, enabled = any)
             // Agregar a una playlist no pone me gusta: las canciones quedan en la biblioteca mientras alguna playlist las use.
@@ -584,7 +586,12 @@ internal class Loaded2(val result: TSearch?, val error: String?, val loading: Bo
 
 /** Las filas del catálogo dentro de la lista de Buscar. */
 internal fun androidx.compose.foundation.lazy.LazyListScope.tidalSearchResults(library: Library, found: Loaded2, actions: SongActions, title: String) {
-    item(key = "tdL") { SectionLabel(title) }
+    item(key = "tdL") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(title, Modifier.weight(1f))
+            TidalQualityChip(library, Modifier.padding(top = 12.dp))
+        }
+    }
     found.error?.let { item(key = "tdE") { Banner(it) }; return }
     val r = found.result
     if (r == null) { if (found.loading) item(key = "tdP") { ThinProgress(null, color = Nb.tidal) }; return }

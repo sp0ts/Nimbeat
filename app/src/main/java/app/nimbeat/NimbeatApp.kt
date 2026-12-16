@@ -33,7 +33,8 @@ class NimbeatApp : Application() {
     /** Revisión de MQA en segundo plano (D-145). */
     val mqaScan by lazy { MqaScan(this, library, MainScope()) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink
-        it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) } } }
+        it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) }
+        it.alternativeFn = library::alternative; it.resolveFn = library::resolve } }
 
     override fun onCreate() {
         super.onCreate()

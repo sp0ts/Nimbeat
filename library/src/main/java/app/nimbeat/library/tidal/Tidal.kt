@@ -141,6 +141,17 @@ class Tidal internal constructor(
         set(v) { prefs.edit().putString(MOBILE_QUALITY, v).apply() }
 
     /**
+     * Calidad elegida en Buscar y en las páginas de Tidal (D-147) para lo que suena desde el catálogo; vacío = según la
+     * red (Wi-Fi o datos, arriba).
+     */
+    var catalogQuality: String
+        get() = prefs.getString(CATALOG_QUALITY, "")!!
+        set(v) { prefs.edit().putString(CATALOG_QUALITY, v).apply(); _catalogQualityFlow.value = v }
+
+    private val _catalogQualityFlow = MutableStateFlow(prefs.getString(CATALOG_QUALITY, "")!!)
+    val catalogQualityFlow: StateFlow<String> = _catalogQualityFlow
+
+    /**
      * "Si la canción también está en tu biblioteca": false = suena tu copia (D-53, Tidal de respaldo);
      * true = suena Tidal, salvo que no haya conexión.
      */
@@ -685,7 +696,9 @@ class Tidal internal constructor(
      * URI de una pista de Tidal para el reproductor (aunque no esté en la biblioteca). Lee la base: va en IO, porque Room
      * no deja consultarla desde el hilo principal (eso cerraba la app al reproducir desde Buscar en la dev29/dev30).
      */
-    suspend fun uriOf(trackId: Long): String? = withContext(Dispatchers.IO) { sourceId()?.let { "$SCHEME://$it/$trackId" } }
+    suspend fun uriOf(trackId: Long): String? = withContext(Dispatchers.IO) {
+        sourceId()?.let { sid -> "$SCHEME://$sid/$trackId" + (catalogQuality.takeIf { it.isNotEmpty() }?.let { "?q=$it" } ?: "") }
+    }
 
     /**
      * Abre una pista para el motor: desde la caché si ya se escuchó en esta calidad o mejor; si no, por streaming.
@@ -695,7 +708,8 @@ class Tidal internal constructor(
         val api = api ?: return null
         val trackId = uri.pathSegments.firstOrNull()?.toLongOrNull() ?: return null
         val sourceId = uri.authority?.toLongOrNull()
-        val quality = currentQuality()
+        // D-147: la cola o el catálogo pueden pedir una calidad (`?q=`); si no, la de la red.
+        val quality = uri.getQueryParameter("q")?.takeIf { TidalQuality.rank(it) >= 0 && it.isNotBlank() } ?: currentQuality()
         return withContext(Dispatchers.IO) {
             for (q in listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)) {
                 if (TidalQuality.rank(q) < TidalQuality.rank(quality)) break
@@ -774,6 +788,7 @@ class Tidal internal constructor(
         private const val WIFI_QUALITY = "wifiQuality"
         private const val PREFER_TIDAL = "preferTidal"
         private const val MOBILE_QUALITY = "mobileQuality"
+        private const val CATALOG_QUALITY = "catalogQuality"
         private const val LAST_SYNC = "lastSync"
         private const val COUNTS = "counts"
         private const val RECENT_MS = 3 * 60_000L

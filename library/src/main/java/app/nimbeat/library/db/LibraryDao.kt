@@ -91,7 +91,7 @@ data class PlaylistArt(val playlistId: Long, val artPath: String)
 /** Una canción de una playlist con la canción de la biblioteca que le corresponde ahora ([trackId], o null si falta). */
 data class PlaylistItemRow(
     val id: Long, val position: Int, val title: String, val artist: String, val album: String, val durationMs: Long,
-    val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false,
+    val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false, val pinInstance: Long? = null,
 )
 
 @Dao
@@ -339,7 +339,7 @@ interface LibraryDao {
     fun mainArtistKey(trackId: Long): String?
 
     /** Canciones de una playlist, en orden, con la canción de la biblioteca de su mismo álbum si la hay. */
-    @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy, it.userAdded,
+    @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy, it.userAdded, it.pinInstance,
               COALESCE((SELECT t.id FROM tracks t JOIN albums a ON a.id = t.albumId WHERE t.matchKey = it.matchKey AND a.`key` = it.albumKey LIMIT 1),
                        (SELECT MIN(t.id) FROM tracks t WHERE t.matchKey = it.matchKey)) AS trackId
               FROM playlist_items it WHERE it.playlistId = :id ORDER BY it.position, it.id""")
@@ -358,6 +358,9 @@ interface LibraryDao {
     @Insert fun insertPlaylistItems(items: List<PlaylistItemEntity>)
     @Update fun updatePlaylistItems(items: List<PlaylistItemEntity>)
     @Query("DELETE FROM playlist_items WHERE id = :id") fun deletePlaylistItem(id: Long)
+    @Query("UPDATE playlist_items SET pinInstance = :instanceId WHERE id = :id") fun pinPlaylistItem(id: Long, instanceId: Long?)
+    @Query("UPDATE playlists SET copyRule = :rule, copyOrder = :order WHERE id = :id") fun setPlaylistCopyRule(id: Long, rule: String, order: String)
+    @Query("UPDATE playlists SET downloadQuality = :quality WHERE id = :id") fun setPlaylistDownloadQuality(id: Long, quality: String)
     @Query("DELETE FROM playlist_items WHERE playlistId = :id") fun clearPlaylist(id: Long)
 
     /** Las que faltan emparejar (o cuya canción ya no está), para volver a intentarlo tras un escaneo. */

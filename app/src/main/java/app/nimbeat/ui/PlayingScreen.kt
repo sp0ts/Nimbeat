@@ -42,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -221,7 +222,7 @@ private fun Stage(player: Player, library: Library, track: Player.Track, panel: 
                 ArtImage(track.artPath, Modifier.size(side).align(Alignment.Center), corner = 20.dp, px = 900)
             }
             Panel.LYRICS -> LyricsPanel(player, library, track, onLyrics)
-            Panel.QUEUE -> QueuePanel(player)
+            Panel.QUEUE -> QueuePanel(player, library)
             Panel.EQ -> EqQuickPanel(player, onEqualizer)
         }
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -434,7 +435,10 @@ private fun BigPlay(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
 // ---------------------------------------------------------------- cola (D-121)
 
 @Composable
-private fun QueuePanel(player: Player) {
+private fun QueuePanel(player: Player, library: Library) {
+    var choosing by remember { mutableStateOf<Player.Track?>(null) }
+    choosing?.let { t -> CopyChooserDialog(library, player, t) { choosing = null } }
+    val pick: (Player.Track) -> Unit = { choosing = it }
     // Una copia de la cola al dibujar: la lista perezosa no puede leer posiciones que una edición ya quitó.
     val queue = player.queue.toList()
     val current = player.index
@@ -450,16 +454,23 @@ private fun QueuePanel(player: Player) {
                 Text("Cola · " + plural(queue.size, "canción", "canciones"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, modifier = Modifier.weight(1f))
                 if (queue.size > first) TextAction("Vaciar lo que sigue", { player.clearUpcoming() }, color = Nb.soft)
             }
+            // D-147: el modo de calidad de esta cola (máxima calidad, ahorrar datos, solo el teléfono…).
+            if (queue.any { it.info != null }) Row(Modifier.padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                QueueModeChip(player, library)
+                val skipped = queue.count { it.blocked }
+                if (skipped > 0) Text(plural(skipped, "se salta", "se saltan"), fontSize = 11.sp, color = Nb.muted,
+                    modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = "Sonando", editable = false) } }
-        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = "En camino", editable = false) }
+        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = "Sonando", editable = false, onCopy = pick) } }
+        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = "En camino", editable = false, onCopy = pick) }
         if (userAdded.isNotEmpty()) {
             item { QueueHeader("Agregadas por ti") }
-            items(userAdded, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true) }
+            items(userAdded, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
         }
         if (rest.isNotEmpty()) {
             item { QueueHeader(if (restFrom.isNullOrBlank()) "Después" else "Después, de $restFrom") }
-            items(rest, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true) }
+            items(rest, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
         }
         if (queue.size <= first) item {
             Text("No sigue nada más. Desde la biblioteca: ⋮ › Agregar a la cola.", fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 12.dp))
@@ -471,11 +482,11 @@ private fun QueuePanel(player: Player) {
 private fun QueueHeader(text: String) = SectionLabel(text, Modifier.padding(top = 10.dp))
 
 @Composable
-private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last: Int, label: String?, editable: Boolean) {
+private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last: Int, label: String?, editable: Boolean, onCopy: (Player.Track) -> Unit) {
     val m = player.meta[t.uri] ?: t.tags
     val now = i == player.index
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg)
+        Modifier.fillMaxWidth().alpha(if (t.blocked) .45f else 1f).clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg)
             .clickable(onClickLabel = "Reproducir") { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -486,6 +497,18 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
                 fontWeight = if (now) FontWeight.Bold else FontWeight.SemiBold)
             Text(listOfNotNull(label, m?.artist ?: t.folder.takeIf { it.isNotEmpty() }).joinToString(" · "), fontSize = 12.sp,
                 color = if (label != null) Nb.accent else Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // La copia que suena (D-147): se toca para elegir otra, solo para esta vez.
+            t.info?.let { p ->
+                val pinned = t.rule?.pin != null && t.rule.pin == p.copy?.instanceId
+                Row(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Elegir otra copia de ${m?.title ?: t.name}") { onCopy(t) }
+                    .padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    p.copy?.let { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(if (c.offline) SourceKind.LOCAL else c.sourceKind))) }
+                    if (pinned) Icon(LineIcons.Lock, "fijada", tint = Nb.soft, modifier = Modifier.size(11.dp))
+                    Text(if (t.blocked) "Sin copia en el teléfono · se salta" else copyLine(p).orEmpty(), fontFamily = Mono, fontSize = 10.sp,
+                        color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(11.dp))
+                }
+            }
         }
         if (editable) {
             IconTap(LineIcons.Up, "Subir ${m?.title ?: t.name}", { player.moveInQueue(t, i - 1) }, tint = if (i > first) Nb.soft else Nb.surface2)
