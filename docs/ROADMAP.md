@@ -168,10 +168,15 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 
-## Fase 9: Nimbeat Connect 💬 (en diseño, sin aprobar para programar; D-147 a D-150)
-App receptora aparte, para Android y alineada con Windows. Nimbeat le manda una canción o una cola, el receptor la reproduce con su motor y su salida, y Nimbeat ve su ruta de señal en vivo. Funciona en la misma red: la del router o Tailscale. Solo aceptan equipos emparejados.
-- Propuesta de etapas (por aprobar): **C1** emparejamiento, búsqueda en la red, control básico y ruta de señal remota · **C2** cola en el receptor y continuidad · **C3** volumen, ecualizador y salida a distancia; varios receptores · **C4** receptor para Windows (cuando exista la versión de Windows).
-- Por conversar antes de empezar: qué pasa si el teléfono se va (ver Pendientes en `DECISIONS.md`).
+## Fase 9: Nimbeat Connect 💬 (en diseño, sin aprobar para programar; D-147 a D-152)
+App receptora aparte, para Android y alineada con Windows. Nimbeat le entrega las fuentes (con sus credenciales) y la cola. El receptor las lee directo y sigue sonando aunque el teléfono se vaya. El teléfono queda anclado: al volver muestra solo lo que suena allá, con su ruta de señal en vivo. Funciona en la misma red: la del router o Tailscale. Solo aceptan equipos emparejados.
+- Propuesta de etapas (por aprobar):
+  - **C1** emparejamiento, búsqueda en la red, protocolo y ruta de señal remota.
+  - **C2** entrega de fuentes y cola; el receptor reproduce solo (todas las fuentes, Tidal incluido).
+  - **C3** anclaje, reconexión automática y control desde la notificación.
+  - **C4** volumen, ecualizador y salida a distancia; varios receptores.
+  - **C5** receptor para Windows (cuando exista la versión de Windows).
+- Por confirmar: archivos del teléfono en la cola y Tidal en dos equipos (ver Pendientes en `DECISIONS.md`).
 
 ## Futuro
 - **Windows:** reutilizar el núcleo en Kotlin y el motor en C++, con salida WASAPI en modo exclusivo y ASIO.
