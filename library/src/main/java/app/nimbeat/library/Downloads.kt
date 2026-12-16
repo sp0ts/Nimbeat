@@ -202,6 +202,7 @@ class Downloads(
             _state.update { it.copy(queued = (it.queued - 1).coerceAtLeast(0)) }
             return
         }
+        var closing = false
         try {
             val inst = dao.instanceById(job.instanceId) ?: return
             val source = dao.source(inst.sourceId) ?: return
@@ -209,11 +210,12 @@ class Downloads(
             download(inst, source, job)
             _state.update { it.copy(done = it.done + 1) }
         } catch (e: CancellationException) {
+            closing = true   // se cierra el scope (la app): la descarga sigue en la cola guardada para la próxima vez (D-141)
             throw e
         } catch (e: Exception) {
             _state.update { it.copy(failed = it.failed + 1, lastError = e.message ?: e.javaClass.simpleName) }
         } finally {
-            synchronized(pending) { if (pending[job.instanceId] == job) pending.remove(job.instanceId); savePending() }
+            if (!closing) synchronized(pending) { if (pending[job.instanceId] == job) pending.remove(job.instanceId); savePending() }
             _state.update { val q = it.queued - 1; if (q <= 0) it.copy(queued = 0, current = "") else it.copy(queued = q) }
         }
     }
