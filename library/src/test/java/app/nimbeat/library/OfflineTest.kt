@@ -19,7 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
@@ -132,7 +134,8 @@ class OfflineTest {
             val stuck = Downloads(dao, dir, cache, first) { s -> if (s.kind == SourceKind.DROPBOX) { _, _ -> delay(60_000) } else null }
             stuck.enqueue(tracks).join()
             withTimeout(20_000) { while (stuck.state.value.queued < 4) delay(20) }
-            first.cancel()
+            // La app se cierra del todo antes de volver a abrirla (antes, la carrera dependía de la máquina).
+            first.coroutineContext.job.cancelAndJoin()
             // Al volver a abrir: sigue con las 4.
             var fetched = 0
             val again = Downloads(dao, dir, cache, second) { s -> if (s.kind == SourceKind.DROPBOX) { _, t -> fetched++; t.writeBytes(ByteArray(10)) } else null }
