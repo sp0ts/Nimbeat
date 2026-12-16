@@ -167,6 +167,12 @@ data class OfflineEntity(
     val rev: String,
     val size: Long,
     val addedAt: Long,
+    /** D-148: la calidad pedida ("max", "mid", "low"; vacío = máxima, de antes de la dev40). */
+    @ColumnInfo(defaultValue = "") val quality: String = "",
+    /** Cómo quedó el archivo ("FLAC 16/48", "Opus 160"…); vacío = como el original. */
+    @ColumnInfo(defaultValue = "") val format: String = "",
+    /** Última vez que se confirmó que se puede seguir teniendo (Tidal: cada 30 días); 0 = [addedAt]. */
+    @ColumnInfo(defaultValue = "0") val checkedAt: Long = 0,
 )
 
 /**
@@ -229,6 +235,12 @@ data class PlaylistEntity(
     @ColumnInfo(defaultValue = "0") val refreshedAt: Long = 0,
     /** Cuántas canciones dice tener en el servicio, si lo dice (para avisar si la página mostró menos). */
     val remoteTotal: Int? = null,
+    /** Copia que suena en esta playlist (D-147): nombre de [app.nimbeat.library.CopyMode]; vacío = según Ajustes. */
+    @ColumnInfo(defaultValue = "") val copyRule: String = "",
+    /** Para "Orden propio": ids de fuente separados por coma, la primera manda. */
+    @ColumnInfo(defaultValue = "") val copyOrder: String = "",
+    /** Calidad de descarga de esta playlist (D-148); vacío = la de Ajustes › Descargas. */
+    @ColumnInfo(defaultValue = "") val downloadQuality: String = "",
 )
 
 object PlaylistOrigin {
@@ -276,6 +288,8 @@ data class PlaylistItemEntity(
     val addedAt: Long = 0,
     /** Agregada a mano por el usuario (no viene del enlace): actualizar desde el enlace nunca la quita. */
     @ColumnInfo(defaultValue = "0") val userAdded: Boolean = false,
+    /** Copia fijada para esta canción en esta playlist (id de instancia, D-147); si desaparece, vuelve la regla. */
+    val pinInstance: Long? = null,
 )
 
 /**

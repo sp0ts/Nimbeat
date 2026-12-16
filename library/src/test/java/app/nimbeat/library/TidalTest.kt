@@ -144,6 +144,49 @@ class TidalTest {
             assertEquals("content://x/a.flac", library.playablesOf(listOf(profugos)).single().uri)
             assertTrue(library.playablesOf(listOf(persiana)).single().uri.startsWith("tidal://$sid/1"))
 
+            // D-147: reglas de copia. Prófugos está en el teléfono (FLAC 16/44,1) y en Tidal (calidad CD).
+            library.onlineCheck = { true }   // Robolectric no informa red
+            val phoneInst = library.dao.instancesOf(profugos).single { it.sourceId == phone }
+            val tidalInst = library.dao.instancesOf(profugos).single { it.sourceId == sid }
+            suspend fun uriWith(policy: CopyPolicy, id: Long = profugos) = library.playablesOf(listOf(id), policy).single().uri
+            assertEquals("content://x/a.flac", uriWith(CopyPolicy(CopyMode.DEVICE)))
+            assertEquals("content://x/a.flac", uriWith(CopyPolicy(CopyMode.SAVE_DATA)))
+            // Orden propio con Tidal primero; y la copia fijada manda sobre cualquier modo.
+            assertTrue(uriWith(CopyPolicy(CopyMode.ORDER, listOf(sid))).startsWith("tidal://$sid/2"))
+            assertTrue(uriWith(CopyPolicy(CopyMode.DEVICE, pin = tidalInst.id)).startsWith("tidal://$sid/2"))
+            // Máxima calidad pide Hi-Res a Tidal y Ahorrar datos, AAC (va en la URI).
+            assertTrue(uriWith(CopyPolicy(CopyMode.QUALITY, pin = tidalInst.id)).endsWith("?q=${TidalQuality.HI_RES}"))
+            assertTrue(uriWith(CopyPolicy(CopyMode.SAVE_DATA), persiana).endsWith("?q=${TidalQuality.HIGH}"))
+            // La cola por encima de la playlist, sin perder la copia fijada.
+            assertEquals(CopyPolicy(CopyMode.QUALITY, pin = 9), CopyPolicy(CopyMode.QUALITY).over(CopyPolicy(CopyMode.DEVICE, pin = 9)))
+            assertEquals(CopyPolicy(CopyMode.DEVICE, pin = 9), CopyPolicy().over(CopyPolicy(CopyMode.DEVICE, pin = 9)))
+            // Solo en el teléfono: lo que está solo en Tidal entra, pero no puede sonar (se salta).
+            assertFalse(library.playablesOf(listOf(persiana), CopyPolicy(CopyMode.DEVICE_ONLY)).single().available)
+            assertTrue(library.playablesOf(listOf(profugos), CopyPolicy(CopyMode.DEVICE_ONLY)).single().available)
+            // Si una copia falla, la siguiente; si no queda ninguna, null.
+            assertEquals(tidalInst.id, library.alternative(profugos, CopyPolicy(), setOf(phoneInst.id))!!.copy!!.instanceId)
+            assertNull(library.alternative(profugos, CopyPolicy(), setOf(phoneInst.id, tidalInst.id)))
+            // Elegir otra copia en la cola y ver las copias con la fijada marcada.
+            assertTrue(library.playableWith(profugos, tidalInst.id)!!.uri.startsWith("tidal://"))
+            val looks = library.looksOf(listOf(profugos)) { CopyPolicy(pin = tidalInst.id) }.getValue(profugos).copies
+            assertEquals(listOf(true, false), looks.map { it.pinned })
+            assertTrue(looks.first().plays)
+            // Sin conexión: solo el teléfono; Tidal queda bloqueada.
+            library.onlineCheck = { false }
+            assertFalse(library.playablesOf(listOf(persiana)).single().available)
+            assertEquals("content://x/a.flac", uriWith(CopyPolicy(CopyMode.ORDER, listOf(sid))))
+            assertTrue(library.copiesOf(profugos).single { it.instanceId == tidalInst.id }.blocked)
+            library.onlineCheck = { true }
+            // La regla y la copia fijada se guardan en la playlist.
+            val pid = library.playlists.create("Reglas", listOf(profugos))
+            library.setPlaylistPolicy(pid, CopyPolicy(CopyMode.ORDER, listOf(sid))).join()
+            assertEquals(CopyPolicy(CopyMode.ORDER, listOf(sid)), library.playlistPolicy(pid))
+            val item = library.dao.playlistItemEntities(pid).single()
+            library.pinPlaylistItem(item.id, tidalInst.id).join()
+            assertEquals(tidalInst.id, library.playlists.items(pid).first().single().pinInstance)
+            library.playlists.delete(pid)
+            Thread.sleep(200)
+
             // La playlist de la cuenta queda de solo lectura, con sus dos canciones encontradas.
             val mirror = library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single()
             assertEquals("Viaje", mirror.name)

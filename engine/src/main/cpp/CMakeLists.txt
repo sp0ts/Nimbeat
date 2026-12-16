@@ -25,6 +25,7 @@ add_library(nimbeat_engine SHARED
     decoder/OpenDecoder.cpp
     engine/Engine.cpp engine/Analyzer.cpp
     engine/Converter.cpp
+    engine/Transcoder.cpp
     engine/Dsp.cpp
     output/AAudioOutput.cpp
     output/UsbDescriptors.cpp

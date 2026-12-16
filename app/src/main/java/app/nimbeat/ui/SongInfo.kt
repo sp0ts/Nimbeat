@@ -120,8 +120,8 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
     InfoRow(if (c.sourceKind == SourceKind.TIDAL) "Id en Tidal" else "Ruta", if (c.sourceKind == SourceKind.TIDAL) i.location else i.path)
     InfoRow("Sin conexión", when {
         c.sourceKind == SourceKind.LOCAL -> "En el teléfono"
+        c.offline -> "Descargada" + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
         c.sourceKind == SourceKind.TIDAL -> "Streaming de Tidal"
-        c.offline -> "Descargada"
         else -> "No descargada"
     })
     if (i.fromPath) InfoRow("Datos", "Sacados de la ruta (el archivo no tenía etiquetas legibles)")

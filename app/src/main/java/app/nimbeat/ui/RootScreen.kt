@@ -188,6 +188,19 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     else player.setQueue(tracks, tracks.indexOfFirst { it.info?.trackId == first }.coerceAtLeast(0))
                 }
             },
+            playWith = { ids, start, shuffle, rule, pins, mode ->
+                scope.launch {
+                    // D-147: la regla de la playlist (y sus copias fijadas) y, encima, el modo elegido para la cola.
+                    val tracks = library.playablesOf(ids, app.nimbeat.library.CopyPolicy(mode).over(rule), pins).map { p ->
+                        trackOf(p).copy(rule = rule.copy(pin = pins[p.trackId]))
+                    }
+                    if (tracks.isEmpty()) return@launch
+                    val first = ids.getOrNull(start)
+                    val list = if (shuffle) tracks.shuffled() else tracks
+                    val at = if (shuffle) 0 else list.indexOfFirst { it.info?.trackId == first }.coerceAtLeast(0)
+                    player.setQueue(list, at, mode)
+                }
+            },
             playNext = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::playNext) } },
             addToQueue = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::addToQueue) } },
             open = { page -> nav.openLibrary(page) },

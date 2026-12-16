@@ -73,6 +73,8 @@ data class ArtistCover(val artistId: Long, val artPath: String)
 /** Lo necesario para buscar un artista en internet. */
 data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
+/** Lo descargado de una calidad (D-148): "" es lo de antes de la dev40 (el original). */
+data class OfflineQualityUsage(val quality: String, val files: Int, val bytes: Long)
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
     val organizeBy: String, val coverFrom: String, val label: String? = null, val account: String = "",
@@ -91,7 +93,7 @@ data class PlaylistArt(val playlistId: Long, val artPath: String)
 /** Una canción de una playlist con la canción de la biblioteca que le corresponde ahora ([trackId], o null si falta). */
 data class PlaylistItemRow(
     val id: Long, val position: Int, val title: String, val artist: String, val album: String, val durationMs: Long,
-    val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false,
+    val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false, val pinInstance: Long? = null,
 )
 
 @Dao
@@ -298,13 +300,18 @@ interface LibraryDao {
     @Query("SELECT * FROM offline WHERE instanceId IN (:instanceIds)") fun offlineOf(instanceIds: List<Long>): List<OfflineEntity>
     @Query("SELECT * FROM offline WHERE instanceId = :instanceId") fun offline(instanceId: Long): OfflineEntity?
     @Query("SELECT path FROM offline") fun offlinePaths(): List<String>
+    @Query("SELECT o.* FROM offline o JOIN instances i ON i.id = o.instanceId JOIN sources s ON s.id = i.sourceId WHERE s.kind = :kind")
+    fun offlineOfKind(kind: String): List<OfflineEntity>
+    @Query("SELECT * FROM offline") fun allOffline(): List<OfflineEntity>
+    @Query("UPDATE offline SET checkedAt = :at WHERE instanceId = :instanceId") fun setOfflineChecked(instanceId: Long, at: Long)
     /** Pistas con al menos una copia descargada vigente. */
     @Query("SELECT DISTINCT i.trackId FROM offline o JOIN instances i ON i.id = o.instanceId WHERE o.rev = i.rev AND i.trackId IS NOT NULL")
     fun offlineTrackIds(): Flow<List<Long>>
     @Query("SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline") fun offlineUsage(): Flow<OfflineUsage>
-    /** Pistas del álbum que tienen alguna copia en la nube propia (las que tiene sentido descargar; Tidal no se descarga). */
-    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind NOT IN ('LOCAL', 'TIDAL')")
-    fun albumCloudTrackIds(albumId: Long): Flow<List<Long>>
+    @Query("SELECT quality, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline GROUP BY quality") fun offlineByQuality(): Flow<List<OfflineQualityUsage>>
+    /** Pistas del álbum que tienen alguna copia en la nube (las que tiene sentido descargar); Tidal solo con sesión (D-148). */
+    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind != 'LOCAL' AND (s.kind != 'TIDAL' OR :tidal)")
+    fun albumCloudTrackIds(albumId: Long, tidal: Boolean = false): Flow<List<Long>>
 
     // ------------------------------------------------------------------ playlists (fase 6)
 
@@ -339,7 +346,7 @@ interface LibraryDao {
     fun mainArtistKey(trackId: Long): String?
 
     /** Canciones de una playlist, en orden, con la canción de la biblioteca de su mismo álbum si la hay. */
-    @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy, it.userAdded,
+    @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy, it.userAdded, it.pinInstance,
               COALESCE((SELECT t.id FROM tracks t JOIN albums a ON a.id = t.albumId WHERE t.matchKey = it.matchKey AND a.`key` = it.albumKey LIMIT 1),
                        (SELECT MIN(t.id) FROM tracks t WHERE t.matchKey = it.matchKey)) AS trackId
               FROM playlist_items it WHERE it.playlistId = :id ORDER BY it.position, it.id""")
@@ -358,6 +365,9 @@ interface LibraryDao {
     @Insert fun insertPlaylistItems(items: List<PlaylistItemEntity>)
     @Update fun updatePlaylistItems(items: List<PlaylistItemEntity>)
     @Query("DELETE FROM playlist_items WHERE id = :id") fun deletePlaylistItem(id: Long)
+    @Query("UPDATE playlist_items SET pinInstance = :instanceId WHERE id = :id") fun pinPlaylistItem(id: Long, instanceId: Long?)
+    @Query("UPDATE playlists SET copyRule = :rule, copyOrder = :order WHERE id = :id") fun setPlaylistCopyRule(id: Long, rule: String, order: String)
+    @Query("UPDATE playlists SET downloadQuality = :quality WHERE id = :id") fun setPlaylistDownloadQuality(id: Long, quality: String)
     @Query("DELETE FROM playlist_items WHERE playlistId = :id") fun clearPlaylist(id: Long)
 
     /** Las que faltan emparejar (o cuya canción ya no está), para volver a intentarlo tras un escaneo. */

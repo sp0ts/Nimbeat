@@ -125,6 +125,12 @@ class SongActions(
     val info: (Long) -> Unit = {},
     /** Para las listas que no traen el estado de descarga (Buscar, carpetas, artista, playlists): se consulta al abrir ⋮. */
     val downloadState: suspend (Long) -> app.nimbeat.library.TrackDownload? = { null },
+    /**
+     * Reproducir con una regla de copia (D-147): la de una playlist ([rule], con las copias fijadas en [pins]) y, si no es
+     * "Según ajustes", el modo de la cola ([mode]).
+     */
+    val playWith: (ids: List<Long>, start: Int, shuffle: Boolean, rule: app.nimbeat.library.CopyPolicy, pins: Map<Long, Long>, mode: app.nimbeat.library.CopyMode) -> Unit =
+        { ids, start, shuffle, _, _, _ -> play(ids, start, shuffle) },
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
@@ -605,7 +611,9 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
     val songs by remember(id) { library.dao.albumSongs(id) }.collectAsState(emptyList())
     val tracks by remember(id) { library.dao.albumTracks(id) }.collectAsState(emptyList())
     val rows by remember(id) { library.dao.albumsByIds(listOf(id)) }.collectAsState(emptyList())
-    val cloud by remember(id) { library.dao.albumCloudTrackIds(id) }.collectAsState(emptyList())
+    val tidalOn by library.tidal.state.collectAsState()
+    val cloud by remember(id, tidalOn.connected) { library.dao.albumCloudTrackIds(id, tidalOn.connected) }.collectAsState(emptyList())
+    var downloadAsk by remember { mutableStateOf(false) }
     val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
     val artistId by produceState<Long?>(null, album?.artist) {
         value = album?.artist?.let { name -> withContext(Dispatchers.IO) { library.dao.artistId(app.nimbeat.library.Names.key(name)) } }
@@ -642,18 +650,26 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     }
                 }
                 Actions {
-                    TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
+                    var modes by remember { mutableStateOf(false) }
+                    Box {
+                        // Mantener presionado (D-147): reproducir en máxima calidad, ahorrando datos o solo lo del teléfono.
+                        TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), onLongClick = { modes = true })
+                        PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
+                    }
                     TextAction("Aleatorio", { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
                     TextAction("A la cola", { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                 }
                 Actions { TextAction("Agregar a playlist", { actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty()) }
                 if (cloudTracks.isNotEmpty()) {
                     Actions {
-                        if (downloaded < cloudTracks.size) TextAction("Descargar", { library.downloads.enqueue(cloudTracks) })
+                        // D-148: se elige la calidad viendo cuánto ocupa (Ajustes › Descargas da la de siempre).
+                        TextAction("Descargar", { downloadAsk = true })
                         if (downloaded > 0) TextAction("Quitar descarga", { library.downloads.remove(cloudTracks) })
                     }
                     Text("Sin conexión: $downloaded de ${cloudTracks.size} descargadas" + if (dl.active) " · descargando…" else "",
                         color = Nb.muted, fontSize = 12.sp)
+                    if (downloadAsk) DownloadDialogHost(library, "Descargar el álbum", cloudTracks.map { it.id }, library.downloadQuality,
+                        onClose = { downloadAsk = false })
                 }
                 Spacer(Modifier.height(6.dp))
             }
