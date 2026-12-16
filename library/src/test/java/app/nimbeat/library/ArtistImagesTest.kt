@@ -58,6 +58,7 @@ class ArtistImagesTest {
     @Test fun fallbackWebAndManualChoice() = runBlocking(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val web = FakeWeb()
+        assertTrue(png(Color.RED).isNotEmpty())   // los gráficos de Robolectric funcionan (si no, el error sale aquí y no como espera)
         val library = Library(context, "clave", MemoryCredentials(), web = web)
         try {
             val dao = library.dao

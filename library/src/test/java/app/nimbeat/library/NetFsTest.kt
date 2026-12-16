@@ -90,9 +90,8 @@ class NetFsTest {
     @Test fun sftpChecksTheHostKeyBeforeSendingThePassword() {
         val root = musicTree()
         val attempts = AtomicInteger()
-        // Si antes corrió una prueba con Robolectric, Conscrypt queda primero entre los proveedores de seguridad y el
-        // servidor SSH de prueba no encuentra intercambios de claves ("KeyExchangeFactories not set"): se usa el del JDK.
-        System.setProperty("org.apache.sshd.security.provider.BC.enabled", "false")
+        // El servidor SSH de prueba busca los algoritmos con JCA directo (org.apache.sshd.security.registrars=none, en
+        // build.gradle.kts): en la CI, con el envoltorio de SunJCE de sshd no veía ningún intercambio de claves.
         val moved = java.security.Security.getProviders().withIndex().filter { it.value.name.contains("conscrypt", ignoreCase = true) }
         moved.forEach { java.security.Security.removeProvider(it.value.name) }
         val sshd = SshServer.setUpDefaultServer().apply {

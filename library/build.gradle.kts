@@ -24,6 +24,8 @@ android {
         unitTests.all {
             it.environment("LC_ALL", "C.UTF-8"); it.systemProperty("sun.jnu.encoding", "UTF-8")
             it.systemProperty("robolectric.sqliteMode", "LEGACY")
+            // Servidor SFTP de prueba (sshd): algoritmos por JCA directo, sin sus envoltorios de proveedores.
+            it.systemProperty("org.apache.sshd.security.registrars", "none")
             // En la CI, el error completo (con el mensaje y la línea) en el registro.
             it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
         }
