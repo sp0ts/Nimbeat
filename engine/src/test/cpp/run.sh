@@ -17,9 +17,9 @@ if [ ! -f "$sx/lib/libsoxr.a" ]; then
 fi
 out="${TMPDIR:-/tmp}/nimbeat_host_tests"
 c++ -std=c++20 -O1 -g -Wall -Wno-unused-parameter -fsanitize=address,undefined -I"$src" -I"$ff/include" -I"$sx/include" \
-  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/engine/Analyzer.cpp" "$src/engine/Converter.cpp" "$src/engine/Dsp.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/FfmpegDecoder.cpp" \
+  "$here/host_tests.cpp" "$src/engine/Engine.cpp" "$src/engine/Analyzer.cpp" "$src/engine/Converter.cpp" "$src/engine/Transcoder.cpp" "$src/engine/Dsp.cpp" "$src/decoder/FileSource.cpp" "$src/decoder/FfmpegDecoder.cpp" \
   "$src/decoder/DsdReader.cpp" "$src/decoder/OpenDecoder.cpp" "$src/output/UsbDescriptors.cpp" \
   "$src/output/UsbAudioOutput.cpp" "$src/output/ElfSymbols.cpp" \
-  "$ff/lib/libavformat.a" "$ff/lib/libavcodec.a" "$ff/lib/libswresample.a" "$ff/lib/libavutil.a" "$sx/lib/libsoxr.a" -lm -lpthread -ldl \
+  "$ff/lib/libavformat.a" "$ff/lib/libavcodec.a" "$ff/lib/libswresample.a" "$ff/lib/libavutil.a" "$ff/lib/libopus.a" "$sx/lib/libsoxr.a" -lm -lpthread -ldl \
   -fsanitize=address,undefined -o "$out"
 "$out"

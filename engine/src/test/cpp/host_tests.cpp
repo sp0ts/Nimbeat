@@ -3,6 +3,7 @@
 // Los archivos de prueba se generan con el programa ffmpeg del sistema.
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <cassert>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <functional>
 #include "engine/Engine.h"
 #include "engine/Analyzer.h"
+#include "engine/Transcoder.h"
 #include "output/UsbAudioOutput.h"
 #include "output/UsbDescriptors.h"
 #include "output/ElfSymbols.h"
@@ -1410,6 +1412,122 @@ static void testAnalyzer() {
     CHECK(has(st, "\"analysis\":{") && has(st, "\"upsampled\":true"));
 }
 
+// D-148: conversión de descargas a FLAC 16 (Intermedia) y Opus 160 (Bajo espacio).
+static std::string probeTag(const std::string& path, const char* tag) {
+    std::string cmd = std::string("ffprobe -v error -show_entries format_tags=") + tag + ":stream_tags=" + tag +
+        " -of default=nw=1:nk=1 '" + path + "' 2>/dev/null";
+    std::string out;
+    if (FILE* f = popen(cmd.c_str(), "r")) {
+        char b[256];
+        while (fgets(b, sizeof b, f)) out += b;
+        pclose(f);
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out.substr(0, out.find('\n'));
+}
+
+static std::string transcode(const std::string& in, const std::string& out, TranscodeTarget t, TranscodeJob* job = nullptr) {
+    int fd = open(in.c_str(), O_RDONLY);
+    std::string r = transcodeFile(fd, out, t, {{"TITLE", "Canción de prueba"}, {"ARTIST", "Nimbeat"}}, job);
+    close(fd);
+    return r;
+}
+
+static double peakOf(const std::vector<int32_t>& v, size_t from) {
+    double p = 0;
+    for (size_t i = from; i < v.size(); ++i) p = std::max(p, std::fabs(v[i] / 2147483648.0));
+    return p;
+}
+
+static void testTranscode() {
+    CHECK(intermediateRate(44100) == 44100 && intermediateRate(48000) == 48000 && intermediateRate(88200) == 44100);
+    CHECK(intermediateRate(96000) == 48000 && intermediateRate(176400) == 44100 && intermediateRate(192000) == 48000);
+    CHECK(intermediateRate(32000) == 32000);
+
+    // Un seno de 1 kHz a −6 dBFS, 3 s en 24/96, con ReplayGain en las etiquetas.
+    const int rate = 96000;
+    const size_t frames = 3 * rate;
+    std::vector<int32_t> ref;
+    for (size_t i = 0; i < frames; ++i) {
+        const int32_t v = (int32_t)std::lround(0.5 * 8388607 * sin(2 * M_PI * 1000.0 * i / rate));
+        ref.push_back(v); ref.push_back(v);
+    }
+    const std::string src = makeFlacMeta("tc_src", ref, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='-3.50 dB' -metadata REPLAYGAIN_TRACK_PEAK=0.5");
+
+    // Intermedia: 24/96 → FLAC 16/48 con dither.
+    const std::string mid = tmpDir + "/tc_mid.flac";
+    std::string j = transcode(src, mid, TranscodeTarget::Flac16);
+    printf("  24/96 → Intermedia: %s\n", j.c_str());
+    CHECK(has(j, "\"format\":\"FLAC\"") && has(j, "\"rate\":48000") && has(j, "\"bits\":16"));
+    std::string info;
+    auto v = decodeFile(mid, info);
+    CHECK(has(info, "\"sampleRate\":48000") && has(info, "\"bits\":16") && has(info, "\"lossless\":true"));
+    const size_t outFrames = v.size() / 2;
+    CHECK(outFrames >= 3 * 48000 - 4 && outFrames <= 3 * 48000 + 4);   // misma duración
+    const double p = peakOf(v, 1000);
+    CHECK(std::fabs(p - 0.5) < 0.01);                                      // mismo nivel
+    CHECK(probeTag(mid, "TITLE") == "Canción de prueba" && probeTag(mid, "ARTIST") == "Nimbeat");
+    CHECK(probeTag(mid, "REPLAYGAIN_TRACK_GAIN") == "-3.50 dB");
+
+    // Bajo espacio: Opus 160 a 48 kHz.
+    const std::string low = tmpDir + "/tc_low.opus";
+    j = transcode(src, low, TranscodeTarget::Opus160);
+    printf("  24/96 → Bajo espacio: %s\n", j.c_str());
+    CHECK(has(j, "\"format\":\"Opus\"") && has(j, "\"rate\":48000"));
+    v = decodeFile(low, info);
+    CHECK(has(info, "\"sampleRate\":48000") && has(info, "\"lossless\":false"));
+    const double secs = v.size() / 2 / 48000.0;
+    CHECK(std::fabs(secs - 3.0) < 0.03);                                   // sin relleno de más (pre-skip respetado)
+    CHECK(std::fabs(peakOf(v, 4000) - 0.5) < 0.03);
+    CHECK(probeTag(low, "TITLE") == "Canción de prueba");
+    CHECK(probeTag(low, "REPLAYGAIN_TRACK_GAIN") == "-3.50 dB");
+    struct stat a{}, b{};
+    stat(mid.c_str(), &a); stat(low.c_str(), &b);
+    printf("  tamaños: original %lld B, Intermedia %lld B, Bajo espacio %lld B\n", (long long)[&] { struct stat c{}; stat(src.c_str(), &c); return c.st_size; }(), (long long)a.st_size, (long long)b.st_size);
+    CHECK(b.st_size < a.st_size);
+
+    // 16/44,1 mono → Intermedia queda 16/44,1 (estéreo).
+    auto mono = refSignal(44100, 1, 16, 44100);
+    const std::string monoWav = tmpDir + "/tc_mono.wav", monoOut = tmpDir + "/tc_mono.flac";
+    writeFile(monoWav, makeWav(mono, 1, 44100, 16));
+    j = transcode(monoWav, monoOut, TranscodeTarget::Flac16);
+    CHECK(has(j, "\"rate\":44100") && has(j, "\"bits\":16"));
+    v = decodeFile(monoOut, info);
+    CHECK(v.size() == mono.size() * 2);
+
+    // DSD64 → Intermedia: FLAC 24/88,2.
+    {
+        const std::string dsf = tmpDir + "/tc.dsf";
+        int fd = makeDsf(2822400 / 8);   // 1 s
+        std::vector<uint8_t> data;
+        lseek(fd, 0, SEEK_SET);
+        uint8_t buf[65536];
+        for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) data.insert(data.end(), buf, buf + n);
+        close(fd);
+        writeFile(dsf, data);
+        const std::string out = tmpDir + "/tc_dsd.flac";
+        j = transcode(dsf, out, TranscodeTarget::Flac16);
+        printf("  DSD64 → Intermedia: %s\n", j.c_str());
+        CHECK(has(j, "\"rate\":88200") && has(j, "\"bits\":24"));
+        v = decodeFile(out, info);
+        CHECK(has(info, "\"sampleRate\":88200") && has(info, "\"bits\":24"));
+        CHECK(std::fabs(v.size() / 2 / 88200.0 - 1.0) < 0.01);
+    }
+
+    // Cancelar: error y sin archivo a medias.
+    TranscodeJob job;
+    job.cancel = true;
+    const std::string cancelled = tmpDir + "/tc_cancel.flac";
+    j = transcode(src, cancelled, TranscodeTarget::Flac16, &job);
+    CHECK(has(j, "\"error\":\"cancelado\"") && access(cancelled.c_str(), F_OK) != 0);
+
+    // Un archivo que no es audio: error claro.
+    const std::string junk = tmpDir + "/tc_junk.flac";
+    writeFile(junk, std::vector<uint8_t>(1000, 7));
+    j = transcode(junk, tmpDir + "/tc_junk_out.flac", TranscodeTarget::Opus160);
+    CHECK(has(j, "\"error\"") && access((tmpDir + "/tc_junk_out.flac").c_str(), F_OK) != 0);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1441,6 +1559,7 @@ int main() {
     testBalanceAndCrossfeed();
     testReplayGain();
     testAnalyzer();
+    testTranscode();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

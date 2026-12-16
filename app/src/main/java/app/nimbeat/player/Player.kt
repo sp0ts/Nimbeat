@@ -10,6 +10,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import app.nimbeat.library.CopyMode
+import app.nimbeat.library.CopyPolicy
 import app.nimbeat.library.db.AnalysisEntity
 import android.os.Handler
 import android.os.Looper
@@ -44,6 +46,7 @@ import app.nimbeat.remote.RemoteItem
 import app.nimbeat.remote.RemoteState
 import app.nimbeat.remote.RemoteStatus
 import app.nimbeat.remote.Renderer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -129,9 +132,18 @@ class Player(private val context: Context) {
         val info: app.nimbeat.library.Playable? = null,
         /** Agregada a mano ("Agregar a la cola"): la cola la muestra aparte (D-121). */
         val addedByUser: Boolean = false,
+        /** La regla de copia de donde vino (la de su playlist) y la copia fijada (D-147); null = según Ajustes. */
+        val rule: CopyPolicy? = null,
     ) {
         /** Identidad en la cola: la misma canción puede estar dos veces. */
         val key: Long = nextKey.incrementAndGet()
+
+        /** Sin copia que pueda sonar ahora (sin conexión o "Solo en el teléfono"): se salta (D-147). */
+        val blocked: Boolean get() = info?.available == false
+
+        /** La misma pista con otra copia. */
+        fun withCopy(p: app.nimbeat.library.Playable, pin: Long? = rule?.pin) =
+            copy(uri = Uri.parse(p.uri), info = p, artPath = p.artPath ?: artPath, rule = (rule ?: CopyPolicy()).copy(pin = pin))
     }
 
     data class Source(
@@ -152,6 +164,10 @@ class Player(private val context: Context) {
 
     // Estado observable por la pantalla.
     val queue = mutableStateListOf<Track>()
+    /** Modo de calidad de esta cola (D-147): "Según ajustes" deja la regla de cada playlist; dura lo que dure la cola. */
+    var queueMode by mutableStateOf(CopyMode.SETTINGS); private set
+    /** Para "Orden propio": las fuentes en orden. */
+    var queueOrder by mutableStateOf<List<Long>>(emptyList()); private set
     var index by mutableStateOf(-1); private set
     var source by mutableStateOf<Source?>(null); private set
     var output by mutableStateOf(Output.AUTO); private set
@@ -553,12 +569,14 @@ class Player(private val context: Context) {
 
     // ---------------------------------------------------------------- cola
 
-    fun setQueue(tracks: List<Track>, start: Int = 0) {
+    fun setQueue(tracks: List<Track>, start: Int = 0, mode: CopyMode = CopyMode.SETTINGS, order: List<Long> = emptyList()) {
         if (tracks.isEmpty()) { message = "No encontré archivos de audio ahí."; return }
         scope.launch {
             ops.withLock { stopLocked() }
             queue.clear()
             queue.addAll(tracks)
+            queueMode = mode
+            queueOrder = order
             formats.clear()
             meta.clear()
             suspended = false
@@ -719,6 +737,10 @@ class Player(private val context: Context) {
 
     fun playIndex(i: Int, at: Double = 0.0) {
         if (i !in queue.indices) return
+        if (queue[i].blocked) {   // D-147: sin copia que pueda sonar ahora; suena la siguiente que sí
+            message = "\"${queue[i].name}\" no tiene copia en el teléfono: se salta."
+            return stepFrom(i).takeIf { it >= 0 && it != i }?.let { playIndex(it, 0.0) } ?: Unit
+        }
         starting++
         ended = false
         scope.launch {
@@ -751,21 +773,27 @@ class Player(private val context: Context) {
     }
 
     /** La pista que suena después de [i] según Repetir, o -1. */
-    private fun nextOf(i: Int): Int = when {
-        repeat == Repeat.ONE && i in queue.indices -> i
-        i + 1 < queue.size -> i + 1
-        repeat == Repeat.ALL && queue.isNotEmpty() -> 0
-        else -> -1
+    private fun nextOf(i: Int): Int = if (repeat == Repeat.ONE && i in queue.indices && !queue[i].blocked) i else stepFrom(i)
+
+    /** La siguiente pista que puede sonar después de [i] (salta las bloqueadas, D-147), o -1. */
+    private fun stepFrom(i: Int): Int {
+        var n = i
+        for (k in queue.indices) {
+            n = when {
+                n + 1 < queue.size -> n + 1
+                repeat == Repeat.ALL && queue.isNotEmpty() -> 0
+                else -> return -1
+            }
+            if (!queue[n].blocked) return n
+        }
+        return -1
     }
 
     /** Hay algo para el botón Siguiente (con Repetir la cola, después de la última vuelve a la primera). */
-    val hasNext: Boolean get() = index + 1 < queue.size || (repeat == Repeat.ALL && queue.isNotEmpty())
+    val hasNext: Boolean get() = stepFrom(index) >= 0
 
     fun next() {
-        when {
-            index + 1 < queue.size -> playIndex(index + 1)
-            repeat == Repeat.ALL && queue.isNotEmpty() -> playIndex(0)
-        }
+        stepFrom(index).takeIf { it >= 0 }?.let { playIndex(it) }
     }
 
     fun cycleRepeat() {
@@ -792,7 +820,8 @@ class Player(private val context: Context) {
     }
 
     fun previous() {
-        if (positionSeconds() > 3.0 || index == 0) seek(0.0) else playIndex(index - 1)
+        val prev = (index - 1 downTo 0).firstOrNull { !queue[it].blocked }
+        if (positionSeconds() > 3.0 || prev == null) seek(0.0) else playIndex(prev)
     }
 
     fun togglePause() { if (playing && !paused) pause() else play() }
@@ -1197,8 +1226,8 @@ class Player(private val context: Context) {
             suspended = false
             ended = false
             val t = queue[i]
-            val info = withContext(Dispatchers.IO) { withFd(t.uri) { JSONObject(engine.openFile(it, i)) } }
-                ?: JSONObject().put("error", if (isLocal(t.uri)) "Android no entregó el archivo" else "no se pudo descargar de la nube (¿sin conexión?)")
+            val info = openWithFallback(i) { JSONObject(engine.openFile(it, i)) }
+                ?: JSONObject().put("error", if (isLocal(queue[i].uri)) "Android no entregó el archivo" else "no se pudo descargar de la nube (¿sin conexión?)")
             if (info.has("error")) {
                 fail("No se pudo abrir \"${t.name}\": ${info.getString("error")}")
                 return
@@ -1209,7 +1238,7 @@ class Player(private val context: Context) {
             decoderAt = i
             source = src
             loadMeta(i)
-            add("Pista ${i + 1}: ${t.name}", info.toString(2))
+            add("Pista ${i + 1}: ${queue[i].name}", info.toString(2))
             if (at > 0) engine.seek(i, at)
             startOutput(src)
         } finally {
@@ -1512,7 +1541,7 @@ class Player(private val context: Context) {
         val n = nextOf(after)
         nextQueuedFor = after
         if (n !in queue.indices) { gaplessNext = null; return }
-        val r = withContext(Dispatchers.IO) { withFd(queue[n].uri) { JSONObject(engine.setNext(it, n)) } }
+        val r = openWithFallback(n) { JSONObject(engine.setNext(it, n)) }
         if (r == null || r.has("error")) {
             add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${r?.optString("error") ?: "sin acceso"}")
             gaplessNext = null
@@ -1588,6 +1617,92 @@ class Player(private val context: Context) {
 
     /** Cómo abrir una URI que no es del teléfono (la biblioteca: descargas o streaming de la nube, D-53). */
     var openRemote: (suspend (Uri) -> ParcelFileDescriptor?)? = null
+
+    /** La copia que sigue cuando una falla (D-147): canción, regla y copias ya probadas. La da la biblioteca. */
+    var alternativeFn: (suspend (Long, CopyPolicy, Set<Long>) -> app.nimbeat.library.Playable?)? = null
+
+    /** Vuelve a elegir la copia de varias canciones con su regla (al cambiar el modo de la cola). */
+    var resolveFn: (suspend (List<Pair<Long, CopyPolicy>>) -> List<app.nimbeat.library.Playable?>)? = null
+
+    /** La regla que vale para [t]: la copia fijada › el modo de la cola › la regla de su playlist › Ajustes (D-147). */
+    fun policyFor(t: Track): CopyPolicy = CopyPolicy(queueMode, queueOrder).over(t.rule)
+
+    /**
+     * Abre la pista [i] con [op]. Si su copia falla, prueba la siguiente según la regla (D-147), la deja en la cola y
+     * avisa de dónde sonó. Con [ops] tomado.
+     */
+    private suspend fun openWithFallback(i: Int, op: (Int) -> JSONObject): JSONObject? {
+        var r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+        val tried = HashSet<Long>()
+        val fn = alternativeFn ?: return r
+        while (r == null || r.has("error")) {
+            val t = queue.getOrNull(i) ?: break
+            val p = t.info ?: break
+            val failed = p.copy?.instanceId?.takeIf { it > 0 } ?: break
+            if (!tried.add(failed)) break
+            val alt = try { fn(p.trackId, policyFor(t), tried) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
+            queue[i] = t.withCopy(alt)
+            val why = if (r == null) "no respondió" else "no pudo abrirla"
+            message = "Sonó desde ${copyName(alt)}: ${copyName(p)} $why"
+            add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${r?.optString("error") ?: "sin acceso"}); se abre la de ${copyName(alt)}")
+            r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+        }
+        return r
+    }
+
+    private fun copyName(p: app.nimbeat.library.Playable): String = p.copy?.let { c ->
+        when {
+            c.offline -> "el teléfono (descarga)"
+            c.sourceKind == app.nimbeat.library.db.SourceKind.LOCAL -> "el teléfono"
+            else -> c.sourceName.substringBefore(" · ")
+        }
+    } ?: "otra copia"
+
+    /**
+     * Cambia el modo de calidad de la cola (D-147) y vuelve a elegir la copia de lo que viene. Con [applyNow], también la
+     * que suena: si cambia de copia, sigue desde el mismo punto con la nueva.
+     */
+    fun setQueueMode(mode: CopyMode, order: List<Long> = queueOrder, applyNow: Boolean = false) {
+        queueMode = mode
+        queueOrder = order
+        scope.launch { reresolve(applyNow) }
+    }
+
+    private suspend fun reresolve(applyNow: Boolean) {
+        val fn = resolveFn ?: return
+        val from = if (applyNow) index.coerceAtLeast(0) else firstEditable
+        val slice = queue.toList().withIndex().filter { it.index >= from && it.value.info != null }
+        if (slice.isEmpty()) return
+        val fresh = try { fn(slice.map { it.value.info!!.trackId to policyFor(it.value) }) } catch (e: CancellationException) { throw e } catch (e: Exception) { return }
+        val changed = slice.zip(fresh).filter { (old, p) -> p != null && (p.uri != old.value.uri.toString() || p.available != old.value.info?.available) }
+            .associate { (old, p) -> old.value.key to p!! }
+        if (changed.isEmpty()) return
+        val current = queue.getOrNull(index)
+        editQueue { items, first ->
+            for (k in items.indices) if (k >= first) changed[items[k].first.key]?.let { items[k] = items[k].first.withCopy(it) to null }
+        }
+        if (applyNow && current != null) changed[current.key]?.let { p -> swapCurrent(current, p) }
+    }
+
+    /** Cambia la copia de lo que suena y sigue desde el mismo punto. */
+    private fun swapCurrent(current: Track, p: app.nimbeat.library.Playable, pin: Long? = current.rule?.pin) {
+        val i = queue.indexOfFirst { it.key == current.key }.takeIf { it >= 0 } ?: return
+        val at = positionSeconds()
+        val wasPlaying = playing && !paused
+        queue[i] = current.withCopy(p, pin)
+        formats.remove(i)
+        if (wasPlaying || playing) playIndex(i, at.coerceAtLeast(0.01)) else { resumeAt = at; suspended = true }
+    }
+
+    /** "Usar esta copia" en la cola (D-147): solo para esta vez; si es la que suena, sigue desde el mismo punto. */
+    fun useCopy(t: Track, p: app.nimbeat.library.Playable) {
+        val pin = p.copy?.instanceId
+        if (queue.getOrNull(index)?.key == t.key) return swapCurrent(t, p, pin)
+        editQueue { items, first ->
+            val k = items.indexOfFirst { it.first.key == t.key }
+            if (k >= first) items[k] = t.withCopy(p, pin) to null
+        }
+    }
 
     private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
 

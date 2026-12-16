@@ -141,6 +141,17 @@ class Tidal internal constructor(
         set(v) { prefs.edit().putString(MOBILE_QUALITY, v).apply() }
 
     /**
+     * Calidad elegida en Buscar y en las páginas de Tidal (D-147) para lo que suena desde el catálogo; vacío = según la
+     * red (Wi-Fi o datos, arriba).
+     */
+    var catalogQuality: String
+        get() = prefs.getString(CATALOG_QUALITY, "")!!
+        set(v) { prefs.edit().putString(CATALOG_QUALITY, v).apply(); _catalogQualityFlow.value = v }
+
+    private val _catalogQualityFlow = MutableStateFlow(prefs.getString(CATALOG_QUALITY, "")!!)
+    val catalogQualityFlow: StateFlow<String> = _catalogQualityFlow
+
+    /**
      * "Si la canción también está en tu biblioteca": false = suena tu copia (D-53, Tidal de respaldo);
      * true = suena Tidal, salvo que no haya conexión.
      */
@@ -185,7 +196,11 @@ class Tidal internal constructor(
         job?.cancel()
         api?.logout()
         refreshState()
+        onSignedOut()
     }
+
+    /** Al cerrar sesión o quitar Tidal: la biblioteca borra lo descargado de Tidal (D-148). */
+    @Volatile var onSignedOut: () -> Unit = {}
 
     /**
      * Quitar Tidal (lo llama la biblioteca al quitar la fuente): borra las playlists reflejadas, las canciones fijadas,
@@ -193,6 +208,7 @@ class Tidal internal constructor(
      */
     internal suspend fun forget() = withContext(Dispatchers.IO) {
         job?.cancel()
+        onSignedOut()
         lock.withLock {
             dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).forEach { p -> p.imagePath?.let { File(it).delete() }; dao.deletePlaylist(p.id) }
             dao.clearTidalPins()
@@ -685,7 +701,9 @@ class Tidal internal constructor(
      * URI de una pista de Tidal para el reproductor (aunque no esté en la biblioteca). Lee la base: va en IO, porque Room
      * no deja consultarla desde el hilo principal (eso cerraba la app al reproducir desde Buscar en la dev29/dev30).
      */
-    suspend fun uriOf(trackId: Long): String? = withContext(Dispatchers.IO) { sourceId()?.let { "$SCHEME://$it/$trackId" } }
+    suspend fun uriOf(trackId: Long): String? = withContext(Dispatchers.IO) {
+        sourceId()?.let { sid -> "$SCHEME://$sid/$trackId" + (catalogQuality.takeIf { it.isNotEmpty() }?.let { "?q=$it" } ?: "") }
+    }
 
     /**
      * Abre una pista para el motor: desde la caché si ya se escuchó en esta calidad o mejor; si no, por streaming.
@@ -695,7 +713,8 @@ class Tidal internal constructor(
         val api = api ?: return null
         val trackId = uri.pathSegments.firstOrNull()?.toLongOrNull() ?: return null
         val sourceId = uri.authority?.toLongOrNull()
-        val quality = currentQuality()
+        // D-147: la cola o el catálogo pueden pedir una calidad (`?q=`); si no, la de la red.
+        val quality = uri.getQueryParameter("q")?.takeIf { TidalQuality.rank(it) >= 0 && it.isNotBlank() } ?: currentQuality()
         return withContext(Dispatchers.IO) {
             for (q in listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)) {
                 if (TidalQuality.rank(q) < TidalQuality.rank(quality)) break
@@ -717,6 +736,71 @@ class Tidal internal constructor(
             }
         }
     }
+
+    /**
+     * Descarga una pista para escuchar sin conexión (D-148, cambia D-132): queda dentro de la app, en [quality] (o lo
+     * más alto que dé Tidal). [target] da el archivo según la extensión. Devuelve el archivo y cómo llegó
+     * ("FLAC 24/96"). Si ya se escuchó entera en esa calidad, se copia de la caché sin volver a la red.
+     */
+    suspend fun download(trackId: Long, quality: String, target: (String) -> File): Pair<File, String> = withContext(Dispatchers.IO) {
+        val api = api ?: throw IOException("Tidal no está disponible")
+        for (ext in listOf("mp4", "flac", "m4a")) streamCache.complete(cacheKey(trackId, quality), ext)?.let { c ->
+            val f = target(ext)
+            val tmp = File(f.path + ".part")
+            c.copyTo(tmp, overwrite = true)
+            if (!tmp.renameTo(f)) throw IOException("No se pudo guardar ${f.name}")
+            return@withContext f to ""
+        }
+        val stream = api.playback(trackId, quality)
+        val media = TidalMedia.prepare(http, stream) { api.playback(trackId, quality) }
+        val f = target(media.ext)
+        val tmp = File(f.path + ".part")
+        var offset = 0L
+        try {
+            java.io.FileOutputStream(tmp).use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (offset < media.size) {
+                    val before = offset
+                    media.fetcher.fetch(offset) { input ->
+                        while (offset < media.size) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            offset += n
+                        }
+                    }
+                    if (offset == before) throw IOException("La descarga de Tidal se cortó")
+                }
+            }
+            if (!tmp.renameTo(f)) throw IOException("No se pudo guardar ${f.name}")
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+        log.add("Descarga de $trackId: pedida $quality, entregada ${stream.describe()}")
+        val codec = if (stream.lossless) "FLAC" else "AAC"
+        f to (if (stream.bitDepth > 0 && stream.lossless) "$codec ${stream.bitDepth}/${formatKhz(stream.sampleRate)}" else codec)
+    }
+
+    /**
+     * Si una pista descargada se puede seguir teniendo (D-148, cada 30 días): true si Tidal la sigue entregando, false
+     * si ya no existe o no está disponible, null si no se pudo saber (sin conexión o sin sesión).
+     */
+    suspend fun stillAvailable(trackId: Long): Boolean? {
+        val api = api ?: return null
+        if (!state.value.connected) return null
+        return try {
+            api.playback(trackId, TidalQuality.LOSSLESS) !is TStream.Encrypted
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TidalException) {
+            if (e.code == 404 || e.code == 403) false else null
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    private fun formatKhz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(java.util.Locale("es"), hz / 1000.0)
 
     /** La calidad que corresponde a la red actual (Wi-Fi u otra sin límite, o datos móviles). */
     fun currentQuality(): String {
@@ -774,6 +858,7 @@ class Tidal internal constructor(
         private const val WIFI_QUALITY = "wifiQuality"
         private const val PREFER_TIDAL = "preferTidal"
         private const val MOBILE_QUALITY = "mobileQuality"
+        private const val CATALOG_QUALITY = "catalogQuality"
         private const val LAST_SYNC = "lastSync"
         private const val COUNTS = "counts"
         private const val RECENT_MS = 3 * 60_000L
