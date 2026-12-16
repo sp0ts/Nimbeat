@@ -10,6 +10,7 @@
 #include <string>
 #include "core/Json.h"
 #include "engine/Engine.h"
+#include "engine/Transcoder.h"
 #include "output/AAudioOutput.h"
 #include "output/DirectOutput.h"
 #include "output/UsbAudioOutput.h"
@@ -307,4 +308,46 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbReconnec
 // D-145: revisar MQA de un archivo sin reproducirlo (no usa el motor: se puede llamar en paralelo).
 extern "C" JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_MqaCheck_nativeAnalyzeMqa(JNIEnv* env, jclass, jint fd, jdouble seconds) {
     return env->NewStringUTF(nimbeat::analyzeMqaFile(fd, seconds).c_str());
+}
+
+// D-148: convertir una descarga a FLAC 16 u Opus 160 (no usa el motor de reproducción; un trabajo por objeto).
+extern "C" JNIEXPORT jlong JNICALL Java_app_nimbeat_engine_Transcoder_nativeNew(JNIEnv*, jclass) {
+    return (jlong)(intptr_t) new nimbeat::TranscodeJob();
+}
+
+extern "C" JNIEXPORT void JNICALL Java_app_nimbeat_engine_Transcoder_nativeCancel(JNIEnv*, jclass, jlong h) {
+    reinterpret_cast<nimbeat::TranscodeJob*>(h)->cancel = true;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL Java_app_nimbeat_engine_Transcoder_nativeProgress(JNIEnv*, jclass, jlong h) {
+    auto* j = reinterpret_cast<nimbeat::TranscodeJob*>(h);
+    const uint64_t total = j->total;
+    return total > 0 ? std::min(1.0, (double)j->done / (double)total) : 0.0;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_app_nimbeat_engine_Transcoder_nativeFree(JNIEnv*, jclass, jlong h) {
+    delete reinterpret_cast<nimbeat::TranscodeJob*>(h);
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_Transcoder_nativeRun(JNIEnv* env, jclass, jlong h, jint fd, jstring out,
+                                                                                    jint target, jobjectArray tags) {
+    const char* o = env->GetStringUTFChars(out, nullptr);
+    std::string outPath(o);
+    env->ReleaseStringUTFChars(out, o);
+    std::vector<std::pair<std::string, std::string>> t;
+    const jsize n = tags ? env->GetArrayLength(tags) : 0;
+    for (jsize i = 0; i + 1 < n; i += 2) {
+        auto k = (jstring)env->GetObjectArrayElement(tags, i), v = (jstring)env->GetObjectArrayElement(tags, i + 1);
+        if (k && v) {
+            const char* ks = env->GetStringUTFChars(k, nullptr);
+            const char* vs = env->GetStringUTFChars(v, nullptr);
+            t.emplace_back(ks, vs);
+            env->ReleaseStringUTFChars(k, ks);
+            env->ReleaseStringUTFChars(v, vs);
+        }
+        if (k) env->DeleteLocalRef(k);
+        if (v) env->DeleteLocalRef(v);
+    }
+    const std::string r = nimbeat::transcodeFile(fd, outPath, (nimbeat::TranscodeTarget)target, t, reinterpret_cast<nimbeat::TranscodeJob*>(h));
+    return env->NewStringUTF(r.c_str());
 }

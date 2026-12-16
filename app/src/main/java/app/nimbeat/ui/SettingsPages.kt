@@ -391,6 +391,7 @@ internal fun AboutPage(onBack: () -> Unit) {
 private val LICENSES = listOf(
     "FFmpeg 8.0.4" to "LGPL 2.1 o posterior. Sin componentes GPL ni nonfree, enlazado de forma dinámica.",
     "libsoxr 0.1.3" to "LGPL 2.1 o posterior, enlazado de forma dinámica.",
+    "libopus 1.5.2" to "BSD de 3 cláusulas. Dentro de FFmpeg, para las descargas en Bajo espacio.",
     "Mod Aurora / Aurora" to "Apache 2.0. Lector de etiquetas y cliente de Dropbox portados, con la atribución en cada archivo.",
     "Manrope y JetBrains Mono" to "SIL Open Font License 1.1.",
     "AndroidX, Jetpack Compose, Room, Media3 y OkHttp" to "Apache 2.0.",

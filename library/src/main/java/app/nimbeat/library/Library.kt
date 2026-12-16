@@ -14,6 +14,7 @@ import app.nimbeat.library.db.ArtistImageEntity
 import app.nimbeat.library.db.InstanceEntity
 import app.nimbeat.library.db.LibraryDao
 import app.nimbeat.library.db.LibraryDatabase
+import app.nimbeat.library.db.OfflineEntity
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
@@ -59,6 +60,11 @@ data class Playable(
     val artPath: String?, val durationMs: Long, val folder: String,
     /** La copia elegida (D-121: el reproductor muestra su origen y sus datos técnicos). */
     val copy: CopyInfo? = null,
+    /**
+     * false si con la regla no hay copia que pueda sonar ahora (D-147: "Solo en el teléfono" o sin conexión): la cola
+     * la muestra atenuada y la salta.
+     */
+    val available: Boolean = true,
 )
 
 /** Todo lo que se sabe de una canción, para la hoja de información (D-144). [copies]: la primera es la que suena. */
@@ -68,7 +74,18 @@ data class TrackDownload(val canDownload: Boolean, val offline: Boolean)
 data class SongDetails(val track: TrackEntity, val copies: List<CopyDetails>, val lyrics: String?)
 
 /** Una copia de la canción con su fuente, si está descargada y lo que dijo el análisis MQA. */
-data class CopyDetails(val instance: InstanceEntity, val sourceName: String, val sourceKind: String, val offline: Boolean, val analysis: AnalysisEntity?)
+data class CopyDetails(
+    val instance: InstanceEntity, val sourceName: String, val sourceKind: String, val offline: Boolean, val analysis: AnalysisEntity?,
+    /** D-148: en qué calidad quedó la descarga ("Intermedia · FLAC 16/48"); vacío si no está descargada. */
+    val offlineNote: String = "",
+)
+
+/** Cómo se describe una descarga: la calidad y, si se convirtió, el formato en que quedó. */
+fun offlineNote(o: OfflineEntity?): String {
+    if (o == null) return ""
+    val q = DownloadQuality.of(o.quality)
+    return if (o.format.isBlank()) q.label else "${q.label} · ${o.format}"
+}
 
 /** De dónde sale lo que suena: fuente, ruta y datos del archivo. */
 data class CopyInfo(
@@ -77,6 +94,8 @@ data class CopyInfo(
     val year: Int, val offline: Boolean,
     /** La instancia y su versión (D-140: el análisis se guarda por copia). 0 si no está en la biblioteca. */
     val instanceId: Long = 0, val rev: String = "",
+    /** D-148: si suena la descarga, su calidad y formato ("Bajo espacio · Opus 160"); vacío si no. */
+    val offlineNote: String = "",
 )
 
 /**
@@ -136,10 +155,34 @@ class Library(
     }
 
     init {
+        downloads.defaultQuality = { downloadQuality }
         scope.launch {
             File(context.cacheDir, "remote").deleteRecursively()   // la caché provisional de la 2b
             runCatching { downloads.cleanup() }
         }
+    }
+
+    /** El conversor de descargas (D-148): lo pone la app con el motor. */
+    var converter: AudioConverter?
+        get() = conv
+        set(v) { conv = v; downloads.converter = { conv } }
+    @Volatile private var conv: AudioConverter? = null
+
+    /** Calidad por defecto de las descargas (Ajustes › Descargas, D-148). */
+    var downloadQuality: DownloadQuality
+        get() = DownloadQuality.of(prefs.getString(DOWNLOAD_QUALITY, null))
+        set(v) = prefs.edit().putString(DOWNLOAD_QUALITY, v.key).apply()
+
+    /** La calidad de descarga de una playlist (la suya o, si no tiene, la de Ajustes). */
+    suspend fun playlistDownloadQuality(id: Long): DownloadQuality? = withContext(Dispatchers.IO) {
+        dao.playlist(id)?.downloadQuality?.takeIf { it.isNotBlank() }?.let(DownloadQuality::of)
+    }
+
+    fun setPlaylistDownloadQuality(id: Long, q: DownloadQuality?) = scope.launch { dao.setPlaylistDownloadQuality(id, q?.key.orEmpty()) }
+
+    /** Cuánto ocuparía descargar esas canciones en [quality]. */
+    suspend fun estimateDownload(trackIds: List<Long>, quality: DownloadQuality): DownloadEstimate = withContext(Dispatchers.IO) {
+        downloads.estimate(trackIds.chunked(900).flatMap { dao.tracks(it) }, quality)
     }
 
     /** Límite de la caché de streaming en MB (se aplica ya, borrando lo menos usado si sobra). */
@@ -173,6 +216,18 @@ class Library(
         embedded = ::embeddedLyrics, sidecar = ::sidecarLyrics)
 
     init {
+        // D-148: Tidal se descarga de a una, se borra al cerrar sesión y se revalida cada 30 días.
+        downloads.tidal = {
+            if (!tidal.state.value.connected) null
+            else { inst, quality, target -> tidal.download(inst.location.toLong(), quality, target) }
+        }
+        tidal.onSignedOut = { downloads.removeKind(SourceKind.TIDAL) }
+        if (tidal.api != null) scope.launch {
+            delay(30_000)   // con la sesión ya restaurada
+            if (tidal.state.value.connected && isOnline()) runCatching {
+                downloads.revalidate(SourceKind.TIDAL, TIDAL_RECHECK_MS) { inst -> inst.location.toLongOrNull()?.let { tidal.stillAvailable(it) } }
+            }
+        }
         // Al abrir la app y cada 15 minutos mientras siga abierta.
         if (tidal.api != null) scope.launch {
             while (true) {
@@ -501,12 +556,59 @@ class Library(
      * al final (D-132): si tienes la canción en el teléfono o en Dropbox, suena tu copia. Con "Preferir Tidal" va
      * primero mientras haya conexión.
      */
-    private fun copyOrder(kind: (InstanceEntity) -> String?, offline: Map<Long, String>): Comparator<InstanceEntity> {
+    private fun copyOrder(kind: (InstanceEntity) -> String?, offline: Map<Long, OfflineEntity>, policy: CopyPolicy = CopyPolicy()): Comparator<InstanceEntity> {
         val onDevice = { i: InstanceEntity -> kind(i) == SourceKind.LOCAL || i.id in offline }
-        val tidalFirst = tidal.tidalFirst()
-        val own = compareBy<InstanceEntity> { (kind(it) != SourceKind.TIDAL) != tidalFirst }
-        val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
-        return own.then(order).thenBy { kind(it) == SourceKind.LOCAL }
+        val own = { i: InstanceEntity -> kind(i) != SourceKind.TIDAL }
+        fun settings(): Comparator<InstanceEntity> {
+            val tidalFirst = tidal.tidalFirst()
+            val first = compareBy<InstanceEntity> { own(it) != tidalFirst }
+            return first.then(if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY))
+        }
+        // D-147: el modo de la cola o la regla de la playlist. Mayor = preferida.
+        val order = when (policy.mode) {
+            CopyMode.SETTINGS -> settings()
+            CopyMode.DEVICE, CopyMode.DEVICE_ONLY -> compareBy(own).then(compareBy(onDevice)).then(QUALITY)
+            CopyMode.QUALITY -> QUALITY.then(compareBy(onDevice)).then(compareBy(own))
+            CopyMode.SAVE_DATA -> compareBy(onDevice).thenByDescending<InstanceEntity> { dataCost(it, kind(it)) }.then(compareBy(own))
+            CopyMode.ORDER -> compareBy<InstanceEntity> { i -> policy.order.indexOf(i.sourceId).let { if (it < 0) Int.MIN_VALUE else -it } }.then(settings())
+        }
+        return order.thenBy { kind(it) == SourceKind.LOCAL }
+    }
+
+    /** Lo que cuesta en datos traer una copia (kbps): Tidal en "Ahorrar datos" llega en AAC 320. */
+    private fun dataCost(i: InstanceEntity, kind: String?): Int = when {
+        kind == SourceKind.TIDAL -> 320
+        i.bitrateKbps > 0 -> i.bitrateKbps
+        else -> (i.sampleRate.toLong() * maxOf(i.bitDepth, 16) * maxOf(i.channels, 2) / 1000).toInt()
+    }
+
+    /**
+     * Las copias que pueden sonar con [policy], de la preferida a la última (D-147): la fijada primero; sin conexión o con
+     * "Solo en el teléfono", solo las del teléfono. Después de la primera vienen los respaldos si una falla.
+     */
+    private fun candidates(instances: List<InstanceEntity>, kind: (InstanceEntity) -> String?, offline: Map<Long, OfflineEntity>, policy: CopyPolicy, online: Boolean): List<InstanceEntity> {
+        val onDevice = { i: InstanceEntity -> kind(i) == SourceKind.LOCAL || i.id in offline }
+        val allowed = if (policy.mode == CopyMode.DEVICE_ONLY || !online) instances.filter(onDevice) else instances
+        val sorted = allowed.sortedWith(copyOrder(kind, offline, policy).reversed())
+        val pinned = policy.pin?.let { p -> sorted.firstOrNull { it.id == p } } ?: return sorted
+        return listOf(pinned) + sorted.filter { it !== pinned }
+    }
+
+    /** Hay conexión a internet (D-147: sin ella, solo suenan las copias del teléfono). Las pruebas lo cambian. */
+    @Volatile var onlineCheck: () -> Boolean = {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm?.activeNetwork?.let(cm::getNetworkCapabilities)
+        @Suppress("DEPRECATION")
+        cm == null || caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: (cm.activeNetworkInfo?.isConnected == true)
+    }
+
+    fun isOnline(): Boolean = runCatching { onlineCheck() }.getOrDefault(true)
+
+    /** La calidad de Tidal que pide un modo (va en la URI: `?q=`); null = la de la red (Ajustes › Tidal). */
+    private fun tidalQualityFor(mode: CopyMode): String? = when (mode) {
+        CopyMode.QUALITY -> app.nimbeat.library.tidal.TidalQuality.HI_RES
+        CopyMode.SAVE_DATA -> app.nimbeat.library.tidal.TidalQuality.HIGH
+        else -> null
     }
 
     /**
@@ -552,24 +654,38 @@ class Library(
         val kbps: Int, val downloaded: Boolean, val plays: Boolean,
         /** Tipo de la fuente (Teléfono, Dropbox, Tidal): da el color y la sigla de la copia. */
         val kind: String = if (cloud) SourceKind.DROPBOX else SourceKind.LOCAL,
+        /** La instancia (para fijarla o elegirla en la cola, D-147). */
+        val instanceId: Long = 0,
+        /** Fijada en la playlist. */
+        val pinned: Boolean = false,
+        /** No puede sonar ahora con la regla (sin conexión o "Solo en el teléfono"). */
+        val blocked: Boolean = false,
+        /** D-148: la calidad de la descarga, si está descargada. */
+        val offlineNote: String = "",
     )
 
     /** Cómo se ve una canción en una playlist: imagen (portada, si no la foto del artista) y sus copias. */
     data class TrackLook(val art: String?, val artistPhoto: Boolean, val copies: List<TrackCopy>)
 
     /** [TrackLook] de cada canción [ids], con la copia que sonaría según "Copia que suena" (D-53). */
-    suspend fun looksOf(ids: Collection<Long>): Map<Long, TrackLook> = withContext(Dispatchers.IO) {
+    suspend fun looksOf(ids: Collection<Long>, policyOf: (Long) -> CopyPolicy = { CopyPolicy() }): Map<Long, TrackLook> = withContext(Dispatchers.IO) {
         val sources = dao.sources().associateBy { it.id }
+        val kind = { i: InstanceEntity -> sources[i.sourceId]?.kind }
         val web = artistWebEnabled
+        val online = isOnline()
         ids.distinct().chunked(900).flatMap { dao.tracks(it) }.associate { t ->
             val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
             val offline = validOffline(dao, instances)
-            val full = copyOrder({ sources[it.sourceId]?.kind }, offline)
-            val best = instances.maxWithOrNull(full)
-            val copies = instances.sortedWith(full.reversed()).map { i ->
+            val policy = policyOf(t.id)
+            // D-147: primero las que pueden sonar con la regla (la fijada al principio), después las bloqueadas.
+            val ok = candidates(instances, kind, offline, policy, online)
+            val best = ok.firstOrNull()
+            val ordered = ok + instances.filter { it !in ok }.sortedWith(copyOrder(kind, offline, policy).reversed())
+            val copies = ordered.map { i ->
                 val s = sources.getValue(i.sourceId)
                 TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; SourceKind.LOCAL -> "Teléfono"; else -> s.name.substringBefore(" · ") }, s.kind != SourceKind.LOCAL,
-                    i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind)
+                    i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind,
+                    instanceId = i.id, pinned = i.id == policy.pin, blocked = i !in ok, offlineNote = offlineNote(offline[i.id]))
             }
             val cover = dao.artOf(t.albumId)
             val photo = if (cover == null) dao.mainArtistKey(t.id)?.let(dao::artistImage)?.let { im ->
@@ -580,10 +696,32 @@ class Library(
     }
 
     /** Las canciones [ids] en ese orden, listas para reproducir. */
-    suspend fun playablesOf(ids: List<Long>): List<Playable> = withContext(Dispatchers.IO) {
+    suspend fun playablesOf(ids: List<Long>, policy: CopyPolicy = CopyPolicy(), pins: Map<Long, Long> = emptyMap()): List<Playable> = withContext(Dispatchers.IO) {
         val byId = ids.chunked(900).flatMap { dao.tracks(it) }.associateBy { it.id }
-        playablesFrom(dao, ids.mapNotNull { byId[it] })
+        playablesFrom(dao, ids.mapNotNull { byId[it] }) { t -> pins[t.id]?.let { policy.copy(pin = it) } ?: policy }
     }
+
+    /** Vuelve a elegir la copia de cada canción con su regla (al cambiar el modo de la cola, D-147). */
+    suspend fun resolve(items: List<Pair<Long, CopyPolicy>>): List<Playable?> = withContext(Dispatchers.IO) {
+        val byId = items.map { it.first }.distinct().chunked(900).flatMap { dao.tracks(it) }.associateBy { it.id }
+        items.map { (id, policy) -> byId[id]?.let { t -> playablesFrom(dao, listOf(t)) { policy }.firstOrNull() } }
+    }
+
+    /** Las fuentes conectadas, para elegir un orden propio (D-147). */
+    suspend fun sourceList(): List<SourceEntity> = withContext(Dispatchers.IO) { dao.sources() }
+
+    /** La regla de copia de una playlist (D-147); "Según ajustes" si no tiene. */
+    suspend fun playlistPolicy(playlistId: Long): CopyPolicy = withContext(Dispatchers.IO) {
+        val p = dao.playlist(playlistId) ?: return@withContext CopyPolicy()
+        CopyPolicy(CopyMode.of(p.copyRule), CopyPolicy.parseOrder(p.copyOrder))
+    }
+
+    fun setPlaylistPolicy(playlistId: Long, policy: CopyPolicy) = scope.launch(Dispatchers.IO) {
+        dao.setPlaylistCopyRule(playlistId, if (policy.mode == CopyMode.SETTINGS) "" else policy.mode.name, CopyPolicy.formatOrder(policy.order))
+    }
+
+    /** Fija (o suelta, con null) la copia de una canción dentro de una playlist (D-147). */
+    fun pinPlaylistItem(itemId: Long, instanceId: Long?) = scope.launch(Dispatchers.IO) { dao.pinPlaylistItem(itemId, instanceId) }
 
     /** Metadatos de una canción en todas sus copias, la que suena primero al principio (D-144). */
     /**
@@ -595,7 +733,8 @@ class Library(
         val instances = dao.instancesOf(trackId).filter { sources[it.sourceId] != null }
         val kinds = instances.map { sources.getValue(it.sourceId).kind }
         val offline = validOffline(dao, instances).isNotEmpty()
-        val remote = kinds.any { it != SourceKind.LOCAL && it != SourceKind.TIDAL }
+        // D-148: Tidal también se descarga (dentro de la app) mientras haya sesión.
+        val remote = kinds.any { it != SourceKind.LOCAL && (it != SourceKind.TIDAL || tidal.state.value.connected) }
         TrackDownload(canDownload = remote && SourceKind.LOCAL !in kinds && !offline, offline = offline)
     }
 
@@ -607,37 +746,84 @@ class Library(
         val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
-            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev })
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]))
         }
         val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
         SongDetails(t, copies, lyrics)
     }
 
-    internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>): List<Playable> = withContext(Dispatchers.IO) {
+    internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>, policyOf: (TrackEntity) -> CopyPolicy = { CopyPolicy() }): List<Playable> = withContext(Dispatchers.IO) {
         val sources = dao.sources().associateBy { it.id }
         val kinds = sources.mapValues { it.value.kind }
+        val kind = { i: InstanceEntity -> kinds[i.sourceId] }
+        val online = isOnline()
         tracks.mapNotNull { t ->
             val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
+            if (instances.isEmpty()) return@mapNotNull null
             val offline = validOffline(dao, instances)
-            val best = instances.maxWithOrNull(copyOrder({ kinds[it.sourceId] }, offline))
-                ?: return@mapNotNull null
-            val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
-            val s = sources.getValue(best.sourceId)
-            val copy = CopyInfo(
-                best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
-                best.channels, best.bitrateKbps, best.size, t.year, best.id in offline, best.id, best.rev,
-            )
-            Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
+            val policy = policyOf(t)
+            val best = candidates(instances, kind, offline, policy, online).firstOrNull()
+            // Sin copia que pueda sonar ahora: entra igual (atenuada, se salta) con la que sonaría con conexión.
+                ?: return@mapNotNull playableOf(dao, t, instances.maxWith(copyOrder(kind, offline, policy)), sources, offline, policy.mode).copy(available = false)
+            playableOf(dao, t, best, sources, offline, policy.mode)
         }
     }
 
-    /** instancia → archivo descargado, solo las descargas que siguen al día con la nube y existen. */
-    private fun validOffline(dao: LibraryDao, instances: List<InstanceEntity>): Map<Long, String> {
+    private fun playableOf(dao: LibraryDao, t: TrackEntity, best: InstanceEntity, sources: Map<Long, SourceEntity>, offline: Map<Long, OfflineEntity>, mode: CopyMode): Playable {
+        val s = sources.getValue(best.sourceId)
+        val q = if (s.kind == SourceKind.TIDAL) tidalQualityFor(mode) else null
+        // D-148: en "Máxima calidad" con conexión, una descarga reducida no reemplaza al original.
+        val o = offline[best.id]?.takeIf { mode != CopyMode.QUALITY || DownloadQuality.of(it.quality) == DownloadQuality.MAX || !isOnline() }
+        val uri = o?.let { Uri.fromFile(File(it.path)).toString() }
+            ?: q?.let { Uri.parse(best.uri).buildUpon().appendQueryParameter("q", it).build().toString() } ?: best.uri
+        val copy = CopyInfo(
+            best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
+            best.channels, best.bitrateKbps, best.size, t.year, o != null, best.id, best.rev, offlineNote(o),
+        )
+        return Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
+    }
+
+    /**
+     * La copia que sigue cuando una falla (D-147): la siguiente según [policy], sin las ya probadas ([tried], ids de
+     * instancia). Null si no queda ninguna.
+     */
+    suspend fun alternative(trackId: Long, policy: CopyPolicy, tried: Set<Long>): Playable? = withContext(Dispatchers.IO) {
+        val t = dao.track(trackId) ?: return@withContext null
+        val sources = dao.sources().associateBy { it.id }
+        val kind = { i: InstanceEntity -> sources[i.sourceId]?.kind }
+        val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null && it.id !in tried }
+        val offline = validOffline(dao, instances)
+        val next = candidates(instances, kind, offline, policy.copy(pin = policy.pin?.takeIf { it !in tried }), isOnline()).firstOrNull()
+            ?: return@withContext null
+        playableOf(dao, t, next, sources, offline, policy.mode)
+    }
+
+    /** Las copias de una canción, la que sonaría con [policy] primero (para elegir otra en la cola, D-147). */
+    suspend fun copiesOf(trackId: Long, policy: CopyPolicy = CopyPolicy()): List<TrackCopy> =
+        looksOf(listOf(trackId)) { policy }[trackId]?.copies.orEmpty()
+
+    /** Una canción con una copia concreta ([instanceId]), para "Usar esta copia" en la cola. */
+    suspend fun playableWith(trackId: Long, instanceId: Long, mode: CopyMode = CopyMode.SETTINGS): Playable? = withContext(Dispatchers.IO) {
+        val t = dao.track(trackId) ?: return@withContext null
+        val sources = dao.sources().associateBy { it.id }
+        val inst = dao.instancesOf(t.id).firstOrNull { it.id == instanceId && sources[it.sourceId] != null } ?: return@withContext null
+        playableOf(dao, t, inst, sources, validOffline(dao, listOf(inst)), mode)
+    }
+
+    /**
+     * La descarga que sirve al abrir la copia de la nube: la de calidad máxima, o cualquiera sin conexión. Si la copia
+     * se pidió por la nube teniendo una descarga reducida, es porque se quiere el original (D-148, "Máxima calidad").
+     */
+    private fun fullOffline(inst: InstanceEntity): OfflineEntity? =
+        validOffline(dao, listOf(inst))[inst.id]?.takeIf { DownloadQuality.of(it.quality) == DownloadQuality.MAX || !isOnline() }
+
+    /** instancia → descarga, solo las que siguen al día con la nube y existen. */
+    private fun validOffline(dao: LibraryDao, instances: List<InstanceEntity>): Map<Long, OfflineEntity> {
         if (instances.isEmpty()) return emptyMap()
         val byId = instances.associateBy { it.id }
         return dao.offlineOf(instances.map { it.id })
             .filter { o -> byId[o.instanceId]?.rev == o.rev && File(o.path).exists() }
-            .associate { it.instanceId to it.path }
+            .associateBy { it.instanceId }
     }
 
     /**
@@ -645,7 +831,15 @@ class Library(
      * mientras baja, desde la caché si ya se escuchó entera. Null si no se pudo (sin conexión, sin permiso).
      */
     suspend fun open(uri: Uri): ParcelFileDescriptor? {
-        if (uri.scheme == Tidal.SCHEME) return tidal.open(uri)
+        if (uri.scheme == Tidal.SCHEME) {
+            // D-148: lo descargado de Tidal suena desde el teléfono (la descarga reducida, solo sin conexión).
+            val sourceId = uri.authority?.toLongOrNull()
+            val trackId = uri.pathSegments.firstOrNull()
+            if (sourceId != null && trackId != null) withContext(Dispatchers.IO) {
+                dao.instance(sourceId, trackId)?.let(::fullOffline)?.let { ParcelFileDescriptor.open(File(it.path), ParcelFileDescriptor.MODE_READ_ONLY) }
+            }?.let { return it }
+            return tidal.open(uri)
+        }
         if (uri.scheme == Servers.SCHEME || uri.scheme == Network.SCHEME) return openOther(uri)
         if (uri.scheme != DropboxSource.SCHEME) return null
         val sourceId = uri.authority?.toLongOrNull() ?: return null
@@ -653,7 +847,7 @@ class Library(
         return withContext(Dispatchers.IO) {
             val s = dao.source(sourceId) ?: return@withContext null
             val inst = dao.instance(sourceId, id) ?: return@withContext null
-            validOffline(dao, listOf(inst))[inst.id]?.let { return@withContext ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY) }
+            fullOffline(inst)?.let { return@withContext ParcelFileDescriptor.open(File(it.path), ParcelFileDescriptor.MODE_READ_ONLY) }
             val ext = inst.path.substringAfterLast('.', "bin").lowercase()
             val client = dropbox.client(s.account)
             try {
@@ -670,7 +864,7 @@ class Library(
         val location = uri.pathSegments.joinToString("/").ifEmpty { return@withContext null }
         val s = dao.source(sourceId) ?: return@withContext null
         val inst = dao.instance(sourceId, location) ?: return@withContext null
-        validOffline(dao, listOf(inst))[inst.id]?.let { return@withContext ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY) }
+        fullOffline(inst)?.let { return@withContext ParcelFileDescriptor.open(File(it.path), ParcelFileDescriptor.MODE_READ_ONLY) }
         if (s.kind in SourceKind.SERVERS) servers.open(inst) else network.open(s, inst, streamKey(inst))
     }
 
@@ -779,6 +973,8 @@ class Library(
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
         private const val PREFER_QUALITY = "preferQuality"
+        private const val DOWNLOAD_QUALITY = "downloadQuality"
+        private const val TIDAL_RECHECK_MS = 30L * 24 * 3600 * 1000
         private const val ARTIST_WEB = "artistWeb"
         private const val FANART_KEY = "fanart.tv"
         /** Formatos sin pérdida (D-128). */
