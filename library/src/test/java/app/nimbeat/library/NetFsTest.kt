@@ -90,6 +90,11 @@ class NetFsTest {
     @Test fun sftpChecksTheHostKeyBeforeSendingThePassword() {
         val root = musicTree()
         val attempts = AtomicInteger()
+        // Si antes corrió una prueba con Robolectric, Conscrypt queda primero entre los proveedores de seguridad y el
+        // servidor SSH de prueba no encuentra intercambios de claves ("KeyExchangeFactories not set"): se usa el del JDK.
+        System.setProperty("org.apache.sshd.security.provider.BC.enabled", "false")
+        val moved = java.security.Security.getProviders().withIndex().filter { it.value.name.contains("conscrypt", ignoreCase = true) }
+        moved.forEach { java.security.Security.removeProvider(it.value.name) }
         val sshd = SshServer.setUpDefaultServer().apply {
             port = 0
             keyPairProvider = SimpleGeneratorHostKeyProvider(File(tmp.root, "host.ser").toPath())
@@ -112,6 +117,7 @@ class NetFsTest {
             try { SftpFs(address, "ana", "mala", seen).use { it.folders("") }; fail() } catch (e: NetAuthException) { }
         } finally {
             sshd.stop(true)
+            moved.forEach { java.security.Security.insertProviderAt(it.value, it.index + 1) }
         }
     }
 

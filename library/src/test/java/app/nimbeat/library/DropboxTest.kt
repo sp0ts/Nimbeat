@@ -266,7 +266,8 @@ class DropboxTest {
             assertEquals(ScanState.Phase.DONE, last!!.phase)
             assertEquals(20, db.dao().albums().first().size)
             assertEquals(80 + 20, downloads.size)   // una por canción + la portada de la primera de cada álbum
-            assertTrue("tardó $ms ms", ms < 6000)
+            // Una carpeta detrás de otra serían más de 12 s; el margen es para las máquinas lentas del CI.
+            assertTrue("tardó $ms ms", ms < 10_000)
             assertTrue(last!!.detail.contains("lecturas a Dropbox"))
         } finally {
             slowDownloads = 0

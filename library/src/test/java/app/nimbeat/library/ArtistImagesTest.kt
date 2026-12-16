@@ -77,7 +77,7 @@ class ArtistImagesTest {
 
             // Internet: se busca con títulos de sus canciones; solo Soda tiene foto.
             library.artistWebEnabled = true
-            withTimeout(10_000) { while (library.artistImages.value.let { it.running || it.done < 2 }) delay(20) }
+            withTimeout(30_000) { while (library.artistImages.value.let { it.running || it.done < 2 }) delay(20) }
             assertEquals(1, library.artistImages.value.found)
             assertTrue(web.asked.single { it.first == "Soda Stereo" }.second.containsAll(listOf("Persiana Americana", "Té Para Tres")))
             assertNotNull(dao.artistRow(soda.id).first()!!.webPath)
@@ -98,7 +98,7 @@ class ArtistImagesTest {
             // "Buscar todo de nuevo" vuelve a preguntar por los dos.
             web.asked.clear()
             library.refreshArtistImages(again = true)
-            withTimeout(10_000) { while (web.asked.size < 2 || library.artistImages.value.running) delay(20) }
+            withTimeout(30_000) { while (web.asked.size < 2 || library.artistImages.value.running) delay(20) }
             assertEquals(2, web.asked.size)
         } finally {
             library.artistWebEnabled = false

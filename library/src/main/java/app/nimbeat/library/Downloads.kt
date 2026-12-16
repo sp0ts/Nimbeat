@@ -96,6 +96,7 @@ class Downloads(
             _state.update { it.copy(queued = (it.queued - 1).coerceAtLeast(0)) }
             return
         }
+        var stopped = false
         try {
             val inst = dao.instanceById(instanceId) ?: return
             val source = dao.source(inst.sourceId) ?: return
@@ -115,11 +116,12 @@ class Downloads(
             dao.insertOffline(OfflineEntity(inst.id, target.path, inst.rev, target.length(), System.currentTimeMillis()))
             _state.update { it.copy(done = it.done + 1) }
         } catch (e: CancellationException) {
+            stopped = true   // la app se cierra: queda en la cola guardada y se retoma al volver (D-141)
             throw e
         } catch (e: Exception) {
             _state.update { it.copy(failed = it.failed + 1, lastError = e.message ?: e.javaClass.simpleName) }
         } finally {
-            synchronized(pending) { pending.remove(instanceId); savePending() }
+            if (!stopped) synchronized(pending) { pending.remove(instanceId); savePending() }
             _state.update { val q = it.queued - 1; if (q <= 0) it.copy(queued = 0, current = "") else it.copy(queued = q) }
         }
     }

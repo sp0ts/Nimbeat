@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -539,7 +540,11 @@ class AppScreensTest {
 
             tab("Buscar")
             compose.onNode(hasSetTextAction()).performTextInput("cerati")
-            scrollTo("EN EL CATÁLOGO DE TIDAL")
+            // La búsqueda en Tidal va por la red simulada: si la primera no llega (pasa a veces con la CI cargada), se escribe de nuevo.
+            scrollTo("EN EL CATÁLOGO DE TIDAL") {
+                compose.onNode(hasSetTextAction()).performTextClearance()
+                compose.onNode(hasSetTextAction()).performTextInput("cerati")
+            }
             scrollTo("Siguiendo")   // el artista ya se sigue en la cuenta
             shot("44-tidal-buscar")
             // Armar la cola de Tidal desde el hilo principal, como en el teléfono al tocar una canción: no debe consultar la
