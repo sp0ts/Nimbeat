@@ -101,6 +101,9 @@ class NetFsTest {
             subsystemFactories = listOf(SftpSubsystemFactory())
             fileSystemFactory = VirtualFileSystemFactory(root.toPath())
         }
+        // Solo intercambios que no dependen de X25519: en la CI, con BouncyCastle registrado, las claves X25519 salían de
+        // dos proveedores distintos y el servidor respondía "Unsupported key type".
+        sshd.keyExchangeFactories = sshd.keyExchangeFactories.filter { it.name == "ecdh-sha2-nistp256" || it.name == "diffie-hellman-group14-sha256" }
         // Lo que falle del lado del servidor, para el mensaje de error (sshd no deja registro en las pruebas).
         val serverErrors = java.util.concurrent.CopyOnWriteArrayList<String>()
         sshd.addSessionListener(object : org.apache.sshd.common.session.SessionListener {
