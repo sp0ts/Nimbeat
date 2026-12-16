@@ -757,8 +757,8 @@ class AppScreensTest {
         tap("Canción Animal")
         scrollTo("Un Millón de Años Luz")
         compose.onAllNodes(hasText("Un Millón de Años Luz") and hasClickAction())[0].performTouchInput { longClick() }
-        // El diálogo lee los datos en otro hilo: se deja correr el hilo principal (como en la cola de Tidal).
-        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
+        // El diálogo lee los datos en otro hilo: se le da tiempo y se deja correr el hilo principal (como en la cola de Tidal).
+        compose.waitUntil(15000) { Thread.sleep(50); idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
         see("ETIQUETAS")
         seeSome("Soda Stereo/Canción Animal/02.flac")
         seeSome("No descargada")

@@ -68,36 +68,77 @@ class SubsonicApi(
         return ServerInfo(product, r.str("serverVersion").ifEmpty { r.str("version") }, product)
     }
 
-    override suspend fun tracks(onProgress: (Int) -> Unit): List<ServerTrack> {
+    override suspend fun tracks(onProgress: (Int) -> Unit, only: Set<String>?): List<ServerTrack> {
+        val out = LinkedHashMap<String, ServerTrack>()
+        // Sin elegir: todo el servidor. Si se eligieron bibliotecas, una por una (la API pide de a una).
+        val scopes: List<String?> = if (only.isNullOrEmpty()) listOf(null) else only.toList()
+        for (folder in scopes) collect(folder, out, onProgress)
+        return out.values.toList()
+    }
+
+    private suspend fun collect(folder: String?, out: LinkedHashMap<String, ServerTrack>, onProgress: (Int) -> Unit) {
+        val scope = if (folder != null) arrayOf("musicFolderId" to folder) else emptyArray()
         // Los álbumes dan el artista del álbum (la API clásica no lo trae en cada canción).
         val albums = HashMap<String, JSONObject>()
         var offset = 0
         while (true) {
-            val page = get("getAlbumList2", "type" to "alphabeticalByName", "size" to PAGE.toString(), "offset" to offset.toString())
+            val page = get("getAlbumList2", "type" to "alphabeticalByName", "size" to PAGE.toString(), "offset" to offset.toString(), *scope)
                 .optJSONObject("albumList2")?.arr("album")?.objects().orEmpty()
             page.forEach { albums[it.str("id")] = it }
             if (page.size < PAGE) break
             offset += PAGE
         }
-        val out = LinkedHashMap<String, ServerTrack>()
+        val before = out.size
         // Todas las canciones de a 500 con una búsqueda vacía (Navidrome y la mayoría lo admiten).
         offset = 0
         while (true) {
             val page = get("search3", "query" to "", "songCount" to PAGE.toString(), "songOffset" to offset.toString(),
-                "artistCount" to "0", "albumCount" to "0").optJSONObject("searchResult3")?.arr("song")?.objects().orEmpty()
+                "artistCount" to "0", "albumCount" to "0", *scope).optJSONObject("searchResult3")?.arr("song")?.objects().orEmpty()
             page.forEach { s -> track(s, albums)?.let { out[it.id] = it } }
             onProgress(out.size)
             if (page.size < PAGE) break
             offset += PAGE
         }
         // Si la búsqueda vacía no devolvió nada, álbum por álbum.
-        if (out.isEmpty() && albums.isNotEmpty()) {
+        if (out.size == before && albums.isNotEmpty()) {
             for (id in albums.keys) {
                 get("getAlbum", "id" to id).optJSONObject("album")?.arr("song")?.objects()?.forEach { s -> track(s, albums)?.let { out[it.id] = it } }
                 onProgress(out.size)
             }
         }
-        return out.values.toList()
+    }
+
+    override suspend fun folders(): List<ServerFolder> =
+        get("getMusicFolders").optJSONObject("musicFolders")?.arr("musicFolder")?.objects().orEmpty()
+            .map { ServerFolder(it.opt("id")?.toString().orEmpty(), it.str("name")) }.filter { it.id.isNotEmpty() }
+
+    override val converts: Boolean get() = true
+
+    /** stream con format y maxBitRate: el servidor convierte al vuelo. Opus primero; si el servidor no lo tiene, MP3. */
+    override suspend fun fetchConverted(trackId: String, kbps: Int, consume: (Converted) -> Unit) = withContext(Dispatchers.IO) {
+        var last: Exception? = null
+        for (format in listOf("opus", "mp3")) {
+            try {
+                val req = Request.Builder().url(url("stream", listOf("id" to trackId, "format" to format, "maxBitRate" to kbps.toString()))).build()
+                return@withContext http.call(req).consumeConverted(consume)
+            } catch (e: ServerAuthException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                last = e
+            }
+        }
+        throw last ?: ServerException("El servidor no convirtió la canción")
+    }
+
+    override val stars: Boolean get() = true
+
+    override suspend fun starred(): Set<String> =
+        get("getStarred2").optJSONObject("starred2")?.arr("song")?.objects().orEmpty().map { it.str("id") }.filter { it.isNotEmpty() }.toSet()
+
+    override suspend fun setStarred(trackId: String, on: Boolean) { get(if (on) "star" else "unstar", "id" to trackId) }
+
+    override suspend fun scrobble(trackId: String) {
+        get("scrobble", "id" to trackId, "submission" to "true", "time" to System.currentTimeMillis().toString())
     }
 
     private fun track(s: JSONObject, albums: Map<String, JSONObject>): ServerTrack? {

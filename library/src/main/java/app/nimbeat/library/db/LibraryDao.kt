@@ -277,6 +277,10 @@ interface LibraryDao {
     fun like(trackId: Long, at: Long)
     @Query("DELETE FROM likes WHERE matchKey = (SELECT matchKey FROM tracks WHERE id = :trackId)") fun unlike(trackId: Long)
     @Query("SELECT COUNT(*) FROM likes") fun likeCount(): Flow<Int>
+    @Query("SELECT EXISTS(SELECT 1 FROM likes l JOIN tracks t ON t.matchKey = l.matchKey WHERE t.id = :trackId)") fun isTrackLiked(trackId: Long): Boolean
+    /** Las copias de una fuente cuya canción tiene me gusta (para reflejarlo en el servidor, D-146). */
+    @Query("SELECT i.location FROM instances i JOIN tracks t ON t.id = i.trackId JOIN likes l ON l.matchKey = t.matchKey WHERE i.sourceId = :sourceId")
+    fun likedLocations(sourceId: Long): List<String>
     /** Las canciones con Me gusta, la más reciente primero; una por canción aunque esté repetida. */
     @Query("$SONG_SELECT JOIN likes l ON l.matchKey = t.matchKey WHERE (:src = 0 OR i.sourceId = :src) GROUP BY t.matchKey ORDER BY MAX(l.likedAt) DESC")
     fun likedSongs(src: Long): Flow<List<SongRow>>

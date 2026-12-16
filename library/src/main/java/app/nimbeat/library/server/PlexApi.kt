@@ -94,8 +94,17 @@ class PlexApi(
         return ServerInfo(c.str("friendlyName").ifEmpty { "Plex" }, c.str("version"), "Plex")
     }
 
-    override suspend fun tracks(onProgress: (Int) -> Unit): List<ServerTrack> {
+    override suspend fun folders(): List<ServerFolder> =
+        container("library/sections").arr("Directory").objects().filter { it.str("type") == "artist" }.map { ServerFolder(it.str("key"), it.str("title")) }
+
+    /** Cuenta la reproducción en Plex (como la marca "escuchada" de sus apps). */
+    override suspend fun scrobble(trackId: String) = withContext(Dispatchers.IO) {
+        http.call(request(url(":/scrobble", "key" to trackId, "identifier" to "com.plexapp.plugins.library")).build()).use { }
+    }
+
+    override suspend fun tracks(onProgress: (Int) -> Unit, only: Set<String>?): List<ServerTrack> {
         val sections = container("library/sections").arr("Directory").objects().filter { it.str("type") == "artist" }
+            .filter { only.isNullOrEmpty() || it.str("key") in only }
         val out = ArrayList<ServerTrack>()
         for (s in sections) {
             var start = 0

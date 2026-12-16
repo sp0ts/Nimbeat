@@ -16,7 +16,7 @@ data class JellyfinSession(val token: String, val userId: String, val userName: 
 
 /**
  * Jellyfin (y Emby, que habla casi igual). Se entra con usuario y clave una vez; después se usa el token. El audio se
- * pide con static=true: el archivo original, sin convertir (D-43).
+ * pide con static=true: el archivo original, sin convertir (D-43); con una calidad elegida, convertido al vuelo (D-146).
  */
 class JellyfinApi(
     private val http: OkHttpClient,
@@ -58,20 +58,80 @@ class JellyfinApi(
         return ServerInfo(o.str("ServerName").ifEmpty { product }, o.str("Version"), product)
     }
 
-    override suspend fun tracks(onProgress: (Int) -> Unit): List<ServerTrack> {
+    override suspend fun tracks(onProgress: (Int) -> Unit, only: Set<String>?): List<ServerTrack> {
         val out = ArrayList<ServerTrack>()
-        var start = 0
-        while (true) {
-            val o = get("Items", "userId" to userId(), "IncludeItemTypes" to "Audio", "Recursive" to "true", "Fields" to FIELDS,
-                "StartIndex" to start.toString(), "Limit" to PAGE.toString(), "SortBy" to "SortName", "EnableImageTypes" to "Primary")
-            val items = o.arr("Items").objects()
-            items.mapNotNullTo(out) { track(it) }
-            onProgress(out.size)
-            start += items.size
-            if (items.isEmpty() || start >= o.optInt("TotalRecordCount", Int.MAX_VALUE)) break
+        val seen = HashSet<String>()
+        val scopes: List<String?> = if (only.isNullOrEmpty()) listOf(null) else only.toList()
+        for (parent in scopes) {
+            var start = 0
+            while (true) {
+                val params = mutableListOf("userId" to userId(), "IncludeItemTypes" to "Audio", "Recursive" to "true", "Fields" to FIELDS,
+                    "StartIndex" to start.toString(), "Limit" to PAGE.toString(), "SortBy" to "SortName", "EnableImageTypes" to "Primary")
+                if (parent != null) params += "ParentId" to parent
+                val o = get("Items", *params.toTypedArray())
+                val items = o.arr("Items").objects()
+                items.forEach { item -> track(item)?.let { if (seen.add(it.id)) out += it } }
+                onProgress(out.size)
+                start += items.size
+                if (items.isEmpty() || start >= o.optInt("TotalRecordCount", Int.MAX_VALUE)) break
+            }
         }
         return out
     }
+
+    /** Las vistas de música del usuario (cada biblioteca de música de Jellyfin). */
+    override suspend fun folders(): List<ServerFolder> {
+        val views = runCatching { get("UserViews", "userId" to userId()) }.getOrElse { get("Users/${userId()}/Views") }
+        return views.arr("Items").objects().filter { it.str("CollectionType").equals("music", true) }.map { ServerFolder(it.str("Id"), it.str("Name")) }
+    }
+
+    override val converts: Boolean get() = true
+
+    /** Jellyfin convierte al vuelo con stream.{contenedor}: Opus en Ogg primero; si falla, MP3. */
+    override suspend fun fetchConverted(trackId: String, kbps: Int, consume: (Converted) -> Unit) = withContext(Dispatchers.IO) {
+        var last: Exception? = null
+        for ((container, codec) in listOf("ogg" to "opus", "mp3" to "mp3")) {
+            try {
+                val u = url("Audio/$trackId/stream.$container", "audioCodec" to codec, "audioBitRate" to (kbps * 1000).toString(),
+                    "maxAudioChannels" to "2", "static" to "false")
+                return@withContext http.call(request(u).header("Accept", "*/*").build()).consumeConverted(consume)
+            } catch (e: ServerAuthException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                last = e
+            }
+        }
+        throw last ?: ServerException("Jellyfin no convirtió la canción")
+    }
+
+    override val stars: Boolean get() = true
+
+    override suspend fun starred(): Set<String> {
+        val out = HashSet<String>()
+        var start = 0
+        while (true) {
+            val o = get("Items", "userId" to userId(), "IncludeItemTypes" to "Audio", "Recursive" to "true", "Filters" to "IsFavorite",
+                "StartIndex" to start.toString(), "Limit" to PAGE.toString(), "EnableImages" to "false")
+            val items = o.arr("Items").objects()
+            items.mapTo(out) { it.str("Id") }
+            start += items.size
+            if (items.isEmpty() || start >= o.optInt("TotalRecordCount", Int.MAX_VALUE)) break
+        }
+        out.remove("")
+        return out
+    }
+
+    private suspend fun send(method: String, path: String) = withContext(Dispatchers.IO) {
+        val body = if (method == "DELETE") null else ByteArray(0).toRequestBody(null)
+        http.call(request(url(path)).method(method, body).build()).use { r ->
+            if (r.code == 401 || r.code == 403) throw ServerAuthException("Jellyfin: la sesión ya no sirve (HTTP ${r.code})")
+            if (!r.isSuccessful) throw ServerException("Jellyfin respondió HTTP ${r.code}", r.code)
+        }
+    }
+
+    override suspend fun setStarred(trackId: String, on: Boolean) = send(if (on) "POST" else "DELETE", "Users/${userId()}/FavoriteItems/$trackId")
+
+    override suspend fun scrobble(trackId: String) = send("POST", "Users/${userId()}/PlayedItems/$trackId")
 
     private fun track(o: JSONObject): ServerTrack? {
         val id = o.str("Id").ifEmpty { return null }

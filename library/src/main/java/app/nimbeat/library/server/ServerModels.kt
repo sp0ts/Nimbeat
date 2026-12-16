@@ -54,6 +54,12 @@ data class ServerTrack(
 /** Una playlist del servidor; [version] cambia cuando cambia su contenido (si el servidor lo dice). */
 data class ServerPlaylist(val id: String, val name: String, val description: String = "", val version: String = "", val coverRef: String = "", val count: Int = 0)
 
+/** Una biblioteca (carpeta de música) del servidor: Subsonic musicFolder, vista de música de Jellyfin, sección de Plex. */
+data class ServerFolder(val id: String, val name: String)
+
+/** Una versión convertida por el servidor (D-146): el tipo que entregó y el cuerpo. */
+class Converted(val contentType: String, val input: InputStream)
+
 /** Nombre y versión, para mostrar al probar la conexión. */
 data class ServerInfo(val name: String, val version: String, val product: String)
 
@@ -66,8 +72,21 @@ class ServerException(message: String, val status: Int = 0) : IOException(messag
 /** Lo que Nimbeat necesita de Navidrome/Subsonic, Jellyfin o Plex. */
 interface ServerApi {
     suspend fun info(): ServerInfo
-    /** Todas las canciones de la cuenta, informando cuántas lleva. */
-    suspend fun tracks(onProgress: (Int) -> Unit): List<ServerTrack>
+    /** Todas las canciones de la cuenta, informando cuántas lleva. Con [only], solo las de esas bibliotecas. */
+    suspend fun tracks(onProgress: (Int) -> Unit, only: Set<String>? = null): List<ServerTrack>
+    /** Las bibliotecas del servidor (para elegir cuáles entran). */
+    suspend fun folders(): List<ServerFolder> = emptyList()
+    /** Convierte en el servidor al vuelo (D-146). False: solo entrega el original. */
+    val converts: Boolean get() = false
+    /** La canción convertida a unos [kbps] (Opus si se puede, si no MP3); [consume] lee el cuerpo entero. */
+    suspend fun fetchConverted(trackId: String, kbps: Int, consume: (Converted) -> Unit): Unit = throw ServerException("Este servidor no convierte")
+    /** Sincroniza me gusta (D-146). */
+    val stars: Boolean get() = false
+    /** Ids de las canciones con me gusta (estrella o favorito) en el servidor. */
+    suspend fun starred(): Set<String> = emptySet()
+    suspend fun setStarred(trackId: String, on: Boolean) {}
+    /** Avisa que la canción se escuchó (cuenta reproducciones en el servidor). */
+    suspend fun scrobble(trackId: String) {}
     suspend fun playlists(): List<ServerPlaylist>
     suspend fun playlistTracks(id: String): List<ServerTrack>
     /** La portada (bytes de imagen) o null. */
@@ -111,6 +130,17 @@ internal fun Response.consumeFrom(offset: Long, consume: (InputStream) -> Unit) 
         }
     }
     consume(input)
+}
+
+/** Lee una versión convertida (D-146): tiene que ser audio; si el servidor devolvió un error en texto, falla. */
+internal fun Response.consumeConverted(consume: (Converted) -> Unit) = use { r ->
+    if (r.code == 401 || r.code == 403) throw ServerAuthException("El servidor no deja leer la canción (HTTP ${r.code})")
+    if (!r.isSuccessful) throw ServerException("El servidor respondió HTTP ${r.code} al convertir", r.code)
+    val type = r.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+    if (type.contains("json") || type.contains("xml") || type.startsWith("text/")) {
+        throw ServerException("El servidor no convirtió la canción: " + r.body?.string().orEmpty().take(200))
+    }
+    consume(Converted(type, r.body?.byteStream() ?: throw IOException("sin contenido")))
 }
 
 internal fun JSONObject.str(key: String): String = if (isNull(key)) "" else optString(key, "")

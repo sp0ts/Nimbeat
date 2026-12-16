@@ -35,6 +35,8 @@ import app.nimbeat.library.tidal.Tidal
 import app.nimbeat.library.tidal.TidalKeys
 import app.nimbeat.library.net.NetAddress
 import app.nimbeat.library.net.Network
+import app.nimbeat.library.net.isMetered
+import app.nimbeat.library.net.isOnline
 import app.nimbeat.library.server.PlexServer
 import app.nimbeat.library.server.Servers
 import kotlinx.coroutines.CancellationException
@@ -163,7 +165,7 @@ class Library(
     val servers = Servers(context, db, http, credentials, art, playlists, streamCache) { mergeDuplicates }
 
     /** Carpetas de red (D-135): SMB, SFTP, FTP y WebDAV. */
-    val network = Network(http, credentials, streamCache)
+    val network = Network(context, http, credentials, streamCache)
 
     /** Letras (D-133): incrustadas, .lrc al lado, Tidal y LRCLIB. */
     val lyrics = Lyrics(context, dao, LrcLib(http, userAgent, lrclibBase ?: "https://lrclib.net/api/"), tidal,
@@ -466,6 +468,7 @@ class Library(
         scope.launch {
             dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = c.sourceId, location = c.location, playedAt = System.currentTimeMillis()))
             dao.deletePlaysBefore(System.currentTimeMillis() - 730L * 24 * 3600 * 1000)
+            servers.scrobble(c.sourceId, c.location)
         }
     }
 
@@ -491,19 +494,98 @@ class Library(
     fun setLiked(trackId: Long, liked: Boolean) = scope.launch {
         if (liked) dao.like(trackId, System.currentTimeMillis()) else dao.unlike(trackId)
         tidal.likeChanged(trackId, liked)
+        servers.likeChanged(trackId, liked)
     }
 
     /**
      * Orden de las copias (D-53): la que está en el teléfono (o la de mejor calidad con [preferQuality]). Tidal va
      * al final (D-132): si tienes la canción en el teléfono o en Dropbox, suena tu copia. Con "Preferir Tidal" va
-     * primero mientras haya conexión.
+     * primero mientras haya conexión. Una carpeta de red "Solo con Wi-Fi" con datos móviles va última (D-146), y con
+     * "Ahorrar datos" y datos móviles manda lo que menos gasta (D-147).
      */
-    private fun copyOrder(kind: (InstanceEntity) -> String?, offline: Map<Long, String>): Comparator<InstanceEntity> {
-        val onDevice = { i: InstanceEntity -> kind(i) == SourceKind.LOCAL || i.id in offline }
-        val tidalFirst = tidal.tidalFirst()
-        val own = compareBy<InstanceEntity> { (kind(it) != SourceKind.TIDAL) != tidalFirst }
-        val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
-        return own.then(order).thenBy { kind(it) == SourceKind.LOCAL }
+    private fun copyOrder(source: (InstanceEntity) -> SourceEntity?, offline: Map<Long, String>): Comparator<InstanceEntity> {
+        val metered = isMetered(context)
+        val saving = metered && saveData
+        val paused = HashMap<Long, Boolean>()
+        val kind = { i: InstanceEntity -> source(i)?.kind }
+        return copyComparator(
+            kind = kind,
+            onDevice = { kind(it) == SourceKind.LOCAL || it.id in offline },
+            available = { i -> source(i)?.takeIf { it.kind in SourceKind.NETWORK }?.let { s -> !paused.getOrPut(s.id) { metered && network.wifiOnly(s) } } ?: true },
+            dataCost = if (saving) { i -> dataCost(i, source(i), offline) } else null,
+            tidalFirst = tidal.tidalFirst() && !saving,
+            preferQuality = preferQuality,
+        )
+    }
+
+    /** Cuánto gasta sonar esta copia con datos móviles (D-147): 0 nada, 1 poco, 2 Tidal, 3 el original de la nube. */
+    private fun dataCost(i: InstanceEntity, s: SourceEntity?, offline: Map<Long, String>): Int = when {
+        s == null -> 3
+        s.kind == SourceKind.LOCAL || i.id in offline -> 0
+        s.kind in SourceKind.SERVERS -> when {
+            servers.cachedWhole(i) -> 0
+            Servers.canConvert(s.kind) && servers.quality(s.id, true).let { q -> q > 0 && (i.bitrateKbps == 0 || i.bitrateKbps > q) } -> 1
+            lossy(i) -> 1
+            else -> 3
+        }
+        s.kind == SourceKind.TIDAL -> 2
+        streamCache.has(streamKey(i), i.path.substringAfterLast('.', "bin").lowercase()) -> 0
+        lossy(i) -> 1
+        else -> 3
+    }
+
+    private fun lossy(i: InstanceEntity) = i.format !in LOSSLESS && i.bitrateKbps in 1..400
+
+    /**
+     * D-147: con datos móviles y "Ahorrar datos", primero lo que no gasta (en el teléfono, descargado o entero en la
+     * caché), después lo que gasta poco (el servidor lo convierte, o el original ya es liviano), después Tidal en su
+     * calidad para datos móviles y al final el original de la nube.
+     */
+    var saveData: Boolean
+        get() = prefs.getBoolean(SAVE_DATA, false)
+        set(v) = prefs.edit().putBoolean(SAVE_DATA, v).apply()
+
+    /** D-147: con Wi-Fi, bajar a la caché las dos canciones que vienen, para que suenen sin gastar datos si se corta. */
+    var prepareOnWifi: Boolean
+        get() = prefs.getBoolean(PREPARE_WIFI, true)
+        set(v) = prefs.edit().putBoolean(PREPARE_WIFI, v).apply()
+
+    private var prefetchJob: Job? = null
+
+    /** Prepara [next] con Wi-Fi (cancela lo que se estaba preparando antes). Tidal y lo del teléfono no se preparan. */
+    fun prefetch(next: List<Playable>) {
+        prefetchJob?.cancel()
+        if (!prepareOnWifi || next.isEmpty()) return
+        prefetchJob = scope.launch {
+            delay(5_000)   // que la canción que empieza tome la red primero
+            for (p in next) {
+                if (isMetered(context) || !isOnline(context)) return@launch
+                val c = p.copy ?: continue
+                try {
+                    prefetchOne(c.sourceId, c.location)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // sin conexión o sin espacio: se intentará al sonar
+                }
+            }
+        }
+    }
+
+    private suspend fun prefetchOne(sourceId: Long, location: String) = withContext(Dispatchers.IO) {
+        val s = dao.source(sourceId) ?: return@withContext
+        val inst = dao.instance(sourceId, location) ?: return@withContext
+        if (inst.size > streamCache.maxBytes / 4 || validOffline(dao, listOf(inst)).isNotEmpty()) return@withContext
+        when (s.kind) {
+            in SourceKind.SERVERS -> servers.prefetch(inst)
+            in SourceKind.NETWORK -> network.prefetch(s, inst, streamKey(inst))
+            SourceKind.DROPBOX -> {
+                val ext = inst.path.substringAfterLast('.', "bin").lowercase()
+                val key = streamKey(inst)
+                if (streamCache.has(key, ext) || streamCache.inFlight(key, ext) || !dropbox.hasLogin(s.account)) return@withContext
+                streamCache.store(key, ext) { out -> dropbox.client(s.account).fetchFrom(inst.location, 0) { it.copyTo(out, 256 * 1024) } }
+            }
+        }
     }
 
     /**
@@ -561,7 +643,7 @@ class Library(
         ids.distinct().chunked(900).flatMap { dao.tracks(it) }.associate { t ->
             val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
             val offline = validOffline(dao, instances)
-            val full = copyOrder({ sources[it.sourceId]?.kind }, offline)
+            val full = copyOrder({ sources[it.sourceId] }, offline)
             val best = instances.maxWithOrNull(full)
             val copies = instances.sortedWith(full.reversed()).map { i ->
                 val s = sources.getValue(i.sourceId)
@@ -588,7 +670,7 @@ class Library(
         val sources = dao.sources().associateBy { it.id }
         val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
         val offline = validOffline(dao, instances)
-        val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
+        val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId] }, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
             CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev })
@@ -603,7 +685,7 @@ class Library(
         tracks.mapNotNull { t ->
             val instances = dao.instancesOf(t.id).filter { kinds[it.sourceId] != null }
             val offline = validOffline(dao, instances)
-            val best = instances.maxWithOrNull(copyOrder({ kinds[it.sourceId] }, offline))
+            val best = instances.maxWithOrNull(copyOrder({ sources[it.sourceId] }, offline))
                 ?: return@mapNotNull null
             val uri = offline[best.id]?.let { Uri.fromFile(File(it)).toString() } ?: best.uri
             val s = sources.getValue(best.sourceId)
@@ -763,6 +845,20 @@ class Library(
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
         private const val PREFER_QUALITY = "preferQuality"
+        private const val SAVE_DATA = "saveData"
+        private const val PREPARE_WIFI = "prepareOnWifi"
+
+        /** El orden de las copias (mayor = la que suena), separado para probarlo sin Android. */
+        internal fun copyComparator(
+            kind: (InstanceEntity) -> String?, onDevice: (InstanceEntity) -> Boolean, available: (InstanceEntity) -> Boolean,
+            dataCost: ((InstanceEntity) -> Int)?, tidalFirst: Boolean, preferQuality: Boolean,
+        ): Comparator<InstanceEntity> {
+            var c = compareBy<InstanceEntity> { available(it) }
+            if (dataCost != null) c = c.then(compareBy { -dataCost(it) })
+            val own = compareBy<InstanceEntity> { (kind(it) != SourceKind.TIDAL) != tidalFirst }
+            val order = if (preferQuality) QUALITY.then(compareBy(onDevice)) else compareBy(onDevice).then(QUALITY)
+            return c.then(own).then(order).thenBy { kind(it) == SourceKind.LOCAL }
+        }
         private const val ARTIST_WEB = "artistWeb"
         private const val FANART_KEY = "fanart.tv"
         /** Formatos sin pérdida (D-128). */

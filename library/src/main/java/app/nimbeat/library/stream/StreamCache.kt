@@ -39,6 +39,41 @@ class StreamCache(private val context: Context, private val dir: File, var maxBy
     fun complete(key: String, ext: String): File? =
         File(dir, nameOf(key, ext)).takeIf { it.exists() }?.also { it.setLastModified(System.currentTimeMillis()) }
 
+    /** Está la copia entera, sin marcarla como usada (para decidir qué copia suena, no para leerla). */
+    fun has(key: String, ext: String): Boolean = File(dir, nameOf(key, ext)).exists()
+
+    /** Se está bajando ahora (por reproducción o por preparar con Wi-Fi). */
+    fun inFlight(key: String, ext: String): Boolean = synchronized(open) { open.containsKey(nameOf(key, ext)) }
+
+    /**
+     * Guarda una canción entera escrita por [write] (las convertidas por el servidor, que no tienen tamaño conocido,
+     * y lo que se prepara con Wi-Fi). Si falla no queda nada a medias. Devuelve la copia.
+     */
+    suspend fun store(key: String, ext: String, write: suspend (java.io.OutputStream) -> Unit): File = withContext(Dispatchers.IO) {
+        complete(key, ext)?.let { return@withContext it }
+        val part = newPart()
+        try {
+            part.outputStream().buffered(256 * 1024).use { write(it) }
+        } catch (e: Throwable) {
+            part.delete()
+            throw e
+        }
+        adopt(key, ext, part)
+    }
+
+    /** Un archivo a medias dentro de la caché (si la app se cierra, se borra al abrir). */
+    fun newPart(): File = File(dir, "store-" + java.util.UUID.randomUUID() + PART)
+
+    /** Convierte [part] en la copia entera de [key]; si quedó vacío, lo borra y falla. */
+    fun adopt(key: String, ext: String, part: File): File {
+        val target = File(dir, nameOf(key, ext))
+        if (part.length() == 0L) { part.delete(); throw IOException("el servidor no mandó datos") }
+        if (!part.renameTo(target)) { part.delete(); throw IOException("no se pudo guardar en la caché") }
+        target.setLastModified(System.currentTimeMillis())
+        prune(keep = target)
+        return target
+    }
+
     /**
      * Un descriptor para el motor: el archivo entero si está en la caché; si no, uno que se llena mientras se lee.
      * Espera el primer bloque (o falla en [firstTimeoutMs]) para que un error de red se note al abrir, no a mitad.

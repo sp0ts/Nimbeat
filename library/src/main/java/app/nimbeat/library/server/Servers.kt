@@ -11,6 +11,7 @@ import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.db.PlaylistOrigin
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.net.isMetered
 import app.nimbeat.library.playlists.Candidate
 import app.nimbeat.library.playlists.ImportedPlaylist
 import app.nimbeat.library.playlists.Playlists
@@ -26,6 +27,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -128,6 +130,49 @@ class Servers internal constructor(
         synchronized(apis) { apis.remove(sourceId) }
         mirrors(sourceId).forEach { p -> p.imagePath?.let { File(it).delete() }; dao.deletePlaylist(p.id) }
         File(dir, "$sourceId.json").delete()
+        File(dir, "$sourceId.stars.json").delete()
+        prefs.edit().apply { listOf(WIFI_Q, MOBILE_Q, STARS, SCROBBLE, PLAYLISTS, SKIP, PENDING).forEach { remove(it + sourceId) } }.apply()
+    }
+
+    // ------------------------------------------------------------------ ajustes de cada servidor (D-146)
+
+    /** Calidad pedida al servidor en kbps; 0 = el original. Con datos móviles se usa [mobile]. */
+    fun quality(sourceId: Long, mobile: Boolean): Int = prefs.getInt((if (mobile) MOBILE_Q else WIFI_Q) + sourceId, 0)
+    fun setQuality(sourceId: Long, mobile: Boolean, kbps: Int) = prefs.edit().putInt((if (mobile) MOBILE_Q else WIFI_Q) + sourceId, kbps).apply()
+
+    /** La calidad que toca con la red de ahora. */
+    fun currentQuality(sourceId: Long): Int = quality(sourceId, isMetered(context))
+
+    /** Los me gusta van y vienen entre Nimbeat y el servidor (estrellas en Navidrome, favoritos en Jellyfin). */
+    fun syncLikes(sourceId: Long): Boolean = prefs.getBoolean(STARS + sourceId, true)
+    fun setSyncLikes(sourceId: Long, on: Boolean) {
+        prefs.edit().putBoolean(STARS + sourceId, on).remove(PENDING + sourceId).apply()
+        // Al volver a encender, la primera pasada vuelve a ser una unión (no se borra nada de ningún lado).
+        if (!on) File(dir, "$sourceId.stars.json").delete()
+    }
+
+    /** Lo que suena se cuenta en el servidor (historial, "más escuchadas" y Last.fm si el servidor lo tiene). */
+    fun countPlays(sourceId: Long): Boolean = prefs.getBoolean(SCROBBLE + sourceId, true)
+    fun setCountPlays(sourceId: Long, on: Boolean) = prefs.edit().putBoolean(SCROBBLE + sourceId, on).apply()
+
+    /** Copiar las playlists del servidor. Al apagarlo se borran las copias (las del servidor no se tocan). */
+    fun copyPlaylists(sourceId: Long): Boolean = prefs.getBoolean(PLAYLISTS + sourceId, true)
+    fun setCopyPlaylists(sourceId: Long, on: Boolean) {
+        prefs.edit().putBoolean(PLAYLISTS + sourceId, on).apply()
+        if (!on) {
+            mirrors(sourceId).forEach { p -> p.imagePath?.let { File(it).delete() }; dao.deletePlaylist(p.id) }
+            File(dir, "$sourceId.json").delete()
+        }
+    }
+
+    /** Bibliotecas del servidor que no se traen (vacío: todas; las nuevas entran solas). */
+    fun excludedFolders(sourceId: Long): Set<String> = prefs.getStringSet(SKIP + sourceId, emptySet())!!.toSet()
+    fun setExcludedFolders(sourceId: Long, ids: Set<String>) = prefs.edit().putStringSet(SKIP + sourceId, ids).apply()
+
+    /** Las bibliotecas de música del servidor, para elegir cuáles traer. */
+    suspend fun folders(sourceId: Long): List<ServerFolder> = withContext(Dispatchers.IO) {
+        val s = dao.source(sourceId) ?: return@withContext emptyList()
+        api(s).folders()
     }
 
     // ------------------------------------------------------------------ sincronizar
@@ -137,7 +182,10 @@ class Servers internal constructor(
         val api = api(s)
         report(ScanState(ScanState.Phase.LISTING))
         val found = try {
-            api.tracks { n -> report(ScanState(ScanState.Phase.LISTING, done = n)) }
+            val skip = excludedFolders(s.id)
+            val only = if (skip.isEmpty()) null else api.folders().map { it.id }.takeIf { it.isNotEmpty() }?.filter { it !in skip }?.toSet()
+            if (only != null && only.isEmpty()) emptyList()
+            else api.tracks({ n -> report(ScanState(ScanState.Phase.LISTING, done = n)) }, only)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ServerAuthException) {
@@ -154,10 +202,97 @@ class Servers internal constructor(
         report(ScanState(ScanState.Phase.READING, done = 0, total = known.size))
         val tracks = runCatching { api.completeFormats(known) }.getOrDefault(known)
         val changed = apply(s, tracks, existing) { done -> report(ScanState(ScanState.Phase.READING, done = done, total = tracks.size)) }
-        val lists = runCatching { mirrorPlaylists(s, api) }.getOrElse { if (it is CancellationException) throw it; 0 }
+        val lists = if (!copyPlaylists(s.id)) 0 else runCatching { mirrorPlaylists(s, api) }.getOrElse { if (it is CancellationException) throw it; 0 }
+        val likes = if (!api.stars || !syncLikes(s.id)) 0 else runCatching { syncStars(s, api) }.getOrElse { if (it is CancellationException) throw it; 0 }
         dao.updateSource(s.copy(lastScanAt = System.currentTimeMillis(), lastError = null))
         report(ScanState(ScanState.Phase.DONE, total = changed,
-            detail = "${tracks.size} canciones" + if (lists > 0) " · $lists playlists" else ""))
+            detail = "${tracks.size} canciones" + (if (lists > 0) " · $lists playlists" else "") + if (likes > 0) " · $likes me gusta" else ""))
+    }
+
+    // ------------------------------------------------------------------ me gusta y reproducciones (D-146)
+
+    /**
+     * Refleja los me gusta: primero manda lo que quedó pendiente, después lee las estrellas del servidor y las compara
+     * con las de la vez anterior. Lo que se marcó en el servidor queda con me gusta aquí, y lo que se quitó, sin.
+     * La primera vez es una unión: lo que tenías marcado en Nimbeat se marca en el servidor y viceversa.
+     * Devuelve cuántas canciones cambiaron aquí.
+     */
+    private suspend fun syncStars(s: SourceEntity, api: ServerApi): Int {
+        flushPending(s, api)
+        val remote = api.starred()
+        val file = File(dir, "${s.id}.stars.json")
+        val before = runCatching { JSONArray(file.readText()).let { a -> (0 until a.length()).map(a::getString).toSet() } }.getOrNull()
+        val now = System.currentTimeMillis()
+        var changed = 0
+        val likeHere = { loc: String -> dao.trackOf(s.id, loc)?.let { t -> if (!dao.isTrackLiked(t)) { dao.like(t, now); changed++ } } }
+        val snapshot: Set<String>
+        if (before == null) {
+            val local = dao.likedLocations(s.id).toSet()
+            (local - remote).forEach { loc -> if (runCatching { api.setStarred(loc, true) }.isFailure) addPending(s.id, loc, true) }
+            (remote - local).forEach { likeHere(it) }
+            snapshot = remote + local
+        } else {
+            (remote - before).forEach { likeHere(it) }
+            (before - remote).forEach { loc -> dao.trackOf(s.id, loc)?.let { t -> if (dao.isTrackLiked(t)) { dao.unlike(t); changed++ } } }
+            snapshot = remote
+        }
+        dir.mkdirs()
+        File(file.path + ".tmp").apply { writeText(JSONArray(snapshot.toList()).toString()); renameTo(file) }
+        return changed
+    }
+
+    /** Un me gusta puesto o quitado en Nimbeat: se refleja en cada servidor que tenga esa canción. */
+    internal suspend fun likeChanged(trackId: Long, liked: Boolean) = withContext(Dispatchers.IO) {
+        for (inst in dao.instancesOf(trackId)) {
+            val s = dao.source(inst.sourceId) ?: continue
+            if (!canStar(s.kind) || !syncLikes(s.id)) continue
+            val ok = try {
+                api(s).setStarred(inst.location, liked); true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) removePending(s.id, inst.location) else addPending(s.id, inst.location, liked)
+        }
+    }
+
+    private fun pending(sourceId: Long) = prefs.getStringSet(PENDING + sourceId, emptySet())!!.toSet()
+    private fun addPending(sourceId: Long, loc: String, on: Boolean) = synchronized(prefs) {
+        prefs.edit().putStringSet(PENDING + sourceId, pending(sourceId).filterNot { it.drop(2) == loc }.toSet() + "${if (on) 1 else 0}:$loc").apply()
+    }
+    private fun removePending(sourceId: Long, loc: String) = synchronized(prefs) {
+        val p = pending(sourceId)
+        if (p.any { it.drop(2) == loc }) prefs.edit().putStringSet(PENDING + sourceId, p.filterNot { it.drop(2) == loc }.toSet()).apply()
+    }
+
+    private suspend fun flushPending(s: SourceEntity, api: ServerApi) {
+        for (e in pending(s.id)) {
+            val loc = e.drop(2)
+            try {
+                api.setStarred(loc, e.startsWith("1"))
+                removePending(s.id, loc)
+            } catch (x: CancellationException) {
+                throw x
+            } catch (x: ServerAuthException) {
+                throw x
+            } catch (x: Exception) {
+                // sigue pendiente; se reintenta en la próxima sincronización
+            }
+        }
+    }
+
+    /** Cuenta una reproducción en el servidor (después de 30 s o la mitad de la canción, como el historial). */
+    internal suspend fun scrobble(sourceId: Long, location: String) = withContext(Dispatchers.IO) {
+        val s = dao.source(sourceId) ?: return@withContext
+        if (s.kind !in SourceKind.SERVERS || !countPlays(sourceId)) return@withContext
+        try {
+            api(s).scrobble(location)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // sin conexión o el servidor no lo acepta: no vale la pena insistir
+        }
     }
 
     /** Escribe las canciones en la biblioteca (como Tidal): agrega, actualiza y quita; arma álbumes y baja portadas. */
@@ -238,13 +373,28 @@ class Servers internal constructor(
 
     // ------------------------------------------------------------------ reproducir y descargar
 
-    /** El original por la caché de streaming (se reproduce mientras baja). Null si no se pudo. */
+    /**
+     * El original por la caché de streaming (se reproduce mientras baja). Si el servidor tiene una calidad elegida
+     * para la red de ahora (D-146), suena la versión convertida por el servidor: se baja entera (pesa poco) y queda en
+     * la caché. Si el original ya está entero en la caché, suena ese, porque no gasta datos. Null si no se pudo.
+     */
     internal suspend fun open(inst: InstanceEntity): ParcelFileDescriptor? = withContext(Dispatchers.IO) {
         val s = dao.source(inst.sourceId) ?: return@withContext null
         try {
             val api = api(s)
-            val ext = inst.path.substringAfterLast('.', "").takeIf { it.length in 2..5 }?.lowercase() ?: inst.format.lowercase()
+            val ext = extOf(inst)
             streamCache.complete(cacheKey(inst), ext)?.let { return@withContext ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+            val kbps = if (api.converts) currentQuality(s.id) else 0
+            if (kbps > 0 && (inst.bitrateKbps == 0 || inst.bitrateKbps > kbps)) {
+                val converted = try {
+                    converted(api, inst, kbps)
+                } catch (e: ServerAuthException) {
+                    throw e
+                } catch (e: IOException) {
+                    null   // si el servidor no convierte, suena el original: mejor gastar datos que quedarse sin música
+                }
+                converted?.let { return@withContext ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+            }
             var size = inst.size
             if (size <= 0) {
                 size = api.size(inst.location)
@@ -258,6 +408,40 @@ class Servers internal constructor(
             null
         }
     }
+
+    /** La versión convertida a [kbps], desde la caché o pidiéndola al servidor. */
+    private suspend fun converted(api: ServerApi, inst: InstanceEntity, kbps: Int): File {
+        val key = cacheKey(inst) + "|q$kbps"
+        CONVERTED_EXTS.firstNotNullOfOrNull { streamCache.complete(key, it) }?.let { return it }
+        val part = streamCache.newPart()
+        var ext = "ogg"
+        try {
+            api.fetchConverted(inst.location, kbps) { c ->
+                ext = extOfType(c.contentType)
+                part.outputStream().buffered(256 * 1024).use { c.input.copyTo(it, 256 * 1024) }
+            }
+        } catch (e: Throwable) {
+            part.delete()
+            throw e
+        }
+        return streamCache.adopt(key, ext, part)
+    }
+
+    /**
+     * Prepara la canción con Wi-Fi (D-147): baja el original entero a la caché para que después suene sin gastar datos.
+     * No hace nada si ya está o si se está bajando para sonar.
+     */
+    internal suspend fun prefetch(inst: InstanceEntity) = withContext(Dispatchers.IO) {
+        val s = dao.source(inst.sourceId) ?: return@withContext
+        val ext = extOf(inst)
+        if (streamCache.has(cacheKey(inst), ext) || streamCache.inFlight(cacheKey(inst), ext)) return@withContext
+        val api = runCatching { api(s) }.getOrNull() ?: return@withContext
+        runCatching { streamCache.store(cacheKey(inst), ext) { out -> api.fetchFrom(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    /** Está entera en el teléfono (caché de streaming): suena sin gastar datos. */
+    internal fun cachedWhole(inst: InstanceEntity): Boolean = streamCache.has(cacheKey(inst), extOf(inst))
 
     internal suspend fun directLink(inst: InstanceEntity): String? = withContext(Dispatchers.IO) {
         val s = dao.source(inst.sourceId) ?: return@withContext null
@@ -274,10 +458,39 @@ class Servers internal constructor(
 
     private fun cacheKey(i: InstanceEntity) = "${i.sourceId}|${i.location}|${i.rev}"
 
+    private fun extOf(i: InstanceEntity) = i.path.substringAfterLast('.', "").takeIf { it.length in 2..5 }?.lowercase() ?: i.format.lowercase()
+
     companion object {
         const val SCHEME = "nimbeat-server"
         const val RECONNECT = "El servidor pide volver a iniciar sesión"
         private const val CLIENT_ID = "clientId"
+        private const val WIFI_Q = "wifiQ."
+        private const val MOBILE_Q = "mobileQ."
+        private const val STARS = "stars."
+        private const val SCROBBLE = "scrobble."
+        private const val PLAYLISTS = "playlists."
+        private const val SKIP = "skip."
+        private const val PENDING = "pending."
+        private val CONVERTED_EXTS = listOf("ogg", "mp3", "m4a", "aac", "opus")
+
+        /** Calidades que se pueden pedir al servidor (kbps; 0 = el original). */
+        val QUALITIES = listOf(0, 320, 192, 128)
+
+        /** El servidor convierte al vuelo (Navidrome/Subsonic y Jellyfin; Plex no, en esta versión). */
+        fun canConvert(kind: String) = kind == SourceKind.SUBSONIC || kind == SourceKind.JELLYFIN
+
+        /** El servidor tiene estrellas o favoritos para reflejar los me gusta. */
+        fun canStar(kind: String) = kind == SourceKind.SUBSONIC || kind == SourceKind.JELLYFIN
+
+        /** La extensión de la versión convertida, según lo que dijo el servidor. */
+        internal fun extOfType(contentType: String): String {
+            val t = contentType.substringBefore(';').trim().lowercase()
+            return when {
+                "mpeg" in t || "mp3" in t -> "mp3"
+                "mp4" in t || "m4a" in t || "aac" in t -> "m4a"
+                else -> "ogg"   // audio/ogg, audio/opus, application/ogg
+            }
+        }
 
         private fun key(sourceId: Long) = "server.$sourceId"
 

@@ -150,9 +150,10 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **6c (dev27, D-131). Importar por enlace:** pegar el enlace o Compartir → Nimbeat desde Spotify, Apple Music o Tidal, sin cuenta ni app registrada; se quitaron CSV y las conexiones con Spotify/Tidal. Actualizar desde el enlace con elección de las quitadas (todas, elegir, ninguna). Rediseño según la maqueta: pestaña en cuadrícula con mosaico, página con cobertura por calidad, copias de cada canción con la que suena, editar (arrastrar, quitar con deshacer, nombre, descripción, imagen) y agregar canciones. **Dev28:** Spotify trae la playlist completa (vía del reproductor web, autorizada en D-131).
 - Las playlists de servidores (Navidrome, Jellyfin, Plex) pasan a la fase 7.
 
-## Fase 7: Más fuentes 🧪 (Tidal en dev29; servidores, red y Android Auto en dev32)
+## Fase 7: Más fuentes 🧪 (Tidal en dev29; servidores, red y Android Auto en dev32; sus ajustes y el ahorro de datos en dev38)
 - **7a. Tidal (dev29, guía `docs/fase7/PRUEBAS-dev29.md`; D-132):** portado de la prueba de concepto (`c6d9d70`), con la interfaz de la ronda 3. Login web (PKCE, Hi-Res) y respaldo con código; biblioteca sincronizada (me gusta, álbumes, artistas seguidos, playlists de solo lectura con "Duplicar para editar"); me gusta en las dos direcciones; catálogo, páginas de álbum y artista y Buscar con alcance por fuente; reproducción CD y Hi-Res (DASH) por el motor; calidad por Wi-Fi y datos; "Preferir mi copia / Preferir Tidal"; Ajustes › Tidal con registro de cambios.
 - **7b. Servidores y carpetas de red (dev32, guía `docs/fase7/PRUEBAS-dev32.md`; D-135):** Navidrome/Subsonic, Jellyfin y Plex (con sus playlists, de solo lectura) y carpetas SMB, SFTP, FTP/FTPS y WebDAV. Con ellos, **Android Auto** (D-136) y Buscar que recuerda la búsqueda al volver.
+- **7c. Ajustes propios de servidores y carpetas de red (dev38, guía `docs/fase7/PRUEBAS-dev38.md`; D-146):** calidad con Wi-Fi y con datos (el servidor convierte a Opus/MP3), me gusta sincronizados con estrellas y favoritos, reproducciones contadas en el servidor, copiar playlists sí/no, elegir bibliotecas del servidor; carpetas de red "Solo con Wi-Fi". Con ellos, **ahorro de datos y preparar con Wi-Fi** (D-147).
 - Más adelante (decidido por el usuario): OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 
 ## Fase 8: Pulido y publicación 🧪 (letras en dev30; MQA, descargas y widgets en dev36; pedidos en dev37)
@@ -161,7 +162,8 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **Hecho en dev32:** Buscar recuerda el texto, el filtro y la posición al volver con Atrás (cada pestaña guarda su estado, como Biblioteca).
 - **8b. Análisis, descargas y widgets (dev36, guía `docs/fase8/PRUEBAS-dev36.md`):** detección de MQA y de Hi-Res dudoso mientras suena (D-140), descargas que siguen con la app cerrada (D-141) y widgets chico y grande (D-142). (Android Auto se adelantó a la dev32, D-136.)
 - **8c. Pedidos de la dev37 (guía `docs/fase8/PRUEBAS-dev37.md`):** MQA revisado en segundo plano al agregar canciones, sin la marca "dudoso" (D-145); agregar de Tidal sin me gusta (D-143); descargar canciones sueltas y ver sus metadatos al mantenerlas presionadas (D-144).
-- Por conversar: la regla de qué copia suena dentro de una playlist cuando una canción está en varias fuentes.
+- **Dev38:** la línea de la letra que suena queda en el centro (D-148). Guía `docs/fase7/PRUEBAS-dev38.md`.
+- Por conversar: la regla de qué copia suena dentro de una playlist cuando una canción está en varias fuentes (con datos móviles ya se puede ahorrar, D-147).
 - **Quad DAC de LG directo (D-137, D-138):** la prueba funcionó en el G7 (24/96 directo, dev33). dev34: la salida «Quad DAC · directo» en el motor, con respaldo a la salida normal. Falta probarla en el V50.
 - **Bluetooth (dev35, D-139, por probar):** códec, frecuencia, bits y calidad LDAC por audífono; modos Android, Fijo (se aplica al conectar) y Según la canción. Guía `docs/fase0/PRUEBAS-dev35.md`.
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.

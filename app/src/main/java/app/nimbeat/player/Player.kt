@@ -757,6 +757,18 @@ class Player(private val context: Context) {
         else -> -1
     }
 
+    /** Las [n] canciones que suenan después de la actual, en orden (para prepararlas con Wi-Fi, D-147). */
+    fun upcoming(n: Int): List<Track> {
+        val out = ArrayList<Track>(n)
+        var i = index
+        while (out.size < n) {
+            i = nextOf(i)
+            if (i < 0 || i == index) break
+            out += queue[i]
+        }
+        return out
+    }
+
     /** Hay algo para el botón Siguiente (con Repetir la cola, después de la última vuelve a la primera). */
     val hasNext: Boolean get() = index + 1 < queue.size || (repeat == Repeat.ALL && queue.isNotEmpty())
 

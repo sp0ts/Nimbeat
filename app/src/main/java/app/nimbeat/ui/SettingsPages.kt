@@ -222,6 +222,18 @@ internal fun PlaybackPage(library: app.nimbeat.library.Library, player: Player, 
             }
         }
         item {
+            var save by remember { mutableStateOf(library.saveData) }
+            var prepare by remember { mutableStateOf(library.prepareOnWifi) }
+            OptionCard("Datos móviles", "Para que la música no se corte ni se coma el plan (D-147).") {
+                SwitchLine("Ahorrar datos", "Con datos móviles suena la copia que menos gasta, aunque sea de menor calidad.", save,
+                    { save = it; library.saveData = it })
+                SwitchLine("Preparar con Wi-Fi", "Con Wi-Fi se bajan a la caché las dos canciones que vienen. Si después se corta, suenan igual.", prepare,
+                    { prepare = it; library.prepareOnWifi = it })
+                OptionNote(if (save) "Orden con datos: lo que ya está en el teléfono (descargas y caché) → lo que el servidor convierte a menor calidad → Tidal en su calidad para datos → el original de la nube. Con Wi-Fi vuelve \"Copia que suena\"."
+                           else "Con datos móviles se usa la misma regla que con Wi-Fi. La calidad con datos de Tidal y de cada servidor se elige en su fuente.")
+            }
+        }
+        item {
             OptionCard("ReplayGain", "Iguala el volumen entre canciones con las etiquetas de ganancia de los archivos. No hace falta volver a escanear.") {
                 val modes = Player.RgMode.entries
                 Segmented(modes.map { it.label }, player.rgMode.ordinal, { player.changeReplayGain(mode = modes[it]) })

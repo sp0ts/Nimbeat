@@ -52,6 +52,7 @@ class NetworkTest {
     }
 
     @Before fun setUp() {
+        testNetwork(metered = false)
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

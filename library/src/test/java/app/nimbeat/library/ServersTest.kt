@@ -46,6 +46,9 @@ class ServersTest {
     private val audio = ByteArray(300_000) { (it * 7 % 251).toByte() }
     @Volatile private var subsonicDownloadAllowed = true
     @Volatile private var subsonicNeedsPlain = false
+    @Volatile private var starredOnServer = setOf<String>()
+    /** Lo que entrega el servidor cuando convierte (D-146). */
+    private val converted = "OggS-version-liviana".toByteArray()
 
     private fun json(o: JSONObject, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(o.toString())
     private fun sub(body: JSONObject.() -> Unit) =
@@ -88,6 +91,7 @@ class ServersTest {
     private fun plex(o: JSONObject) = json(JSONObject().put("MediaContainer", o))
 
     @Before fun setUp() {
+        testNetwork(metered = false)
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -122,6 +126,16 @@ class ServersTest {
                             .put(song("s1", "Prófugos", 1, listOf("Soda Stereo")))))
                     }
                     path == "/rest/getCoverArt" -> MockResponse().setResponseCode(404)
+                    path == "/rest/getStarred2" -> sub {
+                        put("starred2", JSONObject().put("song", JSONArray(starredOnServer.map { song(it, it, 1, listOf("Soda Stereo")) })))
+                    }
+                    path == "/rest/star" || path == "/rest/unstar" || path == "/rest/scrobble" -> sub {}
+                    path == "/rest/getMusicFolders" -> sub {
+                        put("musicFolders", JSONObject().put("musicFolder", JSONArray().put(JSONObject().put("id", 1).put("name", "Música"))
+                            .put(JSONObject().put("id", 2).put("name", "Audiolibros"))))
+                    }
+                    path == "/rest/stream" && url.queryParameter("format") == "opus" ->
+                        MockResponse().setHeader("Content-Type", "audio/ogg").setBody(Buffer().write(converted))
                     path == "/rest/download" && !subsonicDownloadAllowed ->
                         json(JSONObject().put("subsonic-response", JSONObject().put("status", "failed").put("error", JSONObject().put("code", 50).put("message", "no download"))))
                     path == "/rest/download" || path == "/rest/stream" -> file(request)
@@ -137,6 +151,13 @@ class ServersTest {
                         MockResponse().setResponseCode(401)
                     path == "/System/Info/Public" -> json(JSONObject().put("ServerName", "Casa").put("Version", "10.10.3").put("ProductName", "Jellyfin Server"))
                     path == "/Users/Me" -> json(JSONObject().put("Id", "u1"))
+                    path == "/UserViews" -> json(JSONObject().put("Items", JSONArray()
+                        .put(JSONObject().put("Id", "lib1").put("Name", "Música").put("CollectionType", "music"))
+                        .put(JSONObject().put("Id", "lib2").put("Name", "Películas").put("CollectionType", "movies"))))
+                    path == "/Items" && url.queryParameter("Filters") == "IsFavorite" ->
+                        json(JSONObject().put("Items", JSONArray().put(JSONObject().put("Id", "j2"))).put("TotalRecordCount", 1))
+                    path.startsWith("/Users/u1/FavoriteItems/") || path.startsWith("/Users/u1/PlayedItems/") -> json(JSONObject())
+                    path == "/Audio/j1/stream.ogg" -> MockResponse().setHeader("Content-Type", "audio/ogg").setBody(Buffer().write(converted))
                     path == "/Items" && url.queryParameter("IncludeItemTypes") == "Audio" -> {
                         val start = url.queryParameter("StartIndex")!!.toInt()
                         val all = listOf(jfItem("j1", "En la Ciudad de la Furia", 1), jfItem("j2", "Corazón Delator", 2), jfItem("j3", "Lo que Sangra", 3))
@@ -246,6 +267,110 @@ class ServersTest {
         assertTrue(library.dao.sourceInstances(id).isEmpty())
         assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.SERVER_SYNC).isEmpty())
         assertFalse(library.servers.hasLogin(id))
+    }
+
+    /** Vuelve a sincronizar y espera a que termine esta vez (no la anterior). */
+    private suspend fun rescan(library: Library, id: Long) {
+        val before = library.dao.source(id)!!.lastScanAt
+        library.scan(id)
+        withTimeout(20_000) { while (library.dao.source(id)!!.lastScanAt == before) kotlinx.coroutines.delay(50) }
+        assertEquals(ScanState.Phase.DONE, awaitScan(library, id).phase)
+    }
+
+    private fun requestsTo(path: String) = requests.filter { it.requestUrl!!.encodedPath == path }
+
+    @Test fun subsonicStarsGoBothWaysAndPlaysCount() = runBlocking(Dispatchers.IO) {
+        starredOnServer = setOf("s2")
+        val library = newLibrary()
+        val id = library.connectServer(SourceKind.SUBSONIC, server.url("/").toString(), "ana", "secreta")
+        assertEquals(ScanState.Phase.DONE, awaitScan(library, id).phase)
+        fun liked(loc: String) = library.dao.isTrackLiked(library.dao.trackOf(id, loc)!!)
+        // Primera vez: lo marcado en el servidor llega aquí.
+        assertTrue(liked("s2")); assertFalse(liked("s1"))
+
+        // Me gusta aquí: estrella en el servidor al instante.
+        library.setLiked(library.dao.trackOf(id, "s1")!!, true).join()
+        assertEquals("s1", requestsTo("/rest/star").last().requestUrl!!.queryParameter("id"))
+
+        // En otra app se quitó s2 (y quedó s1): al actualizar se refleja aquí.
+        starredOnServer = setOf("s1")
+        rescan(library, id)
+        assertFalse(liked("s2")); assertTrue(liked("s1"))
+
+        // Reproducciones: se cuentan, salvo que se apague.
+        library.servers.scrobble(id, "s1")
+        val scrobble = requestsTo("/rest/scrobble").single().requestUrl!!
+        assertEquals("s1", scrobble.queryParameter("id")); assertEquals("true", scrobble.queryParameter("submission"))
+        library.servers.setCountPlays(id, false)
+        library.servers.scrobble(id, "s1")
+        assertEquals(1, requestsTo("/rest/scrobble").size)
+
+        // Sin sincronizar me gusta no se manda nada.
+        library.servers.setSyncLikes(id, false)
+        val stars = requestsTo("/rest/star").size + requestsTo("/rest/unstar").size
+        library.setLiked(library.dao.trackOf(id, "s3")!!, true).join()
+        assertEquals(stars, requestsTo("/rest/star").size + requestsTo("/rest/unstar").size)
+    }
+
+    @Test fun subsonicLibrariesPlaylistsAndConvertedQuality() = runBlocking(Dispatchers.IO) {
+        val library = newLibrary()
+        val base = server.url("/").toString()
+        val id = library.connectServer(SourceKind.SUBSONIC, base, "ana", "secreta")
+        assertEquals(ScanState.Phase.DONE, awaitScan(library, id).phase)
+
+        // Bibliotecas: sin Audiolibros, solo se pide la de música.
+        assertEquals(listOf("Música", "Audiolibros"), library.servers.folders(id).map { it.name })
+        library.servers.setExcludedFolders(id, setOf("2"))
+        requests.clear()
+        rescan(library, id)
+        assertEquals(setOf("1"), requestsTo("/rest/search3").map { it.requestUrl!!.queryParameter("musicFolderId") }.toSet())
+
+        // Copiar playlists apagado: se borran las copias.
+        assertEquals(1, library.dao.playlistsByOrigin(PlaylistOrigin.SERVER_SYNC).size)
+        library.servers.setCopyPlaylists(id, false)
+        assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.SERVER_SYNC).isEmpty())
+
+        // Con una calidad elegida suena la versión que convierte el servidor (Opus), y queda en la caché.
+        library.servers.setQuality(id, false, 192); library.servers.setQuality(id, true, 192)
+        val inst = library.dao.sourceInstances(id).first { it.location == "s1" }
+        val pfd = library.open(android.net.Uri.parse(inst.uri))!!
+        val bytes = java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        pfd.close()
+        assertArrayEquals(converted, bytes)
+        val asked = requestsTo("/rest/stream").last().requestUrl!!
+        assertEquals("opus", asked.queryParameter("format")); assertEquals("192", asked.queryParameter("maxBitRate"))
+        val before = requestsTo("/rest/stream").size
+        library.open(android.net.Uri.parse(inst.uri))!!.close()
+        assertEquals(before, requestsTo("/rest/stream").size)   // la segunda vez, desde la caché
+
+        assertEquals("ogg", app.nimbeat.library.server.Servers.extOfType("audio/ogg; codecs=opus"))
+        assertEquals("mp3", app.nimbeat.library.server.Servers.extOfType("audio/mpeg"))
+        assertEquals("m4a", app.nimbeat.library.server.Servers.extOfType("audio/mp4"))
+    }
+
+    @Test fun jellyfinLibrariesFavoritesAndConversion() = runBlocking(Dispatchers.IO) {
+        val library = newLibrary()
+        val id = library.connectServer(SourceKind.JELLYFIN, server.url("/").toString(), "ana", "clave")
+        assertEquals(ScanState.Phase.DONE, awaitScan(library, id).phase)
+        assertEquals(listOf("Música"), library.servers.folders(id).map { it.name })
+        // El favorito del servidor llega como me gusta; uno puesto aquí va al servidor.
+        assertTrue(library.dao.isTrackLiked(library.dao.trackOf(id, "j2")!!))
+        library.setLiked(library.dao.trackOf(id, "j1")!!, true).join()
+        assertEquals("POST", requestsTo("/Users/u1/FavoriteItems/j1").last().method)
+        library.setLiked(library.dao.trackOf(id, "j1")!!, false).join()
+        assertEquals("DELETE", requestsTo("/Users/u1/FavoriteItems/j1").last().method)
+
+        val api = JellyfinApi(http, server.url("/").toString(), library.servers.clientId,
+            app.nimbeat.library.server.JellyfinSession("jf-token", "u1", "ana"))
+        val out = ByteArrayOutputStream()
+        var type = ""
+        api.fetchConverted("j1", 160) { c -> type = c.contentType; c.input.copyTo(out) }
+        assertArrayEquals(converted, out.toByteArray())
+        assertTrue(type.startsWith("audio/ogg"))
+        val asked = requestsTo("/Audio/j1/stream.ogg").last().requestUrl!!
+        assertEquals("opus", asked.queryParameter("audioCodec")); assertEquals("160000", asked.queryParameter("audioBitRate"))
+        library.servers.scrobble(id, "j1")
+        assertEquals("POST", requestsTo("/Users/u1/PlayedItems/j1").single().method)
     }
 
     @Test fun subsonicFallsBackToEncodedPasswordForLdap() = runBlocking(Dispatchers.IO) {

@@ -20,7 +20,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Nombres de archivo con tildes en las pruebas de carpetas de red, como en Android (UTF-8).
-        unitTests.all { it.environment("LC_ALL", "C.UTF-8"); it.systemProperty("sun.jnu.encoding", "UTF-8") }
+        // SQLite de Robolectric en modo LEGACY (sqlite4java): el nativo falla con UnsatisfiedLinkError desde dev32 (en CI y aquí).
+        unitTests.all {
+            it.environment("LC_ALL", "C.UTF-8"); it.systemProperty("sun.jnu.encoding", "UTF-8")
+            it.systemProperty("robolectric.sqliteMode", "LEGACY")
+        }
     }
 
     compileOptions {

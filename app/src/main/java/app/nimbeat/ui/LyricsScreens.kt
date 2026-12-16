@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,7 +67,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -232,11 +232,16 @@ private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
     }
     val following = System.currentTimeMillis() - touchedAt > 4_000 || touchedAt == 0L
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pad = maxHeight * 0.38f
-        val centre = with(LocalDensity.current) { (maxHeight * 0.38f).roundToPx() }
+        // Media pantalla arriba y abajo: así hasta la primera y la última línea pueden quedar en el centro.
+        val pad = maxHeight * 0.5f
         LaunchedEffect(current, following) {
-            if (following && current >= 0) list.animateScrollToItem(current, -centre + 40)
-            else if (following && current < 0) list.animateScrollToItem(0)
+            if (!following) return@LaunchedEffect
+            if (current < 0) { list.animateScrollToItem(0); return@LaunchedEffect }
+            // La línea que suena va al centro: se ve lo que viene después y uno se prepara para el verso siguiente.
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == current }) list.scrollToItem(current)
+            val info = list.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == current } ?: return@LaunchedEffect
+            list.animateScrollBy(lyricCentreDelta(item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset).toFloat())
         }
         LazyColumn(Modifier.fillMaxSize().fadeEdges().nestedScroll(follow), state = list, contentPadding = PaddingValues(top = pad, bottom = pad)) {
             itemsIndexed(lines) { i, line -> LyricRow(line, i, current, s.offsetMs, large, player) }
@@ -248,6 +253,10 @@ private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
         )
     }
 }
+
+/** Cuánto desplazar la lista para que el centro de la línea quede en el centro de la vista (D-148). */
+internal fun lyricCentreDelta(itemOffset: Int, itemSize: Int, viewportStart: Int, viewportEnd: Int): Int =
+    itemOffset + itemSize / 2 - (viewportStart + viewportEnd) / 2
 
 /** Las líneas se desvanecen arriba y abajo en vez de cortarse en seco. */
 private fun Modifier.fadeEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {

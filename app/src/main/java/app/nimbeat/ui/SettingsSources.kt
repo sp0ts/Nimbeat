@@ -51,6 +51,7 @@ import app.nimbeat.library.dropbox.DropboxConnector
 import app.nimbeat.library.dropbox.DropboxFolderListing
 import app.nimbeat.library.dropbox.DropboxSource
 import app.nimbeat.library.scan.ScanState
+import app.nimbeat.library.server.Servers
 
 /** Cuerpo de un submenú con su cabecera y el relleno de la maqueta. */
 @Composable
@@ -237,7 +238,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
             }
         }
         if (s.kind in SourceKind.SERVERS) item {
-            Text("La música la ordena el servidor: artista, álbum y portadas salen de él. Sus playlists se copian aquí y se actualizan solas (solo lectura).",
+            Text("La música la ordena el servidor: artista, álbum y portadas salen de él. Estas opciones son solo para este servidor.",
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
         if (s.kind !in SourceKind.SERVERS) item {
@@ -254,6 +255,8 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
                 }
             }
         }
+        if (s.kind in SourceKind.SERVERS) serverItems(library, s)
+        if (s.kind in SourceKind.NETWORK) item(key = "wifi" + s.id) { NetworkOptions(library, s) }
         if (s.kind !in SourceKind.SERVERS) item {
             val byFolders = s.organizeBy == Organize.FOLDERS
             OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.") {
@@ -283,6 +286,94 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
+    }
+}
+
+/** Ajustes propios de un servidor (D-146): calidad con Wi-Fi y con datos, me gusta, reproducciones, playlists y bibliotecas. */
+private fun androidx.compose.foundation.lazy.LazyListScope.serverItems(library: Library, s: SourceRow) {
+    val servers = library.servers
+    item(key = "quality" + s.id) {
+        if (!Servers.canConvert(s.kind)) {
+            OptionCard("Calidad", "Plex entrega siempre el archivo original: con datos móviles gasta lo mismo que con Wi-Fi.")
+            return@item
+        }
+        val labels = Servers.QUALITIES.map { if (it == 0) "Original" else "$it" }
+        var wifi by remember(s.id) { mutableIntStateOf(servers.quality(s.id, false)) }
+        var mobile by remember(s.id) { mutableIntStateOf(servers.quality(s.id, true)) }
+        OptionCard("Calidad", "El servidor puede convertir la canción a una versión más liviana antes de mandarla (kbps).") {
+            Text("Con Wi-Fi", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Segmented(labels, Servers.QUALITIES.indexOf(wifi).coerceAtLeast(0), { wifi = Servers.QUALITIES[it]; servers.setQuality(s.id, false, wifi) })
+            Text("Con datos móviles", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Segmented(labels, Servers.QUALITIES.indexOf(mobile).coerceAtLeast(0), { mobile = Servers.QUALITIES[it]; servers.setQuality(s.id, true, mobile) })
+            OptionNote(
+                (if (wifi == 0 && mobile == 0) "Siempre el archivo original, como está en el servidor (bit-perfect)."
+                 else "Con kbps, el servidor la convierte a Opus (o MP3 si no puede) y suena esa versión; queda en la caché. Si ya tienes el original en la caché, suena el original.") +
+                    " Las descargas son siempre el original."
+            )
+        }
+    }
+    if (Servers.canStar(s.kind)) item(key = "likes" + s.id) {
+        var on by remember(s.id) { mutableStateOf(servers.syncLikes(s.id)) }
+        OptionCard("Me gusta", null) {
+            SwitchLine("Sincronizar me gusta", if (s.kind == SourceKind.JELLYFIN) "Los favoritos de Jellyfin y los me gusta de Nimbeat van y vienen."
+                else "Las estrellas del servidor y los me gusta de Nimbeat van y vienen.", on, { on = it; servers.setSyncLikes(s.id, it) })
+            OptionNote(if (on) "Al marcar una canción aquí se marca en el servidor al instante (si no hay conexión, en la próxima actualización). Lo que marques o quites en otra app llega al actualizar. La primera vez se juntan los dos lados: no se quita nada."
+                       else "Los me gusta quedan solo en Nimbeat.")
+        }
+    }
+    item(key = "plays" + s.id) {
+        var on by remember(s.id) { mutableStateOf(servers.countPlays(s.id)) }
+        var lists by remember(s.id) { mutableStateOf(servers.copyPlaylists(s.id)) }
+        OptionCard("Reproducciones y playlists", null) {
+            SwitchLine("Contar reproducciones", "Lo que escuchas aquí suma en el servidor: historial, más escuchadas y Last.fm si el servidor lo tiene.",
+                on, { on = it; servers.setCountPlays(s.id, it) })
+            SwitchLine("Copiar playlists del servidor", if (lists) "Se copian aquí y se actualizan solas (solo lectura)." else "Apagado: se borraron las copias. Las del servidor no se tocan.",
+                lists, { lists = it; servers.setCopyPlaylists(s.id, it); if (it) library.scan(s.id) })
+        }
+    }
+    item(key = "folders" + s.id) { ServerFolders(library, s) }
+}
+
+/** Qué bibliotecas del servidor se traen. Las nuevas entran solas; el cambio se aplica al actualizar. */
+@Composable
+private fun ServerFolders(library: Library, s: SourceRow) {
+    val servers = library.servers
+    val folders by produceState<Result<List<app.nimbeat.library.server.ServerFolder>>?>(null, s.id) {
+        value = runCatching { servers.folders(s.id) }
+    }
+    var skip by remember(s.id) { mutableStateOf(servers.excludedFolders(s.id)) }
+    var changed by remember(s.id) { mutableStateOf(false) }
+    OptionCard("Bibliotecas del servidor", "Cuáles se traen a Nimbeat. Las que agregues después en el servidor entran solas.") {
+        val r = folders
+        when {
+            r == null -> Text("Leyendo las bibliotecas del servidor…", fontSize = 12.sp, color = Nb.muted)
+            r.isFailure -> Text("No se pudieron leer: ${r.exceptionOrNull()?.message ?: "sin conexión"}", fontSize = 12.sp, color = Nb.muted)
+            r.getOrThrow().size < 2 -> Text(if (r.getOrThrow().isEmpty()) "El servidor no separa la música en bibliotecas: se trae todo."
+                else "El servidor tiene una sola biblioteca de música: se trae entera.", fontSize = 12.sp, color = Nb.muted)
+            else -> {
+                r.getOrThrow().forEach { f ->
+                    SwitchLine(f.name, null, f.id !in skip, { on ->
+                        skip = if (on) skip - f.id else skip + f.id
+                        servers.setExcludedFolders(s.id, skip)
+                        changed = true
+                    })
+                }
+                if (r.getOrThrow().all { it.id in skip }) OptionNote("Con todas apagadas, no se trae ninguna canción de este servidor.")
+                if (changed) Actions { TextAction("Actualizar ahora", { changed = false; library.scan(s.id) }) }
+            }
+        }
+    }
+}
+
+/** Ajustes propios de una carpeta de red (D-146). */
+@Composable
+private fun NetworkOptions(library: Library, s: SourceRow) {
+    var on by remember(s.id) { mutableStateOf(library.network.wifiOnly(s.id, s.kind, s.root)) }
+    OptionCard("Conexión", null) {
+        SwitchLine("Solo con Wi-Fi", "Con datos móviles no se actualiza ni suena. Si la canción está en otra fuente, suena esa.", on,
+            { on = it; library.network.setWifiOnly(s.id, it) })
+        OptionNote(if (on) "Viene encendido si la dirección es de la red de la casa: con datos no se llega y solo se esperaría."
+                   else "También con datos móviles, si el equipo se puede alcanzar desde internet (gasta datos al escuchar).")
     }
 }
 

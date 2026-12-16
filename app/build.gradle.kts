@@ -28,8 +28,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.1.0-dev37"
+        versionCode = 38
+        versionName = "0.1.0-dev38"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         tidalKeys.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
@@ -51,6 +51,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Igual que en la biblioteca: SQLite de Robolectric en modo LEGACY (el nativo falla con UnsatisfiedLinkError).
+        unitTests.all { it.systemProperty("robolectric.sqliteMode", "LEGACY") }
     }
 
     compileOptions {

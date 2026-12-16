@@ -49,6 +49,7 @@ class NimbeatApp : Application() {
             }
         }
         recordPlays()
+        prepareNext()
         watchDownloads()
         watchWidgets()
         watchMqa()
@@ -105,6 +106,13 @@ class NimbeatApp : Application() {
      * Historial de escucha (fase 3d): una canción de la biblioteca cuenta como escuchada tras 30 s sonando (o la mitad, si
      * es más corta). Vive con el proceso, así que cuenta también con la pantalla cerrada.
      */
+    /** Con Wi-Fi, las dos canciones que vienen se bajan a la caché (D-147): si después se corta, suenan igual. */
+    private fun prepareNext() = MainScope().launch {
+        snapshotFlow { player.current?.key to player.upcoming(2).map { it.key } }.distinctUntilChanged().collectLatest {
+            library.prefetch(player.upcoming(2).mapNotNull { it.info })
+        }
+    }
+
     private fun recordPlays() = MainScope().launch {
         snapshotFlow { player.current?.takeIf { it.info != null } }.collectLatest { t ->
             val p = t?.info ?: return@collectLatest
