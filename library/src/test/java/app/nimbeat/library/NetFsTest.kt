@@ -102,6 +102,13 @@ class NetFsTest {
             subsystemFactories = listOf(SftpSubsystemFactory())
             fileSystemFactory = VirtualFileSystemFactory(root.toPath())
         }
+        if (sshd.keyExchangeFactories.isNullOrEmpty()) {
+            // Diagnóstico para la CI: qué proveedores hay y qué intercambios ve como disponibles el servidor de prueba.
+            val providers = java.security.Security.getProviders().joinToString { it.name }
+            val dh = org.apache.sshd.common.kex.BuiltinDHFactories.VALUES.joinToString { "${it.name}=${it.isSupported}" }
+            fail("Sin intercambios de claves. Proveedores: $providers. DH: $dh. Registrados por sshd: " +
+                org.apache.sshd.common.util.security.SecurityUtils.getRegisteredProviders())
+        }
         sshd.start()
         try {
             val address = NetAddress.parse("sftp://127.0.0.1:${sshd.port}/musica")

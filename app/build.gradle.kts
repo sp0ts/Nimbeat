@@ -52,7 +52,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Igual que en la biblioteca: SQLite de Robolectric en modo LEGACY (el nativo falla con UnsatisfiedLinkError).
-        unitTests.all { it.systemProperty("robolectric.sqliteMode", "LEGACY") }
+        unitTests.all {
+            it.systemProperty("robolectric.sqliteMode", "LEGACY")
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
+        }
     }
 
     compileOptions {
