@@ -101,6 +101,17 @@ class NetFsTest {
             subsystemFactories = listOf(SftpSubsystemFactory())
             fileSystemFactory = VirtualFileSystemFactory(root.toPath())
         }
+        // Lo que falle del lado del servidor, para el mensaje de error (sshd no deja registro en las pruebas).
+        val serverErrors = java.util.concurrent.CopyOnWriteArrayList<String>()
+        sshd.addSessionListener(object : org.apache.sshd.common.session.SessionListener {
+            override fun sessionException(session: org.apache.sshd.common.session.Session, t: Throwable) {
+                serverErrors += t.toString() + " ← " + (t.cause?.toString() ?: "")
+            }
+            override fun sessionNegotiationEnd(session: org.apache.sshd.common.session.Session, c: MutableMap<org.apache.sshd.common.kex.KexProposalOption, String>?,
+                s: MutableMap<org.apache.sshd.common.kex.KexProposalOption, String>?, n: MutableMap<org.apache.sshd.common.kex.KexProposalOption, String>?, r: Throwable?) {
+                if (r != null) serverErrors += "negociación: $r"
+            }
+        })
         if (sshd.keyExchangeFactories.isNullOrEmpty()) {
             // Diagnóstico para la CI: qué proveedores hay y qué intercambios ve como disponibles el servidor de prueba.
             val providers = java.security.Security.getProviders().joinToString { it.name }
@@ -112,7 +123,11 @@ class NetFsTest {
         try {
             val address = NetAddress.parse("sftp://127.0.0.1:${sshd.port}/musica")
             var seen: String? = null
-            SftpFs(address, "ana", "clave", null) { seen = it }.use(::checkFs)
+            try {
+                SftpFs(address, "ana", "clave", null) { seen = it }.use(::checkFs)
+            } catch (e: java.io.IOException) {
+                throw AssertionError("${e.message} · servidor: $serverErrors · KEX: ${sshd.keyExchangeFactories.map { it.name }}", e)
+            }
             assertNotNull(seen)
             // Con la huella guardada conecta igual.
             SftpFs(address, "ana", "clave", seen).use { assertEquals(1, it.folders("").second) }
