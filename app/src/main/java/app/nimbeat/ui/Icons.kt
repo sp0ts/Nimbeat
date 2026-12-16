@@ -80,6 +80,7 @@ object LineIcons {
     val Refresh = icon("actualizar", 1.9f, "M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4")
     val Image = icon("imagen", 1.8f, "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", circle(9f, 9f, 1.6f), "M20 16l-5-5-9 9")
     val Minus = icon("quitar", 2f, circle(12f, 12f, 9f), "M8 12h8")
+    val Download = icon("descargar", 1.9f, "M12 4v11", "M7 10l5 5 5-5", "M5 20h14")
     val Share = icon("compartir", 1.8f, "M12 15V4", "M8 8l4-4 4 4", "M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6")
     val Heart = icon("me gusta", 2f, "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z")
     val Unified = icon("biblioteca unificada", 2f, circle(6f, 5f, 2.2f), circle(6f, 19f, 2.2f), circle(18f, 12f, 2.2f), "M8 6.2c4 1.3 5 4 7.8 5.3M8 17.8c4-1.3 5-4 7.8-5.3")

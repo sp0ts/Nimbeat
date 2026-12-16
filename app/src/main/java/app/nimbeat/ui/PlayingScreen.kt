@@ -311,7 +311,9 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     }
     val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
     val fromColor = if (copy?.offline == true) Nb.phone else kindColor(kind)
-    val format = copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
+    // D-148: si suena una descarga convertida, el formato es el del archivo descargado (lo dice el motor).
+    val converted = copy?.offline == true && copy.offlineNote.contains(" · ")
+    val format = (if (converted) src?.codec?.uppercase(Locale.ROOT) else null) ?: copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
     val res = when {
         src?.dsd == true -> "DSD${src.dsdMultiple}"
         src != null -> "${src.bits}/${kilo(src.sampleRate)}"
@@ -319,7 +321,7 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         else -> null
     }
     val dsd = src?.dsd == true || format == "DSF" || format == "DFF"
-    val quality = copy?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
+    val quality = copy?.takeIf { !converted || src == null }?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
         ?: src?.let { qualityOf(it.sampleRate, it.bits, it.dsd, format, it.bitrate / 1000) }
     val (outName, outIcon) = liveOutput(player)
     val shape = RoundedCornerShape(14.dp)
@@ -393,7 +395,14 @@ internal fun sourceKindOf(track: Player.Track): String =
 
 /** "Dropbox · /Soda Stereo/Canción Animal", "Descargada de Dropbox · …", "Teléfono · Música/…", "Tidal · streaming, sin descarga". */
 private fun origin(track: Player.Track): String {
-    if (sourceKindOf(track) == SourceKind.TIDAL) return "Tidal · streaming, sin descarga"
+    val c0 = track.info?.copy
+    // D-148: la calidad de la descarga, si no es la original ("· Bajo espacio").
+    val note = c0?.offlineNote?.substringBefore(" · ")?.takeIf { c0.offline && it.isNotEmpty() && it != "Máxima" }?.let { " · $it" }.orEmpty()
+    if (sourceKindOf(track) == SourceKind.TIDAL) return if (c0?.offline == true) "Descargada de Tidal$note" else "Tidal · streaming, sin descarga"
+    return originOf(track) + note
+}
+
+private fun originOf(track: Player.Track): String {
     val c = track.info?.copy ?: return "Teléfono" + (track.folder.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
     val folder = "/" + c.path.substringBeforeLast('/', "")
     return when {

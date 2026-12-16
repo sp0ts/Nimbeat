@@ -370,6 +370,15 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
     // Playlists de tu cuenta de Tidal (D-132): se actualizan solas desde Tidal y no se editan aquí.
     val readOnly = p != null && PlaylistOrigin.readOnly(p.origin)
     val uiScope = rememberCoroutineScope()
+    // D-148: descargar la playlist en su calidad (si no tiene, la de Ajustes). Tidal solo con sesión.
+    val tidalState by library.tidal.state.collectAsState()
+    val downloadable = remember(looks, tidalState.connected) {
+        looks.filterValues { l -> l.copies.none { it.kind == SourceKind.LOCAL } &&
+            l.copies.any { it.cloud && (it.kind != SourceKind.TIDAL || tidalState.connected) || it.downloaded } }.keys.toList()
+    }
+    val downloadedCount = downloadable.count { t -> looks[t]?.copies?.any { it.downloaded } == true }
+    val ownQuality = p?.downloadQuality?.takeIf { it.isNotBlank() }?.let(app.nimbeat.library.DownloadQuality::of)
+    var downloadAsk by remember { mutableStateOf(false) }
     val duplicate = { uiScope.launch { actions.open(Page.PlaylistEdit(pl.duplicate(id))) }; Unit }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -446,7 +455,10 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
         }
         if (list.isNotEmpty()) item(key = "coverage") {
             CoverageCard(list, looks, missing, onlyMissing, { onlyMissing = !onlyMissing }, ruleLabel(rule.mode, rule.order, sources, playlist = true),
-                rule.mode != CopyMode.SETTINGS, online, p?.remoteTotal, p?.origin.orEmpty()) { ruleDialog = true }
+                rule.mode != CopyMode.SETTINGS, online, p?.remoteTotal, p?.origin.orEmpty(), onChangeRule = { ruleDialog = true },
+                download = if (downloadable.isEmpty()) null else DownloadLine(downloadedCount, downloadable.size,
+                    (ownQuality ?: library.downloadQuality).label, ownQuality != null, onDownload = { downloadAsk = true },
+                    onRemove = { uiScope.launch { library.downloads.remove(withContext(Dispatchers.IO) { library.dao.tracks(downloadable) }) } }))
         }
         if (list.isEmpty() && !readOnly) item {
             NbCard(Modifier.padding(16.dp), spacing = 8.dp) {
@@ -464,6 +476,8 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
                 onPin = { instanceId -> library.pinPlaylistItem(item.id, instanceId) })
         }
     }
+    if (downloadAsk) DownloadDialogHost(library, "Descargar la playlist", downloadable, ownQuality ?: library.downloadQuality,
+        onClose = { downloadAsk = false }, remember = { q -> library.setPlaylistDownloadQuality(id, q) })
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false }, containerColor = Nb.surface,
         title = { Text("¿Borrar \"${p?.name.orEmpty()}\"?", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
@@ -484,6 +498,7 @@ private fun ids0(trackIds: List<Long>) = trackIds.distinct()
 private fun CoverageCard(
     list: List<PlaylistItemRow>, looks: Map<Long, Library.TrackLook>, missing: Int, onlyMissing: Boolean, onToggleMissing: () -> Unit,
     rule: String, custom: Boolean, online: Boolean, remoteTotal: Int?, origin: String, onChangeRule: () -> Unit,
+    download: DownloadLine? = null,
 ) {
     val tiers = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.quality()?.tier }
     val counts = listOf(
@@ -526,6 +541,22 @@ private fun CoverageCard(
             Text("Cambiar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Cambiar qué copia suena en esta playlist", onClick = onChangeRule).padding(4.dp))
         }
+        download?.let { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(LineIcons.Download, null, tint = if (d.done > 0) Nb.accent else Nb.soft, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (d.done == 0) "Sin descargar" else "Descargadas ${thousands(d.done)} de ${thousands(d.total)}", fontSize = 12.sp,
+                        lineHeight = 16.sp, color = Nb.soft)
+                    Text(d.quality + if (d.own) "" else " · por defecto", fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1,
+                        color = if (d.own) Nb.text else Nb.muted, fontWeight = if (d.own) FontWeight.Bold else FontWeight.Normal)
+                }
+                if (d.done > 0) Text("Quitar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Quitar las descargas de esta playlist", onClick = d.onRemove).padding(4.dp))
+                Text("Descargar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Descargar la playlist", onClick = d.onDownload).padding(4.dp))
+            }
+        }
         // D-147: sin conexión solo suenan las copias del teléfono (y las descargadas); el resto se ve atenuado y se salta.
         if (!online) {
             val found = list.mapNotNull { it.trackId }
@@ -537,6 +568,9 @@ private fun CoverageCard(
             OptionNote("${originName(origin)} dice que tiene ${thousands(remoteTotal)} canciones, pero su página mostró menos.")
     }
 }
+
+/** La línea de descargas de la tarjeta de la playlist (D-148): cuántas hay, en qué calidad y los botones. */
+internal class DownloadLine(val done: Int, val total: Int, val quality: String, val own: Boolean, val onDownload: () -> Unit, val onRemove: () -> Unit)
 
 @Composable
 private fun Legend(label: String, color: Color, n: Int) {
@@ -642,7 +676,7 @@ private fun CopyPill(c: Library.TrackCopy, onPin: ((Long?) -> Unit)? = null) {
             .then(if (onPin != null) Modifier.clickable(onClickLabel = "Opciones de la copia de ${c.source}") { menu = true } else Modifier)
             .padding(horizontal = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "${c.source}, $detail" + (if (c.plays) ", es la que suena" else "") +
-                (if (c.pinned) ", fijada en esta playlist" else "") + (if (c.downloaded) ", descargada" else "") },
+                (if (c.pinned) ", fijada en esta playlist" else "") + (if (c.downloaded) ", descargada" + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " en $it" }.orEmpty() else "") },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (c.pinned) Icon(LineIcons.Lock, null, tint = if (c.plays) Nb.accent else Nb.soft, modifier = Modifier.size(10.dp))

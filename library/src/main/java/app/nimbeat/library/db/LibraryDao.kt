@@ -73,6 +73,8 @@ data class ArtistCover(val artistId: Long, val artPath: String)
 /** Lo necesario para buscar un artista en internet. */
 data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
+/** Lo descargado de una calidad (D-148): "" es lo de antes de la dev40 (el original). */
+data class OfflineQualityUsage(val quality: String, val files: Int, val bytes: Long)
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
     val organizeBy: String, val coverFrom: String, val label: String? = null, val account: String = "",
@@ -298,13 +300,18 @@ interface LibraryDao {
     @Query("SELECT * FROM offline WHERE instanceId IN (:instanceIds)") fun offlineOf(instanceIds: List<Long>): List<OfflineEntity>
     @Query("SELECT * FROM offline WHERE instanceId = :instanceId") fun offline(instanceId: Long): OfflineEntity?
     @Query("SELECT path FROM offline") fun offlinePaths(): List<String>
+    @Query("SELECT o.* FROM offline o JOIN instances i ON i.id = o.instanceId JOIN sources s ON s.id = i.sourceId WHERE s.kind = :kind")
+    fun offlineOfKind(kind: String): List<OfflineEntity>
+    @Query("SELECT * FROM offline") fun allOffline(): List<OfflineEntity>
+    @Query("UPDATE offline SET checkedAt = :at WHERE instanceId = :instanceId") fun setOfflineChecked(instanceId: Long, at: Long)
     /** Pistas con al menos una copia descargada vigente. */
     @Query("SELECT DISTINCT i.trackId FROM offline o JOIN instances i ON i.id = o.instanceId WHERE o.rev = i.rev AND i.trackId IS NOT NULL")
     fun offlineTrackIds(): Flow<List<Long>>
     @Query("SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline") fun offlineUsage(): Flow<OfflineUsage>
-    /** Pistas del álbum que tienen alguna copia en la nube propia (las que tiene sentido descargar; Tidal no se descarga). */
-    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind NOT IN ('LOCAL', 'TIDAL')")
-    fun albumCloudTrackIds(albumId: Long): Flow<List<Long>>
+    @Query("SELECT quality, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM offline GROUP BY quality") fun offlineByQuality(): Flow<List<OfflineQualityUsage>>
+    /** Pistas del álbum que tienen alguna copia en la nube (las que tiene sentido descargar); Tidal solo con sesión (D-148). */
+    @Query("SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId JOIN tracks t ON t.id = i.trackId WHERE t.albumId = :albumId AND s.kind != 'LOCAL' AND (s.kind != 'TIDAL' OR :tidal)")
+    fun albumCloudTrackIds(albumId: Long, tidal: Boolean = false): Flow<List<Long>>
 
     // ------------------------------------------------------------------ playlists (fase 6)
 

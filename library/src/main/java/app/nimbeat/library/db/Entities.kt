@@ -167,6 +167,12 @@ data class OfflineEntity(
     val rev: String,
     val size: Long,
     val addedAt: Long,
+    /** D-148: la calidad pedida ("max", "mid", "low"; vacío = máxima, de antes de la dev40). */
+    @ColumnInfo(defaultValue = "") val quality: String = "",
+    /** Cómo quedó el archivo ("FLAC 16/48", "Opus 160"…); vacío = como el original. */
+    @ColumnInfo(defaultValue = "") val format: String = "",
+    /** Última vez que se confirmó que se puede seguir teniendo (Tidal: cada 30 días); 0 = [addedAt]. */
+    @ColumnInfo(defaultValue = "0") val checkedAt: Long = 0,
 )
 
 /**

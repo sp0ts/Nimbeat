@@ -233,7 +233,9 @@ internal fun copyLine(p: app.nimbeat.library.Playable): String? = p.copy?.let { 
     }
     val q = qualityOf(c.sampleRate, c.bitDepth, c.format == "DSF" || c.format == "DFF", c.format, c.bitrateKbps)
     val tidalQ = if (c.sourceKind == SourceKind.TIDAL && !c.offline) android.net.Uri.parse(p.uri).getQueryParameter("q")?.let(TidalQuality::label) else null
-    listOfNotNull(where, tidalQ ?: listOfNotNull(c.format.takeIf { it.isNotEmpty() }, q?.detail?.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() })
+    // D-148: una descarga convertida dice en qué quedó ("Descargada · Opus 160"), no el formato del original.
+    val converted = c.offlineNote.substringAfter(" · ", "").takeIf { c.offline && it.isNotEmpty() }
+    listOfNotNull(where, converted ?: tidalQ ?: listOfNotNull(c.format.takeIf { it.isNotEmpty() }, q?.detail?.takeIf { it.isNotEmpty() }).joinToString(" ").takeIf { it.isNotEmpty() })
         .joinToString(" · ")
 }
 

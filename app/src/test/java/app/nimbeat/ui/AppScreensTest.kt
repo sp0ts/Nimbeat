@@ -906,6 +906,71 @@ class AppScreensTest {
         shot("64-menu-cancion-buscar")
     }
 
+    /**
+     * Calidades de descarga (D-148): el diálogo al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
+     * (la calidad por defecto, lo descargado por calidad y "Convertir lo descargado") y la línea de la playlist.
+     */
+    @Test fun downloadQualityScreens() {
+        val library = sampleLibrary()
+        library.converter = null
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.allTracks().first().sortedBy { it.number }.map { it.id } }
+        runBlocking { library.playlists.create("Para el auto", ids) }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca")
+        tap("Álbumes")
+        scrollTo("Canción Animal")
+        tap("Canción Animal")
+        tap("Descargar")
+        see("Descargar el álbum")
+        see("Intermedia")
+        see("Bajo espacio")
+        seeSome("3 canciones por bajar")
+        shot("70-descargar-calidad")
+        tap("Bajo espacio")
+        val confirm = compose.onAllNodes(hasText("Descargar") and hasClickAction())
+        confirm[confirm.fetchSemanticsNodes().size - 1].performClick()
+        compose.waitForIdle()
+        // Se pusieron en la cola (aquí no hay Dropbox de verdad: se dan por bajadas en Máxima a mano).
+        compose.waitUntil(15000) { library.downloads.state.value.let { it.queued > 0 || it.failed > 0 } }
+        compose.waitUntil(30000) { library.downloads.state.value.queued == 0 }
+        val cache = compose.activity.cacheDir
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.allTracks().first().forEach { t ->
+                val i = library.dao.instancesOf(t.id).first()
+                val f = java.io.File(cache, "dl-${i.id}.flac").apply { writeBytes(ByteArray(1000)) }
+                library.dao.insertOffline(app.nimbeat.library.db.OfflineEntity(i.id, f.path, i.rev, f.length(), 0, quality = "max"))
+            }
+        }
+        back()
+
+        // La playlist: cuántas hay descargadas y en qué calidad.
+        tap("Playlists")
+        scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
+        tap("Para el auto")
+        seeSome("Descargadas 3 de 3"); seeSome("Máxima · por defecto")
+        shot("71-playlist-descargas")
+        back()
+
+        // Ajustes › Descargas: elegir Bajo espacio ofrece pasar lo descargado.
+        tab("Ajustes")
+        val node = hasText("Descargas y caché") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(node)
+        compose.onAllNodes(node)[0].performClick()
+        compose.waitForIdle()
+        see("Calidad de las descargas")
+        tap("Bajo espacio")
+        assertEquals(app.nimbeat.library.DownloadQuality.LOW, library.downloadQuality)
+        seeSome("Opus 160 kbps")
+        scrollTo("Convertir lo descargado a Bajo espacio")
+        shot("72-ajustes-descargas")
+        tap("Convertir lo descargado a Bajo espacio")
+        see("¿Pasar todo a Bajo espacio?")
+        shot("73-convertir-descargas")
+        tap("Cancelar")
+    }
+
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */
     @Test fun serverAndNetworkPages() {
         val library = sampleLibrary()

@@ -11,7 +11,7 @@ Reproductor para Android centrado en bibliotecas en la nube y servidores propios
 
 Requisitos: JDK 21, Android SDK 36, NDK 28.2.13676358 y CMake 3.31.6. Crea `local.properties` con `sdk.dir=...`.
 
-FFmpeg y libsoxr se compilan una vez desde su código fuente (unos minutos). Quedan en `engine/ffmpeg/out/` y `engine/soxr/out/`, que no se suben al repositorio. libsoxr necesita `cmake` en el `PATH` (el del SDK sirve):
+FFmpeg (con libopus, desde la dev40 también necesita `cmake` en el `PATH`) y libsoxr se compilan una vez desde su código fuente (unos minutos). Si cambia `engine/ffmpeg/build.sh` hay que volver a compilarlo. Quedan en `engine/ffmpeg/out/` y `engine/soxr/out/`, que no se suben al repositorio. libsoxr necesita `cmake` en el `PATH` (el del SDK sirve):
 
 ```bash
 ANDROID_HOME=/ruta/al/sdk engine/ffmpeg/build.sh all
@@ -34,6 +34,7 @@ engine/src/test/cpp/run.sh
 ## Licencias de terceros
 
 - [FFmpeg](https://ffmpeg.org) 8.0.4 (libavcodec, libavformat, libavutil, libswresample): LGPL 2.1 o posterior. Se compila sin componentes GPL ni *nonfree* y se enlaza de forma dinámica (bibliotecas `.so` separadas dentro del APK). El código fuente se obtiene del repositorio oficial con la etiqueta indicada en `engine/ffmpeg/build.sh`, que también contiene la configuración exacta usada.
+- [libopus](https://opus-codec.org) 1.5.2 (codificador de las descargas en Bajo espacio, D-148): BSD de 3 cláusulas. Se compila estática dentro de `libavcodec.so` con `engine/ffmpeg/build.sh`.
 - [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3 (remuestreo): LGPL 2.1 o posterior. Se enlaza de forma dinámica (`libsoxr.so` dentro del APK). El código fuente y la configuración están en `engine/soxr/build.sh`.
 - Lector de etiquetas (`library/src/main/java/app/nimbeat/library/tags/`) y respaldo por ruta (`PathTags.kt`): portados de [Mod Aurora](https://github.com/sp0ts/ModAurora), fork de [Aurora](https://github.com/nessli420/aurora), Apache 2.0. Cada archivo portado lo indica en su encabezado. Cambios de Nimbeat: DFF, ISRC, MusicBrainz (UFID) y otro paquete.
 - Cliente de Dropbox (`library/src/main/java/app/nimbeat/library/dropbox/DropboxAuth.kt` y `DropboxClient.kt`): portado de Mod Aurora, Apache 2.0, con la misma indicación en el encabezado.
