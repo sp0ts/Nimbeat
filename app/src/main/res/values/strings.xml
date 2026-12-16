@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nimbeat</string>
+    <string name="notification_channel">Reproducción</string>
+    <string name="widget_small_desc">Lo que suena, con controles</string>
+    <string name="widget_large_desc">Lo que suena, con portada grande y controles</string>
+</resources>

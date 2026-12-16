@@ -1,0 +1,348 @@
+package app.nimbeat.library
+
+import androidx.test.core.app.ApplicationProvider
+import app.nimbeat.library.db.PlaylistOrigin
+import app.nimbeat.library.db.SourceEntity
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.scan.LibrarySource
+import app.nimbeat.library.scan.Listing
+import app.nimbeat.library.scan.Scanner
+import app.nimbeat.library.scan.SourceFile
+import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.library.tidal.TAlbum
+import app.nimbeat.library.tidal.TStream
+import app.nimbeat.library.tidal.TTrack
+import app.nimbeat.library.tidal.TidalKeys
+import app.nimbeat.library.tidal.TidalMedia
+import app.nimbeat.library.tidal.TidalQuality
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
+
+/** Tidal (D-132) contra un servidor simulado: login con código, sincronización, me gusta en las dos direcciones y DASH. */
+@RunWith(RobolectricTestRunner::class)
+class TidalTest {
+    private lateinit var server: MockWebServer
+    private val requests = ConcurrentLinkedQueue<RecordedRequest>()
+    @Volatile private var favTracks = listOf(1L)
+    @Volatile private var playlistUpdated = "2026-01-01"
+
+    private fun track(id: Long, title: String, album: Long, albumTitle: String, n: Int, isrc: String, quality: String = "HI_RES_LOSSLESS") =
+        JSONObject().put("id", id).put("title", title).put("trackNumber", n).put("volumeNumber", 1).put("duration", 200)
+            .put("isrc", isrc).put("audioQuality", quality).put("streamReady", true).put("allowStreaming", true)
+            .put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo")))
+            .put("album", JSONObject().put("id", album).put("title", albumTitle).put("cover", JSONObject.NULL))
+            .put("mediaMetadata", JSONObject().put("tags", JSONArray().put("LOSSLESS").apply { if (quality.startsWith("HI")) put("HIRES_LOSSLESS") }))
+
+    private val tracks = mapOf(
+        1L to track(1, "Persiana Americana", 10, "Signos", 3, "ARF018600003"),
+        2L to track(2, "Prófugos", 10, "Signos", 1, "ARF018600001", quality = "LOSSLESS"),
+        31L to track(31, "En la Ciudad de la Furia", 100, "Doble Vida", 1, "ARF018800001"),
+        32L to track(32, "Corazón Delator", 100, "Doble Vida", 2, "ARF018800002"),
+        41L to track(41, "Zoom", 300, "Sueño Stereo", 1, "ARF019500001"),
+        51L to track(51, "Ella usó mi cabeza", 200, "Sueño Stereo", 2, "ARF019500002"),
+    )
+
+    private fun page(items: List<JSONObject>) = JSONObject().put("items", JSONArray(items)).put("totalNumberOfItems", items.size).toString()
+    private fun ok(body: String) = MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+
+    @Before fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.endsWith("/auth/device_authorization") -> ok(JSONObject().put("deviceCode", "dc").put("userCode", "ABCDE")
+                        .put("verificationUriComplete", "link.tidal.com/ABCDE").put("expiresIn", 60).put("interval", 1).toString())
+                    path.endsWith("/auth/token") -> ok(JSONObject().put("access_token", "tok").put("refresh_token", "ref")
+                        .put("token_type", "Bearer").put("expires_in", 3600).toString())
+                    path.endsWith("/v1/sessions") -> ok(JSONObject().put("userId", 7).put("countryCode", "CL").put("sessionId", "s").toString())
+                    path.endsWith("/favorites/tracks") && request.method == "GET" ->
+                        ok(page(favTracks.map { JSONObject().put("item", tracks.getValue(it)) }))
+                    path.endsWith("/favorites/tracks") && request.method == "POST" -> ok("{}")
+                    path.contains("/favorites/tracks/") && request.method == "DELETE" -> ok("")
+                    path.endsWith("/favorites/albums") -> ok(page(listOf(JSONObject().put("item", JSONObject().put("id", 100)
+                        .put("title", "Doble Vida").put("numberOfTracks", 2).put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo")))))))
+                    path.endsWith("/favorites/artists") || path.endsWith("/favorites/playlists") -> ok(page(emptyList()))
+                    path.endsWith("/users/7/playlists") -> ok(page(listOf(JSONObject().put("uuid", "p1").put("title", "Viaje")
+                        .put("lastUpdated", playlistUpdated).put("numberOfTracks", 2))))
+                    path.endsWith("/playlists/p1/items") -> ok(page(listOf(2L, 1L).map { JSONObject().put("type", "track").put("item", tracks.getValue(it)) }))
+                    path.endsWith("/albums/100/tracks") -> ok(page(listOf(tracks.getValue(31), tracks.getValue(32))))
+                    path.endsWith("/albums/200/tracks") -> ok(page(listOf(tracks.getValue(51))))
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+    }
+
+    @After fun tearDown() = server.shutdown()
+
+    @Test fun loginSyncAndLikesBothWays() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "pkce", "pkcesecret"),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            // Una copia propia de "Prófugos" en el teléfono: debe sonar esa y no la de Tidal (D-53).
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://x"))
+            val bytes = flac("TITLE=Prófugos", "ARTIST=Soda Stereo", "ALBUM=Signos", "TRACKNUMBER=1", seconds = 200)
+            Scanner(library.db, ArtStore(context)).scan(phone, object : LibrarySource {
+                override val concurrency = 1
+                override suspend fun list(onFound: (Int) -> Unit) =
+                    Listing(listOf(SourceFile("a", "content://x/a.flac", "Soda Stereo/Signos/01 - Prófugos.flac", bytes.size.toLong(), "1")), emptyList())
+                override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T =
+                    block(RangeReader(bytes.size.toLong()) { o, l -> bytes.copyOfRange(o.toInt(), (o + l).toInt()) })
+                override suspend fun image(file: SourceFile, max: Int): ByteArray? = null
+            }) {}
+
+            val tidal = library.tidal
+            assertTrue(tidal.state.value.available)
+            val login = tidal.startDeviceLogin()
+            assertEquals("ABCDE", login.userCode)
+            assertEquals("https://link.tidal.com/ABCDE", login.url)
+            tidal.awaitDeviceLogin(login)
+            tidal.syncNow()?.join()
+            tidal.sync()
+
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            assertEquals(setOf("1", "2", "31", "32"), library.dao.sourceInstances(sid).map { it.location }.toSet())
+            // Persiana Americana tiene me gusta en Tidal: también en Nimbeat.
+            val persiana = library.dao.trackOf(sid, "1")!!
+            assertTrue(library.dao.likedFlow(persiana).first())
+            // Hi-Res: 24 bits, frecuencia desconocida hasta reproducir.
+            val hires = library.dao.instance(sid, "31")!!
+            assertEquals(24, hires.bitDepth); assertEquals("FLAC", hires.format)
+
+            // Prófugos: la del teléfono y la de Tidal son la misma canción; suena la del teléfono.
+            val profugos = library.dao.trackOf(sid, "2")!!
+            assertEquals(2, library.dao.instancesOf(profugos).size)
+            assertEquals("content://x/a.flac", library.playablesOf(listOf(profugos)).single().uri)
+            assertTrue(library.playablesOf(listOf(persiana)).single().uri.startsWith("tidal://$sid/1"))
+
+            // La playlist de la cuenta queda de solo lectura, con sus dos canciones encontradas.
+            val mirror = library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single()
+            assertEquals("Viaje", mirror.name)
+            assertTrue(library.dao.playlistItemEntities(mirror.id).all { it.matchKey != null })
+            assertTrue(PlaylistOrigin.readOnly(mirror.origin))
+            library.playlists.add(mirror.id, listOf(persiana))
+            Thread.sleep(300)
+            assertEquals(2, library.dao.playlistItemEntities(mirror.id).size)
+            val copy = library.playlists.duplicate(mirror.id)
+            assertEquals(PlaylistOrigin.NIMBEAT, library.dao.playlist(copy)!!.origin)
+
+            // Nimbeat → Tidal: me gusta en "Corazón Delator" se envía a la cuenta.
+            requests.clear()
+            library.setLiked(library.dao.trackOf(sid, "32")!!, true).join()
+            val post = waitFor { requests.firstOrNull { it.method == "POST" && it.path!!.contains("/favorites/tracks") } }
+            assertEquals("trackIds=32", post.body.readUtf8())
+
+            // Tidal → Nimbeat: se quitó el me gusta de Persiana Americana en Tidal. Sigue en la biblioteca (está en la
+            // playlist Viaje) pero sin me gusta, y el registro lo anota.
+            favTracks = listOf(32L)
+            tidal.sync()
+            assertFalse(library.dao.likedFlow(persiana).first())
+            assertNotNull(library.dao.trackOf(sid, "1"))
+            val log = library.dao.tidalChanges(10).first()
+            assertTrue(log.any { !it.outbound && !it.on && it.ref == "1" })
+            assertTrue(log.any { it.outbound && it.on && it.ref == "32" && !it.pending })
+            assertEquals(1, tidal.state.value.tracks)
+
+            // Quitar Tidal: sale lo que solo estaba en Tidal; la copia del teléfono queda.
+            library.remove(sid).join()
+            assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).isEmpty())
+            assertEquals(1, library.dao.instancesOf(profugos).size)
+            assertFalse(tidal.state.first { !it.connected }.connected)
+        } finally {
+            library.db.close()
+        }
+    }
+
+    /** D-143: agregar de Tidal a la biblioteca sin me gusta; D-144: metadatos; D-145: qué falta revisar de MQA. */
+    @Test fun keepWithoutLikeDetailsAndMqaPending() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "pkce", "pkcesecret"),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://x"))
+            val bytes = flac("TITLE=Prófugos", "ARTIST=Soda Stereo", "ALBUM=Signos", "TRACKNUMBER=1", seconds = 200)
+            Scanner(library.db, ArtStore(context)).scan(phone, object : LibrarySource {
+                override val concurrency = 1
+                override suspend fun list(onFound: (Int) -> Unit) =
+                    Listing(listOf(SourceFile("a", "content://x/a.flac", "Soda Stereo/Signos/01 - Prófugos.flac", bytes.size.toLong(), "1")), emptyList())
+                override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T =
+                    block(RangeReader(bytes.size.toLong()) { o, l -> bytes.copyOfRange(o.toInt(), (o + l).toInt()) })
+                override suspend fun image(file: SourceFile, max: Int): ByteArray? = null
+            }) {}
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            tidal.sync()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+
+            // Una canción y un álbum del catálogo, a la biblioteca sin me gusta: no se manda nada a Tidal.
+            requests.clear()
+            assertEquals(1, tidal.keepTracks(listOf(TTrack.from(tracks.getValue(41))!!)))
+            val album = TAlbum.from(JSONObject().put("id", 200).put("title", "Sueño Stereo").put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo"))))!!
+            assertEquals(1, tidal.keepAlbum(album, listOf(TTrack.from(tracks.getValue(51))!!)))
+            assertTrue(requests.none { it.method == "POST" || it.method == "PUT" })
+            val zoom = library.dao.trackOf(sid, "41")!!
+            assertNotNull(library.dao.trackOf(sid, "51"))
+            assertFalse(library.dao.likedFlow(zoom).first())
+            assertEquals(setOf(41L), tidal.kept.value.tracks); assertEquals(setOf(200L), tidal.kept.value.albums)
+
+            // La sincronización las respeta aunque no estén en tus favoritos.
+            tidal.sync()
+            assertNotNull(library.dao.trackOf(sid, "41")); assertNotNull(library.dao.trackOf(sid, "51"))
+
+            // Información de la canción: etiquetas y su copia de Tidal.
+            val d = library.songDetails(zoom)!!
+            assertEquals("Zoom", d.track.title)
+            assertEquals(SourceKind.TIDAL, d.copies.single().sourceKind)
+            // Prófugos: la del teléfono va primero (es la que suena).
+            val profugos = library.dao.trackOf(sid, "2")!!
+            assertEquals(SourceKind.LOCAL, library.songDetails(profugos)!!.copies.first().sourceKind)
+
+            // Quitar lo agregado: sale en la siguiente sincronización.
+            tidal.unkeep(trackIds = listOf(41L))?.join()
+            tidal.sync()
+            assertNull(library.dao.trackOf(sid, "41"))
+            assertNotNull(library.dao.trackOf(sid, "51"))
+
+            // MQA pendiente: la copia FLAC del teléfono sí (Tidal nunca); al guardar su análisis ya no.
+            val pending = library.dao.mqaPending(all = false, skip = emptyList(), limit = 10)
+            assertEquals(listOf(SourceKind.LOCAL), pending.map { it.kind })
+            val inst = pending.single()
+            library.dao.insertAnalysis(app.nimbeat.library.db.AnalysisEntity(inst.id, inst.rev, 0, 0, false, false, false, false, 0, 0, 1))
+            assertTrue(library.dao.mqaPending(all = true, skip = emptyList(), limit = 10).isEmpty())
+            assertEquals(0, library.dao.mqaPendingCount())
+        } finally {
+            library.db.close()
+        }
+    }
+
+    // ------------------------------------------------------------------ Hi-Res por DASH
+
+    private fun fixture(name: String) = javaClass.classLoader!!.getResourceAsStream("tidal-dash/$name")!!.readBytes()
+
+    /** Sirve el inicio y los segmentos (con Range) y devuelve el MPD con direcciones absolutas. */
+    private fun serveDash(stripIndex: Boolean): String {
+        val segs = (1..3).associate { n -> "/seg-$n.mp4" to fixture("seg-$n.mp4").let { if (stripIndex) stripSidx(it) else it } }
+        val files = segs + ("/init.mp4" to fixture("init.mp4"))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val data = files[request.requestUrl!!.encodedPath] ?: return MockResponse().setResponseCode(404)
+                val range = request.getHeader("Range") ?: return MockResponse().setBody(Buffer().write(data))
+                val (a, b) = range.removePrefix("bytes=").split('-')
+                val from = a.toInt(); val to = if (b.isEmpty()) data.size - 1 else minOf(b.toInt(), data.size - 1)
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-$to/${data.size}")
+                    .setBody(Buffer().write(data.copyOfRange(from, to + 1)))
+            }
+        }
+        return String(fixture("out.mpd")).replace("initialization=\"init.mp4\"", "initialization=\"${server.url("/init.mp4")}\"")
+            .replace("media=\"seg-\$Number\$.mp4\"", "media=\"${server.url("/seg-")}\$Number\$.mp4\"")
+    }
+
+    /** Un segmento como los de Tidal sin índice propio: se le quita la caja `sidx`. */
+    private fun stripSidx(seg: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        var at = 0
+        while (at + 8 <= seg.size) {
+            val size = java.nio.ByteBuffer.wrap(seg, at, 4).int
+            if (String(seg, at + 4, 4, Charsets.ISO_8859_1) != "sidx") out.write(seg, at, size)
+            at += size
+        }
+        return out.toByteArray()
+    }
+
+    private fun readAll(media: TidalMedia, from: Long): ByteArray = runBlocking {
+        val out = ByteArrayOutputStream()
+        media.fetcher.fetch(from) { it.copyTo(out) }
+        out.toByteArray()
+    }
+
+    private fun checkDash(stripIndex: Boolean): Unit = runBlocking(Dispatchers.IO) {
+        val mpd = serveDash(stripIndex)
+        val media = TidalMedia.prepare(OkHttpClient(), TStream.Dash(mpd, "flac", 24, 96_000, TidalQuality.HI_RES)) { error("no caduca") }
+        val all = readAll(media, 0)
+        assertEquals(media.size, all.size.toLong())
+        assertEquals("mp4", media.ext)
+        // Desde la mitad (un seek): lo mismo que el final del archivo entero.
+        val mid = media.size / 2 + 123
+        assertArrayEquals(all.copyOfRange(mid.toInt(), all.size), readAll(media, mid))
+        val init = fixture("init.mp4")
+        assertArrayEquals(init, all.copyOfRange(0, init.size))
+        // Sin índice en los segmentos se agrega uno global justo después del inicio.
+        assertEquals(stripIndex, String(all, init.size + 4, 4, Charsets.ISO_8859_1) == "sidx")
+        // Si hay FFmpeg en la máquina: el audio decodificado es idéntico al FLAC original.
+        val ffmpeg = listOf("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg").firstOrNull { File(it).canExecute() }
+        assumeTrue("sin ffmpeg", ffmpeg != null)
+        val dir = createTempDir()
+        val file = File(dir, "tidal.mp4").apply { writeBytes(all) }
+        val ref = File(dir, "ref.flac").apply { writeBytes(fixture("ref.flac")) }
+        fun md5(f: File): String {
+            val p = ProcessBuilder(ffmpeg, "-v", "error", "-i", f.path, "-map", "0:a", "-f", "md5", "-").redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText()
+            p.waitFor(30, TimeUnit.SECONDS)
+            return text.trim()
+        }
+        assertEquals(md5(ref), md5(file))
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test fun dashWithSegmentIndex() = checkDash(stripIndex = false)
+    @Test fun dashWithoutSegmentIndex() = checkDash(stripIndex = true)
+
+    @Test fun directStreamRefreshesExpiredUrl() = runBlocking(Dispatchers.IO) {
+        val data = ByteArray(300_000) { (it % 251).toByte() }
+        var calls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                // La primera dirección caduca después de pedir el tamaño.
+                if (path == "/old.flac" && calls++ > 0) return MockResponse().setResponseCode(403)
+                val range = request.getHeader("Range")!!
+                val (a, b) = range.removePrefix("bytes=").split('-')
+                val from = a.toInt(); val to = if (b.isEmpty()) data.size - 1 else b.toInt()
+                return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $from-$to/${data.size}")
+                    .setBody(Buffer().write(data.copyOfRange(from, to + 1)))
+            }
+        }
+        val fresh = TStream.Direct(server.url("/new.flac").toString(), "flac", 16, 44_100, TidalQuality.LOSSLESS)
+        val media = TidalMedia.prepare(OkHttpClient(), TStream.Direct(server.url("/old.flac").toString(), "flac", 16, 44_100, TidalQuality.LOSSLESS)) { fresh }
+        assertEquals(300_000L, media.size)
+        assertEquals("flac", media.ext)
+        assertArrayEquals(data.copyOfRange(1000, data.size), readAll(media, 1000))
+    }
+
+    private fun <T : Any> waitFor(block: () -> T?): T {
+        val end = System.currentTimeMillis() + 5000
+        while (System.currentTimeMillis() < end) { block()?.let { return it }; Thread.sleep(50) }
+        throw AssertionError("no llegó a tiempo")
+    }
+}

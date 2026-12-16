@@ -1,0 +1,55 @@
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace nimbeat {
+
+enum class StreamKind { Pcm, Dsd };
+
+// Formato tal como viene en el archivo.
+struct SourceFormat {
+    StreamKind kind = StreamKind::Pcm;
+    uint32_t sampleRate = 0;     // PCM: Hz. DSD: frecuencia de bits por canal (2.822.400 para DSD64).
+    uint32_t channels = 0;
+    uint32_t bitsPerSample = 0;  // PCM: bits válidos. DSD: 1.
+    uint64_t totalFrames = 0;    // PCM: frames. DSD: bytes por canal (8 bits DSD cada uno).
+    uint32_t bitrate = 0;        // bits por segundo según el archivo (0 si no se conoce).
+    bool floatSource = false;
+    bool lossless = true;        // false para MP3, AAC, Opus, Vorbis (el decodificador entrega float: se pasa a 32 bits).
+    std::string codec;
+    // ReplayGain de las etiquetas (NAN si no hay). Picos lineales (0 si no hay).
+    double rgTrackGain = NAN, rgAlbumGain = NAN, rgTrackPeak = 0, rgAlbumPeak = 0;
+};
+
+// Cómo se envía DSD al DAC.
+enum class DsdMode : int {
+    DoP = 0,              // DSD sobre PCM 24 bit (marcadores 0x05/0xFA).
+    NativeMsbFirst = 1,   // DSD nativo, palabra de 32 bit, primer byte en el tiempo enviado primero.
+    NativeLsbFirst = 2,   // DSD nativo, mismo contenido con el orden de bytes invertido en la palabra.
+};
+
+// Formato "de cable": lo que la salida recibe del motor, una palabra int32 por canal y frame.
+// PCM y DoP: muestra justificada a la izquierda (los bits válidos arriba).
+// DSD nativo: 4 bytes DSD; los 4 bytes de la palabra se envían en orden little-endian.
+struct WireFormat {
+    uint32_t sampleRate = 0;
+    uint32_t channels = 0;
+    uint32_t validBits = 0;
+    bool dop = false;
+    bool nativeDsd = false;
+    uint32_t dsdRate = 0;
+    // Conversión en el motor (D-15, D-30): la salida no admite el formato original.
+    uint32_t sourceRate = 0;     // frecuencia original si se remuestrea (PCM) o frecuencia de bits si es DSD → PCM
+    bool resampled = false;
+    bool dsdToPcm = false;
+};
+
+// Lo que acepta la salida elegida. Sin frecuencias = acepta cualquiera (USB directo).
+struct OutputCaps {
+    std::vector<uint32_t> rates;
+    bool dsdToPcm = false;       // DSD convertido a PCM en vez de DoP o nativo
+};
+
+}  // namespace nimbeat

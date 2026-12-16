@@ -1,0 +1,630 @@
+package app.nimbeat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
+import app.nimbeat.library.Library
+import app.nimbeat.library.Names
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.player.Player
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/** Los paneles del reproductor (D-121): cambian lo de arriba sin mover los controles. */
+private enum class Panel(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    COVER("Portada", LineIcons.Playing), LYRICS("Letras", LineIcons.Lyrics), QUEUE("Cola", LineIcons.Queue), EQ("Ecualizador", LineIcons.Eq)
+}
+
+/**
+ * Reproduciendo (Reproductor E, D-121): portada centrada, datos de la copia (origen, formato, bits/kHz, bitrate y
+ * tamaño), controles abajo y los botones de panel encima del menú. En pantallas anchas, dos columnas (3d).
+ */
+@Composable
+fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
+                  onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {},
+                  onLyrics: (LyricsPage) -> Unit = {}) {
+    val track = player.current
+    if (track == null) {
+        NothingPlaying(player, library, actions, onSources)
+        return
+    }
+    var panel by rememberSaveable { mutableStateOf(Panel.COVER) }
+    var volume by rememberSaveable { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp && maxWidth > maxHeight
+        val top: @Composable () -> Unit = { TopLine(player, track, volume) { volume = !volume } }
+        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, library, track, panel, volume, onPicker, onEqualizer, onLyrics, m) }
+        val bottom: @Composable ColumnScope.() -> Unit = {
+            TrackInfo(player, track, library, open, onSignalPath)
+            SeekBar(player)
+            Transport(player)
+            if (player.suspended && !player.parked) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar sigue en el mismo punto.",
+                color = Nb.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            ActionRow(player, panel, { panel = if (panel == it) Panel.COVER else it }, onPicker)
+        }
+        if (wide) {
+            Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    top()
+                    stage(Modifier.weight(1f).fillMaxWidth())
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) { bottom() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                top()
+                stage(Modifier.weight(1f).fillMaxWidth())
+                bottom()
+            }
+        }
+    }
+}
+
+/**
+ * Cola vacía (D-127). Al abrir, Nimbeat retoma la última cola en pausa, así que esto se ve poco: arranques rápidos
+ * si hay biblioteca, o cómo agregar música si no hay. Los archivos sueltos se abren con "Abrir con Nimbeat".
+ */
+@Composable
+private fun NothingPlaying(player: Player, library: Library, actions: SongActions?, onSources: () -> Unit) {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(null)
+    val songs by remember { library.dao.songsIn(0L) }.collectAsState(emptyList())
+    val albums by remember { library.dao.albums() }.collectAsState(emptyList())
+    val recent by remember { library.dao.recentAlbums(1) }.collectAsState(emptyList())
+    val liked by remember { library.dao.likedSongs(0L) }.collectAsState(emptyList())
+    val list = sources ?: return
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        player.message?.let { Banner(it) }
+        if (list.isEmpty() || songs.isEmpty() && list.all { it.files == 0 }) {
+            Spacer(Modifier.height(32.dp))
+            Box(Modifier.size(96.dp).background(Nb.surface2, CircleShape).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Playing, null, tint = Nb.accent, modifier = Modifier.size(40.dp))
+            }
+            Text("Tu música todavía no está aquí", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center,
+                lineHeight = 32.sp, modifier = Modifier.fillMaxWidth())
+            Text("Agrega una carpeta del teléfono o conecta tu nube. Nimbeat lee las etiquetas y arma la biblioteca; puedes escuchar mientras escanea.",
+                fontSize = 15.sp, lineHeight = 22.sp, color = Nb.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            StartTile(LineIcons.Folder, Nb.phone, "Carpeta del teléfono", "Por ejemplo, Música o la tarjeta SD", onSources)
+            StartTile(LineIcons.Cloud, Nb.cloud, "Conectar Dropbox", "Streaming y descargas sin conexión", onSources)
+        } else {
+            Text("REPRODUCIENDO", fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, letterSpacing = 1.sp)
+            Text("¿Qué escuchamos?", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            Text("La cola está vacía. Tu biblioteca: ${thousands(songs.size)} canciones.", fontSize = 14.sp, color = Nb.soft)
+            Row(
+                Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(Nb.accent)
+                    .clickable(role = Role.Button) { actions?.play?.invoke(songs.map { it.id }, 0, true) },
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(LineIcons.Shuffle, null, tint = Nb.onAccent, modifier = Modifier.size(22.dp))
+                Text("Aleatorio de toda la biblioteca", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.onAccent)
+            }
+            SectionLabel("Para empezar")
+            val last = recent.firstOrNull()?.let { r -> albums.firstOrNull { it.id == r.albumId } }
+            if (last != null) StartTile(LineIcons.Playing, Nb.accent, last.title, "Seguir con el último álbum · ${last.artist}") {
+                actions?.playAlbums?.invoke(listOf(last.id), false)
+            }
+            if (albums.isNotEmpty()) StartTile(LineIcons.Dice, Nb.accent, "Un álbum al azar", "De tus ${thousands(albums.size)} álbumes") {
+                actions?.playAlbums?.invoke(listOf(albums.random().id), false)
+            }
+            StartTile(LineIcons.Plus, Nb.cloud, "Agregados hace poco", "Las últimas 50 canciones") {
+                actions?.play?.invoke(songs.sortedByDescending { it.addedAt }.take(50).map { it.id }, 0, false)
+            }
+            if (liked.isNotEmpty()) StartTile(LineIcons.Heart, Like, "Me gusta", "${thousands(liked.size)} canciones · aleatorio") {
+                actions?.play?.invoke(liked.map { it.id }, 0, true)
+            }
+            Text("Al abrir la app, Nimbeat retoma la última cola en pausa y en el mismo punto. Para un archivo suelto, ábrelo desde el explorador de archivos con \"Abrir con Nimbeat\".",
+                fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+        }
+    }
+}
+
+@Composable
+private fun StartTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, detail: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(shape).background(Nb.surface, shape).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(44.dp).background(Nb.surface2, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** "Reproduciendo desde <álbum>" (o "Reproduciendo en <equipo>") y el volumen (D-127). */
+@Composable
+private fun TopLine(player: Player, track: Player.Track, volumeOpen: Boolean, onVolume: () -> Unit) {
+    val album = (player.meta[track.uri] ?: track.tags)?.album
+    val remote = player.target
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(48.dp))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (remote != null) "Reproduciendo en" else "Reproduciendo desde", fontSize = 11.sp, color = Nb.soft)
+            Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: "Tu cola", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
+    }
+}
+
+@Composable
+private fun QualityPlaceholder() {
+    Text("Ruta de señal", fontSize = 11.sp, fontFamily = Mono, color = Nb.soft,
+        modifier = Modifier.background(Nb.surface2, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp))
+}
+
+/** El área grande: portada, letras, cola o ecualizador. Los avisos y el volumen van encima. */
+@Composable
+private fun Stage(player: Player, library: Library, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, onEqualizer: () -> Unit,
+                  onLyrics: (LyricsPage) -> Unit, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        when (panel) {
+            Panel.COVER -> {
+                val side = min(maxWidth, maxHeight) - 8.dp
+                ArtImage(track.artPath, Modifier.size(side).align(Alignment.Center), corner = 20.dp, px = 900)
+            }
+            Panel.LYRICS -> LyricsPanel(player, library, track, onLyrics)
+            Panel.QUEUE -> QueuePanel(player)
+            Panel.EQ -> EqQuickPanel(player, onEqualizer)
+        }
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            player.message?.let { Banner(it) }
+            player.warning?.let { Banner(it) }
+        }
+        if (volume) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            NbCard(spacing = 4.dp, padding = 14.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volumen", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+                    TextAction("Salida ›", onOutputs)
+                }
+                VolumeSlider(player)
+            }
+        }
+    }
+}
+
+/** Título, artista · álbum (año), origen y los datos técnicos de la copia que suena (D-121). */
+@Composable
+private fun TrackInfo(player: Player, track: Player.Track, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit) {
+    val m = player.meta[track.uri] ?: track.tags
+    val copy = track.info?.copy
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(m?.title ?: track.name, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            track.info?.trackId?.let { id -> LikeButton(library, id) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            m?.artist?.let { artist ->
+                Text(artist, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = "Ir al artista") {
+                        scope.launch {
+                            val name = Names.splitArtists(artist).firstOrNull() ?: artist
+                            val id = withContext(Dispatchers.IO) { library.dao.artistId(Names.key(name)) }
+                            if (id != null) open(Page.Artist(id, name))
+                        }
+                    })
+            }
+            val album = m?.album?.let { a -> a + (copy?.year?.takeIf { it > 0 }?.let { " ($it)" } ?: "") }
+            if (album != null) {
+                if (m.artist != null) Text(" · ", fontSize = 15.sp, color = Nb.soft)
+                Text(album, fontSize = 15.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = "Ir al álbum") {
+                        val id = track.info?.trackId ?: return@clickable
+                        scope.launch {
+                            val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
+                            if (albumId != null) open(Page.Album(albumId))
+                        }
+                    })
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        SignalStrip(player, track, onSignalPath)
+    }
+}
+
+/** Me gusta (D-127): se guarda en la biblioteca por canción, así una canción repetida en varias fuentes queda marcada una vez. */
+@Composable
+private fun LikeButton(library: Library, trackId: Long) {
+    val liked by remember(trackId) { library.dao.likedFlow(trackId) }.collectAsState(false)
+    val scope = rememberCoroutineScope()
+    IconTap(if (liked) HeartFilled else LineIcons.Heart, if (liked) "Quitar de Me gusta" else "Me gusta", {
+        library.setLiked(trackId, !liked)
+    }, tint = if (liked) Like else Nb.text)
+}
+
+internal val Like = androidx.compose.ui.graphics.Color(0xFFF08AA8)
+
+/**
+ * La ruta de señal en una línea (F2, D-127): de dónde viene → cómo va → a dónde llega. El color de las líneas es la
+ * calidad (violeta bit-perfect, verde sin pérdida, amarillo con pérdida). Al tocarla se abre la ruta completa.
+ */
+@Composable
+private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () -> Unit) {
+    val copy = track.info?.copy
+    val src = player.source
+    val level = player.path?.level
+    val color = level?.let { toneColor(it.tone) } ?: Nb.muted
+    val kind = sourceKindOf(track)
+    val from = when {
+        copy?.offline == true -> "Descargada"
+        else -> kindName(kind)
+    }
+    val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
+    val fromColor = if (copy?.offline == true) Nb.phone else kindColor(kind)
+    val format = copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
+    val res = when {
+        src?.dsd == true -> "DSD${src.dsdMultiple}"
+        src != null -> "${src.bits}/${kilo(src.sampleRate)}"
+        copy != null && copy.sampleRate > 0 -> "${copy.bitDepth}/${kilo(copy.sampleRate)}"
+        else -> null
+    }
+    val dsd = src?.dsd == true || format == "DSF" || format == "DFF"
+    val quality = copy?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
+        ?: src?.let { qualityOf(it.sampleRate, it.bits, it.dsd, format, it.bitrate / 1000) }
+    val (outName, outIcon) = liveOutput(player)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.surface, shape).border(1.dp, Nb.line, shape)
+            .clickable(onClickLabel = "Abrir la ruta de señal", role = Role.Button, onClick = onSignalPath)
+            .semantics { contentDescription = "Ruta de señal: ${level?.label ?: "sin datos"}" }.padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(fromIcon, null, tint = fromColor, modifier = Modifier.size(16.dp))
+        Text(from, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
+        Text(listOfNotNull(format, res).joinToString(" "), fontSize = 11.sp, fontFamily = Mono, color = Nb.text, maxLines = 1)
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
+        Icon(outIcon, null, tint = Nb.text, modifier = Modifier.size(16.dp))
+        Text(outName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp).widthIn(max = 120.dp))
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Sello de calidad del archivo (D-128); sin él, el punto del color del nivel.
+        if (quality != null && quality.tier != Quality.Tier.LOSSY) QualityTag(quality, 18.dp) else Box(Modifier.size(7.dp).background(color, CircleShape))
+        player.analysis?.takeIf { it.mqa >= 2 }?.let { a ->   // D-145: solo MQA
+            Spacer(Modifier.width(4.dp)); AnalysisTag(true, 18.dp, a.mqaStudio)
+        }
+        Text(level?.label ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 6.dp))
+        val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
+        Text(listOfNotNull(kbps?.let { "${thousands(it)} kbps" }, copy?.size?.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "),
+            fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
+    }
+}
+
+/** 44100 → "44.1", 96000 → "96": para "24/96". */
+private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(Locale.ROOT, hz / 1000.0)
+
+/** Letras · Cola · Ecualizador y la salida, pegados al menú (D-127). Tocar de nuevo el activo vuelve a la portada. */
+@Composable
+private fun ActionRow(player: Player, panel: Panel, onPanel: (Panel) -> Unit, onPicker: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(Panel.LYRICS, Panel.QUEUE, Panel.EQ).forEach { p ->
+            ActionButton(p.icon, p.label, panel == p, Modifier.weight(1f), null) { onPanel(p) }
+        }
+        val (name, icon) = liveOutput(player)
+        val remote = player.target
+        ActionButton(icon, name, false, Modifier.weight(1f), if (remote != null) "Reproducir en: ${player.nameOf(remote)}" else "Reproducir en",
+            accent = true, onClick = onPicker)
+    }
+}
+
+@Composable
+private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, modifier: Modifier, desc: String?,
+                         accent: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val tint = when { accent -> Nb.accent; on -> Nb.text; else -> Nb.soft }
+    Column(
+        modifier.height(56.dp).clip(shape).background(if (on) Nb.surface2 else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .clickable(role = Role.Button, onClick = onClick).semantics { selected = on; if (desc != null) contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (accent) Icon(LineIcons.Up, null, tint = tint, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+/** El tipo de fuente de lo que suena: la copia elegida o, para el catálogo de Tidal, el esquema tidal://. */
+internal fun sourceKindOf(track: Player.Track): String =
+    track.info?.copy?.sourceKind ?: if (track.uri.scheme == "tidal") SourceKind.TIDAL else SourceKind.LOCAL
+
+/** "Dropbox · /Soda Stereo/Canción Animal", "Descargada de Dropbox · …", "Teléfono · Música/…", "Tidal · streaming, sin descarga". */
+private fun origin(track: Player.Track): String {
+    if (sourceKindOf(track) == SourceKind.TIDAL) return "Tidal · streaming, sin descarga"
+    val c = track.info?.copy ?: return "Teléfono" + (track.folder.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+    val folder = "/" + c.path.substringBeforeLast('/', "")
+    return when {
+        c.sourceKind == SourceKind.LOCAL -> "Teléfono · ${c.sourceName}$folder".trimEnd('/')
+        c.sourceKind in SourceKind.SERVERS -> (if (c.offline) "Descargada de " else "") + "${kindName(c.sourceKind)} · ${c.sourceName}"
+        c.sourceKind in SourceKind.NETWORK -> (if (c.offline) "Descargada de " else "") + "${c.sourceName.substringBefore(" · ")} · $folder".trimEnd('/')
+        c.offline -> "Descargada de Dropbox · $folder"
+        else -> "Dropbox · $folder"
+    }
+}
+
+internal fun megabytes(bytes: Long): String =
+    if (bytes < 1_048_576) "${(bytes + 1023) / 1024} KB" else "%.1f MB".format(Locale("es"), bytes / 1_048_576.0)
+
+@Composable
+private fun Transport(player: Player) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        IconTap(LineIcons.Shuffle, if (player.shuffle) "Aleatorio: activado" else "Aleatorio: desactivado", { player.toggleShuffle() },
+            tint = if (player.shuffle) Nb.accent else Nb.soft)
+        val enabled = !player.busy
+        RoundButton(TransportIcons.Previous, "Anterior", enabled, big = false) { player.previous() }
+        BigPlay(player.playing && !player.paused, enabled) { player.togglePause() }
+        RoundButton(TransportIcons.Next, "Siguiente", enabled && player.hasNext, big = false) { player.next() }
+        IconTap(if (player.repeat == Player.Repeat.ONE) LineIcons.RepeatOne else LineIcons.Repeat, player.repeat.label, { player.cycleRepeat() },
+            tint = if (player.repeat == Player.Repeat.OFF) Nb.soft else Nb.accent)
+    }
+}
+
+@Composable
+private fun BigPlay(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(72.dp).clip(CircleShape).background(if (enabled) Nb.accent else Nb.surface2)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (playing) "Pausa" else "Reproducir" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(if (playing) TransportIcons.Pause else TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(34.dp)) }
+}
+
+// ---------------------------------------------------------------- cola (D-121)
+
+@Composable
+private fun QueuePanel(player: Player) {
+    // Una copia de la cola al dibujar: la lista perezosa no puede leer posiciones que una edición ya quitó.
+    val queue = player.queue.toList()
+    val current = player.index
+    val first = player.firstEditable.coerceAtMost(queue.size)
+    val entries = queue.mapIndexed { i, t -> i to t }
+    val userAdded = entries.drop(first).takeWhile { it.second.addedByUser }
+    val rest = entries.drop(first + userAdded.size)
+    val locked = entries.subList((current + 1).coerceIn(0, queue.size), first.coerceAtLeast((current + 1).coerceIn(0, queue.size)))
+    val restFrom = rest.firstOrNull()?.second?.let { (player.meta[it.uri] ?: it.tags)?.album ?: it.folder }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Cola · " + plural(queue.size, "canción", "canciones"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, modifier = Modifier.weight(1f))
+                if (queue.size > first) TextAction("Vaciar lo que sigue", { player.clearUpcoming() }, color = Nb.soft)
+            }
+        }
+        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = "Sonando", editable = false) } }
+        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = "En camino", editable = false) }
+        if (userAdded.isNotEmpty()) {
+            item { QueueHeader("Agregadas por ti") }
+            items(userAdded, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true) }
+        }
+        if (rest.isNotEmpty()) {
+            item { QueueHeader(if (restFrom.isNullOrBlank()) "Después" else "Después, de $restFrom") }
+            items(rest, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true) }
+        }
+        if (queue.size <= first) item {
+            Text("No sigue nada más. Desde la biblioteca: ⋮ › Agregar a la cola.", fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun QueueHeader(text: String) = SectionLabel(text, Modifier.padding(top = 10.dp))
+
+@Composable
+private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last: Int, label: String?, editable: Boolean) {
+    val m = player.meta[t.uri] ?: t.tags
+    val now = i == player.index
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg)
+            .clickable(onClickLabel = "Reproducir") { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ArtImage(t.artPath, Modifier.size(38.dp), corner = 8.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(m?.title ?: t.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Nb.text,
+                fontWeight = if (now) FontWeight.Bold else FontWeight.SemiBold)
+            Text(listOfNotNull(label, m?.artist ?: t.folder.takeIf { it.isNotEmpty() }).joinToString(" · "), fontSize = 12.sp,
+                color = if (label != null) Nb.accent else Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (editable) {
+            IconTap(LineIcons.Up, "Subir ${m?.title ?: t.name}", { player.moveInQueue(t, i - 1) }, tint = if (i > first) Nb.soft else Nb.surface2)
+            IconTap(LineIcons.Down, "Bajar ${m?.title ?: t.name}", { player.moveInQueue(t, i + 1) }, tint = if (i < last) Nb.soft else Nb.surface2)
+            IconTap(LineIcons.Close, "Quitar ${m?.title ?: t.name} de la cola", { player.removeFromQueue(t) }, tint = Nb.muted)
+        } else {
+            t.info?.durationMs?.takeIf { it > 0 }?.let { Text(Player.time(it / 1000.0), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, modifier = Modifier.padding(end = 12.dp)) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- ruta de señal (pantalla completa)
+
+/** La ruta de señal a pantalla completa (se abre con el chip de calidad, D-121). */
+@Composable
+fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
+    val track = player.current
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { SubpageHeader("Ruta de señal", onBack, subtitle = "Del archivo al oído") }
+        item { SignalPathCard(player.path) }
+        if (track != null) item {
+            NbCard(spacing = 6.dp) {
+                Text("Archivo", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Text(origin(track), fontSize = 13.sp, color = Nb.soft)
+                track.info?.copy?.takeIf { it.sourceKind != SourceKind.TIDAL }?.let { c ->
+                    Text(c.path.substringAfterLast('/'), fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
+                    if (c.size > 0) Text("${megabytes(c.size)} · ${c.format}", fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
+                }
+                player.gaplessNext?.let { g ->
+                    if (player.playing) Text(
+                        if (g) "La siguiente se encadena sin pausa (gapless)." else "La siguiente tiene otro formato: la salida se reabre entre ambas.",
+                        color = if (g) Nb.good else Nb.muted, fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+        item {
+            NbCard(spacing = 4.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volumen", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+                    TextAction("Salidas ›", onOutputs)
+                }
+                VolumeSlider(player)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- piezas compartidas
+
+@Composable
+internal fun QualityChip(level: Player.Level) {
+    val color = toneColor(level.tone)
+    Row(
+        Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(level.label, fontFamily = Mono, color = color, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+internal fun toneColor(t: Player.Tone) = when (t) {
+    Player.Tone.GOOD -> Nb.good
+    Player.Tone.WARN -> Nb.warn
+    Player.Tone.NEUTRAL -> Nb.soft
+}
+
+@Composable
+private fun SeekBar(player: Player) {
+    val live = player.live
+    val duration = (live?.duration?.takeIf { it > 0 } ?: player.source?.seconds
+        ?: player.current?.info?.durationMs?.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0).coerceAtLeast(0.001)
+    val position = player.positionSeconds()
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val shown = dragging ?: (position / duration).toFloat().coerceIn(0f, 1f)
+    Column(Modifier.padding(horizontal = 4.dp)) {
+        Slider(
+            value = shown,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = { dragging?.let { player.seek(it * duration) }; dragging = null },
+            enabled = player.source != null && !player.busy,
+            colors = sliderColors(),
+            modifier = Modifier.height(32.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(Player.time(shown * duration), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
+            Text(Player.time(duration), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
+        }
+    }
+}
+
+@Composable
+internal fun sliderColors() = SliderDefaults.colors(
+    thumbColor = Nb.accent, activeTrackColor = Nb.accent, inactiveTrackColor = Nb.surface2,
+    disabledThumbColor = Nb.muted, disabledActiveTrackColor = Nb.muted, disabledInactiveTrackColor = Nb.surface2,
+)
+
+@Composable
+internal fun VolumeSlider(player: Player) {
+    val control = player.volumeControl
+    val value = when (control) {
+        Player.VolumeControl.ANDROID -> player.androidVolume
+        Player.VolumeControl.REMOTE -> player.remoteVolume
+        else -> player.exclusiveVolume
+    }
+    Slider(
+        value = value, onValueChange = { player.setVolume(it) }, onValueChangeFinished = { player.commitVolume() },
+        enabled = control != Player.VolumeControl.FIXED, colors = sliderColors(),
+    )
+    Text(player.volumeText(), fontSize = 12.sp, lineHeight = 17.sp, color = if (control == Player.VolumeControl.FIXED) Nb.warn else Nb.soft)
+}
+
+@Composable
+internal fun SignalPathCard(path: Player.Path?) {
+    NbCard(spacing = 10.dp) {
+        Text("Ruta de señal", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        if (path == null) {
+            Text("Aparece al reproducir: muestra cada paso desde el archivo hasta el DAC.", color = Nb.soft, fontSize = 13.sp)
+            return@NbCard
+        }
+        path.level?.let { QualityChip(it) }
+        path.note?.let { Text(it, color = Nb.soft, fontSize = 13.sp, lineHeight = 18.sp) }
+        Column {
+            path.stages.forEachIndexed { i, s ->
+                Row {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(18.dp)) {
+                        Box(Modifier.padding(top = 5.dp).size(9.dp).background(Nb.accent, CircleShape))
+                        if (i < path.stages.lastIndex) Box(Modifier.width(2.dp).height(34.dp).background(Nb.surface2))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        Text(s.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text)
+                        Text(s.detail, color = Nb.soft, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,661 @@
+<title>Nimbeat Borrador Navegable</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: teléfono navegable a la izquierda + panel de notas del diseño a la derecha (apilado en móvil). Estética oscura única, paleta "Nocturno" por defecto. */
+:root{
+  color-scheme:dark;
+  --page:#0a0910; --page-fg:#e9e5f2; --page-muted:#968fa6; --page-line:#25212f;
+  --bg:#100e16; --surf:#1a1723; --surf2:#251f31; --line:#332c42;
+  --fg:#ece8f4; --muted:#9a92ab; --accent:#b9a3e8; --on-accent:#14111b;
+  --q-bp:#a970ff; --q-ll:#5fd3a0; --q-alt:#f0b44c;
+  --src-dropbox:#6c9cf2; --src-onedrive:#5cc3e8; --src-jellyfin:#b27ee0; --src-offline:#7fd18f;
+  --f-ui:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-tech:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--page);color:var(--page-fg);font-family:var(--f-ui);margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.layout{display:flex;gap:40px;justify-content:center;align-items:flex-start;padding-block:28px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.phone{position:relative;width:390px;max-width:100%;height:800px;max-height:calc(100vh - 40px);min-height:620px;background:var(--bg);color:var(--fg);border-radius:38px;border:1px solid var(--page-line);box-shadow:0 30px 80px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column;flex-shrink:0;transition:background .3s}
+.status{height:30px;flex-shrink:0;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:12px;font-weight:600;color:var(--muted)}
+.screen{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.screen::-webkit-scrollbar{display:none}
+.notes{width:420px;max-width:100%;padding-top:8px}
+.notes .eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--page-muted);font-weight:700}
+.notes h1{font-size:26px;margin:6px 0 4px;text-wrap:balance}
+.notes h2{font-size:17px;margin:22px 0 6px;text-wrap:balance}
+.notes p,.notes li{color:#cfc9dc;line-height:1.6;font-size:14.5px}
+.notes ul{padding-left:18px;margin:6px 0}
+.notes .tip{margin-top:20px;padding:12px 14px;border:1px dashed var(--page-line);border-radius:12px;color:var(--page-muted);font-size:13px;line-height:1.55}
+.notes kbd{font-family:var(--f-tech);font-size:12px;background:var(--page-line);padding:1px 6px;border-radius:5px}
+@media (max-width:860px){.layout{flex-direction:column;align-items:center;gap:24px}.phone{height:740px;max-height:none}}
+
+/* --- componentes dentro del teléfono --- */
+.pad{padding:0 18px}
+.hdr{display:flex;align-items:center;gap:10px;padding:10px 14px 6px;min-height:52px}
+.hdr h2{font-size:20px;margin:0;font-weight:800;flex:1;letter-spacing:-.01em}
+.iconbtn{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--fg);flex-shrink:0}
+.iconbtn:hover{background:var(--surf2)}
+.iconbtn svg{width:22px;height:22px}
+.sec{margin:20px 0 10px;display:flex;justify-content:space-between;align-items:baseline;padding:0 18px}
+.sec h3{margin:0;font-size:16px;font-weight:700}
+.sec span{font-size:12px;color:var(--muted)}
+.hrow{display:flex;gap:12px;overflow-x:auto;padding:0 18px 4px;scrollbar-width:none;scroll-snap-type:x mandatory}
+.hrow::-webkit-scrollbar{display:none}
+.hrow>*{scroll-snap-align:start;flex-shrink:0}
+.art{border-radius:10px;display:grid;place-items:end start;padding:8px;font-weight:800;font-size:11px;color:rgba(255,255,255,.75);overflow:hidden;position:relative;aspect-ratio:1;max-width:100%}
+.art::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 70% 25%,rgba(255,255,255,.16),transparent 55%)}
+.card{width:132px;display:flex;flex-direction:column;gap:6px}
+.card .t{font-size:13px;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 14px;padding:4px 18px 20px}
+.grid .card{width:auto;min-width:0}
+.row{display:flex;align-items:center;gap:12px;padding:9px 18px;width:100%}
+.row:hover{background:rgba(255,255,255,.03)}
+.row .meta{flex:1;min-width:0}
+.row .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.row .r{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.row.now .t{color:var(--accent)}
+.dots{display:flex;gap:4px;align-items:center}
+.dot{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:8.5px;font-weight:800;color:#0c0b10}
+.qtag{font-family:var(--f-tech);font-size:10.5px;color:var(--muted);letter-spacing:.02em}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 18px 4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex-shrink:0;padding:7px 13px;border-radius:999px;border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.tabsline{display:flex;gap:18px;overflow-x:auto;padding:0 18px;border-bottom:1px solid var(--line);scrollbar-width:none;margin-top:6px}
+.tabsline::-webkit-scrollbar{display:none}
+.tabsline button{flex-shrink:0;padding:10px 0;font-size:14px;font-weight:700;color:var(--muted);border-bottom:2px solid transparent}
+.tabsline button.on{color:var(--fg);border-color:var(--accent)}
+.badge{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--surf2);color:var(--muted)}
+
+/* selector de bibliotecas */
+.rail{display:flex;gap:14px;overflow-x:auto;padding:4px 18px 10px;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.lib{flex-shrink:0;width:62px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.lib .ring{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;border:2px solid transparent;background:var(--surf);font-weight:800;font-size:15px;transition:border-color .2s}
+.lib .ring svg{width:24px;height:24px}
+.lib.on .ring{border-color:var(--accent)}
+.lib span{font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;max-width:64px;overflow:hidden;text-overflow:ellipsis}
+.lib.on span{color:var(--fg)}
+.scopebtn{margin:2px 18px 8px;padding:10px 12px;border-radius:16px;background:var(--surf);display:flex;align-items:center;gap:12px;width:calc(100% - 36px)}
+.scopebtn .ring{width:40px;height:40px;border-radius:12px;background:var(--surf2);display:grid;place-items:center;font-weight:800;font-size:13px;flex-shrink:0}
+.scopebtn .ring svg{width:20px;height:20px}
+.scopebtn .meta{flex:1;min-width:0}
+.scopebtn .t{font-weight:800;font-size:15px}
+.scopebtn .s{font-size:12px;color:var(--muted);margin-top:2px}
+.scopebtn>svg{width:20px;height:20px;color:var(--muted)}
+.banner{margin:2px 18px 6px;padding:12px 14px;border-radius:14px;background:var(--surf);display:flex;flex-direction:column;gap:8px}
+.banner .top{display:flex;gap:10px;align-items:center}
+.banner .top .meta{flex:1;min-width:0}
+.banner .t{font-weight:700;font-size:14px}
+.banner .s{font-size:12px;color:var(--muted);margin-top:2px}
+.btn{padding:8px 14px;border-radius:999px;background:var(--surf2);font-size:13px;font-weight:700;white-space:nowrap}
+.btn.pri{background:var(--accent);color:var(--on-accent)}
+.bar{height:4px;border-radius:4px;background:var(--surf2);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+
+/* tarjetas de biblioteca en Inicio */
+.libcard{width:150px;padding:12px;border-radius:16px;background:var(--surf);display:flex;flex-direction:column;gap:10px}
+.libcard.uni{width:190px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 32%,var(--surf)),var(--surf))}
+.libcard .ico{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:800;font-size:13px;color:#0c0b10}
+.libcard .t{font-weight:700;font-size:14px}
+.libcard .s{font-size:12px;color:var(--muted);line-height:1.4}
+
+/* mini reproductor + barra */
+.mini{margin:0 8px 6px;padding:8px;border-radius:14px;background:var(--surf2);display:flex;align-items:center;gap:10px;flex-shrink:0}
+.mini .art{width:42px;height:42px;padding:0;border-radius:8px}
+.mini .meta{flex:1;min-width:0}
+.mini .t{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .s{display:flex;gap:6px;align-items:center;font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden}
+.qdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.tabbar{display:flex;justify-content:space-around;padding:6px 6px 14px;border-top:1px solid var(--line);flex-shrink:0;background:var(--bg)}
+.tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:700;color:var(--muted);padding:4px 12px;border-radius:12px}
+.tabbar button svg{width:22px;height:22px}
+.tabbar button.on{color:var(--fg)}
+.tabbar button.on svg{color:var(--accent)}
+
+/* reproductor */
+.player{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:20;transition:background .4s}
+.player .glow{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 60% at 50% 0%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%)}
+.player .ptop{display:flex;align-items:center;gap:8px;padding:34px 12px 4px;position:relative}
+.player .ptop .from{flex:1;text-align:center;font-size:11.5px;color:var(--muted);line-height:1.35}
+.player .ptop .from b{display:block;color:var(--fg);font-size:13px}
+.pbody{flex:1;display:flex;flex-direction:column;padding:6px 24px 0;position:relative;min-height:0}
+.bigart-wrap{flex:1 1 auto;min-height:0}
+.pbody .bigart{height:100%;width:auto;max-width:100%;max-height:340px;border-radius:16px;font-size:16px;padding:14px;box-shadow:0 24px 50px rgba(0,0,0,.45)}
+.ptitle{display:flex;align-items:center;gap:10px;margin-top:20px}
+.ptitle .meta{flex:1;min-width:0}
+.ptitle .t{font-size:21px;font-weight:800;letter-spacing:-.01em}
+.ptitle .s{font-size:14.5px;color:var(--muted);margin-top:2px}
+.qchip{margin-top:12px;align-self:flex-start;display:flex;align-items:center;gap:8px;padding:6px 11px 6px 9px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-tech);font-size:11.5px;max-width:100%}
+.qchip .lbl{font-family:var(--f-ui);font-weight:800;font-size:12px}
+.qchip .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.seek{margin-top:16px}
+.seek .bar{height:5px}
+.seek .times{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+.controls{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+.controls .iconbtn svg{width:24px;height:24px}
+.playbtn{width:68px;height:68px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.playbtn svg{width:30px;height:30px}
+.pactions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:14px 14px 18px;position:relative}
+.pactions button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:12px;font-size:11px;font-weight:700;color:var(--muted)}
+.pactions button svg{width:22px;height:22px}
+.pactions button.on{background:var(--surf2);color:var(--accent)}
+.compact{display:flex;align-items:center;gap:12px}
+.compact .art{width:56px;height:56px;padding:0;border-radius:9px}
+.panel{flex:1;overflow-y:auto;margin:14px -24px 0;padding:0 24px 8px;scrollbar-width:none;min-height:0}
+.panel::-webkit-scrollbar{display:none}
+.lyr p{font-size:21px;font-weight:800;line-height:1.35;margin:0 0 16px;color:color-mix(in srgb,var(--fg) 35%,transparent)}
+.lyr p.cur{color:var(--fg)}
+.lyr .note{font-size:11.5px;color:var(--muted);font-weight:500;margin-bottom:14px}
+
+/* hojas inferiores */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:30}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surf);border-radius:24px 24px 0 0;z-index:31;max-height:86%;overflow-y:auto;padding:10px 0 22px}
+.sheet .grab{width:38px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 10px}
+.sheet h4{margin:4px 18px 4px;font-size:17px}
+.sheet .sub{margin:0 18px 12px;font-size:12.5px;color:var(--muted)}
+.qsum{margin:0 18px 14px;padding:12px 14px;border-radius:14px;display:flex;gap:12px;align-items:center}
+.qsum .big{font-weight:800;font-size:16px}
+.qsum .s{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+.path{margin:0 18px;position:relative}
+.node{display:flex;gap:12px;padding:0 0 14px;position:relative}
+.node:not(:last-child)::before{content:"";position:absolute;left:11px;top:24px;bottom:0;width:2px;background:var(--line)}
+.node .pin{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);background:var(--bg);flex-shrink:0;display:grid;place-items:center}
+.node .pin i{width:9px;height:9px;border-radius:50%}
+.node .meta{flex:1;min-width:0;padding-top:2px}
+.node .t{font-weight:700;font-size:14px}
+.node .d{font-family:var(--f-tech);font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.5}
+.node .warn{font-size:12px;margin-top:4px}
+.opt{display:flex;gap:12px;align-items:center;padding:11px 18px;width:100%}
+.opt .meta{flex:1;min-width:0}
+.opt .t{font-weight:700;font-size:14px}
+.opt .s{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.4}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex-shrink:0;display:grid;place-items:center}
+.radio.on{border-color:var(--accent)}
+.radio.on::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.devico{width:40px;height:40px;border-radius:12px;background:var(--surf2);display:grid;place-items:center;flex-shrink:0}
+.devico svg{width:20px;height:20px}
+
+/* ajustes */
+.setrow{display:flex;gap:14px;align-items:center;padding:13px 18px;width:100%}
+.setrow .devico{width:38px;height:38px}
+.setrow .meta{flex:1;min-width:0}
+.setrow .t{font-weight:700;font-size:14.5px}
+.setrow .s{font-size:12.5px;color:var(--muted);margin-top:2px}
+.toggle{width:44px;height:26px;border-radius:999px;background:var(--surf2);position:relative;flex-shrink:0;transition:background .2s}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
+.toggle.on{background:var(--accent)}
+.toggle.on::after{transform:translateX(18px);background:var(--on-accent)}
+.pals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 18px}
+.pal{border-radius:14px;padding:10px;border:2px solid transparent;display:flex;flex-direction:column;gap:8px}
+.pal.on{border-color:var(--accent)}
+.pal .sw{display:flex;gap:4px}
+.pal .sw i{flex:1;height:26px;border-radius:6px}
+.pal span{font-size:12px;font-weight:700}
+.accs{display:flex;gap:12px;padding:4px 18px;flex-wrap:wrap}
+.acc{width:36px;height:36px;border-radius:50%;border:3px solid transparent}
+.acc.on{border-color:var(--fg)}
+.srccard{margin:0 18px 10px;padding:12px 14px;border-radius:14px;background:var(--surf);display:flex;flex-direction:column;gap:8px}
+.prio{margin:0 18px;border-radius:14px;background:var(--surf);overflow:hidden}
+.prio .opt{border-bottom:1px solid var(--line)}
+.prio .opt:last-child{border:0}
+.num{width:22px;height:22px;border-radius:50%;background:var(--surf2);display:grid;place-items:center;font-size:11px;font-weight:800;flex-shrink:0}
+.seg{display:flex;margin:0 18px;background:var(--surf);border-radius:12px;padding:3px}
+.seg button{flex:1;text-align:center;padding:8px 0;border-radius:9px;font-size:13px;font-weight:700;color:var(--muted)}
+.seg button.on{background:var(--surf2);color:var(--fg)}
+.eqbox{margin:14px 18px 0;padding:12px;border-radius:14px;background:var(--surf)}
+.eqbox svg{width:100%;height:110px;display:block}
+.sliders{display:flex;justify-content:space-between;margin:14px 18px 0;gap:4px}
+.sl{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0}
+.sl .track{width:4px;height:120px;border-radius:4px;background:var(--surf2);position:relative}
+.sl .knob{position:absolute;left:50%;width:16px;height:16px;margin-left:-8px;margin-top:-8px;border-radius:50%;background:var(--accent)}
+.sl span{font-family:var(--f-tech);font-size:9.5px;color:var(--muted)}
+.empty{margin:30px 18px;padding:22px;border-radius:16px;border:1px dashed var(--line);color:var(--muted);font-size:13.5px;line-height:1.55;text-align:center}
+.search{margin:4px 18px 10px;display:flex;align-items:center;gap:10px;background:var(--surf);border-radius:14px;padding:0 14px}
+.search svg{width:18px;height:18px;color:var(--muted);flex-shrink:0}
+.search input{flex:1;min-width:0;background:none;border:0;color:var(--fg);font:inherit;font-size:15px;padding:13px 0;outline:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="layout">
+  <div class="phone" id="phone">
+    <div class="status"><span>21:47</span><span>5G · 82%</span></div>
+    <div class="screen" id="screen"></div>
+    <div id="mini"></div>
+    <nav class="tabbar" id="tabbar" aria-label="Navegación principal"></nav>
+    <div id="playerHost"></div>
+    <div id="sheetHost"></div>
+  </div>
+  <aside class="notes" id="notes" aria-live="polite"></aside>
+</div>
+
+<script>
+// ---------- iconos ----------
+const I = {
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  lib:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 4.5l4 15"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.2-6.5a1 1 0 0 0 0-1.7L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
+  next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 6.3v11.4a1 1 0 0 0 1.6.8l8-5.7a1 1 0 0 0 0-1.6l-8-5.7A1 1 0 0 0 5 6.3z"/><rect x="16.5" y="5" width="2.6" height="14" rx="1"/></svg>',
+  prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.3v11.4a1 1 0 0 1-1.6.8l-8-5.7a1 1 0 0 1 0-1.6l8-5.7a1 1 0 0 1 1.6.8z"/><rect x="4.9" y="5" width="2.6" height="14" rx="1"/></svg>',
+  shuffle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+  repeat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+  lyrics:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>',
+  queue:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h13M3 12h13M3 18h8"/><path d="M17 15v6l4-3z" fill="currentColor"/></svg>',
+  eq:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 21v-6M4 11V3M12 21v-9M12 8V3M20 21v-4M20 13V3M1.5 15h5M9.5 8h5M17.5 17h5"/></svg>',
+  out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><path d="M12 6h.01"/></svg>',
+  usb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v14M8 6l4-4 4 4M7 11v2l5 3 5-3v-3M12 16v3"/><circle cx="12" cy="20.5" r="1.5"/></svg>',
+  phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>',
+  cast:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 16a5 5 0 0 1 5 5M2 12a9 9 0 0 1 9 9M2 20h.01"/><path d="M4 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/></svg>',
+  amp:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="7" width="20" height="10" rx="2"/><circle cx="16.5" cy="12" r="2.2"/><path d="M6 11h4M6 13.5h2"/></svg>',
+  bt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>',
+  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-9.3-9.2C1.4 7.2 3.8 4 7.2 4c2 0 3.6 1.1 4.8 2.7C13.2 5.1 14.8 4 16.8 4c3.4 0 5.8 3.2 4.5 6.8C19.5 15.4 12 20 12 20z"/></svg>',
+  more:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  merge:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 7.2v9.6M8 6c5 0 5 6 8 6M8 18c5 0 5-6 8-6"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  sync:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/></svg>',
+  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>',
+  palette:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 22z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16.5" cy="11" r="1"/></svg>',
+  cloud:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 18a5 5 0 1 1 1.3-9.8A6 6 0 0 1 19.5 10 4 4 0 0 1 18 18z"/></svg>',
+  disk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18M7 17h.01"/></svg>',
+  list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+  info:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+};
+
+// ---------- datos de ejemplo ----------
+const SRC = {
+  dropbox:{name:'Dropbox',nick:'Personal',kind:'Nube',ab:'DB',color:'var(--src-dropbox)',count:'4.312 canciones',status:'Escaneando · 3.120 de 4.312',progress:72,account:'/Musica/Libreria',tabs:['albumes','artistas','canciones','carpetas','playlists']},
+  dropbox2:{name:'Dropbox',nick:'Trabajo',kind:'Nube',ab:'DB',color:'var(--src-dropbox)',count:'820 canciones',status:'Al día · hace 3 h',account:'/Equipo/Musica',tabs:['albumes','artistas','canciones','carpetas','playlists']},
+  onedrive:{name:'OneDrive',kind:'Nube',ab:'OD',color:'var(--src-onedrive)',count:'1.208 canciones',status:'Al día · hace 12 min',account:'/Música',tabs:['albumes','artistas','canciones','carpetas','playlists']},
+  jellyfin:{name:'Jellyfin',kind:'Servidor',ab:'JF',color:'var(--src-jellyfin)',count:'6.940 canciones',status:'Al día · servidor casa',account:'jellyfin.casa.lan',tabs:['albumes','artistas','canciones','playlists','generos']},
+  offline:{name:'Descargas',kind:'En el teléfono',ab:'↓',color:'var(--src-offline)',count:'214 canciones · 7,8 GB',status:'Disponible sin conexión',account:'Almacenamiento interno',tabs:['albumes','canciones','playlists']},
+};
+const UNI = {name:'Unificada',count:'10.904 canciones',status:'5 fuentes · 1.770 duplicados unidos',tabs:['albumes','artistas','canciones','playlists','generos']};
+const TABN = {albumes:'Álbumes',artistas:'Artistas',canciones:'Canciones',playlists:'Playlists',generos:'Géneros',carpetas:'Carpetas'};
+
+const AL = [
+  {id:'rumours',t:'Rumours',a:'Fleetwood Mac',y:1977,h:28,g:'Rock',src:{dropbox:'FLAC 24/96',jellyfin:'FLAC 16/44.1',offline:'FLAC 24/96'},q:'hires',
+   tr:[['Second Hand News','2:43'],['Dreams','4:14'],['Never Going Back Again','2:14'],["Don't Stop",'3:11'],['Go Your Own Way','3:38'],['Songbird','3:20'],['The Chain','4:30'],['You Make Loving Fun','3:31'],["I Don't Want to Know",'3:15'],['Oh Daddy','3:56'],['Gold Dust Woman','4:51']]},
+  {id:'kob',t:'Kind of Blue',a:'Miles Davis',y:1959,h:215,g:'Jazz',src:{dropbox:'DSD64'},q:'dsd',
+   tr:[['So What','9:22'],['Freddie Freeloader','9:46'],['Blue in Green','5:37'],['All Blues','11:33'],['Flamenco Sketches','9:26']]},
+  {id:'ram',t:'Random Access Memories',a:'Daft Punk',y:2013,h:42,g:'Electrónica',src:{onedrive:'FLAC 24/88.2',jellyfin:'FLAC 16/44.1'},q:'hires',
+   tr:[['Give Life Back to Music',''],['The Game of Love',''],['Giorgio by Moroder','','Giorgio Moroder'],['Within',''],['Instant Crush','','Julian Casablancas'],['Lose Yourself to Dance','','Pharrell Williams;Nile Rodgers'],['Get Lucky','','Pharrell Williams;Nile Rodgers']]},
+  {id:'blue',t:'Blue',a:'Joni Mitchell',y:1971,h:200,g:'Folk',src:{dropbox:'FLAC 24/192'},q:'hires',
+   tr:[['All I Want',''],['My Old Man',''],['Little Green',''],['Carey',''],['Blue',''],['California',''],['This Flight Tonight',''],['River',''],['A Case of You',''],['The Last Time I Saw Richard','']]},
+  {id:'okc',t:'OK Computer',a:'Radiohead',y:1997,h:180,g:'Rock',src:{jellyfin:'FLAC 16/44.1',offline:'FLAC 16/44.1'},q:'cd',
+   tr:[['Airbag',''],['Paranoid Android',''],['Subterranean Homesick Alien',''],['Exit Music (For a Film)',''],['Let Down',''],['Karma Police','']]},
+  {id:'bia',t:'Brothers in Arms',a:'Dire Straits',y:1985,h:12,g:'Rock',src:{onedrive:'MQA 24/44.1 → 88.2',dropbox2:'FLAC 16/44.1'},q:'mqa',
+   tr:[['So Far Away',''],['Money for Nothing',''],['Walk of Life',''],['Your Latest Trick',''],['Why Worry','']]},
+  {id:'tea',t:'Tea for the Tillerman',a:'Cat Stevens',y:1970,h:95,g:'Folk',src:{dropbox:'FLAC 24/96',dropbox2:'FLAC 24/96',jellyfin:'FLAC 24/96'},q:'hires',
+   tr:[['Where Do the Children Play?',''],['Hard Headed Woman',''],['Wild World',''],['Sad Lisa',''],['Miles from Nowhere',''],['Father and Son','']]},
+  {id:'inr',t:'In Rainbows',a:'Radiohead',y:2007,h:5,g:'Rock',src:{onedrive:'FLAC 16/44.1'},q:'cd',
+   tr:[['15 Step',''],['Bodysnatchers',''],['Nude',''],['Weird Fishes/Arpeggi',''],['All I Need',''],['Reckoner','']]},
+];
+const PL = [
+  {t:'Domingo tranquilo',s:'Unificada · 32 canciones de 3 fuentes',src:null,h:260},
+  {t:'Clásicos 70s',s:'Importada de Spotify · 28 de 30 encontradas',src:null,h:340,imp:true},
+  {t:'Favoritos de Jellyfin',s:'Jellyfin · 118 canciones',src:'jellyfin',h:285},
+  {t:'Para el auto',s:'Descargas · 46 canciones',src:'offline',h:120},
+];
+const PALS = {
+  nocturno:{n:'Nocturno',bg:'#100e16',surf:'#1a1723',surf2:'#251f31',line:'#332c42',accent:'#b9a3e8'},
+  medianoche:{n:'Medianoche',bg:'#0c1018',surf:'#151b27',surf2:'#1e2635',line:'#2a3446',accent:'#8fb4ef'},
+  bosque:{n:'Bosque',bg:'#0d120f',surf:'#161e19',surf2:'#1f2a23',line:'#2b3a30',accent:'#8fd1a8'},
+  ambar:{n:'Ámbar',bg:'#13100c',surf:'#1e1913',surf2:'#2a231a',line:'#3a3024',accent:'#e8b673'},
+  vino:{n:'Vino',bg:'#140d10',surf:'#21161a',surf2:'#2e1e24',line:'#402a32',accent:'#e39ab0'},
+  grafito:{n:'Grafito',bg:'#000000',surf:'#121212',surf2:'#1d1d1d',line:'#2c2c2c',accent:'#d6d6d6'},
+};
+const ACCS = ['#b9a3e8','#8fb4ef','#8fd1a8','#e8b673','#e39ab0','#7fd6d6'];
+const OUTS = {
+  usb:{n:'FiiO Q11',d:'USB directo · modo exclusivo',ico:'usb'},
+  android:{n:'FiiO Q11 (vía Android)',d:'Salida bit-perfect de Android 14+',ico:'usb'},
+  phone:{n:'Este teléfono',d:'Altavoz o audífonos · mezclador de Android',ico:'phone'},
+  bt:{n:'Sony WH-1000XM5',d:'Bluetooth · LDAC 990 kbps',ico:'bt'},
+  cast:{n:'Living (Chromecast)',d:'Google Cast · máximo 24/96',ico:'cast'},
+  dlna:{n:'Receptor del living',d:'UPnP/DLNA · admite hasta 24/192 y DSD64',ico:'amp'},
+};
+
+// ---------- estado ----------
+const S = {tab:'inicio',stack:{inicio:[],biblioteca:[],buscar:[],ajustes:[]},scope:'all',libTab:'albumes',qf:'todo',
+  player:false,pview:'art',sheet:null,playing:true,eq:false,eqMode:'10',out:'usb',pal:'nocturno',dyn:true,acc:ACCS[0],
+  cur:{al:'rumours',i:1},q:'',qsrc:'all',libStyle:'icons',startLib:'unified',artistMode:'album'};
+const al = id => AL.find(a=>a.id===id);
+const curAl = () => al(S.cur.al);
+const curView = () => { const st=S.stack[S.tab]; return st.length?st[st.length-1]:S.tab; };
+
+// ---------- utilidades de render ----------
+function art(a,size,label=true){
+  const bg=`linear-gradient(145deg,hsl(${a.h} 45% 42%),hsl(${(a.h+50)%360} 50% 16%))`;
+  return `<div class="art" style="background:${bg};${size?`width:${size}px;height:${size}px;`:''}">${label?`<span style="position:relative">${esc(a.t)}</span>`:''}</div>`;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function sname(k){const s=SRC[k];return s.nick?`${s.name} ${s.nick}`:s.name}
+function dot(k){const s=SRC[k];return `<span class="dot" title="${sname(k)}" style="background:${s.color}">${s.ab}</span>`}
+function dots(a){return `<span class="dots">${Object.keys(a.src).map(dot).join('')}</span>`}
+function inScope(a){return S.scope==='all'||a.src[S.scope]}
+function bestCopy(a){const order=['offline','dropbox','dropbox2','onedrive','jellyfin'];const rank=q=>q.startsWith('DSD')?4:/192|96|88/.test(q)?3:q.startsWith('MQA')?2:1;
+  const ks=Object.keys(a.src);if(a.src.offline)return 'offline';return ks.sort((x,y)=>rank(a.src[y])-rank(a.src[x])||order.indexOf(x)-order.indexOf(y))[0];}
+function qualityOf(a){return S.scope==='all'?a.src[bestCopy(a)]:a.src[S.scope]}
+function hdr(title,{back=false,right=''}={}){
+  return `<div class="hdr">${back?`<button class="iconbtn" data-act="back" aria-label="Volver">${I.back}</button>`:''}<h2>${title}</h2>${right}</div>`;
+}
+function albumCard(a,showDots){
+  return `<button class="card" data-go="album:${a.id}">${art(a)}<div class="t">${esc(a.t)}</div><div class="s">${esc(a.a)}</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">${showDots?dots(a):''}<span class="qtag">${esc(qualityOf(a))}</span></div></button>`;
+}
+
+// ---------- calidad / ruta de señal ----------
+function signal(){
+  const a=curAl(), copy=(S.scope!=="all"&&a.src[S.scope])?S.scope:bestCopy(a), q=a.src[copy];
+  const isDsd=q.startsWith('DSD'), isMqa=q.startsWith('MQA');
+  const fmt=isDsd?'DSD64 · 2,8224 MHz · 1 bit':isMqa?'FLAC 24/44.1 (MQA)':q.replace('FLAC ','FLAC ').replace('/',' bit / ')+' kHz';
+  const out=S.out, o=OUTS[out];
+  let level='bp', nodes=[];
+  nodes.push({t:`Fuente · ${sname(copy)}`,d:`${copy==='offline'?'Archivo descargado':'Streaming con caché · 100% en caché'}\n${a.a} – ${a.t}`,c:'bp'});
+  nodes.push({t:'Decodificador',d:isDsd?'Lector DSF · bits DSD intactos':isMqa?'FLAC → PCM S24 · firma MQA detectada (Studio, 88.2 kHz original)':`FLAC → PCM S${/24/.test(q)?'24':'16'} · ${q.split('/')[1]} kHz`,c:'bp'});
+  if(S.eq){nodes.push({t:'DSP · Ecualizador',d:'Paramétrico 10 bandas · preamp −4,5 dB\nProceso en float64 · dither TPDF a 24 bit',c:'ll',w:'Modifica la señal: ya no es bit-perfect.'});level='ll';}
+  else nodes.push({t:'DSP',d:'Sin procesamiento (bypass total)',c:'bp'});
+  if(out==='usb'){nodes.push({t:'Salida · FiiO Q11',d:isDsd?'USB directo · DoP 24 bit / 176,4 kHz\nVolumen por hardware del DAC':`USB directo · UAC2 asíncrono\n${isMqa?'24 bit / 44,1 kHz (el Q11 no decodifica MQA)':q.replace('FLAC ','').replace('/',' bit / ')+' kHz'} · volumen por hardware`,c:level});}
+  else if(out==='android'){nodes.push({t:'Salida · FiiO Q11',d:'Android bit-perfect (AudioMixerAttributes)\nFormato negociado igual al original',c:level});}
+  else if(out==='phone'){nodes.push({t:'Remuestreo',d:'→ 48 kHz · float32 (mezclador de Android)',c:'alt',w:'Android mezcla y remuestrea la señal.'});nodes.push({t:'Salida · Este teléfono',d:'Altavoz / audífonos',c:'alt'});level='alt';}
+  else if(out==='bt'){nodes.push({t:'Codificación Bluetooth',d:'LDAC 990 kbps · 24/96',c:'alt',w:'Bluetooth comprime con pérdida.'});nodes.push({t:'Salida · Sony WH-1000XM5',d:'Bluetooth',c:'alt'});level='alt';}
+  else if(out==='cast'){nodes.push({t:'Servidor local del teléfono',d:isDsd?'DSD → PCM 24/88.2 (Chromecast no acepta DSD)':'Envía el archivo original',c:isDsd?'alt':level,w:isDsd?'Conversión necesaria para Chromecast.':''});nodes.push({t:'Salida · Living (Chromecast)',d:'El receptor decodifica · máx. 24/96\nEl teléfono ya no controla la calidad final',c:'alt'});level='alt';}
+  else if(out==='dlna'){nodes.push({t:'Servidor local del teléfono',d:'Envía el archivo original',c:level});nodes.push({t:'Salida · Receptor del living',d:'UPnP/DLNA · el receptor decodifica',c:level==='bp'?'ll':level});if(level==='bp')level='ll';}
+  const L={bp:{n:'Bit-perfect',c:'var(--q-bp)',d:'Cada bit del archivo llega intacto al DAC.'},ll:{n:'Sin pérdida · procesado',c:'var(--q-ll)',d:'Calidad completa, pero la señal fue modificada.'},alt:{n:'Alterado',c:'var(--q-alt)',d:'Hay remuestreo, compresión o un equipo externo decide la calidad.'}}[level];
+  const short=`${isDsd?'DSD64':isMqa?'MQA 24/44.1':q} → ${o.n}`;
+  return {nodes,L,short};
+}
+
+// ---------- pantallas ----------
+const V = {};
+V.inicio = () => {
+  const a=curAl();
+  const libs=[['all',UNI],...Object.entries(SRC)];
+  return hdr('Buenas noches',{right:`<button class="iconbtn" data-tab="ajustes" aria-label="Ajustes">${I.gear}</button>`})+
+  `<div class="sec"><h3>Tus bibliotecas</h3><span>Toca una para explorarla</span></div>
+  <div class="hrow">${libs.map(([k,s])=>k==='all'
+    ?`<button class="libcard uni" data-lib="all"><div class="ico" style="background:var(--accent)">${I.merge}</div><div><div class="t">Biblioteca unificada</div><div class="s">${s.count}<br>${s.status}</div></div></button>`
+    :`<button class="libcard" data-lib="${k}"><div class="ico" style="background:${s.color}">${s.ab}</div><div><div class="t">${sname(k)}</div><div class="s">${s.count}<br>${s.status}</div></div>${s.progress?`<div class="bar"><i style="width:${s.progress}%"></i></div>`:''}</button>`).join('')}</div>
+  <div class="sec"><h3>Continuar escuchando</h3></div>
+  <div class="hrow">${['rumours','kob','blue','ram'].map(id=>albumCard(al(id),true)).join('')}</div>
+  <div class="sec"><h3>Agregados recientemente</h3><span>Todas las fuentes</span></div>
+  ${['tea','bia','inr'].map(id=>{const x=al(id);return `<button class="row" data-go="album:${x.id}">${art(x,48,false)}<div class="meta"><div class="t">${esc(x.t)}</div><div class="s">${esc(x.a)} · ${x.y}</div></div>${dots(x)}</button>`}).join('')}
+  <div class="sec"><h3>Tus playlists</h3></div>
+  ${PL.slice(0,2).map(plRow).join('')}<div style="height:16px"></div>`;
+};
+function plRow(p){return `<button class="row" data-go="pl">${art({t:'',h:p.h},48,false)}<div class="meta"><div class="t">${esc(p.t)}</div><div class="s">${esc(p.s)}</div></div>${p.src?dot(p.src):`<span class="badge">${p.imp?'Importada':'Unificada'}</span>`}</button>`}
+
+V.biblioteca = () => {
+  const sc=S.scope==='all'?UNI:SRC[S.scope];
+  if(!sc.tabs.includes(S.libTab))S.libTab='albumes';
+  const rail=`<div class="rail" role="tablist" aria-label="Bibliotecas">
+    <button class="lib ${S.scope==='all'?'on':''}" data-lib="all" role="tab"><div class="ring" style="color:var(--accent)">${I.merge}</div><span>Unificada</span></button>
+    ${Object.entries(SRC).map(([k,s])=>`<button class="lib ${S.scope===k?'on':''}" data-lib="${k}" role="tab"><div class="ring" style="color:${s.color}">${s.ab}</div><span>${s.nick||s.name}</span></button>`).join('')}
+    <button class="lib" data-go="set-fuentes"><div class="ring" style="color:var(--muted)">${I.plus}</div><span>Agregar</span></button></div>`;
+  const menu=`<button class="scopebtn" data-sheet="libs"><div class="ring" style="color:${S.scope==='all'?'var(--accent)':sc.color}">${S.scope==='all'?I.merge:sc.ab}</div><div class="meta"><div class="t">${S.scope==='all'?'Biblioteca unificada':sname(S.scope)}</div><div class="s">${sc.count}</div></div>${I.down}</button>`;
+  const banner = S.scope==='all'
+    ? `<div class="banner"><div class="top"><div class="meta"><div class="t">Biblioteca unificada</div><div class="s">${UNI.count} · ${UNI.status}</div></div></div></div>`
+    : `<div class="banner"><div class="top"><span class="dot" style="width:30px;height:30px;font-size:11px;background:${sc.color}">${sc.ab}</span><div class="meta"><div class="t">${sname(S.scope)} · <span style="color:var(--muted);font-weight:600">${esc(sc.account)}</span></div><div class="s">${sc.count} · ${sc.status}</div></div>
+       <button class="iconbtn" data-go="set-fuentes" aria-label="Ajustes de ${sname(S.scope)}">${I.gear}</button></div>
+       ${sc.progress?`<div class="bar"><i style="width:${sc.progress}%"></i></div>`:''}</div>`;
+  const tabs=`<div class="tabsline">${sc.tabs.map(t=>`<button class="${S.libTab===t?'on':''}" data-libtab="${t}">${TABN[t]}</button>`).join('')}</div>`;
+  let body='';
+  const list=AL.filter(inScope).filter(a=>S.qf==='todo'||(S.qf==='hires'?['hires','dsd','mqa'].includes(a.q):a.q===S.qf));
+  const qchips=`<div class="chips" style="margin-top:12px">${[['todo','Todo'],['hires','Hi-Res'],['dsd','DSD'],['mqa','MQA'],['cd','Calidad CD']].map(([k,n])=>`<button class="chip ${S.qf===k?'on':''}" data-qf="${k}">${n}</button>`).join('')}</div>`;
+  if(S.libTab==='albumes') body=qchips+(list.length?`<div class="grid">${list.map(a=>albumCard(a,S.scope==='all')).join('')}</div>`:`<div class="empty">No hay álbumes con ese filtro en ${sc.name}.</div>`);
+  if(S.libTab==='canciones') body=qchips+list.flatMap(a=>a.tr.slice(0,3).map(([t,d],i)=>`<button class="row" data-playtrack="${a.id}:${i}">${art(a,44,false)}<div class="meta"><div class="t">${esc(t)}</div><div class="s">${esc(a.a)} · <span class="qtag">${esc(qualityOf(a))}</span></div></div>${S.scope==='all'?dots(a):`<span class="r">${d}</span>`}</button>`)).join('');
+  if(S.libTab==='artistas'){
+    const pool=AL.filter(inScope);
+    let arts=[...new Set(pool.map(a=>a.a))];
+    if(S.artistMode==='track')arts=[...new Set([...arts,...pool.flatMap(a=>a.tr.flatMap(t=>t[2]?t[2].split(';'):[]))])].sort((x,y)=>x.localeCompare(y));
+    else arts.sort((x,y)=>x.localeCompare(y));
+    body=`<div class="seg" style="margin-top:12px"><button class="${S.artistMode==='album'?'on':''}" data-am="album">Artistas del álbum</button><button class="${S.artistMode==='track'?'on':''}" data-am="track">Todos los artistas</button></div>
+    <div style="padding:8px 18px 4px;font-size:12px;color:var(--muted)">${arts.length} artistas${S.artistMode==='track'?' · incluye invitados de cada canción':' · uno por álbum, sin invitados'}</div>`+
+    arts.map(n=>{const own=pool.filter(x=>x.a===n);const feat=pool.filter(x=>x.a!==n&&x.tr.some(t=>t[2]&&t[2].split(';').includes(n)));const h=(own[0]||feat[0]).h;
+      const sub=[own.length?`${own.length} ${own.length>1?'álbumes':'álbum'}`:'',feat.length?`aparece en ${feat.length}`:''].filter(Boolean).join(' · ');
+      return `<button class="row" data-go="artist:${encodeURIComponent(n)}"><div class="art" style="width:48px;height:48px;border-radius:50%;padding:0;background:linear-gradient(145deg,hsl(${h} 30% 40%),hsl(${h} 30% 18%))"></div><div class="meta"><div class="t">${esc(n)}</div><div class="s">${sub}</div></div></button>`}).join('');}
+  if(S.libTab==='playlists'){const ps=PL.filter(p=>S.scope==='all'||p.src===S.scope);body=(ps.length?ps.map(plRow).join(''):'')+(S.scope==='all'?`<button class="row" data-go="set-importar"><div class="devico">${I.plus}</div><div class="meta"><div class="t">Nueva playlist o importar</div><div class="s">Spotify, Tidal, Apple Music, M3U</div></div></button>`:ps.length?'':`<div class="empty">${sc.name} no tiene playlists propias. Las playlists que creas en Nimbeat viven en la biblioteca unificada.</div>`);}
+  if(S.libTab==='generos') body=`<div class="chips" style="flex-wrap:wrap;padding-top:14px">${[...new Set(AL.filter(inScope).map(a=>a.g))].map(g=>`<button class="chip">${g}</button>`).join('')}</div>`;
+  if(S.libTab==='carpetas') body=`<div style="padding:12px 18px 4px;font-family:var(--f-tech);font-size:12px;color:var(--muted)">${esc(sc.account)}</div>`+['Cat Stevens','Daft Punk','Dire Straits','Fleetwood Mac','Joni Mitchell','Miles Davis','Radiohead'].filter(n=>AL.some(a=>a.a===n&&a.src[S.scope])).map(n=>`<button class="row"><div class="devico">${I.folder}</div><div class="meta"><div class="t">${n}</div><div class="s">${AL.filter(a=>a.a===n&&a.src[S.scope]).length} carpeta(s)</div></div>${I.chev.replace('<svg','<svg width="18" height="18" style="color:var(--muted)"')}</button>`).join('');
+  return hdr('Biblioteca',{right:`<button class="iconbtn" data-tab="buscar" aria-label="Buscar">${I.search}</button>`})+(S.libStyle==='icons'?rail+banner:menu+(S.scope==='all'?'':banner))+tabs+body+'<div style="height:12px"></div>';
+};
+
+V.album = id => {
+  const a=al(id), best=bestCopy(a);
+  return hdr('',{back:true,right:`<button class="iconbtn" aria-label="Más opciones">${I.more}</button>`})+
+  `<div class="pad" style="display:flex;flex-direction:column;gap:12px">
+    <div style="width:220px;max-width:100%;align-self:center">${art(a)}</div>
+    <div style="text-align:center"><div style="font-size:22px;font-weight:800">${esc(a.t)}</div><div style="color:var(--muted);margin-top:3px">${esc(a.a)} · ${a.y} · ${a.g}</div></div>
+    <div style="display:flex;gap:10px;justify-content:center"><button class="btn pri" data-playtrack="${a.id}:0">Reproducir</button><button class="btn">Aleatorio</button><button class="btn" aria-label="Descargar">${a.src.offline?'Descargado':'Descargar'}</button></div>
+  </div>
+  <div style="margin-top:12px">${a.tr.map(([t,d],i)=>`<button class="row ${S.cur.al===a.id&&S.cur.i===i?'now':''}" data-playtrack="${a.id}:${i}"><span class="r" style="width:18px">${i+1}</span><div class="meta"><div class="t">${esc(t)}</div>${a.tr[i][2]?`<div class="s">con ${esc(a.tr[i][2].replace(';',' y '))}</div>`:''}</div><span class="r">${d}</span></button>`).join('')}</div>
+  <div class="sec"><h3>Copias de este álbum</h3><span>${Object.keys(a.src).length} ${Object.keys(a.src).length>1?'fuentes':'fuente'}</span></div>
+  ${Object.entries(a.src).map(([k,q])=>`<div class="opt">${dot(k)}<div class="meta"><div class="t">${sname(k)}</div><div class="s qtag">${esc(q)}</div></div>${k===best?'<span class="badge" style="color:var(--accent)">Se reproduce esta</span>':''}</div>`).join('')}
+  <div style="padding:6px 18px 20px;font-size:12px;color:var(--muted);line-height:1.5">Nimbeat elige la copia según tu orden de prioridad (Ajustes › Fuentes y cuentas). Puedes forzar otra desde el menú ⋯.</div>`;
+};
+
+V.artist = enc => {
+  const n=decodeURIComponent(enc), pool=AL.filter(inScope);
+  const own=pool.filter(a=>a.a===n), feat=pool.filter(a=>a.a!==n&&a.tr.some(t=>t[2]&&t[2].split(';').includes(n)));
+  const h=(own[0]||feat[0]||{h:260}).h;
+  return hdr('',{back:true})+`<div class="pad" style="display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:6px">
+    <div class="art" style="width:150px;height:150px;border-radius:50%;padding:0;background:linear-gradient(145deg,hsl(${h} 30% 42%),hsl(${h} 30% 16%))"></div>
+    <div style="font-size:22px;font-weight:800;text-align:center">${esc(n)}</div>
+    <div style="font-size:12.5px;color:var(--muted)">${S.scope==='all'?'Biblioteca unificada':sname(S.scope)}</div>
+    ${own.length?`<button class="btn pri" data-playtrack="${own[0].id}:0">Reproducir todo</button>`:''}</div>
+  ${own.length?`<div class="sec"><h3>Álbumes</h3><span>${own.length}</span></div><div class="grid">${own.map(a=>albumCard(a,S.scope==='all')).join('')}</div>`:''}
+  ${feat.length?`<div class="sec"><h3>Aparece en</h3><span>Como invitado</span></div>${feat.map(a=>{const ts=a.tr.map((t,i)=>[t,i]).filter(([t])=>t[2]&&t[2].split(';').includes(n));return ts.map(([t,i])=>`<button class="row" data-playtrack="${a.id}:${i}">${art(a,44,false)}<div class="meta"><div class="t">${esc(t[0])}</div><div class="s">${esc(a.a)} · ${esc(a.t)}</div></div></button>`).join('')}).join('')}`:''}<div style="height:16px"></div>`;
+};
+V.pl = () => hdr('Domingo tranquilo',{back:true})+`<div class="pad" style="color:var(--muted);font-size:13px;margin-bottom:8px">Playlist unificada · 32 canciones de 3 fuentes</div>`+
+  [['rumours',5],['kob',2],['blue',8],['tea',2],['okc',4]].map(([id,i])=>{const a=al(id);return `<button class="row" data-playtrack="${id}:${i}">${art(a,44,false)}<div class="meta"><div class="t">${esc(a.tr[i][0])}</div><div class="s">${esc(a.a)}</div></div>${dot(bestCopy(a))}</button>`}).join('')+
+  `<button class="row" style="opacity:.55"><div class="art" style="width:44px;height:44px;padding:0;background:var(--surf2)"></div><div class="meta"><div class="t">Harvest Moon</div><div class="s">Neil Young · no encontrada en tus fuentes</div></div><span class="badge">Vincular</span></button><div style="height:16px"></div>`;
+
+V.buscar = () => {
+  const q=S.q.trim().toLowerCase();
+  const pool=AL.filter(a=>S.qsrc==='all'||a.src[S.qsrc]);
+  const albums=q?pool.filter(a=>(a.t+' '+a.a).toLowerCase().includes(q)):[];
+  const songs=q?pool.flatMap(a=>a.tr.map((t,i)=>({a,t:t[0],i}))).filter(x=>x.t.toLowerCase().includes(q)||x.a.a.toLowerCase().includes(q)).slice(0,8):[];
+  return hdr('Buscar')+`<label class="search">${I.search}<input id="q" placeholder="Artistas, álbumes, canciones" value="${esc(S.q)}" autocomplete="off"></label>
+  <div class="chips">${[['all','Todas las fuentes'],...Object.keys(SRC).map(k=>[k,sname(k)])].map(([k,n])=>`<button class="chip ${S.qsrc===k?'on':''}" data-qsrc="${k}">${n}</button>`).join('')}</div>
+  ${!q?`<div class="sec"><h3>Prueba con</h3></div><div class="chips" style="flex-wrap:wrap">${['Radiohead','Blue','Miles','Dreams'].map(t=>`<button class="chip" data-try="${t}">${t}</button>`).join('')}</div>`:
+  (albums.length||songs.length)?`${albums.length?`<div class="sec"><h3>Álbumes</h3></div><div class="hrow">${albums.map(a=>albumCard(a,true)).join('')}</div>`:''}
+  ${songs.length?`<div class="sec"><h3>Canciones</h3></div>${songs.map(x=>`<button class="row" data-playtrack="${x.a.id}:${x.i}">${art(x.a,44,false)}<div class="meta"><div class="t">${esc(x.t)}</div><div class="s">${esc(x.a.a)}</div></div>${dots(x.a)}</button>`).join('')}`:''}`
+  :`<div class="empty">Nada coincide con “${esc(S.q)}” en ${S.qsrc==='all'?'tus fuentes':sname(S.qsrc)}.</div>`}`;
+};
+
+const SETS=[['set-fuentes','Fuentes y cuentas','5 fuentes · 2 cuentas de Dropbox · prioridad de copias',I.cloud],['set-audio','Audio','Salida, USB, DSD, bit-perfect, ReplayGain',I.usb],['eq','Ecualizador','Gráfico 5/10/15 bandas y paramétrico',I.eq],['set-apariencia','Apariencia','Paletas, color según portada, acento',I.palette],['set-descargas','Descargas y caché','7,8 GB descargados · caché 2 GB',I.dl],['set-importar','Importar playlists','Spotify, Tidal, Apple Music, M3U',I.list],['set-acerca','Acerca de','Versión, licencias',I.info]];
+V.ajustes = () => hdr('Ajustes')+SETS.map(([v,t,s,ic])=>`<button class="setrow" data-go="${v}"><div class="devico">${ic}</div><div class="meta"><div class="t">${t}</div><div class="s">${s}</div></div>${I.chev.replace('<svg','<svg width="18" height="18" style="color:var(--muted)"')}</button>`).join('');
+
+V['set-fuentes'] = () => hdr('Fuentes y cuentas',{back:true})+
+  Object.entries(SRC).filter(([k])=>k!=='offline').map(([k,s])=>`<div class="srccard"><div class="top" style="display:flex;gap:10px;align-items:center"><span class="dot" style="width:30px;height:30px;font-size:11px;background:${s.color}">${s.ab}</span><div class="meta" style="flex:1;min-width:0"><div style="font-weight:700">${sname(k)} <span class="badge">${s.kind}</span></div><div style="font-size:12px;color:var(--muted);margin-top:2px;font-family:var(--f-tech)">${esc(s.account)}</div></div><button class="iconbtn" aria-label="Sincronizar ${sname(k)}">${I.sync}</button></div><div style="font-size:12.5px;color:var(--muted)">${s.count} · ${s.status}</div>${s.progress?`<div class="bar"><i style="width:${s.progress}%"></i></div><div style="font-size:11.5px;color:var(--muted)">Leyendo etiquetas y portadas · quedan ~6 min · puedes seguir usando la app</div>`:''}</div>`).join('')+
+  `<button class="row" style="margin-bottom:6px"><div class="devico">${I.plus}</div><div class="meta"><div class="t">Agregar fuente o cuenta</div><div class="s">Otra cuenta de un servicio que ya usas, o Navidrome, Plex, Box, Google Drive, FTP, SMB, WebDAV…</div></div></button>
+  <div class="sec"><h3>Prioridad de copias</h3><span>Cuando una canción está en varias fuentes</span></div>
+  <div class="prio">${[['Descargada en el teléfono','Siempre primero: no gasta datos'],['Mayor calidad','DSD › Hi-Res › MQA › CD'],['Fuente más rápida','Servidor local antes que la nube']].map(([t,s],i)=>`<div class="opt"><span class="num">${i+1}</span><div class="meta"><div class="t">${t}</div><div class="s">${s}</div></div><span style="color:var(--muted)">⋮⋮</span></div>`).join('')}</div><div style="height:20px"></div>`;
+
+V['set-audio'] = () => hdr('Audio',{back:true})+
+  `<div class="sec"><h3>DAC USB</h3></div>
+  <div class="opt"><div class="meta"><div class="t">Modo de salida USB</div><div class="s">Directo (driver propio, todos los teléfonos) · Android 14+ (más liviano)</div></div><span class="badge">Directo</span></div>
+  <div class="opt"><div class="meta"><div class="t">DSD</div><div class="s">DoP · Nativo · Convertir a PCM</div></div><span class="badge">DoP</span></div>
+  <div class="opt"><div class="meta"><div class="t">Volumen por hardware del DAC</div><div class="s">Mantiene bit-perfect al cambiar volumen</div></div><span class="toggle on"></span></div>
+  <div class="sec"><h3>Reproducción</h3></div>
+  <div class="opt"><div class="meta"><div class="t">ReplayGain</div><div class="s">Desactiva bit-perfect mientras está activo</div></div><span class="toggle"></span></div>
+  <div class="opt"><div class="meta"><div class="t">Gapless</div><div class="s">Sin silencios entre pistas</div></div><span class="toggle on"></span></div>
+  <div class="opt"><div class="meta"><div class="t">Remuestreo (cuando hace falta)</div><div class="s">Solo si la salida no admite el formato original</div></div><span class="badge">Alta calidad</span></div>`;
+
+V['set-apariencia'] = () => hdr('Apariencia',{back:true})+
+  `<div class="sec"><h3>Paleta</h3><span>Base de toda la app</span></div>
+  <div class="pals">${Object.entries(PALS).map(([k,p])=>`<button class="pal ${S.pal===k?'on':''}" data-pal="${k}" style="background:${p.surf}"><div class="sw"><i style="background:${p.bg};border:1px solid ${p.line}"></i><i style="background:${p.surf2}"></i><i style="background:${p.accent}"></i></div><span style="color:#ece8f4">${p.n}</span></button>`).join('')}</div>
+  <div class="sec"><h3>Color</h3></div>
+  <button class="opt" data-act="dyn"><div class="meta"><div class="t">Color según la portada</div><div class="s">${S.dyn?'Los acentos toman el color de la portada que suena. La paleta se mantiene como base.':'Desactivado: eliges tú el color de acento.'}</div></div><span class="toggle ${S.dyn?'on':''}"></span></button>
+  ${S.dyn?'':`<div class="sec"><h3>Color de acento</h3></div><div class="accs">${ACCS.map(c=>`<button class="acc ${S.acc===c?'on':''}" data-acc="${c}" style="background:${c}" aria-label="Acento ${c}"></button>`).join('')}</div>`}
+  <div class="sec"><h3>Biblioteca</h3></div>
+  <div style="padding:0 18px 6px;font-size:13px;font-weight:700">Selector de bibliotecas</div>
+  <div class="seg"><button class="${S.libStyle==='icons'?'on':''}" data-ls="icons">Íconos</button><button class="${S.libStyle==='menu'?'on':''}" data-ls="menu">Menú desplegable</button></div>
+  <div style="padding:6px 18px 12px;font-size:12px;color:var(--muted)">El menú desplegable conviene si tienes muchas fuentes.</div>
+  <div style="padding:0 18px 6px;font-size:13px;font-weight:700">Al abrir la app, mostrar</div>
+  <div class="seg"><button class="${S.startLib==='unified'?'on':''}" data-sl="unified">Biblioteca unificada</button><button class="${S.startLib==='last'?'on':''}" data-sl="last">La última usada</button></div>
+  <div style="padding:16px 18px;font-size:12px;color:var(--muted);line-height:1.5">Prueba: cambia de paleta o desactiva el color según portada y abre el reproductor.</div>`;
+
+V.eq = () => {
+  const bands=S.eqMode==='5'?[0,2,-1,1,3]:S.eqMode==='15'?[1,2,2,1,0,-1,-1,0,0,1,1,2,2,1,0]:[2,3,1,0,-1,-2,0,1,2,1];
+  const freqs={5:['60','230','910','3.6k','14k'],10:['31','62','125','250','500','1k','2k','4k','8k','16k'],15:['25','40','63','100','160','250','400','630','1k','1.6k','2.5k','4k','6.3k','10k','16k']}[S.eqMode]||[];
+  const pts=bands.map((g,i)=>`${(i/(bands.length-1))*300},${55-g*8}`).join(' ');
+  return hdr('Ecualizador',{back:true,right:`<button class="toggle ${S.eq?'on':''}" data-act="eq" aria-label="Activar ecualizador"></button>`})+
+  `<div class="seg">${[['5','5'],['10','10'],['15','15'],['p','Paramétrico']].map(([k,n])=>`<button class="${S.eqMode===k?'on':''}" data-eqm="${k}">${n}</button>`).join('')}</div>
+  <div class="eqbox" style="opacity:${S.eq?1:.45}"><svg viewBox="0 0 300 110" preserveAspectRatio="none"><path d="M0 55H300" stroke="var(--line)" stroke-dasharray="3 4"/><polyline points="${S.eqMode==='p'?'0,50 60,40 110,58 170,62 230,44 300,52':pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/></svg>
+  <div style="display:flex;justify-content:space-between;font-family:var(--f-tech);font-size:10.5px;color:var(--muted)"><span>Preamp −4,5 dB</span><span>Perfil: HD 600 (AutoEQ)</span></div></div>
+  ${S.eqMode==='p'?`<div style="margin-top:10px">${[['Low shelf','105 Hz','+3,0 dB','Q 0,70'],['Peaking','2,1 kHz','−2,5 dB','Q 1,40'],['Peaking','6,3 kHz','+1,8 dB','Q 2,00'],['High shelf','10 kHz','−1,0 dB','Q 0,70']].map(b=>`<div class="opt"><div class="meta"><div class="t">${b[0]}</div><div class="s qtag">${b[1]} · ${b[2]} · ${b[3]}</div></div></div>`).join('')}<button class="row"><div class="devico">${I.plus}</div><div class="meta"><div class="t">Agregar filtro</div></div></button></div>`
+  :`<div class="sliders">${bands.map((g,i)=>`<div class="sl"><div class="track"><span class="knob" style="top:${50-g*7}%"></span></div><span>${freqs[i]}</span></div>`).join('')}</div>`}
+  <div class="opt" style="margin-top:8px"><div class="meta"><div class="t">Importar AutoEQ / Equalizer APO</div><div class="s">Más de 5.000 audífonos medidos</div></div></div>
+  <div style="padding:6px 18px 20px;font-size:12px;color:${S.eq?'var(--q-ll)':'var(--muted)'};line-height:1.5">${S.eq?'Activo: la señal deja de ser bit-perfect. Míralo en la ruta de señal.':'Desactivado: la señal no pasa por el ecualizador.'}</div>`;
+};
+['set-descargas','set-importar','set-acerca'].forEach(k=>V[k]=()=>hdr(SETS.find(s=>s[0]===k)[1],{back:true})+`<div class="empty">Esta pantalla se define en la maqueta de Figma.<br>Contenido previsto: ${SETS.find(s=>s[0]===k)[2]}.</div>`);
+
+// ---------- reproductor ----------
+function playerHTML(){
+  const a=curAl(), [t,d]=a.tr[S.cur.i], sg=signal();
+  const btn=(k,ic,n)=>`<button class="${S.pview===k?'on':''}" data-pview="${k}">${ic}<span>${n}</span></button>`;
+  let body;
+  if(S.pview==='art') body=`<div class="bigart-wrap" style="display:flex;justify-content:center;min-height:0">${art(a).replace('class="art"','class="art bigart"')}</div>
+    <div class="ptitle"><div class="meta"><div class="t">${esc(t)}</div><div class="s">${esc(a.a)} · ${esc(a.t)}</div></div><button class="iconbtn" aria-label="Me gusta">${I.heart}</button></div>`;
+  else body=`<div class="compact">${art(a,56,false)}<div class="meta" style="flex:1;min-width:0"><div style="font-weight:800;font-size:16px">${esc(t)}</div><div style="font-size:13px;color:var(--muted)">${esc(a.a)}</div></div><button class="iconbtn" aria-label="Me gusta">${I.heart}</button></div>
+    <div class="panel">${S.pview==='lyr'?`<div class="lyr"><div class="note">Letra sincronizada · texto de ejemplo para la maqueta</div>${['La línea que ya pasó se ve más tenue','Esta es la línea que suena ahora','Las siguientes esperan su turno','y avanzan solas con la canción','Tocar una línea salta a ese momento','Fuente de letras: archivo .lrc o LRCLIB'].map((l,i)=>`<p class="${i===1?'cur':''}">${l}</p>`).join('')}</div>`
+    :`<div style="font-size:12px;color:var(--muted);margin-bottom:6px">A continuación · desde ${esc(a.t)}</div>${a.tr.slice(S.cur.i+1).concat(a.tr.slice(0,1)).slice(0,7).map(([tt,dd],j)=>`<div class="opt" style="padding:9px 0"><span style="color:var(--muted)">⋮⋮</span><div class="meta"><div class="t" style="font-weight:600">${esc(tt)}</div><div class="s">${esc(a.a)}</div></div><span class="r" style="font-size:12px;color:var(--muted)">${dd}</span></div>`).join('')}`}</div>`;
+  return `<div class="player"><div class="glow"></div>
+   <div class="ptop"><button class="iconbtn" data-act="close" aria-label="Cerrar reproductor">${I.down}</button><div class="from">Reproduciendo desde<b>${S.scope==='all'?'Biblioteca unificada':sname(S.scope)} · ${esc(a.t)}</b></div><button class="iconbtn" aria-label="Más opciones">${I.more}</button></div>
+   <div class="pbody">${body}
+    <button class="qchip" data-sheet="ruta"><span class="qdot" style="background:${sg.L.c}"></span><span class="lbl" style="color:${sg.L.c}">${sg.L.n}</span><span class="txt">${esc(sg.short)}</span></button>
+    <div class="seek"><div class="bar"><i style="width:38%"></i></div><div class="times"><span>1:37</span><span>${d||'4:12'}</span></div></div>
+    <div class="controls"><button class="iconbtn" aria-label="Aleatorio">${I.shuffle}</button><button class="iconbtn" data-act="prev" aria-label="Anterior">${I.prev}</button><button class="playbtn" data-act="pp" aria-label="${S.playing?'Pausar':'Reproducir'}">${S.playing?I.pause:I.play}</button><button class="iconbtn" data-act="next" aria-label="Siguiente">${I.next}</button><button class="iconbtn" aria-label="Repetir">${I.repeat}</button></div>
+   </div>
+   <div class="pactions">${btn('lyr',I.lyrics,'Letras')}${btn('queue',I.queue,'Cola')}<button data-goeq="1" class="${S.eq?'on':''}">${I.eq}<span>Ecualizador</span></button><button data-sheet="salida">${I[OUTS[S.out].ico]}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${OUTS[S.out].n.split(' (')[0]}</span></button></div>
+  </div>`;
+}
+
+function sheetHTML(){
+  if(S.sheet==='ruta'){const sg=signal();
+    return `<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-label="Ruta de señal"><div class="grab"></div><h4>Ruta de señal</h4><p class="sub">Lo que pasa con el audio desde el archivo hasta tus oídos.</p>
+    <div class="qsum" style="background:color-mix(in srgb,${sg.L.c} 14%,transparent)"><span class="qdot" style="width:14px;height:14px;background:${sg.L.c}"></span><div><div class="big" style="color:${sg.L.c}">${sg.L.n}</div><div class="s">${sg.L.d}</div></div></div>
+    <div class="path">${sg.nodes.map(n=>{const c={bp:'var(--q-bp)',ll:'var(--q-ll)',alt:'var(--q-alt)'}[n.c];return `<div class="node"><span class="pin" style="border-color:${c}"><i style="background:${c}"></i></span><div class="meta"><div class="t">${n.t}</div><div class="d">${esc(n.d).replace(/\n/g,'<br>')}</div>${n.w?`<div class="warn" style="color:${c}">${n.w}</div>`:''}</div></div>`}).join('')}</div>
+    <div style="display:flex;gap:8px;padding:6px 18px 0;flex-wrap:wrap"><button class="btn" data-act="eq">${S.eq?'Desactivar':'Activar'} ecualizador</button><button class="btn" data-sheet="salida">Cambiar salida</button></div></div>`;}
+  if(S.sheet==='libs'){
+    const groups=[['Nube',['dropbox','dropbox2','onedrive']],['Servidores',['jellyfin']],['En el teléfono',['offline']]];
+    const opt=(k,ico,color,t,s)=>`<button class="opt" data-lib="${k}"><span class="dot" style="width:34px;height:34px;font-size:11px;background:${color}">${ico}</span><div class="meta"><div class="t">${t}</div><div class="s">${s}</div></div><span class="radio ${S.scope===k?'on':''}"></span></button>`;
+    return `<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-label="Elegir biblioteca"><div class="grab"></div><h4>Bibliotecas</h4><p class="sub">Elige qué música ver.</p>
+    ${opt('all','∞','var(--accent)','Biblioteca unificada',UNI.count+' · '+UNI.status)}
+    ${groups.map(([g,ks])=>`<div style="padding:10px 18px 2px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700">${g}</div>`+ks.map(k=>opt(k,SRC[k].ab,SRC[k].color,sname(k),SRC[k].count+' · '+SRC[k].status)).join('')).join('')}
+    <button class="opt" data-go="set-fuentes"><div class="devico">${I.plus}</div><div class="meta"><div class="t">Agregar fuente o cuenta</div></div></button></div>`;}
+  if(S.sheet==='salida') return `<div class="scrim" data-act="closesheet"></div><div class="sheet" role="dialog" aria-label="Salida de audio"><div class="grab"></div><h4>Salida de audio</h4><p class="sub">El color indica la mejor calidad posible en cada salida.</p>
+    ${[['DAC USB conectado',['usb','android']],['En este teléfono',['phone','bt']],['En la red',['cast','dlna']]].map(([g,ks])=>`<div style="padding:8px 18px 2px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700">${g}</div>`+ks.map(k=>{const o=OUTS[k];const c=['usb','android'].includes(k)?'var(--q-bp)':k==='dlna'?'var(--q-ll)':'var(--q-alt)';return `<button class="opt" data-out="${k}"><div class="devico" style="color:${c}">${I[o.ico]}</div><div class="meta"><div class="t">${o.n}</div><div class="s">${o.d}</div></div><span class="radio ${S.out===k?'on':''}"></span></button>`}).join('')).join('')}</div>`;
+  return '';
+}
+
+// ---------- notas del diseño ----------
+const NOTES = {
+  inicio:['Inicio','Inicio',`<p>La fila <b>Tus bibliotecas</b> es la primera forma de entrar a una biblioteca: la unificada destacada primero y luego cada fuente con su estado (Dropbox muestra el escaneo en curso).</p><p>Tocar una tarjeta abre la pestaña Biblioteca ya filtrada en esa fuente.</p><p>Los puntos de colores bajo cada álbum indican en qué fuentes está.</p>`],
+  biblioteca:['Biblioteca','Unificada y por fuente',`<p>Arriba hay una <b>fila de bibliotecas</b>: Unificada, Dropbox, OneDrive, Jellyfin y Descargas. Un toque cambia todo el contenido de la pantalla.</p>
+   <ul><li><b>Unificada:</b> cada álbum aparece una sola vez aunque esté en varias fuentes. Los puntos de colores muestran dónde está.</li>
+   <li><b>Una fuente:</b> aparece una franja con su cuenta, estado y acceso a sus ajustes. Las pestañas cambian según el tipo: las nubes tienen <b>Carpetas</b> y los servidores tienen <b>Géneros</b>.</li>
+   <li>Puede haber <b>varias cuentas del mismo servicio</b>: aquí hay dos Dropbox, Personal y Trabajo. Cada cuenta es una biblioteca con su propio nombre.</li>
+   <li>En <b>Artistas</b> eliges entre <b>Artistas del álbum</b> (uno por álbum, sin invitados) y <b>Todos los artistas</b> (incluye a los invitados de cada canción). Mira Random Access Memories.</li>
+   <li>Si prefieres un <b>menú desplegable</b> en vez de íconos, se cambia en Ajustes › Apariencia.</li></ul>
+   <p>Los filtros de calidad (Hi-Res, DSD, MQA, CD) funcionan en cualquier biblioteca.</p>`],
+  album:['Álbum','Detalle del álbum',`<p>Al final está la sección <b>Copias de este álbum</b>: muestra en qué fuentes existe, la calidad de cada copia y cuál se reproducirá según tu prioridad.</p><p>Es la forma visible de entender la biblioteca unificada sin tener que pensar en ella.</p>`],
+  artist:['Biblioteca','Artista',`<p>Arriba van sus <b>Álbumes</b> como artista principal y abajo <b>Aparece en</b>, con las canciones donde participa como invitado.</p><p>Así los invitados no llenan la lista de artistas, pero tampoco se pierden.</p>`],
+  libs:['Biblioteca','Menú de bibliotecas',`<p>La alternativa a la fila de íconos: una lista agrupada por tipo de fuente (Nube, Servidores, En el teléfono) que crece bien aunque tengas 10 o más fuentes.</p>`],
+  pl:['Playlist','Playlist unificada',`<p>Las canciones vienen de distintas fuentes (el punto de color a la derecha).</p><p>Una canción importada que no se encontró en tus fuentes aparece atenuada con el botón <b>Vincular</b>, para elegirla a mano.</p>`],
+  buscar:['Buscar','Una búsqueda para todo',`<p>Busca en todas las fuentes a la vez. Los chips limitan la búsqueda a una sola.</p><p>Escribe por ejemplo <kbd>radio</kbd> o <kbd>blue</kbd>.</p>`],
+  ajustes:['Ajustes','Menú de ajustes',`<p>La estructura que aprobaste. Están navegables <b>Fuentes y cuentas</b>, <b>Audio</b>, <b>Ecualizador</b> y <b>Apariencia</b>. Las demás quedan para la maqueta.</p>`],
+  'set-fuentes':['Ajustes','Fuentes y cuentas',`<p>Cada fuente muestra su cuenta, su estado y el progreso del escaneo.</p><p><b>Prioridad de copias</b> define qué copia suena cuando una canción está en varias fuentes. Se reordena arrastrando.</p>`],
+  'set-audio':['Ajustes','Audio',`<p>Las opciones de DAC USB, DSD y bit-perfect. Es solo una lista de ejemplo; el diseño fino viene después.</p>`],
+  'set-apariencia':['Ajustes','Apariencia',`<p><b>Pruébalo:</b> tocar una paleta cambia los colores de toda la maqueta.</p><p>Con <b>Color según la portada</b> activado, la paleta queda como base y el acento sale de la portada que suena. Desactivado, aparece el selector de acento.</p><p>En <b>Biblioteca</b> eliges entre el selector de íconos o el menú desplegable, y qué biblioteca se muestra al abrir la app. Por defecto, la unificada.</p>`],
+  eq:['Audio','Ecualizador',`<p>Gráfico de 5, 10 o 15 bandas, o paramétrico. El interruptor de arriba lo activa.</p><p><b>Pruébalo:</b> actívalo y abre el reproductor. El chip de calidad pasa de morado (bit-perfect) a verde (procesado).</p>`],
+  player:['Reproductor','Pantalla de reproducción',`<p><b>Letras</b> y <b>Cola</b> son botones, como pediste. Al tocarlos, la portada se reduce arriba y el panel ocupa el espacio. Tocar otra vez vuelve a la portada.</p>
+   <p>El <b>chip de calidad</b> bajo el título resume la ruta de señal y al tocarlo la abre.</p><p>El botón de <b>salida</b> muestra el dispositivo actual. <b>Pruébalo:</b> cambia a Chromecast o al teléfono y mira cómo cambia la ruta.</p>`],
+  ruta:['Reproductor','Ruta de señal',`<p>La versión simplificada: una línea de etapas con un color por nivel de calidad.</p><ul><li><span style="color:var(--q-bp)">●</span> Bit-perfect</li><li><span style="color:var(--q-ll)">●</span> Sin pérdida pero procesado</li><li><span style="color:var(--q-alt)">●</span> Alterado</li></ul><p>Cada etapa explica qué le pasa al audio. Los datos vienen del motor, no de la configuración.</p>`],
+  salida:['Reproductor','Salida de audio',`<p>Las salidas están agrupadas por dónde están. El color del ícono anticipa la mejor calidad posible en cada una.</p>`],
+};
+function renderNotes(){
+  const key=S.sheet||(S.player?'player':curView().split(':')[0]);
+  const [eb,h,body]=NOTES[key]||NOTES[S.tab];
+  document.getElementById('notes').innerHTML=`<div class="eyebrow">Borrador navegable · ${eb}</div><h1>${h}</h1>${body}
+   <div class="tip">Es un borrador de estructura, no el diseño final. Toca todo: las pestañas, la fila de bibliotecas, un álbum, el minirreproductor, el chip de calidad. Los álbumes y fuentes son datos de ejemplo.</div>`;
+}
+
+// ---------- tema ----------
+function applyTheme(){
+  const p=PALS[S.pal], ph=document.getElementById('phone');
+  ph.style.setProperty('--bg',p.bg);ph.style.setProperty('--surf',p.surf);ph.style.setProperty('--surf2',p.surf2);ph.style.setProperty('--line',p.line);
+  const a=curAl();
+  ph.style.setProperty('--accent',S.dyn?`hsl(${a.h} 62% 74%)`:(S.accTouched?S.acc:p.accent));
+}
+
+// ---------- render principal ----------
+function render(){
+  applyTheme();
+  const v=curView(); const [name,arg]=v.split(':');
+  const scr=document.getElementById('screen');
+  scr.innerHTML=(V[name]||V.inicio)(arg);
+  const a=curAl(), sg=signal();
+  document.getElementById('mini').innerHTML=`<button class="mini" data-act="open" style="width:calc(100% - 16px)">${art(a,42,false)}<div class="meta"><div class="t">${esc(a.tr[S.cur.i][0])}</div><div class="s"><span class="qdot" style="background:${sg.L.c}"></span>${esc(a.a)} · ${esc(sg.short)}</div></div><span class="iconbtn" data-act="pp" role="button" aria-label="${S.playing?'Pausar':'Reproducir'}">${S.playing?I.pause:I.play}</span></button>`;
+  document.getElementById('tabbar').innerHTML=[['inicio','Inicio',I.home],['biblioteca','Biblioteca',I.lib],['buscar','Buscar',I.search],['ajustes','Ajustes',I.gear]].map(([k,n,ic])=>`<button class="${S.tab===k?'on':''}" data-tab="${k}">${ic}${n}</button>`).join('');
+  document.getElementById('playerHost').innerHTML=S.player?playerHTML():'';
+  document.getElementById('sheetHost').innerHTML=sheetHTML();
+  renderNotes();
+  const q=document.getElementById('q');
+  if(q&&S.focusQ){q.focus();q.setSelectionRange(q.value.length,q.value.length);}
+}
+
+// ---------- eventos ----------
+document.getElementById('phone').addEventListener('click',e=>{
+  const el=e.target.closest('[data-am],[data-ls],[data-sl],[data-act],[data-go],[data-tab],[data-lib],[data-libtab],[data-qf],[data-playtrack],[data-pview],[data-sheet],[data-out],[data-pal],[data-acc],[data-eqm],[data-goeq],[data-qsrc],[data-try]');
+  if(!el)return;
+  const d=el.dataset; S.focusQ=false;
+  if(d.act){e.stopPropagation();
+    if(d.act==='back')S.stack[S.tab].pop();
+    if(d.act==='open'){S.player=true;S.pview='art';}
+    if(d.act==='close')S.player=false;
+    if(d.act==='pp')S.playing=!S.playing;
+    if(d.act==='next'){const a=curAl();S.cur.i=(S.cur.i+1)%a.tr.length;}
+    if(d.act==='prev'){const a=curAl();S.cur.i=(S.cur.i-1+a.tr.length)%a.tr.length;}
+    if(d.act==='closesheet')S.sheet=null;
+    if(d.act==='eq')S.eq=!S.eq;
+    if(d.act==='dyn')S.dyn=!S.dyn;
+  }
+  else if(d.go){S.sheet=null;S.stack[S.tab].push(d.go);document.getElementById('screen').scrollTop=0;}
+  else if(d.tab){if(S.tab===d.tab)S.stack[d.tab]=[];S.tab=d.tab;S.player=false;S.sheet=null;}
+  else if(d.lib){S.scope=d.lib;S.tab='biblioteca';S.stack.biblioteca=[];S.sheet=null;}
+  else if(d.am)S.artistMode=d.am;
+  else if(d.ls)S.libStyle=d.ls;
+  else if(d.sl)S.startLib=d.sl;
+  else if(d.libtab)S.libTab=d.libtab;
+  else if(d.qf)S.qf=d.qf;
+  else if(d.qsrc)S.qsrc=d.qsrc;
+  else if(d.try){S.q=d.try;}
+  else if(d.playtrack){const [id,i]=d.playtrack.split(':');S.cur={al:id,i:+i};S.playing=true;}
+  else if(d.pview)S.pview=S.pview===d.pview?'art':d.pview;
+  else if(d.sheet)S.sheet=d.sheet;
+  else if(d.out){S.out=d.out;S.sheet='ruta';}
+  else if(d.pal){S.pal=d.pal;if(!S.accTouched)S.acc=PALS[d.pal].accent;}
+  else if(d.acc){S.acc=d.acc;S.accTouched=true;}
+  else if(d.eqm)S.eqMode=d.eqm;
+  else if(d.goeq){S.player=false;S.tab='ajustes';S.stack.ajustes=['eq'];}
+  render();
+});
+document.getElementById('phone').addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;S.focusQ=true;render();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(S.sheet)S.sheet=null;else if(S.player)S.player=false;else return;render();}});
+render();
+</script>

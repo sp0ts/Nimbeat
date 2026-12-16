@@ -1,0 +1,780 @@
+#include "engine/Engine.h"
+
+#include "engine/Analyzer.h"
+#include <chrono>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include "core/Json.h"
+#include "core/Log.h"
+
+namespace nimbeat {
+
+namespace {
+size_t nextPow2(size_t v) { size_t p = 1; while (p < v) p <<= 1; return p; }
+constexpr uint32_t kDsdSilence = 0x69696969u;
+constexpr int32_t kDopSilence = 0x00696900;   // el marcador lo pone pull()
+constexpr size_t kChunk = 2048;               // frames por vuelta del decodificador
+constexpr size_t kDsdPcmChunk = 4096;         // bytes por canal por vuelta en DSD → PCM
+constexpr uint32_t kConvertedBits = 24;       // resolución que se declara tras remuestrear o convertir DSD
+}
+
+WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps) {
+    WireFormat w;
+    w.channels = 2;   // el mono se duplica a los dos canales
+    if (s.kind == StreamKind::Pcm) {
+        w.sampleRate = pickRate(s.sampleRate, caps.rates);
+        w.validBits = s.bitsPerSample;
+        if (w.sampleRate != s.sampleRate) {
+            w.resampled = true;
+            w.sourceRate = s.sampleRate;
+            w.validBits = kConvertedBits;
+        }
+    } else if (caps.dsdToPcm) {
+        w.sampleRate = pickRate(pcmRateForDsd(s.sampleRate), caps.rates);
+        w.validBits = kConvertedBits;
+        w.dsdToPcm = true;
+        w.sourceRate = s.sampleRate;
+    } else if (mode == DsdMode::DoP) {
+        w.sampleRate = s.sampleRate / 16;   // 16 bits DSD por muestra de 24 bit
+        w.validBits = 24;
+        w.dop = true;
+        w.dsdRate = s.sampleRate;
+    } else {
+        w.sampleRate = s.sampleRate / 32;   // 32 bits DSD por palabra
+        w.validBits = 32;
+        w.nativeDsd = true;
+        w.dsdRate = s.sampleRate;
+    }
+    return w;
+}
+
+Engine::~Engine() { stop(); }
+
+std::string Engine::formatJson(const SourceFormat& s) {
+    const bool dsd = s.kind == StreamKind::Dsd;
+    const double seconds = dsd ? (double)s.totalFrames * 8.0 / s.sampleRate : (double)s.totalFrames / s.sampleRate;
+    Json j;
+    j.begin().str("codec", s.codec).str("kind", dsd ? "DSD" : "PCM").num("sampleRate", s.sampleRate)
+        .num("channels", s.channels).num("bits", s.bitsPerSample).num("seconds", seconds)
+        .boolean("lossless", s.lossless).boolean("floatSource", s.floatSource).num("bitrate", s.bitrate);
+    if (dsd) j.num("dsdMultiple", s.sampleRate / 44100);
+    if (!std::isnan(s.rgTrackGain)) j.num("rgTrack", s.rgTrackGain);
+    if (!std::isnan(s.rgAlbumGain)) j.num("rgAlbum", s.rgAlbumGain);
+    if (s.rgTrackPeak > 0) j.num("rgTrackPeak", s.rgTrackPeak);
+    if (s.rgAlbumPeak > 0) j.num("rgAlbumPeak", s.rgAlbumPeak);
+    j.end();
+    return j.text();
+}
+
+void Engine::analyze(Decoder& d, const int32_t* pcm, size_t frames) {
+    if (!d.analyzer) d.analyzer = std::make_unique<Analyzer>(d.format());
+    Analyzer& a = *d.analyzer;
+    if (a.done()) return;
+    if (frames) a.feed(pcm, frames);
+    else a.finish();   // fin de la pista: con lo que haya
+    if (!a.done()) return;
+    std::lock_guard<std::mutex> g(anMu_);
+    analyses_[curId_] = a.json();
+    while (analyses_.size() > 64) analyses_.erase(analyses_.begin());
+}
+
+std::string Engine::analysisJson(int trackId) const {
+    std::lock_guard<std::mutex> g(anMu_);
+    auto it = analyses_.find(trackId);
+    return it == analyses_.end() ? std::string() : it->second;
+}
+
+std::string Engine::openFile(int fd, int trackId) {
+    stop();
+    {
+        std::lock_guard<std::mutex> g(anMu_);
+        analyses_.clear();
+    }
+    std::string err;
+    cur_ = openDecoder(fd, err);
+    prev_.reset();
+    prevId_ = -1;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        next_.reset();
+        nextId_ = -1;
+        cmd_ = {};
+        segments_.clear();
+    }
+    ring_.reset();
+    if (!cur_) {
+        Json j;
+        j.begin().str("error", err).end();
+        return j.text();
+    }
+    curId_ = trackId;
+    decoderTrack_ = trackId;
+    prevTrack_ = -1;
+    startOffset_ = 0;
+    src_ = cur_->format();
+    return formatJson(src_);
+}
+
+bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
+    if (!cur_) { error = "No hay archivo abierto"; return false; }
+    stop();
+    if (src_.channels > 2) {
+        error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
+        return false;
+    }
+    dsp_.reset();   // salida nueva: filtros limpios (el consumidor está detenido)
+    dsdMode_ = mode;
+    caps_ = caps;
+    wire_ = wireFor(src_, mode, caps);
+    conv_.reset();
+    if (!setupConverter(src_)) { error = "No se pudo preparar la conversión de " + src_.codec; return false; }
+    ring_ = std::make_unique<RingBuffer<int32_t>>(nextPow2(std::max<size_t>(1 << 17, wire_.sampleRate * wire_.channels)));
+    endState_ = kProducing;
+    flushPending_ = false;
+    eofWait_ = false;
+    framesReal_ = framesSilence_ = underruns_ = 0;
+    inUnderrun_ = false;
+    dopMarker_ = 0x05;
+    pauseState_ = paused_ ? kPaused : kPlaying;
+    rampLen_ = std::max<uint32_t>(1, wire_.sampleRate / 100);   // 10 ms
+    rampIn_ = rampOut_ = 0;
+    gain_ = gainGoal_ = volTarget_.load();
+    gainLeft_ = 0;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        segments_.clear();
+        startSegment(wireFrames(src_, startOffset_));
+    }
+    startOffset_ = 0;
+    running_ = true;
+    thread_ = std::thread(&Engine::decodeLoop, this);
+    // Pre-carga de ~250 ms para que la salida no arranque en vacío.
+    const size_t target = wire_.sampleRate * wire_.channels / 4;
+    for (int i = 0; i < 200 && ring_->available() < target && endState_ == kProducing; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return true;
+}
+
+void Engine::stop() {
+    running_ = false;
+    if (thread_.joinable()) thread_.join();
+}
+
+// ---------------------------------------------------------------- cola de pistas
+
+bool Engine::fits(const SourceFormat& s) const {
+    if (s.channels == 0 || s.channels > 2) return false;
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    return w.sampleRate == wire_.sampleRate && w.dop == wire_.dop && w.nativeDsd == wire_.nativeDsd &&
+           w.dsdRate == wire_.dsdRate && w.validBits <= wire_.validBits;
+}
+
+bool Engine::needsConversion(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    return w.resampled || w.dsdToPcm;
+}
+
+bool Engine::sameConversion(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    if (!w.resampled && !w.dsdToPcm) return !conv_;
+    return conv_ && conv_->signature() == Converter::Signature{w.dsdToPcm, s.sampleRate, w.sampleRate};
+}
+
+// Solo el hilo decodificador (o antes de arrancarlo).
+bool Engine::setupConverter(const SourceFormat& s) {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    bool ok = true;
+    if (!w.resampled && !w.dsdToPcm) {
+        conv_.reset();
+    } else {
+        const Converter::Signature sig{w.dsdToPcm, s.sampleRate, w.sampleRate};
+        if (conv_ && conv_->signature() == sig) {
+            conv_->reset();
+        } else {
+            auto c = std::make_unique<Converter>();
+            std::string e;
+            ok = c->init(sig, e);
+            if (ok) conv_ = std::move(c);
+            else { conv_.reset(); LOGE("%s", e.c_str()); }
+        }
+    }
+    std::lock_guard<std::mutex> g(descMu_);
+    convDesc_ = conv_ ? conv_->describe() : "";
+    return ok;
+}
+
+std::string Engine::conversion() const {
+    std::lock_guard<std::mutex> g(descMu_);
+    return convDesc_;
+}
+
+std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDecoding) {
+    if (!dec) return "{\"error\":\"sin decodificador\"}";
+    const SourceFormat s = dec->format();
+    const bool gapless = ring_ && fits(s);
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return "{\"error\":\"taken\"}";
+        next_ = std::move(dec);
+        nextId_ = trackId;
+    }
+    std::string j = formatJson(s);
+    j.insert(j.size() - 1, std::string(",\"gapless\":") + (gapless ? "true" : "false") +
+                               ",\"wireRate\":" + std::to_string(w.sampleRate) +
+                               ",\"converted\":" + (w.resampled || w.dsdToPcm ? "true" : "false"));
+    return j;
+}
+
+bool Engine::clearNext(int ifDecoding) {
+    std::lock_guard<std::mutex> g(mu_);
+    if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return false;
+    next_.reset();
+    nextId_ = -1;
+    return true;
+}
+
+std::string Engine::advance() {
+    stop();
+    std::unique_ptr<Decoder> n;
+    int id;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        n = std::move(next_);
+        id = nextId_;
+        nextId_ = -1;
+        cmd_ = {};
+    }
+    if (!n) return "{\"error\":\"No hay pista siguiente\"}";
+    cur_ = std::move(n);
+    curId_ = id;
+    decoderTrack_ = id;
+    prev_.reset();
+    prevId_ = -1;
+    prevTrack_ = -1;
+    startOffset_ = 0;
+    src_ = cur_->format();
+    return formatJson(src_);
+}
+
+bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
+    if (!dec || !running_ || endState_ == kEnded || !fits(dec->format())) return false;
+    std::lock_guard<std::mutex> g(mu_);
+    cmd_.type = Command::Jump;
+    cmd_.trackId = trackId;
+    cmd_.dec = std::move(dec);
+    return true;
+}
+
+bool Engine::seek(int trackId, double seconds) {
+    if (!running_) {   // antes de prepare(): se empieza desde ahí
+        if (!cur_ || trackId != curId_) return false;
+        startOffset_ = sourceUnits(src_, seconds);
+        return cur_->seek(startOffset_);
+    }
+    if (endState_ == kEnded) return false;
+    if (trackId != decoderTrack_.load() && trackId != prevTrack_.load()) return false;
+    std::lock_guard<std::mutex> g(mu_);
+    if (cmd_.type == Command::Jump) return false;   // un salto pendiente manda
+    cmd_.type = Command::Seek;
+    cmd_.trackId = trackId;
+    cmd_.dec.reset();
+    cmd_.seconds = seconds;   // se pasa a unidades del archivo en el hilo, con el formato de esa pista
+    return true;
+}
+
+uint64_t Engine::sourceUnits(const SourceFormat& s, double seconds) const {
+    seconds = std::max(0.0, seconds);
+    if (s.kind == StreamKind::Pcm)
+        return std::min<uint64_t>((uint64_t)std::llround(seconds * s.sampleRate), s.totalFrames);
+    // DSD: bytes por canal, alineados a 4 (un frame de cable en nativo, dos en DoP).
+    uint64_t bytes = std::min<uint64_t>((uint64_t)(seconds * s.sampleRate / 8.0 + 1e-6), s.totalFrames);
+    return bytes - bytes % 4;
+}
+
+uint64_t Engine::wireFrames(const SourceFormat& s, uint64_t srcUnits) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    if (w.resampled || w.dsdToPcm) {
+        const double seconds = s.kind == StreamKind::Pcm ? (double)srcUnits / s.sampleRate : srcUnits * 8.0 / s.sampleRate;
+        return (uint64_t)std::llround(seconds * w.sampleRate);
+    }
+    if (s.kind == StreamKind::Pcm) return srcUnits;
+    return srcUnits / (w.dop ? 2 : 4);
+}
+
+// Con mu_ tomado. Empieza un segmento de posición en el punto actual de escritura, o [delay] frames después si
+// el conversor sigue entre pistas y todavía tiene dentro el final de la anterior (retardo del filtro).
+void Engine::startSegment(uint64_t offset, uint64_t delay) {
+    const uint64_t start = (ring_ ? ring_->writeCount() / wire_.channels : 0) + delay;
+    const SourceFormat& s = cur_->format();
+    segments_.push_back({start, curId_, offset, wireFrames(s, s.totalFrames)});
+    if (segments_.size() > 16) segments_.erase(segments_.begin());
+}
+
+// Con mu_ tomado: si la siguiente pista cabe en el formato actual, se encadena (gapless).
+// El segmento de posición lo abre quien llama, después de escribir la cola del conversor.
+bool Engine::chainNext() {
+    if (!next_ || !fits(next_->format())) return false;
+    prev_ = std::move(cur_);
+    prevId_ = curId_;
+    cur_ = std::move(next_);
+    curId_ = nextId_;
+    nextId_ = -1;
+    return true;
+}
+
+void Engine::flushRing() {
+    flushUpTo_.store(ring_->writeCount(), std::memory_order_release);
+    flushPending_.store(true, std::memory_order_release);
+}
+
+void Engine::handleCommand() {
+    std::lock_guard<std::mutex> g(mu_);
+    if (cmd_.type == Command::None) return;
+    Command c = std::move(cmd_);
+    cmd_ = {};
+    eofWait_ = false;
+    if (c.type == Command::Jump) {
+        cur_ = std::move(c.dec);
+        curId_ = c.trackId;
+        prev_.reset();
+        prevId_ = -1;
+        next_.reset();
+        nextId_ = -1;
+        prevTrack_ = -1;
+        decoderTrack_ = curId_;
+        setupConverter(cur_->format());
+        flushRing();
+        startSegment(0);
+    } else {
+        if (c.trackId != curId_) {
+            // Seek en la pista que todavía suena aunque el decodificador ya pasó a la siguiente.
+            if (!prev_ || c.trackId != prevId_) return;
+            next_ = std::move(cur_);
+            nextId_ = curId_;
+            next_->seek(0);
+            cur_ = std::move(prev_);
+            curId_ = prevId_;
+            prevId_ = -1;
+            prevTrack_ = -1;
+            decoderTrack_ = curId_;
+        }
+        prev_.reset();   // lo que quedaba de la pista anterior se descarta con la cola
+        prevId_ = -1;
+        prevTrack_ = -1;
+        const SourceFormat& s = cur_->format();
+        const uint64_t pos = sourceUnits(s, c.seconds);
+        cur_->seek(pos);
+        setupConverter(s);   // el filtro empieza limpio en el punto nuevo
+        flushRing();
+        startSegment(wireFrames(s, pos));
+    }
+    int expected = kEof;
+    endState_.compare_exchange_strong(expected, kProducing);
+}
+
+// ---------------------------------------------------------------- hilo decodificador
+
+size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
+    const SourceFormat& s = d.format();
+    const uint32_t ch = s.channels;
+    thread_local std::vector<int32_t> pcm, st;
+    thread_local std::vector<uint8_t> dsd;
+    out.clear();
+    eof = false;
+    size_t got = 0;
+    // Se decide por la pista, no por el cable: una pista DSD puede llegar (gapless o salto) a un cable que abrió
+    // una pista PCM convertida a la misma frecuencia.
+    if (s.kind == StreamKind::Dsd && caps_.dsdToPcm) {
+        dsd.resize(kDsdPcmChunk * ch);
+        const size_t bytes = d.readDsd(dsd.data(), kDsdPcmChunk);
+        if (bytes == 0) { eof = true; return 0; }
+        if (conv_) conv_->pushDsd(dsd.data(), bytes, ch, out);
+        return out.size() / 2;
+    }
+    if (s.kind == StreamKind::Pcm) {
+        pcm.resize(kChunk * ch);
+        got = d.readPcm(pcm.data(), kChunk);
+        analyze(d, pcm.data(), got);
+    } else {
+        const size_t per = wire_.dop ? 2 : 4;   // bytes DSD por canal en cada frame de cable
+        dsd.resize(kChunk * per * ch);
+        pcm.resize(kChunk * ch);
+        size_t bytes = d.readDsd(dsd.data(), kChunk * per);
+        if (bytes % per) {                       // completar el último frame con silencio DSD
+            size_t pad = per - bytes % per;
+            memset(dsd.data() + bytes * ch, 0x69, pad * ch);
+            bytes += pad;
+        }
+        got = bytes / per;
+        for (size_t f = 0; f < got; ++f)
+            for (uint32_t c = 0; c < ch; ++c) {
+                const uint8_t* b = &dsd[(f * per) * ch + c];
+                uint32_t v;
+                if (wire_.dop) {
+                    v = ((uint32_t)b[0] << 16) | ((uint32_t)b[ch] << 8);
+                } else {
+                    uint8_t b0 = b[0], b1 = b[ch], b2 = b[2 * ch], b3 = b[3 * ch];
+                    v = dsdMode_ == DsdMode::NativeMsbFirst
+                            ? (b0 | (b1 << 8) | (b2 << 16) | ((uint32_t)b3 << 24))
+                            : (b3 | (b2 << 8) | (b1 << 16) | ((uint32_t)b0 << 24));
+                }
+                pcm[f * ch + c] = (int32_t)v;
+            }
+    }
+    if (got == 0) { eof = true; return 0; }
+    std::vector<int32_t>& stereo = conv_ ? st : out;
+    stereo.resize(got * 2);
+    if (ch == 1) for (size_t f = 0; f < got; ++f) stereo[2 * f] = stereo[2 * f + 1] = pcm[f];   // mono → estéreo
+    else std::copy(pcm.begin(), pcm.begin() + got * 2, stereo.begin());
+    if (conv_) conv_->pushPcm(st.data(), got, out);
+    return out.size() / 2;
+}
+
+bool Engine::writeOut(const std::vector<int32_t>& v) {
+    const uint32_t wch = wire_.channels;
+    const size_t n = v.size();
+    size_t off = 0;
+    while (off < n && running_) {
+        const size_t room = ring_->space() / wch * wch;   // solo frames completos
+        off += ring_->write(v.data() + off, std::min(n - off, room));
+        if (off < n) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            std::lock_guard<std::mutex> g(mu_);
+            if (cmd_.type != Command::None) return false;   // un seek o salto descarta lo que queda de este bloque
+        }
+    }
+    return off >= n;
+}
+
+// Fin del archivo actual: encadena la siguiente si cabe (gapless). Si el conversor no sigue igual, primero se
+// escribe lo que queda dentro de su filtro, para que la pista termine completa.
+void Engine::endOfTrack() {
+    bool chained, keepConv;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        keepConv = next_ && fits(next_->format()) && sameConversion(next_->format());
+        chained = chainNext();
+        if (!chained && conv_ == nullptr) { endState_ = kEof; return; }
+    }
+    if (conv_ && !keepConv) {
+        std::vector<int32_t> tail;
+        conv_->drain(tail);
+        applyGain(nullptr, tail);   // la cola del filtro: con la ganancia de la pista que termina
+        writeOut(tail);
+    }
+    std::lock_guard<std::mutex> g(mu_);
+    if (!chained) { endState_ = kEof; return; }
+    if (!keepConv) setupConverter(cur_->format());
+    prevTrack_ = prevId_;
+    decoderTrack_ = curId_;
+    startSegment(0, keepConv && conv_ ? conv_->pending() : 0);
+}
+
+void Engine::decodeLoop() {
+    const uint32_t wch = wire_.channels;
+    std::vector<int32_t> out;
+    out.reserve(kChunk * wch * 4);
+    while (running_) {
+        handleCommand();
+        if (endState_ != kProducing) {
+            // Fin del archivo: si llega tarde una pista compatible, todavía se puede encadenar.
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                int expected = kEof;
+                if (next_ && fits(next_->format()) && endState_.compare_exchange_strong(expected, kProducing)) {
+                    chainNext();
+                    setupConverter(cur_->format());   // el conversor ya se vació: empieza limpio
+                    prevTrack_ = prevId_;
+                    decoderTrack_ = curId_;
+                    startSegment(0);
+                }
+            }
+            if (endState_ != kProducing) { std::this_thread::sleep_for(std::chrono::milliseconds(3)); continue; }
+        }
+        // Espacio para un bloque completo (con remuestreo, el bloque de salida puede ser más grande).
+        const double ratio = conv_ ? conv_->ratio() * (cur_->format().kind == StreamKind::Dsd ? (double)kDsdPcmChunk / kChunk : 1.0) : 1.0;
+        const size_t need = std::min(ring_->capacity() / 2, (size_t)(kChunk * ratio + 256) * wch);
+        if (ring_->space() < need) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            continue;
+        }
+        if (eofWait_) {   // ver abajo: se espera la siguiente pista sin vaciar el conversor
+            bool hasNext;
+            {
+                std::lock_guard<std::mutex> g(mu_);
+                hasNext = next_ != nullptr;
+            }
+            if (!hasNext && ring_->available() > (size_t)wire_.sampleRate / 5 * wch) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                continue;
+            }
+            eofWait_ = false;
+            endOfTrack();
+            continue;
+        }
+        bool eof = false;
+        decodeChunk(*cur_, out, eof);
+        if (!eof) applyGain(&cur_->format(), out);
+        if (eof) {
+            // Con conversión, vaciar el filtro corta la continuidad con la pista siguiente. Si la app todavía no la
+            // entregó (pistas cortas), se espera mientras queden más de 200 ms en la cola.
+            if (conv_) eofWait_ = true;
+            else endOfTrack();
+            continue;
+        }
+        writeOut(out);
+    }
+}
+
+// ---------------------------------------------------------------- consumidor (salida)
+
+int32_t Engine::applyDop(int32_t v) { return (int32_t)((uint32_t)v | ((uint32_t)dopMarker_ << 24)); }
+
+bool Engine::finished() const {
+    if (!ring_) return false;
+    int expected = kEof;
+    if (ring_->available() == 0 && !flushPending_.load()) endState_.compare_exchange_strong(expected, kEnded);
+    return endState_.load() == kEnded;
+}
+
+size_t Engine::pull(int32_t* out, size_t frames) {
+    const uint32_t ch = wire_.channels;
+    const bool pcm = !wire_.dop && !wire_.nativeDsd;
+    if (!ring_) {
+        std::fill(out, out + frames * ch, 0);
+        return 0;
+    }
+    if (flushPending_.exchange(false, std::memory_order_acq_rel)) {
+        ring_->skipTo(flushUpTo_.load(std::memory_order_acquire));
+        if (pcm) rampIn_ = rampLen_;   // el audio nuevo entra con una rampa corta: sin clic
+    }
+    const bool wantPause = paused_.load();
+    if (wantPause && pauseState_ == kPlaying) {
+        pauseState_ = pcm ? kFadingOut : kPaused;
+        rampOut_ = rampLen_;
+    } else if (!wantPause && pauseState_ != kPlaying) {
+        pauseState_ = kPlaying;
+        if (pcm) rampIn_ = rampLen_;
+    }
+    size_t want = pauseState_ == kPaused ? 0 : pauseState_ == kFadingOut ? std::min<size_t>(frames, rampOut_) : frames;
+    // Solo frames completos: el productor puede haber escrito un frame a medias en este instante.
+    const size_t avail = ring_->available() / ch;
+    const size_t got = ring_->read(out, std::min(want, avail) * ch) / ch;
+
+    if (pauseState_ == kFadingOut) {
+        for (size_t f = 0; f < got; ++f) {
+            const double g = (double)(rampOut_ - f) / rampLen_;
+            for (uint32_t c = 0; c < ch; ++c) out[f * ch + c] = (int32_t)std::lrint(out[f * ch + c] * g);
+        }
+        rampOut_ -= (uint32_t)got;
+        if (rampOut_ == 0) pauseState_ = kPaused;
+    } else if (rampIn_ > 0) {
+        const size_t n = std::min<size_t>(got, rampIn_);
+        for (size_t f = 0; f < n; ++f) {
+            const double g = (double)(rampLen_ - rampIn_ + f) / rampLen_;
+            for (uint32_t c = 0; c < ch; ++c) out[f * ch + c] = (int32_t)std::lrint(out[f * ch + c] * g);
+        }
+        rampIn_ -= (uint32_t)n;
+    }
+    if (pcm) applyVolume(out, got);
+    const int32_t silence = wire_.nativeDsd ? (int32_t)kDsdSilence : wire_.dop ? kDopSilence : 0;
+    std::fill(out + got * ch, out + frames * ch, silence);
+    if (wire_.dop) {
+        for (size_t f = 0; f < frames; ++f) {
+            for (uint32_t c = 0; c < ch; ++c) out[f * ch + c] = applyDop(out[f * ch + c]);
+            dopMarker_ = dopMarker_ == 0x05 ? 0xFA : 0x05;
+        }
+    }
+    framesReal_ += got;
+    framesSilence_ += frames - got;
+    if (got < want && endState_.load() == kProducing && !flushPending_.load()) {
+        if (!inUnderrun_) { underruns_++; inUnderrun_ = true; }
+    } else if (got == want) {
+        inUnderrun_ = false;
+    }
+    return got;
+}
+
+void Engine::setVolume(double gain) { volTarget_ = std::clamp(gain, 0.0, 1.0); }
+
+// Consumidor. Al 100 %, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect.
+// Si no, pasa a doble precisión: DSP (ecualizador, crossfeed, balance), volumen y dither TPDF de ±1 LSB de la salida.
+void Engine::applyVolume(int32_t* out, size_t frames) {
+    const double target = volTarget_.load(std::memory_order_relaxed);
+    if (target != gainGoal_) {
+        gainGoal_ = target;
+        gainLeft_ = rampLen_;
+        gainInc_ = (target - gain_) / rampLen_;
+    }
+    const bool dsp = wire_.sampleRate > 0 && dsp_.update(wire_.sampleRate);
+    const bool rg = rgMode_.load(std::memory_order_relaxed) != 0;   // ya aplicado al decodificar: aquí solo falta el dither
+    if (gain_ == 1.0 && gainLeft_ == 0 && !dsp && !rg) return;
+    const uint32_t ch = wire_.channels;
+    const uint32_t bits = std::clamp<uint32_t>(outBits_.load(std::memory_order_relaxed), 8, 32);
+    const double lsb = std::ldexp(1.0, 32 - (int)bits);
+    const double maxQ = std::ldexp(1.0, (int)bits - 1) - 1, minQ = -std::ldexp(1.0, (int)bits - 1);
+    auto uniform = [this]() {   // xorshift64*, [0, 1)
+        rng_ ^= rng_ >> 12; rng_ ^= rng_ << 25; rng_ ^= rng_ >> 27;
+        return (double)((rng_ * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
+    };
+    if (!dsp && !rg) {   // solo volumen (como antes)
+        for (size_t f = 0; f < frames; ++f) {
+            if (gainLeft_ > 0) {
+                gain_ += gainInc_;
+                if (--gainLeft_ == 0) gain_ = gainGoal_;
+            }
+            if (gain_ == 1.0 && gainLeft_ == 0) break;   // la rampa llegó al 100 %: el resto pasa intacto
+            for (uint32_t c = 0; c < ch; ++c) {
+                int32_t& v = out[f * ch + c];
+                double q = std::nearbyint((double)v * gain_ / lsb + uniform() - uniform());
+                q = std::clamp(q, minQ, maxQ);
+                v = (int32_t)(q * lsb);
+            }
+        }
+        return;
+    }
+    constexpr double kIn = 1.0 / 2147483648.0;
+    const double scale = 2147483648.0 / lsb;
+    if (dbuf_.size() < Dsp::kBlock * ch) dbuf_.resize(Dsp::kBlock * ch);   // solo la primera vez
+    uint64_t clipped = 0;
+    for (size_t done = 0; done < frames;) {
+        const size_t n = std::min(frames - done, Dsp::kBlock);
+        int32_t* o = out + done * ch;
+        double* d = dbuf_.data();
+        for (size_t i = 0; i < n * ch; ++i) d[i] = (double)o[i] * kIn;
+        if (dsp) dsp_.process(d, n, ch);
+        for (size_t f = 0; f < n; ++f) {
+            if (gainLeft_ > 0) {
+                gain_ += gainInc_;
+                if (--gainLeft_ == 0) gain_ = gainGoal_;
+            }
+            for (uint32_t c = 0; c < ch; ++c) {
+                double q = std::nearbyint(d[f * ch + c] * gain_ * scale + uniform() - uniform());
+                if (q > maxQ) { q = maxQ; ++clipped; } else if (q < minQ) { q = minQ; ++clipped; }
+                o[f * ch + c] = (int32_t)(q * lsb);
+            }
+        }
+        done += n;
+    }
+    if (clipped) clips_.fetch_add(clipped, std::memory_order_relaxed);
+}
+
+void Engine::setReplayGain(int mode, double untaggedDb, bool preventClip) {
+    rgUntagged_ = untaggedDb;
+    rgClip_ = preventClip;
+    rgMode_ = mode;
+    rgVersion_.fetch_add(1);
+}
+
+// Decodificador: ganancia de la pista (o del álbum) sobre el PCM, en doble precisión y redondeada a 32 bits
+// (el dither a los bits del DAC lo hace el consumidor). No toca DSD nativo ni DoP.
+static bool sameRg(const SourceFormat& a, const SourceFormat& b) {
+    auto eq = [](double x, double y) { return (std::isnan(x) && std::isnan(y)) || x == y; };
+    return eq(a.rgTrackGain, b.rgTrackGain) && eq(a.rgAlbumGain, b.rgAlbumGain) && a.rgTrackPeak == b.rgTrackPeak && a.rgAlbumPeak == b.rgAlbumPeak;
+}
+
+void Engine::applyGain(const SourceFormat* s, std::vector<int32_t>& v) {
+    const int mode = rgMode_.load(std::memory_order_relaxed);
+    if (mode == 0 || wire_.dop || wire_.nativeDsd || v.empty()) { if (mode == 0) rgAppliedDb_ = 0; return; }
+    const uint64_t ver = rgVersion_.load();
+    // La ganancia depende solo de los valores de las etiquetas y de los ajustes: con eso se decide si recalcular.
+    if (s && (ver != rgSeen_ || !sameRg(*s, rgKey_))) {
+        rgKey_ = *s;
+        rgSeen_ = ver;
+        const SourceFormat& k = *s;
+        double g = NAN, peak = 0;
+        if (mode == 2 && !std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
+        else if (!std::isnan(k.rgTrackGain)) { g = k.rgTrackGain; peak = k.rgTrackPeak; }
+        else if (!std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
+        if (std::isnan(g)) { g = rgUntagged_.load(); peak = 0; }
+        double lin = std::pow(10.0, g / 20.0);
+        if (rgClip_.load() && peak > 0 && lin * peak > 1.0) lin = 1.0 / peak;
+        rgGain_ = lin;
+        rgAppliedDb_ = 20 * std::log10(lin);
+    }
+    if (rgGain_ == 1.0) return;
+    for (int32_t& x : v) {
+        const double y = std::nearbyint((double)x * rgGain_);
+        x = (int32_t)std::clamp(y, -2147483648.0, 2147483647.0);
+    }
+}
+
+int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
+    if (!ring_) return -1;
+    const uint32_t ch = wire_.channels;
+    const size_t bps = containerBytes(c);
+    size_t frames = maxBytes / (bps * ch);
+    if (frames == 0) return 0;
+    if (scratch_.size() < frames * ch) scratch_.resize(frames * ch);
+    size_t avail = ring_->available() / ch;
+    if (avail == 0) {
+        if (finished()) return -1;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return 0;
+    }
+    frames = std::min(frames, avail);
+    size_t got = pull(scratch_.data(), frames);
+    return (int)convertWire(scratch_.data(), got * ch, c, dst);
+}
+
+size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst) {
+    uint8_t* p = dst;
+    for (size_t i = 0; i < samples; ++i) {
+        const int32_t v = src[i];
+        switch (c) {
+            case Container::S16: { int16_t s = (int16_t)(v >> 16); memcpy(p, &s, 2); p += 2; break; }
+            case Container::S24Packed: { uint32_t u = (uint32_t)v >> 8; p[0] = u & 0xFF; p[1] = (u >> 8) & 0xFF; p[2] = (u >> 16) & 0xFF; p += 3; break; }
+            case Container::S32: memcpy(p, &v, 4); p += 4; break;
+            case Container::Float: {
+                // Exacto para muestras de hasta 24 bits: float32 tiene 24 bits de mantisa.
+                float f = (float)(v >> 8) / 8388608.0f;
+                memcpy(p, &f, 4); p += 4; break;
+            }
+        }
+    }
+    return (size_t)(p - dst);
+}
+
+std::string Engine::statsJson(int64_t latencyFrames) const {
+    const uint32_t ch = std::max(1u, wire_.channels);
+    const bool ended = finished();
+    // Posición audible: lo leído de la cola menos lo que la salida aún no hizo sonar.
+    int trackId = decoderTrack_.load();
+    double position = 0, duration = 0;
+    bool hasNext = false;
+    int nextId = -1;
+    if (ring_) {
+        const int64_t played = std::max<int64_t>(0, (int64_t)(ring_->readCount() / ch) - std::max<int64_t>(0, latencyFrames));
+        std::lock_guard<std::mutex> g(mu_);
+        const Segment* seg = nullptr;
+        for (const auto& s : segments_) if ((int64_t)s.start <= played) seg = &s;
+        if (!seg && !segments_.empty()) seg = &segments_.front();
+        if (seg) {
+            trackId = seg->trackId;
+            const uint64_t at = seg->offset + (uint64_t)std::max<int64_t>(0, played - (int64_t)seg->start);
+            const double rate = std::max(1u, wire_.sampleRate);
+            position = std::min<double>(at, seg->total) / rate;
+            duration = (double)seg->total / rate;
+        }
+        hasNext = next_ != nullptr;
+        nextId = nextId_;
+    }
+    Json j;
+    j.begin().num("wireRate", wire_.sampleRate).num("framesReal", (unsigned long long)framesReal_.load())
+        .num("framesSilence", (unsigned long long)framesSilence_.load())
+        .num("underruns", (unsigned long long)underruns_.load())
+        .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
+        .num("trackId", trackId).num("position", position).num("duration", duration)
+        .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
+        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
+        .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
+        .num("clips", (unsigned long long)clips_.load()).num("rgDb", rgAppliedDb_.load());
+    const std::string an = analysisJson(trackId);
+    if (!an.empty()) j.raw("analysis", an);
+    j.end();
+    return j.text();
+}
+
+}  // namespace nimbeat

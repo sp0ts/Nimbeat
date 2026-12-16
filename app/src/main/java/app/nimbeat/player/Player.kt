@@ -1,0 +1,2584 @@
+package app.nimbeat.player
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import app.nimbeat.library.db.AnalysisEntity
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import java.io.ByteArrayOutputStream
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.ContextCompat
+import app.nimbeat.engine.AndroidMixer
+import app.nimbeat.engine.DIRECT_RATES
+import app.nimbeat.engine.DirectProbe
+import app.nimbeat.engine.NativeEngine
+import app.nimbeat.engine.UsbDac
+import app.nimbeat.remote.MediaServer
+import app.nimbeat.remote.Publisher
+import app.nimbeat.remote.RemoteDevice
+import app.nimbeat.remote.RemoteDevices
+import app.nimbeat.remote.RemoteItem
+import app.nimbeat.remote.RemoteState
+import app.nimbeat.remote.RemoteStatus
+import app.nimbeat.remote.Renderer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Reproductor provisional de la fase 1: una cola de archivos del teléfono, las salidas de D-27 y D-22
+ * (Automático, Exclusivo, Compartido, Sistema), gapless (D-13), seek, pausa, volumen (D-26), conversión
+ * DSD → PCM y remuestreo en el motor cuando la salida lo necesita (D-30, D-15), y la ruta de señal (D-73).
+ * Vive mientras viva el proceso (lo crea [app.nimbeat.NimbeatApp]): la pantalla y la sesión multimedia
+ * ([app.nimbeat.playback.PlaybackService], D-16) son dos vistas del mismo reproductor.
+ *
+ * El id de pista que se le da al motor es la posición en la cola.
+ */
+class Player(private val context: Context) {
+    enum class Output(val label: String, val short: String, val hint: String) {
+        AUTO("Automático", "Auto", "Compartido mientras alcance; pasa a Exclusivo solo cuando el archivo lo necesita (DSD o una frecuencia que Android no ofrece) y ahí se queda hasta reconectar el cable."),
+        EXCLUSIVE("Exclusivo", "Exclusivo", "USB directo al DAC. Bit-perfect, DSD nativo y DoP. Mientras Nimbeat lo tenga, las otras apps suenan por el teléfono."),
+        SHARED("Compartido", "Compartido", "Por Android, pidiendo al DAC la frecuencia y resolución del archivo. Lo que Android no ofrece lo convierte Nimbeat. El DAC sigue disponible para otras apps."),
+        SYSTEM("Sistema", "Sistema", "La salida que elija Android: altavoz, audífonos o Bluetooth. Android mezcla y puede remuestrear."),
+    }
+
+    enum class DsdPref(val label: String) { AUTO("Automático"), DOP("DoP"), NATIVE("Nativo") }
+
+    /** Volumen en modo exclusivo (D-26). */
+    enum class VolumeMode(val label: String, val hint: String) {
+        AUTO("Automático", "En el DAC por USB si lo acepta (la señal no se toca). Si no, digital con dither; el DSD queda a volumen fijo."),
+        DAC("Solo el DAC", "Nimbeat nunca toca la señal: el volumen se maneja en el DAC (perilla, o por USB si lo acepta)."),
+        SOFTWARE("Software", "Siempre en Nimbeat, en 64 bits con dither. El DSD se convierte a PCM para poder bajarlo."),
+    }
+
+    /** Qué mueve la barra de volumen con la salida actual. */
+    enum class VolumeControl { NONE, HARDWARE, SOFTWARE, FIXED, ANDROID, REMOTE }
+
+    enum class Level(val label: String, val tone: Tone) {
+        PATH_BIT_PERFECT("Ruta bit-perfect", Tone.GOOD),
+        BIT_PERFECT_REQUESTED("Bit-perfect solicitado", Tone.GOOD),
+        NO_RESAMPLING("Sin remuestreo", Tone.GOOD),
+        RESAMPLED("Android remuestrea", Tone.WARN),
+        DIGITAL_VOLUME("Volumen digital con dither", Tone.GOOD),
+        RESAMPLED_NIMBEAT("Remuestreado por Nimbeat", Tone.NEUTRAL),
+        DSD_TO_PCM("DSD convertido a PCM", Tone.NEUTRAL),
+        RATE_MISMATCH("El DAC no confirmó la frecuencia", Tone.WARN),
+        CLOCK_INVALID("El reloj del DAC no quedó válido", Tone.WARN),
+        MIXED("Mezclado por Android", Tone.NEUTRAL),
+        DIRECT("Directo al Quad DAC", Tone.GOOD),
+        REMOTE_ORIGINAL("Archivo original al equipo", Tone.GOOD),
+        REMOTE_PCM("PCM sin cambios al equipo", Tone.GOOD),
+        REMOTE_CONVERTED("Convertido para el equipo", Tone.NEUTRAL),
+        PROCESSED("Sin pérdida, procesado", Tone.GOOD),
+    }
+
+    /** ReplayGain (D-126). Automático: el del álbum si suena un álbum en orden; el de cada canción si no. */
+    enum class RgMode(val label: String) { OFF("Apagado"), TRACK("Canción"), ALBUM("Álbum"), AUTO("Automático") }
+
+    /** Tipos de salida de este teléfono (D-125). */
+    enum class LocalKind(val label: String) { USB("DAC USB"), BLUETOOTH("Bluetooth"), WIRED("Con cable"), SPEAKER("Altavoz") }
+
+    /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
+    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
+
+    /** Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. */
+    data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float)
+
+    enum class Tone { GOOD, WARN, NEUTRAL }
+
+    enum class Repeat(val label: String) { OFF("Repetir: no"), ALL("Repetir la cola"), ONE("Repetir esta canción") }
+
+    /** Una pista de la cola. Desde la biblioteca llega con sus etiquetas ([tags]) y su portada ([artPath]). */
+    data class Track(
+        val uri: Uri, val name: String, val folder: String, val tags: TrackMeta? = null, val artPath: String? = null,
+        /** Desde la biblioteca: la canción y la copia elegida (origen y datos técnicos para Reproduciendo, D-121). */
+        val info: app.nimbeat.library.Playable? = null,
+        /** Agregada a mano ("Agregar a la cola"): la cola la muestra aparte (D-121). */
+        val addedByUser: Boolean = false,
+    ) {
+        /** Identidad en la cola: la misma canción puede estar dos veces. */
+        val key: Long = nextKey.incrementAndGet()
+    }
+
+    data class Source(
+        val codec: String, val dsd: Boolean, val sampleRate: Int, val channels: Int, val bits: Int,
+        val seconds: Double, val lossless: Boolean, val floatSource: Boolean, val bitrate: Int, val dsdMultiple: Int,
+        /** ReplayGain de las etiquetas (dB; picos lineales), si las hay. */
+        val rgTrack: Double? = null, val rgAlbum: Double? = null, val rgTrackPeak: Double? = null, val rgAlbumPeak: Double? = null,
+    )
+
+    data class Stage(val title: String, val detail: String)
+
+    data class Path(val level: Level?, val note: String?, val stages: List<Stage>)
+
+    data class Live(val position: Double, val duration: Double, val underruns: Long, val xruns: Int, val line: String)
+
+    /** Etiquetas mínimas para la notificación y la pantalla (las lee Android; la biblioteca real llega en la fase 2). */
+    class TrackMeta(val title: String, val artist: String?, val album: String?, val art: ByteArray?)
+
+    // Estado observable por la pantalla.
+    val queue = mutableStateListOf<Track>()
+    var index by mutableStateOf(-1); private set
+    var source by mutableStateOf<Source?>(null); private set
+    var output by mutableStateOf(Output.AUTO); private set
+    var dsdPref by mutableStateOf(DsdPref.AUTO)
+    var volumeMode by mutableStateOf(VolumeMode.AUTO); private set
+    var volumeControl by mutableStateOf(VolumeControl.NONE); private set
+    /** Posición de la barra en exclusivo, 0..1 (1 = 0 dB). */
+    var exclusiveVolume by mutableStateOf(1f); private set
+    var androidVolume by mutableStateOf(1f); private set
+    var autoExclusive by mutableStateOf(false); private set   // Automático ya pasó a exclusivo (hasta reconectar)
+
+    /**
+     * Salida directa al DAC del teléfono (D-138): en un LG con Quad DAC (Android 9 a 11), con audífonos con cable, el audio
+     * va al DAC sin el mezclador de Android. [quadDacPhone]: este teléfono lo declara. [quadDirect]: el usuario la quiere
+     * (encendida por defecto). [directNow]: suena así ahora. [directNote]: por qué no se usó la última vez (o null).
+     */
+    var quadDacPhone: Boolean = Build.MANUFACTURER.equals("LGE", ignoreCase = true) && Build.VERSION.SDK_INT in 28..30 &&
+        runCatching { DirectProbe.property("persist.product.lge.hifiquaddac") == "true" }.getOrDefault(false)
+        internal set   // las pruebas lo encienden
+    var quadDirect by mutableStateOf(true); private set
+    var directNow by mutableStateOf(false); private set
+    var directNote by mutableStateOf<String?>(null); private set
+
+    /**
+     * Códec Bluetooth por audífono (D-139). [btStatus]/[btError]: lo último leído de cada audífono (clave de salida
+     * "bt:DIRECCIÓN"). [btPlaying]: el códec con que suena ahora (o null). [btNote]: qué pasó al pedir el códec.
+     */
+    /**
+     * D-140: el análisis de la pista que suena (MQA, falso Hi-Res). Sale del motor a los ~30 s de sonar y se guarda en
+     * la biblioteca; si ya estaba guardado, se muestra desde el principio.
+     */
+    var analysis by mutableStateOf<AnalysisEntity?>(null); private set
+    private var analysisFor = -1
+    private val analysisSaved = HashSet<String>()
+    /** Cómo leer y guardar el análisis en la biblioteca (lo conecta NimbeatApp). */
+    var loadAnalysisFn: (suspend (instanceId: Long, rev: String) -> AnalysisEntity?)? = null
+    var saveAnalysisFn: ((AnalysisEntity) -> Unit)? = null
+
+    val bt = BtCodecs(context)
+    val btStatus = mutableStateMapOf<String, BtCodecs.Status>()
+    val btError = mutableStateMapOf<String, String>()
+    private val btProfiles = mutableStateMapOf<String, BtProfile>()
+    var btPlaying by mutableStateOf<BtCodecs.Config?>(null); private set
+    var btNote by mutableStateOf<String?>(null); private set
+    var playing by mutableStateOf(false); private set
+    var paused by mutableStateOf(false); private set
+    var busy by mutableStateOf(false); private set
+    var dacName by mutableStateOf<String?>(null); private set
+    var path by mutableStateOf<Path?>(null); private set
+    var live by mutableStateOf<Live?>(null); private set
+    var gaplessNext by mutableStateOf<Boolean?>(null); private set
+    var warning by mutableStateOf<String?>(null); private set
+    /** La salida se cerró por una pausa larga (D-29): sigue "en pausa" en [resumeAt] y se reabre al reanudar. */
+    var suspended by mutableStateOf(false); private set
+    /** [suspended] por un cambio de salida (otro equipo, conexión perdida) y no por pausa larga. */
+    var parked by mutableStateOf(false); private set
+    /** Terminó la cola. */
+    var ended by mutableStateOf(false); private set
+    val meta = mutableStateMapOf<Uri, TrackMeta>()
+    var message by mutableStateOf<String?>(null); private set
+
+    // Ajustes › Reproducción (D-116, D-121). Se guardan al cambiarlos.
+    /** Minutos en pausa antes de cerrar la salida; 0 = nunca (D-29). */
+    var longPauseMinutes by mutableStateOf(5); private set
+    /** Pausar cuando otra app empieza a reproducir (pérdida definitiva del foco). */
+    var pauseOnOtherApp by mutableStateOf(true); private set
+    /** Retomar solo tras una interrupción corta (llamada, asistente, navegador). */
+    var resumeAfterInterruption by mutableStateOf(true); private set
+    /** Pausar al desconectar audífonos, Bluetooth o el DAC en Compartido/Sistema. */
+    var pauseOnDisconnect by mutableStateOf(true); private set
+    val log = mutableStateListOf<String>()
+    /** Repetir (D-121): nada, toda la cola o la canción que suena. */
+    var repeat by mutableStateOf(Repeat.OFF); private set
+    /** Aleatorio: mezcla lo que viene; al apagarlo vuelve el orden original. */
+    var shuffle by mutableStateOf(false); private set
+    private var unshuffled: List<Long> = emptyList()   // orden original (claves) de lo que venía al mezclar
+
+    val current: Track? get() = queue.getOrNull(index)
+
+    // Fase 5 (D-126): ecualizador, crossfeed y balance de la salida donde suena, y ReplayGain.
+    /** Ajustes de la salida [dspKey] (cada salida tiene los suyos, D-63). */
+    var dsp by mutableStateOf(Eq.Settings()); private set
+    var dspKey by mutableStateOf(""); private set
+    /** Presets guardados por el usuario (los incluidos están en [Eq.BUILT_IN]). */
+    val userPresets = mutableStateListOf<Eq.Preset>()
+    var rgMode by mutableStateOf(RgMode.OFF); private set
+    /** Ganancia para canciones sin etiquetas de ReplayGain. */
+    var rgUntaggedDb by mutableStateOf(0.0); private set
+    /** No subir más de lo que permite el pico (evita saturar). */
+    var rgPreventClip by mutableStateOf(true); private set
+    /** Muestras que saturaron desde que se abrió la salida (para avisar que baje la preamplificación). */
+    var clips by mutableStateOf(0L); private set
+    private var engineUsed = false   // el motor nativo ya se cargó (las pruebas de pantallas en el PC no lo cargan)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val ops = Mutex()   // una operación del motor a la vez (abrir, saltar, avanzar)
+    private val engine by lazy { NativeEngine() }   // perezoso: las pruebas de la interfaz en el PC no cargan el motor nativo
+    private val usb = UsbDac(context)
+    private val am = context.getSystemService(AudioManager::class.java)
+    private val mixer = AndroidMixer(am)
+    private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private var usbVolume: JSONObject? = null
+    private var volumeJob: Job? = null
+    private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
+    private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
+    private val formats = HashMap<Int, Source>()
+    private var usbReport: JSONObject? = null
+        set(v) {
+            field = v
+            dacClocks = v?.optJSONArray("clocks")?.let { c ->
+                (0 until c.length()).map { c.getJSONObject(it) }.filter { it.optString("type") == "fuente" }.map { it.getInt("id") }
+            } ?: emptyList()
+            clockChoice = if (v?.optString("clockMode") == "manual") v.optInt("clockSource", -1) else -1
+        }
+    /** Fuentes de reloj del DAC abierto (avanzado, D-115) y la elegida a mano (-1 = automático). */
+    var dacClocks by mutableStateOf<List<Int>>(emptyList()); private set
+    var clockChoice by mutableStateOf(-1); private set
+    private var playingOutput: Output? = null
+    private var poll: Job? = null
+    private var outputStartedAt = 0L
+    private var stallWarned = false
+    private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
+    private var nextQueuedFor = -1    // pista del decodificador para la que ya se entregó la siguiente
+    private var queueing = false
+    /** Pista que lee el decodificador (puede ir una por delante de lo que suena, en gapless). */
+    private var decoderAt = -1
+    private var jumpTarget = -1       // tras un salto, se ignora la pista anterior hasta que la salida llegue a esta
+    // Datos de la salida abierta, para rehacer la ruta de señal cuando cambia la pista sin reabrirla.
+    private var lastWire: JSONObject? = null
+    private var lastUsb: JSONObject? = null
+    private var lastAaudio: JSONObject? = null
+    private var lastMix: AndroidMixer.Outcome? = null
+    private var starting = 0           // playIndex pedidos que todavía no empezaron
+    private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
+    private var longPause: Job? = null
+    private var resumeOnFocus = false   // se pausó por una pérdida pasajera del foco (llamada, navegador)
+    private var hasFocus = false
+    private val wakeLock = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nimbeat:salida").apply { setReferenceCounted(false) }
+
+    // ---------------------------------------------------------------- fase 4: perfiles y equipos de la red
+
+    /** El dispositivo local que manda (D-121, 4a): "usb:vvvv:pppp" con un DAC USB conectado, o [PHONE]. */
+    var deviceKey by mutableStateOf(PHONE); private set
+    var deviceLabel by mutableStateOf("Este teléfono"); private set
+    /** Los DAC que Nimbeat ya conoce (clave → nombre), conectados o no. */
+    val knownDacs = mutableStateMapOf<String, String>()
+    /** Las salidas de este teléfono (D-125): altavoz, con cable, Bluetooth y los DAC USB conocidos. */
+    val localOutputs = mutableStateListOf<LocalOutput>()
+    /** La salida local donde suena (o sonaría): la elegida, o la que usaría Android. */
+    var localKey by mutableStateOf(SPEAKER); private set
+    /** La salida elegida a mano (null = la que use Android; al conectar algo, suena ahí). */
+    private var localChoice: String? = null
+    /** Dispositivo de Android elegido a mano para la salida (0 = Android decide). */
+    private var localDeviceId = 0
+    /** Nombres puestos por el usuario (clave de la salida → nombre). */
+    val names = mutableStateMapOf<String, String>()
+    /** Tipos de salida plegados en Ajustes › Salidas. */
+    val foldedKinds = mutableStateListOf<String>()
+
+    /** Equipos de la red (Chromecast y DLNA). */
+    val remotes by lazy { RemoteDevices(context) }
+    /** Dónde suena: un equipo de la red, o null = este teléfono. */
+    var target by mutableStateOf<RemoteDevice?>(null); private set
+    var connecting by mutableStateOf<RemoteDevice?>(null); private set
+    /** Volumen del equipo de la red, 0..1. */
+    var remoteVolume by mutableStateOf(0.5f); private set
+    /** Lo que acepta el equipo conectado y si recibe la siguiente por adelantado (para Ajustes › Salidas). */
+    var remoteInfo by mutableStateOf<String?>(null); private set
+    /** Enlace directo de la nube para Chromecast (D-124). */
+    var directLink: (suspend (Uri) -> String?)? = null
+    private var renderer: Renderer? = null
+    private var remoteNow: Publisher.Prepared? = null
+    private var remoteNext: Publisher.Prepared? = null
+    private var remoteNextIndex = -1
+    private var remotePoll: Job? = null
+    private var remoteCommandAt = 0L      // tras una orden, el estado del equipo tarda en reflejarla
+    private var remoteVolumeJob: Job? = null
+    private val server = MediaServer()
+    private val publisher by lazy { Publisher(context, server, ::openForRemote) { u -> directLink?.invoke(u) } }
+    @Suppress("DEPRECATION")
+    private val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
+        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nimbeat:red")?.apply { setReferenceCounted(false) }
+
+    init {
+        output = runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO)
+        volumeMode = runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO)
+        dsdPref = runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO)
+        exclusiveVolume = prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f)
+        longPauseMinutes = prefs.getInt("longPauseMinutes", 5).takeIf { it in LONG_PAUSE_OPTIONS } ?: 5
+        pauseOnOtherApp = prefs.getBoolean("pauseOnOtherApp", true)
+        resumeAfterInterruption = prefs.getBoolean("resumeAfterInterruption", true)
+        pauseOnDisconnect = prefs.getBoolean("pauseOnDisconnect", true)
+        quadDirect = prefs.getBoolean("quadDirect", true)
+        runCatching { JSONObject(prefs.getString("dacs", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> knownDacs[k] = o.getString(k) } }
+        runCatching { JSONObject(prefs.getString("names", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> names[k] = o.getString(k) } }
+        prefs.getString("foldedKinds", "")!!.split(',').filter { it.isNotBlank() }.forEach { foldedKinds += it }
+        runCatching { org.json.JSONArray(prefs.getString("eqPresets", "[]")!!) }.getOrNull()?.let { a ->
+            for (k in 0 until a.length()) a.optJSONObject(k)?.let(Eq::presetOf)?.let { userPresets += it }
+        }
+        rgMode = runCatching { RgMode.valueOf(prefs.getString("rgMode", RgMode.OFF.name)!!) }.getOrDefault(RgMode.OFF)
+        rgUntaggedDb = prefs.getFloat("rgUntagged", 0f).toDouble()
+        rgPreventClip = prefs.getBoolean("rgPreventClip", true)
+        syncDevice(first = true)
+        syncDsp()
+        // Cada salida tiene su ecualizador: al cambiar dónde suena, se cargan los ajustes de esa salida.
+        scope.launch { snapshotFlow { target?.id ?: localKey }.collect { syncDsp() } }
+    }
+
+    // ---------------------------------------------------------------- perfiles por dispositivo (4a)
+
+    private fun usbKey(d: UsbDevice) = "usb:%04x:%04x".format(d.vendorId, d.productId)
+    private fun usbName(d: UsbDevice) = listOfNotNull(d.manufacturerName, d.productName).joinToString(" ").ifBlank { usb.describe(d) }
+
+    /**
+     * Mira qué dispositivo local manda (el DAC USB conectado o el teléfono) y, si cambió, guarda los ajustes del anterior y
+     * aplica los del nuevo. Un DAC nuevo empieza con los últimos ajustes usados en un DAC.
+     */
+    private fun syncDevice(excluding: String? = null, first: Boolean = false) {
+        val d = runCatching { usb.findAudioDevices() }.getOrDefault(emptyList()).firstOrNull { it.deviceName != excluding }
+        if (d != null && knownDacs[usbKey(d)] == null) { knownDacs[usbKey(d)] = usbName(d); saveDacs() }
+        refreshLocal(d)
+        val chosen = localChoice?.let { k -> localOutputs.firstOrNull { it.key == k && it.connected } }
+        if (chosen == null) localChoice = null
+        // Elegida a mano: esa. Si no, el DAC conectado; si no, la que use Android.
+        val local = chosen ?: localOutputs.firstOrNull { it.connected && it.kind == LocalKind.USB } ?: defaultLocal()
+        localKey = local?.key ?: SPEAKER
+        localDeviceId = if (chosen != null && chosen.kind != LocalKind.USB) chosen.deviceId else 0
+        val key = if (local?.kind == LocalKind.USB) local.key else PHONE
+        val label = local?.let { nameOf(it) } ?: "Este teléfono"
+        if (first) {
+            deviceKey = key
+            deviceLabel = label
+            applyProfile(stored(key))
+            return
+        }
+        deviceLabel = label
+        if (key == deviceKey) return
+        saveProfile()
+        deviceKey = key
+        applyProfile(stored(key))
+        add("Dispositivo", "$deviceLabel · ${output.label}" + if (key != PHONE) " (sus ajustes)" else "")
+    }
+
+    /** Vuelve a mirar las salidas del teléfono ([dac] = el DAC USB conectado, si hay). */
+    private fun refreshLocal(dac: UsbDevice? = runCatching { usb.findAudioDevices() }.getOrDefault(emptyList()).firstOrNull()) {
+        val list = mutableListOf<LocalOutput>()
+        val outs = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+        knownDacs.entries.sortedBy { it.value }.forEach { (k, name) ->
+            val on = dac != null && usbKey(dac) == k
+            list += LocalOutput(k, LocalKind.USB, name, if (on) outs.firstOrNull(AndroidMixer::isUsb)?.id ?: 0 else 0, on)
+        }
+        outs.filter { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+            .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, "Audífonos con cable", it.id, true) }
+        outs.filter { it.type in BT_TYPES }.forEach { o ->
+            val name = o.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
+            val key = "bt:" + (o.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" } ?: name)
+            if (list.none { it.key == key }) list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true)
+        }
+        outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, "Altavoz del teléfono", it.id, true) }
+        if (list != localOutputs.toList()) { localOutputs.clear(); localOutputs.addAll(list) }
+    }
+
+    /** La que usaría Android sin elegir nada: con cable, después Bluetooth, después el altavoz. */
+    private fun defaultLocal(): LocalOutput? =
+        localOutputs.firstOrNull { it.connected && it.kind == LocalKind.WIRED }
+            ?: localOutputs.firstOrNull { it.connected && it.kind == LocalKind.BLUETOOTH }
+            ?: localOutputs.firstOrNull { it.kind == LocalKind.SPEAKER }
+
+    fun nameOf(o: LocalOutput): String = names[o.key] ?: o.defaultName
+
+    /** Volumen de Android (altavoz, con cable y Bluetooth), 0..1. */
+    fun changeAndroidVolume(v: Float) {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(v.coerceIn(0f, 1f) * max), 0)
+        readAndroidVolume()
+    }
+
+    fun readAndroidVolume() {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+    }
+    fun nameOf(d: RemoteDevice): String = names[d.id] ?: d.name
+
+    /** Cambia el nombre de una salida (vacío = el original). */
+    fun rename(key: String, name: String) {
+        val n = name.trim().take(40)
+        if (n.isEmpty()) names.remove(key) else names[key] = n
+        prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+        localOutputs.firstOrNull { it.key == key }?.let { if (it.key == localKey) deviceLabel = nameOf(it) }
+    }
+
+    fun toggleKind(kind: String) {
+        if (kind in foldedKinds) foldedKinds.remove(kind) else foldedKinds.add(kind)
+        prefs.edit().putString("foldedKinds", foldedKinds.joinToString(",")).apply()
+    }
+
+    /**
+     * Suena en una salida de este teléfono ([key]: el altavoz, con cable, un Bluetooth o el DAC), aunque Android prefiera
+     * otra. Si estaba en un equipo de la red, vuelve. Lo que sonaba sigue en el mismo punto.
+     */
+    fun selectLocal(key: String) {
+        if (connecting != null) return
+        if (target == null && key == localKey) {   // ya suena (o sonaría) ahí: solo queda elegida
+            localChoice = key
+            return
+        }
+        scope.launch {
+            ops.withLock {
+                val o = localOutputs.firstOrNull { it.key == key && it.connected } ?: return@withLock
+                val i = index
+                val at = positionSeconds()
+                val had = i in queue.indices && (playing || suspended || busy)
+                val wasPlaying = playing && !paused
+                if (target != null) remoteDisconnect() else if (playing) stopLocked()
+                // El DAC tomado en exclusivo vuelve a Android al irse a otra salida.
+                if (o.kind != LocalKind.USB && dacName != null) releaseDac("cambio a ${nameOf(o)}")
+                localChoice = key
+                syncDevice()
+                warning = null
+                add("Salida", nameOf(o))
+                if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
+            }
+        }
+    }
+
+    private fun template() = Profile(
+        runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO),
+        runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO),
+        runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO),
+        prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f),
+    )
+
+    /** Los ajustes guardados de [key] (o, si es nuevo, los del último DAC). El teléfono siempre va en Automático. */
+    fun profileOf(key: String): Profile =
+        if (key == deviceKey) Profile(output, volumeMode, dsdPref, exclusiveVolume) else stored(key)
+
+    private fun stored(key: String): Profile {
+        val p = prefs.getString("profile:$key", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o ->
+            Profile(
+                runCatching { Output.valueOf(o.getString("output")) }.getOrDefault(Output.AUTO),
+                runCatching { VolumeMode.valueOf(o.getString("volumeMode")) }.getOrDefault(VolumeMode.AUTO),
+                runCatching { DsdPref.valueOf(o.getString("dsdPref")) }.getOrDefault(DsdPref.AUTO),
+                o.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
+            )
+        } ?: template()
+        return if (key == PHONE) p.copy(output = Output.AUTO) else p
+    }
+
+    private fun applyProfile(p: Profile) {
+        output = p.output
+        volumeMode = p.volumeMode
+        dsdPref = p.dsdPref
+        exclusiveVolume = p.volume
+    }
+
+    private fun writeProfile(key: String, p: Profile) {
+        val o = JSONObject().put("output", p.output.name).put("volumeMode", p.volumeMode.name).put("dsdPref", p.dsdPref.name).put("volume", p.volume.toDouble())
+        prefs.edit().putString("profile:$key", o.toString()).apply()
+    }
+
+    /** Guarda los ajustes del dispositivo actual (y, si es un DAC, los deja como punto de partida para un DAC nuevo). */
+    private fun saveProfile() {
+        val p = Profile(output, volumeMode, dsdPref, exclusiveVolume)
+        writeProfile(deviceKey, p)
+        if (deviceKey != PHONE) prefs.edit().putString("output", p.output.name).putString("volumeMode", p.volumeMode.name)
+            .putString("dsdPref", p.dsdPref.name).putFloat("exclusiveVolume", p.volume).apply()
+    }
+
+    /** Cambia los ajustes de un DAC que no está conectado (se aplican al conectarlo). */
+    fun editProfile(key: String, p: Profile) {
+        if (key == deviceKey) {
+            selectOutput(p.output); selectVolumeMode(p.volumeMode); setDsdPreference(p.dsdPref)
+            return
+        }
+        writeProfile(key, p)
+    }
+
+    /** Olvida un DAC que no está conectado. */
+    fun forgetDac(key: String) {
+        if (key == deviceKey) return
+        knownDacs.remove(key)
+        saveDacs()
+        prefs.edit().remove("profile:$key").remove("names").apply()
+        names.remove(key)
+        prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+        refreshLocal()
+    }
+
+    private fun saveDacs() {
+        val o = JSONObject()
+        knownDacs.forEach { (k, v) -> o.put(k, v) }
+        prefs.edit().putString("dacs", o.toString()).apply()
+    }
+
+    /** Equipos de la red: "siempre PCM" para los que fallan con algún formato (D-124). */
+    fun remoteAlwaysPcm(id: String) = prefs.getBoolean("remotePcm:$id", false)
+    fun setRemoteAlwaysPcm(id: String, v: Boolean) { prefs.edit().putBoolean("remotePcm:$id", v).apply() }
+
+    // ---------------------------------------------------------------- cola
+
+    fun setQueue(tracks: List<Track>, start: Int = 0) {
+        if (tracks.isEmpty()) { message = "No encontré archivos de audio ahí."; return }
+        scope.launch {
+            ops.withLock { stopLocked() }
+            queue.clear()
+            queue.addAll(tracks)
+            formats.clear()
+            meta.clear()
+            suspended = false
+            add("Cola", "${tracks.size} pistas" + (tracks.firstOrNull()?.folder?.let { " · $it" } ?: ""))
+            pushRg()
+            playIndex(start)
+        }
+    }
+
+    // ---------------------------------------------------------------- retomar al abrir (D-127)
+
+    /** Guarda la cola (solo si toda es de la biblioteca) y el punto, para retomarla en pausa al volver a abrir. */
+    fun saveSession() {
+        val ids = queue.mapNotNull { it.info?.trackId }
+        val e = prefs.edit()
+        if (ids.isEmpty() || ids.size != queue.size || index !in queue.indices) e.remove("session")
+        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", index).put("at", positionSeconds()).toString())
+        e.apply()
+    }
+
+    fun savedSession(): Triple<List<Long>, Int, Double>? = runCatching {
+        val o = JSONObject(prefs.getString("session", null) ?: return null)
+        val a = o.getJSONArray("ids")
+        Triple(List(a.length()) { a.getLong(it) }, o.getInt("i"), o.optDouble("at", 0.0))
+    }.getOrNull()
+
+    /** La cola guardada, en pausa: al tocar Reproducir abre la salida y sigue en [at]. */
+    fun restoreSession(tracks: List<Track>, i: Int, at: Double) {
+        if (queue.isNotEmpty() || i !in tracks.indices) return
+        queue.addAll(tracks)
+        index = i
+        resumeAt = at
+        suspended = true
+        parked = true
+        pushRg()
+        add("Sesión retomada", "${tracks.size} pistas · pista ${i + 1} en ${time(at)}")
+    }
+
+    /** Un aviso para la pantalla (por ejemplo, un archivo que no se pudo importar). */
+    fun notify(text: String) { message = text }
+
+    fun loadFiles(uris: List<Uri>) = setQueue(uris.map { Track(it, displayName(it), "") })
+
+    fun loadFolder(tree: Uri) {
+        scope.launch {
+            busy = true
+            val tracks = try { withContext(Dispatchers.IO) { FolderScanner.scan(context, tree) } } finally { busy = false }
+            setQueue(tracks)
+        }
+    }
+
+    /** Solo para pruebas en el PC (sin motor nativo): una cola con [i] como actual, sin reproducir. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showQueueForTest(tracks: List<Track>, i: Int) {
+        queue.clear()
+        queue.addAll(tracks)
+        index = i
+    }
+
+    // ---------------------------------------------------------------- cola editable (D-121)
+
+    /**
+     * Primera posición de la cola que se puede cambiar: la que sigue a lo que suena, o una más si el motor ya la está
+     * leyendo (gapless: esa ya está en camino al DAC).
+     */
+    val firstEditable: Int get() = index + 1 + (if (playing && decoderAt > index) 1 else 0)
+
+    /** "Reproducir a continuación": justo después de lo que suena. Sin cola, empieza a sonar. */
+    fun playNext(tracks: List<Track>) {
+        if (queue.isEmpty() || index < 0) return setQueue(tracks)
+        editQueue { items, first -> items.addAll(first.coerceAtMost(items.size), tracks.map { it.copy(addedByUser = true) }.map { it to null }) }
+        message = if (tracks.size == 1) "Sonará a continuación" else "${tracks.size} canciones sonarán a continuación"
+    }
+
+    /** "Agregar a la cola": después de las que ya agregaste a mano, antes del resto. */
+    fun addToQueue(tracks: List<Track>) {
+        if (queue.isEmpty() || index < 0) return setQueue(tracks)
+        editQueue { items, first ->
+            var at = first.coerceAtMost(items.size)
+            while (at < items.size && items[at].first.addedByUser) at++
+            items.addAll(at, tracks.map { it.copy(addedByUser = true) to null })
+        }
+        message = if (tracks.size == 1) "Agregada a la cola" else "${tracks.size} canciones agregadas a la cola"
+    }
+
+    fun removeFromQueue(t: Track) = editQueue { items, first ->
+        val i = items.indexOfFirst { it.first.key == t.key }
+        if (i >= first) items.removeAt(i)
+    }
+
+    /** Mueve [t] a la posición [to] (entre las que se pueden cambiar). */
+    fun moveInQueue(t: Track, to: Int) = editQueue { items, first ->
+        val i = items.indexOfFirst { it.first.key == t.key }
+        if (i < first) return@editQueue
+        val item = items.removeAt(i)
+        items.add(to.coerceIn(first, items.size), item)
+    }
+
+    /** Quita todo lo que viene después (lo que suena sigue). */
+    fun clearUpcoming() = editQueue { items, first -> while (items.size > first) items.removeAt(items.lastIndex) }
+
+    /**
+     * Cambia la cola con el motor quieto ([ops]): los números de pista del motor son posiciones de la cola, así que
+     * solo se toca lo que viene después de [firstEditable]; si cambió la siguiente, se le entrega la nueva al motor.
+     */
+    private fun editQueue(edit: (MutableList<Pair<Track, Source?>>, Int) -> Unit) {
+        scope.launch {
+            ops.withLock {
+                val first = firstEditable
+                val oldNext = queue.getOrNull(nextOf(index))
+                val items = queue.mapIndexed { i, t -> t to formats[i] }.toMutableList()
+                edit(items, first)
+                if (items.map { it.first.key } == queue.map { it.key }) return@withLock
+                queue.clear()
+                queue.addAll(items.map { it.first })
+                formats.clear()
+                items.forEachIndexed { i, (_, f) -> if (f != null) formats[i] = f }
+                pushRg()
+                if (queue.getOrNull(nextOf(index))?.key != oldNext?.key) {
+                    if (target != null) { if (playing) remoteQueueNext() }
+                    else if (playing && decoderAt <= index) relinkNext()
+                }
+            }
+        }
+    }
+
+    /** Le da al motor la nueva pista siguiente (o ninguna), si todavía no empezó a leerla. Con [ops] tomado. */
+    private suspend fun relinkNext() {
+        val n = nextOf(index)
+        val r = withContext(Dispatchers.IO) {
+            if (n in queue.indices) withFd(queue[n].uri) { JSONObject(engine.replaceNext(it, n, index)) }
+            else JSONObject(engine.replaceNext(-1, index + 1, index))
+        }
+        when {
+            r == null -> add("Cola", "No se pudo abrir la nueva siguiente: se abrirá al llegar")
+            r.optString("error") == "taken" -> add("Cola", "El motor ya estaba leyendo la siguiente")
+            r.has("error") -> add("Cola", "La nueva siguiente no se pudo abrir: ${r.optString("error")}")
+            n in queue.indices -> {
+                formats[n] = parseSource(r)
+                gaplessNext = r.optBoolean("gapless")
+                nextQueuedFor = index
+                loadMeta(n)
+                add("Cola", "Nueva siguiente: ${queue[n].name}")
+            }
+            else -> { gaplessNext = null; nextQueuedFor = index; add("Cola", "Ya no hay siguiente") }
+        }
+    }
+
+    private fun displayName(u: Uri): String =
+        runCatching {
+            context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: u.lastPathSegment?.substringAfterLast('/') ?: "archivo"
+
+    // ---------------------------------------------------------------- controles
+
+    fun playIndex(i: Int, at: Double = 0.0) {
+        if (i !in queue.indices) return
+        starting++
+        ended = false
+        scope.launch {
+            try { ops.withLock {
+                message = null
+                setPausedState(false)
+                // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
+                if (target != null) { remoteStart(i, at); return@withLock }
+                if (playing && at <= 0.0) {
+                    val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
+                    if (r != null && r.optBoolean("gapless")) {
+                        val src = parseSource(r)
+                        formats[i] = src
+                        jumpTarget = i
+                        index = i
+                        decoderAt = i
+                        source = src
+                        path = buildPath(src)
+                        nextQueuedFor = -1
+                        gaplessNext = null
+                        live = live?.copy(position = 0.0, duration = src.seconds)
+                        loadMeta(i)
+                        add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
+                        return@withLock
+                    }
+                }
+                fullStart(i, at)
+            } } finally { starting-- }
+        }
+    }
+
+    /** La pista que suena después de [i] según Repetir, o -1. */
+    private fun nextOf(i: Int): Int = when {
+        repeat == Repeat.ONE && i in queue.indices -> i
+        i + 1 < queue.size -> i + 1
+        repeat == Repeat.ALL && queue.isNotEmpty() -> 0
+        else -> -1
+    }
+
+    /** Hay algo para el botón Siguiente (con Repetir la cola, después de la última vuelve a la primera). */
+    val hasNext: Boolean get() = index + 1 < queue.size || (repeat == Repeat.ALL && queue.isNotEmpty())
+
+    fun next() {
+        when {
+            index + 1 < queue.size -> playIndex(index + 1)
+            repeat == Repeat.ALL && queue.isNotEmpty() -> playIndex(0)
+        }
+    }
+
+    fun cycleRepeat() {
+        repeat = Repeat.entries[(repeat.ordinal + 1) % Repeat.entries.size]
+        // La siguiente que tiene el motor puede cambiar (la misma canción, la primera de la cola o ninguna).
+        scope.launch { ops.withLock { if (target != null) { if (playing) remoteQueueNext() } else if (playing && decoderAt <= index) relinkNext() } }
+    }
+
+    fun toggleShuffle() {
+        val on = !shuffle
+        shuffle = on
+        pushRg()
+        editQueue { items, first ->
+            if (items.size <= first) return@editQueue
+            val upcoming = items.subList(first, items.size)
+            if (on) {
+                unshuffled = upcoming.map { it.first.key }
+                upcoming.shuffle()
+            } else {
+                val order = unshuffled.withIndex().associate { it.value to it.index }
+                upcoming.sortWith(compareBy { order[it.first.key] ?: Int.MAX_VALUE })   // las agregadas después quedan al final
+            }
+        }
+    }
+
+    fun previous() {
+        if (positionSeconds() > 3.0 || index == 0) seek(0.0) else playIndex(index - 1)
+    }
+
+    fun togglePause() { if (playing && !paused) pause() else play() }
+
+    /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
+    fun play() {
+        if (target != null) return remotePlay()
+        when {
+            playing -> if (paused) { if (requestFocus()) setPausedState(false) }
+            busy || starting > 0 -> {}   // ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos)
+            ended -> playIndex(0)
+            index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
+        }
+    }
+
+    fun pause() {
+        if (target != null) return remotePause()
+        if (playing && !paused) setPausedState(true)
+        saveSession()
+    }
+
+    fun setLongPause(minutes: Int) {
+        require(minutes in LONG_PAUSE_OPTIONS)
+        longPauseMinutes = minutes
+        prefs.edit().putInt("longPauseMinutes", minutes).apply()
+        if (playing && paused && target == null) setPausedState(true)   // vuelve a contar con el nuevo tiempo
+    }
+
+    fun changePauseOnOtherApp(v: Boolean) { pauseOnOtherApp = v; prefs.edit().putBoolean("pauseOnOtherApp", v).apply() }
+    fun changeResumeAfterInterruption(v: Boolean) { resumeAfterInterruption = v; prefs.edit().putBoolean("resumeAfterInterruption", v).apply() }
+    fun changePauseOnDisconnect(v: Boolean) { pauseOnDisconnect = v; prefs.edit().putBoolean("pauseOnDisconnect", v).apply() }
+
+    private fun setPausedState(p: Boolean) {
+        paused = p
+        if (engineUsed) engine.setPaused(p)   // el motor recién cargado empieza sin pausa
+        if (p) resumeOnFocus = false
+        // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
+        longPause?.cancel()
+        val wait = longPauseMinutes * 60_000L
+        longPause = if (p && playing && wait > 0) scope.launch {
+            delay(wait)
+            ops.withLock { if (playing && paused) suspendOutput() }
+        } else null
+    }
+
+    /** Pausa larga: cierra la salida y recuerda el punto. Con [ops] tomado. */
+    private fun suspendOutput() {
+        val at = live?.position ?: 0.0
+        stopLocked()
+        resumeAt = at
+        suspended = true
+        parked = false
+        abandonFocus()
+        add("Pausa larga", "La salida se cerró tras $longPauseMinutes min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
+    }
+
+    /** Suena o está por sonar (no cuenta la pausa). */
+    fun isActive(): Boolean = busy || starting > 0 || (playing && !paused)
+
+    /** Posición para la pantalla y la sesión: la que suena, o la guardada si la salida está cerrada en pausa. */
+    fun positionSeconds(): Double = when {
+        playing -> live?.position ?: 0.0
+        suspended -> resumeAt
+        else -> 0.0
+    }
+
+    fun durationOf(i: Int): Double? =
+        if (i == index && playing) live?.duration?.takeIf { it > 0 } ?: formats[i]?.seconds else formats[i]?.seconds
+
+    /** Desde la sesión multimedia: ir a la pista [i] en [seconds]. */
+    fun seekTo(i: Int, seconds: Double) {
+        if (i == index && (playing || suspended)) seek(seconds) else playIndex(i, seconds)
+    }
+
+    fun seek(seconds: Double) {
+        val i = index
+        if (i < 0) return
+        if (target != null) return remoteSeek(seconds)
+        if (!playing && suspended) {   // en pausa larga: solo se mueve el punto de reanudación
+            resumeAt = seconds.coerceAtLeast(0.0)
+            return
+        }
+        live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
+        scope.launch {
+            ops.withLock {
+                if (playing && engine.seek(i, seconds)) {
+                    // Si la siguiente ya estaba encadenada, el motor volvió a esta pista: hay que volver a entregarla.
+                    nextQueuedFor = -1
+                    return@withLock
+                }
+                fullStart(i, seconds)
+            }
+        }
+    }
+
+    fun stop() {
+        scope.launch {
+            ops.withLock {
+                if (target != null) { remoteHalt(stop = true); return@withLock }
+                stopLocked()
+                suspended = false
+                abandonFocus()
+            }
+        }
+    }
+
+    private fun stopLocked() {
+        poll?.cancel()
+        poll = null
+        if (engineUsed) engine.stop()   // si nunca sonó, no hay nada que detener (y no se carga el motor por esto)
+        if (playing) add("Detenido", liveSummary())
+        playing = false
+        playingOutput = null
+        directNow = false
+        volumeControl = VolumeControl.NONE
+        setPausedState(false)
+        if (wakeLock.isHeld) wakeLock.release()
+    }
+
+    // ---------------------------------------------------------------- foco de audio (D-116)
+
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setWillPauseWhenDucked(false)   // los avisos cortos los atenúa Android en Compartido/Sistema; en Exclusivo no pasan por el DAC
+        .setOnAudioFocusChangeListener({ change -> onFocusChange(change) }, Handler(Looper.getMainLooper()))
+        .build()
+
+    private fun requestFocus(): Boolean {
+        if (hasFocus) return true
+        hasFocus = am.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!hasFocus) {
+            message = "Android no deja reproducir ahora (¿hay una llamada en curso?)."
+            add("Foco de audio", "Denegado")
+        }
+        return hasFocus
+    }
+
+    private fun abandonFocus() {
+        if (!hasFocus) return
+        am.abandonAudioFocusRequest(focusRequest)
+        hasFocus = false
+        resumeOnFocus = false
+    }
+
+    private fun onFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> if (target == null) {
+                hasFocus = false
+                if (playing && !paused && pauseOnOtherApp) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
+                resumeOnFocus = false
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing && !paused && target == null) {
+                pause()
+                resumeOnFocus = resumeAfterInterruption   // después de pause(), que lo borra
+                add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasFocus = true
+                if (resumeOnFocus && playing && paused) { setPausedState(false); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                resumeOnFocus = false
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- salida
+
+    fun selectOutput(o: Output) {
+        if (o == output) return
+        val wasPlaying = playing && target == null
+        val at = live?.position ?: 0.0
+        scope.launch {
+            ops.withLock {
+                stopLocked()
+                // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
+                val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
+                if (dacName != null && !keepsDac) releaseDac("cambio a ${o.label}")
+                if (o == Output.SYSTEM || o == Output.EXCLUSIVE) mixer.clear()
+                autoExclusive = o == Output.AUTO && (dacName != null || releasedDac)
+                output = o
+                saveProfile()
+                warning = if (o == Output.SHARED && releasedDac)
+                    "Nimbeat usó el DAC en exclusivo: para que Android vuelva a usarlo, desconecta y vuelve a conectar el cable." else null
+                warning?.let { add("Aviso", it) }
+                if (wasPlaying && index >= 0 && target == null) fullStart(index, at)
+            }
+        }
+    }
+
+    /** Usar o no la salida directa al Quad DAC (D-138). Si suena por los audífonos con cable, se reabre en el mismo punto. */
+    fun changeQuadDirect(on: Boolean) {
+        if (on == quadDirect) return
+        quadDirect = on
+        prefs.edit().putBoolean("quadDirect", on).apply()
+        if (!on) directNote = null
+        if (localKey == WIRED) reopenHere(if (on) "Quad DAC directo: encendido" else "Quad DAC directo: apagado")
+    }
+
+    fun setDsdPreference(d: DsdPref) {
+        dsdPref = d
+        saveProfile()
+    }
+
+    private fun clockKey(report: JSONObject) = "clock:" + report.optString("id")
+
+    /**
+     * Avanzado (D-115): fuerza una fuente de reloj del DAC (-1 = automático). Se guarda para ese modelo de DAC y,
+     * si suena en exclusivo, se reabre en el mismo punto.
+     */
+    fun selectClock(id: Int) {
+        val r = usbReport ?: return
+        if (id == clockChoice) return
+        scope.launch {
+            ops.withLock {
+                prefs.edit().apply { if (id < 0) remove(clockKey(r)) else putInt(clockKey(r), id) }.apply()
+                usbReport = JSONObject(withContext(Dispatchers.IO) { engine.usbSetClock(id) })
+                add("Reloj del DAC", if (id < 0) "Automático" else "Fuente $id elegida a mano (se guarda para este modelo)")
+                if (playing && playingOutput == Output.EXCLUSIVE) {
+                    val at = live?.position ?: 0.0
+                    stopLocked()
+                    fullStart(index, at)
+                }
+            }
+        }
+    }
+
+    /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
+    fun selectVolumeMode(m: VolumeMode) {
+        if (m == volumeMode) return
+        val reopen = playing && playingOutput == Output.EXCLUSIVE && source?.dsd == true &&
+            (m == VolumeMode.SOFTWARE || volumeMode == VolumeMode.SOFTWARE)
+        volumeMode = m
+        saveProfile()
+        add("Volumen en exclusivo", m.label)
+        if (reopen) {
+            val at = live?.position ?: 0.0
+            scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
+        } else if (playingOutput == Output.EXCLUSIVE) {
+            setupVolume(lastWire)
+            source?.let { path = buildPath(it) }
+        }
+    }
+
+    // ---------------------------------------------------------------- volumen (D-26)
+
+    /** Barra de volumen: 0..1. En exclusivo mueve el volumen de Nimbeat (USB o digital); si no, el de Android. */
+    fun setVolume(v: Float) {
+        val x = v.coerceIn(0f, 1f)
+        when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED, VolumeControl.NONE -> {
+                exclusiveVolume = x
+                if (target == null) pushVolume()
+            }
+            VolumeControl.ANDROID -> {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(x * max), 0)
+                androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+            }
+            VolumeControl.REMOTE -> {
+                remoteVolume = x
+                remoteCommandAt = System.currentTimeMillis()
+                remoteVolumeJob?.cancel()
+                remoteVolumeJob = scope.launch { delay(120); runCatching { renderer?.setVolume(x) } }
+            }
+        }
+    }
+
+    /** Al soltar la barra: se guarda y se actualiza la ruta de señal. */
+    fun commitVolume() {
+        if (volumeControl != VolumeControl.REMOTE) saveProfile()
+        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE) {
+            add("Volumen", volumeText())
+            source?.let { path = buildPath(it) }
+        }
+    }
+
+    /** Volumen desde la sesión multimedia (botones con la app cerrada, D-116): [steps] de 0 a [VOLUME_STEPS]. */
+    fun setVolumeSteps(steps: Int) {
+        if (volumeControl != VolumeControl.HARDWARE && volumeControl != VolumeControl.SOFTWARE && volumeControl != VolumeControl.REMOTE) return
+        setVolume(steps.coerceIn(0, VOLUME_STEPS).toFloat() / VOLUME_STEPS)
+        commitVolume()
+    }
+
+    fun volumeSteps(): Int = Math.round((if (volumeControl == VolumeControl.REMOTE) remoteVolume else exclusiveVolume) * VOLUME_STEPS)
+
+    /** Botones de volumen del teléfono. true si Nimbeat los usó (en exclusivo, Android no controla el DAC). */
+    fun onVolumeKey(up: Boolean): Boolean {
+        if (!playing) return false
+        return when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.REMOTE -> {
+                setVolume((volumeSteps() + if (up) 1 else -1).toFloat() / VOLUME_STEPS)
+                commitVolume()
+                true
+            }
+            VolumeControl.FIXED -> {
+                message = "Volumen fijo: usa la perilla del DAC. Para bajarlo desde el teléfono, elige Volumen · Software."
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun volumeText(): String = when (volumeControl) {
+        VolumeControl.NONE -> "Volumen de Nimbeat: ${dbText(exclusiveVolume)} (se aplica al reproducir en exclusivo)"
+        VolumeControl.HARDWARE -> "En el DAC por USB: ${dbText(exclusiveVolume)} · la señal no se toca"
+        VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) "Digital al 100 %: la señal pasa intacta (bit-perfect)"
+            else "Digital: ${dbText(exclusiveVolume)} · 64 bits con dither"
+        VolumeControl.FIXED -> "Fijo (${if (source?.dsd == true) "DSD sin convertir" else "Solo el DAC"}): usa la perilla del DAC"
+        VolumeControl.ANDROID -> "Volumen de Android: ${Math.round(androidVolume * 100)} %"
+        VolumeControl.REMOTE -> "Volumen de ${target?.name ?: "el equipo"}: ${Math.round(remoteVolume * 100)} %"
+    }
+
+    /** Decide qué controla el volumen para la salida que acaba de abrirse y lo aplica. */
+    private fun setupVolume(w: JSONObject?) {
+        val out = playingOutput
+        if (out == Output.EXCLUSIVE) {
+            usbVolume = runCatching { JSONObject(engine.usbVolume()) }.getOrNull()
+            val hw = usbVolume?.optBoolean("available") == true
+            val pcm = w != null && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+            volumeControl = when (volumeMode) {
+                VolumeMode.AUTO -> if (hw) VolumeControl.HARDWARE else if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
+                VolumeMode.DAC -> if (hw) VolumeControl.HARDWARE else VolumeControl.FIXED
+                VolumeMode.SOFTWARE -> if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
+            }
+        } else if (out != null) {
+            volumeControl = VolumeControl.ANDROID
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+        } else {
+            volumeControl = VolumeControl.NONE
+        }
+        pushVolume()
+    }
+
+    private fun pushVolume() {
+        when (volumeControl) {
+            VolumeControl.SOFTWARE -> engine.setVolume(gainOf(exclusiveVolume))
+            VolumeControl.HARDWARE -> {
+                engine.setVolume(1.0)
+                val db = if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume)
+                volumeJob?.cancel()
+                volumeJob = scope.launch(Dispatchers.IO) { engine.usbSetVolume(db) }
+            }
+            else -> engine.setVolume(1.0)
+        }
+    }
+
+    private fun releaseDac(why: String) {
+        if (dacName == null) return
+        engine.stop()
+        engine.usbDetach()
+        val r = usb.releaseToSystem(engine::usbReconnectKernel)
+        add("DAC liberado ($why)", r)
+        dacName = null
+        usbReport = null
+        releasedDac = true
+    }
+
+    /** Toma el DAC en modo exclusivo (pide permiso si hace falta). */
+    private suspend fun attachDac(): String? {
+        if (dacName != null && usb.device != null) {
+            // Si el DAC se reconectó (o se reinició) sin que llegara el aviso de Android, la conexión vieja ya no sirve.
+            val name = usb.device?.deviceName
+            if (usb.findAudioDevices().any { it.deviceName == name }) return null
+            engine.usbDetach()
+            usb.close()
+            dacName = null
+            usbReport = null
+            add("DAC USB", "La conexión anterior con el DAC ya no existe (se reconectó): se abre de nuevo.")
+        }
+        val dev = usb.findAudioDevices().firstOrNull() ?: return "No hay un DAC USB conectado."
+        if (!usb.requestPermission(dev)) return "Sin permiso para usar el DAC USB."
+        engine.usbDetach()
+        val opened = usb.open(dev) ?: return "Android no dejó abrir el DAC USB."
+        var report = JSONObject(engine.usbAttach(opened.first, opened.second))
+        val saved = prefs.getInt(clockKey(report), -1)
+        if (saved >= 0) {
+            report = JSONObject(engine.usbSetClock(saved))
+            add("Reloj del DAC", "Elegido a mano para este modelo: fuente $saved (Avanzado)")
+        }
+        usbReport = report
+        dacName = listOfNotNull(dev.manufacturerName, dev.productName).joinToString(" ").ifBlank { usb.describe(dev) }
+        add("DAC USB: ${usb.describe(dev)}", report.toString(2))
+        return null
+    }
+
+    private fun usbDacDevice(): AudioDeviceInfo? =
+        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull(AndroidMixer::isUsb)
+
+    // ---------------------------------------------------------------- arranque
+
+    /** Abre la pista [i] desde cero, la lleva a [at] segundos y abre la salida. Con [ops] tomado. */
+    private suspend fun fullStart(i: Int, at: Double) {
+        if (target != null) return remoteStart(i, at)
+        syncDevice()
+        busy = true
+        try {
+            poll?.cancel()
+            poll = null
+            playing = false
+            jumpTarget = -1
+            suspended = false
+            ended = false
+            val t = queue[i]
+            val info = withContext(Dispatchers.IO) { withFd(t.uri) { JSONObject(engine.openFile(it, i)) } }
+                ?: JSONObject().put("error", if (isLocal(t.uri)) "Android no entregó el archivo" else "no se pudo descargar de la nube (¿sin conexión?)")
+            if (info.has("error")) {
+                fail("No se pudo abrir \"${t.name}\": ${info.getString("error")}")
+                return
+            }
+            val src = parseSource(info)
+            formats[i] = src
+            index = i
+            decoderAt = i
+            source = src
+            loadMeta(i)
+            add("Pista ${i + 1}: ${t.name}", info.toString(2))
+            if (at > 0) engine.seek(i, at)
+            startOutput(src)
+        } finally {
+            busy = false
+            if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
+        }
+    }
+
+    /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
+    private suspend fun startOutput(src: Source): Boolean {
+        engineUsed = true
+        engine.setDsp(dsp.engineConfig())
+        engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        clips = 0
+        nextQueuedFor = -1
+        gaplessNext = null
+        btPlaying = null
+        val ok = if (!deviceKey.startsWith("usb:")) startPhone(src)
+        else when (output) {
+            Output.AUTO -> startAuto(src)
+            Output.EXCLUSIVE -> startExclusive(src)
+            Output.SHARED -> startAndroid(src, shared = true, auto = false)
+            Output.SYSTEM -> startAndroid(src, shared = false, auto = false)
+        }
+        if (ok) queueNext(index)
+        return ok
+    }
+
+    /**
+     * Las salidas del teléfono (altavoz, con cable, Bluetooth). Con audífonos con cable en un LG con Quad DAC, primero la
+     * salida directa (D-138); si Android no la da (otra app la tiene, un efecto activo), la normal, y se dice por qué.
+     */
+    private suspend fun startPhone(src: Source): Boolean {
+        if (localOutputs.any { it.key == localKey && it.kind == LocalKind.BLUETOOTH }) return startBluetooth(src, localKey)
+        if (!(quadDacPhone && quadDirect && localKey == WIRED)) {
+            directNote = null
+            return startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+        }
+        // Las frecuencias de la salida directa: lo demás lo remuestrea Nimbeat; el DSD va a PCM. Si al final suena por la
+        // salida normal, el motor ya quedó preparado así (Android mezcla igual).
+        val w = prepare(NativeEngine.DsdMode.DOP, DIRECT_RATES, dsdToPcm = true) ?: return false
+        val r = withContext(Dispatchers.IO) { JSONObject(engine.directStart()) }
+        if (!r.has("error")) {
+            directNote = null
+            add("Salida · Quad DAC directo", "Cable: ${w.toString(2)}\nDirecta: ${r.toString(2)}")
+            lastWire = w; lastUsb = null; lastAaudio = r; lastMix = null
+            conversion = w.optString("conversion")
+            directNow = true
+            began(Output.SYSTEM)
+            setupVolume(w)
+            path = buildPath(src)
+            volumeNote()
+            return true
+        }
+        val reason = r.optString("reason")
+        add("Quad DAC directo: no se pudo", "$reason: ${r.optString("error")}")
+        directNote = when (reason) {
+            "busy" -> "Otra app tiene tomado el Quad DAC directo (por ejemplo LG Music, aunque esté en pausa) o hay un efecto de sonido activo. " +
+                "Suena por el mezclador de Android: cierra esa app y vuelve a reproducir."
+            "rate" -> "El Quad DAC directo no corre a ${khz(w.getInt("sampleRate"))}: suena por el mezclador de Android."
+            "unavailable" -> "Este teléfono no permite la salida directa (${r.optString("error")}): suena por el mezclador de Android."
+            else -> "Android no aceptó la salida directa (${r.optString("error")}): suena por el mezclador de Android."
+        }
+        val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
+        if (ok) directNote?.let { warning = it }
+        return ok
+    }
+
+    // ---------------------------------------------------------------- códec Bluetooth (D-139)
+
+    /** La dirección de unos audífonos Bluetooth a partir de su clave de salida, o null. */
+    fun btAddress(key: String): String? = key.removePrefix("bt:").takeIf { key.startsWith("bt:") && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.uppercase(java.util.Locale.ROOT)) }
+
+    fun btProfileOf(key: String): BtProfile = btProfiles.getOrPut(key) { BtProfile.of(prefs.getString("btCodec:$key", null)) }
+
+    /** Guarda el perfil de códec de estos audífonos y lo aplica (si suenan, se reabre en el mismo punto). */
+    fun setBtProfile(key: String, p: BtProfile) {
+        btProfiles[key] = p
+        prefs.edit().putString("btCodec:$key", p.json()).apply()
+        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key)
+    }
+
+    /** Aplica ya el perfil: si suenan esos audífonos, reabriendo en el mismo punto; si no, el modo Fijo directamente. */
+    fun applyBtNow(key: String) {
+        if (playing && target == null && localKey == key) { reopenHere("Códec Bluetooth"); return }
+        scope.launch { applyFixed(key); refreshBt(key) }
+    }
+
+    /** Vuelve a leer el códec de estos audífonos. */
+    suspend fun refreshBt(key: String) {
+        val addr = btAddress(key) ?: return
+        val st = withContext(Dispatchers.IO) { bt.status(addr) }
+        if (st != null) { btStatus[key] = st; btError.remove(key) }
+        else { btStatus.remove(key); withContext(Dispatchers.IO) { bt.statusError(addr) }?.let { btError[key] = it } }
+    }
+
+    /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. */
+    private suspend fun applyFixed(key: String) {
+        val p = btProfileOf(key)
+        if (p.mode != BtProfile.Mode.FIXED) return
+        val addr = btAddress(key) ?: return
+        val st = withContext(Dispatchers.IO) { bt.status(addr) } ?: return
+        val cap = BtPlan.cap(st, p) ?: return
+        val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
+        if (BtPlan.same(st.current, want)) return
+        val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
+        add("Códec Bluetooth (${nameOfKey(key)})", "Pedido ${want.text}: " + describeBt(r))
+    }
+
+    private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: key
+
+    private fun describeBt(r: BtCodecs.Result) = when (r) {
+        is BtCodecs.Result.Done -> "quedó ${r.status.current.text}"
+        is BtCodecs.Result.Ignored -> "Android lo aceptó pero quedó " + (r.status?.current?.text ?: "otro")
+        is BtCodecs.Result.Refused -> "no se pudo: ${r.why}"
+    }
+
+    /**
+     * Audífonos Bluetooth. Con un perfil de códec (Fijo o Según la canción), el motor prepara la frecuencia que irá en el
+     * códec (convierte con soxr lo que haga falta) y se le pide ese códec a Android antes de abrir la salida. Si no se
+     * puede, suena igual y se dice por qué.
+     */
+    private suspend fun startBluetooth(src: Source, key: String): Boolean {
+        directNote = null
+        btNote = null
+        val p = btProfileOf(key)
+        val addr = btAddress(key)
+        val st = if (p.mode == BtProfile.Mode.SYSTEM || addr == null) null else withContext(Dispatchers.IO) { bt.status(addr) }
+        st?.let { btStatus[key] = it }
+        val cap = st?.let { BtPlan.cap(it, p) }
+        if (st == null || cap == null || addr == null) {
+            if (p.mode != BtProfile.Mode.SYSTEM) {
+                val why = addr?.let { withContext(Dispatchers.IO) { bt.statusError(it) } } ?: "Android no da la dirección de estos audífonos"
+                btNote = "No se pudo leer el códec Bluetooth ($why): suena con el que elija Android."
+                add("Códec Bluetooth", btNote!!)
+            }
+            val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+            if (ok) { btPlaying = btStatus[key]?.current; btNote?.let { warning = it } }
+            return ok
+        }
+        val w = prepare(NativeEngine.DsdMode.DOP, BtPlan.rates(st, p, cap).toIntArray(), dsdToPcm = true) ?: return false
+        val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
+        var now = st.current
+        if (!BtPlan.same(st.current, want)) {
+            val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
+            add("Códec Bluetooth", "Pedido ${want.text}: " + describeBt(r))
+            when (r) {
+                is BtCodecs.Result.Done -> { now = r.status.current; btStatus[key] = r.status }
+                is BtCodecs.Result.Ignored -> {
+                    r.status?.let { now = it.current; btStatus[key] = it }
+                    btNote = "Se pidió ${want.text} pero quedó ${now.text}: estos audífonos o el teléfono no lo permiten."
+                }
+                is BtCodecs.Result.Refused -> btNote = "No se pudo cambiar el códec (${r.why}): sigue ${now.text}."
+            }
+        }
+        val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
+        if (ok) { btPlaying = now; btNote?.let { warning = it }; path = buildPath(src) }
+        return ok
+    }
+
+    /** D-27: compartido mientras alcance; exclusivo cuando el archivo lo necesita, y desde ahí hasta reconectar. */
+    private suspend fun startAuto(src: Source): Boolean {
+        if (usb.findAudioDevices().isEmpty()) return startAndroid(src, shared = false, auto = true)   // sin DAC USB
+        if (!autoExclusive) {
+            val why = exclusiveReason(src) ?: return startAndroid(src, shared = true, auto = true)
+            autoExclusive = true
+            mixer.clear()
+            warning = "Automático pasó a Exclusivo: $why. Las otras apps sonarán por el teléfono hasta que reconectes el cable del DAC."
+            add("Automático → Exclusivo", why)
+        }
+        return startExclusive(src)
+    }
+
+    private fun exclusiveReason(src: Source): String? {
+        if (src.dsd) return "la pista es DSD${src.dsdMultiple}"
+        val dev = usbDacDevice() ?: return "Android no ve el DAC"
+        val rates = mixer.rates(dev)
+        if (rates.isNotEmpty() && src.sampleRate !in rates) return "Android no ofrece ${khz(src.sampleRate)} para este DAC"
+        return null
+    }
+
+    /** Frecuencias PCM que anuncia el DAC por USB (vacío = no se sabe: se le envía la del archivo). */
+    private fun dacRates(): IntArray {
+        val alts = usbReport?.optJSONArray("alts") ?: return IntArray(0)
+        val set = sortedSetOf<Int>()
+        for (k in 0 until alts.length()) {
+            val a = alts.getJSONObject(k)
+            if (!a.optBoolean("pcm")) continue
+            val r = a.optJSONArray("rates") ?: continue
+            for (j in 0 until r.length()) set += r.getInt(j)
+        }
+        return set.toIntArray()
+    }
+
+    private suspend fun startExclusive(src: Source): Boolean {
+        attachDac()?.let { fail(it); return false }
+        val nativeDsd = when (dsdPref) {
+            DsdPref.NATIVE -> true
+            DsdPref.DOP -> false
+            // D-28: nativo si el DAC lo anuncia (para esta frecuencia, si la pista es DSD); si no, DoP.
+            DsdPref.AUTO -> if (src.dsd) dacAcceptsDsd(src.sampleRate, true) else dacHasRawDsd()
+        }
+        val mode = if (nativeDsd) NativeEngine.DsdMode.NATIVE_MSB_FIRST else NativeEngine.DsdMode.DOP
+        // DSD a PCM (D-26, D-113): con volumen por software, para poder bajarlo, o si el DAC no acepta este DSD.
+        dsdPcmReason = when {
+            !src.dsd -> null
+            dsp.active && dsp.dsdProcessed -> "Con el ecualizador, el crossfeed o el balance activos, el DSD se convierte a PCM para procesarlo. " +
+                "Para mantener el DSD nativo sin procesar en esta salida: Ecualizador › DSD."
+            volumeMode == VolumeMode.SOFTWARE -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
+            !dacAcceptsDsd(src.sampleRate, nativeDsd) -> "El DAC no acepta DSD${src.dsdMultiple} ni nativo ni por DoP: Nimbeat lo convierte a PCM a la mejor frecuencia que admite."
+            else -> null
+        }
+        dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
+        val w = prepare(mode, dacRates(), dsdToPcm = dsdPcmReason != null) ?: return false
+        val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
+        if (r.has("error")) {
+            engine.stop()
+            fail(usbError(r.getString("error")))
+            return false
+        }
+        add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
+        lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
+        conversion = w.optString("conversion")
+        began(Output.EXCLUSIVE)
+        setupVolume(w)
+        path = buildPath(src)
+        return true
+    }
+
+    /**
+     * Salida de Android. Compartido: el motor convierte lo que Android no ofrece para el DAC (frecuencias, DSD).
+     * En Automático ([auto]) no se convierte nada: lo que no cabe hace que la salida se reabra en exclusivo.
+     * Sistema: Android elige el dispositivo y remuestrea si quiere; el DSD se convierte a PCM.
+     */
+    private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean, deviceIdOverride: Int = 0, prepared: JSONObject? = null): Boolean {
+        val dev = if (shared) usbDacDevice() else null
+        if (shared && dev == null) {
+            fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
+                 else "Android no ve ningún DAC USB. Conéctalo o usa la salida Sistema.")
+            return false
+        }
+        val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
+        val w = prepared ?: prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
+        conversion = w.optString("conversion")
+        val rate = w.getInt("sampleRate")
+        var outcome: AndroidMixer.Outcome? = null
+        var deviceId = 0
+        val container: NativeEngine.Container
+        if (dev != null) {
+            deviceId = dev.id
+            // Las fuentes en float (MP3, AAC, Opus, Vorbis) tienen 24 bits de precisión: se tratan como 24 bit.
+            val bits = if (src.floatSource && !w.optBoolean("resampled")) 24 else w.getInt("validBits")
+            val bp24 = withContext(Dispatchers.IO) { mixer.hasBitPerfect(dev, rate, 2, NativeEngine.Container.S24_PACKED) }
+            container = AndroidMixer.sharedContainerFor(bits, bp24)   // D-109
+            outcome = withContext(Dispatchers.IO) { mixer.request(dev, rate, 2, container, preferBitPerfect = true) }
+            add("Mezclador de Android", "${outcome.result}: ${outcome.detail}\nOfrecidos: ${outcome.offered}")
+        } else {
+            mixer.clear()
+            deviceId = deviceIdOverride   // el altavoz, con cable o un Bluetooth elegidos a mano (0 = Android decide)
+            container = NativeEngine.Container.FLOAT   // D-22: Android mezcla en float de todos modos
+        }
+        val r = withContext(Dispatchers.IO) { JSONObject(engine.androidStart(deviceId, container)) }
+        if (r.has("error")) {
+            engine.stop()
+            fail("Android no abrió la salida: ${r.getString("error")}")
+            return false
+        }
+        add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
+        lastWire = w; lastUsb = null; lastAaudio = r; lastMix = outcome; directNow = false
+        began(if (shared) Output.SHARED else Output.SYSTEM)
+        setupVolume(w)
+        path = buildPath(src)
+        volumeNote()
+        return true
+    }
+
+    private suspend fun prepare(mode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): JSONObject? {
+        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepare(mode, rates, dsdToPcm)) }
+        if (w.has("error")) { fail(w.getString("error")); return null }
+        return w
+    }
+
+    @android.annotation.SuppressLint("WakelockTimeout")
+    private fun began(o: Output) {
+        playingOutput = o
+        playing = true
+        // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
+        // apagada el sistema se suspende y el DAC deja de recibir audio.
+        wakeLock.acquire()
+        if (!paused && !requestFocus()) paused = true
+        setPausedState(paused)
+        outputStartedAt = System.currentTimeMillis()
+        stallWarned = false
+        poll?.cancel()
+        poll = scope.launch { pollStats() }
+    }
+
+    /** Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). */
+    private suspend fun queueNext(after: Int) {
+        val n = nextOf(after)
+        nextQueuedFor = after
+        if (n !in queue.indices) { gaplessNext = null; return }
+        val r = withContext(Dispatchers.IO) { withFd(queue[n].uri) { JSONObject(engine.setNext(it, n)) } }
+        if (r == null || r.has("error")) {
+            add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${r?.optString("error") ?: "sin acceso"}")
+            gaplessNext = null
+            return
+        }
+        formats[n] = parseSource(r)
+        gaplessNext = r.optBoolean("gapless")
+        loadMeta(n)
+    }
+
+    // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
+    private suspend fun onOutputEnded(hasNext: Boolean) {
+        ops.withLock {
+            poll?.cancel()
+            poll = null
+            playing = false
+            val n = nextOf(index)
+            if (!hasNext || n !in queue.indices) {
+                add("Fin de la cola", liveSummary())
+                engine.stop()
+                playingOutput = null
+                ended = true
+                setPausedState(false)
+                if (wakeLock.isHeld) wakeLock.release()
+                abandonFocus()
+                return@withLock
+            }
+            add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
+            val info = withContext(Dispatchers.IO) { JSONObject(engine.advance()) }
+            if (info.has("error")) { fullStart(n, 0.0); return@withLock }
+            val src = parseSource(info)
+            formats[n] = src
+            index = n
+            decoderAt = n
+            source = src
+            loadMeta(n)
+            busy = true
+            try { startOutput(src) } finally {
+                busy = false
+                if (!playing && wakeLock.isHeld) wakeLock.release()
+            }
+        }
+    }
+
+    private fun fail(text: String) {
+        message = text
+        add("Error", text)
+    }
+
+    private fun usbError(e: String) = when {
+        e.contains("No such device", true) -> "El DAC se desconectó. Vuelve a conectarlo y reproduce de nuevo."
+        else -> e
+    }
+
+    /**
+     * Si el DAC acepta este DSD tal cual (D-113): nativo en palabras de 32 bit, o DoP en PCM de 24 bit a la
+     * frecuencia que necesita (DSD64 = 176,4 kHz). Sin informe del DAC se intenta igual.
+     */
+    private fun dacAcceptsDsd(dsdRate: Int, native: Boolean): Boolean {
+        val alts = usbReport?.optJSONArray("alts") ?: return true
+        val wireRate = dsdRate / if (native) 32 else 16
+        return (0 until alts.length()).map { alts.getJSONObject(it) }.any { a ->
+            val kind = if (native) a.optBoolean("rawDsd") && a.optInt("subslot") == 4 else a.optBoolean("pcm") && a.optInt("bits") >= 24
+            val r = a.optJSONArray("rates")
+            a.optInt("channels") == 2 && kind && r != null && (0 until r.length()).any { r.getInt(it) == wireRate }
+        }
+    }
+
+    private fun dacHasRawDsd(): Boolean {
+        val alts = usbReport?.optJSONArray("alts") ?: return false
+        return (0 until alts.length()).any { alts.getJSONObject(it).optBoolean("rawDsd") }
+    }
+
+    /** Cómo abrir una URI que no es del teléfono (la biblioteca: descargas o streaming de la nube, D-53). */
+    var openRemote: (suspend (Uri) -> ParcelFileDescriptor?)? = null
+
+    private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
+
+    private suspend fun <T> withFd(u: Uri, block: (Int) -> T): T? {
+        // el motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista
+        if (isLocal(u)) return runCatching { context.contentResolver.openFileDescriptor(u, "r")?.use { block(it.fd) } }.getOrNull()
+        val pfd = runCatching { openRemote?.invoke(u) }.getOrNull() ?: return null
+        return runCatching { pfd.use { block(it.fd) } }.getOrNull()
+    }
+
+    private fun parseSource(info: JSONObject) = Source(
+        codec = info.getString("codec"), dsd = info.getString("kind") == "DSD",
+        sampleRate = info.getInt("sampleRate"), channels = info.getInt("channels"), bits = info.getInt("bits"),
+        seconds = info.getDouble("seconds"), lossless = info.optBoolean("lossless", true),
+        floatSource = info.optBoolean("floatSource"), bitrate = info.optInt("bitrate"),
+        dsdMultiple = info.optInt("dsdMultiple"),
+        rgTrack = info.optDouble("rgTrack").takeUnless { it.isNaN() }, rgAlbum = info.optDouble("rgAlbum").takeUnless { it.isNaN() },
+        rgTrackPeak = info.optDouble("rgTrackPeak").takeUnless { it.isNaN() }, rgAlbumPeak = info.optDouble("rgAlbumPeak").takeUnless { it.isNaN() },
+    )
+
+    // ---------------------------------------------------------------- etiquetas
+
+    /** Lee título, artista, álbum y portada de la pista [i] (con lo que entiende Android), una sola vez por archivo. */
+    /** El análisis guardado de la pista que suena (si cambió la pista). */
+    private fun loadAnalysis(i: Int) {
+        if (analysisFor == i && analysis != null) return
+        analysisFor = i
+        analysis = null
+        val c = queue.getOrNull(i)?.info?.copy ?: return
+        if (c.instanceId <= 0) return
+        scope.launch {
+            val a = loadAnalysisFn?.invoke(c.instanceId, c.rev) ?: return@launch
+            if (analysisFor == i && analysis == null) { analysis = a; source?.let { path = buildPath(it) } }
+        }
+    }
+
+    /** El motor terminó de analizar la pista [i] (D-140). */
+    private fun onAnalysis(i: Int, j: JSONObject) {
+        val t = queue.getOrNull(i) ?: return
+        val c = t.info?.copy
+        val a = AnalysisEntity(
+            instanceId = c?.instanceId ?: 0, rev = c?.rev ?: "", mqa = j.optInt("mqa"), mqaRate = j.optInt("mqaRate"),
+            mqaStudio = j.optBoolean("mqaStudio"), upsampled = j.optBoolean("upsampled"), lossy = j.optBoolean("lossy"),
+            padded = j.optBoolean("padded"), realBits = j.optInt("realBits"), cutoffHz = j.optInt("cutoffHz"),
+            analyzedAt = System.currentTimeMillis(),
+        )
+        val key = "${t.uri}|$i"
+        if (j.optString("verdict") == "short" || j.optString("verdict") == "skipped") return
+        if (analysisFor == i && analysis?.copy(analyzedAt = 0) == a.copy(analyzedAt = 0)) return
+        analysisFor = i
+        analysis = a
+        source?.let { path = buildPath(it) }
+        if (analysisSaved.add(key)) {
+            add("Análisis", analysisText(a) + " · " + j.toString())
+            if (a.instanceId > 0) saveAnalysisFn?.invoke(a)
+        }
+    }
+
+    /** Lo que dice el análisis, en una línea (D-140). */
+    fun analysisText(a: AnalysisEntity): String {
+        val parts = mutableListOf<String>()
+        // D-145: solo se informa MQA; la calidad la dice el archivo.
+        if (a.mqa >= 2) parts += (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${khz(a.mqaRate)}" else "")
+        else parts += "No es MQA"
+        return parts.joinToString(" · ")
+    }
+
+    private fun loadMeta(i: Int) {
+        val t = queue.getOrNull(i) ?: return
+        if (meta.containsKey(t.uri)) return
+        t.tags?.let { tags ->   // de la biblioteca: ya leídas; solo falta la portada
+            meta[t.uri] = tags
+            val art = t.artPath ?: return
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) { runCatching { java.io.File(art).readBytes() }.getOrNull()?.let(::smallArt) } ?: return@launch
+                if (meta[t.uri] === tags) meta[t.uri] = TrackMeta(tags.title, tags.artist, tags.album, bytes)
+            }
+            return
+        }
+        val fallback = TrackMeta(t.name.substringBeforeLast('.'), null, null, null)
+        meta[t.uri] = fallback
+        scope.launch {
+            val m = withContext(Dispatchers.IO) { readMeta(t.uri) } ?: return@launch
+            if (meta[t.uri] === fallback) meta[t.uri] = TrackMeta(m.title.ifBlank { fallback.title }, m.artist, m.album, m.art)
+        }
+    }
+
+    private fun readMeta(u: Uri): TrackMeta? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(context, u)
+            fun tag(k: Int) = r.extractMetadata(k)?.trim()?.takeIf { it.isNotEmpty() }
+            TrackMeta(
+                title = tag(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: "",
+                artist = tag(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                art = r.embeddedPicture?.let(::smallArt),
+            )
+        } finally { r.release() }
+    }.getOrNull()
+
+    /** La portada viaja a la notificación por Binder: se reduce a 512 px si es grande. */
+    private fun smallArt(b: ByteArray): ByteArray? {
+        if (b.size <= 256 * 1024) return b
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 512) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        bmp.recycle()
+        return out.toByteArray()
+    }
+
+    // ---------------------------------------------------------------- estadísticas en vivo
+
+    private suspend fun pollStats() {
+        while (scope.isActive && playing) {
+            val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
+            val e = s.getJSONObject("engine")
+            clips = e.optLong("clips")
+            val out = playingOutput
+            val sb = StringBuilder()
+            var xruns = 0
+            var ended = false
+            if (out == Output.EXCLUSIVE) {
+                val u = s.optJSONObject("usb")
+                if (u != null && u.has("alt")) {
+                    sb.append("USB ${u.optString("mode")} · alt ${u.optInt("alt")} · ${u.optInt("bits")} bit en ${u.optInt("subslot")} bytes\n")
+                    sb.append("Frecuencia: pedida ${u.optInt("wireRate")} · confirmada ${u.optInt("confirmedRate")} · enviada %.1f Hz".format(u.optDouble("measuredRate", 0.0)) +
+                        (if (u.optBoolean("rateSetAgain")) " · el DAC cambió a ${u.optInt("rateBeforeAlt")} Hz al activar el alt: se volvió a fijar" else "") + "\n")
+                    sb.append("Reloj: fuente ${u.optInt("clockSource")}" + (if (clockChoice >= 0) " (a mano)" else "") + " · " +
+                        when (u.optInt("clockValid", -1)) { 1 -> "válido"; 0 -> "NO válido"; else -> "el DAC no informa si es válido" } + "\n")
+                    sb.append("Feedback ${if (u.optBoolean("asyncFeedback")) "asíncrono" else "no"} · ok ${u.optLong("feedbackPackets")} · URB con error ${u.optLong("urbErrors")}")
+                }
+                if (u != null && u.has("error")) {
+                    fail(usbError(u.getString("error")))
+                    ops.withLock { stopLocked() }
+                    return
+                }
+                ended = u != null && !u.optBoolean("running", true)
+            } else {
+                val a = s.optJSONObject("android")
+                if (a != null) {
+                    xruns = a.optInt("xruns")
+                    if (a.optBoolean("direct")) sb.append("Quad DAC directo · salida ${a.optInt("output")} a ${a.optInt("sampleRate")} Hz ${a.optString("format")} · " +
+                        "dispositivo ${a.optInt("deviceId")} · búfer ${a.optInt("bufferFrames")} · cortes $xruns")
+                    else sb.append("AAudio ${a.optInt("sampleRate")} Hz ${a.optString("format")} · dispositivo ${a.optInt("deviceId")} · ráfaga ${a.optInt("framesPerBurst")} · búfer ${a.optInt("bufferFrames")} · xruns $xruns")
+                    if (a.optBoolean("direct") && (a.optBoolean("disconnected") || a.has("writeError"))) {
+                        // Se desconectaron los audífonos (o se reinició el audio de Android): sigue en la salida que toque.
+                        add("Quad DAC directo cerrado", "Android cerró la salida directa (error ${a.optInt("writeError")})")
+                        delay(500)
+                        syncDevice()
+                        reopenHere("Salida directa cerrada")
+                        return
+                    }
+                    if (a.optBoolean("disconnected")) {
+                        fail("La salida de Android se desconectó. Reproducción detenida.")
+                        ops.withLock { stopLocked() }
+                        return
+                    }
+                    if (a.optBoolean("finished") || (!a.optBoolean("running") && e.optBoolean("finished"))) {
+                        delay(300)   // deja sonar lo que queda en el búfer de Android antes de cerrar la salida
+                        ended = true
+                    }
+                    // Audio atascado: Android consume mucho más lento que el tiempo real (DAC sin sonido, D-27).
+                    val elapsed = (System.currentTimeMillis() - outputStartedAt) / 1000.0
+                    val consumed = a.optLong("framesPlayed").toDouble() / a.optInt("sampleRate", 1).coerceAtLeast(1)
+                    if (out == Output.SHARED && !stallWarned && elapsed >= 4.0 && consumed < elapsed * 0.6) {
+                        stallWarned = true
+                        warning = "El audio está atascado: Android no le está entregando sonido al DAC. Desconecta y vuelve a conectar el cable."
+                        add("⚠ Audio atascado", "Android avanzó %.1f s en %.1f s".format(consumed, elapsed))
+                    }
+                }
+            }
+            val underruns = e.getLong("underruns")
+            sb.append("\nMotor: silencios $underruns · cola ${e.getLong("buffered")} frames" + (if (e.optBoolean("paused")) " · en pausa" else "") +
+                (e.optString("conversion").takeIf { it.isNotEmpty() }?.let { "\nConversión: $it" } ?: ""))
+            // Pista que suena según la salida (D-11): puede cambiar sin reabrir nada (gapless).
+            val playingTrack = e.optInt("trackId", index)
+            if (jumpTarget >= 0 && playingTrack == jumpTarget) jumpTarget = -1
+            if (jumpTarget < 0 && playingTrack != index && playingTrack in queue.indices) {
+                add("Gapless → pista ${playingTrack + 1}", queue[playingTrack].name)
+                index = playingTrack
+                formats[playingTrack]?.let { source = it; path = buildPath(it) }
+                loadMeta(playingTrack)
+            }
+            e.optJSONObject("analysis")?.let { onAnalysis(playingTrack, it) }
+            live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
+            val conv = e.optString("conversion")
+            if (conv != conversion) {   // una pista encadenada usa otra conversión
+                conversion = conv
+                source?.let { path = buildPath(it) }
+            }
+            if (volumeControl == VolumeControl.ANDROID) {
+                val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                val before = androidVolume
+                androidVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.coerceAtLeast(1)
+                if (lastMix != null && (before >= 1f) != (androidVolume >= 1f)) source?.let { path = buildPath(it) }
+            }
+            // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
+            val decoderTrack = e.optInt("decoderTrack", index)
+            decoderAt = decoderTrack
+            if (!e.optBoolean("hasNext") && nextQueuedFor != decoderTrack && !queueing && !ended) {
+                queueing = true
+                scope.launch { try { ops.withLock { if (playing) queueNext(decoderTrack) } } finally { queueing = false } }
+            }
+            if (ended) {
+                val hasNext = e.optBoolean("hasNext")
+                scope.launch { onOutputEnded(hasNext) }
+                return
+            }
+            delay(250)
+        }
+    }
+
+    private fun liveSummary(): String = live?.let { "%s de %s\n%s".format(time(it.position), time(it.duration), it.line) } ?: ""
+
+    /** Con un DAC por Android (Compartido): si el volumen de Android no está al 100 %, se dice en la ruta de señal. */
+    private fun volumeNote() {
+        if (!stallWarned) warning = null   // los avisos de la salida anterior ya no corresponden
+        val pct = androidPercent()
+        if (lastMix != null && pct < 100) add("Volumen de Android", "Al $pct %: con un DAC conviene dejarlo al 100 % y usar el volumen del DAC.")
+    }
+
+    private fun androidPercent(): Int {
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+    }
+
+    // ---------------------------------------------------------------- ruta de señal (D-73)
+
+    private fun buildPath(src: Source): Path? {
+        val w = lastWire ?: return null
+        val stages = mutableListOf<Stage>()
+        stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
+            "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) " · sin pérdida" else " · con pérdida, ${src.bitrate / 1000} kbps"))
+        if (analysisFor != index) loadAnalysis(index)
+        analysis?.takeIf { it.mqa >= 2 }?.let { stages += Stage("MQA", analysisText(it)) }
+        stages += Stage("Decodificador", when {
+            src.dsd -> "Lector DSD de Nimbeat"
+            else -> "FFmpeg" + (if (src.floatSource) " (decodifica en float; se entrega en 32 bit sin recortar)" else "") +
+                (if (src.channels == 1) " · mono duplicado a estéreo" else "")
+        })
+        val wRate = w.getInt("sampleRate")
+        val wBits = w.getInt("validBits")
+        val resampled = conversion.contains("soxr") && !src.dsd && src.sampleRate != wRate
+        val dsdPcm = src.dsd && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+        stages += Stage("Motor", when {
+            w.optBoolean("dop") -> "DoP: DSD empaquetado en PCM 24 bit / ${khz(wRate)}"
+            w.optBoolean("nativeDsd") -> "DSD nativo, palabras de 32 bit a ${khz(wRate)}"
+            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion"
+            resampled -> "Remuestreo ${khz(src.sampleRate)} → ${khz(wRate)} · $conversion"
+            else -> "PCM $wBits bit / ${khz(wRate)} · sin conversión" +
+                (if (!src.floatSource && src.bits < wBits) " · la pista de ${src.bits} bit va dentro del cable de $wBits (relleno con ceros, sin alterar)" else "")
+        })
+        val pcmWire = !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+        stages += processingStages(src, pcmWire)
+        val processed = pcmWire && (dsp.active || rgMode != RgMode.OFF)
+        val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
+        when (volumeControl) {
+            VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
+                (if (digitalVolume) " TPDF a ${usbStatsBits()} bit" else ""))
+            else -> {}
+        }
+        val level: Level
+        var note: String? = null
+        val usbStats = lastUsb
+        if (usbStats != null) {
+            val confirmed = usbStats.optInt("confirmedRate")
+            stages += Stage("Salida", "USB directo a $dacName · ${usbStats.optString("mode")} · ${usbStats.optInt("bits")} bit" +
+                (if (confirmed > 0) " · el DAC confirmó ${khz(confirmed)}" else ""))
+            level = when {
+                confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
+                usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
+                dsdPcm -> Level.DSD_TO_PCM
+                resampled -> Level.RESAMPLED_NIMBEAT
+                digitalVolume -> Level.DIGITAL_VOLUME
+                else -> Level.PATH_BIT_PERFECT
+            }
+            note = when (level) {
+                Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) "Si el DAC muestra DSD, el DoP llegó intacto." else null
+                Level.DSD_TO_PCM -> dsdPcmReason ?: "El DSD se convierte a PCM."
+                Level.RESAMPLED_NIMBEAT -> "El DAC no anuncia ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr en muy alta calidad."
+                Level.DIGITAL_VOLUME -> "Al 100 % la señal vuelve a pasar intacta (bit-perfect)."
+                Level.CLOCK_INVALID -> "El DAC aceptó la frecuencia pero dice que su reloj no está estable: puede sonar mal. " +
+                    "Si pasa siempre con este DAC, prueba otro reloj en Salida · Avanzado y mándame el informe."
+                else -> null
+            }
+        } else {
+            val a = lastAaudio
+            val actual = a?.optInt("sampleRate") ?: 0
+            val fmt = a?.optString("format") ?: ""
+            val mix = lastMix
+            if (mix != null) {
+                stages += Stage("Android", "Mezclador ${mix.detail}")
+                androidPercent().takeIf { it < 100 }?.let {
+                    stages += Stage("Volumen", "Android al $it %: para la mejor calidad, súbelo al 100 % y controla el volumen con el DAC.")
+                }
+                stages += Stage("Salida", "DAC USB por Android · AAudio ${khz(actual)} $fmt")
+                level = when {
+                    mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
+                    dsdPcm -> Level.DSD_TO_PCM
+                    resampled -> Level.RESAMPLED_NIMBEAT
+                    mix.result == AndroidMixer.Result.BIT_PERFECT -> Level.BIT_PERFECT_REQUESTED
+                    else -> Level.NO_RESAMPLING
+                }
+                note = when (level) {
+                    Level.NO_RESAMPLING -> "Android no remuestrea, pero pasa por su mezclador: no es bit-perfect."
+                    Level.RESAMPLED -> mix.detail
+                    Level.DSD_TO_PCM -> "Android no acepta DSD: Nimbeat lo convierte a PCM y Android ya no remuestrea. Para DSD nativo o DoP, usa Exclusivo o Automático."
+                    Level.RESAMPLED_NIMBEAT -> "Android no ofrece ${khz(src.sampleRate)} para este DAC: Nimbeat remuestrea con soxr en muy alta calidad y Android ya no vuelve a hacerlo."
+                    else -> null
+                }
+            } else if (a?.optBoolean("direct") == true) {
+                stages += Stage("Android", "Sin mezclador: salida directa ${a.optInt("output")} a ${khz(actual)}")
+                stages += Stage("Volumen", "Volumen de Android al ${androidPercent()} %: lo aplica el sistema de LG en el Quad DAC.")
+                stages += Stage("Salida", "Quad DAC de $deviceLabel · PCM 24 bit / ${khz(actual)}")
+                level = when {
+                    dsdPcm -> Level.DSD_TO_PCM
+                    resampled -> Level.RESAMPLED_NIMBEAT
+                    else -> Level.DIRECT
+                }
+                note = when (level) {
+                    Level.DSD_TO_PCM -> "El Quad DAC no recibe DSD: Nimbeat lo convierte a PCM y va directo, sin el mezclador de Android."
+                    Level.RESAMPLED_NIMBEAT -> "El Quad DAC directo no admite ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr y va directo, sin el mezclador de Android."
+                    else -> "Android no mezcla ni remuestrea: llega al Quad DAC en 24 bit a ${khz(actual)}. El volumen lo aplica el sistema de LG " +
+                        "en el DAC; como Nimbeat no puede comprobar ese último tramo, no dice bit-perfect."
+                }
+            } else {
+                val where = if (localDeviceId != 0) "$deviceLabel (elegida)" else "Android elige el dispositivo (ahora: $deviceLabel)"
+                stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
+                btPlaying?.let { stages += Stage("Bluetooth", "Códec ${it.text}" + if (it.rate > 0 && it.rate != actual) " · Android convierte ${khz(actual)} → ${khz(it.rate)}" else "") }
+                level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
+                note = btNote ?: directNote ?: btPlaying?.let { "Android mezcla y el Bluetooth comprime con ${it.name}." } ?: if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
+                    else "Android mezcla con las otras apps y puede remuestrear."
+            }
+        }
+        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages)
+        return Path(level, note, stages)
+    }
+
+    private fun usbStatsBits(): Int = (lastUsb?.optInt("bits") ?: 24).coerceIn(16, 24)
+
+    // ---------------------------------------------------------------- equipos de la red (fase 4, D-124)
+
+    /**
+     * Cambia dónde suena: un equipo de la red ([dev]) o este teléfono (null). Lo que sonaba sigue en el mismo punto en el
+     * destino nuevo; si estaba en pausa, queda en pausa.
+     */
+    fun selectTarget(dev: RemoteDevice?) {
+        if (dev?.id == target?.id || connecting != null) return
+        scope.launch {
+            ops.withLock {
+                val i = index
+                val at = positionSeconds()
+                val had = i in queue.indices && (playing || suspended || busy)
+                val wasPlaying = playing && !paused
+                if (target != null) remoteDisconnect() else if (playing) { stopLocked(); abandonFocus() }
+                suspended = false
+                if (dev == null) {
+                    add("Salida", "Vuelve a este teléfono")
+                    if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
+                    return@withLock
+                }
+                connecting = dev
+                val r = try { remotes.connect(dev) } catch (e: Exception) {
+                    fail("No se pudo conectar con ${dev.name}: ${e.message ?: e.javaClass.simpleName}")
+                    null
+                } finally { connecting = null }
+                if (r == null) {
+                    if (had) { suspended = true; parked = true; resumeAt = at }   // queda en pausa en el teléfono
+                    return@withLock
+                }
+                renderer = r
+                target = dev
+                remoteInfo = describeCaps(r)
+                add("Salida · ${dev.kind.label}", "${dev.name} ${dev.model}\n${remoteInfo}")
+                if (had) remoteStart(i, at, play = wasPlaying)
+            }
+        }
+    }
+
+    private fun describeCaps(r: Renderer): String {
+        val f = r.caps.mimes.map { it.removePrefix("audio/").uppercase() }.sorted().joinToString(", ").ifEmpty { "no lo informa" }
+        val next = when {
+            r.device.kind == RemoteDevice.Kind.CAST -> "precarga la siguiente (silencio corto entre canciones)"
+            r.supportsNext -> "recibe la siguiente por adelantado (gapless si el equipo lo cumple)"
+            else -> "no recibe la siguiente por adelantado (pausa entre canciones)"
+        }
+        return "Acepta: $f · $next"
+    }
+
+    /** Abre una canción para el servidor de audio (del teléfono o de la nube). */
+    private suspend fun openForRemote(u: Uri): ParcelFileDescriptor? =
+        if (isLocal(u)) withContext(Dispatchers.IO) { runCatching { context.contentResolver.openFileDescriptor(u, "r") }.getOrNull() }
+        else runCatching { openRemote?.invoke(u) }.getOrNull()
+
+    private fun songOf(t: Track): Publisher.Song {
+        val m = meta[t.uri] ?: t.tags
+        val file = t.info?.copy?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: t.name
+        return Publisher.Song(t.key, t.uri, file, m?.title?.ifBlank { null } ?: t.name.substringBeforeLast('.'), m?.artist, m?.album,
+            t.artPath, m?.art, t.info?.copy?.offline == true)
+    }
+
+    private suspend fun prepareRemote(i: Int, r: Renderer): Publisher.Prepared {
+        val force = when {
+            remoteAlwaysPcm(r.device.id) -> "el equipo está configurado para recibir siempre PCM"
+            dsp.active || rgMode != RgMode.OFF -> "el ecualizador, el crossfeed, el balance o ReplayGain están activos: Nimbeat procesa la señal"
+            else -> null
+        }
+        return publisher.prepare(songOf(queue[i]), r, force, processing())
+    }
+
+    /** Carga la pista [i] en el equipo desde [at] segundos. Con [ops] tomado. */
+    private suspend fun remoteStart(i: Int, at: Double, play: Boolean = true) {
+        val r = renderer ?: return
+        if (i !in queue.indices) return
+        busy = true
+        try {
+            remotePoll?.cancel()
+            remotePoll = null
+            val prep = try { prepareRemote(i, r) } catch (e: Exception) {
+                fail("No se pudo preparar \"${queue[i].name}\" para ${r.device.name}: ${e.message ?: e.javaClass.simpleName}")
+                return
+            }
+            try {
+                r.load(prep.item, at)
+                if (!play) runCatching { r.pause() }
+            } catch (e: Exception) {
+                fail("${r.device.name} no pudo reproducir \"${queue[i].name}\": ${e.message ?: e.javaClass.simpleName}")
+                return
+            }
+            remoteNow = prep
+            remoteNext = null
+            remoteNextIndex = -1
+            warning = null
+            index = i
+            decoderAt = i
+            ended = false
+            suspended = false
+            val src = sourceOf(prep.source)
+            formats[i] = src
+            source = src
+            loadMeta(i)
+            playing = true
+            paused = !play
+            playingOutput = null
+            remoteCommandAt = System.currentTimeMillis()
+            live = Live(at, prep.source.seconds, 0, 0, "")
+            volumeControl = if (r.hasVolume) VolumeControl.REMOTE else VolumeControl.NONE
+            path = remotePath(prep, r)
+            holdLocks(play)
+            add("Pista ${i + 1} en ${r.device.name}", "${queue[i].name}\n${deliveryText(prep.item)}\n${prep.item.url.substringBefore("?")}")
+            remoteQueueNext()
+            remotePoll = scope.launch { pollRemote() }
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Le entrega al equipo la siguiente de la cola (o ninguna). Con [ops] tomado. */
+    private suspend fun remoteQueueNext() {
+        val r = renderer ?: return
+        if (!r.supportsNext) { remoteNext = null; remoteNextIndex = -1; return }
+        val n = nextOf(index)
+        if (n !in queue.indices) {
+            runCatching { r.setNext(null) }
+            remoteNext = null
+            remoteNextIndex = -1
+            gaplessNext = null
+            return
+        }
+        val prep = try { prepareRemote(n, r) } catch (e: Exception) {
+            add("Siguiente en ${r.device.name}", "No se pudo preparar \"${queue[n].name}\": ${e.message}")
+            return
+        }
+        try {
+            r.setNext(prep.item)
+            remoteNext = prep
+            remoteNextIndex = n
+            formats[n] = sourceOf(prep.source)
+            gaplessNext = r.device.kind == RemoteDevice.Kind.DLNA
+            loadMeta(n)
+        } catch (e: Exception) {
+            add("Siguiente en ${r.device.name}", "El equipo no aceptó la siguiente: ${e.message}. Se cargará al terminar.")
+            remoteNext = null
+            remoteNextIndex = -1
+        }
+    }
+
+    private suspend fun pollRemote() {
+        var sawPlay = false
+        var errors = 0
+        var lastPos = 0.0
+        while (scope.isActive && playing && target != null) {
+            // Cerca del final se pregunta más seguido: así la pantalla cambia de canción casi junto con el equipo.
+            val left = remoteNow?.source?.seconds?.minus(lastPos) ?: 99.0
+            delay(if (remoteNext != null && !paused && left < 4) 250 else 1000)
+            val r = renderer ?: return
+            val now = remoteNow ?: return
+            val st = try { r.status() } catch (e: Exception) {
+                if (++errors >= 6) {
+                    fail("Se perdió la conexión con ${r.device.name}. Elige otra salida en Reproducir en para seguir desde aquí.")
+                    ops.withLock {
+                        remoteHalt(stop = false)
+                        if (index in queue.indices) { suspended = true; parked = true }   // se reanuda en el mismo punto
+                    }
+                    return
+                }
+                continue
+            }
+            errors = 0
+            val nx = remoteNext
+            // El equipo pasó solo a la siguiente: por la dirección que informa o porque volvió a empezar al terminar.
+            val wrapped = nx != null && st.state == RemoteState.PLAYING && lastPos > now.source.seconds - 6 && st.position < 3 && now.source.seconds > 8
+            if (nx != null && ((st.currentUrl != null && st.currentUrl == nx.item.url && now.item.url != nx.item.url) || wrapped)) {
+                ops.withLock { remoteAdvanced(st) }
+                sawPlay = true
+                lastPos = st.position
+                continue
+            }
+            val fresh = System.currentTimeMillis() - remoteCommandAt > 2500
+            when (st.state) {
+                RemoteState.PLAYING, RemoteState.PAUSED -> {
+                    sawPlay = true
+                    if (fresh) paused = st.state == RemoteState.PAUSED
+                }
+                RemoteState.ENDED, RemoteState.STOPPED, RemoteState.NO_MEDIA -> if (sawPlay && fresh) {
+                    scope.launch { onRemoteEnded() }
+                    return
+                }
+                RemoteState.ERROR -> if (fresh) {
+                    fail(st.error ?: "${r.device.name} no pudo reproducir la canción.")
+                    scope.launch { onRemoteEnded() }
+                    return
+                }
+                RemoteState.BUFFERING -> {}
+            }
+            if (st.volume != null && fresh) remoteVolume = st.volume
+            lastPos = st.position
+            live = Live(st.position, st.duration.takeIf { it > 0 } ?: now.source.seconds, 0, 0,
+                "${r.device.name} · " + when (st.state) {
+                    RemoteState.PLAYING -> "reproduciendo"; RemoteState.PAUSED -> "en pausa"; RemoteState.BUFFERING -> "cargando"
+                    else -> st.state.name.lowercase()
+                })
+            holdLocks(!paused)
+        }
+    }
+
+    /** El equipo pasó a la siguiente que tenía por adelantado. Con [ops] tomado. */
+    private suspend fun remoteAdvanced(st: RemoteStatus) {
+        val nx = remoteNext ?: return
+        val r = renderer ?: return
+        val n = remoteNextIndex
+        remoteNow = nx
+        remoteNext = null
+        remoteNextIndex = -1
+        if (n in queue.indices) {
+            index = n
+            decoderAt = n
+            source = sourceOf(nx.source)
+            loadMeta(n)
+            add("En ${r.device.name} → pista ${n + 1}", queue[n].name)
+        }
+        path = remotePath(nx, r)
+        // La posición de la nueva ya, sin esperar la próxima consulta.
+        live = Live(st.position, nx.source.seconds, 0, 0, "${r.device.name} · reproduciendo")
+        scope.launch { ops.withLock { if (remoteNow === nx) remoteQueueNext() } }   // preparar la otra no demora la pantalla
+    }
+
+    /** Terminó la canción y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
+    private suspend fun onRemoteEnded() {
+        ops.withLock {
+            if (target == null || !playing) return@withLock
+            val n = nextOf(index)
+            if (n in queue.indices) remoteStart(n, 0.0)
+            else {
+                add("Fin de la cola", target?.name ?: "")
+                remoteHalt(stop = false)
+                ended = true
+            }
+        }
+    }
+
+    private fun remotePlay() {
+        val r = renderer ?: return
+        when {
+            playing && paused -> {
+                paused = false
+                remoteCommandAt = System.currentTimeMillis()
+                holdLocks(true)
+                scope.launch { runCatching { r.play() }.onFailure { fail("${r.device.name}: ${it.message}") } }
+            }
+            busy || starting > 0 || playing -> {}
+            ended -> playIndex(0)
+            index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
+        }
+    }
+
+    private fun remotePause() {
+        val r = renderer ?: return
+        if (!playing || paused) return
+        paused = true
+        remoteCommandAt = System.currentTimeMillis()
+        holdLocks(false)
+        scope.launch { runCatching { r.pause() }.onFailure { fail("${r.device.name}: ${it.message}") } }
+    }
+
+    private fun remoteSeek(seconds: Double) {
+        val r = renderer ?: return
+        if (!playing) { resumeAt = seconds.coerceAtLeast(0.0); return }
+        live = live?.copy(position = seconds)
+        remoteCommandAt = System.currentTimeMillis()
+        scope.launch { runCatching { r.seek(seconds) }.onFailure { fail("${r.device.name} no pudo adelantar: ${it.message}") } }
+    }
+
+    /** Deja de sonar en el equipo (sigue conectado). Con [ops] tomado. */
+    private suspend fun remoteHalt(stop: Boolean) {
+        remotePoll?.cancel()
+        remotePoll = null
+        if (stop) renderer?.let { r -> runCatching { r.stop() } }
+        if (playing) resumeAt = live?.position ?: 0.0
+        playing = false
+        paused = false
+        volumeControl = VolumeControl.NONE
+        holdLocks(false)
+    }
+
+    /** Se desconecta del equipo y vuelve todo a este teléfono. Con [ops] tomado. */
+    private suspend fun remoteDisconnect() {
+        remoteHalt(stop = true)
+        renderer?.let { r -> runCatching { r.release() } }
+        renderer = null
+        target = null
+        remoteInfo = null
+        remoteNow = null
+        remoteNext = null
+        server.unpublishAll()
+        path = null
+    }
+
+    @android.annotation.SuppressLint("WakelockTimeout")
+    private fun holdLocks(on: Boolean) {
+        if (on) { if (!wakeLock.isHeld) wakeLock.acquire(); if (wifiLock?.isHeld == false) wifiLock.acquire() }
+        else { if (wakeLock.isHeld) wakeLock.release(); if (wifiLock?.isHeld == true) wifiLock.release() }
+    }
+
+    private fun sourceOf(s: app.nimbeat.remote.Formats.Source) = Source(
+        codec = s.codec, dsd = s.dsd, sampleRate = s.sampleRate, channels = 2, bits = s.bits, seconds = s.seconds,
+        lossless = s.lossless, floatSource = false, bitrate = 0, dsdMultiple = if (s.dsd) s.sampleRate / 44_100 / 64 else 0,
+    )
+
+    private fun deliveryText(item: RemoteItem): String = when (val d = item.delivery) {
+        RemoteItem.Delivery.Original -> "El archivo original, sin tocar, servido por el teléfono en tu Wi-Fi (${item.mime})"
+        RemoteItem.Delivery.Direct -> "El archivo original: el equipo lo lee directo de la nube, sin pasar por el teléfono"
+        is RemoteItem.Delivery.Converted -> "Nimbeat lo convierte a ${d.detail}, porque ${d.reason}"
+    }
+
+    private fun remotePath(prep: Publisher.Prepared, r: Renderer): Path {
+        val src = prep.source
+        val stages = mutableListOf<Stage>()
+        stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD (${khz(src.sampleRate)})" else
+            "${src.bits} bit / ${khz(src.sampleRate)}" + if (src.lossless) " · sin pérdida" else " · con pérdida")
+        val d = prep.item.delivery
+        stages += Stage("Envío", deliveryText(prep.item))
+        if (d is RemoteItem.Delivery.Converted) stages += processingStages(sourceOf(src), true)
+        stages += Stage("Equipo", "${r.device.kind.label} · ${r.device.name}" + when (r.device.kind) {
+            RemoteDevice.Kind.CAST -> " · el receptor de Google decodifica (hasta 24 bit / 96 kHz)"
+            RemoteDevice.Kind.DLNA -> " · el equipo decodifica"
+        })
+        stages += Stage("Entre canciones", when {
+            r.device.kind == RemoteDevice.Kind.CAST -> "Precarga la siguiente: queda un silencio corto"
+            r.supportsNext -> "Recibe la siguiente por adelantado: gapless si el equipo lo cumple"
+            else -> "No recibe la siguiente por adelantado: pausa corta entre canciones"
+        })
+        if (r.hasVolume) stages += Stage("Volumen", "El del equipo")
+        val level = when (d) {
+            RemoteItem.Delivery.Original, RemoteItem.Delivery.Direct -> Level.REMOTE_ORIGINAL
+            is RemoteItem.Delivery.Converted ->
+                if (!src.dsd && src.lossless && d.sampleRate == src.sampleRate && d.bits >= src.bits) Level.REMOTE_PCM else Level.REMOTE_CONVERTED
+        }
+        if (d is RemoteItem.Delivery.Converted && (dsp.active || rgMode != RgMode.OFF) && level == Level.REMOTE_PCM)
+            return Path(Level.PROCESSED, processedNote() + " Desde ahí decide el equipo.", stages)
+        val note = when (level) {
+            Level.REMOTE_PCM -> "Cambia el envase (${d.let { (it as RemoteItem.Delivery.Converted).container.mime }}), no el sonido: las muestras llegan iguales. Desde ahí decide el equipo."
+            Level.REMOTE_CONVERTED -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
+            else -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
+        }
+        return Path(level, note, stages)
+    }
+
+    // ---------------------------------------------------------------- fase 5: ecualizador y ReplayGain (D-126)
+
+    /** Lo que necesita un motor que convierte para un equipo de la red. */
+    private fun processing() = Publisher.Processing(dsp.engineConfig(), rgEngineMode(), rgUntaggedDb, rgPreventClip)
+
+    private fun loadDsp(key: String): Eq.Settings =
+        prefs.getString("dsp:$key", null)?.let { runCatching { Eq.settingsOf(JSONObject(it)) }.getOrNull() } ?: Eq.Settings()
+
+    /** Carga los ajustes de la salida donde suena, si cambió. */
+    private fun syncDsp() {
+        val key = target?.id ?: localKey
+        if (key == dspKey) return
+        dspKey = key
+        dsp = loadDsp(key)
+        pushDsp()
+    }
+
+    /** El nombre de la salida dueña de [dsp], para mostrar "Ecualizador de …". */
+    fun dspOutputName(): String = target?.let { nameOf(it) } ?: localOutputs.firstOrNull { it.key == dspKey }?.let { nameOf(it) } ?: deviceLabel
+
+    /** ¿La salida dueña de [dsp] es un DAC USB? (solo ahí tiene sentido elegir DSD nativo o procesado). */
+    fun dspIsDac(): Boolean = target == null && dspKey.startsWith("usb:")
+
+    /** Cambia los ajustes de la salida actual: suenan al instante (el motor funde la curva en 20 ms). */
+    fun updateDsp(s: Eq.Settings) {
+        val before = dsp
+        if (s == before) return
+        dsp = s
+        prefs.edit().putString("dsp:$dspKey", Eq.toJson(s).toString()).apply()
+        pushDsp()
+        // DSD sonando nativo o por DoP: si ahora hay que procesarlo (o deja de hacer falta), se reabre en el mismo punto.
+        val needs = { e: Eq.Settings -> e.active && e.dsdProcessed }
+        if (target == null && playing && source?.dsd == true && needs(before) != needs(s)) reopenHere("Ecualizador")
+    }
+
+    private fun pushDsp() {
+        if (engineUsed) engine.setDsp(dsp.engineConfig())
+        if (target != null) publisher.update(processing())
+        refreshPath()
+    }
+
+    fun savePreset(name: String) {
+        val p = dsp.preset.copy(name = name.trim().take(40).ifEmpty { "Mi preset" })
+        val i = userPresets.indexOfFirst { it.name == p.name }
+        if (i >= 0) userPresets[i] = p else userPresets += p
+        savePresets()
+        updateDsp(dsp.copy(preset = p, base = p.name))
+    }
+
+    /** Agrega un preset importado (AutoEQ, archivo) y lo deja sonando. */
+    fun addPreset(p: Eq.Preset) {
+        val i = userPresets.indexOfFirst { it.name == p.name }
+        if (i >= 0) userPresets[i] = p else userPresets += p
+        savePresets()
+        updateDsp(dsp.copy(eqOn = true, preset = p, base = p.name))
+    }
+
+    fun deletePreset(name: String) {
+        userPresets.removeAll { it.name == name }
+        savePresets()
+    }
+
+    private fun savePresets() {
+        prefs.edit().putString("eqPresets", org.json.JSONArray().apply { userPresets.forEach { put(Eq.toJson(it)) } }.toString()).apply()
+    }
+
+    fun changeReplayGain(mode: RgMode = rgMode, untaggedDb: Double = rgUntaggedDb, preventClip: Boolean = rgPreventClip) {
+        rgMode = mode
+        rgUntaggedDb = untaggedDb
+        rgPreventClip = preventClip
+        prefs.edit().putString("rgMode", mode.name).putFloat("rgUntagged", untaggedDb.toFloat()).putBoolean("rgPreventClip", preventClip).apply()
+        pushRg()
+    }
+
+    /** 0 apagado, 1 canción, 2 álbum (lo que entiende el motor). */
+    private fun rgEngineMode(): Int = when (rgMode) {
+        RgMode.OFF -> 0
+        RgMode.TRACK -> 1
+        RgMode.ALBUM -> 2
+        RgMode.AUTO -> if (albumInOrder()) 2 else 1
+    }
+
+    /** Suena un álbum en orden: varias canciones del mismo álbum y sin aleatorio. */
+    fun albumInOrder(): Boolean {
+        if (shuffle || queue.size < 2) return false
+        val keys = queue.map { it.info?.album ?: meta[it.uri]?.album ?: it.tags?.album ?: it.folder }
+        return keys.first().isNotBlank() && keys.all { it == keys.first() }
+    }
+
+    private fun pushRg() {
+        if (engineUsed) engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        if (target != null) publisher.update(processing())
+        refreshPath()
+    }
+
+    /** La ganancia de ReplayGain para [src] con los ajustes actuales, y de dónde sale (igual que el motor). */
+    fun replayGainFor(src: Source): Pair<Double, String>? {
+        val mode = rgEngineMode()
+        if (mode == 0) return null
+        val (g, peak, from) = when {
+            mode == 2 && src.rgAlbum != null -> Triple(src.rgAlbum, src.rgAlbumPeak, "del álbum")
+            src.rgTrack != null -> Triple(src.rgTrack, src.rgTrackPeak, "de la canción")
+            src.rgAlbum != null -> Triple(src.rgAlbum, src.rgAlbumPeak, "del álbum (la canción no tiene)")
+            else -> Triple(rgUntaggedDb, null, "sin etiquetas")
+        }
+        var lin = Math.pow(10.0, g / 20)
+        var limited = false
+        if (rgPreventClip && peak != null && peak > 0 && lin * peak > 1) { lin = 1 / peak; limited = true }
+        return 20 * kotlin.math.log10(lin) to (from + if (limited) ", limitada por el pico" else "")
+    }
+
+    /** Etapas de la ruta de señal para el procesado (D-64: todo esto quita el bit-perfect). */
+    private fun processingStages(src: Source, pcm: Boolean): List<Stage> {
+        val out = mutableListOf<Stage>()
+        if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) "No se aplica al DSD nativo ni al DoP" else
+            replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) "álbum" else "canción"})" else "") +
+                ": ${Eq.db(db)}, $from" })
+        if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) "No se aplica: el DSD va nativo (Ecualizador › DSD)" else
+            "${dsp.preset.name} · ${dsp.preset.bands.size} bandas · preamplificación ${Eq.db(dsp.preset.preampDb)}" +
+                (if (dsp.preset.autoPreamp) " (automática)" else "") + " · doble precisión")
+        if (dsp.crossfeed > 0) out += Stage("Crossfeed", if (!pcm) "No se aplica al DSD nativo" else "${Eq.CROSSFEED[dsp.crossfeed]} (método de Bauer)")
+        if (dsp.balance != 0.0) out += Stage("Balance", if (!pcm) "No se aplica al DSD nativo" else balanceText(dsp.balance))
+        return out
+    }
+
+    private fun processedNote(): String {
+        val what = listOfNotNull(
+            "el ecualizador".takeIf { dsp.eqActive }, "el crossfeed".takeIf { dsp.crossfeed > 0 }, "el balance".takeIf { dsp.balance != 0.0 },
+            "ReplayGain".takeIf { rgMode != RgMode.OFF },
+        )
+        val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + " y " + what.last() else what.firstOrNull() ?: "el procesado"
+        return "${list.replaceFirstChar { it.uppercase() }} cambia${if (what.size > 1) "n" else ""} la señal en doble precisión con dither: " +
+            "sin pérdida, pero no es bit-perfect. Al apagarlo vuelve la ruta bit-perfect." +
+            if (clips > 0) " Saturó $clips muestras: baja la preamplificación." else ""
+    }
+
+    private fun refreshPath() {
+        val src = source ?: return
+        if (target != null) { val r = renderer; val n = remoteNow; if (r != null && n != null) path = remotePath(n, r) }
+        else if (playing && lastWire != null) path = buildPath(src)
+    }
+
+    /** Vuelve a abrir la salida en el mismo punto (cambió algo que decide el formato de cable). */
+    private fun reopenHere(why: String) {
+        scope.launch {
+            ops.withLock {
+                if (!playing || target != null) return@withLock
+                val at = live?.position ?: 0.0
+                add(why, "Se reabre la salida en el mismo punto")
+                stopLocked()
+                fullStart(index, at)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- avisos del sistema
+
+    private val usbDetached = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            @Suppress("DEPRECATION")
+            val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
+            if (usb.device?.deviceName == dev.deviceName) {
+                if (playing && playingOutput == Output.EXCLUSIVE) fail("Se desconectó el DAC.")
+                scope.launch {
+                    ops.withLock {
+                        if (playingOutput == Output.EXCLUSIVE) stopLocked()
+                        engine.usbDetach()
+                        usb.close()
+                        dacName = null
+                        usbReport = null
+                    }
+                }
+            }
+            releasedDac = false   // al reconectar el cable, Android vuelve a ver el DAC
+            autoExclusive = false
+            syncDevice(excluding = dev.deviceName)
+            if (output == Output.SHARED) warning = null
+        }
+    }
+
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
+            if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
+                pause()
+                add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
+            }
+        }
+    }
+
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (added.any(AndroidMixer::isUsb)) add("Android ve un DAC USB", added.filter(AndroidMixer::isUsb).joinToString { "${it.productName} (id ${it.id})" })
+            val outputs = added.filter { AndroidMixer.isUsb(it) || it.type in BT_TYPES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            if (outputs.isEmpty()) return
+            // Unos audífonos Bluetooth con perfil Fijo: se les pone su códec al conectarse (D-139).
+            added.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }.mapNotNull { it.address?.takeIf { a -> a.isNotBlank() } }.forEach { a ->
+                scope.launch { delay(1500); applyFixed("bt:$a") }
+            }
+            localChoice = null   // se conectó algo: suena ahí, como hace Android
+            if (!playing && !busy) syncDevice() else refreshShown()
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            if (!playing && !busy) syncDevice() else refreshShown()
+        }
+    }
+
+    private fun registerListeners() {
+        ContextCompat.registerReceiver(context, usbDetached, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_EXPORTED)
+        am.registerAudioDeviceCallback(devices, null)
+    }
+
+    /** Sonando: solo se actualiza la lista y qué salida se muestra (la salida no se toca en plena canción). */
+    private fun refreshShown() {
+        refreshLocal()
+        if (deviceKey == PHONE && localChoice == null) defaultLocal()?.let { localKey = it.key; deviceLabel = nameOf(it) }
+    }
+
+    // Va después de declarar los receptores: Kotlin inicializa en el orden del archivo. Antes se registraban desde el
+    // primer init, cuando todavía eran null, y Android no entregaba ni "audífonos desconectados" ni "DAC desconectado".
+    init { registerListeners() }
+
+    /**
+     * Nadie usa Nimbeat (la app se cerró sin reproducir): se cierra la salida y el DAC vuelve a Android.
+     * El reproductor sigue vivo por si se vuelve a abrir la app en el mismo proceso.
+     */
+    fun shutdown() {
+        scope.launch {
+            ops.withLock {
+                stopLocked()
+                suspended = false
+                abandonFocus()
+                mixer.clear()
+                if (dacName != null) releaseDac("app cerrada") else { engine.usbDetach(); usb.close() }
+                if (target != null) remoteDisconnect()
+                server.stop()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- informe
+
+    fun report(): String = buildString {
+        appendLine("Nimbeat ${versionName()} · informe")
+        appendLine("Equipo: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        target?.let { appendLine("Suena en: ${it.name} (${it.kind.label}${it.model.takeIf { m -> m.isNotBlank() }?.let { m -> ", $m" } ?: ""})" + (remoteInfo?.let { i -> " · $i" } ?: "")) }
+        appendLine("Dispositivo: $deviceLabel")
+        appendLine("Salida elegida: ${output.label}" + (if (output == Output.AUTO && autoExclusive) " (ahora en exclusivo)" else "") +
+            (dacName?.let { " · DAC en exclusivo: $it" } ?: ""))
+        appendLine("Volumen: ${volumeMode.label} · ${volumeText()}" + (usbVolume?.takeIf { it.optBoolean("available") }?.let {
+            " · DAC por USB de %.1f a %.1f dB".format(Locale("es"), it.optDouble("minDb"), it.optDouble("maxDb")) } ?: ""))
+        current?.let { appendLine("Pista ${index + 1} de ${queue.size}: ${it.name}" + (meta[it.uri]?.let { m ->
+            " · " + listOfNotNull(m.title, m.artist, m.album).joinToString(" · ") } ?: "")) }
+        if (suspended) appendLine((if (parked) "En pausa tras cambiar de salida" else "Salida cerrada por pausa larga") + " (se reanuda en ${time(resumeAt)})")
+        path?.let { p ->
+            appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
+            p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
+        }
+        live?.let { appendLine("En vivo: ${liveSummary()}") }
+        appendLine()
+        append(log.joinToString("\n\n"))
+    }
+
+    private fun versionName(): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+
+    private fun add(title: String, body: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        log.add("[$t] $title" + if (body.isBlank()) "" else "\n$body")
+        if (log.size > 300) log.removeAt(0)
+    }
+
+    companion object {
+        private val nextKey = java.util.concurrent.atomic.AtomicLong()
+        const val PHONE = "phone"
+        const val SPEAKER = "speaker"
+        const val WIRED = "wired"
+        /** A2DP, y LE Audio (auriculares, parlante, difusión). */
+        private val BT_TYPES = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26, 27, 30)
+        const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
+        const val STEP_DB = 2.0        // un toque de los botones de volumen
+        const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
+        val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
+        fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
+        fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
+        fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))
+        fun balanceText(b: Double): String = when {
+            b == 0.0 -> "Centro"
+            b < 0 -> "Derecha ${Math.round(-b * 100)} % más baja"
+            else -> "Izquierda ${Math.round(b * 100)} % más baja"
+        }
+        private val BIT_PERFECT_LEVELS = setOf(Level.PATH_BIT_PERFECT, Level.BIT_PERFECT_REQUESTED, Level.NO_RESAMPLING, Level.DIGITAL_VOLUME, Level.DIRECT)
+        fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(Locale("es"), hz / 1000.0)
+        fun time(s: Double): String {
+            val t = s.toLong().coerceAtLeast(0)
+            return "%d:%02d".format(t / 60, t % 60)
+        }
+    }
+}
