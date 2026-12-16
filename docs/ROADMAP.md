@@ -169,7 +169,7 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 
-## Fase 9: Nimbeat Connect 💬 (en diseño, sin aprobar para programar; D-147 a D-152)
+## Fase 9: Nimbeat Connect 💬 (en diseño, sin aprobar para programar; D-149 a D-154)
 App receptora aparte, para Android y alineada con Windows. Nimbeat le entrega las fuentes (con sus credenciales) y la cola. El receptor las lee directo y sigue sonando aunque el teléfono se vaya. El teléfono queda anclado: al volver muestra solo lo que suena allá, con su ruta de señal en vivo. Funciona en la misma red: la del router o Tailscale. Solo aceptan equipos emparejados.
 - Propuesta de etapas (por aprobar):
   - **C1** emparejamiento, búsqueda en la red, protocolo y ruta de señal remota.
