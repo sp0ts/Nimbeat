@@ -58,7 +58,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Pruebas de la biblioteca y de la interfaz (etiquetas, escaneo, Dropbox, pantallas)
-        run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --console=plain
+        run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --continue --console=plain
+
+      - name: Subir reportes de pruebas
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-de-pruebas
+          path: |
+            library/build/reports/tests
+            library/build/test-results
+            app/build/reports/tests
+            app/build/test-results
 
       - name: Compilar APKs
         # Claves de cliente de Tidal (D-132), opcionales: sin los secretos el APK sale con Tidal desactivado.
