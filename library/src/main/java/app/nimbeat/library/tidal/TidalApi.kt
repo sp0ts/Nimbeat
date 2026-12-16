@@ -1,0 +1,405 @@
+package app.nimbeat.library.tidal
+
+import app.nimbeat.library.Credentials
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+
+/**
+ * Cliente de la API no oficial de Tidal (v1), para la fuente Tidal (D-132). No es la API pública de Tidal: es la que
+ * usan sus propias apps. Se escribió a partir de cómo responde esa API (direcciones, parámetros y JSON), con la prueba
+ * de concepto de la rama `claude/busy-maxwell-09gg5c` (commit c6d9d70) y la documentación de python-tidal
+ * (EbbLabs/python-tidal) como referencia; no es una traducción de su código.
+ *
+ * Dos formas de iniciar sesión: web (PKCE, el único cliente al que Tidal entrega Hi-Res) y con código (como en un
+ * televisor, hasta calidad CD). La sesión se guarda cifrada en [credentials] (D-84) y se renueva sola.
+ */
+class TidalApi(
+    private val http: OkHttpClient,
+    private val keys: TidalKeys,
+    private val credentials: Credentials,
+    val log: TidalLog = TidalLog(),
+    private val apiBase: String = "https://api.tidal.com/v1/",
+    private val authBase: String = "https://auth.tidal.com/v1/oauth2/",
+    private val loginBase: String = "https://login.tidal.com/",
+) {
+    private val refreshLock = Mutex()
+    private val _session = MutableStateFlow(credentials.get(SESSION)?.let(TidalSession::fromJson))
+    /** La sesión activa, o null si no hay cuenta conectada. */
+    val session: StateFlow<TidalSession?> = _session
+
+    private fun requireSession(): TidalSession = _session.value ?: throw TidalException("No hay una cuenta de Tidal conectada")
+
+    // ------------------------------------------------------------------ login con código (hasta calidad CD)
+
+    suspend fun startDeviceLogin(): DeviceLogin = io {
+        val (code, body) = postForm(authBase + "device_authorization", mapOf("client_id" to keys.deviceClientId, "scope" to SCOPE))
+        if (code !in 200..299) throw TidalException("Tidal no inició el login con código ($code)", code)
+        val json = JSONObject(body)
+        val complete = json.optString("verificationUriComplete").ifEmpty { json.optString("verificationUri") }
+        DeviceLogin(
+            deviceCode = json.getString("deviceCode"),
+            userCode = json.getString("userCode"),
+            url = if (complete.startsWith("http")) complete else "https://$complete",
+            expiresInSec = json.optInt("expiresIn", 300),
+            intervalSec = json.optInt("interval", 2).coerceAtLeast(1),
+        )
+    }
+
+    /** Espera a que el usuario confirme el código en el enlace. Lanza error si caduca. */
+    suspend fun awaitDeviceLogin(login: DeviceLogin): TidalSession {
+        var remaining = login.expiresInSec
+        while (remaining > 0) {
+            val (code, body) = io {
+                postForm(authBase + "token", mapOf(
+                    "client_id" to keys.deviceClientId, "client_secret" to keys.deviceClientSecret,
+                    "device_code" to login.deviceCode, "grant_type" to "urn:ietf:params:oauth:grant-type:device_code", "scope" to SCOPE,
+                ), quiet = true)
+            }
+            if (code in 200..299) return finishLogin(JSONObject(body), pkce = false)
+            val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
+            if (error == "expired_token") break
+            if (error != "authorization_pending") log.add("Login con código: HTTP $code $error")
+            delay(login.intervalSec * 1000L)
+            remaining -= login.intervalSec
+        }
+        throw TidalException("El código caducó. Vuelve a intentarlo.")
+    }
+
+    // ------------------------------------------------------------------ login web (PKCE, Hi-Res)
+
+    fun startPkceLogin(): PkceLogin {
+        val random = SecureRandom()
+        val verifier = b64url(ByteArray(32).also(random::nextBytes))
+        val challenge = b64url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        val uniqueKey = java.lang.Long.toHexString(random.nextLong())
+        val url = (loginBase + "authorize").toHttpUrl().newBuilder()
+            .addQueryParameter("response_type", "code")
+            .addQueryParameter("redirect_uri", PKCE_REDIRECT)
+            .addQueryParameter("client_id", keys.pkceClientId)
+            .addQueryParameter("lang", "ES")
+            .addQueryParameter("appMode", "android")
+            .addQueryParameter("client_unique_key", uniqueKey)
+            .addQueryParameter("code_challenge", challenge)
+            .addQueryParameter("code_challenge_method", "S256")
+            .addQueryParameter("restrict_signup", "true")
+            .build().toString()
+        return PkceLogin(url, verifier, uniqueKey)
+    }
+
+    /** [redirectUrl]: la dirección a la que Tidal vuelve tras el login (trae `code`). */
+    suspend fun finishPkceLogin(login: PkceLogin, redirectUrl: String): TidalSession {
+        val code = runCatching { redirectUrl.trim().toHttpUrl().queryParameter("code") }.getOrNull()
+            ?: throw TidalException("La dirección no trae el código de Tidal")
+        val (status, body) = io {
+            postForm(authBase + "token", mapOf(
+                "code" to code, "client_id" to keys.pkceClientId, "grant_type" to "authorization_code",
+                "redirect_uri" to PKCE_REDIRECT, "scope" to SCOPE, "code_verifier" to login.verifier,
+                "client_unique_key" to login.uniqueKey,
+            ), showBody = false)
+        }
+        if (status !in 200..299) throw TidalException("Tidal rechazó el inicio de sesión ($status)", status)
+        return finishLogin(JSONObject(body), pkce = true)
+    }
+
+    private suspend fun finishLogin(token: JSONObject, pkce: Boolean): TidalSession = io {
+        val access = token.getString("access_token")
+        val type = token.optString("token_type", "Bearer")
+        val info = http.newCall(Request.Builder().url(apiBase + "sessions").header("Authorization", "$type $access").header("User-Agent", USER_AGENT)
+            .header("x-tidal-client-version", CLIENT_VERSION).build()).execute().use { r ->
+            log.add("GET sessions → ${r.code}")
+            if (!r.isSuccessful) throw TidalException("No se pudo leer la cuenta de Tidal (${r.code})", r.code)
+            JSONObject(r.body?.string().orEmpty())
+        }
+        val s = TidalSession(
+            accessToken = access, refreshToken = token.getString("refresh_token"), tokenType = type,
+            expiresAt = System.currentTimeMillis() + token.optLong("expires_in", 3600) * 1000,
+            userId = info.getLong("userId"), countryCode = info.getString("countryCode"), sessionId = info.optString("sessionId"),
+            pkce = pkce,
+        )
+        log.add("Conectado · país ${s.countryCode} · login ${if (pkce) "web (Hi-Res)" else "con código (hasta CD)"}")
+        setSession(s)
+        s
+    }
+
+    fun logout() {
+        setSession(null)
+        log.add("Sesión cerrada")
+    }
+
+    private fun setSession(s: TidalSession?) {
+        _session.value = s
+        if (s == null) credentials.remove(SESSION) else credentials.put(SESSION, s.toJson())
+    }
+
+    // ------------------------------------------------------------------ biblioteca del usuario
+
+    suspend fun favoriteTracks(): List<TTrack> = pages("users/${requireSession().userId}/favorites/tracks", ORDER).mapNotNull { TTrack.from(it.optJSONObject("item")) }
+    suspend fun favoriteAlbums(): List<TAlbum> = pages("users/${requireSession().userId}/favorites/albums", ORDER).mapNotNull { TAlbum.from(it.optJSONObject("item")) }
+    suspend fun favoriteArtists(): List<TArtist> = pages("users/${requireSession().userId}/favorites/artists", ORDER).mapNotNull { TArtist.from(it.optJSONObject("item")) }
+
+    /** Las playlists propias y las que el usuario marcó como favoritas, sin repetir. */
+    suspend fun playlists(): List<TPlaylist> {
+        val uid = requireSession().userId
+        val own = pages("users/$uid/playlists", emptyMap()).mapNotNull { TPlaylist.from(it) }
+        val liked = pages("users/$uid/favorites/playlists", ORDER).mapNotNull { TPlaylist.from(it.optJSONObject("item")) }
+        return (own + liked).distinctBy { it.uuid }
+    }
+
+    suspend fun playlistTracks(uuid: String): List<TTrack> =
+        pages("playlists/$uuid/items", emptyMap()).filter { it.optString("type", "track") == "track" }.mapNotNull { TTrack.from(it.optJSONObject("item")) }
+
+    // ------------------------------------------------------------------ catálogo
+
+    suspend fun album(id: Long): TAlbum = TAlbum.from(get("albums/$id")) ?: throw TidalException("Álbum $id ilegible")
+    suspend fun albumTracks(id: Long): List<TTrack> = pages("albums/$id/tracks", emptyMap()).mapNotNull { TTrack.from(it) }
+    suspend fun artist(id: Long): TArtist = TArtist.from(get("artists/$id")) ?: throw TidalException("Artista $id ilegible")
+    suspend fun artistAlbums(id: Long, max: Int = 200): List<TAlbum> = pages("artists/$id/albums", emptyMap(), max).mapNotNull { TAlbum.from(it) }
+    suspend fun artistTopTracks(id: Long): List<TTrack> = get("artists/$id/toptracks", mapOf("limit" to "20")).optJSONArray("items").objects().mapNotNull { TTrack.from(it) }
+
+    suspend fun search(query: String, limit: Int = 20): TSearch {
+        val json = get("search", mapOf("query" to query, "types" to "ARTISTS,ALBUMS,TRACKS", "limit" to "$limit", "offset" to "0"))
+        return TSearch(
+            artists = json.optJSONObject("artists")?.optJSONArray("items").objects().mapNotNull { TArtist.from(it) },
+            albums = json.optJSONObject("albums")?.optJSONArray("items").objects().mapNotNull { TAlbum.from(it) },
+            tracks = json.optJSONObject("tracks")?.optJSONArray("items").objects().mapNotNull { TTrack.from(it) },
+        )
+    }
+
+    /** Los mixes personales ("Para ti"). La página de Tidal cambia de forma: se buscan los mixes donde estén. */
+    suspend fun mixes(): List<TMix> {
+        val json = get("pages/my_collection_my_mixes", mapOf("deviceType" to "PHONE", "locale" to "es_ES"))
+        val out = LinkedHashMap<String, TMix>()
+        fun walk(o: Any?) {
+            when (o) {
+                is JSONObject -> {
+                    TMix.from(o)?.let { out.putIfAbsent(it.id, it); return }
+                    o.keys().forEach { walk(o.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until o.length()) walk(o.opt(i))
+            }
+        }
+        walk(json)
+        return out.values.toList()
+    }
+
+    suspend fun mixTracks(id: String): List<TTrack> =
+        pages("mixes/$id/items", emptyMap(), 200).filter { it.optString("type", "track") == "track" }.mapNotNull { TTrack.from(it.optJSONObject("item")) }
+
+    // ------------------------------------------------------------------ me gusta (se escriben en la cuenta)
+
+    suspend fun setFavorite(kind: String, id: String, on: Boolean) {
+        val uid = requireSession().userId
+        val path = "users/$uid/favorites/$kind"
+        if (on) send("POST", path, mapOf(FAVORITE_FIELD.getValue(kind) to id)) else send("DELETE", "$path/$id", emptyMap())
+    }
+
+    // ------------------------------------------------------------------ reproducción
+
+    /** Qué entrega Tidal para escuchar [trackId] en [quality] (o lo más alto que permita la cuenta y la canción). */
+    suspend fun playback(trackId: Long, quality: String): TStream {
+        val q = if (requireSession().pkce) quality else minOf(quality, TidalQuality.LOSSLESS, TidalQuality.ORDER)
+        val json = get("tracks/$trackId/playbackinfopostpaywall", mapOf("playbackmode" to "STREAM", "audioquality" to q, "assetpresentation" to "FULL"))
+        val stream = TStream.from(json)
+        log.add("Pista $trackId: pedida $q, entregada ${stream.describe()}")
+        return stream
+    }
+
+    // ------------------------------------------------------------------ HTTP
+
+    /** Todas las páginas de una lista (`items`), hasta [max]. */
+    private suspend fun pages(path: String, params: Map<String, String>, max: Int = 10_000): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        var offset = 0
+        while (offset < max) {
+            val json = get(path, params + mapOf("limit" to "$PAGE", "offset" to "$offset"))
+            val items = json.optJSONArray("items").objects()
+            out += items
+            val total = json.optInt("totalNumberOfItems", -1)
+            offset += PAGE
+            if (items.size < PAGE || (total >= 0 && offset >= total)) break
+        }
+        return out
+    }
+
+    suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
+        val (code, body) = authed { s -> request("GET", path, params, s) }
+        if (code !in 200..299) throw TidalException(errorText(path, code, body), code)
+        return runCatching { JSONObject(body) }.getOrElse { throw TidalException("Tidal respondió algo ilegible en $path") }
+    }
+
+    private suspend fun send(method: String, path: String, form: Map<String, String>) {
+        val (code, body) = authed { s -> request(method, path, emptyMap(), s, form) }
+        if (code !in 200..299) throw TidalException(errorText(path, code, body), code)
+    }
+
+    /** Hace el pedido con la sesión; si Tidal dice 401, renueva el token y reintenta una vez. */
+    private suspend fun authed(call: (TidalSession) -> Pair<Int, String>): Pair<Int, String> {
+        refresh(force = false)
+        val first = io { call(requireSession()) }
+        if (first.first != 401) return first
+        log.add("HTTP 401: se renueva la sesión y se reintenta")
+        refresh(force = true)
+        return io { call(requireSession()) }
+    }
+
+    private fun request(method: String, path: String, params: Map<String, String>, s: TidalSession, form: Map<String, String>? = null): Pair<Int, String> {
+        val url = (apiBase + path).toHttpUrl().newBuilder().apply {
+            params.forEach { (k, v) -> addQueryParameter(k, v) }
+            addQueryParameter("countryCode", s.countryCode)
+            if (s.sessionId.isNotEmpty() && method == "GET") addQueryParameter("sessionId", s.sessionId)
+        }.build()
+        val builder = Request.Builder().url(url)
+            .header("Authorization", "${s.tokenType} ${s.accessToken}")
+            .header("User-Agent", USER_AGENT)
+            .header("x-tidal-client-version", CLIENT_VERSION)
+        when (method) {
+            "POST" -> builder.post(FormBody.Builder().apply { form.orEmpty().forEach { (k, v) -> add(k, v) } }.build())
+            "DELETE" -> builder.delete()
+        }
+        return try {
+            http.newCall(builder.build()).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                log.add("$method $path → ${r.code}")
+                r.code to body
+            }
+        } catch (e: IOException) {
+            log.add("$method $path → sin conexión (${e.message ?: e.javaClass.simpleName})")
+            throw TidalException("Sin conexión con Tidal", 0, offline = true)
+        }
+    }
+
+    /** Renueva el token si está por caducar (o siempre, con [force]). */
+    private suspend fun refresh(force: Boolean) = refreshLock.withLock {
+        val s = _session.value ?: return@withLock
+        if (!force && s.expiresAt - System.currentTimeMillis() > 60_000) return@withLock
+        val (code, body) = io {
+            try {
+                postForm(authBase + "token", mapOf(
+                    "grant_type" to "refresh_token", "refresh_token" to s.refreshToken,
+                    "client_id" to if (s.pkce) keys.pkceClientId else keys.deviceClientId,
+                    "client_secret" to if (s.pkce) keys.pkceClientSecret else keys.deviceClientSecret,
+                ), showBody = false)
+            } catch (e: IOException) {
+                throw TidalException("Sin conexión con Tidal", 0, offline = true)
+            }
+        }
+        if (code !in 200..299) {
+            if (code == 400 || code == 401) {
+                setSession(null)
+                throw TidalException("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", code, expired = true)
+            }
+            throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code)
+        }
+        val json = JSONObject(body)
+        setSession(s.copy(
+            accessToken = json.getString("access_token"),
+            tokenType = json.optString("token_type", s.tokenType),
+            expiresAt = System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000,
+            // Tidal puede rotar el refresh token: si viene uno nuevo, el viejo deja de valer.
+            refreshToken = json.optString("refresh_token").ifEmpty { s.refreshToken },
+        ))
+        log.add("Sesión renovada")
+    }
+
+    private fun postForm(url: String, fields: Map<String, String>, showBody: Boolean = true, quiet: Boolean = false): Pair<Int, String> {
+        val form = FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
+        return http.newCall(Request.Builder().url(url).post(form).header("User-Agent", USER_AGENT).build()).execute().use { r ->
+            val body = r.body?.string().orEmpty()
+            if (!quiet) log.add("POST ${url.substringAfter("//").substringBefore('?')} → ${r.code}" +
+                if (!r.isSuccessful && showBody) " ${body.take(200)}" else "")
+            r.code to body
+        }
+    }
+
+    private fun errorText(path: String, code: Int, body: String): String {
+        val msg = runCatching { JSONObject(body).optString("userMessage") }.getOrNull()?.takeIf { it.isNotBlank() }
+        return when (code) {
+            404 -> "Tidal no encontró lo pedido"
+            429 -> "Tidal pide esperar un momento (demasiados pedidos)"
+            else -> "Tidal respondió $code" + (msg?.let { ": $it" } ?: " en ${path.substringBefore('/')}")
+        }
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private fun b64url(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+    companion object {
+        const val SESSION = "tidal.session"
+        const val PKCE_REDIRECT = "https://tidal.com/android/login/auth"
+        const val CLIENT_VERSION = "2025.7.16"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
+        private const val SCOPE = "r_usr w_usr w_sub"
+        private const val PAGE = 100
+        private val ORDER = mapOf("order" to "DATE", "orderDirection" to "DESC")
+        private val FAVORITE_FIELD = mapOf("tracks" to "trackIds", "albums" to "albumIds", "artists" to "artistIds", "playlists" to "uuids")
+    }
+}
+
+/** Claves de cliente (D-132): fuera del repositorio, se inyectan al compilar. Sin ellas, Tidal está desactivado. */
+data class TidalKeys(val deviceClientId: String, val deviceClientSecret: String, val pkceClientId: String, val pkceClientSecret: String) {
+    val available: Boolean get() = listOf(deviceClientId, deviceClientSecret, pkceClientId, pkceClientSecret).all { it.isNotBlank() }
+}
+
+/** Un error de Tidal con su código HTTP (0 si no hubo respuesta). */
+class TidalException(message: String, val code: Int = 0, val offline: Boolean = false, val expired: Boolean = false) : IOException(message)
+
+/** La sesión guardada (cifrada). [pkce] = login web, el único con Hi-Res. */
+data class TidalSession(
+    val accessToken: String, val refreshToken: String, val tokenType: String, val expiresAt: Long,
+    val userId: Long, val countryCode: String, val sessionId: String, val pkce: Boolean,
+) {
+    fun toJson(): String = JSONObject().put("accessToken", accessToken).put("refreshToken", refreshToken).put("tokenType", tokenType)
+        .put("expiresAt", expiresAt).put("userId", userId).put("countryCode", countryCode).put("sessionId", sessionId).put("pkce", pkce).toString()
+
+    companion object {
+        fun fromJson(text: String): TidalSession? = runCatching {
+            val o = JSONObject(text)
+            TidalSession(o.getString("accessToken"), o.getString("refreshToken"), o.optString("tokenType", "Bearer"), o.getLong("expiresAt"),
+                o.getLong("userId"), o.getString("countryCode"), o.optString("sessionId"), o.optBoolean("pkce"))
+        }.getOrNull()
+    }
+}
+
+/** Login con código: el usuario abre [url] y confirma [userCode]. */
+data class DeviceLogin(val deviceCode: String, val userCode: String, val url: String, val expiresInSec: Int, val intervalSec: Int)
+
+/** Login web: se abre [url] y se espera la vuelta a [TidalApi.PKCE_REDIRECT] con el código. */
+class PkceLogin(val url: String, val verifier: String, val uniqueKey: String)
+
+/** Calidades que se le piden a Tidal, de menor a mayor. */
+object TidalQuality {
+    const val HIGH = "HIGH"                       // AAC 320 kbps
+    const val LOSSLESS = "LOSSLESS"               // FLAC 16/44,1
+    const val HI_RES = "HI_RES_LOSSLESS"          // FLAC hasta 24/192
+    val ORDER = Comparator<String> { a, b -> rank(a) - rank(b) }
+    fun rank(q: String) = when (q) { "LOW" -> 0; HIGH -> 1; LOSSLESS -> 2; "HI_RES" -> 3; HI_RES -> 4; else -> 2 }
+    fun label(q: String) = when (q) { HIGH -> "AAC 320"; LOSSLESS -> "Calidad CD"; HI_RES -> "Hi-Res"; else -> q }
+}
+
+/** Registro de diagnóstico de los pedidos a Tidal (sin tokens), para Ajustes › Diagnóstico. */
+class TidalLog(private val max: Int = 200) {
+    private val _lines = MutableStateFlow<List<String>>(emptyList())
+    val lines: StateFlow<List<String>> = _lines
+    fun add(text: String) {
+        val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+        synchronized(this) { _lines.value = (_lines.value + "$t $text").takeLast(max) }
+    }
+}
+
+internal fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

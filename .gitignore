@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.keystore
+*.jks
+/engine/ffmpeg/out/
+/engine/ffmpeg/.build/
+/engine/soxr/out/
+/engine/soxr/.build/

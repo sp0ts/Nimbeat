@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Compila FFmpeg solo con lo necesario para decodificar audio (D-12).
+# Licencia: LGPL 2.1+ (sin --enable-gpl ni --enable-nonfree). En Android se enlaza de forma dinámica.
+#
+# Uso:   engine/ffmpeg/build.sh [android|host|all]     (por defecto: all)
+# Requiere: ANDROID_NDK_HOME (o ANDROID_HOME/ndk/<versión>), git, make y un compilador para el host.
+# Resultado: engine/ffmpeg/out/<abi>/{include,lib}  (no se sube al repositorio).
+set -euo pipefail
+
+FFMPEG_TAG="n8.0.4"
+NDK_VERSION="28.2.13676358"
+API=28
+ABIS=(arm64-v8a armeabi-v7a)
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$HERE/out"
+WORK="${FFMPEG_WORK:-$HERE/.build}"
+SRC="${FFMPEG_SRC:-$WORK/src}"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+TARGET="${1:-all}"
+
+DECODERS="flac,alac,ape,wavpack,tta,mp3float,mp3,aac,opus,vorbis,pcm_s8,pcm_u8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be"
+DEMUXERS="flac,mov,wav,w64,aiff,caf,mp3,aac,ogg,matroska,ape,wv,tta"
+PARSERS="flac,mpegaudio,aac,opus,vorbis"
+
+COMMON=(
+    --disable-everything --disable-autodetect
+    --disable-programs --disable-doc --disable-debug
+    --disable-avdevice --disable-avfilter --disable-swscale --disable-network
+    --enable-avcodec --enable-avformat --enable-avutil --enable-swresample   # swresample: lo exige el decodificador Opus
+    --enable-decoder="$DECODERS" --enable-demuxer="$DEMUXERS" --enable-parser="$PARSERS"
+    --enable-pic
+)
+
+fetch() {
+    if [ ! -f "$SRC/configure" ]; then
+        mkdir -p "$(dirname "$SRC")"
+        git clone --depth 1 -b "$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg "$SRC"
+    fi
+}
+
+ndk_dir() {
+    if [ -n "${ANDROID_NDK_HOME:-}" ]; then echo "$ANDROID_NDK_HOME"; return; fi
+    local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [ -n "$sdk" ] && [ -d "$sdk/ndk/$NDK_VERSION" ]; then echo "$sdk/ndk/$NDK_VERSION"; return; fi
+    echo "No encuentro el NDK $NDK_VERSION: define ANDROID_NDK_HOME o ANDROID_HOME." >&2
+    exit 1
+}
+
+build_android() {
+    local abi="$1" ndk tc arch cpu cc extra=()
+    ndk="$(ndk_dir)"
+    tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
+    case "$abi" in
+        arm64-v8a)   arch=aarch64; cpu=armv8-a;  cc="aarch64-linux-android$API-clang" ;;
+        armeabi-v7a) arch=arm;     cpu=armv7-a;  cc="armv7a-linux-androideabi$API-clang"
+                     extra=(--enable-neon --extra-cflags="-mfpu=neon -mfloat-abi=softfp") ;;
+    esac
+    local build="$WORK/$abi" prefix="$OUT/$abi"
+    rm -rf "$build" "$prefix"; mkdir -p "$build"
+    (cd "$build" && "$SRC/configure" --prefix="$prefix" \
+        --target-os=android --enable-cross-compile --arch="$arch" --cpu="$cpu" \
+        --cc="$tc/bin/$cc" --cxx="$tc/bin/$cc++" --ar="$tc/bin/llvm-ar" --nm="$tc/bin/llvm-nm" \
+        --ranlib="$tc/bin/llvm-ranlib" --strip="$tc/bin/llvm-strip" --sysroot="$tc/sysroot" \
+        --enable-shared --disable-static \
+        --extra-cflags="-O2" --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,--build-id=sha1" \
+        "${extra[@]}" "${COMMON[@]}" > configure.log)
+    make -C "$build" -j"$JOBS" install > "$build/make.log"
+    for lib in "$prefix"/lib/*.so; do "$tc/bin/llvm-strip" --strip-unneeded "$lib"; done
+    rm -rf "$prefix/lib/pkgconfig" "$prefix/share"
+    echo "FFmpeg $FFMPEG_TAG para $abi: $(du -ch "$prefix"/lib/*.so | tail -1 | cut -f1)"
+}
+
+build_host() {
+    local build="$WORK/host" prefix="$OUT/host"
+    rm -rf "$build" "$prefix"; mkdir -p "$build"
+    (cd "$build" && "$SRC/configure" --prefix="$prefix" --enable-static --disable-shared \
+        --disable-asm "${COMMON[@]}" > configure.log)
+    make -C "$build" -j"$JOBS" install > "$build/make.log"
+    rm -rf "$prefix/lib/pkgconfig" "$prefix/share"
+    echo "FFmpeg $FFMPEG_TAG para el host (pruebas): listo"
+}
+
+fetch
+case "$TARGET" in
+    android) for abi in "${ABIS[@]}"; do build_android "$abi"; done ;;
+    host) build_host ;;
+    all) for abi in "${ABIS[@]}"; do build_android "$abi"; done; build_host ;;
+    *) echo "Uso: $0 [android|host|all]" >&2; exit 1 ;;
+esac
+echo "$FFMPEG_TAG" > "$OUT/VERSION"

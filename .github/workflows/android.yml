@@ -1,0 +1,80 @@
+name: Android
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # La acción instala por defecto "tools platform-tools", pero el paquete "tools"
+      # ya no existe en el repositorio del SDK y sdkmanager termina con error.
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Instalar NDK y CMake
+        run: sdkmanager "ndk;28.2.13676358" "cmake;3.31.6" "platforms;android-36"
+
+      # FFmpeg se compila desde el código fuente (LGPL, solo audio) y se guarda en caché según el script.
+      - name: Caché de FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: engine/ffmpeg/out
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('engine/ffmpeg/build.sh') }}
+
+      - name: Compilar FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: engine/ffmpeg/build.sh all
+
+      # libsoxr (LGPL, remuestreo de D-15): igual que FFmpeg, desde el código fuente y en caché.
+      - name: Caché de libsoxr
+        id: soxr-cache
+        uses: actions/cache@v4
+        with:
+          path: engine/soxr/out
+          key: soxr-${{ runner.os }}-${{ hashFiles('engine/soxr/build.sh') }}
+
+      - name: Compilar libsoxr
+        if: steps.soxr-cache.outputs.cache-hit != 'true'
+        run: PATH="$ANDROID_HOME/cmake/3.31.6/bin:$PATH" engine/soxr/build.sh all
+
+      # Las pruebas generan sus archivos de audio con el ffmpeg del sistema.
+      - name: Pruebas del motor (host, con sanitizers)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          engine/src/test/cpp/run.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Pruebas de la biblioteca y de la interfaz (etiquetas, escaneo, Dropbox, pantallas)
+        run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --console=plain
+
+      - name: Compilar APKs
+        # Claves de cliente de Tidal (D-132), opcionales: sin los secretos el APK sale con Tidal desactivado.
+        env:
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+        run: ./gradlew :app:assembleRelease :lab:assembleRelease --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbeat-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbeat-lab-apk
+          path: lab/build/outputs/apk/release/lab-release.apk

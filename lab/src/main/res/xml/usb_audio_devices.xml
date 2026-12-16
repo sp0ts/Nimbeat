@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cualquier dispositivo USB de clase audio (1). -->
+    <usb-device class="1" />
+</resources>
