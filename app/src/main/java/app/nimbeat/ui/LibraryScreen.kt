@@ -123,6 +123,8 @@ class SongActions(
     val download: (ids: List<Long>, on: Boolean) -> Unit = { _, _ -> },
     /** Abrir la hoja con los metadatos de la canción (D-144). */
     val info: (Long) -> Unit = {},
+    /** Para las listas que no traen el estado de descarga (Buscar, carpetas, artista, playlists): se consulta al abrir ⋮. */
+    val downloadState: suspend (Long) -> app.nimbeat.library.TrackDownload? = { null },
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
@@ -553,7 +555,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
 @Composable
 internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit) = SongLineView(
     id = t.id, title = t.title, sub = "${t.artist} · ${t.album}", number = null, quality = null, available = true,
-    durationMs = t.durationMs, albumId = t.albumId, actions = actions, onClick = onClick,
+    durationMs = t.durationMs, albumId = t.albumId, actions = actions, onClick = onClick, lookup = true,
 )
 
 @Composable
@@ -561,8 +563,13 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 private fun SongLineView(
     id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
     albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, cloud: Boolean = false, offline: Boolean = false,
+    lookup: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
+    // Sin el estado de descarga en la fila: se pregunta al abrir el menú.
+    val looked by produceState<app.nimbeat.library.TrackDownload?>(null, menu, id) { if (menu && lookup) value = actions.downloadState(id) }
+    val canDownload = if (lookup) looked?.canDownload == true else cloud && !offline && !available
+    val isOffline = if (lookup) looked?.offline == true else offline
     // Mantener presionada: los metadatos de la canción (D-144).
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = "Ver información", onLongClick = { actions.info(id) })
         .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -582,8 +589,8 @@ private fun SongLineView(
                 DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
                 if (albumId != null) DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
                 // Descarga de una sola canción (D-144): solo las que tienen copia en una nube propia.
-                if (cloud && !offline && !available) DropdownMenuItem({ Text("Descargar", color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
-                if (offline) DropdownMenuItem({ Text("Quitar descarga", color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
+                if (canDownload) DropdownMenuItem({ Text("Descargar", color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
+                if (isOffline) DropdownMenuItem({ Text("Quitar descarga", color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
                 DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(id) })
             }
         }

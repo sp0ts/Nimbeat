@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -66,7 +69,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -232,10 +234,11 @@ private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
     }
     val following = System.currentTimeMillis() - touchedAt > 4_000 || touchedAt == 0L
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pad = maxHeight * 0.38f
-        val centre = with(LocalDensity.current) { (maxHeight * 0.38f).roundToPx() }
+        // Media pantalla de margen arriba y abajo: así hasta la primera y la última línea pueden quedar al centro.
+        val pad = maxHeight * 0.5f
+        // La línea que suena va al centro: arriba las que pasaron, abajo las que vienen (para prepararse).
         LaunchedEffect(current, following) {
-            if (following && current >= 0) list.animateScrollToItem(current, -centre + 40)
+            if (following && current >= 0) list.centerOn(current)
             else if (following && current < 0) list.animateScrollToItem(0)
         }
         LazyColumn(Modifier.fillMaxSize().fadeEdges().nestedScroll(follow), state = list, contentPadding = PaddingValues(top = pad, bottom = pad)) {
@@ -247,6 +250,15 @@ private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
                 .clickable { touchedAt = 0L }.padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
+}
+
+/** Desplaza la lista para que la fila [index] quede con su centro en el centro de la lista. */
+internal suspend fun LazyListState.centerOn(index: Int) {
+    fun find() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (find() == null) animateScrollToItem(index)
+    val item = find() ?: return
+    val mid = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+    animateScrollBy((item.offset + item.size / 2 - mid).toFloat(), tween(450))
 }
 
 /** Las líneas se desvanecen arriba y abajo en vez de cortarse en seco. */
@@ -467,7 +479,7 @@ internal fun LyricsSyncPage(player: Player, library: Library, page: LyricsPage.S
     val sameSong = player.current?.let { lyricsRequestOf(player, it).uri } == r.uri
     val list = rememberLazyListState()
     val next = marks.size
-    LaunchedEffect(next) { if (lines.isNotEmpty()) list.animateScrollToItem((next - 1).coerceAtLeast(0)) }
+    LaunchedEffect(next) { if (lines.isNotEmpty()) list.centerOn(next.coerceAtMost(lines.lastIndex)) }
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubpageHeader("Sincronizar a mano", onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · "))
         if (!sameSong) Banner("Esta letra es de \"${r.title}\", pero ahora suena otra canción. Vuelve a ella para sincronizar.")

@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -534,7 +535,7 @@ private fun RowThumb(look: Library.TrackLook?, missing: Boolean, size: Dp = 48.d
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistSongRow(
     item: PlaylistItemRow, look: Library.TrackLook?, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit, actions: SongActions,
@@ -543,7 +544,12 @@ private fun PlaylistSongRow(
     var menu by remember { mutableStateOf(false) }
     val found = item.trackId != null
     val playing = look?.copies?.firstOrNull { it.plays }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp, vertical = 7.dp),
+    val dl by produceState<app.nimbeat.library.TrackDownload?>(null, menu, item.trackId) {
+        item.trackId?.takeIf { menu }?.let { value = actions.downloadState(it) }
+    }
+    // Mantener presionada: los metadatos de la canción (D-144).
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onPlay, onLongClickLabel = "Ver información",
+        onLongClick = { item.trackId?.let(actions.info) }).padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RowThumb(look, !found)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -576,6 +582,9 @@ private fun PlaylistSongRow(
                     DropdownMenuItem({ Text("Reproducir a continuación", color = Nb.text) }, { menu = false; actions.playNext(listOf(t)) })
                     DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(t)) })
                     DropdownMenuItem({ Text("Agregar a otra playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(t)) })
+                    if (dl?.canDownload == true) DropdownMenuItem({ Text("Descargar", color = Nb.text) }, { menu = false; actions.download(listOf(t), true) })
+                    if (dl?.offline == true) DropdownMenuItem({ Text("Quitar descarga", color = Nb.text) }, { menu = false; actions.download(listOf(t), false) })
+                    DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(t) })
                 }
                 if (!readOnly) {
                     DropdownMenuItem({ Text(if (found) "Cambiar la canción vinculada…" else "Buscar en tu biblioteca…", color = Nb.text) }, { menu = false; onLink() })

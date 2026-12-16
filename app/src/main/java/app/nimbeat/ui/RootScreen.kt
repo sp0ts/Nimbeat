@@ -176,7 +176,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val scope = rememberCoroutineScope()
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
     var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
-    var infoFor by remember { mutableStateOf<Long?>(null) }
+    var infoFor by remember { mutableStateOf<app.nimbeat.library.SongDetails?>(null) }
     val actions = remember(library, player) {
         SongActions(
             play = { ids, start, shuffle ->
@@ -206,7 +206,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     player.notify(if (on) "Descargando para escuchar sin conexión." else "Descarga quitada.")
                 }
             },
-            info = { id -> infoFor = id },
+            // Los datos se leen antes de abrir el diálogo: se abre ya completo.
+            info = { id -> scope.launch { infoFor = library.songDetails(id) } },
+            downloadState = { id -> library.downloadState(id) },
             playTidal = { list, start, mode ->
                 scope.launch {
                     val playable = list.filter { it.streamable }
@@ -231,7 +233,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         )
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
-    infoFor?.let { id -> SongInfoDialog(library, id) { infoFor = null } }
+    infoFor?.let { d -> SongInfoDialog(d) { infoFor = null } }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
     LaunchedEffect(Unit) {
         val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect

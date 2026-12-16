@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -324,10 +325,19 @@ internal fun TidalKeepButton(library: Library, t: TTrack) {
 
 /** Una canción del catálogo: número o portada, título, artista, calidad, agregar, corazón. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun TidalTrackLine(library: Library, t: TTrack, number: Int?, cover: Boolean, onClick: () -> Unit) {
     val dim = !t.streamable
+    // La información se lee antes de abrir el diálogo (si está en la biblioteca, sus copias; si no, lo que dice Tidal).
+    var info by remember { mutableStateOf<Pair<TTrack, app.nimbeat.library.SongDetails?>?>(null) }
+    val infoScope = rememberCoroutineScope()
+    info?.let { (track, d) -> TidalTrackInfoDialog(track, d) { info = null } }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !dim, onClick = onClick).padding(vertical = 4.dp),
+        // Mantener presionada: su información (D-144), aunque no esté disponible para reproducir.
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .combinedClickable(onClick = { if (!dim) onClick() }, onLongClickLabel = "Ver información",
+                onLongClick = { infoScope.launch { info = t to library.tidal.localTrackOf(t)?.let { library.songDetails(it) } } })
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (cover) ArtImage(rememberTidalImage(library, t.coverUrl), Modifier.size(44.dp), corner = 8.dp, px = 120)

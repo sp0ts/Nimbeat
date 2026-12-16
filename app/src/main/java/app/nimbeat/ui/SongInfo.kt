@@ -15,8 +15,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,10 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.CopyDetails
-import app.nimbeat.library.Library
 import app.nimbeat.library.SongDetails
 import app.nimbeat.library.db.LyricsSource
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.tidal.TTrack
 import app.nimbeat.player.Player
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,14 +36,41 @@ import java.util.Locale
  * copia (teléfono, Dropbox, Tidal, servidores…), su archivo, calidad y si está descargada. La primera copia es la que suena.
  */
 @Composable
-internal fun SongInfoDialog(library: Library, trackId: Long, onDismiss: () -> Unit) {
-    val details by produceState<SongDetails?>(null, trackId) { value = library.songDetails(trackId) }
+internal fun SongInfoDialog(d: SongDetails, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text(details?.track?.title ?: "Información", color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
+        title = { Text(d.track.title, color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
+        text = { SongInfoContent(d) },
+        confirmButton = { TextButton(onDismiss) { Text("Cerrar", color = Nb.accent, fontWeight = FontWeight.Bold) } },
+    )
+}
+
+/**
+ * Información de una canción del catálogo de Tidal (mantenerla presionada): si ya está en la biblioteca ([details]), lo
+ * mismo que [SongInfoDialog]; si no, lo que dice Tidal de ella.
+ */
+@Composable
+internal fun TidalTrackInfoDialog(t: TTrack, details: SongDetails?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = Nb.surface,
+        title = { Text(t.title, color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
         text = {
             val d = details
-            if (d == null) ThinProgress(null) else SongInfoContent(d)
+            if (d != null) SongInfoContent(d) else Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionLabel("En el catálogo de Tidal")
+                InfoRow("Título", t.title)
+                InfoRow("Artista", t.artists.joinToString(", "))
+                InfoRow("Álbum", t.album)
+                InfoRow("Artista del álbum", t.albumArtist)
+                InfoRow("Disco · pista", listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
+                InfoRow("Año", t.year?.takeIf { it > 0 }?.toString())
+                InfoRow("Duración", t.durationSec.takeIf { it > 0 }?.let { Player.time(it.toDouble()) })
+                InfoRow("ISRC", t.isrc)
+                InfoRow("Calidad", tidalQuality(t.quality, t.hiRes).let { listOf(it.tier.label, it.format, it.detail).filter { x -> x.isNotEmpty() }.joinToString(" · ") })
+                InfoRow("Id en Tidal", t.id.toString())
+                InfoRow("En tu biblioteca", if (t.streamable) "No (agrégala con +)" else "No disponible en tu país")
+            }
         },
         confirmButton = { TextButton(onDismiss) { Text("Cerrar", color = Nb.accent, fontWeight = FontWeight.Bold) } },
     )

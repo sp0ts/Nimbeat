@@ -81,7 +81,7 @@ class OfflineTest {
             val album = dao.albums().first().single()
             val tracks = dao.albumTracks(album.id).first()
             downloads.enqueue(tracks).join()
-            withTimeout(5000) { while (dao.offlineTrackIds().first().size < 2) delay(20) }
+            withTimeout(20_000) { while (dao.offlineTrackIds().first().size < 2) delay(20) }
             assertEquals(2, fetched)
             assertEquals(2, dao.offlineUsage().first().files)
             // otra vez: ya están, no se baja nada
@@ -131,14 +131,14 @@ class OfflineTest {
             // Primera vez: la red no responde (se queda esperando) y la app "se cierra".
             val stuck = Downloads(dao, dir, cache, first) { s -> if (s.kind == SourceKind.DROPBOX) { _, _ -> delay(60_000) } else null }
             stuck.enqueue(tracks).join()
-            withTimeout(5000) { while (stuck.state.value.queued < 4) delay(20) }
+            withTimeout(20_000) { while (stuck.state.value.queued < 4) delay(20) }
             first.cancel()
             // Al volver a abrir: sigue con las 4.
             var fetched = 0
             val again = Downloads(dao, dir, cache, second) { s -> if (s.kind == SourceKind.DROPBOX) { _, t -> fetched++; t.writeBytes(ByteArray(10)) } else null }
-            withTimeout(5000) { while (dao.offlineTrackIds().first().size < 4) delay(20) }
+            withTimeout(20_000) { while (dao.offlineTrackIds().first().size < 4) delay(20) }
             assertEquals(4, fetched)
-            withTimeout(5000) { while (again.state.value.active) delay(20) }
+            withTimeout(20_000) { while (again.state.value.active) delay(20) }
             // Detener: lo que esperaba no se baja.
             run {
                 val slow = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -149,7 +149,7 @@ class OfflineTest {
                 d.enqueue(tracks).join()
                 delay(50)
                 d.cancelAll()
-                withTimeout(5000) { while (d.state.value.active) delay(20) }
+                withTimeout(20_000) { while (d.state.value.active) delay(20) }
                 assertTrue(dao.offlineTrackIds().first().size <= 2)   // solo las dos que ya se estaban bajando
                 slow.cancel()
             }

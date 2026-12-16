@@ -92,7 +92,21 @@ class AppScreensTest {
         compose.waitForIdle()
         val view = compose.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bmp))
+        val canvas = Canvas(bmp)
+        view.draw(canvas)
+        // Diálogos y menús van en otra ventana: se pintan encima, en su lugar de la pantalla (con el velo si es un diálogo).
+        val global = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)
+        @Suppress("UNCHECKED_CAST")
+        val windows = (global.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(global) as List<android.view.View>)
+            .filter { it !== view && it.isShown && it.width > 0 }
+        if (windows.isNotEmpty()) {
+            val origin = IntArray(2).also(view::getLocationOnScreen)
+            if (compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isNotEmpty()) canvas.drawColor(0x99000000.toInt())
+            windows.forEach { w ->
+                val at = IntArray(2).also(w::getLocationOnScreen)
+                canvas.save(); canvas.translate((at[0] - origin[0]).toFloat(), (at[1] - origin[1]).toFloat()); w.draw(canvas); canvas.restore()
+            }
+        }
         val dir = File(System.getProperty("user.dir"), "build/screens").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -148,6 +162,23 @@ class AppScreensTest {
         compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription(label) and hasClickAction())[0].performClick()
         compose.waitForIdle()
+    }
+
+    /**
+     * Mantener presionado hasta que aparezca [until]. El diálogo lee los datos en otro hilo: se deja correr el hilo
+     * principal. Bajo Robolectric la pulsación larga a veces no se registra: se repite una vez.
+     */
+    private fun longPress(text: String, until: String) {
+        repeat(2) {
+            compose.onAllNodes(hasText(text) and hasClickAction())[0].performTouchInput { longClick() }
+            val end = System.currentTimeMillis() + 10000
+            while (System.currentTimeMillis() < end) {
+                idleMain(); compose.waitForIdle()
+                if (compose.onAllNodesWithText(until).fetchSemanticsNodes().isNotEmpty()) return
+                Thread.sleep(50)
+            }
+        }
+        throw AssertionError("No aparece \"$until\" al mantener presionado \"$text\"")
     }
 
     private fun tap(text: String) {
@@ -552,6 +583,11 @@ class AppScreensTest {
             // Reproducir una canción del catálogo que no está en la biblioteca (la dev29/dev30 se cerraba aquí: la base se
             // consultaba en el hilo principal). Sin motor en el PC no suena, pero la cola queda con ella y sin cierre.
             scrollTo("Bocanada")
+            // Mantener presionada una canción del catálogo que no está en la biblioteca: lo que dice Tidal de ella.
+            longPress("Bocanada", until = "No (agrégala con +)")
+            seeSome("Id en Tidal")
+            shot("44b-tidal-info-catalogo")
+            tap("Cerrar")
             tap("Bocanada")
             // Sin motor en el PC la pista no abre (no hay openRemote): queda en la cola con el aviso, sin cerrar la app.
             compose.waitUntil(15000) { idleMain(); player.queue.isNotEmpty() && player.message != null }
@@ -664,11 +700,19 @@ class AppScreensTest {
                 val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
                 library.playablesOf(ids).map(::trackOf)
             }
-            player.showQueueForTest(tracks, 0)
+            player.showQueueForTest(tracks, 0, at = 8.5)   // suena la tercera línea
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
             tab("Reproduciendo")
             tap("Letras")
             see("Estoy aquí sentado")
+            // La línea que suena queda al centro del panel (antes quedaba abajo y no se veía lo que venía).
+            compose.waitUntil(15000) {
+                compose.waitForIdle()
+                val line = compose.onNode(hasText("sin novedad")).fetchSemanticsNode()
+                val panel = line.parent!!.boundsInRoot
+                kotlin.math.abs(line.boundsInRoot.center.y - panel.center.y) < 4f
+            }
+            see("y no hay nada más")
             seeSome("LRCLIB · sincronizada")
             shot("47-letras")
             tapDesc("Opciones de la letra")
@@ -756,9 +800,7 @@ class AppScreensTest {
         compose.onNode(hasSetTextAction()).performTextInput("animal")
         tap("Canción Animal")
         scrollTo("Un Millón de Años Luz")
-        compose.onAllNodes(hasText("Un Millón de Años Luz") and hasClickAction())[0].performTouchInput { longClick() }
-        // El diálogo lee los datos en otro hilo: se deja correr el hilo principal (como en la cola de Tidal).
-        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
+        longPress("Un Millón de Años Luz", until = "ETIQUETAS")
         see("ETIQUETAS")
         seeSome("Soda Stereo/Canción Animal/02.flac")
         seeSome("No descargada")
@@ -768,6 +810,16 @@ class AppScreensTest {
         compose.waitUntil(15000) { compose.onAllNodesWithText("Información").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(2, compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().size)   // la del álbum y la de la canción
         shot("63-menu-cancion")
+        // En Buscar la fila no trae el estado de descarga: se consulta al abrir ⋮ y también ofrece Descargar.
+        tap("Información")   // cierra el menú (y abre la información otra vez)
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
+        tap("Cerrar")
+        back()
+        seeSome("Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Información").assertExists()
+        shot("64-menu-cancion-buscar")
     }
 
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */

@@ -612,10 +612,11 @@ class Player(private val context: Context) {
 
     /** Solo para pruebas en el PC (sin motor nativo): una cola con [i] como actual, sin reproducir. */
     @androidx.annotation.VisibleForTesting
-    internal fun showQueueForTest(tracks: List<Track>, i: Int) {
+    internal fun showQueueForTest(tracks: List<Track>, i: Int, at: Double? = null) {
         queue.clear()
         queue.addAll(tracks)
         index = i
+        if (at != null) { suspended = true; resumeAt = at }   // como en pausa larga: la posición queda en [at]
     }
 
     // ---------------------------------------------------------------- cola editable (D-121)

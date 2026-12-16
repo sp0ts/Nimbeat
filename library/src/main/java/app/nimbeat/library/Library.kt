@@ -62,6 +62,9 @@ data class Playable(
 )
 
 /** Todo lo que se sabe de una canción, para la hoja de información (D-144). [copies]: la primera es la que suena. */
+/** Lo que el menú de una canción ofrece sobre la descarga. */
+data class TrackDownload(val canDownload: Boolean, val offline: Boolean)
+
 data class SongDetails(val track: TrackEntity, val copies: List<CopyDetails>, val lyrics: String?)
 
 /** Una copia de la canción con su fuente, si está descargada y lo que dijo el análisis MQA. */
@@ -583,6 +586,19 @@ class Library(
     }
 
     /** Metadatos de una canción en todas sus copias, la que suena primero al principio (D-144). */
+    /**
+     * Para el menú de una canción (D-144): si se puede descargar (tiene copia en una nube propia o un servidor y ninguna
+     * en el teléfono) y si ya está descargada.
+     */
+    suspend fun downloadState(trackId: Long): TrackDownload = withContext(Dispatchers.IO) {
+        val sources = dao.sources().associateBy { it.id }
+        val instances = dao.instancesOf(trackId).filter { sources[it.sourceId] != null }
+        val kinds = instances.map { sources.getValue(it.sourceId).kind }
+        val offline = validOffline(dao, instances).isNotEmpty()
+        val remote = kinds.any { it != SourceKind.LOCAL && it != SourceKind.TIDAL }
+        TrackDownload(canDownload = remote && SourceKind.LOCAL !in kinds && !offline, offline = offline)
+    }
+
     suspend fun songDetails(trackId: Long): SongDetails? = withContext(Dispatchers.IO) {
         val t = dao.track(trackId) ?: return@withContext null
         val sources = dao.sources().associateBy { it.id }
