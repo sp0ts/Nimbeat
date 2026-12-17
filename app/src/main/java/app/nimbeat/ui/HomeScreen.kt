@@ -1,5 +1,8 @@
 package app.nimbeat.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -93,7 +96,7 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         // Retomar (D-159, H-1): solo si no hay cola; con cola, el minirreproductor ya la muestra.
         if (idle) recent.firstOrNull()?.let { a ->
             item(key = "resume") {
-                SectionLabel("Retoma donde lo dejaste")
+                SectionLabel(stringResource(R.string.home_resume))
                 NbCard(onClick = { nav.openLibrary(Page.Album(a.id)) }, padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ArtImage(a.artPath, Modifier.size(64.dp), corner = 12.dp)
@@ -101,9 +104,10 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
                             Text(a.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(a.artist, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        val playLabel = stringResource(R.string.play_item, a.title)
                         Box(Modifier.size(48.dp).clip(CircleShape).background(Nb.accent)
-                            .clickable(onClickLabel = "Reproducir ${a.title}") { actions.playAlbums(listOf(a.id), false) }
-                            .semantics { contentDescription = "Reproducir ${a.title}" }, contentAlignment = Alignment.Center) {
+                            .clickable(onClickLabel = playLabel) { actions.playAlbums(listOf(a.id), false) }
+                            .semantics { contentDescription = playLabel }, contentAlignment = Alignment.Center) {
                             Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(22.dp))
                         }
                     }
@@ -112,26 +116,26 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         }
         // Tu biblioteca (D-157, R-13): la nube de fuentes proporcional a las canciones y su leyenda.
         if (hasSources) item(key = "cloud") {
-            SectionLabel("Tu biblioteca")
+            SectionLabel(stringResource(R.string.home_your_library))
             SourceCloudCard(sources, count, scans, onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) },
                 onSources = { nav.openSettings(SettingsPage.Sources) })
         }
         if (empty) {
             item(key = "empty") {
-                SectionLabel("Tu música")
+                SectionLabel(stringResource(R.string.home_your_music))
                 NbCard(spacing = 10.dp) {
-                    Text("Todavía no hay música", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text("Agrega una carpeta del teléfono o conecta Dropbox. Nimbeat lee las etiquetas y arma la biblioteca; tus archivos no se tocan.",
+                    Text(stringResource(R.string.home_empty_title), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    Text(stringResource(R.string.home_empty_body),
                         fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                    Actions { TextAction("Agregar música", { nav.openSettings(SettingsPage.Sources) }) }
+                    Actions { TextAction(stringResource(R.string.add_music), { nav.openSettings(SettingsPage.Sources) }) }
                 }
             }
             return@LazyColumn
         }
-        if (hasRecent) item(key = "recent") { AlbumShelf("Seguir escuchando", recent, nav, actions) }
+        if (hasRecent) item(key = "recent") { AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions) }
         // "Ver todo" lleva a su vista (D-159, H-4): los álbumes de la biblioteca ordenados por fecha de llegada.
-        item(key = "added") { AlbumShelf("Agregados recientemente", added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
-        item(key = "rediscover") { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
+        item(key = "added") { AlbumShelf(stringResource(R.string.home_recently_added), added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
+        item(key = "rediscover") { AlbumShelf(stringResource(R.string.home_rediscover), rediscover, nav, actions) }
     }
 }
 
@@ -142,17 +146,17 @@ private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: M
     val broken = sources.firstOrNull { it.lastError != null }
     val scanning = sources.firstOrNull { scans[it.id]?.running == true }
     val (text, color) = when {
-        broken != null -> "${broken.label ?: broken.name} necesita atención" to Nb.danger
+        broken != null -> stringResource(R.string.status_needs_attention, broken.label ?: broken.name) to Nb.danger
         scanning != null -> {
             val st = scans[scanning.id]
             val pct = st?.takeIf { it.total > 0 }?.let { " · ${it.done * 100 / it.total} %" } ?: ""
-            "Actualizando ${scanning.label ?: scanning.name}$pct" to Nb.warn
+            stringResource(R.string.status_updating, scanning.label ?: scanning.name) + pct to Nb.warn
         }
-        sources.size == 1 -> "Tu fuente está al día" to Nb.good
-        else -> "Las ${sources.size} fuentes están al día" to Nb.good
+        sources.size == 1 -> stringResource(R.string.status_one_ok) to Nb.good
+        else -> stringResource(R.string.status_all_ok, sources.size) to Nb.good
     }
     Row(
-        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir Fuentes", onClick = onSources)
+        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_sources), onClick = onSources)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -173,28 +177,28 @@ private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, tot
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             SourceCloud(sorted, Modifier.size(112.dp))
             Column(Modifier.weight(1f)) {
-                Text(plural(total, "canción", "canciones"), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text("de ${plural(sources.size, "fuente", "fuentes")}; las repetidas aparecen una vez", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.muted)
+                Text(pluralStringResource(R.plurals.songs, total, thousands(total)), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Text(pluralStringResource(R.plurals.cloud_from_sources, sources.size, sources.size), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.muted)
             }
         }
         sorted.take(4).forEach { s ->
             val scan = scans[s.id]?.takeIf { it.running }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir ${s.label ?: s.name}") { onSource(s.id) },
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_item, s.label ?: s.name)) { onSource(s.id) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(Modifier.size(12.dp).background(kindColor(s.kind), CircleShape))
                 Text(s.label ?: s.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(when {
-                    s.lastError != null -> "con problemas"
-                    scan != null -> "actualizando"
+                    s.lastError != null -> stringResource(R.string.source_has_problems)
+                    scan != null -> stringResource(R.string.source_updating)
                     else -> "%,d".format(s.files)
                 }, fontSize = 12.sp, fontFamily = Mono, color = if (s.lastError != null) Nb.danger else Nb.muted)
             }
         }
         Actions {
-            if (sorted.size > 4) TextAction("+${sorted.size - 4} más", onSources)
-            TextAction("Fuentes ›", onSources)
+            if (sorted.size > 4) TextAction(stringResource(R.string.n_more, sorted.size - 4), onSources)
+            TextAction(stringResource(R.string.sources_link), onSources)
         }
     }
 }
@@ -219,11 +223,12 @@ private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier
     }
 }
 
-private fun greeting(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> "Buenos días"
-    in 12..19 -> "Buenas tardes"
-    else -> "Buenas noches"
-}
+@Composable
+private fun greeting(): String = stringResource(when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+    in 5..11 -> R.string.greeting_morning
+    in 12..19 -> R.string.greeting_afternoon
+    else -> R.string.greeting_evening
+})
 
 /** Una fila de álbumes que se desliza de lado: tocar abre el álbum; el botón lo reproduce. */
 @Composable
@@ -233,17 +238,18 @@ private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow
         if (seeAll == null) SectionLabel(title)
         else Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(title, Modifier.weight(1f))
-            TextAction("Ver todo ›", seeAll)
+            TextAction(stringResource(R.string.see_all_link), seeAll)
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.id }) { a ->
-                Column(Modifier.width(132.dp).clickable(onClickLabel = "Abrir ${a.title}") { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val playLabel = stringResource(R.string.play_item, a.title)
+                Column(Modifier.width(132.dp).clickable(onClickLabel = stringResource(R.string.open_item, a.title)) { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
                         ArtImage(a.artPath, Modifier.matchParentSize())
                         CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps), compact = true)
                         Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(34.dp).clip(CircleShape).background(Nb.accent)
-                            .clickable(onClickLabel = "Reproducir ${a.title}") { actions.playAlbums(listOf(a.id), false) }
-                            .semantics { contentDescription = "Reproducir ${a.title}" },
+                            .clickable(onClickLabel = playLabel) { actions.playAlbums(listOf(a.id), false) }
+                            .semantics { contentDescription = playLabel },
                             contentAlignment = Alignment.Center) {
                             Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(18.dp))
                         }

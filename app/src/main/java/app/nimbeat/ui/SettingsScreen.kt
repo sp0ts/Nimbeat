@@ -328,7 +328,8 @@ private fun Ring(fraction: Float) {
     }
 }
 
-internal fun thousands(n: Int) = "%,d".format(n).replace(',', '.')
+/** "4.318" en español (como siempre); "4,318" en los demás idiomas (E9). */
+internal fun thousands(n: Int) = "%,d".format(java.util.Locale.ROOT, n).let { if (java.util.Locale.getDefault().language == "es") it.replace(',', '.') else it }
 
 internal fun bytes(b: Long): String = when {
     b >= 1L shl 30 -> "%.1f GB".format(b / (1024.0 * 1024 * 1024)).replace('.', ',')

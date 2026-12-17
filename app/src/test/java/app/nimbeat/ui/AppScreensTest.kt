@@ -602,7 +602,8 @@ class AppScreensTest {
 
             // Playlist de tu cuenta: solo lectura, con "Duplicar para editar".
             tap("Playlists")
-            scrollTo("Viaje")
+            // Las playlists de la cuenta llegan del servidor falso en otro hilo: si tardan, se vuelve a entrar a la pestaña.
+            scrollTo("Viaje") { tap("Álbumes"); tap("Playlists") }
             tap("Viaje")
             seeSome("se actualiza sola")
             seeSome("Todas suenan desde Tidal")

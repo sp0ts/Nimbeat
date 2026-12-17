@@ -83,4 +83,37 @@
     <string name="download_removed">Descarga quitada.</string>
     <string name="tidal_play_failed">No se pudo reproducir desde Tidal: %1$s</string>
     <string name="tidal_no_tracks">Tidal no entregó estas canciones (¿sesión cerrada o sin conexión?).</string>
+    <!-- Inicio (E9) -->
+    <string name="greeting_morning">Buenos días</string>
+    <string name="greeting_afternoon">Buenas tardes</string>
+    <string name="greeting_evening">Buenas noches</string>
+    <string name="home_resume">Retoma donde lo dejaste</string>
+    <string name="home_your_library">Tu biblioteca</string>
+    <string name="home_your_music">Tu música</string>
+    <string name="home_empty_title">Todavía no hay música</string>
+    <string name="home_empty_body">Agrega una carpeta del teléfono o conecta Dropbox. Nimbeat lee las etiquetas y arma la biblioteca; tus archivos no se tocan.</string>
+    <string name="add_music">Agregar música</string>
+    <string name="home_keep_listening">Seguir escuchando</string>
+    <string name="home_recently_added">Agregados recientemente</string>
+    <string name="home_rediscover">Para redescubrir</string>
+    <string name="status_needs_attention">%1$s necesita atención</string>
+    <string name="status_updating">Actualizando %1$s</string>
+    <string name="status_one_ok">Tu fuente está al día</string>
+    <string name="status_all_ok">Las %1$d fuentes están al día</string>
+    <string name="open_sources">Abrir Fuentes</string>
+    <string name="open_item">Abrir %1$s</string>
+    <string name="play_item">Reproducir %1$s</string>
+    <string name="source_has_problems">con problemas</string>
+    <string name="source_updating">actualizando</string>
+    <string name="n_more">+%1$d más</string>
+    <string name="sources_link">Fuentes ›</string>
+    <string name="see_all_link">Ver todo ›</string>
+    <plurals name="songs">
+        <item quantity="one">%1$s canción</item>
+        <item quantity="other">%1$s canciones</item>
+    </plurals>
+    <plurals name="cloud_from_sources">
+        <item quantity="one">de %1$d fuente; las repetidas aparecen una vez</item>
+        <item quantity="other">de %1$d fuentes; las repetidas aparecen una vez</item>
+    </plurals>
 </resources>
