@@ -1,5 +1,8 @@
 package app.nimbeat.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.R
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,8 +71,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Los paneles del reproductor (D-121): cambian lo de arriba sin mover los controles. */
-private enum class Panel(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    COVER("Portada", LineIcons.Playing), LYRICS("Letras", LineIcons.Lyrics), QUEUE("Cola", LineIcons.Queue), EQ("Ecualizador", LineIcons.Eq)
+private enum class Panel(@androidx.annotation.StringRes val label: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    COVER(R.string.panel_cover, LineIcons.Playing), LYRICS(R.string.panel_lyrics, LineIcons.Lyrics), QUEUE(R.string.panel_queue, LineIcons.Queue), EQ(R.string.panel_eq, LineIcons.Eq)
 }
 
 /**
@@ -95,7 +98,7 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
             TrackInfo(player, track, library, open, onSignalPath)
             SeekBar(player)
             Transport(player)
-            if (player.suspended && !player.parked) Text("En pausa larga: la salida se cerró para ahorrar batería. Al reanudar sigue en el mismo punto.",
+            if (player.suspended && !player.parked) Text(stringResource(R.string.play_suspended),
                 color = Nb.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             ActionRow(player, panel, { panel = if (panel == it) Panel.COVER else it }, onPicker)
         }
@@ -137,36 +140,36 @@ private fun NothingPlaying(player: Player, library: Library, actions: SongAction
             Box(Modifier.size(96.dp).background(Nb.surface2, CircleShape).align(Alignment.CenterHorizontally), contentAlignment = Alignment.Center) {
                 Icon(LineIcons.Playing, null, tint = Nb.accent, modifier = Modifier.size(40.dp))
             }
-            Text("Tu música todavía no está aquí", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center,
+            Text(stringResource(R.string.play_empty_title), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center,
                 lineHeight = 32.sp, modifier = Modifier.fillMaxWidth())
-            Text("Agrega una carpeta del teléfono o conecta tu nube. Nimbeat lee las etiquetas y arma la biblioteca; puedes escuchar mientras escanea.",
+            Text(stringResource(R.string.play_empty_body),
                 fontSize = 15.sp, lineHeight = 22.sp, color = Nb.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            StartTile(LineIcons.Folder, Nb.phone, "Carpeta del teléfono", "Por ejemplo, Música o la tarjeta SD", onSources)
-            StartTile(LineIcons.Cloud, Nb.cloud, "Conectar Dropbox", "Streaming y descargas sin conexión", onSources)
+            StartTile(LineIcons.Folder, Nb.phone, stringResource(R.string.play_start_folder), stringResource(R.string.play_start_folder_hint), onSources)
+            StartTile(LineIcons.Cloud, Nb.cloud, stringResource(R.string.play_start_dropbox), stringResource(R.string.play_start_dropbox_hint), onSources)
         } else {
-            Text("REPRODUCIENDO", fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, letterSpacing = 1.sp)
-            Text("¿Qué escuchamos?", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            Text("La cola está vacía. Tu biblioteca: ${thousands(songs.size)} canciones.", fontSize = 14.sp, color = Nb.soft)
+            Text(stringResource(R.string.play_label_caps), fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, letterSpacing = 1.sp)
+            Text(stringResource(R.string.play_what_now), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            Text(stringResource(R.string.play_queue_empty, pluralStringResource(R.plurals.songs, songs.size, thousands(songs.size))), fontSize = 14.sp, color = Nb.soft)
             Row(
                 Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp)).background(Nb.accent)
                     .clickable(role = Role.Button) { actions?.play?.invoke(songs.map { it.id }, 0, true) },
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(LineIcons.Shuffle, null, tint = Nb.onAccent, modifier = Modifier.size(22.dp))
-                Text("Aleatorio de toda la biblioteca", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.onAccent)
+                Text(stringResource(R.string.play_shuffle_all), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.onAccent)
             }
-            SectionLabel("Para empezar")
+            SectionLabel(stringResource(R.string.play_to_start))
             val last = recent.firstOrNull()?.let { r -> albums.firstOrNull { it.id == r.albumId } }
-            if (last != null) StartTile(LineIcons.Playing, Nb.accent, last.title, "Seguir con el último álbum · ${last.artist}") {
+            if (last != null) StartTile(LineIcons.Playing, Nb.accent, last.title, stringResource(R.string.play_continue_album, last.artist)) {
                 actions?.playAlbums?.invoke(listOf(last.id), false)
             }
-            if (albums.isNotEmpty()) StartTile(LineIcons.Dice, Nb.accent, "Un álbum al azar", "De tus ${thousands(albums.size)} álbumes") {
+            if (albums.isNotEmpty()) StartTile(LineIcons.Dice, Nb.accent, stringResource(R.string.play_random_album), stringResource(R.string.play_from_your_albums, pluralStringResource(R.plurals.albums, albums.size, thousands(albums.size)))) {
                 actions?.playAlbums?.invoke(listOf(albums.random().id), false)
             }
-            StartTile(LineIcons.Plus, Nb.cloud, "Agregados hace poco", "Las últimas 50 canciones") {
+            StartTile(LineIcons.Plus, Nb.cloud, stringResource(R.string.play_recent), stringResource(R.string.play_recent_hint)) {
                 actions?.play?.invoke(songs.sortedByDescending { it.addedAt }.take(50).map { it.id }, 0, false)
             }
-            if (liked.isNotEmpty()) StartTile(LineIcons.Heart, Like, "Me gusta", "${thousands(liked.size)} canciones · aleatorio") {
+            if (liked.isNotEmpty()) StartTile(LineIcons.Heart, Like, stringResource(R.string.liked), pluralStringResource(R.plurals.songs, liked.size, thousands(liked.size)) + " · " + stringResource(R.string.shuffle).lowercase()) {
                 actions?.play?.invoke(liked.map { it.id }, 0, true)
             }
             Text("Al abrir la app, Nimbeat retoma la última cola en pausa y en el mismo punto. Para un archivo suelto, ábrelo desde el explorador de archivos con \"Abrir con Nimbeat\".",
@@ -200,20 +203,20 @@ private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, acti
     val album = (player.meta[track.uri] ?: track.tags)?.album
     val remote = player.target
     val scope = rememberCoroutineScope()
-    // "Reproduciendo desde" es un enlace al álbum (D-161, N-2), como el nombre del álbum bajo el título.
+    // stringResource(R.string.playing_from) es un enlace al álbum (D-161, N-2), como el nombre del álbum bajo el título.
     val link = remote == null && track.info != null && !album.isNullOrBlank()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         // ⌄ cierra la capa (D-153); a la derecha, ⋮ y el volumen. Una sola fila, como en el diseño.
-        Box(Modifier.width(88.dp)) { if (onClose != null) IconTap(LineIcons.Down, "Cerrar Reproduciendo", onClose, tint = Nb.soft) }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = link, onClickLabel = "Ir al álbum") {
+        Box(Modifier.width(88.dp)) { if (onClose != null) IconTap(LineIcons.Down, stringResource(R.string.close_playing), onClose, tint = Nb.soft) }
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = link, onClickLabel = stringResource(R.string.go_to_album)) {
             val id = track.info?.trackId ?: return@clickable
             scope.launch {
                 val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
                 if (albumId != null) open(Page.Album(albumId))
             }
         }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (remote != null) "Reproduciendo en" else "Reproduciendo desde", fontSize = 11.sp, color = Nb.soft)
-            Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: "Tu cola", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+            Text(if (remote != null) stringResource(R.string.playing_on) else stringResource(R.string.playing_from), fontSize = 11.sp, color = Nb.soft)
+            Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: stringResource(R.string.your_queue), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                 color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
@@ -221,27 +224,27 @@ private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, acti
             val id = track.info?.trackId
             if (actions != null && id != null) Box {
                 var menu by remember { mutableStateOf(false) }
-                IconTap(LineIcons.More, "Más opciones de la canción", { menu = true }, tint = Nb.soft)
+                IconTap(LineIcons.More, stringResource(R.string.song_more_options), { menu = true }, tint = Nb.soft)
                 DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                    DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
-                    DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, {
+                    DropdownMenuItem({ Text(stringResource(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
+                    DropdownMenuItem({ Text(stringResource(R.string.go_to_album), color = Nb.text) }, {
                         menu = false
                         scope.launch {
                             val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
                             if (albumId != null) open(Page.Album(albumId))
                         }
                     })
-                    DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(id) })
+                    DropdownMenuItem({ Text(stringResource(R.string.info), color = Nb.text) }, { menu = false; actions.info(id) })
                 }
             } else Spacer(Modifier.width(44.dp))
-            IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
+            IconTap(LineIcons.Volume, if (volumeOpen) stringResource(R.string.hide_volume) else stringResource(R.string.volume), onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
         }
     }
 }
 
 @Composable
 private fun QualityPlaceholder() {
-    Text("Ruta de señal", fontSize = 11.sp, fontFamily = Mono, color = Nb.soft,
+    Text(stringResource(R.string.signal_path), fontSize = 11.sp, fontFamily = Mono, color = Nb.soft,
         modifier = Modifier.background(Nb.surface2, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp))
 }
 
@@ -304,8 +307,8 @@ private fun Stage(player: Player, library: Library, track: Player.Track, panel: 
         if (volume) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             NbCard(spacing = 4.dp, padding = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Volumen", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                    TextAction("Salida ›", onOutputs)
+                    Text(stringResource(R.string.volume), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+                    TextAction(stringResource(R.string.output_link), onOutputs)
                 }
                 VolumeSlider(player)
             }
@@ -328,7 +331,7 @@ private fun TrackInfo(player: Player, track: Player.Track, library: Library, ope
         Row(verticalAlignment = Alignment.CenterVertically) {
             m?.artist?.let { artist ->
                 Text(artist, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = "Ir al artista") {
+                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = stringResource(R.string.go_to_artist)) {
                         scope.launch {
                             val name = Names.splitArtists(artist).firstOrNull() ?: artist
                             val id = withContext(Dispatchers.IO) { library.dao.artistId(Names.key(name)) }
@@ -340,7 +343,7 @@ private fun TrackInfo(player: Player, track: Player.Track, library: Library, ope
             if (album != null) {
                 if (m.artist != null) Text(" · ", fontSize = 15.sp, color = Nb.soft)
                 Text(album, fontSize = 15.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = "Ir al álbum") {
+                    modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = stringResource(R.string.go_to_album)) {
                         val id = track.info?.trackId ?: return@clickable
                         scope.launch {
                             val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
@@ -359,7 +362,7 @@ private fun TrackInfo(player: Player, track: Player.Track, library: Library, ope
 private fun LikeButton(library: Library, trackId: Long) {
     val liked by remember(trackId) { library.dao.likedFlow(trackId) }.collectAsState(false)
     val scope = rememberCoroutineScope()
-    IconTap(if (liked) HeartFilled else LineIcons.Heart, if (liked) "Quitar de Me gusta" else "Me gusta", {
+    IconTap(if (liked) HeartFilled else LineIcons.Heart, if (liked) stringResource(R.string.unlike) else stringResource(R.string.liked), {
         library.setLiked(trackId, !liked)
     }, tint = if (liked) Like else Nb.text)
 }
@@ -396,11 +399,12 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     val quality = copy?.takeIf { !converted || src == null }?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
         ?: src?.let { qualityOf(it.sampleRate, it.bits, it.dsd, format, it.bitrate / 1000) }
     val (outName, outIcon) = liveOutput(player)
+    val pathLabel = stringResource(R.string.signal_path_cd, level?.label ?: stringResource(R.string.no_data))
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.surface, shape).border(1.dp, Nb.line, shape)
-            .clickable(onClickLabel = "Abrir la ruta de señal", role = Role.Button, onClick = onSignalPath)
-            .semantics { contentDescription = "Ruta de señal: ${level?.label ?: "sin datos"}" }.padding(horizontal = 12.dp),
+            .clickable(onClickLabel = stringResource(R.string.open_signal_path), role = Role.Button, onClick = onSignalPath)
+            .semantics { contentDescription = pathLabel }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(fromIcon, null, tint = fromColor, modifier = Modifier.size(16.dp))
@@ -420,7 +424,7 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         }
         // La franja dice qué pasó y cuántos pasos hay detrás (D-161, N-1); el detalle, al tocarla.
         val steps = player.path?.stages?.size?.let { it + 1 }
-        Text(level?.let { it.label + (steps?.let { n -> " · $n pasos ›" } ?: "") } ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(level?.let { it.label + (steps?.let { n -> " · " + pluralStringResource(R.plurals.steps, n, n) + " ›" } ?: "") } ?: stringResource(R.string.signal_path), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 6.dp))
         val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
         Text(listOfNotNull(kbps?.let { "${thousands(it)} kbps" }, copy?.size?.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "),
@@ -436,11 +440,11 @@ private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1
 private fun ActionRow(player: Player, panel: Panel, onPanel: (Panel) -> Unit, onPicker: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(Panel.LYRICS, Panel.QUEUE, Panel.EQ).forEach { p ->
-            ActionButton(p.icon, p.label, panel == p, Modifier.weight(1f), null) { onPanel(p) }
+            ActionButton(p.icon, stringResource(p.label), panel == p, Modifier.weight(1f), null) { onPanel(p) }
         }
         val (name, icon) = liveOutput(player)
         val remote = player.target
-        ActionButton(icon, name, false, Modifier.weight(1f), if (remote != null) "Reproducir en: ${player.nameOf(remote)}" else "Reproducir en",
+        ActionButton(icon, name, false, Modifier.weight(1f), if (remote != null) stringResource(R.string.play_on_named, player.nameOf(remote)) else stringResource(R.string.play_on),
             accent = true, onClick = onPicker)
     }
 }
@@ -494,12 +498,12 @@ internal fun megabytes(bytes: Long): String =
 @Composable
 private fun Transport(player: Player) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        IconTap(LineIcons.Shuffle, if (player.shuffle) "Aleatorio: activado" else "Aleatorio: desactivado", { player.toggleShuffle() },
+        IconTap(LineIcons.Shuffle, if (player.shuffle) stringResource(R.string.shuffle_on) else stringResource(R.string.shuffle_off), { player.toggleShuffle() },
             tint = if (player.shuffle) Nb.accent else Nb.soft)
         val enabled = !player.busy
-        RoundButton(TransportIcons.Previous, "Anterior", enabled, big = false) { player.previous() }
+        RoundButton(TransportIcons.Previous, stringResource(R.string.previous), enabled, big = false) { player.previous() }
         BigPlay(player.playing && !player.paused, enabled) { player.togglePause() }
-        RoundButton(TransportIcons.Next, "Siguiente", enabled && player.hasNext, big = false) { player.next() }
+        RoundButton(TransportIcons.Next, stringResource(R.string.next), enabled && player.hasNext, big = false) { player.next() }
         IconTap(if (player.repeat == Player.Repeat.ONE) LineIcons.RepeatOne else LineIcons.Repeat, player.repeat.label, { player.cycleRepeat() },
             tint = if (player.repeat == Player.Repeat.OFF) Nb.soft else Nb.accent)
     }
@@ -507,10 +511,11 @@ private fun Transport(player: Player) {
 
 @Composable
 private fun BigPlay(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val label = stringResource(if (playing) R.string.pause else R.string.play)
     Box(
         Modifier.size(72.dp).clip(CircleShape).background(if (enabled) Nb.accent else Nb.surface2)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (playing) "Pausa" else "Reproducir" },
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(if (playing) TransportIcons.Pause else TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(34.dp)) }
 }
@@ -534,29 +539,29 @@ private fun QueuePanel(player: Player, library: Library) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Cola · " + plural(queue.size, "canción", "canciones"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, modifier = Modifier.weight(1f))
-                if (queue.size > first) TextAction("Vaciar lo que sigue", { player.clearUpcoming() }, color = Nb.soft)
+                Text(stringResource(R.string.panel_queue) + " · " + pluralStringResource(R.plurals.songs, queue.size, thousands(queue.size)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, modifier = Modifier.weight(1f))
+                if (queue.size > first) TextAction(stringResource(R.string.queue_clear_upcoming), { player.clearUpcoming() }, color = Nb.soft)
             }
             // D-147: el modo de calidad de esta cola (máxima calidad, ahorrar datos, solo el teléfono…).
             if (queue.any { it.info != null }) Row(Modifier.padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 QueueModeChip(player, library)
                 val skipped = queue.count { it.blocked }
-                if (skipped > 0) Text(plural(skipped, "se salta", "se saltan"), fontSize = 11.sp, color = Nb.muted,
+                if (skipped > 0) Text(pluralStringResource(R.plurals.skipped, skipped, thousands(skipped)), fontSize = 11.sp, color = Nb.muted,
                     modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = "Sonando", editable = false, onCopy = pick) } }
-        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = "En camino", editable = false, onCopy = pick) }
+        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = stringResource(R.string.queue_on_the_way), editable = false, onCopy = pick) }
         if (userAdded.isNotEmpty()) {
-            item { QueueHeader("Agregadas por ti") }
+            item { QueueHeader(stringResource(R.string.queue_added_by_you)) }
             items(userAdded, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
         }
         if (rest.isNotEmpty()) {
-            item { QueueHeader(if (restFrom.isNullOrBlank()) "Después" else "Después, de $restFrom") }
+            item { QueueHeader(if (restFrom.isNullOrBlank()) stringResource(R.string.queue_after) else stringResource(R.string.queue_after_from, restFrom)) }
             items(rest, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
         }
         if (queue.size <= first) item {
-            Text("No sigue nada más. Desde la biblioteca: ⋮ › Agregar a la cola.", fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 12.dp))
+            Text(stringResource(R.string.queue_nothing_next), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -570,7 +575,7 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
     val now = i == player.index
     Row(
         Modifier.fillMaxWidth().alpha(if (t.blocked) .45f else 1f).clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg)
-            .clickable(onClickLabel = "Reproducir") { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
+            .clickable(onClickLabel = stringResource(R.string.play)) { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtImage(t.artPath, Modifier.size(38.dp), corner = 8.dp)
@@ -583,20 +588,20 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
             // La copia que suena (D-147): se toca para elegir otra, solo para esta vez.
             t.info?.let { p ->
                 val pinned = t.rule?.pin != null && t.rule.pin == p.copy?.instanceId
-                Row(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Elegir otra copia de ${m?.title ?: t.name}") { onCopy(t) }
+                Row(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.queue_pick_copy, m?.title ?: t.name)) { onCopy(t) }
                     .padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     p.copy?.let { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(if (c.offline) SourceKind.LOCAL else c.sourceKind))) }
                     if (pinned) Icon(LineIcons.Lock, "fijada", tint = Nb.soft, modifier = Modifier.size(11.dp))
-                    Text(if (t.blocked) "Sin copia en el teléfono · se salta" else copyLine(p).orEmpty(), fontFamily = Mono, fontSize = 10.sp,
+                    Text(if (t.blocked) stringResource(R.string.queue_no_phone_copy) else copyLine(p).orEmpty(), fontFamily = Mono, fontSize = 10.sp,
                         color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(11.dp))
                 }
             }
         }
         if (editable) {
-            IconTap(LineIcons.Up, "Subir ${m?.title ?: t.name}", { player.moveInQueue(t, i - 1) }, tint = if (i > first) Nb.soft else Nb.surface2)
-            IconTap(LineIcons.Down, "Bajar ${m?.title ?: t.name}", { player.moveInQueue(t, i + 1) }, tint = if (i < last) Nb.soft else Nb.surface2)
-            IconTap(LineIcons.Close, "Quitar ${m?.title ?: t.name} de la cola", { player.removeFromQueue(t) }, tint = Nb.muted)
+            IconTap(LineIcons.Up, stringResource(R.string.queue_move_up, m?.title ?: t.name), { player.moveInQueue(t, i - 1) }, tint = if (i > first) Nb.soft else Nb.surface2)
+            IconTap(LineIcons.Down, stringResource(R.string.queue_move_down, m?.title ?: t.name), { player.moveInQueue(t, i + 1) }, tint = if (i < last) Nb.soft else Nb.surface2)
+            IconTap(LineIcons.Close, stringResource(R.string.queue_remove, m?.title ?: t.name), { player.removeFromQueue(t) }, tint = Nb.muted)
         } else {
             t.info?.durationMs?.takeIf { it > 0 }?.let { Text(Player.time(it / 1000.0), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, modifier = Modifier.padding(end = 12.dp)) }
         }
@@ -611,12 +616,12 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
     val track = player.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { SubpageHeader("Ruta de señal", onBack, subtitle = "Del archivo al oído") }
+        item { SubpageHeader(stringResource(R.string.signal_path), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
         item { SignalPathCard(player.path, track?.let(::origin)) }
         item { BitPerfectCard(player) }
         if (track != null) item {
             NbCard(spacing = 6.dp) {
-                Text("Archivo", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Text(stringResource(R.string.file), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                 Text(origin(track), fontSize = 13.sp, color = Nb.soft)
                 track.info?.copy?.takeIf { it.sourceKind != SourceKind.TIDAL }?.let { c ->
                     Text(c.path.substringAfterLast('/'), fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
@@ -624,7 +629,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
                 }
                 player.gaplessNext?.let { g ->
                     if (player.playing) Text(
-                        if (g) "La siguiente se encadena sin pausa (gapless)." else "La siguiente tiene otro formato: la salida se reabre entre ambas.",
+                        if (g) stringResource(R.string.gapless_yes) else stringResource(R.string.gapless_no),
                         color = if (g) Nb.good else Nb.muted, fontSize = 12.sp,
                     )
                 }
@@ -633,8 +638,8 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
         item {
             NbCard(spacing = 4.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Volumen", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                    TextAction("Salidas ›", onOutputs)
+                    Text(stringResource(R.string.volume), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+                    TextAction(stringResource(R.string.outputs_link), onOutputs)
                 }
                 VolumeSlider(player)
             }
@@ -643,7 +648,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
 }
 
 /**
- * "Hacerlo bit-perfect" (D-158): con un DAC USB, apaga lo que cambia la señal (ecualizador, crossfeed, balance,
+ * stringResource(R.string.bp_title) (D-158): con un DAC USB, apaga lo que cambia la señal (ecualizador, crossfeed, balance,
  * ReplayGain) y pide la salida exclusiva, con Deshacer. El modo de volumen no se toca: pasarlo a "solo el DAC" con un DAC
  * que no acepta volumen por USB dejaría la música al máximo.
  */
@@ -654,27 +659,27 @@ private fun BitPerfectCard(player: Player) {
     if (!usb) return
     val d = player.dsp
     val changes = buildList {
-        if (d.eqActive) add("Apagar el ecualizador")
-        if (d.crossfeed > 0) add("Apagar el crossfeed")
-        if (d.balance != 0.0) add("Centrar el balance")
-        if (player.rgMode != Player.RgMode.OFF) add("Apagar ReplayGain")
-        if (player.output != Player.Output.EXCLUSIVE) add("Salida exclusiva (las otras apps suenan por el teléfono)")
+        if (d.eqActive) add(stringResource(R.string.bp_eq_off))
+        if (d.crossfeed > 0) add(stringResource(R.string.bp_crossfeed_off))
+        if (d.balance != 0.0) add(stringResource(R.string.bp_center_balance))
+        if (player.rgMode != Player.RgMode.OFF) add(stringResource(R.string.bp_rg_off))
+        if (player.output != Player.Output.EXCLUSIVE) add(stringResource(R.string.bp_exclusive))
     }
     val restore = undo
     if (restore != null) {
         NbCard(spacing = 6.dp) {
-            Text("Listo: la ruta quedó sin cambios a la señal.", fontSize = 13.sp, color = Nb.text)
-            Actions { TextAction("Deshacer", { restore(); undo = null }) }
+            Text(stringResource(R.string.bp_done), fontSize = 13.sp, color = Nb.text)
+            Actions { TextAction(stringResource(R.string.undo), { restore(); undo = null }) }
         }
         return
     }
     if (changes.isEmpty() || player.path?.level == Player.Level.PATH_BIT_PERFECT) return
     NbCard(spacing = 6.dp) {
-        Text("Hacerlo bit-perfect", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        Text(stringResource(R.string.bp_title), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
         changes.forEach { Text("· $it", fontSize = 13.sp, color = Nb.soft, lineHeight = 18.sp) }
-        Text("El volumen no cambia: si es digital, manéjalo en el DAC desde Salidas.", fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp)
+        Text(stringResource(R.string.bp_volume_note), fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp)
         Actions {
-            TextAction("Aplicar", {
+            TextAction(stringResource(R.string.apply), {
                 val before = Triple(d, player.rgMode, player.output)
                 player.updateDsp(d.copy(eqOn = false, crossfeed = 0, balance = 0.0))
                 if (player.rgMode != Player.RgMode.OFF) player.changeReplayGain(Player.RgMode.OFF)
@@ -758,9 +763,9 @@ internal fun VolumeSlider(player: Player) {
 @Composable
 internal fun SignalPathCard(path: Player.Path?, source: String? = null) {
     NbCard(spacing = 10.dp) {
-        Text("Ruta de señal", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        Text(stringResource(R.string.signal_path), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
         if (path == null) {
-            Text("Aparece al reproducir: muestra cada paso desde el archivo hasta el DAC.", color = Nb.soft, fontSize = 13.sp)
+            Text(stringResource(R.string.signal_path_empty), color = Nb.soft, fontSize = 13.sp)
             return@NbCard
         }
         // Pasos con nombres claros (D-158): la fuente primero y cada paso del motor con el nombre de su etapa.
