@@ -67,4 +67,20 @@
     <string name="setup_logo">Nimbeat logo</string>
     <string name="notification_like">Like</string>
     <string name="notification_unlike">Remove from liked songs</string>
+    <!-- Navegación y minirreproductor (E9) -->
+    <string name="tab_home">Home</string>
+    <string name="tab_library">Library</string>
+    <string name="tab_playing">Now playing</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_you">You</string>
+    <string name="open_playing">Open Now playing</string>
+    <string name="close_playing">Close Now playing</string>
+    <string name="mini_idle">Nothing playing · What shall we play?</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="sound_chip">Sound: %1$s</string>
+    <string name="download_started">Downloading for offline listening.</string>
+    <string name="download_removed">Download removed.</string>
+    <string name="tidal_play_failed">Couldn\'t play from Tidal: %1$s</string>
+    <string name="tidal_no_tracks">Tidal didn\'t return these songs (signed out or offline?).</string>
 </resources>

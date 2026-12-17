@@ -52,6 +52,8 @@ import app.nimbeat.library.Library
 import app.nimbeat.player.Player
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import app.nimbeat.R
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,12 +67,12 @@ object IncomingLink {
  * Los destinos (D-153): 4 en el menú (Inicio, Biblioteca, Buscar y Tú, donde viven los ajustes). Reproduciendo no va
  * en el menú: es una capa que se abre desde el minirreproductor y se cierra con Atrás.
  */
-enum class MainTab(val label: String, val icon: ImageVector, val inMenu: Boolean = true) {
-    HOME("Inicio", LineIcons.Home),
-    LIBRARY("Biblioteca", LineIcons.Library),
-    PLAYING("Reproduciendo", LineIcons.Playing, inMenu = false),
-    SEARCH("Buscar", LineIcons.Search),
-    SETTINGS("Tú", LineIcons.You),
+enum class MainTab(@androidx.annotation.StringRes val label: Int, val icon: ImageVector, val inMenu: Boolean = true) {
+    HOME(R.string.tab_home, LineIcons.Home),
+    LIBRARY(R.string.tab_library, LineIcons.Library),
+    PLAYING(R.string.tab_playing, LineIcons.Playing, inMenu = false),
+    SEARCH(R.string.tab_search, LineIcons.Search),
+    SETTINGS(R.string.tab_you, LineIcons.You),
 }
 
 /**
@@ -180,6 +182,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     LaunchedEffect(shared) { shared?.let { nav.openLibrary(Page.Import(it)); IncomingLink.text.value = null } }
     BackHandler(enabled = nav.canGoBack) { nav.back() }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
     var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
     var infoFor by remember { mutableStateOf<app.nimbeat.library.SongDetails?>(null) }
@@ -222,7 +225,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 scope.launch {
                     val tracks = withContext(Dispatchers.IO) { ids.mapNotNull(library.dao::track) }
                     if (on) library.downloads.enqueue(tracks) else library.downloads.remove(tracks)
-                    player.notify(if (on) "Descargando para escuchar sin conexión." else "Descarga quitada.")
+                    player.notify(context.getString(if (on) R.string.download_started else R.string.download_removed))
                 }
             },
             // Los datos se leen antes de abrir el diálogo: se abre ya completo.
@@ -237,10 +240,10 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {   // un fallo inesperado avisa; no cierra la app
-                        player.notify("No se pudo reproducir desde Tidal: ${e.message ?: e.javaClass.simpleName}")
+                        player.notify(context.getString(R.string.tidal_play_failed, e.message ?: e.javaClass.simpleName))
                         return@launch
                     }
-                    if (tracks.isEmpty()) { player.notify("Tidal no entregó estas canciones (¿sesión cerrada o sin conexión?)."); return@launch }
+                    if (tracks.isEmpty()) { player.notify(context.getString(R.string.tidal_no_tracks)); return@launch }
                     when (mode) {
                         QueueMode.PLAY -> player.setQueue(tracks, first.coerceAtMost(tracks.lastIndex))
                         QueueMode.SHUFFLE -> player.setQueue(tracks.shuffled(), 0)
@@ -296,7 +299,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     else Column {
                         // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
                         // Sonando algo, ⌄ va en la fila de "Reproduciendo desde"; sin nada, en su propia fila.
-                        if (player.current == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, "Cerrar Reproduciendo", nav::back, tint = Nb.soft) }
+                        if (player.current == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, stringResource(R.string.close_playing), nav::back, tint = Nb.soft) }
                         PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) } }
@@ -365,8 +368,9 @@ internal fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
 
 @Composable
 private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val label = stringResource(t.label)
     Column(
-        modifier.clickable(role = Role.Tab, onClickLabel = t.label, onClick = onClick).semantics { selected = on },
+        modifier.clickable(role = Role.Tab, onClickLabel = label, onClick = onClick).semantics { selected = on },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Box(
@@ -375,7 +379,7 @@ private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -
             contentAlignment = Alignment.Center,
         ) { Icon(t.icon, null, tint = if (on) Nb.text else Nb.muted, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.height(3.dp))
-        FitText(t.label, 11.sp, if (on) Nb.text else Nb.muted, if (on) FontWeight.Bold else FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
+        FitText(label, 11.sp, if (on) Nb.text else Nb.muted, if (on) FontWeight.Bold else FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }
 
@@ -392,18 +396,18 @@ internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () ->
     val t = player.current
     if (t == null) {
         Row(
-            pill.clickable(onClickLabel = "Abrir Reproduciendo", onClick = onOpen).testTag("miniplayer").padding(horizontal = 16.dp, vertical = 12.dp),
+            pill.clickable(onClickLabel = stringResource(R.string.open_playing), onClick = onOpen).testTag("miniplayer").padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(LineIcons.Shuffle, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
-            Text("Nada sonando · ¿Qué escuchamos?", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
+            Text(stringResource(R.string.mini_idle), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         return
     }
     val m = player.meta[t.uri] ?: t.tags
     Row(
-        pill.clickable(onClickLabel = "Abrir Reproduciendo", onClick = onOpen).testTag("miniplayer").padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        pill.clickable(onClickLabel = stringResource(R.string.open_playing), onClick = onOpen).testTag("miniplayer").padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ArtImage(t.artPath, Modifier.size(44.dp), corner = 22.dp)
@@ -414,7 +418,7 @@ internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () ->
         }
         SoundChip(player, onPicker)
         val playingNow = player.playing && !player.paused
-        IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, if (playingNow) "Pausa" else "Reproducir",
+        IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, stringResource(if (playingNow) R.string.pause else R.string.play),
             { if (!player.busy) player.togglePause() })
     }
 }
@@ -428,7 +432,7 @@ internal fun SoundChip(player: Player, onClick: () -> Unit) {
     val level = player.path?.level
     val name = player.target?.let(player::nameOf) ?: player.deviceLabel
     val dot = level?.let { toneColor(it.tone) } ?: Nb.muted
-    val label = "Sonido: $name" + (level?.let { ", ${it.label}" } ?: "")
+    val label = stringResource(R.string.sound_chip, name) + (level?.let { ", ${it.label}" } ?: "")
     Box(
         Modifier.height(48.dp).clip(RoundedCornerShape(24.dp))
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)

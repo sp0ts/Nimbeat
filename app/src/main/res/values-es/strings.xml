@@ -67,4 +67,20 @@
     <string name="setup_logo">Logo de Nimbeat</string>
     <string name="notification_like">Me gusta</string>
     <string name="notification_unlike">Quitar de Me gusta</string>
+    <!-- Navegación y minirreproductor (E9) -->
+    <string name="tab_home">Inicio</string>
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_playing">Reproduciendo</string>
+    <string name="tab_search">Buscar</string>
+    <string name="tab_you">Tú</string>
+    <string name="open_playing">Abrir Reproduciendo</string>
+    <string name="close_playing">Cerrar Reproduciendo</string>
+    <string name="mini_idle">Nada sonando · ¿Qué escuchamos?</string>
+    <string name="play">Reproducir</string>
+    <string name="pause">Pausa</string>
+    <string name="sound_chip">Sonido: %1$s</string>
+    <string name="download_started">Descargando para escuchar sin conexión.</string>
+    <string name="download_removed">Descarga quitada.</string>
+    <string name="tidal_play_failed">No se pudo reproducir desde Tidal: %1$s</string>
+    <string name="tidal_no_tracks">Tidal no entregó estas canciones (¿sesión cerrada o sin conexión?).</string>
 </resources>

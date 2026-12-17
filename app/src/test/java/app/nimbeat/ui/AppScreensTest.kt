@@ -61,7 +61,8 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+// Las pantallas se prueban en español (D-152: inglés por defecto); el asistente, en inglés.
+@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class AppScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -868,7 +869,7 @@ class AppScreensTest {
     }
 
     /** Tableta u horizontal (3d): el menú pasa a un riel y el reproductor a dos columnas. */
-    @Config(qualifiers = "w900dp-h600dp-land-mdpi")
+    @Config(qualifiers = "es-w900dp-h600dp-land-mdpi")
     @Test fun tabletLayout() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
@@ -886,7 +887,8 @@ class AppScreensTest {
         shot("32-tableta-reproductor")
     }
 
-    /** D-154: el asistente de primer inicio, paso a paso, sin fuentes (aparece solo). */
+    /** D-154: el asistente de primer inicio, paso a paso, sin fuentes (aparece solo). En inglés, el idioma por defecto. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
     @Test fun setupWizard() {
         val library = Library(compose.activity, "clave", MemoryCredentials())
         val player = Player(compose.activity)
@@ -913,6 +915,10 @@ class AppScreensTest {
         shot("85-asistente-resumen")
         tap("Start listening")
         assertEquals(true, ui.setupDone)
+        // E9: el menú y el minirreproductor también en inglés.
+        see("Home"); see("Library"); see("Search"); see("You")
+        seeSome("Nothing playing")
+        shot("86-menu-en-ingles")
         ui.changeThemeMode(ThemeMode.SYSTEM)
     }
 
