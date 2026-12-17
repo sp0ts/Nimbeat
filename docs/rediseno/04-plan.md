@@ -27,7 +27,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 |---|---|---|
 | F0 | Datos de prueba iguales al prototipo | Hecha (2026-12-17) |
 | F1 | Tokens, malla, tipografía, colores por fuente | Hecha (2026-12-17) |
-| F2 | Íconos | Pendiente |
+| F2 | Íconos | Hecha (2026-12-17) |
 | F3 | Componentes | Pendiente |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Pendiente |
 | F5 | Home | Pendiente |
@@ -69,6 +69,14 @@ y `Modifier.nbGlass`: 20 dp, sin ruido, vidrio al 90 % sin blur en Android 9–1
 (migración Room 13→14) se asigna al arrancar o al aparecer una fuente nueva, y `Nb.sourceColor(source)` es el único
 resolutor en nube, chips, filas, copias y fuentes. Pruebas: `FidelityTokensTest`, `CoverColorTest`, `SourceColorsTest`,
 `SourceColorsMigrationTest`. Muestrario: `fidelidad/laminas/etapa-01/tokens-{light,dark}.jpg`. Decisiones: D-178.
+
+**Fidelidad · F2 (2026-12-17).** `FidelityIconVectors.kt` se genera desde `iconos.json` (44 vectores, viewBox 24,
+trazo 1,8, relleno solo donde el JSON dice `currentColor`, trazo 3 en `more` y `drag`; `circle` y `rect` pasan a
+paths equivalentes). `LineIcons` y `TransportIcons` conservan sus nombres y delegan en esos vectores y en
+`FidelityAppIcons`, con los 18 iconos propios redibujados en el mismo lenguaje: Settings, Network, Speaker,
+RepeatOne, Up, Edit, Sort, Note, Image, Minus, Share, Unified, HiRes, DsdBars, Disc, Tidal, Dice y Stop. Lámina
+comparativa: `fidelidad/laminas/etapa-02/iconos.png`; pruebas: `FidelityIconsTest`, `FidelityIconsShotTest`.
+Decisión: D-179.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 
