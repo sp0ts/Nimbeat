@@ -65,4 +65,6 @@
     <string name="setup_card_dismiss">Dismiss</string>
     <string name="setup_run_again">Run setup again</string>
     <string name="setup_logo">Nimbeat logo</string>
+    <string name="notification_like">Like</string>
+    <string name="notification_unlike">Remove from liked songs</string>
 </resources>

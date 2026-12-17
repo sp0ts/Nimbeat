@@ -201,7 +201,28 @@ class AutoBrowser(private val library: Library) {
 
 /** El puente entre la sesión de Media3 y [AutoBrowser]: cada pedido se responde fuera del hilo principal. */
 @OptIn(UnstableApi::class)
-class AutoLibraryCallback(private val browser: AutoBrowser, private val play: suspend (List<Long>, Int) -> Unit) : MediaLibrarySession.Callback {
+class AutoLibraryCallback(
+    private val browser: AutoBrowser,
+    /** Comandos propios de la sesión (Me gusta en la notificación, D-164) y qué hacer con cada uno. */
+    private val custom: Map<androidx.media3.session.SessionCommand, () -> Unit> = emptyMap(),
+    private val play: suspend (List<Long>, Int) -> Unit,
+) : MediaLibrarySession.Callback {
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        val base = super.onConnect(session, controller)
+        if (custom.isEmpty() || !base.isAccepted) return base
+        val commands = base.availableSessionCommands.buildUpon().apply { custom.keys.forEach { add(it) } }.build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(commands).setAvailablePlayerCommands(base.availablePlayerCommands).build()
+    }
+
+    override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
+                                 customCommand: androidx.media3.session.SessionCommand, args: Bundle): ListenableFuture<androidx.media3.session.SessionResult> {
+        val action = custom.entries.firstOrNull { it.key.customAction == customCommand.customAction }?.value
+            ?: return super.onCustomCommand(session, controller, customCommand, args)
+        action()
+        return com.google.common.util.concurrent.Futures.immediateFuture(androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS))
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun <T> io(block: suspend () -> T): ListenableFuture<T> {
