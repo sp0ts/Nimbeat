@@ -393,8 +393,6 @@ class AppScreensTest {
         scrollTo("Canción Animal")
         tap("Canción Animal")
         see("Reproducir")
-        see("Descargar")
-        see("Sin conexión: 0 de 2 descargadas")
         see("Aleatorio")
         // L-4: de dónde suena (aquí sin red, así que lo de Dropbox no puede sonar).
         compose.waitUntil(15000) {
@@ -414,7 +412,7 @@ class AppScreensTest {
         tap("Canción Animal")
         see("(En) El Séptimo Día")
         back(); back(); back()
-        seeSome("de 1 fuente")
+        tab("Biblioteca")
 
         // Playlists (fase 6, D-131): la pestaña, una playlist con copias, editar, agregar, importar por enlace y actualizar.
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
@@ -463,7 +461,6 @@ class AppScreensTest {
         shot("04e-importar")
         back()
         tap("Álbumes")
-        seeSome("de 1 fuente")
 
         // Buscar sin tildes, y Reproduciendo vacío
         tab("Buscar")

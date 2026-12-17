@@ -873,6 +873,8 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                             DropdownMenuItem({ Text(str(R.string.add_to_playlist), color = Nb.text) }, { albumMenu = false; actions.addToPlaylist(ids) })
                             DropdownMenuItem({ Text(str(R.string.lib_play_modes), color = Nb.text) }, { albumMenu = false; modes = true })
                             if (cloudTracks.isNotEmpty()) {
+                                DropdownMenuItem({ Text(str(R.string.lib_offline_x, downloaded, cloudTracks.size) +
+                                    if (dl.active) str(R.string.lib_dot_downloading) else "", color = Nb.muted) }, { albumMenu = false })
                                 DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { albumMenu = false; downloadAsk = true })
                                 if (downloaded > 0) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) },
                                     { albumMenu = false; library.downloads.remove(cloudTracks) })
@@ -883,8 +885,6 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                 PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
                 if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudTracks.map { it.id }, library.downloadQuality,
                     onClose = { downloadAsk = false })
-                if (cloudTracks.isNotEmpty() && (downloaded > 0 || dl.active)) Text(str(R.string.lib_offline_x, downloaded, cloudTracks.size) + if (dl.active) str(R.string.lib_dot_downloading) else "",
-                    color = Nb.muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
             }
         }
