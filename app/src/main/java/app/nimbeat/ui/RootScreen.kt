@@ -254,6 +254,17 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         Nb.tint = if (!ui.coverColor || art == null) null
             else withContext(Dispatchers.Default) { runCatching { CoverColor.tintFor(art, Nb.palette.bg) }.getOrNull() }
     }
+    // Asistente de primer inicio (D-154): solo sin fuentes y sin haberlo terminado. Quien actualiza con fuentes ya
+    // configuradas no lo ve.
+    LaunchedEffect(Unit) {
+        if (ui.setupDone) return@LaunchedEffect
+        val none = withContext(Dispatchers.IO) { library.dao.sourceRows().first().isEmpty() }
+        if (none) ui.openSetup() else if (ui.setupStep == 0) ui.finishSetup()
+    }
+    if (ui.setupOpen) {
+        SetupWizard(library, player, ui, onAddSources = { ui.hideSetup(); nav.openSettings(SettingsPage.Sources) })
+        return
+    }
     CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui)) {
     AmbientBackground(Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {

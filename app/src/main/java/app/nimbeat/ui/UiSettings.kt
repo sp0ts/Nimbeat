@@ -42,6 +42,59 @@ class UiSettings(context: Context) {
 
     init { Nb.palette = Palettes.byId(paletteId); Nb.mode = themeMode }
 
+    /** Perfil elegido en el asistente (D-154); null si nunca se eligió. */
+    var profile by mutableStateOf(prefs.getString("profile", null)?.let { runCatching { ListenerProfile.valueOf(it) }.getOrNull() })
+        private set
+
+    /** El asistente de primer inicio ya se terminó o se descartó (D-154). */
+    var setupDone by mutableStateOf(prefs.getBoolean("setupDone", false))
+        private set
+
+    /** Paso guardado del asistente: se retoma desde aquí (D-154). */
+    var setupStep by mutableStateOf(prefs.getInt("setupStep", 0))
+        private set
+
+    /** El asistente está en pantalla (no se guarda: al abrir la app se decide de nuevo). */
+    var setupOpen by mutableStateOf(false)
+        private set
+
+    /** Se abrió desde Tú › Acerca de para repetirlo: termina en "Guardar cambios". */
+    var setupRerun by mutableStateOf(false)
+        private set
+
+    fun changeProfile(v: ListenerProfile) {
+        profile = v
+        prefs.edit().putString("profile", v.name).apply()
+    }
+
+    fun openSetup(rerun: Boolean = false) {
+        setupRerun = rerun
+        if (rerun) changeSetupStep(1)
+        setupOpen = true
+    }
+
+    /** Ocultarlo un momento para agregar fuentes; Inicio ofrece seguir. */
+    fun hideSetup() { setupOpen = false }
+
+    fun changeSetupStep(step: Int) {
+        setupStep = step
+        prefs.edit().putInt("setupStep", step).apply()
+    }
+
+    /** Cerrar sin terminar: Inicio muestra "Termina de configurar" (salvo al repetirlo desde Ajustes). */
+    fun pauseSetup() {
+        setupOpen = false
+        if (setupRerun) finishSetup()
+    }
+
+    fun finishSetup() {
+        setupOpen = false
+        setupRerun = false
+        setupDone = true
+        prefs.edit().putBoolean("setupDone", true).putInt("setupStep", 0).apply()
+        setupStep = 0
+    }
+
     fun changeThemeMode(v: ThemeMode) {
         themeMode = v
         Nb.mode = v
@@ -89,3 +142,6 @@ class UiSettings(context: Context) {
         prefs.edit().putBoolean("artistsPerTrack", v).apply()
     }
 }
+
+/** Perfil de quien escucha (D-154): solo cambia los valores de partida, nunca quita opciones. */
+enum class ListenerProfile { AUDIOPHILE, ESSENTIAL }

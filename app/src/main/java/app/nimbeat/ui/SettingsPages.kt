@@ -366,14 +366,16 @@ internal fun MonoBlock(text: String) {
 // ---------------------------------------------------------------- Acerca de
 
 @Composable
-internal fun AboutPage(onBack: () -> Unit) {
+internal fun AboutPage(onBack: () -> Unit, onSetup: () -> Unit = {}) {
     SubPage("Acerca de", onBack) {
         item {
             NbCard {
+                NimbeatLogo(Modifier.size(56.dp))
                 Text("Nimbeat", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                 Text(BuildConfig.VERSION_NAME, fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
                 Text("Reproductor para tu música del teléfono y la nube, con salida bit-perfect a DAC USB y DSD.",
                     fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+                Actions { TextAction(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.setup_run_again), onSetup) }
             }
         }
         item { SectionLabel("Licencias de terceros", Modifier.padding(top = 4.dp)) }

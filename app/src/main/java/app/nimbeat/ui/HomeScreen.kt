@@ -78,6 +78,7 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
                 OutputChip(player) { nav.openSettings(SettingsPage.Outputs) }
             }
         }
+        if (!ui.setupDone) item { Box(Modifier.padding(top = 12.dp)) { FinishSetupCard(ui) } }
         player.current?.let { t ->
             item {
                 SectionLabel("Sonando ahora")

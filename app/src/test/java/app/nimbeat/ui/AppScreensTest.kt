@@ -241,7 +241,7 @@ class AppScreensTest {
             ))) {}
         }
         val player = Player(context)
-        val ui = UiSettings(context)
+        val ui = UiSettings(context).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
 
         // Inicio y Biblioteca
@@ -537,7 +537,7 @@ class AppScreensTest {
                 tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
             runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.tidal.sync() }
             val player = Player(context)
-            val ui = UiSettings(context)
+            val ui = UiSettings(context).apply { finishSetup() }
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
 
             tab("Biblioteca")
@@ -637,7 +637,7 @@ class AppScreensTest {
     @Test fun playerScreen() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         val tracks = runBlocking {
             val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
             library.playablesOf(ids).map(::trackOf)
@@ -702,7 +702,7 @@ class AppScreensTest {
         try {
             val library = sampleLibrary(server.url("/api/").toString())
             val player = Player(compose.activity)
-            val ui = UiSettings(compose.activity)
+            val ui = UiSettings(compose.activity).apply { finishSetup() }
             val tracks = runBlocking {
                 val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
                 library.playablesOf(ids).map(::trackOf)
@@ -767,7 +767,7 @@ class AppScreensTest {
     @Test fun tabletLayout() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         see("PARA REDESCUBRIR")
         shot("30-tableta-inicio")
@@ -785,7 +785,7 @@ class AppScreensTest {
     @Test fun searchKeepsItsQueryAfterBack() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Buscar")
         compose.onNode(hasSetTextAction()).performTextInput("animal")
@@ -801,7 +801,7 @@ class AppScreensTest {
     @Test fun songInfoAndSingleDownload() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Buscar")
         compose.onNode(hasSetTextAction()).performTextInput("animal")
@@ -833,7 +833,7 @@ class AppScreensTest {
     @Test fun serverAndNetworkPages() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
         tap("Fuentes y cuentas")
@@ -861,7 +861,7 @@ class AppScreensTest {
     @Test fun directProbePage() {
         val library = sampleLibrary()
         val player = Player(compose.activity)
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
         scrollTo("Diagnóstico")
@@ -890,7 +890,7 @@ class AppScreensTest {
         val sbc = app.nimbeat.player.BtCodecs.Config(B.SBC, m(44_100, 48_000), 0x1, 0x3, 0)
         val current = app.nimbeat.player.BtCodecs.Config(B.LDAC, m(96_000), 0x2, 0x2, 1003L)
         player.bt.testStatus = { app.nimbeat.player.BtCodecs.Status(current, listOf(sbc, aac, ldac), listOf(sbc, aac, ldac)) }
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         compose.runOnUiThread {
             player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
@@ -920,7 +920,7 @@ class AppScreensTest {
         val library = sampleLibrary()
         val player = Player(compose.activity)
         player.quadDacPhone = true
-        val ui = UiSettings(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
         val audio = org.robolectric.Shadows.shadowOf(compose.activity.getSystemService(android.media.AudioManager::class.java))
         compose.runOnUiThread {
             audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()

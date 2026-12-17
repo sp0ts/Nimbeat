@@ -103,7 +103,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
             val probe = (context as? app.nimbeat.NimbeatApp)?.directProbe ?: remember { app.nimbeat.player.DirectProbeRunner(context) }
             DirectProbePage(probe, player, back)
         }
-        SettingsPage.About -> AboutPage(back)
+        SettingsPage.About -> AboutPage(back, onSetup = { ui.openSetup(rerun = true) })
         SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
     }
 }
