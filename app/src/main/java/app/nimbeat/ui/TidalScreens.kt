@@ -336,7 +336,7 @@ internal fun TidalTrackLine(library: Library, t: TTrack, number: Int?, cover: Bo
         // Mantener presionada: su información (D-144), aunque no esté disponible para reproducir.
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .combinedClickable(onClick = { if (!dim) onClick() }, onLongClickLabel = "Ver información",
-                onLongClick = { infoScope.launch { info = t to library.tidal.localTrackOf(t)?.let { library.songDetails(it) } } })
+                onLongClick = { infoScope.launch(kotlinx.coroutines.Dispatchers.Main) { info = t to library.tidal.localTrackOf(t)?.let { library.songDetails(it) } } })
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -229,7 +229,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 }
             },
             // Los datos se leen antes de abrir el diálogo: se abre ya completo.
-            info = { id -> scope.launch { infoFor = library.songDetails(id) } },
+            // Se vuelve al hilo principal para abrir el diálogo (en las pruebas, la corrutina seguía en el hilo de E/S).
+            info = { id -> scope.launch(kotlinx.coroutines.Dispatchers.Main) { infoFor = library.songDetails(id) } },
             downloadState = { id -> library.downloadState(id) },
             playTidal = { list, start, mode ->
                 scope.launch {
