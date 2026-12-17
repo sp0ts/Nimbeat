@@ -57,8 +57,9 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E8 hecha.** Fuentes con problemas primero, "+" en la cabecera, "Música descargada" arriba y "Almacenamiento",
   perfil visible y cambiable en Tú.
 - **E9 pendiente.** Solo el asistente, la notificación y los textos del sistema están en recursos (inglés y español).
-- **E10 casi hecha.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y
-  oscuro; pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de
-  Álbumes). **Falta:** la portada de la copia que suena en la notificación.
+- **E10 hecha.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y oscuro;
+  pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de Álbumes). La
+  notificación ya mostraba la portada de la copia que suena (`Player.loadMeta` usa la portada de esa copia) y no pone
+  la calidad en el campo del artista (O-3): no hizo falta cambiarla.
 - **E11 pendiente.** Pulido y auditoría en dispositivo.
 - Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.
