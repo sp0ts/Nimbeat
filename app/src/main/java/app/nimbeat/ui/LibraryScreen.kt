@@ -602,7 +602,7 @@ internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(a.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(plural(a.albums, "álbum", "álbumes") + " · " + plural(a.tracks, "canción", "canciones"), color = Nb.muted, fontSize = 12.sp)
+            Text(qty(R.plurals.albums, a.albums, thousands(a.albums)) + " · " + qty(R.plurals.songs, a.tracks, thousands(a.tracks)), color = Nb.muted, fontSize = 12.sp)
         }
     }
 }
@@ -718,7 +718,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                         artistId?.let { actions.open(Page.Artist(it, a.artist)) }
                     }.padding(horizontal = 6.dp, vertical = 2.dp))
                 val total = songs.sumOf { it.durationMs } / 60000
-                Text(listOfNotNull(a.year.takeIf { it > 0 }?.toString(), plural(songs.size, "canción", "canciones"), total.takeIf { it > 0 }?.let { "$it min" })
+                Text(listOfNotNull(a.year.takeIf { it > 0 }?.toString(), qty(R.plurals.songs, songs.size, thousands(songs.size)), total.takeIf { it > 0 }?.let { "$it min" })
                     .joinToString(" · "), color = Nb.soft, fontSize = 13.sp)
                 row?.let { r ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -802,7 +802,7 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
         full { SubpageHeader("", onBack) }
         full {
             ArtistHeader(library, page, row, albums + appears,
-                plural(albums.size, "álbum", "álbumes") + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else ""))
+                qty(R.plurals.albums, albums.size, thousands(albums.size)) + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else ""))
         }
         if (albums.isNotEmpty()) full {
             Actions {

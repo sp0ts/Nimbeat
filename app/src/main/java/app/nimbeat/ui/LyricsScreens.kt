@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -450,7 +452,7 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
         }
         val count = parsed.lines.count { it.text.isNotBlank() }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (count == 0) "Vacía" else plural(count, "línea", "líneas") + if (parsed.synced) " · sincronizada" else " · sin tiempos",
+            Text(if (count == 0) "Vacía" else qty(R.plurals.lines, count, thousands(count)) + if (parsed.synced) " · sincronizada" else " · sin tiempos",
                 fontSize = 12.sp, fontFamily = Mono, color = if (parsed.synced) Nb.good else Nb.soft, modifier = Modifier.weight(1f))
             if (text.isNotEmpty()) TextAction("Borrar todo", { text = "" }, color = Nb.soft)
         }

@@ -19,8 +19,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -64,7 +64,15 @@ import java.io.File
 // Las pantallas se prueban en español (D-152: inglés por defecto); el asistente, en inglés.
 @Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class AppScreensTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    /*
+     * Con el despachador por defecto de las pruebas (sin confinar), una corrutina de la UI que vuelve de
+     * withContext(IO) sigue en un hilo de fondo: compone o mide a la vez que el hilo principal y la CI fallaba a veces
+     * ("performMeasureAndLayout called during measure layout", diálogos creados fuera del hilo principal). Con
+     * StandardTestDispatcher vuelve al hilo principal, como en el teléfono. Por eso los desplazamientos van de a un
+     * paso y esperando (ver [scrollToNode]).
+     */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(effectContext = kotlinx.coroutines.test.StandardTestDispatcher())
 
     private class Fake(val files: Map<String, ByteArray>) : LibrarySource {
         override val concurrency = 1
@@ -137,20 +145,92 @@ class AppScreensTest {
         return true
     }
 
+    private val verticalList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+
+    /**
+     * Lleva lo que cumple [target] a la mitad de arriba de la lista vertical de la pantalla, arrastrando con el dedo y
+     * esperando entre pasos: primero hacia abajo y, al llegar al final, hacia arriba. No abajo, porque ahí lo tapan el
+     * minirreproductor y el menú; tampoco al borde de arriba, para que se vea el título de su tarjeta. performScrollToNode y performScrollTo de Compose no esperan entre pasos y, con
+     * StandardTestDispatcher, el desplazamiento queda en cola y no terminan nunca.
+     */
+    private fun scrollToNode(target: SemanticsMatcher): Boolean {
+        var down = true
+        repeat(120) {
+            compose.waitForIdle()
+            val list = compose.onAllNodes(verticalList).fetchSemanticsNodes().firstOrNull()
+            // Solo cuenta lo que se ve: la lista compone por adelantado filas que todavía no están en la pantalla.
+            val matches = compose.onAllNodes(target)
+            val found = matches.fetchSemanticsNodes().indices
+                .firstOrNull { runCatching { matches[it].isDisplayed() }.getOrDefault(false) }?.let { matches[it].fetchSemanticsNode() }
+            if (list == null) return found != null
+            val view = list.boundsInRoot
+            val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
+            val before = range.value()
+            val dy = if (found != null) {
+                val top = found.boundsInRoot.top
+                // Ya está en la mitad de arriba (o fuera de la lista, como un encabezado fijo): listo.
+                if (top >= view.top && found.boundsInRoot.bottom <= view.top + view.height * 0.6f) return true
+                (top - (view.top + view.height * 0.35f)).coerceIn(-view.height * 0.5f, view.height * 0.5f)
+            } else if (down) view.height * 0.5f else -view.height * 0.5f
+            drag(dy)
+            if (range.value() == before) {
+                if (found != null) return true   // no se puede mover más: queda donde está
+                if (down) down = false else return false
+            }
+        }
+        return false
+    }
+
+    /** Arrastra la lista vertical [dy] px hacia arriba (positivo) o hacia abajo, sin inercia. */
+    private fun drag(dy: Float) {
+        compose.onAllNodes(verticalList)[0].performTouchInput {
+            // El arrastre empieza a mover la lista recién pasado el umbral táctil: se suma para que se mueva dy.
+            val d = dy + Math.signum(dy) * viewConfiguration.touchSlop
+            val from = androidx.compose.ui.geometry.Offset(centerX, centerY + d / 2)
+            val to = androidx.compose.ui.geometry.Offset(centerX, centerY - d / 2)
+            // Se deja el dedo quieto antes de soltar: sin inercia, así el toque siguiente no la frena.
+            down(from)
+            for (k in 1..10) moveTo(from + (to - from) * (k / 10f), delayMillis = 16)
+            advanceEventTime(200)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+    }
+
+    /** Como [scrollToNode], y falla si no llega. */
+    private fun scrollToNodeOrFail(target: SemanticsMatcher) {
+        if (!scrollToNode(target)) throw AssertionError("No llego a $target")
+    }
+
+    /**
+     * Espera (hasta [ms]) a que se cumpla [done], dejando correr entre medio lo que la interfaz tiene pendiente (con
+     * StandardTestDispatcher las corrutinas de la UI avanzan solo así).
+     */
+    private fun waitFor(ms: Long = 15000, done: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (true) {
+            compose.waitForIdle()
+            if (done()) return
+            if (System.currentTimeMillis() > until) throw AssertionError("No se cumplió en $ms ms")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
+    }
+
+    /** Vuelve al principio de la lista de la pantalla. */
+    private fun scrollTop() {
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
+        compose.waitForIdle()
+    }
+
     /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
     private fun scrollTo(text: String, retry: (() -> Unit)? = null) {
         var retryLeft = retry
         var until = System.currentTimeMillis() + 15000
-        while (true) {
-            compose.waitForIdle()
-            // La lista vertical de la pantalla (no una fila horizontal de portadas que haya dentro).
-            val ok = runCatching {
-                compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))[0]
-                    .performScrollToNode(hasText(text))
-            }
-            if (ok.isSuccess) break
+        while (!scrollToNode(hasText(text))) {
             if (System.currentTimeMillis() > until) {
-                val r = retryLeft ?: throw ok.exceptionOrNull()!!
+                val r = retryLeft ?: throw AssertionError("No llego a \"$text\"")
                 retryLeft = null; r(); until = System.currentTimeMillis() + 15000
             }
             compose.mainClock.advanceTimeBy(50)   // el reloj de Compose en la prueba: deja correr lo que espera un cuadro
@@ -395,7 +475,7 @@ class AppScreensTest {
         shot("07-ajustes")
         scrollTo("La app".uppercase())
         shot("08-ajustes-abajo")
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Fuentes y cuentas"))
+        scrollToNodeOrFail(hasText("Fuentes y cuentas"))
         tap("Fuentes y cuentas")
         see("Dropbox · Música")
         see("/Musica/Libreria")
@@ -415,7 +495,7 @@ class AppScreensTest {
         )
         pages.forEachIndexed { i, (page, inside) ->
             val node = hasText(page) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-            compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(node)
+            scrollToNodeOrFail(node)
             compose.onAllNodes(node)[0].performClick()
             compose.waitForIdle()
             see(inside)
@@ -425,7 +505,7 @@ class AppScreensTest {
 
         // Ecualizador (fase 5, D-126): preset, bandas, crossfeed; y ReplayGain en Reproducción.
         val eqNode = hasText("Ecualizador") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(eqNode)
+        scrollToNodeOrFail(eqNode)
         compose.onAllNodes(eqNode)[0].performClick()
         compose.waitForIdle()
         scrollTo("Presets")
@@ -436,8 +516,7 @@ class AppScreensTest {
         scrollTo("Bandas")
         tap("15")
         org.junit.Assert.assertEquals(app.nimbeat.player.Eq.Kind.G15, player.dsp.preset.kind)
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
-        compose.waitForIdle()
+        scrollTop()
         shot("14b-ecualizador")
         scrollTo("Crossfeed")
         scrollTo("Medio")   // los selectores miden 44 dp (E11): el botón queda más abajo
@@ -451,7 +530,7 @@ class AppScreensTest {
         shot("14c-ecualizador-parametrico")
         back()
         val rep = hasText("Reproducción") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(rep)
+        scrollToNodeOrFail(rep)
         compose.onAllNodes(rep)[0].performClick()
         compose.waitForIdle()
         scrollTo("Automático")
@@ -471,7 +550,7 @@ class AppScreensTest {
         }
         idleMain()
         val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
         see("BLUETOOTH")
@@ -514,7 +593,7 @@ class AppScreensTest {
         back()
 
         // El buscador de ajustes lleva a la página
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
+        scrollTop()
         compose.onNode(hasSetTextAction()).performTextInput("dsd")
         see("DSD nativo o DoP")
         shot("19-buscar-ajuste")
@@ -644,7 +723,7 @@ class AppScreensTest {
             assertEquals(true, player.message!!.startsWith("No se pudo abrir \"Bocanada\""))
 
             tab("Tú")
-            compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
+            scrollTop()
             tap("Fuentes y cuentas")
             scrollTo("Tidal")
             tap("Opciones")
@@ -1025,8 +1104,8 @@ class AppScreensTest {
         confirm[confirm.fetchSemanticsNodes().size - 1].performClick()
         compose.waitForIdle()
         // Se pusieron en la cola (aquí no hay Dropbox de verdad: se dan por bajadas en Máxima a mano).
-        compose.waitUntil(15000) { library.downloads.state.value.let { it.queued > 0 || it.failed > 0 } }
-        compose.waitUntil(30000) { library.downloads.state.value.queued == 0 }
+        waitFor { library.downloads.state.value.let { it.queued > 0 || it.failed > 0 } }
+        waitFor(30000) { library.downloads.state.value.queued == 0 }
         val cache = compose.activity.cacheDir
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             library.dao.allTracks().first().forEach { t ->
@@ -1048,7 +1127,7 @@ class AppScreensTest {
         // Ajustes › Descargas: elegir Bajo espacio ofrece pasar lo descargado.
         tab("Tú")
         val node = hasText("Almacenamiento") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(node)
+        scrollToNodeOrFail(node)
         compose.onAllNodes(node)[0].performClick()
         compose.waitForIdle()
         see("Calidad de las descargas")
@@ -1131,7 +1210,7 @@ class AppScreensTest {
         }
         tab("Tú")
         val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
         tap("Sony WH-1000XM4")
@@ -1165,7 +1244,7 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
         val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
+        scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
         see("CON CABLE")

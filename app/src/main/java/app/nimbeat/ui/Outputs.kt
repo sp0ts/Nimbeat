@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -93,24 +95,24 @@ private fun sectionsOf(player: Player): List<OutSection> {
     fun local(kind: Player.LocalKind, icon: ImageVector) = player.localOutputs.filter { it.kind == kind }.map { o ->
         val live = player.target == null && player.localKey == o.key
         val detail = when {
-            !o.connected -> "Sin conectar"
-            live && kind == Player.LocalKind.USB && o.key == player.deviceKey -> "Suena aquí · ${player.output.label}"
-            live -> "Suena aquí"
-            kind == Player.LocalKind.USB -> "Conectado"
+            !o.connected -> str(R.string.out_not_connected)
+            live && kind == Player.LocalKind.USB && o.key == player.deviceKey -> str(R.string.out_playing_here_mode, player.output.label)
+            live -> str(R.string.out_playing_here)
+            kind == Player.LocalKind.USB -> str(R.string.out_connected)
             else -> kind.label
         }
         OutItem(o.key, player.nameOf(o), detail, live, icon)
     }
     val net = remoteList(player).map { d ->
-        OutItem(d.id, player.nameOf(d), if (player.target?.id == d.id) "${d.kind.label} · suena aquí" else listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "),
+        OutItem(d.id, player.nameOf(d), if (player.target?.id == d.id) str(R.string.out_kind_playing_here, d.kind.label) else listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "),
             player.target?.id == d.id, if (d.kind == RemoteDevice.Kind.CAST) LineIcons.Cast else LineIcons.Speaker)
     }
     return listOf(
-        OutSection("usb", "DAC USB", local(Player.LocalKind.USB, LineIcons.Dac)),
+        OutSection("usb", str(R.string.out_usb_dac), local(Player.LocalKind.USB, LineIcons.Dac)),
         OutSection("bt", "Bluetooth", local(Player.LocalKind.BLUETOOTH, LineIcons.Volume)),
-        OutSection("wired", "Con cable", local(Player.LocalKind.WIRED, LineIcons.Volume)),
-        OutSection("speaker", "Altavoz", local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
-        OutSection("net", "En tu red", net),
+        OutSection("wired", str(R.string.out_wired), local(Player.LocalKind.WIRED, LineIcons.Volume)),
+        OutSection("speaker", str(R.string.out_speaker), local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
+        OutSection("net", str(R.string.out_network), net),
     )
 }
 
@@ -130,7 +132,7 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val current = chosen ?: player.target?.id ?: player.localKey
     val sections = sectionsOf(player)
-    SubPage("Salidas", onBack, step = "07", stepColor = Nb.good, subtitle = "Dónde suena Nimbeat y cómo llega el sonido. Cada DAC recuerda sus ajustes.") {
+    SubPage(str(R.string.outputs), onBack, step = "07", stepColor = Nb.good, subtitle = str(R.string.out_subtitle)) {
         sections.forEach { sec ->
             if (sec.items.isEmpty() && sec.id != "net") return@forEach
             val folded = sec.id in player.foldedKinds
@@ -162,17 +164,17 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
             }
         }
         item {
-            OptionCard("Ecualizador", "Cada salida guarda su ecualizador, crossfeed y balance; al cambiar de salida cambian solos.",
-                badge = if (player.dsp.active) "Activo" else "Apagado") {
-                Text("Ahora, de ${player.dspOutputName()}: " + if (player.dsp.eqActive) player.dsp.preset.name else "apagado", fontSize = 12.sp, color = Nb.soft)
-                Actions { TextAction("Abrir ecualizador", onEqualizer) }
+            OptionCard(str(R.string.equalizer), str(R.string.out_eq_body),
+                badge = if (player.dsp.active) str(R.string.state_active) else str(R.string.state_off)) {
+                Text(str(R.string.out_eq_now, player.dspOutputName(), if (player.dsp.eqActive) player.dsp.preset.name else str(R.string.state_off_lower)), fontSize = 12.sp, color = Nb.soft)
+                Actions { TextAction(str(R.string.out_open_eq), onEqualizer) }
             }
         }
     }
     info?.let { (title, body) ->
         AlertDialog(
             onDismissRequest = { info = null }, containerColor = Nb.surface,
-            confirmButton = { TextButton(onClick = { info = null }) { Text("Entendido", color = Nb.accent) } },
+            confirmButton = { TextButton(onClick = { info = null }) { Text(str(R.string.got_it), color = Nb.accent) } },
             title = { Text(title, color = Nb.text) },
             text = { Text(body, lineHeight = 20.sp, color = Nb.soft) },
         )
@@ -190,7 +192,7 @@ private fun remoteList(player: Player): List<RemoteDevice> {
 private fun SectionHeader(title: String, count: Int, folded: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(10.dp))
-            .clickable(onClickLabel = if (folded) "Mostrar $title" else "Ocultar $title", onClick = onToggle).padding(vertical = 8.dp, horizontal = 4.dp),
+            .clickable(onClickLabel = if (folded) str(R.string.show_x, title) else str(R.string.hide_x, title), onClick = onToggle).padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Nb.muted, modifier = Modifier.weight(1f))
@@ -206,14 +208,14 @@ private fun NetworkLine(player: Player) {
         if (r.searching) CircularProgressIndicator(Modifier.size(14.dp), color = Nb.accent, strokeWidth = 2.dp)
         Text(
             when {
-                r.searching -> "Buscando Chromecast y DLNA en tu red…"
+                r.searching -> str(R.string.out_searching)
                 r.note != null -> r.note!!
-                r.devices.isEmpty() -> "No encontré equipos en tu red."
-                else -> "En tu red: " + r.devices.size.let { if (it == 1) "1 equipo" else "$it equipos" }
+                r.devices.isEmpty() -> str(R.string.out_none_found)
+                else -> qty(R.plurals.out_devices_found, r.devices.size)
             },
             fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f),
         )
-        TextAction("Buscar de nuevo", { r.refresh() }, enabled = !r.searching)
+        TextAction(str(R.string.out_search_again), { r.refresh() }, enabled = !r.searching)
     }
 }
 
@@ -221,9 +223,9 @@ private fun NetworkLine(player: Player) {
 private fun androidx.compose.foundation.lazy.LazyListScope.localHeader(player: Player, o: Player.LocalOutput) {
     item(key = "p-" + o.key) {
         val here = player.target == null && player.localKey == o.key
-        OptionCard(player.nameOf(o), explainLocal(o.kind), badge = if (here) "Suena aquí" else o.kind.label) {
+        OptionCard(player.nameOf(o), explainLocal(o.kind), badge = if (here) str(R.string.out_playing_here) else o.kind.label) {
             if (here && o.kind != Player.LocalKind.USB) AndroidVolumeSlider(player)
-            if (!here) Actions { TextAction("Reproducir aquí", { player.selectLocal(o.key) }, enabled = player.connecting == null) }
+            if (!here) Actions { TextAction(str(R.string.out_play_here), { player.selectLocal(o.key) }, enabled = player.connecting == null) }
         }
     }
     if (o.kind == Player.LocalKind.WIRED && player.quadDacPhone) item(key = "quad") { QuadDacCard(player) }
@@ -242,23 +244,23 @@ private fun BtCodecCard(player: Player, key: String) {
     LaunchedEffect(key, tick) { player.refreshBt(key) }
     val status = player.btStatus[key]
     val p = player.btProfileOf(key)
-    OptionCard("Códec Bluetooth", "Nimbeat puede elegir el códec, la frecuencia y los bits de estos audífonos, y recordarlos.",
+    OptionCard(str(R.string.out_bt_codec), str(R.string.out_bt_codec_body),
         badge = status?.current?.name ?: "—") {
         when {
             !player.bt.hasPermission() -> {
-                OptionNote("Para leer y cambiar el códec, Nimbeat necesita el permiso «Dispositivos cercanos».")
-                Actions { TextAction("Permitir", { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) }) }
+                OptionNote(str(R.string.out_bt_permission))
+                Actions { TextAction(str(R.string.allow), { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) }) }
             }
             else -> {
-                Text(status?.let { "Ahora: ${it.current.text}" } ?: "No se pudo leer el códec" + (player.btError[key]?.let { ": $it" } ?: ""),
+                Text(status?.let { str(R.string.out_now_x, it.current.text) } ?: (str(R.string.out_codec_unreadable) + (player.btError[key]?.let { ": $it" } ?: "")),
                     fontSize = 13.sp, color = if (status != null) Nb.text else Nb.soft)
                 if (player.bt.needsAuthorization && !player.bt.isAuthorized(addr)) {
-                    OptionNote("Desde Android 14, para cambiar el códec hay que autorizar estos audífonos una vez (ventana del sistema).")
+                    OptionNote(str(R.string.out_bt_authorize_note))
                     Actions {
-                        TextAction("Autorizar estos audífonos", {
+                        TextAction(str(R.string.out_bt_authorize), {
                             if (Build.VERSION.SDK_INT >= 33) player.bt.authorize(addr,
                                 { sender -> association.launch(IntentSenderRequest.Builder(sender).build()) },
-                                { ok, why -> message = if (ok) null else "No quedó autorizado" + (why?.let { ": $it" } ?: ""); tick++ })
+                                { ok, why -> message = if (ok) null else str(R.string.out_not_authorized) + (why?.let { ": $it" } ?: ""); tick++ })
                         })
                     }
                 }
@@ -269,14 +271,14 @@ private fun BtCodecCard(player: Player, key: String) {
                 if (p.mode != BtProfile.Mode.SYSTEM && status != null) {
                     val codecs = status.selectable.map { it.type }.distinct()
                     if (codecs.size > 1) {
-                        Label("Códec")
+                        Label(str(R.string.out_codec))
                         Segmented(codecs.map { BtCodecs.codecName(it) }, codecs.indexOf(type).coerceAtLeast(0),
                             { player.setBtProfile(key, p.copy(codec = codecs[it], rate = 0, bits = 0)) })
                     }
                     if (p.mode == BtProfile.Mode.FIXED && cap != null) {
                         val rates = cap.rateList.filter { it >= 44_100 }
                         if (rates.size > 1) {
-                            Label("Frecuencia")
+                            Label(str(R.string.out_rate))
                             val r = BtPlan.rates(status, p, cap).first()
                             Segmented(rates.map { khzShort(it) }, rates.indexOf(r).coerceAtLeast(0), { player.setBtProfile(key, p.copy(rate = rates[it])) })
                         }
@@ -288,20 +290,19 @@ private fun BtCodecCard(player: Player, key: String) {
                         }
                     }
                     if (type == BtCodecs.LDAC) {
-                        Label("Calidad LDAC")
+                        Label(str(R.string.out_ldac_quality))
                         val q = p.ldac.takeIf { it != 0L } ?: status.current.specific1.takeIf { status.current.type == BtCodecs.LDAC } ?: 1003L
                         val qs = BtCodecs.LDAC_QUALITY
                         Segmented(qs.map { it.second.removeSuffix(" kbps") }, qs.indexOfFirst { it.first == q }.coerceAtLeast(0),
                             { player.setBtProfile(key, p.copy(ldac = qs[it].first)) })
                     }
                     Actions {
-                        TextAction("Aplicar ahora", { player.applyBtNow(key); scope.launch { kotlinx.coroutines.delay(3500); tick++ } })
-                        TextAction("Leer de nuevo", { tick++ })
+                        TextAction(str(R.string.out_apply_now), { player.applyBtNow(key); scope.launch { kotlinx.coroutines.delay(3500); tick++ } })
+                        TextAction(str(R.string.out_read_again), { tick++ })
                     }
                 }
                 (message ?: player.btNote.takeIf { player.localKey == key })?.let { OptionNote(it) }
-                if (p.mode == BtProfile.Mode.FOLLOW) OptionNote("Con «Según la canción» Nimbeat convierte con soxr a la frecuencia del códec cuando el archivo no calza; " +
-                    "Android y los audífonos igual comprimen el audio (el Bluetooth no es sin pérdida).")
+                if (p.mode == BtProfile.Mode.FOLLOW) OptionNote(str(R.string.out_bt_follow_note))
             }
         }
     }
@@ -316,63 +317,62 @@ private fun khzShort(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.f
 @Composable
 private fun QuadDacCard(player: Player) {
     val context = LocalContext.current
-    OptionCard("Quad DAC · directo", "Con audífonos con cable, el audio va al Quad DAC sin el mezclador de Android, en 24 bit a la frecuencia del archivo.",
+    OptionCard(str(R.string.out_quad_title), str(R.string.out_quad_body),
         badge = when {
-            !player.quadDirect -> "Apagado"
-            player.directNow -> "Suena así"
-            player.directNote != null -> "No disponible"
-            else -> "Encendido"
+            !player.quadDirect -> str(R.string.state_off)
+            player.directNow -> str(R.string.out_quad_live)
+            player.directNote != null -> str(R.string.out_unavailable)
+            else -> str(R.string.state_on)
         }) {
-        SwitchLine("Usar la salida directa", "Si Android no la da, suena por el mezclador y se dice por qué.", player.quadDirect, player::changeQuadDirect)
+        SwitchLine(str(R.string.out_quad_use), str(R.string.out_quad_use_hint), player.quadDirect, player::changeQuadDirect)
         player.directNote?.let { OptionNote(it) }
-        if (player.quadDirect) OptionNote("Solo una app a la vez puede usarla: si LG Music u otro reproductor la tiene (aunque esté en pausa), ciérralo. " +
-            "Los ecualizadores de otras apps también la impiden. El volumen sigue en los botones del teléfono; lo aplica el Quad DAC.")
-        Actions { TextAction("Ajustes Hi-Fi Quad DAC", { app.nimbeat.player.openLgHifiSettings(context) }) }
+        if (player.quadDirect) OptionNote(str(R.string.out_quad_note))
+        Actions { TextAction(str(R.string.out_quad_settings), { app.nimbeat.player.openLgHifiSettings(context) }) }
     }
 }
 
 private fun explainLocal(kind: Player.LocalKind) = when (kind) {
-    Player.LocalKind.SPEAKER -> "El altavoz del teléfono. Android maneja el volumen, mezcla con las otras apps y puede remuestrear."
-    Player.LocalKind.WIRED -> "Audífonos o equipo en el conector del teléfono. Android maneja el volumen y puede remuestrear."
-    Player.LocalKind.BLUETOOTH -> "Bluetooth comprime el audio con un códec; abajo puedes elegirlo y Nimbeat lo recuerda para estos audífonos. Android maneja el volumen."
-    Player.LocalKind.USB -> "DAC por USB: aquí eliges cómo le llega el sonido. Sus ajustes se guardan solo para él."
+    Player.LocalKind.SPEAKER -> str(R.string.out_explain_speaker)
+    Player.LocalKind.WIRED -> str(R.string.out_explain_wired)
+    Player.LocalKind.BLUETOOTH -> str(R.string.out_explain_bt)
+    Player.LocalKind.USB -> str(R.string.out_explain_usb)
 }
 
 /** El DAC conectado: los ajustes de siempre, ahora guardados solo para él. */
 private fun androidx.compose.foundation.lazy.LazyListScope.dacPanel(player: Player, onInfo: (Pair<String, String>) -> Unit) {
     val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
     item {
-        OptionCard("Modo", player.output.hint, badge = player.deviceLabel.take(18)) {
+        OptionCard(str(R.string.out_mode), player.output.hint, badge = player.deviceLabel.take(18)) {
             Segmented(Player.Output.entries.map { it.short }, player.output.ordinal, { player.selectOutput(Player.Output.entries[it]) }, enabled = !player.busy)
             if (player.output == Player.Output.AUTO) OptionNote(
-                if (player.autoExclusive) "Ahora en exclusivo" + (player.dacName?.let { ": $it" } ?: "") + ". Vuelve a compartido al reconectar el cable."
-                else "Ahora en compartido. Pasa a exclusivo con DSD o con frecuencias que Android no ofrece.")
+                if (player.autoExclusive) player.dacName?.let { str(R.string.out_now_exclusive_named, it) } ?: str(R.string.out_now_exclusive)
+                else str(R.string.out_now_shared))
             if (player.output == Player.Output.EXCLUSIVE) OptionNote(
-                player.dacName?.let { "DAC en exclusivo: $it" } ?: "El DAC se toma al reproducir (Android pedirá permiso la primera vez).")
-            Actions { TextAction("¿Qué significa?", { onInfo(player.output.label to explainOutput(player.output)) }) }
+                player.dacName?.let { str(R.string.out_exclusive_dac, it) } ?: str(R.string.out_dac_on_play))
+            Actions { TextAction(str(R.string.what_does_it_mean), { onInfo(player.output.label to explainOutput(player.output)) }) }
         }
     }
     item {
-        OptionCard("Volumen", null) {
+        OptionCard(str(R.string.volume), null) {
             if (player.target == null) VolumeSlider(player)
             if (player.output == Player.Output.EXCLUSIVE || player.output == Player.Output.AUTO) {
                 Spacer(Modifier.height(4.dp))
-                Text("En exclusivo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                Text(str(R.string.out_in_exclusive), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                 Segmented(Player.VolumeMode.entries.map { it.label }, player.volumeMode.ordinal, { player.selectVolumeMode(Player.VolumeMode.entries[it]) }, enabled = !player.busy)
                 OptionNote(player.volumeMode.hint)
-                Actions { TextAction("¿Qué significa?", { onInfo("Volumen en exclusivo" to EXPLAIN_VOLUME) }) }
+                Actions { TextAction(str(R.string.what_does_it_mean), { onInfo(str(R.string.out_exclusive_volume) to explainVolume()) }) }
             }
         }
     }
     if (player.output != Player.Output.SYSTEM) item {
-        OptionCard("DSD", "Automático: nativo si el DAC lo anuncia, si no DoP. Se aplica al reproducir.") {
+        OptionCard("DSD", str(R.string.out_dsd_body)) {
             Segmented(Player.DsdPref.entries.map { it.label }, player.dsdPref.ordinal, { player.setDsdPreference(Player.DsdPref.entries[it]) }, enabled = !player.playing)
-            if (player.playing) OptionNote("Se puede cambiar con la reproducción detenida.")
+            if (player.playing) OptionNote(str(R.string.out_change_when_stopped))
         }
     }
     if (exclusiveNow && player.dacClocks.size > 1) item {
-        OptionCard("Reloj del DAC", "Nimbeat lo detecta solo. Cámbialo solo si este DAC suena mal a alguna frecuencia y Auto no lo resuelve: se guarda para este modelo de DAC.",
-            badge = if (player.clockChoice >= 0) "A mano" else "Avanzado") {
+        OptionCard(str(R.string.out_clock), str(R.string.out_clock_body),
+            badge = if (player.clockChoice >= 0) str(R.string.out_manual) else str(R.string.advanced)) {
             val opts = listOf(-1) + player.dacClocks
             Segmented(opts.map { if (it < 0) "Auto" else "$it" }, opts.indexOf(player.clockChoice).coerceAtLeast(0), { player.selectClock(opts[it]) }, enabled = !player.busy)
         }
@@ -385,18 +385,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player
     item(key = "p-" + key) {
         var p by remember(key) { mutableStateOf(player.profileOf(key)) }
         fun set(n: Player.Profile) { p = n; player.editProfile(key, n) }
-        OptionCard(player.nameOf(o), if (o.connected) "Conectado, pero ahora suena en otra salida. Estos ajustes se aplican al elegirlo."
-            else "No está conectado. Estos ajustes se aplican solos cuando lo conectes.", badge = "DAC USB") {
-            Text("Modo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+        OptionCard(player.nameOf(o), if (o.connected) str(R.string.out_stored_connected)
+            else str(R.string.out_stored_disconnected), badge = str(R.string.out_usb_dac)) {
+            Text(str(R.string.out_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Segmented(Player.Output.entries.map { it.short }, p.output.ordinal, { set(p.copy(output = Player.Output.entries[it])) })
-            Text("Volumen en exclusivo", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Text(str(R.string.out_exclusive_volume), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Segmented(Player.VolumeMode.entries.map { it.label }, p.volumeMode.ordinal, { set(p.copy(volumeMode = Player.VolumeMode.entries[it])) })
             Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Segmented(Player.DsdPref.entries.map { it.label }, p.dsdPref.ordinal, { set(p.copy(dsdPref = Player.DsdPref.entries[it])) })
-            OptionNote("Volumen guardado: ${Player.dbText(p.volume)}")
+            OptionNote(str(R.string.out_saved_volume, Player.dbText(p.volume)))
             Actions {
-                if (o.connected) TextAction("Reproducir aquí", { player.selectLocal(key) }, enabled = player.connecting == null)
-                if (!o.connected) TextAction("Olvidar", { player.forgetDac(key); onForget() }, color = Nb.warn)
+                if (o.connected) TextAction(str(R.string.out_play_here), { player.selectLocal(key) }, enabled = player.connecting == null)
+                if (!o.connected) TextAction(str(R.string.out_forget), { player.forgetDac(key); onForget() }, color = Nb.warn)
             }
         }
     }
@@ -405,29 +405,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storedDacPanel(player
 private fun androidx.compose.foundation.lazy.LazyListScope.remotePanel(player: Player, d: RemoteDevice) {
     val here = player.target?.id == d.id
     item(key = "p-" + d.id) {
-        OptionCard(player.nameOf(d), listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "), badge = if (here) "Sonando" else null) {
+        OptionCard(player.nameOf(d), listOf(d.kind.label, d.model).filter { it.isNotBlank() }.joinToString(" · "), badge = if (here) str(R.string.out_playing) else null) {
             when {
-                player.connecting?.id == d.id -> OptionNote("Conectando…")
+                player.connecting?.id == d.id -> OptionNote(str(R.string.out_connecting))
                 here -> {
                     player.remoteInfo?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft) }
                     if (player.volumeControl == Player.VolumeControl.REMOTE) VolumeSlider(player)
-                    Actions { TextAction("Volver al teléfono", { player.selectTarget(null) }) }
+                    Actions { TextAction(str(R.string.out_back_to_phone), { player.selectTarget(null) }) }
                 }
-                else -> Actions { TextAction("Reproducir aquí", { player.selectTarget(d) }, enabled = player.connecting == null) }
+                else -> Actions { TextAction(str(R.string.out_play_here), { player.selectTarget(d) }, enabled = player.connecting == null) }
             }
         }
     }
     item(key = "f-" + d.id) {
         var pcm by remember(d.id) { mutableStateOf(player.remoteAlwaysPcm(d.id)) }
-        OptionCard("Formato", "Original: el archivo tal cual, si el equipo lo acepta; si no, Nimbeat lo convierte a PCM. " +
-            "Siempre PCM: para equipos que fallan con algún formato.") {
-            Segmented(listOf("Original si lo acepta", "Siempre PCM"), if (pcm) 1 else 0, { pcm = it == 1; player.setRemoteAlwaysPcm(d.id, pcm) })
-            OptionNote(if (pcm) "Se aplica desde la próxima canción." else "Lo que el equipo no acepta (DSD, ALAC, APE…) se convierte igual.")
+        OptionCard(str(R.string.out_format), str(R.string.out_format_body)) {
+            Segmented(listOf(str(R.string.out_format_original), str(R.string.out_format_pcm)), if (pcm) 1 else 0, { pcm = it == 1; player.setRemoteAlwaysPcm(d.id, pcm) })
+            OptionNote(if (pcm) str(R.string.out_from_next_song) else str(R.string.out_converted_anyway))
         }
     }
     item(key = "e-" + d.id) {
-        OptionCard("Cómo suena aquí", null) {
-            Text(if (d.kind == RemoteDevice.Kind.CAST) EXPLAIN_CAST else EXPLAIN_DLNA, fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
+        OptionCard(str(R.string.out_how_it_plays), null) {
+            Text(str(if (d.kind == RemoteDevice.Kind.CAST) R.string.out_explain_cast else R.string.out_explain_dlna), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
         }
     }
 }
@@ -444,7 +443,7 @@ private fun DeviceChip(
 ) {
     val shape = RoundedCornerShape(16.dp)
     val tap = if (editing) Modifier else Modifier.combinedClickable(
-        role = Role.Tab, onClickLabel = it.name, onClick = onClick, onLongClickLabel = "Cambiar nombre", onLongClick = onEdit)
+        role = Role.Tab, onClickLabel = it.name, onClick = onClick, onLongClickLabel = str(R.string.rename), onLongClick = onEdit)
     Column(
         modifier.clip(shape).background(if (on) Nb.surface2 else Nb.surface, shape)
             .border(1.dp, if (on || editing) Nb.accent else Nb.surface, shape)
@@ -454,7 +453,7 @@ private fun DeviceChip(
             Icon(it.icon, null, tint = if (on) Nb.accent else Nb.soft, modifier = Modifier.size(20.dp))
             Spacer(Modifier.weight(1f))
             if (on && !editing) {
-                ChipButton(LineIcons.Edit, "Cambiar nombre", Nb.soft, onEdit)
+                ChipButton(LineIcons.Edit, str(R.string.rename), Nb.soft, onEdit)
                 Spacer(Modifier.size(6.dp))
             }
             Box(Modifier.size(10.dp).background(if (it.live) Nb.good else Nb.muted.copy(alpha = 0.4f), CircleShape))
@@ -469,13 +468,13 @@ private fun DeviceChip(
                 cursorBrush = SolidColor(Nb.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onRename(text.text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Nombre" })
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = str(R.string.name) })
             Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(1.dp).background(Nb.accent))
-            Text("Vacío vuelve al nombre original", fontSize = 10.sp, lineHeight = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 4.dp))
+            Text(str(R.string.out_rename_empty), fontSize = 10.sp, lineHeight = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                ChipButton(LineIcons.Close, "Cancelar", Nb.soft) { onRename(null) }
+                ChipButton(LineIcons.Close, str(R.string.cancel), Nb.soft) { onRename(null) }
                 Spacer(Modifier.size(4.dp))
-                ChipButton(LineIcons.Check, "Guardar", Nb.accent) { onRename(text.text) }
+                ChipButton(LineIcons.Check, str(R.string.save), Nb.accent) { onRename(text.text) }
             }
         } else {
             Text(it.name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -498,13 +497,13 @@ private fun ChipButton(icon: ImageVector, label: String, tint: Color, onClick: (
 private fun AndroidVolumeSlider(player: Player) {
     LaunchedEffect(Unit) { player.readAndroidVolume() }
     androidx.compose.material3.Slider(value = player.androidVolume, onValueChange = { player.changeAndroidVolume(it) }, colors = sliderColors())
-    Text("Volumen de Android: ${Math.round(player.androidVolume * 100)} %", fontSize = 12.sp, color = Nb.soft)
+    Text(str(R.string.out_android_volume, Math.round(player.androidVolume * 100)), fontSize = 12.sp, color = Nb.soft)
 }
 
 // ---------------------------------------------------------------- Reproducir en (selector de salida, 4a, D-125)
 
 /**
- * "Reproducir en": las salidas del teléfono (altavoz, con cable, Bluetooth, DAC) y los equipos de la red. Se abre desde
+ * str(R.string.play_on): las salidas del teléfono (altavoz, con cable, Bluetooth, DAC) y los equipos de la red. Se abre desde
  * Reproduciendo y el minirreproductor; al elegir, lo que suena sigue en el mismo punto en el destino nuevo.
  */
 @Composable
@@ -516,7 +515,7 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
     }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Cerrar", onClick = onDismiss),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = str(R.string.close), onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
@@ -526,8 +525,8 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sonido", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
-                IconTap(LineIcons.Close, "Cerrar", onDismiss, tint = Nb.soft)
+                Text(str(R.string.sound), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
+                IconTap(LineIcons.Close, str(R.string.close), onDismiss, tint = Nb.soft)
             }
             // Hoja de Sonido (D-153): cómo llega la música ahora, a un toque desde cualquier pantalla.
             player.path?.level?.let { level ->
@@ -540,17 +539,17 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
                 }
             }
             if (onSignalPath != null || onEqualizer != null) Actions {
-                onSignalPath?.let { TextAction("Ruta de señal ›", it) }
-                onEqualizer?.let { TextAction("Ecualizador ›", it) }
+                onSignalPath?.let { TextAction(str(R.string.signal_path_link), it) }
+                onEqualizer?.let { TextAction(str(R.string.equalizer_link), it) }
             }
-            SectionLabel("Reproducir en")
+            SectionLabel(str(R.string.play_on))
             sectionsOf(player).forEach { sec ->
                 val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
-                if (sec.id == "net") SectionLabel("En tu red", Modifier.padding(top = 0.dp))
+                if (sec.id == "net") SectionLabel(str(R.string.out_network), Modifier.padding(top = 0.dp))
                 else if (items.isEmpty()) return@forEach
                 items.forEach { i ->
                     val remote = sec.id == "net"
-                    PickerRow(i.icon, i.name, if (remote) i.detail else sec.title + if (i.live) " · suena aquí" else "", on = i.live,
+                    PickerRow(i.icon, i.name, if (remote) i.detail else if (i.live) str(R.string.out_kind_playing_here, sec.title) else sec.title, on = i.live,
                         busy = remote && player.connecting?.id == i.key) {
                         if (remote) remoteList(player).firstOrNull { it.id == i.key }?.let(player::selectTarget) else player.selectLocal(i.key)
                         onDismiss()
@@ -558,7 +557,7 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
                 }
             }
             NetworkLine(player)
-            Actions { TextAction("Ajustes de salidas ›", onSettings) }
+            Actions { TextAction(str(R.string.output_settings_link), onSettings) }
         }
     }
 }
@@ -568,7 +567,7 @@ private fun PickerRow(icon: ImageVector, name: String, detail: String, on: Boole
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(if (on) Nb.surface2 else Color.Transparent, shape)
-            .clickable(role = Role.RadioButton, onClickLabel = "Reproducir en $name", onClick = onClick).semantics { selected = on }
+            .clickable(role = Role.RadioButton, onClickLabel = str(R.string.play_on_x, name), onClick = onClick).semantics { selected = on }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -579,52 +578,16 @@ private fun PickerRow(icon: ImageVector, name: String, detail: String, on: Boole
         }
         when {
             busy -> CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
-            on -> Icon(LineIcons.Check, "Elegido", tint = Nb.accent, modifier = Modifier.size(20.dp))
+            on -> Icon(LineIcons.Check, str(R.string.selected), tint = Nb.accent, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 internal fun explainOutput(o: Player.Output) = when (o) {
-    Player.Output.AUTO ->
-        "Empieza en Compartido: el DAC sigue disponible para las otras apps y Android no remuestrea lo que ofrece.\n\n" +
-        "Cuando una pista lo necesita (DSD, o una frecuencia que Android no ofrece para el DAC, como 88,2 kHz en " +
-        "el S24), pasa a Exclusivo para reproducirla tal cual. Desde ahí sigue en Exclusivo hasta que reconectes el " +
-        "cable, porque Android no puede volver a usar el DAC antes.\n\nSin DAC USB, usa la salida del sistema."
-    Player.Output.EXCLUSIVE ->
-        "Nimbeat le habla directo al DAC por USB, sin pasar por Android. Es la máxima calidad: bit-perfect, " +
-        "todas las frecuencias del DAC, DSD nativo y DoP.\n\nMientras Nimbeat tenga el DAC, las otras apps y las " +
-        "notificaciones suenan por el teléfono. Al cambiar a otra salida, Android solo vuelve a usar el DAC " +
-        "después de desconectar y conectar el cable."
-    Player.Output.SHARED ->
-        "El audio va por Android, pero Nimbeat le pide que abra el DAC a la frecuencia y resolución del archivo. " +
-        "Así no hay remuestreo y el DAC sigue disponible para las otras apps.\n\nNo es bit-perfect: pasa por el " +
-        "mezclador de Android. Deja el volumen de Android al 100 % y controla el volumen con el DAC.\n\n" +
-        "Lo que Android no ofrece lo convierte Nimbeat antes de entregarlo: las frecuencias que faltan se remuestrean " +
-        "con soxr en muy alta calidad y el DSD se convierte a PCM. Así Android no vuelve a remuestrear."
-    Player.Output.SYSTEM ->
-        "La salida normal de Android: altavoz, audífonos con cable, Bluetooth o el DAC, según lo que tenga elegido " +
-        "el sistema. Android mezcla con las otras apps y puede cambiar la frecuencia. El DSD se convierte a PCM."
+    Player.Output.AUTO -> str(R.string.out_explain_auto)
+    Player.Output.EXCLUSIVE -> str(R.string.out_explain_exclusive)
+    Player.Output.SHARED -> str(R.string.out_explain_shared)
+    Player.Output.SYSTEM -> str(R.string.out_explain_system)
 }
 
-internal const val EXPLAIN_VOLUME =
-    "En exclusivo Android no controla el volumen: lo maneja Nimbeat con la barra y con los botones del teléfono.\n\n" +
-    "Automático: si el DAC acepta volumen por USB, se le ordena al DAC y la señal llega intacta. Si no, el volumen " +
-    "se aplica en Nimbeat en 64 bits con dither; al 100 % la señal pasa sin tocar (bit-perfect). El DSD nativo o DoP " +
-    "queda a volumen fijo para no convertirlo.\n\n" +
-    "Solo el DAC: Nimbeat nunca toca la señal. Si el DAC no acepta volumen por USB, se usa su perilla.\n\n" +
-    "Software: siempre en Nimbeat. El DSD se convierte a PCM para poder bajarlo.\n\n" +
-    "En Compartido y Sistema la barra mueve el volumen de Android."
-
-private const val EXPLAIN_CAST =
-    "El teléfono le dice al Chromecast qué reproducir y el Chromecast lo lee por la red: el teléfono puede apagar la pantalla.\n\n" +
-    "Acepta FLAC, MP3, AAC, Ogg y WAV hasta 24 bit / 96 kHz. Lo demás (DSD, ALAC, APE, WavPack, o más de 96 kHz) " +
-    "lo convierte Nimbeat a WAV con su motor.\n\n" +
-    "Las canciones de Dropbox que no están descargadas las lee directo de Dropbox, sin pasar por el teléfono.\n\n" +
-    "El receptor de Google no hace gapless: entre canciones queda un silencio corto."
-
-private const val EXPLAIN_DLNA =
-    "Nimbeat le ordena al equipo qué reproducir y el teléfono le entrega el archivo por tu Wi-Fi: el teléfono tiene que " +
-    "seguir en la misma red mientras suena.\n\n" +
-    "Al conectarse, Nimbeat le pregunta qué formatos acepta. Lo que acepta va tal cual (incluido DSD, si lo anuncia); " +
-    "lo demás lo convierte Nimbeat a WAV, o a L16 si el equipo solo acepta eso.\n\n" +
-    "Si el equipo acepta recibir la siguiente canción por adelantado, hay gapless (si el equipo lo cumple)."
+internal fun explainVolume() = str(R.string.out_explain_volume)

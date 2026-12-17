@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,7 +92,7 @@ internal fun DownloadDialog(
                     e == null -> Text("Calculando…", fontSize = 12.sp, color = Nb.muted)
                     else -> {
                         Text(buildString {
-                            append(if (e.tracks == 0) "No queda nada por bajar." else plural(e.tracks, "canción por bajar", "canciones por bajar"))
+                            append(if (e.tracks == 0) "No queda nada por bajar." else qty(R.plurals.dl_songs_to_get, e.tracks, thousands(e.tracks)))
                             if (e.already > 0) append(" · ${e.already} ya están en el teléfono")
                         }, fontSize = 12.sp, color = Nb.soft)
                         if (e.tracks > 0) Text("El tamaño es aproximado: el exacto se sabe al convertir.", fontSize = 11.sp, color = Nb.muted)
@@ -104,7 +106,7 @@ internal fun DownloadDialog(
                         if (replace) Icon(LineIcons.Check, null, tint = Nb.onAccent, modifier = Modifier.size(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Pasar también ${plural(e.otherQuality, "la descargada", "las descargadas")} a ${chosen.label}", fontSize = 13.sp,
+                        Text("Pasar también ${qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality))} a ${chosen.label}", fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, color = Nb.text)
                         Text("Están en otra calidad. Mientras se rehacen, se sigue escuchando la que hay.", fontSize = 12.sp, color = Nb.soft)
                     }
@@ -126,13 +128,10 @@ internal fun DownloadDialogHost(
     onClose: () -> Unit, remember: (DownloadQuality) -> Unit = {},
 ) {
     if (trackIds == null) return
-    val scope = rememberCoroutineScope()
     DownloadDialog(library, title, trackIds, initial, onDownload = { q, replace ->
+        // En el alcance de las descargas: este diálogo se cierra ahora y su alcance se cancelaría antes de leer la base.
+        library.downloads.enqueueIds(trackIds, q, replace)
         onClose()
         remember(q)
-        scope.launch {
-            val tracks = withContext(Dispatchers.IO) { trackIds.chunked(900).flatMap { library.dao.tracks(it) } }
-            library.downloads.enqueue(tracks, q, replace)
-        }
     }, onDismiss = onClose)
 }

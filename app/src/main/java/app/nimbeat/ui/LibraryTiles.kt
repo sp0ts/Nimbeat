@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,10 +51,10 @@ internal fun LibraryTiles(
     // Filtros por fuente con su cantidad (D-157, L-1): chips de una línea en vez de tarjetas, para dejarle la pantalla a la música.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        SourceChip(LineIcons.Unified, Nb.accent, "Todas", thousands(total), "Todas las fuentes: " + plural(total, "canción", "canciones"),
+        SourceChip(LineIcons.Unified, Nb.accent, "Todas", thousands(total), "Todas las fuentes: " + qty(R.plurals.songs, total, thousands(total)),
             selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
-            val unit = if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else plural(s.files, "archivo", "archivos")
+            val unit = if (s.kind == SourceKind.TIDAL) qty(R.plurals.songs, s.files, thousands(s.files)) else qty(R.plurals.files, s.files, thousands(s.files))
             SourceChip(kindIcon(s.kind), kindColor(s.kind), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
                 selected == s.id, scans[s.id]?.takeIf { it.running }) { onSelect(s.id) }
         }

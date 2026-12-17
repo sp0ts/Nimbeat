@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -162,8 +164,8 @@ internal fun TidalLibraryCard(library: Library, catalog: Boolean, onCatalog: (Bo
             TextAction("Ajustes", onSettings)
         }
         Text(
-            listOf(plural(s.tracks, "canción con me gusta", "canciones con me gusta"), plural(s.albums, "álbum", "álbumes"),
-                plural(s.artists, "artista que sigues", "artistas que sigues"), plural(s.playlists, "playlist", "playlists")).joinToString(" · "),
+            listOf(qty(R.plurals.tidal_liked_songs, s.tracks, thousands(s.tracks)), qty(R.plurals.albums, s.albums, thousands(s.albums)),
+                qty(R.plurals.tidal_followed_artists, s.artists, thousands(s.artists)), qty(R.plurals.playlists_count, s.playlists, thousands(s.playlists))).joinToString(" · "),
             fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted,
         )
         s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
@@ -425,7 +427,7 @@ internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: So
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
             CatalogHeader(library, album?.coverUrl, "Álbum del catálogo de Tidal", album?.title ?: page.title,
-                album?.let { a -> listOfNotNull(a.artist, a.year?.toString(), plural(a.tracks, "canción", "canciones"), minutes(a.durationSec)).joinToString(" · ") }.orEmpty(),
+                album?.let { a -> listOfNotNull(a.artist, a.year?.toString(), qty(R.plurals.songs, a.tracks, thousands(a.tracks)), minutes(a.durationSec)).joinToString(" · ") }.orEmpty(),
                 onBack = back)
         }
         loaded.error?.let { item { Spacer(Modifier.height(12.dp)); Banner(it) }; return@LazyColumn }
@@ -549,7 +551,7 @@ internal fun TidalMixPage(library: Library, page: Page.TidalMix, actions: SongAc
                     Text("Mix de Tidal para ti", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted)
                 }
                 Text(page.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                if (tracks.isNotEmpty()) Text(plural(tracks.size, "canción", "canciones") + " · " + minutes(tracks.sumOf { it.durationSec }), fontSize = 13.sp, color = Nb.soft)
+                if (tracks.isNotEmpty()) Text(qty(R.plurals.songs, tracks.size, thousands(tracks.size)) + " · " + minutes(tracks.sumOf { it.durationSec }), fontSize = 13.sp, color = Nb.soft)
             }
         }
         loaded.error?.let { item { Spacer(Modifier.height(12.dp)); Banner(it) }; return@LazyColumn }

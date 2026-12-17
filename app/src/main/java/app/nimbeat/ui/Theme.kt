@@ -201,5 +201,6 @@ fun NimbeatTheme(content: @Composable () -> Unit) {
         outline = s.muted, outlineVariant = s.line,
         error = s.danger,
     )
+    UiText.res = androidx.compose.ui.platform.LocalContext.current.resources
     MaterialTheme(colorScheme = scheme, typography = NbTypography, content = content)
 }

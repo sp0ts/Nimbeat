@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import android.content.Intent
@@ -107,30 +109,30 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         }
     }
     // "+" fijo en la cabecera (D-163, Y-4): lleva a las formas de agregar, que siguen al final de la lista.
-    SubPage("Fuentes y cuentas", onBack, step = "01",
-        subtitle = "De dónde sale tu música. Nimbeat lee las etiquetas y arma la biblioteca; los archivos no se tocan.",
-        state = list, action = { IconTap(LineIcons.Plus, "Agregar una fuente", { scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) } }) }) {
-        if (trouble.isNotEmpty()) item { SectionLabel("Necesitan atención", Modifier.padding(top = 0.dp)) }
+    SubPage(str(R.string.sources_title), onBack, step = "01",
+        subtitle = str(R.string.sources_subtitle),
+        state = list, action = { IconTap(LineIcons.Plus, str(R.string.sources_add), { scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) } }) }) {
+        if (trouble.isNotEmpty()) item { SectionLabel(str(R.string.sources_attention), Modifier.padding(top = 0.dp)) }
         trouble.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) } }
-        if (local.isNotEmpty()) item { SectionLabel("En el teléfono", Modifier.padding(top = 0.dp)) }
+        if (local.isNotEmpty()) item { SectionLabel(str(R.string.sources_on_phone), Modifier.padding(top = 0.dp)) }
         local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = connectDropbox) } }
-        if (cloud.isNotEmpty()) item { SectionLabel("Nube y streaming", Modifier.padding(top = 0.dp)) }
+        if (cloud.isNotEmpty()) item { SectionLabel(str(R.string.sources_cloud), Modifier.padding(top = 0.dp)) }
         (cloud + own).forEachIndexed { i, s ->
-            if (i == cloud.size) item { SectionLabel("Servidores y red de la casa", Modifier.padding(top = 0.dp)) }
+            if (i == cloud.size) item { SectionLabel(str(R.string.sources_servers), Modifier.padding(top = 0.dp)) }
             item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) }
         }
         item {
             when (val l = login) {
                 DropboxConnector.State.Waiting -> NbCard(padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Esperando el login de Dropbox en el navegador…", color = Nb.soft, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        TextAction("Cancelar", { library.dropbox.reset() })
+                        Text(str(R.string.sources_dropbox_waiting), color = Nb.soft, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        TextAction(str(R.string.cancel), { library.dropbox.reset() })
                     }
                 }
                 DropboxConnector.State.Working -> NbCard(padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
-                        Text("Conectando con Dropbox…", color = Nb.soft, fontSize = 13.sp)
+                        Text(str(R.string.sources_dropbox_connecting), color = Nb.soft, fontSize = 13.sp)
                     }
                 }
                 is DropboxConnector.State.Failed -> Banner(l.message)
@@ -140,14 +142,14 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                AddButton("Agregar carpeta del teléfono", { picker.launch(null) })
-                AddButton("Conectar Dropbox", connectDropbox)
-                if (tidal.available && !tidal.connected) AddButton("Conectar Tidal", { open(SettingsPage.TidalLogin) })
-                AddButton("Conectar un servidor", { open(SettingsPage.ConnectServer()) })
-                AddButton("Agregar carpeta de red", { open(SettingsPage.AddNetwork()) })
-                if (login is DropboxConnector.State.Failed) Actions { TextAction("Cerrar el aviso", { library.dropbox.reset() }) }
-                if (sources.size > 1) Actions { TextAction("Actualizar todo", { library.scanAll() }) }
-                Text("Servidor: Navidrome, Subsonic, Jellyfin o Plex. Carpeta de red: SMB, SFTP, FTP o WebDAV (un NAS o un PC de la casa).",
+                AddButton(str(R.string.sources_add_folder), { picker.launch(null) })
+                AddButton(str(R.string.play_start_dropbox), connectDropbox)
+                if (tidal.available && !tidal.connected) AddButton(str(R.string.sources_connect_tidal), { open(SettingsPage.TidalLogin) })
+                AddButton(str(R.string.sources_connect_server), { open(SettingsPage.ConnectServer()) })
+                AddButton(str(R.string.sources_add_network), { open(SettingsPage.AddNetwork()) })
+                if (login is DropboxConnector.State.Failed) Actions { TextAction(str(R.string.dismiss_notice), { library.dropbox.reset() }) }
+                if (sources.size > 1) Actions { TextAction(str(R.string.sources_refresh_all), { library.scanAll() }) }
+                Text(str(R.string.sources_kinds_note),
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -155,12 +157,12 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
 }
 
 private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.phase) {
-    ScanState.Phase.LISTING -> "Buscando archivos… ${scan.done}"
-    ScanState.Phase.READING -> "Leyendo etiquetas: ${scan.done} de ${scan.total}"
-    ScanState.Phase.DONE -> "Listo: ${scan.detail}" + if (scan.total > 0) " (${scan.total} leídos)" else " (sin cambios)"
+    ScanState.Phase.LISTING -> str(R.string.scan_listing, scan.done)
+    ScanState.Phase.READING -> str(R.string.scan_reading, scan.done, scan.total)
+    ScanState.Phase.DONE -> if (scan.total > 0) str(R.string.scan_done_read, scan.detail, scan.total) else str(R.string.scan_done_nothing, scan.detail)
     ScanState.Phase.CANCELLED, ScanState.Phase.ERROR -> scan.detail
-    null -> (if (hasNoFolders(s.kind)) plural(s.files, "canción", "canciones") else "${thousands(s.files)} archivos") +
-        (s.lastError?.let { " · último error: $it" } ?: "")
+    null -> (if (hasNoFolders(s.kind)) qty(R.plurals.songs, s.files, thousands(s.files)) else qty(R.plurals.files, s.files, thousands(s.files))) +
+        (s.lastError?.let { str(R.string.scan_last_error, it) } ?: "")
 }
 
 private fun sourceTitle(s: SourceRow) = when (s.kind) {
@@ -176,9 +178,9 @@ private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptio
         SourceHeading(s)
         ScanLines(s, scan)
         Actions {
-            if (scan?.running == true) TextAction("Cancelar", { library.cancel(s.id) }) else TextAction("Actualizar", { library.scan(s.id) })
-            TextAction("Opciones", onOptions)
-            if (needsReconnect(s, scan)) TextAction("Reconectar", onReconnect)
+            if (scan?.running == true) TextAction(str(R.string.cancel), { library.cancel(s.id) }) else TextAction(str(R.string.refresh), { library.scan(s.id) })
+            TextAction(str(R.string.options), onOptions)
+            if (needsReconnect(s, scan)) TextAction(str(R.string.reconnect), onReconnect)
         }
     }
 }
@@ -200,7 +202,7 @@ private fun SourceHeading(s: SourceRow) {
         Column(Modifier.weight(1f)) {
             Text(sourceTitle(s), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(when (s.kind) {
-                SourceKind.LOCAL -> "Carpeta del teléfono"; SourceKind.TIDAL -> "Tu cuenta · streaming"
+                SourceKind.LOCAL -> str(R.string.play_start_folder); SourceKind.TIDAL -> str(R.string.sources_tidal_account)
                 in SourceKind.SERVERS -> s.root.substringAfter("://") + (if (s.account.isNotEmpty() && s.kind != SourceKind.PLEX) " · ${s.account}" else "")
                 in SourceKind.NETWORK -> s.root + (if (s.account.isNotEmpty()) " · ${s.account}" else "")
                 else -> s.root.ifEmpty { "/" }
@@ -216,7 +218,7 @@ private fun ScanLines(s: SourceRow, scan: ScanState?) {
     Text(scanStatus(s, scan), fontSize = 13.sp, color = if (scan?.phase == ScanState.Phase.ERROR) Nb.warn else Nb.soft)
     if (scan?.phase == ScanState.Phase.READING && scan.total > 0) {
         ThinProgress(scan.done.toFloat() / scan.total, color = kindColor(s.kind))
-        Text("Los álbumes aparecen mientras se leen. Si se corta, sigue donde quedó.", fontSize = 12.sp, color = Nb.muted)
+        Text(str(R.string.sources_scan_note), fontSize = 12.sp, color = Nb.muted)
     } else if (scan?.running == true) ThinProgress(null, color = kindColor(s.kind))
 }
 
@@ -233,7 +235,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
         androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
         return
     }
-    SubPage(when { s == null -> ""; s.kind == SourceKind.LOCAL -> "Carpeta"; s.kind in SourceKind.NETWORK -> "Carpeta de red"; else -> kindName(s.kind) },
+    SubPage(when { s == null -> ""; s.kind == SourceKind.LOCAL -> str(R.string.folder); s.kind in SourceKind.NETWORK -> str(R.string.network_folder); else -> kindName(s.kind) },
         onBack, step = "01", stepColor = s?.let { kindColor(it.kind) } ?: Nb.accent) {
         if (s == null) return@SubPage
         val scan = scans[s.id]
@@ -242,56 +244,56 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
                 SourceHeading(s)
                 ScanLines(s, scan)
                 Actions {
-                    if (scan?.running == true) TextAction("Cancelar", { library.cancel(s.id) }) else TextAction("Actualizar", { library.scan(s.id) })
-                    if (s.kind in SourceKind.SERVERS) TextAction("Cambiar usuario o clave", { open(SettingsPage.ConnectServer(s.id)) }, color = Nb.soft)
-                    if (s.kind in SourceKind.NETWORK) TextAction("Cambiar usuario o clave", { open(SettingsPage.AddNetwork(s.id)) }, color = Nb.soft)
+                    if (scan?.running == true) TextAction(str(R.string.cancel), { library.cancel(s.id) }) else TextAction(str(R.string.refresh), { library.scan(s.id) })
+                    if (s.kind in SourceKind.SERVERS) TextAction(str(R.string.sources_change_login), { open(SettingsPage.ConnectServer(s.id)) }, color = Nb.soft)
+                    if (s.kind in SourceKind.NETWORK) TextAction(str(R.string.sources_change_login), { open(SettingsPage.AddNetwork(s.id)) }, color = Nb.soft)
                 }
             }
         }
         if (s.kind in SourceKind.SERVERS) item {
-            Text("La música la ordena el servidor: artista, álbum y portadas salen de él. Sus playlists se copian aquí y se actualizan solas (solo lectura).",
+            Text(str(R.string.sources_server_note),
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
         if (s.kind !in SourceKind.SERVERS) item {
-            Text("Solo para esta fuente. Cambiar una opción reordena al instante, sin volver a escanear.",
+            Text(str(R.string.sources_options_note),
                 fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
         }
         item(key = "name" + s.id) {
             var name by remember(s.id) { mutableStateOf(s.label.orEmpty()) }
-            OptionCard("Nombre", "Cómo se llama esta biblioteca en Inicio, en Biblioteca y en el selector. Vacío: el nombre de la carpeta.") {
+            OptionCard(str(R.string.name), str(R.string.sources_name_body)) {
                 NbTextField(name, { name = it.take(40) }, libraryName(s.copy(label = null)))
                 Actions {
-                    TextAction("Guardar", { library.setLabel(s.id, name.trim().ifEmpty { null }) }, enabled = name.trim() != s.label.orEmpty())
-                    if (s.label != null) TextAction("Volver al original", { name = ""; library.setLabel(s.id, null) }, color = Nb.muted)
+                    TextAction(str(R.string.save), { library.setLabel(s.id, name.trim().ifEmpty { null }) }, enabled = name.trim() != s.label.orEmpty())
+                    if (s.label != null) TextAction(str(R.string.restore_original), { name = ""; library.setLabel(s.id, null) }, color = Nb.muted)
                 }
             }
         }
         if (s.kind !in SourceKind.SERVERS) item {
             val byFolders = s.organizeBy == Organize.FOLDERS
-            OptionCard("Organizar por", "De dónde salen artista, álbum, número y título.") {
-                Segmented(listOf("Etiquetas", "Carpetas"), if (byFolders) 1 else 0,
+            OptionCard(str(R.string.sources_organize), str(R.string.sources_organize_body)) {
+                Segmented(listOf(str(R.string.tags), str(R.string.folders)), if (byFolders) 1 else 0,
                     { library.setOrganizeBy(s.id, if (it == 1) Organize.FOLDERS else Organize.TAGS) }, enabled = !regrouping)
-                OptionNote(if (byFolders) "Artista/Álbum/NN - Título. Lo nuevo aparece con el listado, en segundos; las etiquetas solo completan duración, calidad y disco."
-                           else "Lo que dicen las etiquetas de cada archivo. Si un archivo no tiene, se usa la ruta.")
+                OptionNote(if (byFolders) str(R.string.sources_by_folders_note)
+                           else str(R.string.sources_by_tags_note))
                 sample?.let { i -> OrganizeExample(i, byFolders) }
             }
         }
         if (s.kind !in SourceKind.SERVERS) item {
             val embedded = s.coverFrom == Cover.EMBEDDED
-            OptionCard("Portada", "Cuál usar primero. Si falta, se usa la otra.") {
-                Segmented(listOf("Imagen de la carpeta", "Incrustada"), if (embedded) 1 else 0,
+            OptionCard(str(R.string.cover), str(R.string.sources_cover_body)) {
+                Segmented(listOf(str(R.string.sources_cover_folder), str(R.string.sources_cover_embedded)), if (embedded) 1 else 0,
                     { library.setCoverFrom(s.id, if (it == 1) Cover.EMBEDDED else Cover.FOLDER) }, enabled = scan?.running != true)
-                OptionNote(if (embedded) "La que trae la primera canción de cada álbum. Al cambiar se lee una canción por álbum."
-                           else "cover, folder, front o album en la carpeta del álbum. Al cambiar se baja una imagen por álbum.")
+                OptionNote(if (embedded) str(R.string.sources_cover_embedded_note)
+                           else str(R.string.sources_cover_folder_note))
             }
         }
         item {
             Column(Modifier.padding(top = 6.dp)) {
                 Actions {
-                    TextAction(if (confirm) "¿Seguro? Quitar" else "Quitar esta fuente", { if (confirm) library.remove(s.id) else confirm = true }, color = Nb.danger)
+                    TextAction(if (confirm) str(R.string.confirm_remove) else str(R.string.sources_remove), { if (confirm) library.remove(s.id) else confirm = true }, color = Nb.danger)
                     if (confirm) TextAction("No", { confirm = false })
                 }
-                Text("Las canciones descargadas de esta fuente también se borran. Tus archivos no se tocan.",
+                Text(str(R.string.sources_remove_note),
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -309,21 +311,21 @@ private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
     AlertDialog(
         onDismissRequest = { library.cancelDropbox(account.accountId) },
         containerColor = Nb.surface,
-        title = { Text("Carpeta de música", color = Nb.text) },
+        title = { Text(str(R.string.sources_music_folder), color = Nb.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${account.displayName} · ${account.email}", color = Nb.muted, fontSize = 12.sp)
-                Text(path.ifEmpty { "/ (todo Dropbox)" }, fontFamily = Mono, fontWeight = FontWeight.Bold, color = Nb.text, fontSize = 13.sp)
+                Text(account.displayName + " · " + account.email, color = Nb.muted, fontSize = 12.sp)
+                Text(path.ifEmpty { str(R.string.sources_dropbox_root) }, fontFamily = Mono, fontWeight = FontWeight.Bold, color = Nb.text, fontSize = 13.sp)
                 val r = listing
                 when {
                     r == null -> CircularProgressIndicator(Modifier.size(24.dp), color = Nb.accent)
-                    r.isFailure -> Text("No se pudo leer la carpeta: ${r.exceptionOrNull()?.message}", color = Nb.warn, fontSize = 13.sp)
+                    r.isFailure -> Text(str(R.string.sources_folder_unreadable, r.exceptionOrNull()?.message.orEmpty()), color = Nb.warn, fontSize = 13.sp)
                     else -> {
                         val l = r.getOrThrow()
-                        if (l.audioFiles > 0) Text("${l.audioFiles} canciones directamente aquí (más las de las subcarpetas)", color = Nb.muted, fontSize = 12.sp)
+                        if (l.audioFiles > 0) Text(qty(R.plurals.sources_songs_here, l.audioFiles), color = Nb.muted, fontSize = 12.sp)
                         LazyColumn(Modifier.height(300.dp)) {
                             if (path.isNotEmpty()) item {
-                                Text("↑ Subir", color = Nb.accent, modifier = Modifier.fillMaxWidth()
+                                Text(str(R.string.sources_up), color = Nb.accent, modifier = Modifier.fillMaxWidth()
                                     .clickable { path = path.substringBeforeLast('/', "") }.padding(vertical = 10.dp))
                             }
                             items(l.folders.size) { i ->
@@ -334,14 +336,14 @@ private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
                                     Text(f.name, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            if (l.folders.isEmpty()) item { Text("Sin subcarpetas", color = Nb.muted, fontSize = 13.sp) }
+                            if (l.folders.isEmpty()) item { Text(str(R.string.sources_no_subfolders), color = Nb.muted, fontSize = 13.sp) }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { library.addDropbox(account, path) }) { Text("Usar esta carpeta", color = Nb.accent) } },
-        dismissButton = { TextButton(onClick = { library.cancelDropbox(account.accountId) }) { Text("Cancelar", color = Nb.soft) } },
+        confirmButton = { TextButton(onClick = { library.addDropbox(account, path) }) { Text(str(R.string.sources_use_folder), color = Nb.accent) } },
+        dismissButton = { TextButton(onClick = { library.cancelDropbox(account.accountId) }) { Text(str(R.string.cancel), color = Nb.soft) } },
     )
 }
 
@@ -359,22 +361,22 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
     val byQuality by remember { library.dao.offlineByQuality() }.collectAsState(emptyList())
     var quality by remember { mutableStateOf(library.downloadQuality) }
     var convertAsk by remember { mutableStateOf<app.nimbeat.library.DownloadQuality?>(null) }
-    SubPage("Almacenamiento", onBack, step = "03", subtitle = "Lo que Nimbeat guarda en el teléfono para la música de la nube.") {
+    SubPage(str(R.string.storage_title), onBack, step = "03", subtitle = str(R.string.storage_subtitle)) {
         item {
-            OptionCard("Calidad de las descargas", "La que se usa al descargar. En un álbum o una playlist puedes elegir otra al tocar Descargar.") {
+            OptionCard(str(R.string.storage_quality), str(R.string.storage_quality_body)) {
                 val all = app.nimbeat.library.DownloadQuality.entries
                 Segmented(all.map { it.label }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
                 OptionNote(quality.detail + when (quality) {
                     app.nimbeat.library.DownloadQuality.MAX -> "."
-                    app.nimbeat.library.DownloadQuality.MID -> ". Lo que ya es FLAC calidad CD o con pérdida queda igual; DSD pasa a FLAC 24 bits."
-                    app.nimbeat.library.DownloadQuality.LOW -> ". Lo que ya viene con pérdida (MP3, AAC) no se vuelve a comprimir."
+                    app.nimbeat.library.DownloadQuality.MID -> str(R.string.storage_mid_note)
+                    app.nimbeat.library.DownloadQuality.LOW -> str(R.string.storage_low_note)
                 })
-                Text("Se convierte en el teléfono después de bajar el archivo. Tidal se descarga de a una canción.", fontSize = 12.sp, color = Nb.muted)
+                Text(str(R.string.storage_convert_note), fontSize = 12.sp, color = Nb.muted)
             }
         }
         item {
-            OptionCard("Sin conexión", "Lo descargado con Descargar. Android no lo borra y no cuenta en el límite de la caché. Lo de Tidal se borra al cerrar sesión.") {
-                Text("${usage.files} canciones · ${bytes(usage.bytes)}", fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
+            OptionCard(str(R.string.offline), str(R.string.storage_offline_body)) {
+                Text(qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
                 // Cuánto hay de cada calidad (lo de antes de la dev40 es el original).
                 val groups = byQuality.groupBy { app.nimbeat.library.DownloadQuality.of(it.quality) }
                 if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
@@ -385,48 +387,48 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
                     }
                 }
                 val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
-                if (others > 0) Actions { TextAction("Convertir lo descargado a ${quality.label}", { convertAsk = quality }) }
+                if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.label), { convertAsk = quality }) }
                 if (dl.active) {
-                    Text("Descargando ${dl.current} · faltan ${dl.queued}", color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(str(R.string.storage_downloading, dl.current.orEmpty(), dl.queued), color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ThinProgress(null)
                 }
-                if (dl.failed > 0) Text("No se pudieron descargar ${dl.failed}: ${dl.lastError}", color = Nb.warn, fontSize = 12.sp)
+                if (dl.failed > 0) Text(str(R.string.storage_failed, dl.failed, dl.lastError.orEmpty()), color = Nb.warn, fontSize = 12.sp)
             }
         }
         item {
-            OptionCard("Caché de lo escuchado", "Lo que se reproduce desde la nube queda guardado para la próxima vez. Al llenarse se borra lo menos escuchado.") {
+            OptionCard(str(R.string.storage_cache), str(R.string.storage_cache_body)) {
                 Row {
-                    Text("Usado", fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f))
-                    Text("${bytes(used)} de ${limit / 1024} GB", fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
+                    Text(str(R.string.used), fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+                    Text(str(R.string.storage_used_of, bytes(used), limit / 1024), fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
                 }
                 ThinProgress(if (limit > 0) used.toFloat() / (limit shl 20) else 0f)
                 Spacer(Modifier.height(4.dp))
-                Text("Límite", fontSize = 12.sp, color = Nb.muted)
+                Text(str(R.string.limit), fontSize = 12.sp, color = Nb.muted)
                 Segmented(CACHE_OPTIONS.map { "${it / 1024} GB" }, CACHE_OPTIONS.indexOf(limit).coerceAtLeast(0), { i ->
                     limit = CACHE_OPTIONS[i]; library.streamCacheLimitMb = limit; refresh++
                 })
-                Actions { TextAction("Vaciar caché", { library.clearStreamCache(); refresh++ }) }
+                Actions { TextAction(str(R.string.storage_clear_cache), { library.clearStreamCache(); refresh++ }) }
             }
         }
         item {
-            OptionCard("Descargar solo con Wi-Fi", "Esperar a una red Wi-Fi para bajar.", soon = "Más adelante") {}
+            OptionCard(str(R.string.storage_wifi_only), str(R.string.storage_wifi_only_body), soon = str(R.string.later_soon)) {}
         }
     }
     convertAsk?.let { q ->
         val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != q }.sumOf { it.files }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { convertAsk = null }, containerColor = Nb.surface,
-            title = { Text("¿Pasar todo a ${q.label}?", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+            title = { Text(str(R.string.storage_convert_title, q.label), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
             text = {
                 Text(buildString {
-                    append("Se rehacen ${thousands(others)} descargas en ${q.label}. ")
-                    append(if (q == app.nimbeat.library.DownloadQuality.MAX) "Para volver al original hay que bajarlas otra vez de la nube."
-                           else "Se convierte desde el archivo que ya está en el teléfono, sin volver a bajarlo, salvo que haga falta más calidad.")
-                    append(" Mientras tanto se sigue escuchando lo que hay.")
+                    append(str(R.string.storage_convert_redo, thousands(others), q.label))
+                    append(str(if (q == app.nimbeat.library.DownloadQuality.MAX) R.string.storage_convert_max else R.string.storage_convert_local))
+                    append(" ")
+                    append(str(R.string.storage_convert_meanwhile))
                 }, color = Nb.soft, fontSize = 14.sp, lineHeight = 20.sp)
             },
-            confirmButton = { TextAction("Convertir", { library.downloads.convertAll(q); convertAsk = null }) },
-            dismissButton = { TextAction("Cancelar", { convertAsk = null }, color = Nb.muted) },
+            confirmButton = { TextAction(str(R.string.convert), { library.downloads.convertAll(q); convertAsk = null }) },
+            dismissButton = { TextAction(str(R.string.cancel), { convertAsk = null }, color = Nb.muted) },
         )
     }
 }
@@ -437,7 +439,7 @@ private fun OrganizeExample(i: app.nimbeat.library.db.InstanceEntity, byFolders:
     val v = if (byFolders) app.nimbeat.library.Librarian.fromFoldersOf(i) else i
     Column(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(i.path, fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, maxLines = 2)
-        listOf("Artista" to v.albumArtist.ifBlank { v.artist }, "Álbum" to v.album, "Título" to (if (v.number > 0) "${v.number}. " else "") + v.title).forEach { (k, value) ->
+        listOf(str(R.string.artist) to v.albumArtist.ifBlank { v.artist }, str(R.string.album) to v.album, str(R.string.title) to (if (v.number > 0) "${v.number}. " else "") + v.title).forEach { (k, value) ->
             Row {
                 Text(k, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.width(64.dp))
                 Text(value.ifBlank { "—" }, fontSize = 12.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
