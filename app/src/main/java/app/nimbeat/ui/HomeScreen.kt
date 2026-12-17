@@ -79,6 +79,9 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
     // Se leen fuera de la lista: las filas condicionales cambian con la composición, no a mitad de una medida.
     val idle = player.current == null
     val setupDone = ui.setupDone
+    val hasSources = sources.isNotEmpty()
+    val empty = count == 0
+    val hasRecent = recent.isNotEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item {
             // Saludo chico y una línea con el estado real de la biblioteca (D-159, H-2). La salida va en el minirreproductor.
@@ -108,13 +111,13 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             }
         }
         // Tu biblioteca (D-157, R-13): la nube de fuentes proporcional a las canciones y su leyenda.
-        if (sources.isNotEmpty()) item {
+        if (hasSources) item(key = "cloud") {
             SectionLabel("Tu biblioteca")
             SourceCloudCard(sources, count, scans, onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) },
                 onSources = { nav.openSettings(SettingsPage.Sources) })
         }
-        if (count == 0) {
-            item {
+        if (empty) {
+            item(key = "empty") {
                 SectionLabel("Tu música")
                 NbCard(spacing = 10.dp) {
                     Text("Todavía no hay música", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
@@ -125,10 +128,10 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             }
             return@LazyColumn
         }
-        if (recent.isNotEmpty()) item { AlbumShelf("Seguir escuchando", recent, nav, actions) }
+        if (hasRecent) item(key = "recent") { AlbumShelf("Seguir escuchando", recent, nav, actions) }
         // "Ver todo" lleva a su vista (D-159, H-4): los álbumes de la biblioteca ordenados por fecha de llegada.
-        item { AlbumShelf("Agregados recientemente", added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
-        item { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
+        item(key = "added") { AlbumShelf("Agregados recientemente", added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
+        item(key = "rediscover") { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
     }
 }
 
