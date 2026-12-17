@@ -32,7 +32,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Hecha (2026-12-17) |
 | F6 | Library y sus páginas | Hecha (2026-12-17) |
-| F7 | Reproduciendo (punto de control 2) | Pendiente |
+| F7 | Reproduciendo (punto de control 2) | En curso (2026-12-17) |
 | F8 | Search | Pendiente |
 | F9 | You, Ajustes e historial | Pendiente |
 | F10 | Sources (punto de control 3) | Pendiente |
@@ -119,6 +119,13 @@ Artist, como la captura, y cada fila lleva los puntos de copia. El ⋮ de Artist
 y abre las opciones de imagen; ya no queda una línea suelta «Change image». Láminas:
 `fidelidad/laminas/etapa-06/` (02–08, 37 y 40 en claro y oscuro). Decisiones: D-183, D-184 y D-185. Salvedades:
 la casilla de Me gusta es un mosaico degradado con corazón y los puntos de Songs salen de las copias del álbum.
+
+**Fidelidad · F7 (en curso, 2026-12-17).** Reproduciendo ya usa la cabecera con `IconButton44` de bajar, texto
+«Playing from / Canción Animal ›», `OutputChip` Q11 y ⋮; portada a tamaño disponible; título, artista · año; la
+franja `QualityStrip` de seis nodos; subtítulo técnico y bitrate; transporte centrado con `AmbientTransport`.
+Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). Falta para
+F7: acción de tres píldoras (Lyrics, Up next, Sound), hoja Sound nueva, Seek con pista 6/pulgar 14, estados
+Letras/Cola/Up next, Ruta de señal y menú. Decisión: D-186. **No está cerrada: es punto de control cuando esté.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

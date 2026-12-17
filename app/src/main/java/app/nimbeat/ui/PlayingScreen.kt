@@ -65,6 +65,11 @@ import app.nimbeat.library.Library
 import app.nimbeat.library.Names
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.player.Player
+import app.nimbeat.ui.components.IconButton44
+import app.nimbeat.ui.components.OutputChip
+import app.nimbeat.ui.components.PlayerTabs
+import app.nimbeat.ui.components.QualityStrip
+import app.nimbeat.ui.components.Transport as AmbientTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,11 +94,10 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
         return
     }
     var panel by rememberSaveable { mutableStateOf(Panel.COVER) }
-    var volume by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-        val top: @Composable () -> Unit = { TopLine(player, library, open, actions, onClose, track, volume) { volume = !volume } }
-        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, library, track, panel, volume, onPicker, onEqualizer, onLyrics, m) }
+        val top: @Composable () -> Unit = { TopLine(player, library, open, actions, onClose, track, onPicker) }
+        val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, library, track, panel, false, onPicker, onEqualizer, onLyrics, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
             TrackInfo(player, track, library, open, onSignalPath)
             SeekBar(player)
@@ -199,15 +203,16 @@ private fun StartTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
 
 /** "Reproduciendo desde <álbum>" (o "Reproduciendo en <equipo>") y el volumen (D-127). */
 @Composable
-private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, actions: SongActions?, onClose: (() -> Unit)?, track: Player.Track, volumeOpen: Boolean, onVolume: () -> Unit) {
+private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, actions: SongActions?, onClose: (() -> Unit)?, track: Player.Track, onOutput: () -> Unit) {
     val album = (player.meta[track.uri] ?: track.tags)?.album
     val remote = player.target
     val scope = rememberCoroutineScope()
-    // stringResource(R.string.playing_from) es un enlace al álbum (D-161, N-2), como el nombre del álbum bajo el título.
     val link = remote == null && track.info != null && !album.isNullOrBlank()
-    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        // ⌄ cierra la capa (D-153); a la derecha, ⋮ y el volumen. Una sola fila, como en el diseño.
-        Box(Modifier.width(88.dp)) { if (onClose != null) IconTap(LineIcons.Down, stringResource(R.string.close_playing), onClose, tint = Nb.soft) }
+    val label = if (remote != null) stringResource(R.string.playing_on) else stringResource(R.string.playing_from)
+    val name = remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: stringResource(R.string.your_queue)
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onClose != null) IconButton44(LineIcons.Down, stringResource(R.string.close_playing), onClose, tint = Nb.ink)
+        else Spacer(Modifier.size(44.dp))
         Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = link, onClickLabel = stringResource(R.string.go_to_album)) {
             val id = track.info?.trackId ?: return@clickable
             scope.launch {
@@ -215,30 +220,33 @@ private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, acti
                 if (albumId != null) open(Page.Album(albumId))
             }
         }, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (remote != null) stringResource(R.string.playing_on) else stringResource(R.string.playing_from), fontSize = 11.sp, color = Nb.soft)
-            Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: stringResource(R.string.your_queue), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 11.sp, color = Nb.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (link) Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
+            }
         }
-        Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
-            // Menú ⋮ de la canción que suena (D-161, N-2): las mismas acciones que en las listas, sin las de la cola.
-            val id = track.info?.trackId
-            if (actions != null && id != null) Box {
-                var menu by remember { mutableStateOf(false) }
-                IconTap(LineIcons.More, stringResource(R.string.song_more_options), { menu = true }, tint = Nb.soft)
-                DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                    DropdownMenuItem({ Text(stringResource(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
-                    DropdownMenuItem({ Text(stringResource(R.string.go_to_album), color = Nb.text) }, {
-                        menu = false
-                        scope.launch {
-                            val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
-                            if (albumId != null) open(Page.Album(albumId))
-                        }
-                    })
-                    DropdownMenuItem({ Text(stringResource(R.string.info), color = Nb.text) }, { menu = false; actions.info(id) })
-                }
-            } else Spacer(Modifier.width(44.dp))
-            IconTap(LineIcons.Volume, if (volumeOpen) stringResource(R.string.hide_volume) else stringResource(R.string.volume), onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
-        }
+        val (fullName, icon) = liveOutput(player)
+        val short = if (remote != null) player.nameOf(remote) else player.deviceLabel
+        val level = player.path?.level
+        OutputChip(icon, short.ifBlank { fullName }, level?.tone?.let(::toneColor) ?: Nb.muted, onClick = onOutput,
+            contentDescription = stringResource(R.string.sound_chip, short.ifBlank { fullName }) + (level?.let { ", ${it.label}" } ?: ""))
+        val id = track.info?.trackId
+        if (actions != null && id != null) Box {
+            var menu by remember { mutableStateOf(false) }
+            IconButton44(LineIcons.More, stringResource(R.string.song_more_options), { menu = true })
+            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface) {
+                DropdownMenuItem({ Text(stringResource(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
+                DropdownMenuItem({ Text(stringResource(R.string.go_to_album), color = Nb.text) }, {
+                    menu = false
+                    scope.launch {
+                        val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
+                        if (albumId != null) open(Page.Album(albumId))
+                    }
+                })
+                DropdownMenuItem({ Text(stringResource(R.string.info), color = Nb.text) }, { menu = false; actions.info(id) })
+            }
+        } else Spacer(Modifier.size(44.dp))
     }
 }
 
@@ -339,9 +347,9 @@ private fun TrackInfo(player: Player, track: Player.Track, library: Library, ope
                         }
                     })
             }
-            val album = m?.album?.let { a -> a + (copy?.year?.takeIf { it > 0 }?.let { " ($it)" } ?: "") }
+            val album = copy?.year?.takeIf { it > 0 }?.toString()
             if (album != null) {
-                if (m.artist != null) Text(" · ", fontSize = 15.sp, color = Nb.soft)
+                if (m?.artist != null) Text(" · ", fontSize = 15.sp, color = Nb.soft)
                 Text(album, fontSize = 15.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).clickable(enabled = track.info != null, onClickLabel = stringResource(R.string.go_to_album)) {
                         val id = track.info?.trackId ?: return@clickable
@@ -378,58 +386,22 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     val copy = track.info?.copy
     val src = player.source
     val level = player.path?.level
-    val color = level?.let { toneColor(it.tone) } ?: Nb.muted
-    val kind = sourceKindOf(track)
-    val from = when {
-        copy?.offline == true -> str(R.string.np_downloaded)
-        else -> kindName(kind)
-    }
-    val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
-    val fromColor = if (copy?.offline == true) Nb.phone else Nb.sourceColor(copy?.colorIndex ?: -1, kind)
-    // D-148: si suena una descarga convertida, el formato es el del archivo descargado (lo dice el motor).
+    val color = level?.tone?.let(::toneColor) ?: Nb.muted
     val converted = copy?.offline == true && copy.offlineNote.contains(" · ")
-    val format = (if (converted) src?.codec?.uppercase(Locale.ROOT) else null) ?: copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
-    val res = when {
-        src?.dsd == true -> "DSD${src.dsdMultiple}"
-        src != null -> "${src.bits}/${kilo(src.sampleRate)}"
-        copy != null && copy.sampleRate > 0 -> "${copy.bitDepth}/${kilo(copy.sampleRate)}"
-        else -> null
-    }
-    val dsd = src?.dsd == true || format == "DSF" || format == "DFF"
-    val quality = copy?.takeIf { !converted || src == null }?.let { qualityOf(it.sampleRate, it.bitDepth, dsd, it.format, it.bitrateKbps) }
-        ?: src?.let { qualityOf(it.sampleRate, it.bits, it.dsd, format, it.bitrate / 1000) }
-    val (outName, outIcon) = liveOutput(player)
+    val format = (if (converted) src?.codec?.uppercase(Locale.ROOT) else null) ?: copy?.format ?: src?.codec?.uppercase(Locale.ROOT) ?: ""
+    val bits = if (converted) src?.bits ?: 0 else copy?.bitDepth?.takeIf { it > 0 } ?: src?.bits ?: 0
+    val rate = if (converted) src?.sampleRate ?: 0 else copy?.sampleRate?.takeIf { it > 0 } ?: src?.sampleRate ?: 0
+    val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
+    val detail = (listOfNotNull(format.takeIf { it.isNotBlank() },
+        if (bits > 0 && rate > 0) "$bits bit / ${kilo(rate)} kHz" else null) +
+        listOfNotNull(kbps?.let { "${thousands(it)} kbps" })).joinToString(" · ")
+    val steps = player.path?.stages?.size?.let { it + 1 }
     val pathLabel = stringResource(R.string.signal_path_cd, level?.label ?: stringResource(R.string.no_data))
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.surface, shape).border(1.dp, Nb.line, shape)
-            .clickable(onClickLabel = stringResource(R.string.open_signal_path), role = Role.Button, onClick = onSignalPath)
-            .semantics { contentDescription = pathLabel }.padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(fromIcon, null, tint = fromColor, modifier = Modifier.size(16.dp))
-        Text(from, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
-        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
-        Text(listOfNotNull(format, res).joinToString(" "), fontSize = 11.sp, fontFamily = Mono, color = Nb.text, maxLines = 1)
-        Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(2.dp).background(color, RoundedCornerShape(1.dp)))
-        Icon(outIcon, null, tint = Nb.text, modifier = Modifier.size(16.dp))
-        Text(outName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp).widthIn(max = 120.dp))
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Sello de calidad del archivo (D-128); sin él, el punto del color del nivel.
-        if (quality != null && quality.tier != Quality.Tier.LOSSY) QualityTag(quality, 18.dp) else Box(Modifier.size(7.dp).background(color, CircleShape))
-        player.analysis?.takeIf { it.mqa >= 2 }?.let { a ->   // D-145: solo MQA
-            Spacer(Modifier.width(4.dp)); AnalysisTag(true, 18.dp, a.mqaStudio)
-        }
-        // La franja dice qué pasó y cuántos pasos hay detrás (D-161, N-1); el detalle, al tocarla.
-        val steps = player.path?.stages?.size?.let { it + 1 }
-        Text(level?.let { it.label + (steps?.let { n -> " · " + pluralStringResource(R.plurals.steps, n, n) + " ›" } ?: "") } ?: stringResource(R.string.signal_path), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 6.dp))
-        val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
-        Text(listOfNotNull(kbps?.let { "${thousands(it)} kbps" }, copy?.size?.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "),
-            fontSize = 11.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
-    }
+    QualityStrip(level = level?.label ?: stringResource(R.string.signal_path),
+        summary = if (steps != null) pathSummary(steps, level) else stringResource(R.string.path_no_engine),
+        detail = detail, color = color, dots = 6, onClick = onSignalPath,
+        modifier = Modifier.semantics { contentDescription = pathLabel },
+        onClickLabel = stringResource(R.string.open_signal_path))
 }
 
 /** 44100 → "44.1", 96000 → "96": para "24/96". */
@@ -497,16 +469,11 @@ internal fun megabytes(bytes: Long): String =
 
 @Composable
 private fun Transport(player: Player) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        IconTap(LineIcons.Shuffle, if (player.shuffle) stringResource(R.string.shuffle_on) else stringResource(R.string.shuffle_off), { player.toggleShuffle() },
-            tint = if (player.shuffle) Nb.accent else Nb.soft)
-        val enabled = !player.busy
-        RoundButton(TransportIcons.Previous, stringResource(R.string.previous), enabled, big = false) { player.previous() }
-        BigPlay(player.playing && !player.paused, enabled) { player.togglePause() }
-        RoundButton(TransportIcons.Next, stringResource(R.string.next), enabled && player.hasNext, big = false) { player.next() }
-        IconTap(if (player.repeat == Player.Repeat.ONE) LineIcons.RepeatOne else LineIcons.Repeat, player.repeat.label, { player.cycleRepeat() },
-            tint = if (player.repeat == Player.Repeat.OFF) Nb.soft else Nb.accent)
-    }
+    val enabled = !player.busy
+    AmbientTransport(playing = player.playing && !player.paused, shuffle = player.shuffle, repeat = player.repeat != Player.Repeat.OFF,
+        onShuffle = { player.toggleShuffle() }, onPrevious = { if (enabled) player.previous() },
+        onPlayPause = { if (enabled) player.togglePause() }, onNext = { if (enabled && player.hasNext) player.next() },
+        onRepeat = { player.cycleRepeat() })
 }
 
 @Composable

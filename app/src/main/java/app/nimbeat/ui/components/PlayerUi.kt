@@ -155,10 +155,10 @@ fun NavRail(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifi
 @Composable
 fun QualityStrip(
     level: String, summary: String, detail: String, modifier: Modifier = Modifier, color: Color = Nb.good,
-    dots: Int = 6, onClick: (() -> Unit)? = null,
+    dots: Int = 6, onClick: (() -> Unit)? = null, onClickLabel: String? = null,
 ) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.glass)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
