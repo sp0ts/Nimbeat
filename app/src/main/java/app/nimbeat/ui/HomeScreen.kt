@@ -47,12 +47,19 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
+import app.nimbeat.ui.components.CoverTile
+import app.nimbeat.ui.components.GlassCard
+import app.nimbeat.ui.components.SectionHeader
+import app.nimbeat.ui.components.TextLink
 import kotlinx.coroutines.flow.flowOf
 import app.nimbeat.library.db.SourceKind
 import androidx.compose.ui.semantics.selected
@@ -69,8 +76,11 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val scans by library.scans.collectAsState()
     val count by remember { library.dao.trackCount() }.collectAsState(0)
+    val duplicates by remember { library.dao.duplicateTrackCount() }.collectAsState(0)
     val albums by remember { library.dao.albums() }.collectAsState(emptyList())
     val plays by remember { library.dao.recentAlbums(40) }.collectAsState(emptyList())
+    val now = remember { System.currentTimeMillis() }
+    val newAlbums = remember(albums, now) { albums.count { it.addedAt >= now - 86_400_000L } }
     val seed = rememberSaveable { (0..Int.MAX_VALUE).random() }
     val byId = remember(albums) { albums.associateBy { it.id } }
     val recent = remember(plays, byId) { plays.mapNotNull { byId[it.albumId] }.take(12) }
@@ -85,24 +95,27 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
     val hasSources = sources.isNotEmpty()
     val empty = count == 0
     val hasRecent = recent.isNotEmpty()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 28.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            // Saludo chico y una línea con el estado real de la biblioteca (D-159, H-2). La salida va en el minirreproductor.
-            Text(greeting(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.muted)
-            Text("Nimbeat", fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.semantics { heading() })
-            StatusLine(sources, scans) { nav.openSettings(SettingsPage.Sources) }
+            // El saludo es el título (05-fidelidad §10, Home). La salida va en el minirreproductor.
+            Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(greeting(), style = NbType.playerTitle, color = Nb.text, modifier = Modifier.semantics { heading() })
+                StatusLine(sources, scans, newAlbums) { nav.openSettings(SettingsPage.Sources) }
+            }
         }
-        if (!setupDone) item(key = "setup") { Box(Modifier.padding(top = 12.dp)) { FinishSetupCard(ui) } }
+        if (!setupDone) item(key = "setup") { Box(Modifier.padding(horizontal = 18.dp)) { FinishSetupCard(ui) } }
         // Retomar (D-159, H-1): solo si no hay cola; con cola, el minirreproductor ya la muestra.
         if (idle) recent.firstOrNull()?.let { a ->
             item(key = "resume") {
-                SectionLabel(stringResource(R.string.home_resume))
-                NbCard(onClick = { nav.openLibrary(Page.Album(a.id)) }, padding = 12.dp) {
+                GlassCard(Modifier.padding(horizontal = 18.dp).clickable { nav.openLibrary(Page.Album(a.id)) },
+                    padding = PaddingValues(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ArtImage(a.artPath, Modifier.size(64.dp), corner = 12.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(a.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(a.artist, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.home_resume), style = NbType.secondary, color = Nb.muted)
+                            Text(a.title, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.artist, style = NbType.secondary, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         val playLabel = stringResource(R.string.play_item, a.title)
                         Box(Modifier.size(48.dp).clip(CircleShape).background(Nb.accent)
@@ -116,14 +129,14 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         }
         // Tu biblioteca (D-157, R-13): la nube de fuentes proporcional a las canciones y su leyenda.
         if (hasSources) item(key = "cloud") {
-            SectionLabel(stringResource(R.string.home_your_library))
-            SourceCloudCard(sources, count, scans, onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) },
-                onSources = { nav.openSettings(SettingsPage.Sources) })
+            Box(Modifier.padding(horizontal = 18.dp)) {
+                SourceCloudCard(sources, count, duplicates, onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) },
+                    onSources = { nav.openSettings(SettingsPage.Sources) })
+            }
         }
         if (empty) {
             item(key = "empty") {
-                SectionLabel(stringResource(R.string.home_your_music))
-                NbCard(spacing = 10.dp) {
+                GlassCard(Modifier.padding(horizontal = 18.dp)) {
                     Text(stringResource(R.string.home_empty_title), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                     Text(stringResource(R.string.home_empty_body),
                         fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
@@ -132,20 +145,21 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             }
             return@LazyColumn
         }
-        if (hasRecent) item(key = "recent") { AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions) }
+        if (hasRecent) item(key = "recent") { AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions, seeAll = { nav.select(MainTab.LIBRARY) }) }
         // "Ver todo" lleva a su vista (D-159, H-4): los álbumes de la biblioteca ordenados por fecha de llegada.
         item(key = "added") { AlbumShelf(stringResource(R.string.home_recently_added), added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
-        item(key = "rediscover") { AlbumShelf(stringResource(R.string.home_rediscover), rediscover, nav, actions) }
+        item(key = "rediscover") { AlbumShelf(stringResource(R.string.home_rediscover), rediscover, nav, actions, seeAll = { nav.select(MainTab.LIBRARY) }) }
     }
 }
 
 /** La línea de estado de Inicio: el problema más importante primero, luego lo que se está actualizando. */
 @Composable
-private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: Map<Long, app.nimbeat.library.scan.ScanState>, onSources: () -> Unit) {
+private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: Map<Long, app.nimbeat.library.scan.ScanState>, newAlbums: Int, onSources: () -> Unit) {
     if (sources.isEmpty()) return
     val broken = sources.firstOrNull { it.lastError != null }
     val scanning = sources.firstOrNull { scans[it.id]?.running == true }
-    val (text, color) = when {
+    val healthy = broken == null && scanning == null
+    val (base, color) = when {
         broken != null -> stringResource(R.string.status_needs_attention, broken.label ?: broken.name) to Nb.danger
         scanning != null -> {
             val st = scans[scanning.id]
@@ -155,13 +169,14 @@ private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: M
         sources.size == 1 -> stringResource(R.string.status_one_ok) to Nb.good
         else -> stringResource(R.string.status_all_ok, sources.size) to Nb.good
     }
+    val text = base + if (healthy && newAlbums > 0) " · " + pluralStringResource(R.plurals.home_new_albums, newAlbums, newAlbums) else ""
     Row(
-        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_sources), onClick = onSources)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_sources), onClick = onSources)
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.text)
+        Text(text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Nb.text)
     }
 }
 
@@ -170,56 +185,82 @@ private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: M
  * más grandes y "+N más" (D-159, H-3). Tocar una fuente abre la Biblioteca filtrada por ella.
  */
 @Composable
-private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, total: Int, scans: Map<Long, app.nimbeat.library.scan.ScanState>,
+private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, total: Int, duplicates: Int,
                             onSource: (Long) -> Unit, onSources: () -> Unit) {
     val sorted = remember(sources) { sources.sortedByDescending { it.files } }
-    NbCard(padding = 16.dp, spacing = 12.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            SourceCloud(sorted, Modifier.size(112.dp))
+    val songLabel = pluralStringResource(R.plurals.songs, total, thousands(total))
+    val summary = stringResource(R.string.home_shared_summary, thousands(duplicates))
+    GlassCard(padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.home_your_library), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
+            TextLink(stringResource(R.string.sources_link), onSources, color = Nb.ink)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SourceCloud(sorted, Modifier.width(140.dp).height(71.dp))
             Column(Modifier.weight(1f)) {
-                Text(pluralStringResource(R.plurals.songs, total, thousands(total)), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(pluralStringResource(R.plurals.cloud_from_sources, sources.size, sources.size), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.muted)
+                val shown = if (sorted.size > 5) sorted.take(4) else sorted
+                shown.forEach { s ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 26.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = stringResource(R.string.open_item, s.label ?: s.name)) { onSource(s.id) },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(Modifier.size(9.dp).background(Nb.sourceColor(s), CircleShape))
+                        Text(s.label ?: s.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Nb.text, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("%,d".format(s.files), fontSize = 13.sp, color = Nb.muted, maxLines = 1)
+                    }
+                }
+                if (sorted.size > 5) {
+                    val rest = sorted.drop(4)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 26.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSources),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(Modifier.size(9.dp).background(Nb.muted, CircleShape))
+                        Text(stringResource(R.string.n_more, rest.size), fontSize = 13.sp, color = Nb.text, modifier = Modifier.weight(1f))
+                        Text("%,d".format(rest.sumOf { it.files }), fontSize = 13.sp, color = Nb.muted)
+                    }
+                }
             }
         }
-        sorted.take(4).forEach { s ->
-            val scan = scans[s.id]?.takeIf { it.running }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_item, s.label ?: s.name)) { onSource(s.id) },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.size(12.dp).background(Nb.sourceColor(s), CircleShape))
-                Text(s.label ?: s.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(when {
-                    s.lastError != null -> stringResource(R.string.source_has_problems)
-                    scan != null -> stringResource(R.string.source_updating)
-                    else -> "%,d".format(s.files)
-                }, fontSize = 12.sp, fontFamily = Mono, color = if (s.lastError != null) Nb.danger else Nb.muted)
-            }
-        }
-        Actions {
-            if (sorted.size > 4) TextAction(stringResource(R.string.n_more, sorted.size - 4), onSources)
-            TextAction(stringResource(R.string.sources_link), onSources)
-        }
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Nb.ink)) { append(songLabel) }
+            append(" · ")
+            append(summary)
+        }, style = NbType.secondary, color = Nb.muted)
     }
 }
 
 /** Los círculos de la nube: el más grande al centro y los demás alrededor; las fuentes muy chicas se juntan en "otras". */
 @Composable
 private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
-    val colors = sorted.map { Nb.sourceColor(it) }
-    val others = sorted.getOrNull(4)?.let { Nb.sourceColor(it) } ?: Nb.muted
     androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = str(R.string.sources_colon) + sorted.joinToString { it.label ?: it.name } }) {
-        val total = sorted.sumOf { it.files }.coerceAtLeast(1).toFloat()
-        val main = sorted.take(4)
-        val rest = sorted.drop(4).sumOf { it.files }
-        val max = size.minDimension * 0.42f
-        val spots = listOf(0.42f to 0.48f, 0.76f to 0.30f, 0.74f to 0.74f, 0.22f to 0.82f, 0.18f to 0.20f)
-        fun r(n: Int) = (max * kotlin.math.sqrt(n / total)).coerceAtLeast(size.minDimension * 0.07f)
-        main.forEachIndexed { i, s ->
-            val (x, y) = spots[i]
-            drawCircle(colors[i].copy(alpha = 0.85f), r(s.files), androidx.compose.ui.geometry.Offset(size.width * x, size.height * y))
+        // Geometría del prototipo en un viewBox 300×152: Dropbox (130,66), NAS (170,104), Phone (186,58), Tidal (92,102),
+        // Jellyfin (222,108). Radio = 1,11 × √canciones; con más de cinco todo lo demás se agrupa en el quinto círculo.
+        val sx = size.width / 300f
+        val sy = size.height / 152f
+        val alpha = if (Nb.dark) 0.42f else 0.50f
+        val spots = listOf(
+            Triple(130f, 66f, 46f), Triple(170f, 104f, 40f), Triple(186f, 58f, 39f),
+            Triple(92f, 102f, 22f), Triple(222f, 108f, 20f),
+        )
+        fun draw(x: Float, y: Float, radius: Float, color: androidx.compose.ui.graphics.Color) {
+            drawCircle(color.copy(alpha = alpha), radius * sx, androidx.compose.ui.geometry.Offset(x * sx, y * sy))
         }
-        if (rest > 0) drawCircle(others.copy(alpha = 0.6f), r(rest), androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.20f))
+        if (sorted.size > 5) {
+            sorted.take(4).forEachIndexed { i, s ->
+                val p = spots[i]
+                draw(p.first, p.second, 1.11f * kotlin.math.sqrt(s.files.toFloat()), Nb.sourceColor(s))
+            }
+            val rest = sorted.drop(4).sumOf { it.files }
+            draw(222f, 108f, 26f.coerceAtLeast(1.11f * kotlin.math.sqrt(rest.toFloat())), Nb.muted)
+        } else {
+            sorted.forEachIndexed { i, s ->
+                val p = spots[i]
+                draw(p.first, p.second, 1.11f * kotlin.math.sqrt(s.files.toFloat()), Nb.sourceColor(s))
+            }
+        }
     }
 }
 
@@ -234,35 +275,15 @@ private fun greeting(): String = stringResource(when (java.util.Calendar.getInst
 @Composable
 private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow>, nav: Navigation, actions: SongActions, seeAll: (() -> Unit)? = null) {
     if (list.isEmpty()) return
-    Column {
-        if (seeAll == null) SectionLabel(title)
-        else Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(title, Modifier.weight(1f))
-            TextAction(stringResource(R.string.see_all_link), seeAll)
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionHeader(title, Modifier.padding(horizontal = 18.dp), actionLabel = seeAll?.let { stringResource(R.string.see_all_link) }, onAction = seeAll)
+        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.id }) { a ->
-                val playLabel = stringResource(R.string.play_item, a.title)
-                Column(Modifier.width(132.dp).clickable(onClickLabel = stringResource(R.string.open_item, a.title)) { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
-                        ArtImage(a.artPath, Modifier.matchParentSize())
-                        CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps), compact = true)
-                        // Área táctil de 44 dp (E11) con el círculo visible de 34 dp.
-                        Box(Modifier.align(Alignment.TopEnd).padding(1.dp).size(44.dp).clip(CircleShape)
-                            .clickable(onClickLabel = playLabel) { actions.playAlbums(listOf(a.id), false) }
-                            .semantics { contentDescription = playLabel },
-                            contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(34.dp).background(Nb.accent, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                    Text(a.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(a.artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                CoverTile(a.artPath, a.title, subtitle = a.artist, modifier = Modifier, coverSize = 120.dp,
+                    showPlay = true, onClick = { nav.openLibrary(Page.Album(a.id)) },
+                    onPlay = { actions.playAlbums(listOf(a.id), false) })
             }
         }
-        Spacer(Modifier.height(6.dp))
     }
 }
 

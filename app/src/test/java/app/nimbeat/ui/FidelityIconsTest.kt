@@ -33,6 +33,12 @@ class FidelityIconsTest {
     }
 
     @Test fun originalIconsUseTheSameLanguage() {
+        val source = json().getJSONArray("appOnly")
+        assertEquals(18, source.length())
+        for (i in 0 until source.length()) {
+            val appName = source.getJSONObject(i).getString("appIcon")
+            assertTrue("Falta el icono propio $appName", FidelityAppIcons.byName.containsKey(appName))
+        }
         assertEquals(18, FidelityAppIcons.byName.size)
         assertEquals(
             setOf("Settings", "Network", "Speaker", "RepeatOne", "Up", "Edit", "Sort", "Note", "Image", "Minus",

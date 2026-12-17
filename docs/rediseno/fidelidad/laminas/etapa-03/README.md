@@ -11,3 +11,6 @@ riel, franja de calidad, pestañas de Reproduciendo y transporte.
 Las medidas se contrastan con `app.css` y `05-fidelidad.md` §9. Los componentes especializados de pantalla
 (`CollapsingLibraryHeader`, `FastScroller`, `PlayerHeader`, `Seek`, `SignalPath`, `CopyLine`, `ProfileLine`) se
 terminan junto a la pantalla que los usa en F6/F7, con las medidas de la misma tabla.
+
+Revisión F5: la fila de estado del catálogo da peso al texto para que la píldora «Bit-perfect» se vea completa, y
+`CoverTile` usa título 15 / artista 13 como la tabla de Home. Las dos láminas se regeneraron.

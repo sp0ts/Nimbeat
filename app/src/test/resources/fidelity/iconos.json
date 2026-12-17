@@ -314,5 +314,133 @@
    "status": "missing",
    "svg": "<path d=\"M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13\"/>"
   }
+ ],
+ "appOnly": [
+  {
+   "name": "settings",
+   "use": "Ajustes",
+   "appIcon": "Settings",
+   "status": "app-only",
+   "svg": "<path d=\"M4 7h8M16 7h4M4 17h4M12 17h8\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"8\" cy=\"17\" r=\"2\"/>"
+  },
+  {
+   "name": "network",
+   "use": "Carpetas de red",
+   "appIcon": "Network",
+   "status": "app-only",
+   "svg": "<path d=\"M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 15v3M6 20h12M12 20h.01\"/>"
+  },
+  {
+   "name": "speaker",
+   "use": "Altavoz de salida",
+   "appIcon": "Speaker",
+   "status": "app-only",
+   "svg": "<path d=\"M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/><circle cx=\"12\" cy=\"14\" r=\"3.5\"/><path d=\"M12 7v.01\"/>"
+  },
+  {
+   "name": "repeat-one",
+   "use": "Repetir una",
+   "appIcon": "RepeatOne",
+   "status": "app-only",
+   "svg": "<path d=\"M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3M11.5 10.5 12.5 10v4.5\"/>"
+  },
+  {
+   "name": "up",
+   "use": "Subir",
+   "appIcon": "Up",
+   "status": "app-only",
+   "svg": "<path d=\"M6 15l6-6 6 6\"/>"
+  },
+  {
+   "name": "edit",
+   "use": "Editar",
+   "appIcon": "Edit",
+   "status": "app-only",
+   "svg": "<path d=\"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4\"/>"
+  },
+  {
+   "name": "sort",
+   "use": "Ordenar",
+   "appIcon": "Sort",
+   "status": "app-only",
+   "svg": "<path d=\"M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3\"/>"
+  },
+  {
+   "name": "note",
+   "use": "Nota musical",
+   "appIcon": "Note",
+   "status": "app-only",
+   "svg": "<circle cx=\"7\" cy=\"17.5\" r=\"2.8\"/><circle cx=\"17\" cy=\"15.5\" r=\"2.8\"/><path d=\"M9.8 17.5V6l10-2v11.5\"/>"
+  },
+  {
+   "name": "image",
+   "use": "Imagen",
+   "appIcon": "Image",
+   "status": "app-only",
+   "svg": "<path d=\"M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z\"/><circle cx=\"9\" cy=\"9\" r=\"1.6\"/><path d=\"M20 16l-5-5-9 9\"/>"
+  },
+  {
+   "name": "minus",
+   "use": "Quitar",
+   "appIcon": "Minus",
+   "status": "app-only",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12h8\"/>"
+  },
+  {
+   "name": "share",
+   "use": "Compartir",
+   "appIcon": "Share",
+   "status": "app-only",
+   "svg": "<path d=\"M12 15V4M8 8l4-4 4 4M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6\"/>"
+  },
+  {
+   "name": "unified",
+   "use": "Biblioteca unificada",
+   "appIcon": "Unified",
+   "status": "app-only",
+   "svg": "<circle cx=\"6\" cy=\"5\" r=\"2.2\"/><circle cx=\"6\" cy=\"19\" r=\"2.2\"/><circle cx=\"18\" cy=\"12\" r=\"2.2\"/><path d=\"M8 6.2c4 1.3 5 4 7.8 5.3M8 17.8c4-1.3 5-4 7.8-5.3\"/>"
+  },
+  {
+   "name": "hi-res",
+   "use": "Alta resolución: monograma HR",
+   "appIcon": "HiRes",
+   "status": "app-only",
+   "svg": "<path d=\"M4 6v12M10 6v12M4 12h6M13 18V6h3.2a3.3 3.3 0 0 1 0 6.6H13m3.5 0L20 18\"/>"
+  },
+  {
+   "name": "disc",
+   "use": "Calidad CD",
+   "appIcon": "Disc",
+   "status": "app-only",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/>"
+  },
+  {
+   "name": "tidal",
+   "use": "Tidal: emisión genérica",
+   "appIcon": "Tidal",
+   "status": "app-only",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"2.2\"/><path d=\"M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14\"/>"
+  },
+  {
+   "name": "dsd",
+   "use": "DSD",
+   "appIcon": "DsdBars",
+   "status": "app-only",
+   "svg": "<path d=\"M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2\"/>"
+  },
+  {
+   "name": "dice",
+   "use": "Al azar",
+   "appIcon": "Dice",
+   "status": "app-only",
+   "svg": "<path d=\"M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM9 9h.01M15 9h.01M9 15h.01M15 15h.01\"/>"
+  },
+  {
+   "name": "stop",
+   "use": "Detener",
+   "appIcon": "Stop",
+   "status": "app-only",
+   "svg": "<path d=\"M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z\"/>"
+  }
  ]
 }

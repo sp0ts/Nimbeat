@@ -362,10 +362,10 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
 
         // Inicio y Biblioteca
-        see("TU BIBLIOTECA")
+        see("Tu biblioteca")
         see("Fuentes ›")
-        scrollTo("AGREGADOS RECIENTEMENTE")
-        scrollTo("PARA REDESCUBRIR")
+        scrollTo("Agregados recientemente")
+        scrollTo("Para redescubrir")
         shot("00-inicio")
         tab("Biblioteca")
         see("Una fuente")
@@ -968,7 +968,7 @@ class AppScreensTest {
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        scrollTo("PARA REDESCUBRIR")
+        scrollTo("Para redescubrir")
         shot("30-tableta-inicio")
         tab("Biblioteca")
         scrollTo("Canción Animal")
@@ -1027,7 +1027,7 @@ class AppScreensTest {
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(ThemeMode.LIGHT) }
         try {
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-            see("TU BIBLIOTECA")
+        see("Tu biblioteca")
             shot("90-claro-inicio")
             tab("Biblioteca")
             scrollTo("Canción Animal")

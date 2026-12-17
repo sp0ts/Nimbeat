@@ -93,7 +93,7 @@ fun FidelityComponentCatalog(coverPath: String? = null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Toggle(true, {})
             Toggle(false, {})
-            StatusLine("All 5 sources up to date")
+            StatusLine("All 5 sources up to date", Modifier.weight(1f))
             Pill("Bit-perfect")
         }
         Banner("All 5 sources up to date", tone = BannerTone.Ok, icon = LineIcons.Check, actionLabel = "Retry", onAction = {})

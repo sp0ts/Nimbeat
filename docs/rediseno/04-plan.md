@@ -30,7 +30,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F2 | Íconos | Hecha (2026-12-17) |
 | F3 | Componentes | Hecha (2026-12-17) |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
-| F5 | Home | Pendiente |
+| F5 | Home | Hecha (2026-12-17) |
 | F6 | Library y sus páginas | Pendiente |
 | F7 | Reproduciendo (punto de control 2) | Pendiente |
 | F8 | Search | Pendiente |
@@ -94,7 +94,17 @@ rellena de tinta con su nombre y las otras solo ícono con descripción accesibl
 artista del prototipo, chip de salida de 44 con ícono según el tipo (USB/DAC, Bluetooth, cable, altavoz o Cast),
 play/pausa de 44 y progreso de 2. En tableta el mini se limita a 560; en teléfono va de 12 a 12. Sin cola se
 mantiene el aviso y el botón de aleatorio dentro de la forma nueva. Láminas: `fidelidad/laminas/etapa-04/`.
-Decisiones: D-181. **Punto de control 1: no se avanza a F5 hasta la aprobación del usuario.**
+Decisiones: D-181. **Punto de control 1 aprobado con correcciones**; se aplican en F5 y D-182.
+
+**Fidelidad · F5 (2026-12-17).** Home reemplaza el bloque «Nimbeat» por el saludo como título de 24 ExtraBold y
+el estado con el punto verde; los álbumes nuevos se cuentan de verdad (`addedAt` de las últimas 24 h, y el fixture
+deja tres). La tarjeta «Your library» es una `GlassCard` con «Sources ›» arriba, la nube del prototipo en viewBox
+300×152 y su leyenda de cinco fuentes, y el pie con el total y las canciones compartidas (consulta
+`duplicateTrackCount`). Los tres estantes usan `SectionHeader` en oración y `CoverTile` 120 con play blanco, sin
+insignias. Correcciones de la revisión F4: Haze tiene su `hazeSource` solo en el contenido (y se apaga en
+Robolectric, donde RenderScript no existe); el mini sin cola muestra una nota neutra y el botón circular mezcla la
+biblioteca; Tidal y Hi-Res están actualizados en `iconos.json` y en etapa-02; la píldora del catálogo ya no se
+corta. Lámina: `fidelidad/laminas/etapa-05/`. Decisión: D-182.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

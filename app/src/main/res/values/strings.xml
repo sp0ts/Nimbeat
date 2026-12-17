@@ -99,7 +99,12 @@
     <string name="status_needs_attention">%1$s needs attention</string>
     <string name="status_updating">Updating %1$s</string>
     <string name="status_one_ok">Your source is up to date</string>
-    <string name="status_all_ok">All %1$d sources are up to date</string>
+    <string name="status_all_ok">All %1$d sources up to date</string>
+    <plurals name="home_new_albums">
+        <item quantity="one">%1$d new album</item>
+        <item quantity="other">%1$d new albums</item>
+    </plurals>
+    <string name="home_shared_summary">%1$s in more than one source; the best copy plays first</string>
     <string name="open_sources">Open Sources</string>
     <string name="open_item">Open %1$s</string>
     <string name="play_item">Play %1$s</string>
@@ -107,7 +112,7 @@
     <string name="source_updating">updating</string>
     <string name="n_more">+%1$d more</string>
     <string name="sources_link">Sources ›</string>
-    <string name="see_all_link">See all ›</string>
+    <string name="see_all_link">See all</string>
     <plurals name="songs">
         <item quantity="one">%1$s song</item>
         <item quantity="other">%1$s songs</item>

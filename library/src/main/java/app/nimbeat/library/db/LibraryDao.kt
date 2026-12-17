@@ -238,6 +238,9 @@ interface LibraryDao {
     fun searchIn(query: String, kind: String): Flow<List<TrackEntity>>
 
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
+    /** Canciones que existen en más de una fuente (o con más de una copia); se cuenta una vez cada una. */
+    @Query("SELECT COUNT(*) FROM (SELECT trackId FROM instances WHERE trackId IS NOT NULL GROUP BY trackId HAVING COUNT(*) > 1)")
+    fun duplicateTrackCount(): Flow<Int>
 
     /** Búsqueda agrupada: artistas y álbumes por su clave normalizada (sin tildes ni mayúsculas). */
     @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE

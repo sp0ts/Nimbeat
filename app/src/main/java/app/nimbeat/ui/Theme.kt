@@ -210,7 +210,7 @@ private class EllipticalGradient(
 @Composable
 fun Modifier.nbGlass(shape: Shape): Modifier {
     val state = LocalHazeState.current
-    val blur = state != null && Build.VERSION.SDK_INT >= 31
+    val blur = state != null && hazeAvailable
     val withBlur = if (blur) hazeEffect(state = state) {
         blurRadius = 20.dp
         noiseFactor = 0f
@@ -221,13 +221,30 @@ fun Modifier.nbGlass(shape: Shape): Modifier {
 }
 
 /**
+ * Haze usa RenderScript, que Robolectric no implementa (`getSurface` nulo). En la JVM se dibuja el vidrio sin blur;
+ * en Android 12+ el blur está habilitado. El resto de degradados y colores no cambia.
+ */
+internal val hazeAvailable: Boolean
+    get() = Build.VERSION.SDK_INT >= 31 && !Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+
+/**
+ * Fuente de Haze para el contenido de una pantalla. Va solo en el contenedor que hace scroll: la barra, el riel y el
+ * mini son hermanos suyos, no parte de su propia fuente (corrección F4/F5).
+ */
+@Composable
+fun Modifier.nbHazeSource(): Modifier {
+    val state = LocalHazeState.current ?: return this
+    return if (hazeAvailable) hazeSource(state) else this
+}
+
+/**
  * Fondo de Ambient (D-150): la base del tema y tres manchas suaves con el color de la portada (o el de reposo). Las
  * manchas son tenues para que el texto conserve su contraste (D-161); el cambio de color dura 300 ms.
  */
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val dark = Nb.dark
-    val haze = rememberHazeState(blurEnabled = Build.VERSION.SDK_INT >= 31)
+    val haze = rememberHazeState(blurEnabled = hazeAvailable)
     val rest = CoverColor.restingMesh(Nb.palette.accent, dark)
     val tones = Nb.mesh?.takeIf { it.size == 3 } ?: rest
     val m1 by animateColorAsState(tones[0], tween(300), label = "mesh-1")
@@ -235,7 +252,7 @@ fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable () -> 
     val m3 by animateColorAsState(tones[2], tween(300), label = "mesh-3")
     val bg = Nb.bg
     CompositionLocalProvider(LocalHazeState provides haze) {
-    Box(modifier.hazeSource(haze).drawBehind {
+    Box(modifier.drawBehind {
         drawRect(bg)
         // Tres elipses del `.app` del prototipo: color pleno en el centro, transparente al 70 % del radio.
         drawRect(EllipticalGradient(m1, size.width * 0.15f, 0f, size.width * 0.90f, size.height * 0.45f))

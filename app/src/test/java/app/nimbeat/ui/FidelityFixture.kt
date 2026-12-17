@@ -149,7 +149,10 @@ internal object FidelityFixture {
                     albumKeys[albumKey] = dbKey
                     val artistId = artistId(artist)
                     val ids = ArrayList<Long>(trackTitles.size)
-                    val addedAt = now - albumOrder.indexOf(albumKey).coerceAtLeast(0) * 3_600_000L
+                    // Los tres primeros llegaron en las últimas horas; el resto tiene más de un día. Así «new albums»
+                    // puede contar 3 de verdad y el orden de "Recently added" sigue siendo ram, artaud, rumours, train…
+                    val order = albumOrder.indexOf(albumKey).coerceAtLeast(0)
+                    val addedAt = when (order) { 0 -> now; 1 -> now - 3_600_000L; 2 -> now - 7_200_000L; else -> now - (order + 1) * 86_400_000L }
                     for (trackIndex in trackTitles.indices) {
                         val trackTitle = trackTitles[trackIndex]
                         val trackQualityText = qx?.optString((trackIndex + 1).toString())?.takeIf { it.isNotEmpty() } ?: declaredQuality

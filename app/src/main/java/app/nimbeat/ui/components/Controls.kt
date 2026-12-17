@@ -232,8 +232,8 @@ fun CoverTile(
                 Icon(TransportIcons.Play, "Play $title", tint = Color(0xFF1B1418), modifier = Modifier.size(18.dp))
             }
         }
-        Text(title, fontSize = 14.sp, lineHeight = 17.5.sp, fontWeight = FontWeight.Bold, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) Text(subtitle, fontSize = 12.5.sp, lineHeight = 17.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

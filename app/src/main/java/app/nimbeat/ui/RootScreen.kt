@@ -261,6 +261,12 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
     infoFor?.let { d -> SongInfoDialog(d) { infoFor = null } }
+    val shuffleLibrary: () -> Unit = {
+        scope.launch {
+            val ids = withContext(Dispatchers.IO) { library.dao.allTracks().first().map { it.id } }
+            if (ids.isNotEmpty()) actions.play(ids, 0, true)
+        }
+    }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
     LaunchedEffect(Unit) {
         val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect
@@ -328,18 +334,20 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             Row(Modifier.fillMaxSize()) {
                 if (!overlay) SideRail(nav.tab, nav::select)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
+                    Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().nbHazeSource()) { content() }
                     if (!overlay) Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                        MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                        MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
+                            onOpen = { nav.select(MainTab.PLAYING) })
                     }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().nbHazeSource()) { content() }
                 if (!overlay) {
                     Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                        MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                        MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
+                            onOpen = { nav.select(MainTab.PLAYING) })
                     }
                     BottomBar(nav.tab, nav::select)
                 } else Spacer(Modifier.navigationBarsPadding())
@@ -403,25 +411,28 @@ private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -
  * cualquier pantalla. Sin nada en la cola, invita a elegir qué escuchar (abre Reproduciendo, I-49).
  */
 @Composable
-internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () -> Unit) {
+internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onShuffleAll: (() -> Unit)? = null, onOpen: () -> Unit) {
     val t = player.current
     if (t == null) {
         val shape = RoundedCornerShape(24.dp)
         val idle = stringResource(R.string.mini_idle)
         val openLabel = stringResource(R.string.open_playing)
+        val shuffle = onShuffleAll != null
+        val idleAction = onShuffleAll ?: onOpen
+        val idleActionLabel = if (shuffle) stringResource(R.string.play_shuffle_all) else openLabel
         Row(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("miniplayer").clip(shape).nbGlass(shape)
                 .clickable(onClickLabel = openLabel, onClick = onOpen).padding(7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Nb.chip), contentAlignment = Alignment.Center) {
-                Icon(LineIcons.Shuffle, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
+                Icon(LineIcons.Note, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
             }
             Text(idle, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Nb.primary)
-                .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen), contentAlignment = Alignment.Center) {
-                Icon(LineIcons.Shuffle, openLabel, tint = Nb.onPrimary, modifier = Modifier.size(18.dp))
+                .clickable(onClickLabel = idleActionLabel, role = Role.Button, onClick = idleAction), contentAlignment = Alignment.Center) {
+                Icon(if (shuffle) LineIcons.Shuffle else LineIcons.Chevron, idleActionLabel, tint = Nb.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
         return

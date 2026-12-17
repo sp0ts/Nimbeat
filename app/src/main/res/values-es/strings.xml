@@ -100,6 +100,11 @@
     <string name="status_updating">Actualizando %1$s</string>
     <string name="status_one_ok">Tu fuente está al día</string>
     <string name="status_all_ok">Las %1$d fuentes están al día</string>
+    <plurals name="home_new_albums">
+        <item quantity="one">%1$d álbum nuevo</item>
+        <item quantity="other">%1$d álbumes nuevos</item>
+    </plurals>
+    <string name="home_shared_summary">%1$s en más de una fuente; primero suena la mejor copia</string>
     <string name="open_sources">Abrir Fuentes</string>
     <string name="open_item">Abrir %1$s</string>
     <string name="play_item">Reproducir %1$s</string>
@@ -107,7 +112,7 @@
     <string name="source_updating">actualizando</string>
     <string name="n_more">+%1$d más</string>
     <string name="sources_link">Fuentes ›</string>
-    <string name="see_all_link">Ver todo ›</string>
+    <string name="see_all_link">Ver todo</string>
     <plurals name="songs">
         <item quantity="one">%1$s canción</item>
         <item quantity="other">%1$s canciones</item>

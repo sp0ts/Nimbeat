@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "docs/rediseno/fidelidad/iconos.json"
 OUTPUT = ROOT / "app/src/main/java/app/nimbeat/ui/FidelityIconVectors.kt"
+APP_OUTPUT = ROOT / "app/src/main/java/app/nimbeat/ui/FidelityAppIcons.kt"
 TEST_COPY = ROOT / "app/src/test/resources/fidelity/iconos.json"
 
 
@@ -94,9 +95,60 @@ def main() -> None:
         "",
     ])
     OUTPUT.write_text("\n".join(out), encoding="utf-8", newline="\n")
+
+    # Los 18 iconos propios viven en el mismo JSON (appOnly): no son del prototipo, pero así se editan/revisan junto a
+    # los otros y esta herramienta mantiene el código a la par. Tidal y Hi-Res son propuestas genéricas revisables.
+    app_icons = source.get("appOnly", [])
+    app = [
+        "package app.nimbeat.ui",
+        "",
+        "import androidx.compose.ui.graphics.Color",
+        "import androidx.compose.ui.graphics.SolidColor",
+        "import androidx.compose.ui.graphics.StrokeCap",
+        "import androidx.compose.ui.graphics.StrokeJoin",
+        "import androidx.compose.ui.graphics.vector.ImageVector",
+        "import androidx.compose.ui.graphics.vector.addPathNodes",
+        "import androidx.compose.ui.unit.dp",
+        "",
+        "/** Generado desde appOnly de docs/rediseno/fidelidad/iconos.json. No editar a mano. */",
+        "internal object FidelityAppIcons {",
+        "    private fun icon(name: String, vararg paths: FidelityIconPath): ImageVector {",
+        "        val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)",
+        "        paths.forEach { p -> b.addPath(addPathNodes(p.data), stroke = SolidColor(Color.Black), strokeLineWidth = p.width, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }",
+        "        return b.build()",
+        "    }",
+        "",
+    ]
+    for icon in app_icons:
+        root = ET.fromstring("<svg>" + icon["svg"] + "</svg>")
+        parts = []
+        for element in root:
+            a = element.attrib
+            if element.tag == "path":
+                data = a["d"]
+            elif element.tag == "circle":
+                data = circle_d(a["cx"], a["cy"], a["r"])
+            elif element.tag == "rect":
+                data = rect_d(a["x"], a["y"], a["width"], a["height"], a["rx"])
+            else:
+                raise ValueError(f"Elemento SVG no contemplado: {element.tag}")
+            width = float(a.get("stroke-width", "1.8"))
+            args = [json.dumps(data)]
+            if abs(width - 1.8) > 1e-9:
+                args.append(f"width = {num(width)}f")
+            parts.append("FidelityIconPath(" + ", ".join(args) + ")")
+        prop = icon["appIcon"][0].lower() + icon["appIcon"][1:]
+        app.append(f"    val {prop} = icon({json.dumps(icon['name'])}, {', '.join(parts)})")
+    app.extend(["", "    val byName: Map<String, ImageVector> = linkedMapOf("])
+    for i, icon in enumerate(app_icons):
+        prop = icon["appIcon"][0].lower() + icon["appIcon"][1:]
+        comma = "," if i < len(app_icons) - 1 else ""
+        app.append(f'        {json.dumps(icon["appIcon"])} to {prop}{comma}')
+    app.extend(["    )", "}", ""])
+    APP_OUTPUT.write_text("\n".join(app), encoding="utf-8", newline="\n")
     TEST_COPY.parent.mkdir(parents=True, exist_ok=True)
     TEST_COPY.write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-    print(f"{OUTPUT.relative_to(ROOT)}: {len(icons)} iconos")
+    print(f"{OUTPUT.relative_to(ROOT)}: {len(icons)} iconos del prototipo; {APP_OUTPUT.relative_to(ROOT)}: {len(app_icons)} propios")
 
 
 if __name__ == "__main__":
