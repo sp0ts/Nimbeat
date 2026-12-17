@@ -71,3 +71,8 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
   tamaño salvo los selectores (36 → 44 dp). **Falta, en dispositivo:** contraste con portadas extremas, texto al
   200 %, TalkBack, "Quitar animaciones" y perfiles de rendimiento.
 - Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.
+- **Pruebas intermitentes en CI.** En las pruebas de Robolectric, el despachador sin confinar de
+  `createAndroidComposeRule` deja que una corrutina de la UI siga en un hilo de fondo al volver de
+  `withContext(IO)`. Por eso a veces la UI se mide desde dos hilos (`performMeasureAndLayout called during measure
+  layout`). En el teléfono no pasa. Usar `StandardTestDispatcher` lo evita, pero cuelga `lyricsScreens`: falta
+  adaptar esa prueba antes de activarlo.
