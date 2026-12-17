@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -44,45 +45,42 @@ internal fun LibraryTiles(
     sources: List<SourceRow>, total: Int, selected: Long?, scans: Map<Long, ScanState>,
     onSelect: (Long) -> Unit, onAdd: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LibraryTile(LineIcons.Unified, Nb.accent, "Unificada", "Todas", plural(total, "canción", "canciones"), selected == 0L, null) { onSelect(0) }
+    // Filtros por fuente con su cantidad (D-157, L-1): chips de una línea en vez de tarjetas, para dejarle la pantalla a la música.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        SourceChip(LineIcons.Unified, Nb.accent, "Todas", thousands(total), "Todas las fuentes: " + plural(total, "canción", "canciones"),
+            selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
-            LibraryTile(
-                kindIcon(s.kind), kindColor(s.kind), tileTitle(s), tileFolder(s),
-                if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else plural(s.files, "archivo", "archivos"),
-                selected == s.id, scans[s.id]?.takeIf { it.running },
-            ) { onSelect(s.id) }
+            val unit = if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else plural(s.files, "archivo", "archivos")
+            SourceChip(kindIcon(s.kind), kindColor(s.kind), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
+                selected == s.id, scans[s.id]?.takeIf { it.running }) { onSelect(s.id) }
         }
-        LibraryTile(LineIcons.Plus, Nb.muted, "Agregar", "Fuente", "", false, null, dashed = true, onClick = onAdd)
+        SourceChip(LineIcons.Plus, Nb.muted, "Agregar", null, "Agregar una fuente", false, null, dashed = true, onClick = onAdd)
     }
 }
 
 @Composable
-private fun LibraryTile(
-    icon: ImageVector, tint: Color, name: String, folder: String, sub: String, on: Boolean, scan: ScanState?,
+private fun SourceChip(
+    icon: ImageVector, tint: Color, name: String, count: String?, description: String, on: Boolean, scan: ScanState?,
     dashed: Boolean = false, onClick: () -> Unit,
 ) {
-    Column(
-        Modifier.width(112.dp).clip(RoundedCornerShape(16.dp))
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier.height(44.dp).clip(shape)
             .background(if (on) Nb.selected else if (dashed) Color.Transparent else Nb.surface)
-            .then(if (dashed || on) Modifier.border(1.dp, if (on) tint.copy(alpha = .6f) else Nb.line, RoundedCornerShape(16.dp)) else Modifier)
-            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .border(1.dp, if (on) tint.copy(alpha = .6f) else Nb.line, shape)
+            .clickable(role = Role.Tab, onClickLabel = description, onClick = onClick)
+            .semantics { selected = on }
+            .padding(start = 12.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        }
-        Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(folder, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
-        if (scan != null) {
-            val f = if (scan.total > 0) scan.done.toFloat() / scan.total else 0f
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Nb.surface2)) {
-                Box(Modifier.fillMaxWidth(f.coerceIn(0.04f, 1f)).height(4.dp).background(tint))
-            }
-            Text(if (scan.total > 0) "${thousands(scan.done)} de ${thousands(scan.total)}" else "Buscando…", fontSize = 11.sp, color = Nb.soft, maxLines = 1)
-        } else {
-            Text(sub, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp))
+        when {
+            // Escaneando: el avance en la misma pastilla.
+            scan != null -> Text(if (scan.total > 0) "${scan.done * 100 / scan.total} %" else "…", fontSize = 12.sp, fontFamily = Mono, color = tint, maxLines = 1)
+            count != null -> Text(count, fontSize = 12.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
         }
     }
 }
