@@ -35,13 +35,27 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
   Hanken Grotesk (OFL, en `docs/licencias`), color de reposo con las 6 paletas renombradas, malla de fondo
   teñida por la portada (300 ms). Las barras del sistema siguen al tema.
 - **E2 hecha.** Inicio · Biblioteca · Buscar · Tú en una píldora flotante (riel desde 600 dp). Reproduciendo es una
-  capa que se abre desde el minirreproductor y se cierra con la flecha o Atrás. Chip de sonido en el
-  minirreproductor que abre la hoja Sonido (nivel, Ruta de señal, Ecualizador, salidas). Ajustes pasa a "Tú".
+  capa que se abre desde el minirreproductor y se cierra con ⌄ o Atrás. Chip de sonido en el minirreproductor que
+  abre la hoja Sonido (nivel, Ruta de señal, Ecualizador, salidas). Ajustes pasa a "Tú".
 - **E3 hecha.** Asistente de 6 pasos (`ui/Setup.kt`) con textos en inglés y español (`res/values*/strings.xml`),
   barra de progreso, Saltar, avance guardado, tarjeta "Terminar configuración" en Inicio y "Repetir la
   configuración inicial" en Tú › Acerca de.
-- **E4 casi hecha.** Línea de estado real, nube de fuentes con total y leyenda de 4 + "+N más", retomar solo sin
-  cola. Falta H-4: que cada "Ver todo" abra su vista exacta (hoy van a Biblioteca).
-- **Adelantos de otras etapas:** deslizar la portada (N-3), foco del buscador (S-4), perfil visible y cambiable
-  en Tú (Y-3), sin la opción tarjetas/desplegable (R-14).
-- **Pendiente:** el resto de E5 a E11 tal como está en la tabla. Ver también D-167.
+- **E4 hecha, salvo una parte de H-4.** Línea de estado real, nube de fuentes con total y leyenda de 4 + "+N más",
+  retomar solo sin cola, "Ver todo" en Agregados recientemente (álbumes por fecha de llegada). "Seguir escuchando"
+  y "Para redescubrir" no tienen "Ver todo": no hay una vista de historial a la que llevarlos (sería una función nueva).
+- **E5 parcial.** Filtros por fuente como pastillas con su cantidad (L-1); sin la opción tarjetas/desplegable
+  (R-14). L-5 ya existía (insignia "encontradas/total" y tarjeta de cobertura). **Falta:** cabecera que se reduce
+  con filtros fijos, filtros activos visibles, desplazamiento rápido con letra, línea "Suena desde … · N copias".
+- **E6 casi hecha.** Ruta de señal con la fuente como primer paso, pasos numerados con nombres claros y resumen
+  "N pasos · nada cambió" solo cuando es cierto; "Hacerlo bit-perfect" con Deshacer (sin tocar el modo de volumen);
+  la franja dice el nivel y cuántos pasos hay; "Reproduciendo desde" lleva al álbum; menú ⋮; ⌄ en la misma fila;
+  deslizar la portada. **Falta:** el contraste mínimo de 4,5:1 del color de portada verificado en dispositivo (N-4).
+- **E7 hecha.** Mejor resultado con Play, 3 por sección con "Ver todo (N)", foco del campo al abrir.
+- **E8 hecha.** Fuentes con problemas primero, "+" en la cabecera, "Música descargada" arriba y "Almacenamiento",
+  perfil visible y cambiable en Tú.
+- **E9 pendiente.** Solo el asistente, la notificación y los textos del sistema están en recursos (inglés y español).
+- **E10 parcial.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y oscuro.
+  **Falta:** el orden de pestañas de Android Auto (Recent, Liked songs, Playlists, Albums) y la portada de la copia
+  que suena en la notificación.
+- **E11 pendiente.** Pulido y auditoría en dispositivo.
+- Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.
