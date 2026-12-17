@@ -300,44 +300,48 @@ fun SearchScreen(library: Library, actions: SongActions) {
     val catalog = rememberTidalSearch(library, if (blank) "" else query, catalogOn)
     var allArtists by rememberSaveable(query, where) { mutableStateOf(false) }
     var allSongs by rememberSaveable(query, where) { mutableStateOf(false) }
+    // Los textos se leen aquí: dentro de la lista no hay contexto de composición.
+    val sectionLabel = when (where) {
+        null -> stringResource(R.string.search_in_library)
+        SourceKind.TIDAL -> stringResource(R.string.search_in_library_tidal)
+        else -> stringResource(R.string.search_in, kindName(where))
+    }
+    val catalogLabel = stringResource(R.string.search_tidal_catalog)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
-        item { ScreenTitle("Buscar") }
+        item { ScreenTitle(stringResource(R.string.tab_search)) }
         item {
             Spacer(Modifier.height(14.dp))
             // Al abrir Buscar sin texto, el campo toma el foco y aparece el teclado (D-162, S-4).
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
             SearchField(query, { query = it }, focus = focus, placeholder = when (where) {
-                null -> if (tidal.connected) "Buscar en tu biblioteca y en Tidal" else "Canciones, artistas o álbumes"
-                else -> "Buscar en " + when (where) { SourceKind.LOCAL -> "el teléfono"; else -> kindName(where) }
+                null -> stringResource(if (tidal.connected) R.string.search_hint_tidal else R.string.search_hint)
+                SourceKind.LOCAL -> stringResource(R.string.search_hint_phone)
+                else -> stringResource(R.string.search_hint_in, kindName(where))
             })
         }
         if (kinds.size > 1) item {
             Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScopeChip("Todo", null, where == null) { scope = null }
+                ScopeChip(stringResource(R.string.search_scope_all), null, where == null) { scope = null }
                 kinds.forEach { k -> ScopeChip(kindName(k), k, where == k) { scope = k } }
             }
         }
         if (blank) {
-            item { Text("Busca por palabras sueltas: \"cerati boc\" encuentra Bocanada.", fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 14.dp)) }
+            item { Text(stringResource(R.string.search_tip), fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 14.dp)) }
             return@LazyColumn
         }
         val mine = songs.isNotEmpty() || artists.isNotEmpty() || albums.isNotEmpty()
         if (!mine && !catalogOn) {
-            item { Text("Sin resultados para \"$query\".", fontSize = 14.sp, color = Nb.soft, modifier = Modifier.padding(top = 14.dp)) }
+            item { Text(stringResource(R.string.search_no_results, query), fontSize = 14.sp, color = Nb.soft, modifier = Modifier.padding(top = 14.dp)) }
             return@LazyColumn
         }
-        val label = when (where) {
-            null -> "En tu biblioteca"
-            SourceKind.TIDAL -> "En tu biblioteca · desde Tidal"
-            else -> "En " + kindName(where)
-        }
-        if (!mine) item { SectionLabel(label); Text("Nada con \"$query\" aquí.", fontSize = 13.sp, color = Nb.soft) }
+        val label = sectionLabel
+        if (!mine) item { SectionLabel(label); Text(stringResource(R.string.search_nothing_here, query), fontSize = 13.sp, color = Nb.soft) }
         // Mejor resultado con Play (D-162, S-1): el artista o álbum cuyo nombre empieza como lo escrito; si no, lo primero.
         // No se repite abajo, en su sección.
         val top = bestMatch(query, artists, albums, songs)
         if (top != null) item {
-            SectionLabel("Mejor resultado")
+            SectionLabel(stringResource(R.string.search_top_result))
             TopResultCard(top, actions, songs, albums)
         }
         val shownArtists = artists.filter { top !is Top.Artist || it.id != top.a.id }
@@ -345,24 +349,24 @@ fun SearchScreen(library: Library, actions: SongActions) {
         val shownSongs = songs.filter { top !is Top.Song || it.id != top.t.id }
         // 3 por sección y "Ver todo (N)" (D-162, S-3); se abre en el lugar y vuelve a cerrarse.
         if (shownArtists.isNotEmpty()) {
-            item { SectionLabel("$label · artistas") }
+            item { SectionLabel(stringResource(R.string.search_section_artists, label)) }
             items(if (allArtists) shownArtists else shownArtists.take(3), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
             if (shownArtists.size > 3) item { SeeAllToggle(allArtists, shownArtists.size) { allArtists = !allArtists } }
         }
         if (shownAlbums.isNotEmpty()) item {
-            SectionLabel("$label · álbumes")
+            SectionLabel(stringResource(R.string.search_section_albums, label))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(shownAlbums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
             }
         }
         if (shownSongs.isNotEmpty()) {
-            item { SectionLabel("$label · " + plural(shownSongs.size, "canción", "canciones")) }
+            item { SectionLabel(label + " · " + pluralStringResource(R.plurals.songs, shownSongs.size, thousands(shownSongs.size))) }
             itemsIndexed(if (allSongs) shownSongs else shownSongs.take(3), key = { _, t -> "t${t.id}" }) { _, t ->
                 TrackLine(t, actions) { actions.play(songs.map { it.id }, songs.indexOf(t), false) }
             }
             if (shownSongs.size > 3) item { SeeAllToggle(allSongs, shownSongs.size) { allSongs = !allSongs } }
         }
-        if (catalogOn) tidalSearchResults(library, catalog, actions, "En el catálogo de Tidal")
+        if (catalogOn) tidalSearchResults(library, catalog, actions, catalogLabel)
     }
 }
 
@@ -385,9 +389,9 @@ private fun bestMatch(query: String, artists: List<app.nimbeat.library.db.Artist
 @Composable
 private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbeat.library.db.TrackEntity>, albums: List<app.nimbeat.library.db.AlbumRow>) {
     val (title, sub) = when (top) {
-        is Top.Artist -> top.a.name to "Artista · " + plural(top.a.tracks, "canción", "canciones")
-        is Top.Album -> top.a.title to "Álbum · " + top.a.artist
-        is Top.Song -> top.t.title to "Canción · " + top.t.artist
+        is Top.Artist -> top.a.name to stringResource(R.string.search_kind_artist) + " · " + pluralStringResource(R.plurals.songs, top.a.tracks, thousands(top.a.tracks))
+        is Top.Album -> top.a.title to stringResource(R.string.search_kind_album) + " · " + top.a.artist
+        is Top.Song -> top.t.title to stringResource(R.string.search_kind_song) + " · " + top.t.artist
     }
     val open = {
         when (top) {
@@ -409,7 +413,7 @@ private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbea
             }
             // El artista no tiene una acción de "reproducir todo" en la app: se abre (no se inventa una función).
             if (top !is Top.Artist) {
-                val label = "Reproducir $title"
+                val label = stringResource(R.string.play_item, title)
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Nb.accent)
                     .clickable(onClickLabel = label) {
                         when (top) {
@@ -427,7 +431,7 @@ private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbea
 
 @Composable
 private fun SeeAllToggle(open: Boolean, total: Int, onClick: () -> Unit) {
-    Box(Modifier.padding(top = 2.dp, bottom = 4.dp)) { TextAction(if (open) "Ver menos" else "Ver todo ($total)", onClick) }
+    Box(Modifier.padding(top = 2.dp, bottom = 4.dp)) { TextAction(if (open) stringResource(R.string.see_less) else stringResource(R.string.see_all_n, total), onClick) }
 }
 
 /** Un filtro de Buscar: dónde buscar, con la sigla de la fuente. */
