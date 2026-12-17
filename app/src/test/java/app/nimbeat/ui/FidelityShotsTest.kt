@@ -228,6 +228,17 @@ class FidelityShotsTest {
         compose.waitForIdle()
     }
 
+    /** Las portadas se decodifican fuera del hilo principal (ArtImage): espera la clave que se va a dibujar. */
+    private fun waitArt(path: String, px: Int = 300) {
+        val key = "$path@$px"
+        waitFor { artCache.get(key) != null }
+        repeat(3) {
+            compose.mainClock.advanceTimeBy(80)
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+    }
+
     /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
     private fun scrollTo(text: String, retry: (() -> Unit)? = null) {
         var retryLeft = retry
@@ -321,59 +332,111 @@ class FidelityShotsTest {
 
     /** El reproductor escucha "audífonos desconectados" y "DAC desconectado" (antes se registraban cuando todavía eran null). */
 
-    private fun sampleLibrary(lrclib: String? = null): Library {
-        val context = compose.activity
-        val library = Library(context, "clave", MemoryCredentials(), lrclibBase = lrclib).also { it.onlineCheck = { true } }
-        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
-            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
-                "Soda Stereo/Canción Animal/01.flac" to flac("TITLE=(En) El Séptimo Día", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=1", "DATE=1990"),
-                "Soda Stereo/Canción Animal/02.flac" to flac("TITLE=Un Millón de Años Luz", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2", "DATE=1990"),
-                "Soda Stereo/Canción Animal/03.flac" to flac("TITLE=De Música Ligera", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=3", "DATE=1990"),
-            ))) {}
-        }
-        return library
-    }
+    /** Estado de UI de Reproduciendo para F0: FLAC 24/96 por el FiiO Q11 en exclusivo, en 2:41 de 5:18. */
+    private fun playingPath() = Player.Path(
+        Player.Level.PATH_BIT_PERFECT, null,
+        listOf(
+            Player.Stage("Origen", "FLAC · 24 bit / 96 kHz · lossless"),
+            Player.Stage("Decodificador", "FFmpeg · bit-exact"),
+            Player.Stage("Motor", "PCM 24 bit / 96 kHz"),
+            Player.Stage("Volumen", "DAC volume"),
+            Player.Stage("Salida", "FiiO Q11 · USB exclusive · 96 kHz"),
+        ),
+    )
 
-    /**
-     * Qué copia suena (D-147): el modo de calidad de la cola, elegir otra copia en una fila, la regla de una playlist y
-     * la copia fijada. "Un Millón de Años Luz" está en Dropbox y en el teléfono; las otras dos, solo en Dropbox.
-     */
+    private fun playingSource() = Player.Source(
+        codec = "flac", dsd = false, sampleRate = 96_000, channels = 2, bits = 24, seconds = 318.0,
+        lossless = true, floatSource = false, bitrate = 4_608_000, dsdMultiple = 0,
+    )
 
     private fun step(name: String, block: () -> Unit) {
         try { block(); shot(name) } catch (e: Throwable) { println("FIDELITY FAIL $name: ${e.message?.take(160)}"); runCatching { shot(name + "-fallo") } }
     }
 
     private fun capture(prefix: String, mode: ThemeMode) {
-        val library = sampleLibrary()
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        require(album.size == 10)
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
         try {
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-            step("$prefix-01-home") { waitFor { compose.onAllNodesWithText("Canción Animal").fetchSemanticsNodes().isNotEmpty() } }
-            step("$prefix-02-library-albums") { tab("Library"); waitFor { compose.onAllNodesWithText("Canción Animal").fetchSemanticsNodes().isNotEmpty() } }
-            step("$prefix-03-library-artists") { tap("Artists") }
-            step("$prefix-04-library-songs") { tap("Songs") }
-            step("$prefix-05-library-playlists") { tap("Playlists") }
-            step("$prefix-06-library-folders") { tap("Folders") }
-            step("$prefix-07-album") { tap("Albums"); tap("Canción Animal"); waitFor { compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() } }
+            step("$prefix-01-home") {
+                waitFor {
+                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Canción Animal", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                waitArt(seeded.covers.getValue("animal"), 300)
+            }
+            step("$prefix-02-library-albums") {
+                tab("Library")
+                waitFor {
+                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty()
+                }
+                waitArt(seeded.covers.getValue("clics"), 300)
+                waitArt(seeded.covers.getValue("ram"), 300)
+            }
+            step("$prefix-03-library-artists") {
+                tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("clics"), 200)
+                waitArt(seeded.covers.getValue("ram"), 200)
+            }
+            step("$prefix-04-library-songs") {
+                tap("Songs"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-05-library-playlists") {
+                tap("Playlists"); waitFor { compose.onAllNodesWithText("84 songs").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-06-library-folders") {
+                tap("Folders"); waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-07-album") {
+                tap("Albums"); waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
+                scrollTo("Canción Animal"); tap("Canción Animal")
+                waitFor { compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() }
+            }
             back()
-            step("$prefix-08-artist") { tap("Artists"); tap("Soda Stereo") }
+            step("$prefix-08-artist") {
+                tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
+                scrollTo("Soda Stereo"); tap("Soda Stereo"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 600)
+            }
             back()
             step("$prefix-09-search") { tab("Search") }
-            step("$prefix-10-search-results") { compose.onNode(hasSetTextAction()).performTextInput("a"); compose.mainClock.advanceTimeBy(600); compose.waitForIdle() }
-            step("$prefix-11-you") { tab("You") }
-            for ((i, t) in listOf("Sources and accounts", "Library", "Storage", "Playback", "Engine", "Equalizer", "Outputs", "Appearance", "Diagnostics", "About", "Lyrics").withIndex()) {
-                step("$prefix-${12 + i}-you-${t.substringBefore(' ').lowercase()}") { tab("You"); if (i < 7) tapAction(t) else { scrollTo(t); tap(t) } }
-                back()
+            step("$prefix-10-search-results") {
+                compose.onNode(hasSetTextAction()).performTextInput("cerati")
+                compose.mainClock.advanceTimeBy(600); compose.waitForIdle()
+                waitFor { compose.onAllNodesWithText("Gustavo Cerati", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("bocanada"), 300)
             }
-            val tracks = runBlocking { library.playablesOf(library.dao.allTracks().first().map { it.id }).map(::trackOf) }
-            player.showQueueForTest(tracks, 0)
-            step("$prefix-30-mini") { tab("Home") }
-            step("$prefix-31-playing") { openPlaying(); see("Playing from") }
+            step("$prefix-11-you") {
+                tab("You")
+                waitFor {
+                    compose.onAllNodesWithText("Sources and accounts").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("4,318").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("5 sources", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            step("$prefix-12-you-sources") {
+                tapAction("Sources and accounts")
+                waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            step("$prefix-31-playing") {
+                tab("Home"); openPlaying()
+                waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 900)
+            }
             step("$prefix-32-playing-lyrics") { tap("Lyrics") }
             step("$prefix-33-playing-queue") { tap("Queue") }
-            step("$prefix-35-path") { tap("Queue"); tap("Signal path") }
+            step("$prefix-35-path") {
+                tapAction("Open the signal path")
+                waitFor { compose.onAllNodesWithText("Signal path").fetchSemanticsNodes().isNotEmpty() }
+            }
             back()
             step("$prefix-34-sound-sheet") { tab("Home"); compose.onAllNodes(hasContentDescription("Sound", substring = true) and hasClickAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }

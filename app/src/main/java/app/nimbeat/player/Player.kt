@@ -668,6 +668,41 @@ class Player(private val context: Context) {
         if (at != null) { suspended = true; resumeAt = at }   // como en pausa larga: la posición queda en [at]
     }
 
+    /**
+     * Estado de UI para las capturas de fidelidad (F0): reproduce la pista [i] en [position] con una salida USB
+     * exclusiva, sin cargar el motor nativo ni tocar audio. Solo escribe el estado observable que leen las pantallas.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun showPlayingForTest(
+        tracks: List<Track>, i: Int, position: Double, source: Source, path: Path, dacName: String, shortName: String = "Q11",
+    ) {
+        showQueueForTest(tracks, i)
+        this.source = source
+        this.path = path
+        live = Live(position, source.seconds, 0, 0, "")
+        playing = true
+        paused = false
+        busy = false
+        ended = false
+        suspended = false
+        parked = false
+        warning = null
+        message = null
+        this.dacName = dacName
+        deviceLabel = shortName
+        val key = "usb:fidelity:q11"
+        if (localOutputs.none { it.key == key }) localOutputs.add(0, LocalOutput(key, LocalKind.USB, dacName, -1, true))
+        names[key] = dacName
+        localKey = key
+        deviceKey = key
+        dspKey = key
+        output = Output.EXCLUSIVE
+        volumeMode = VolumeMode.DAC
+        volumeControl = VolumeControl.HARDWARE
+        autoExclusive = true
+        exclusiveVolume = 0.62f
+    }
+
     // ---------------------------------------------------------------- cola editable (D-121)
 
     /**

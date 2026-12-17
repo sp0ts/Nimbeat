@@ -25,7 +25,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 
 | Etapa | Contenido | Estado |
 |---|---|---|
-| F0 | Datos de prueba iguales al prototipo | Pendiente |
+| F0 | Datos de prueba iguales al prototipo | Hecha (2026-12-17) |
 | F1 | Tokens, malla, tipografía, colores por fuente | Pendiente |
 | F2 | Íconos | Pendiente |
 | F3 | Componentes | Pendiente |
@@ -50,6 +50,15 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 ## Avance
 
 Se actualiza al cerrar cada etapa.
+
+**Fidelidad · F0 (2026-12-17).** `FidelityShotsTest` usa los datos de `data.js`: 5 fuentes con sus cantidades,
+9 álbumes y 87 pistas del prototipo con sus portadas (recursos de prueba, fuera del APK), 4 playlists —Liked songs
+como 84 Me gusta— y 10 escuchas en Today / Yesterday / This week. Las cifras de la biblioteca completa se completan
+con un álbum sintético al final: 4.318 pistas únicas, 612 compartidas por dos fuentes y las cantidades exactas por
+fuente. La reproducción de prueba queda en «Un millón de años luz», 2:41 de 5:18, FLAC 24/96 por el FiiO Q11 en
+exclusivo, mediante un gancho de estado de UI que no carga el motor. Las 34 láminas de la app actual (17 en claro y
+17 en oscuro: 01–12 y 31–35) están en `fidelidad/laminas/etapa-00/`; las demás referencias llegan con las etapas que
+crean esas pantallas. Decisiones de los datos de prueba: D-177.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 
