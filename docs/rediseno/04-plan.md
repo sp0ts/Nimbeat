@@ -46,8 +46,9 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E5 parcial.** Filtros por fuente como pastillas con su cantidad (L-1); sin la opción tarjetas/desplegable
   (R-14). L-5 ya existía (insignia "encontradas/total" y tarjeta de cobertura). Resumen de la biblioteca en dos
   líneas (cantidades y dónde está) en vez de tarjeta. Desplazamiento rápido con letra (aparece al desplazar listas
-  de 40 o más, orden por título o artista; área de 44×48 dp). **Falta:** cabecera que se reduce con filtros fijos,
-  filtros activos visibles, línea "Suena desde … · N copias" en el álbum.
+  de 40 o más, orden por título o artista; área de 44×48 dp). Cabecera fija con el título reducido y las pestañas;
+  los filtros activos ya se ven siempre como pastillas (D-167 12). **Falta:** línea "Suena desde … · N copias" en el
+  álbum (L-4).
 - **E6 casi hecha.** Ruta de señal con la fuente como primer paso, pasos numerados con nombres claros y resumen
   "N pasos · nada cambió" solo cuando es cierto; "Hacerlo bit-perfect" con Deshacer (sin tocar el modo de volumen);
   la franja dice el nivel y cuántos pasos hay; "Reproduciendo desde" lleva al álbum; menú ⋮; ⌄ en la misma fila;

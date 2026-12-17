@@ -15,6 +15,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -36,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -50,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -268,7 +275,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
+            item(key = "title", span = { GridItemSpan(maxLineSpan) }) { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
             if (known.isNotEmpty()) {
                 full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
                 // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
@@ -314,7 +321,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 full { EmptyCard("Todavía no hay canciones", "Las fuentes no tienen archivos de audio o falta actualizarlas.", "Ver fuentes", onSources) }
                 return@LazyVerticalGrid
             }
-            full { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
+            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
             if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
             when (tab) {
                 Tab.ALBUMS -> {
@@ -375,7 +382,41 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 }
             }
         }
+        // Cabecera fija (L-1): al pasar las pestañas, quedan arriba con el título reducido.
+        val hasTabs = count > 0 || scanning != null
+        val pinned by rememberPinned(grid, anchor = "tabs", top = "title")
+        AnimatedVisibility(
+            visible = hasTabs && pinned && !(tidalShown && tidalCatalogView),
+            enter = fadeIn(tween(150)), exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            val where = known.firstOrNull { it.id == src }
+            Column(
+                Modifier.fillMaxWidth().background(Nb.surface.copy(alpha = 0.96f)).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    listOfNotNull("Biblioteca", where?.name, java.text.NumberFormat.getIntegerInstance().format(if (where == null) count else where.files)).joinToString(" · "),
+                    fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] })
+            }
+        }
         FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/**
+ * Verdadero cuando el elemento [anchor] ya pasó por arriba de la lista. Si no está a la vista, se decide por [top]:
+ * con el título visible la lista está arriba; sin él, ya se bajó (también tras un salto del desplazamiento rápido).
+ */
+@Composable
+internal fun rememberPinned(grid: LazyGridState, anchor: Any, top: Any) = remember(grid) {
+    derivedStateOf {
+        val v = grid.layoutInfo.visibleItemsInfo
+        val a = v.firstOrNull { it.key == anchor }
+        if (a != null) a.offset.y < 0 else v.isNotEmpty() && v.none { it.key == top }
     }
 }
 
