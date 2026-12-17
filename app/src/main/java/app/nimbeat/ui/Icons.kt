@@ -47,6 +47,7 @@ object LineIcons {
     val Library = icon("biblioteca", 1.8f, "M5 4v16M10 4v16M15 5l4 15")
     val Playing = icon("reproduciendo", 2f, "M5 10v4M9 6v12M13 9v6M17 4v16M21 10v4")
     val Search = icon("buscar", 1.8f, circle(11f, 11f, 7f), "m20 20-4-4")
+    val You = icon("tú", 1.8f, circle(12f, 8f, 4f), "M4.5 20a7.5 7.5 0 0 1 15 0")
     val Settings = icon("ajustes", 1.8f, "M4 7h9M19 7h1M4 17h3M13 17h7", circle(16f, 7f, 2.5f), circle(10f, 17f, 2.5f))
     val Back = icon("volver", 2f, "M15 5l-7 7 7 7")
     val Chevron = icon("abrir", 2.2f, "M9 6l6 6-6 6")

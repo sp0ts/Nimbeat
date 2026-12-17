@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,18 +56,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Las 5 pestañas del menú inferior, siempre visible (D-121). */
 /** Texto compartido a Nimbeat desde otra app (Compartir › Nimbeat). */
 object IncomingLink {
     val text = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
-enum class MainTab(val label: String, val icon: ImageVector) {
+/**
+ * Los destinos (D-153): 4 en el menú (Inicio, Biblioteca, Buscar y Tú, donde viven los ajustes). Reproduciendo no va
+ * en el menú: es una capa que se abre desde el minirreproductor y se cierra con Atrás.
+ */
+enum class MainTab(val label: String, val icon: ImageVector, val inMenu: Boolean = true) {
     HOME("Inicio", LineIcons.Home),
     LIBRARY("Biblioteca", LineIcons.Library),
-    PLAYING("Reproduciendo", LineIcons.Playing),
+    PLAYING("Reproduciendo", LineIcons.Playing, inMenu = false),
     SEARCH("Buscar", LineIcons.Search),
-    SETTINGS("Ajustes", LineIcons.Settings),
+    SETTINGS("Tú", LineIcons.You),
 }
 
 /**
@@ -263,31 +269,40 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
                     is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
                     null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
-                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
+                    else Column {
+                        // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, "Cerrar Reproduciendo", nav::back, tint = Nb.soft) }
+                        PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
-                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics) }
+                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics) } }
                 }
                 MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions) }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }
         }
+        // Reproduciendo cubre todo, sin menú ni minirreproductor (D-153).
+        val overlay = nav.tab == MainTab.PLAYING
         if (rail) {
             Row(Modifier.fillMaxSize()) {
-                SideRail(nav.tab, nav::select)
+                if (!overlay) SideRail(nav.tab, nav::select)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
-                    if (nav.tab != MainTab.PLAYING) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) } }
+                    if (!overlay) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) } }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
-                if (nav.tab != MainTab.PLAYING) MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
-                BottomBar(nav.tab, nav::select)
+                if (!overlay) {
+                    MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                    BottomBar(nav.tab, nav::select)
+                } else Spacer(Modifier.navigationBarsPadding())
             }
         }
         if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
-            onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) })
+            onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) },
+            onSignalPath = { nav.outputPicker = false; nav.showSignalPath() },
+            onEqualizer = { nav.outputPicker = false; nav.openSettings(SettingsPage.Equalizer) })
     }
     }
     }
@@ -297,27 +312,29 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
 internal fun trackOf(p: app.nimbeat.library.Playable) =
     Player.Track(Uri.parse(p.uri), p.title, p.folder, Player.TrackMeta(p.title, p.artist, p.album, null), p.artPath, info = p)
 
-/** El menú de 5 como riel vertical, para tableta y horizontal (3d). */
+/** El menú como riel vertical, para tableta y horizontal (3d, D-153). */
 @Composable
 internal fun SideRail(current: MainTab, onSelect: (MainTab) -> Unit) {
-    Row(Modifier.fillMaxHeight().background(Nb.surface.copy(alpha = 0.6f).compositeOver(Nb.bg))) {
+    Row(Modifier.fillMaxHeight().background(Nb.surface.copy(alpha = 0.7f))) {
         Column(
             Modifier.fillMaxHeight().width(88.dp).statusBarsPadding().navigationBarsPadding().testTag("menu"),
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            MainTab.entries.forEach { t -> TabButton(t, t == current, Modifier.fillMaxWidth().height(64.dp)) { onSelect(t) } }
+            MainTab.entries.filter { it.inMenu }.forEach { t -> TabButton(t, t == current, Modifier.fillMaxWidth().height(64.dp)) { onSelect(t) } }
         }
         Box(Modifier.fillMaxHeight().width(1.dp).background(Nb.line))
     }
 }
 
+/** Menú flotante en píldora (Ambient, D-150 y D-153). */
 @Composable
 internal fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Nb.surface.copy(alpha = 0.6f).compositeOver(Nb.bg))) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(72.dp).testTag("menu")) {
-            MainTab.entries.forEach { t -> TabButton(t, t == current, Modifier.weight(1f).fillMaxSize()) { onSelect(t) } }
-        }
+    val shape = RoundedCornerShape(32.dp)
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).height(64.dp)
+            .clip(shape).background(Nb.surface.copy(alpha = 0.94f), shape).border(1.dp, Nb.line, shape).testTag("menu"),
+    ) {
+        MainTab.entries.filter { it.inMenu }.forEach { t -> TabButton(t, t == current, Modifier.weight(1f).fillMaxSize()) { onSelect(t) } }
     }
 }
 
@@ -328,44 +345,78 @@ private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.size(width = 52.dp, height = 30.dp).clip(RoundedCornerShape(15.dp))
+            Modifier.size(width = 52.dp, height = 28.dp).clip(RoundedCornerShape(14.dp))
                 .background(if (on) Nb.selected else androidx.compose.ui.graphics.Color.Transparent),
             contentAlignment = Alignment.Center,
-        ) { Icon(t.icon, null, tint = if (on) Nb.accent.lighten() else Nb.muted, modifier = Modifier.size(22.dp)) }
-        Spacer(Modifier.height(4.dp))
-        FitText(t.label, 10.sp, if (on) Nb.text else Nb.muted, FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
+        ) { Icon(t.icon, null, tint = if (on) Nb.text else Nb.muted, modifier = Modifier.size(22.dp)) }
+        Spacer(Modifier.height(3.dp))
+        FitText(t.label, 11.sp, if (on) Nb.text else Nb.muted, if (on) FontWeight.Bold else FontWeight.SemiBold, min = 8.5.sp, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }
 
-private fun androidx.compose.ui.graphics.Color.compositeOver(bg: androidx.compose.ui.graphics.Color) =
-    androidx.compose.ui.graphics.lerp(bg, copy(alpha = 1f), alpha)
 
-private fun androidx.compose.ui.graphics.Color.lighten() =
-    androidx.compose.ui.graphics.lerp(this, androidx.compose.ui.graphics.Color.White, 0.25f)
-
-/** Minirreproductor sobre el menú, en todas las pestañas menos Reproduciendo (D-121). */
+/**
+ * Minirreproductor en píldora sobre el menú (D-153). Lleva el chip de salida, que abre la hoja de Sonido desde
+ * cualquier pantalla. Sin nada en la cola, invita a elegir qué escuchar (abre Reproduciendo, I-49).
+ */
 @Composable
 internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () -> Unit) {
-    val t = player.current ?: return
+    val shape = RoundedCornerShape(28.dp)
+    val pill = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(shape)
+        .background(Nb.surface.copy(alpha = 0.94f), shape).border(1.dp, Nb.line, shape)
+    val t = player.current
+    if (t == null) {
+        Row(
+            pill.clickable(onClickLabel = "Abrir Reproduciendo", onClick = onOpen).testTag("miniplayer").padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(LineIcons.Shuffle, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
+            Text("Nada sonando · ¿Qué escuchamos?", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        return
+    }
     val m = player.meta[t.uri] ?: t.tags
-    val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clip(shape).background(Nb.surface2, shape)
-            .clickable(onClickLabel = "Abrir Reproduciendo", onClick = onOpen).padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        pill.clickable(onClickLabel = "Abrir Reproduciendo", onClick = onOpen).testTag("miniplayer").padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ArtImage(t.artPath, Modifier.size(44.dp), corner = 10.dp)
+        ArtImage(t.artPath, Modifier.size(44.dp), corner = 22.dp)
         Column(Modifier.weight(1f)) {
             Text(m?.title ?: t.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val where = player.target?.let { "En ${player.nameOf(it)}" }
-            Text(where ?: listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
-                color = if (where != null) Nb.accent else Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
+                color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        SoundChip(player, onPicker)
         val playingNow = player.playing && !player.paused
-        if (player.target != null || player.remotes.devices.isNotEmpty() || player.localOutputs.count { it.connected } > 1)
-            IconTap(LineIcons.Cast, "Reproducir en", onPicker, tint = if (player.target != null) Nb.accent else Nb.soft)
         IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, if (playingNow) "Pausa" else "Reproducir",
             { if (!player.busy) player.togglePause() })
-        IconTap(TransportIcons.Next, "Siguiente", { if (player.hasNext) player.next() })
+    }
+}
+
+/**
+ * Chip de salida (D-153): el punto con el color del nivel de calidad y el nombre corto de la salida. Abre la hoja de
+ * Sonido. El nivel también va en palabras para el lector de pantalla (no solo el color).
+ */
+@Composable
+internal fun SoundChip(player: Player, onClick: () -> Unit) {
+    val level = player.path?.level
+    val name = player.target?.let(player::nameOf) ?: player.deviceLabel
+    val dot = level?.let { toneColor(it.tone) } ?: Nb.muted
+    val label = "Sonido: $name" + (level?.let { ", ${it.label}" } ?: "")
+    Box(
+        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }.padding(horizontal = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(Nb.selected).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(dot, androidx.compose.foundation.shape.CircleShape))
+            Text(name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 84.dp))
+        }
     }
 }

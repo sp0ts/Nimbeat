@@ -165,7 +165,7 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
     val cacheLimit = library.streamCacheLimitMb shl 20
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
-        item { ScreenTitle("Ajustes") }
+        item { ScreenTitle("Tú") }
         item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Buscar un ajuste (ej. DSD, caché, reloj)") }
         if (q.isNotBlank()) {
             item { SectionLabel(if (hits.isEmpty()) "Sin resultados" else "Resultados") }

@@ -508,7 +508,8 @@ private fun AndroidVolumeSlider(player: Player) {
  * Reproduciendo y el minirreproductor; al elegir, lo que suena sigue en el mismo punto en el destino nuevo.
  */
 @Composable
-internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () -> Unit) {
+internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () -> Unit,
+                          onSignalPath: (() -> Unit)? = null, onEqualizer: (() -> Unit)? = null) {
     DisposableEffect(Unit) {
         player.remotes.watch()
         onDispose { player.remotes.unwatch() }
@@ -525,9 +526,24 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Reproducir en", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
+                Text("Sonido", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
                 IconTap(LineIcons.Close, "Cerrar", onDismiss, tint = Nb.soft)
             }
+            // Hoja de Sonido (D-153): cómo llega la música ahora, a un toque desde cualquier pantalla.
+            player.path?.level?.let { level ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(10.dp).background(toneColor(level.tone), CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(level.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        player.path?.note?.let { Text(it, fontSize = 12.sp, color = Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+            if (onSignalPath != null || onEqualizer != null) Actions {
+                onSignalPath?.let { TextAction("Ruta de señal ›", it) }
+                onEqualizer?.let { TextAction("Ecualizador ›", it) }
+            }
+            SectionLabel("Reproducir en")
             sectionsOf(player).forEach { sec ->
                 val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
                 if (sec.id == "net") SectionLabel("En tu red", Modifier.padding(top = 0.dp))

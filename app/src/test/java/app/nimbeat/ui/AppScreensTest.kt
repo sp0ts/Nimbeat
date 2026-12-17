@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -155,6 +156,12 @@ class AppScreensTest {
 
     private fun tab(label: String) {
         compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
+        compose.waitForIdle()
+    }
+
+    /** Reproduciendo es una capa que se abre desde el minirreproductor (D-153). */
+    private fun openPlaying() {
+        compose.onNodeWithTag("miniplayer").performClick()
         compose.waitForIdle()
     }
 
@@ -343,13 +350,13 @@ class AppScreensTest {
         see("EN TU BIBLIOTECA · ÁLBUMES") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("Soda Stereo")
         shot("05b-buscar-agrupado")
-        tab("Reproduciendo")
+        openPlaying()
         see("¿Qué escuchamos?")
         see("Aleatorio de toda la biblioteca")
         shot("06-reproduciendo")
 
         // Ajustes: tablero, cadena y cada submenú
-        tab("Ajustes")
+        tab("Tú")
         see("Sonando en".uppercase())
         see("Del archivo al oído".uppercase())
         shot("07-ajustes")
@@ -597,7 +604,7 @@ class AppScreensTest {
             assertEquals(null, bocanada.info)   // no está en la biblioteca: es la que cerraba la app
             assertEquals(true, player.message!!.startsWith("No se pudo abrir \"Bocanada\""))
 
-            tab("Ajustes")
+            tab("Tú")
             compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
             tap("Fuentes y cuentas")
             scrollTo("Tidal")
@@ -637,7 +644,7 @@ class AppScreensTest {
         }
         player.showQueueForTest(tracks, 0)
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        tab("Reproduciendo")
+        openPlaying()
         see("(En) El Séptimo Día")
         see("Reproduciendo desde")
         seeSome("Canción Animal")
@@ -702,7 +709,7 @@ class AppScreensTest {
             }
             player.showQueueForTest(tracks, 0, at = 8.5)   // suena la tercera línea
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-            tab("Reproduciendo")
+            openPlaying()
             tap("Letras")
             see("Estoy aquí sentado")
             // La línea que suena queda al centro del panel (antes quedaba abajo y no se veía lo que venía).
@@ -743,7 +750,7 @@ class AppScreensTest {
             tap("Quitar letra")
             see("Quitaste la letra")
             shot("52-letras-quitada")
-            tab("Ajustes")
+            tab("Tú")
             scrollTo("Letras")
             tap("Letras")
             see("Dónde se busca")
@@ -769,7 +776,7 @@ class AppScreensTest {
         shot("31-tableta-biblioteca")
         val tracks = runBlocking { library.playablesOf(library.dao.allTracks().first().map { it.id }).map(::trackOf) }
         player.showQueueForTest(tracks, 0)
-        tab("Reproduciendo")
+        openPlaying()
         see("Reproduciendo desde")
         shot("32-tableta-reproductor")
     }
@@ -828,7 +835,7 @@ class AppScreensTest {
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity)
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        tab("Ajustes")
+        tab("Tú")
         tap("Fuentes y cuentas")
         scrollTo("Conectar un servidor")
         shot("40-fuentes")
@@ -856,7 +863,7 @@ class AppScreensTest {
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity)
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        tab("Ajustes")
+        tab("Tú")
         scrollTo("Diagnóstico")
         tap("Diagnóstico")
         scrollTo("Salida directa del teléfono")
@@ -888,7 +895,7 @@ class AppScreensTest {
         compose.runOnUiThread {
             player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
         }
-        tab("Ajustes")
+        tab("Tú")
         val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
         compose.onAllNodes(salidas)[0].performClick()
@@ -922,7 +929,7 @@ class AppScreensTest {
                 .setType(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build(), true)
         }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        tab("Ajustes")
+        tab("Tú")
         val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(salidas)
         compose.onAllNodes(salidas)[0].performClick()
