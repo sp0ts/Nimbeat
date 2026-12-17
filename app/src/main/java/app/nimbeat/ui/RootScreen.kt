@@ -295,10 +295,11 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
                     else Column {
                         // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, "Cerrar Reproduciendo", nav::back, tint = Nb.soft) }
+                        // Sonando algo, ⌄ va en la fila de "Reproduciendo desde"; sin nada, en su propia fila.
+                        if (player.current == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, "Cerrar Reproduciendo", nav::back, tint = Nb.soft) }
                         PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
-                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics) } }
+                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) } }
                 }
                 MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions) }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)

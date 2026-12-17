@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -77,7 +79,7 @@ private enum class Panel(val label: String, val icon: androidx.compose.ui.graphi
 @Composable
 fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
                   onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {},
-                  onLyrics: (LyricsPage) -> Unit = {}) {
+                  onLyrics: (LyricsPage) -> Unit = {}, onClose: (() -> Unit)? = null) {
     val track = player.current
     if (track == null) {
         NothingPlaying(player, library, actions, onSources)
@@ -87,7 +89,7 @@ fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSign
     var volume by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-        val top: @Composable () -> Unit = { TopLine(player, track, volume) { volume = !volume } }
+        val top: @Composable () -> Unit = { TopLine(player, library, open, actions, onClose, track, volume) { volume = !volume } }
         val stage: @Composable (Modifier) -> Unit = { m -> Stage(player, library, track, panel, volume, onPicker, onEqualizer, onLyrics, m) }
         val bottom: @Composable ColumnScope.() -> Unit = {
             TrackInfo(player, track, library, open, onSignalPath)
@@ -194,17 +196,46 @@ private fun StartTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
 
 /** "Reproduciendo desde <álbum>" (o "Reproduciendo en <equipo>") y el volumen (D-127). */
 @Composable
-private fun TopLine(player: Player, track: Player.Track, volumeOpen: Boolean, onVolume: () -> Unit) {
+private fun TopLine(player: Player, library: Library, open: (Page) -> Unit, actions: SongActions?, onClose: (() -> Unit)?, track: Player.Track, volumeOpen: Boolean, onVolume: () -> Unit) {
     val album = (player.meta[track.uri] ?: track.tags)?.album
     val remote = player.target
+    val scope = rememberCoroutineScope()
+    // "Reproduciendo desde" es un enlace al álbum (D-161, N-2), como el nombre del álbum bajo el título.
+    val link = remote == null && track.info != null && !album.isNullOrBlank()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.width(48.dp))
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        // ⌄ cierra la capa (D-153); a la derecha, ⋮ y el volumen. Una sola fila, como en el diseño.
+        Box(Modifier.width(88.dp)) { if (onClose != null) IconTap(LineIcons.Down, "Cerrar Reproduciendo", onClose, tint = Nb.soft) }
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = link, onClickLabel = "Ir al álbum") {
+            val id = track.info?.trackId ?: return@clickable
+            scope.launch {
+                val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
+                if (albumId != null) open(Page.Album(albumId))
+            }
+        }, horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (remote != null) "Reproduciendo en" else "Reproduciendo desde", fontSize = 11.sp, color = Nb.soft)
             Text(remote?.let { player.nameOf(it) } ?: album?.takeIf { it.isNotBlank() } ?: "Tu cola", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
                 color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
+        Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
+            // Menú ⋮ de la canción que suena (D-161, N-2): las mismas acciones que en las listas, sin las de la cola.
+            val id = track.info?.trackId
+            if (actions != null && id != null) Box {
+                var menu by remember { mutableStateOf(false) }
+                IconTap(LineIcons.More, "Más opciones de la canción", { menu = true }, tint = Nb.soft)
+                DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
+                    DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
+                    DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, {
+                        menu = false
+                        scope.launch {
+                            val albumId = withContext(Dispatchers.IO) { library.dao.tracks(listOf(id)).firstOrNull()?.albumId }
+                            if (albumId != null) open(Page.Album(albumId))
+                        }
+                    })
+                    DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(id) })
+                }
+            } else Spacer(Modifier.width(44.dp))
+            IconTap(LineIcons.Volume, if (volumeOpen) "Ocultar volumen" else "Volumen", onVolume, tint = if (volumeOpen) Nb.accent else Nb.soft)
+        }
     }
 }
 
