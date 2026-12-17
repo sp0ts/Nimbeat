@@ -206,15 +206,41 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 
 | ID | Decisión |
 |---|---|
-| D-100 | **Tema oscuro** como base, que es el preferido. El tema claro no es prioritario. |
-| D-101 | **Paleta por defecto: "Nocturno"**, un morado relajado y poco saturado sobre fondos casi negros. |
-| D-102 | **Selector de 6 paletas fijas** (propuesta, sujeta a la maqueta): Nocturno (morado), Medianoche (azul), Bosque (verde), Ámbar (cálido), Vino (rosado/borgoña) y Grafito (neutro, negro OLED). |
+| D-100 | *(Reemplazada por D-150 y D-151.)* **Tema oscuro** como base, que es el preferido. El tema claro no es prioritario. |
+| D-101 | *(Reemplazada por D-156.)* **Paleta por defecto: "Nocturno"**, un morado relajado y poco saturado sobre fondos casi negros. |
+| D-102 | *(Reemplazada por D-156.)* **Selector de 6 paletas fijas** (propuesta, sujeta a la maqueta): Nocturno (morado), Medianoche (azul), Bosque (verde), Ámbar (cálido), Vino (rosado/borgoña) y Grafito (neutro, negro OLED). |
 | D-103 | **Color según la portada, opcional (ajuste del usuario):** **activado**, la paleta elegida se mantiene como base y los acentos se tiñen según la portada que suena; **desactivado**, el usuario elige la paleta y el color de acento a mano. |
 | D-104 | El cálculo de color a partir de la portada debe garantizar el contraste mínimo de WCAG AA para el texto, sin importar la portada. |
-| D-105 | **Selector de bibliotecas configurable** (Ajustes › Apariencia): **íconos** en una fila horizontal (por defecto) o **menú desplegable** agrupado por tipo (Nube, Servidores, En el teléfono), para quien tenga muchas fuentes. |
+| D-105 | *(Reemplazada por D-157.)* **Selector de bibliotecas configurable** (Ajustes › Apariencia): **íconos** en una fila horizontal (por defecto) o **menú desplegable** agrupado por tipo (Nube, Servidores, En el teléfono), para quien tenga muchas fuentes. |
 | D-106 | **Biblioteca al abrir la app, configurable:** *Biblioteca unificada* (por defecto) o *la última usada*. |
 | D-107 | *(Reemplazada por D-121.)* **Pantalla de reproducción:** Letras y Cola se abren con **botones** (no deslizando); la portada se reduce y el panel ocupa el espacio. Debajo del título va un chip de calidad que abre la Ruta de señal. Botones inferiores: Letras · Cola · Ecualizador · Salida. |
-| D-108 | *(Actualizada por D-121: se agrega Reproduciendo al menú.)* **Navegación:** barra inferior Inicio · Biblioteca · Buscar · Ajustes, con minirreproductor fijo. Las fuentes se gestionan en Ajustes › Fuentes y cuentas. Referencia visual: [`docs/maqueta/borrador-navegable.html`](maqueta/borrador-navegable.html). |
+| D-108 | *(Reemplazada por D-153. Antes actualizada por D-121: se agrega Reproduciendo al menú.)* **Navegación:** barra inferior Inicio · Biblioteca · Buscar · Ajustes, con minirreproductor fijo. Las fuentes se gestionan en Ajustes › Fuentes y cuentas. Referencia visual: [`docs/maqueta/borrador-navegable.html`](maqueta/borrador-navegable.html). |
+
+## 12. Rediseño "Ambient" (2026-12-16 y 17)
+
+Trabajado por fases con el usuario (análisis, direcciones, prototipos, asistente, iteración y cierre). Documentos en
+[`rediseno/`](rediseno/README.md). Las decisiones de iteración se citan con su ID de trabajo (R, H, L, N, S, Y, O).
+El usuario aprobó el diseño completo y la implementación por etapas el 2026-12-17 ("DISEÑO APROBADO" al cerrar la Fase 6).
+
+| ID | Decisión |
+|---|---|
+| D-150 | **Ambient, diseño único** (R-06; cambia D-100 a D-102). La portada tiñe el fondo con una malla suave, las superficies son vidrio translúcido, la barra y el minirreproductor flotan como píldoras. El acento es la tinta (`ink`), no un color de marca. Se descartan los 5 temas intercambiables (R-10) y el paso "Elegí tu estilo" del asistente (R-12). |
+| D-151 | **Modo claro real y tema Sistema / Claro / Oscuro** (respuesta del usuario en la Fase 1). Por defecto, Sistema. Tokens en `rediseno/02-sistema-de-diseno.md`. |
+| D-152 | **Inglés por defecto, español como opción** (Fase 1). Los textos pasan a recursos (`values` en inglés, `values-es` en español), también en widgets, notificación y Android Auto (O-1). La migración es progresiva: las pantallas nuevas nacen con recursos. |
+| D-153 | **Navegación de 4 destinos + chip de sonido** (R-07, combinación C + D; cambia D-108 y D-121). Home · Library · Search · You. Reproduciendo pasa a ser una capa que se abre desde el minirreproductor. El minirreproductor lleva un chip de salida con el punto de calidad que abre la **hoja de Sonido** (estado de la ruta, salidas, ecualizador sí/no, "Make it bit-perfect"). Ajustes, fuentes, descargas e historial viven en **You**; no hay engranaje en otras pantallas. Desde 600 dp, riel lateral. |
+| D-154 | **Asistente de primer inicio** (R-15). Bienvenida, Perfil (Audiophile / Essential), Fuentes, Sonido, Apariencia y Resumen. Barra de progreso, Saltar, avance guardado y "Run setup again" en You › About. Valores por defecto según haya o no un DAC USB. |
+| D-155 | **Logo: la nube de fuentes cruzada por un pulso** (R-16). |
+| D-156 | **Las 6 paletas pasan a ser el color de reposo** (R-11; cambia D-102 y D-103). Se usan cuando no suena nada o con "Color de la portada" apagado. Se renombran Nocturne, Midnight, Forest, Amber, Wine y Graphite. Por defecto, Nocturne. |
+| D-157 | **Nube de fuentes en Home y filtros por fuente con cantidad en Library** (R-13). Se quita la opción de Apariencia "selector en tarjetas o desplegable" (R-14; cambia D-105). |
+| D-158 | **Ruta de señal en 6 pasos con nombres claros** (Source, File, Decode, Processing, Volume, Output), resumen "6 steps · nothing changed" y botón **"Make it bit-perfect"** con Deshacer (R-05; completa D-70 y D-71). |
+| D-159 | **Home** (H-1 a H-4): la tarjeta "Retomar" solo sin cola restaurada; línea de estado real bajo el saludo; leyenda con las 4 fuentes más grandes y "+N more"; cada "See all" lleva a su vista. |
+| D-160 | **Library** (L-1 a L-5): cabecera que se reduce y filtros fijos; Catalogue como pestaña con el filtro Tidal; pestañas Albums, Artists, Songs, Playlists, Folders; filtros activos visibles; desplazamiento rápido con letra (función nueva aprobada); línea "Plays from … · N copies" en el álbum; "36 of 40 · 4 not found" en playlists importadas. |
+| D-161 | **Now Playing** (N-1 a N-4): la franja nombra el paso que cambió; menú ⋮ de la canción y "Playing from" como enlace; deslizar la portada cambia de canción (función nueva aprobada); el color de la portada nunca baja el contraste de 4,5:1 (si no se puede, color de reposo). |
+| D-162 | **Search** (S-1 a S-4): mejor resultado con Play; los mismos filtros por fuente que Library; 3 por sección y "See all (N)"; el campo toma el foco al abrir la pestaña. |
+| D-163 | **You y Fuentes** (Y-1 a Y-4): estado de cada fuente en la lista y problemas primero; "Downloaded music" arriba y "Storage" en ajustes; perfil visible y cambiable; "+" fijo en la cabecera de Fuentes. |
+| D-164 | **Fuera de la app** (O-1 a O-4): textos traducibles; widgets con la identidad de Ambient y estados de reanudar y vacío; Me gusta en la notificación y portada de la copia que suena, sin calidad en el campo del artista; Android Auto con Recent, Liked songs, Playlists y Albums (Artists dentro de Albums), cada canción una vez desde su mejor copia (cambia D-136). |
+| D-165 | **Tipografía Hanken Grotesk** para la interfaz (cambia la parte tipográfica de D-121). JetBrains Mono se mantiene para datos técnicos. |
+| D-166 | **Implementación por etapas sin romper la app** (Fase 6). Orden y estado en `rediseno/04-plan.md`. Cada etapa compila y deja la app usable; lo que no esté terminado queda detrás de las pantallas actuales. |
 
 ## Pendientes
 
