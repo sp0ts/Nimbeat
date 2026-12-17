@@ -196,14 +196,13 @@ internal fun LazyGridScope.playlistsTab(
 ) {
     item(span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(str(R.string.pl_new), LineIcons.Plus, onNew, filled = false)
-            PillButton(str(R.string.pl_import_link), LineIcons.Link, onImport, filled = false)
+            app.nimbeat.ui.components.SmallButton(str(R.string.new_playlist), onNew, icon = LineIcons.Plus)
+            app.nimbeat.ui.components.SmallButton(str(R.string.pl_import_link), onImport, icon = LineIcons.Link, filled = false)
         }
     }
     if (state.running || state.result != null || state.error != null || state.existingId != null)
         item(span = { GridItemSpan(maxLineSpan) }) { ImportStatus(state, actions, onClearState) }
-    item(span = { GridItemSpan(maxLineSpan) }, key = "liked") { LikedCard(liked, likedMs) { actions.open(Page.Liked) } }
-    item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(str(R.string.pl_yours), Modifier.padding(top = 0.dp)) }
+    item(key = "liked") { LikedCard(liked, likedMs) { actions.open(Page.Liked) } }
     if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
         NbCard(spacing = 6.dp) {
             Text(str(R.string.pl_none_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
@@ -216,47 +215,27 @@ internal fun LazyGridScope.playlistsTab(
 
 @Composable
 private fun LikedCard(count: Int, ms: Long, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Nb.accent.copy(alpha = .20f), Nb.surface)))
-            .clickable(onClickLabel = str(R.string.pl_open_liked), onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Nb.accent), contentAlignment = Alignment.Center) {
-            Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(28.dp))
+    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.pl_open_liked), onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
+            Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(str(R.string.liked), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), fontSize = 13.sp, color = Nb.soft)
-        }
-        if (ms > 0) Text(longTime(ms), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted)
-        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
+        Text(str(R.string.liked), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
+        Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), fontSize = 13.sp, color = Nb.muted,
+            modifier = Modifier.padding(start = 2.dp))
     }
 }
 
 @Composable
 private fun PlaylistTile(p: PlaylistRow, arts: List<String>, onClick: () -> Unit) {
-    val found = p.items - p.unmatched
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = str(R.string.open_x, p.name), onClick = onClick),
+    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.open_x, p.name), onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            PlaylistCover(p.imagePath, arts, Modifier.matchParentSize())
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp).clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                .background(Color(0xD1100E16)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(originColor(p.origin)))
-                Spacer(Modifier.width(5.dp))
-                Text(originName(p.origin).uppercase(), fontFamily = Mono, fontSize = 9.sp, letterSpacing = .6.sp, color = Nb.soft,
-                    maxLines = 1, modifier = Modifier.weight(1f))
-                val missing = p.unmatched > 0
-                Text(if (missing) "$found/${p.items}" else thousands(p.items), fontFamily = Mono, fontSize = 10.sp, maxLines = 1,
-                    color = if (missing) Amber else Nb.text,
-                    modifier = if (missing) Modifier.border(1.dp, Color(0xFF5A4526), RoundedCornerShape(5.dp)).padding(horizontal = 4.dp) else Modifier)
-            }
-        }
-        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        PlaylistCover(p.imagePath, arts, Modifier.fillMaxWidth().aspectRatio(1f), corner = 16.dp)
+        Text(p.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp, start = 2.dp))
-        Text(qty(R.plurals.songs, p.items, thousands(p.items)) + (if (p.durationMs > 0) " · " + longTime(p.durationMs) else ""),
-            fontSize = 12.sp, color = Nb.muted, maxLines = 1, modifier = Modifier.padding(start = 2.dp))
+        Text(qty(R.plurals.songs, p.items, thousands(p.items)), fontSize = 13.sp, color = Nb.muted, maxLines = 1,
+            modifier = Modifier.padding(start = 2.dp))
     }
 }
 

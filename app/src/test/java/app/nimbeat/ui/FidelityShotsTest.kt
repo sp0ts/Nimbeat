@@ -420,7 +420,7 @@ class FidelityShotsTest {
             step("$prefix-08-artist") {
                 tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
                 tap("Charly García"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
-                waitArt(seeded.covers.getValue("animal"), 600)
+                waitArt(seeded.covers.getValue("clics"), 600)
             }
             back()
             step("$prefix-09-search") { tab("Search") }

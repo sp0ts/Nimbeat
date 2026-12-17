@@ -260,6 +260,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 }
             }
     }
+    val artByAlbum = remember(albums) { albums.associate { it.id to it.artPath } }
     val shownSongs = remember(songs, songSort, onlyOffline, quality) {
         songs.filter { (!onlyOffline || it.available) && quality.accepts(it.rate, it.bits, it.dsd) }.let { list ->
             when (songSort) {
@@ -392,7 +393,9 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     }
                     items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
                         val ids = remember(shownSongs) { shownSongs.map { it.id } }
-                        SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
+                        SongLine(shownSongs[i], showAlbum = true, actions = actions, artPath = artByAlbum[shownSongs[i].albumId]) {
+                            actions.play(ids, i, false)
+                        }
                     }
                 }
                 Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
@@ -740,13 +743,18 @@ private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.
 
 /** Una canción de una lista, con su menú: a continuación, a la cola, ir al álbum. */
 @Composable
-internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false, onClick: () -> Unit) {
+internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false,
+                      artPath: String? = null, onClick: () -> Unit) {
+    val q = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
+    val sub = if (artPath != null) listOf(s.artist, listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" "))
+        .filter { it.isNotBlank() }.joinToString(" · ") else if (showAlbum) "${s.artist} · ${s.album}" else s.artist
     SongLineView(
-        id = s.id, title = s.title, sub = if (showAlbum) "${s.artist} · ${s.album}" else s.artist,
+        id = s.id, title = s.title, sub = sub,
         number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
-        quality = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps),
+        quality = q,
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
         actions = actions, onClick = onClick, mqa = s.mqa, cloud = s.cloud, offline = s.offline,
+        artPath = artPath,
     )
 }
 
@@ -762,7 +770,7 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 private fun SongLineView(
     id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
     albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, cloud: Boolean = false, offline: Boolean = false,
-    lookup: Boolean = false,
+    lookup: Boolean = false, artPath: String? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     // Sin el estado de descarga en la fila: se pregunta al abrir el menú.
@@ -772,17 +780,21 @@ private fun SongLineView(
     // Mantener presionada: los metadatos de la canción (D-144).
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(id) })
         .padding(vertical = 6.dp), verticalAlignment = if (number != null) Alignment.Top else Alignment.CenterVertically) {
+        if (artPath != null) {
+            ArtImage(artPath, Modifier.size(44.dp), corner = 10.dp)
+            Spacer(Modifier.width(8.dp))
+        }
         if (number != null) Text(number, color = Nb.muted, fontSize = 13.sp, modifier = Modifier.width(22.dp).padding(top = 2.dp), textAlign = TextAlign.End)
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = if (number != null) FontWeight.Bold else FontWeight.Normal,
+            Text(title, fontSize = 15.sp, fontWeight = if (number != null || artPath != null) FontWeight.Bold else FontWeight.Normal,
                 color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (number != null) {
                 if (durationMs > 0) Text(Player.time(durationMs / 1000.0), color = Nb.muted, fontSize = 13.sp)
             } else Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (number == null && quality != null) SongQuality(quality, mqa)
-        if (number == null && !available) SourceDot(cloud = true, size = 6.dp)
-        if (number == null && durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+        if (number == null && artPath == null && quality != null) SongQuality(quality, mqa)
+        if (number == null && artPath == null && !available) SourceDot(cloud = true, size = 6.dp)
+        if (number == null && artPath == null && durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {
             IconTap(LineIcons.More, str(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {

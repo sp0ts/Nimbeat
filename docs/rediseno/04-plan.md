@@ -113,9 +113,10 @@ insignia de calidad abajo-izquierda y puntos/copies; Artistas usa avatar redondo
 modal (calidad, offline, radios de Artist/Title/Year/Recently added). Álbum usa portada 248 radio 22 con sombra,
 título 28, píldora de copia que abre la hoja de copias, Play/Shuffle/⋮ y filas numeradas con duración debajo.
 Se agregaron los pasos `37-filter` y `40-copies` a `FidelityShotsTest`; el paso 07 abre Clics Modernos y el 08 a
-Charly García, como sus referencias. **Pendiente para cerrar F6:** filas con miniatura y puntos de fuente en Songs,
-grilla de mosaicos de Playlists con Liked songs de primero, terminar el ⋮ y el cambio de imagen de Artista, y la
-revisión de las pantallas internas de playlist/carpeta. Decisión: D-183.
+Charly García, como sus referencias. Songs ya muestra portada 44, título 15 Bold y calidad debajo; Playlists ya es
+una grilla de mosaicos con Me gusta primero, botones nuevos y títulos/cantidades. **Pendiente para F6:** terminar el
+⋮ y el cambio de imagen de Artista y revisar las pantallas internas de playlist/carpeta. Decisión: D-183 (avance
+D-184). **No está cerrada.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

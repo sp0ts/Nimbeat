@@ -242,7 +242,7 @@
     <string name="play_random_album">A random album</string>
     <string name="play_recent">Recently added</string>
     <string name="play_recent_hint">The last 50 songs</string>
-    <string name="liked">Liked</string>
+    <string name="liked">Liked songs</string>
     <string name="go_to_album">Go to album</string>
     <string name="playing_on">Playing on</string>
     <string name="playing_from">Playing from</string>
