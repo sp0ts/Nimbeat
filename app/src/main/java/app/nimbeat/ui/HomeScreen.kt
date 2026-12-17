@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,31 +75,37 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ScreenTitle(greeting(), modifier = Modifier.weight(1f))
-                OutputChip(player) { nav.openSettings(SettingsPage.Outputs) }
-            }
+            // Saludo chico y una línea con el estado real de la biblioteca (D-159, H-2). La salida va en el minirreproductor.
+            Text(greeting(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.muted)
+            Text("Nimbeat", fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.semantics { heading() })
+            StatusLine(sources, scans) { nav.openSettings(SettingsPage.Sources) }
         }
         if (!ui.setupDone) item { Box(Modifier.padding(top = 12.dp)) { FinishSetupCard(ui) } }
-        player.current?.let { t ->
+        // Retomar (D-159, H-1): solo si no hay cola; con cola, el minirreproductor ya la muestra.
+        if (player.current == null) recent.firstOrNull()?.let { a ->
             item {
-                SectionLabel("Sonando ahora")
-                val m = player.meta[t.uri] ?: t.tags
-                NbCard(onClick = { nav.select(MainTab.PLAYING) }, padding = 12.dp) {
+                SectionLabel("Retoma donde lo dejaste")
+                NbCard(onClick = { nav.openLibrary(Page.Album(a.id)) }, padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ArtImage(t.artPath, Modifier.size(64.dp), corner = 12.dp)
+                        ArtImage(a.artPath, Modifier.size(64.dp), corner = 12.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(m?.title ?: t.name, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(m?.artist, m?.album).joinToString(" · "), fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            player.path?.level?.let { Spacer(Modifier.height(6.dp)); QualityChip(it) }
+                            Text(a.title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.artist, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(Modifier.size(48.dp).clip(CircleShape).background(Nb.accent)
+                            .clickable(onClickLabel = "Reproducir ${a.title}") { actions.playAlbums(listOf(a.id), false) }
+                            .semantics { contentDescription = "Reproducir ${a.title}" }, contentAlignment = Alignment.Center) {
+                            Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
             }
         }
+        // Tu biblioteca (D-157, R-13): la nube de fuentes proporcional a las canciones y su leyenda.
         if (sources.isNotEmpty()) item {
-            SectionLabel("Tus bibliotecas")
-            LibraryTiles(sources, count, null, scans, { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) }, { nav.openSettings(SettingsPage.Sources) })
+            SectionLabel("Tu biblioteca")
+            SourceCloudCard(sources, count, scans, onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) },
+                onSources = { nav.openSettings(SettingsPage.Sources) })
         }
         if (count == 0) {
             item {
@@ -114,6 +122,90 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         if (recent.isNotEmpty()) item { AlbumShelf("Seguir escuchando", recent, nav, actions) }
         item { AlbumShelf("Agregados recientemente", added, nav, actions) }
         item { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
+    }
+}
+
+/** La línea de estado de Inicio: el problema más importante primero, luego lo que se está actualizando. */
+@Composable
+private fun StatusLine(sources: List<app.nimbeat.library.db.SourceRow>, scans: Map<Long, app.nimbeat.library.scan.ScanState>, onSources: () -> Unit) {
+    if (sources.isEmpty()) return
+    val broken = sources.firstOrNull { it.lastError != null }
+    val scanning = sources.firstOrNull { scans[it.id]?.running == true }
+    val (text, color) = when {
+        broken != null -> "${broken.label ?: broken.name} necesita atención" to Nb.danger
+        scanning != null -> {
+            val st = scans[scanning.id]
+            val pct = st?.takeIf { it.total > 0 }?.let { " · ${it.done * 100 / it.total} %" } ?: ""
+            "Actualizando ${scanning.label ?: scanning.name}$pct" to Nb.warn
+        }
+        sources.size == 1 -> "Tu fuente está al día" to Nb.good
+        else -> "Las ${sources.size} fuentes están al día" to Nb.good
+    }
+    Row(
+        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir Fuentes", onClick = onSources)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(8.dp).background(color, CircleShape))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.text)
+    }
+}
+
+/**
+ * Nube de fuentes (D-157): un círculo por fuente, con el área proporcional a sus canciones, y la leyenda con las 4
+ * más grandes y "+N más" (D-159, H-3). Tocar una fuente abre la Biblioteca filtrada por ella.
+ */
+@Composable
+private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, total: Int, scans: Map<Long, app.nimbeat.library.scan.ScanState>,
+                            onSource: (Long) -> Unit, onSources: () -> Unit) {
+    val sorted = remember(sources) { sources.sortedByDescending { it.files } }
+    NbCard(padding = 16.dp, spacing = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SourceCloud(sorted, Modifier.size(112.dp))
+            Column(Modifier.weight(1f)) {
+                Text(plural(total, "canción", "canciones"), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Text("de ${plural(sources.size, "fuente", "fuentes")}; las repetidas aparecen una vez", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.muted)
+            }
+        }
+        sorted.take(4).forEach { s ->
+            val scan = scans[s.id]?.takeIf { it.running }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Abrir ${s.label ?: s.name}") { onSource(s.id) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(12.dp).background(kindColor(s.kind), CircleShape))
+                Text(s.label ?: s.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(when {
+                    s.lastError != null -> "con problemas"
+                    scan != null -> "actualizando"
+                    else -> "%,d".format(s.files)
+                }, fontSize = 12.sp, fontFamily = Mono, color = if (s.lastError != null) Nb.danger else Nb.muted)
+            }
+        }
+        Actions {
+            if (sorted.size > 4) TextAction("+${sorted.size - 4} más", onSources)
+            TextAction("Fuentes ›", onSources)
+        }
+    }
+}
+
+/** Los círculos de la nube: el más grande al centro y los demás alrededor; las fuentes muy chicas se juntan en "otras". */
+@Composable
+private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
+    val colors = sorted.map { kindColor(it.kind) }
+    val others = Nb.muted
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = "Fuentes: " + sorted.joinToString { it.label ?: it.name } }) {
+        val total = sorted.sumOf { it.files }.coerceAtLeast(1).toFloat()
+        val main = sorted.take(4)
+        val rest = sorted.drop(4).sumOf { it.files }
+        val max = size.minDimension * 0.42f
+        val spots = listOf(0.42f to 0.48f, 0.76f to 0.30f, 0.74f to 0.74f, 0.22f to 0.82f, 0.18f to 0.20f)
+        fun r(n: Int) = (max * kotlin.math.sqrt(n / total)).coerceAtLeast(size.minDimension * 0.07f)
+        main.forEachIndexed { i, s ->
+            val (x, y) = spots[i]
+            drawCircle(colors[i].copy(alpha = 0.85f), r(s.files), androidx.compose.ui.geometry.Offset(size.width * x, size.height * y))
+        }
+        if (rest > 0) drawCircle(others.copy(alpha = 0.6f), r(rest), androidx.compose.ui.geometry.Offset(size.width * 0.18f, size.height * 0.20f))
     }
 }
 

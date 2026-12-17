@@ -247,8 +247,8 @@ class AppScreensTest {
         // Inicio y Biblioteca
         see("PARA REDESCUBRIR")
         see("AGREGADOS RECIENTEMENTE")
-        see("TUS BIBLIOTECAS")
-        see("Unificada")
+        see("TU BIBLIOTECA")
+        see("Fuentes ›")
         shot("00-inicio")
         tab("Biblioteca")
         see("Biblioteca unificada")
