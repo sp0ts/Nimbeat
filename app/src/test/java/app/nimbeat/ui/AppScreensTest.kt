@@ -354,7 +354,7 @@ class AppScreensTest {
         see("Té Para Tres (feat. Andrea Álvarez)")
         shot("05-buscar")
         compose.onNode(hasSetTextAction()).performTextReplacement("soda")
-        see("EN TU BIBLIOTECA · ARTISTAS") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
+        see("MEJOR RESULTADO") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("EN TU BIBLIOTECA · ÁLBUMES") { compose.onNode(hasSetTextAction()).performTextReplacement("sod"); compose.waitForIdle(); compose.onNode(hasSetTextAction()).performTextReplacement("soda") }
         see("Soda Stereo")
         shot("05b-buscar-agrupado")

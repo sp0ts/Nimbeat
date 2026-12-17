@@ -289,6 +289,8 @@ fun SearchScreen(library: Library, actions: SongActions) {
     val albums by remember(query, where) { if (blank) flowOf(emptyList()) else library.searchAlbums(query, where) }.collectAsState(emptyList())
     val catalogOn = tidal.connected && (where == null || where == SourceKind.TIDAL)
     val catalog = rememberTidalSearch(library, if (blank) "" else query, catalogOn)
+    var allArtists by rememberSaveable(query, where) { mutableStateOf(false) }
+    var allSongs by rememberSaveable(query, where) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle("Buscar") }
         item {
@@ -322,22 +324,101 @@ fun SearchScreen(library: Library, actions: SongActions) {
             else -> "En " + kindName(where)
         }
         if (!mine) item { SectionLabel(label); Text("Nada con \"$query\" aquí.", fontSize = 13.sp, color = Nb.soft) }
-        if (artists.isNotEmpty()) {
-            item { SectionLabel("$label · artistas") }
-            items(artists.take(5), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
+        // Mejor resultado con Play (D-162, S-1): el artista o álbum cuyo nombre empieza como lo escrito; si no, lo primero.
+        // No se repite abajo, en su sección.
+        val top = bestMatch(query, artists, albums, songs)
+        if (top != null) item {
+            SectionLabel("Mejor resultado")
+            TopResultCard(top, actions, songs, albums)
         }
-        if (albums.isNotEmpty()) item {
+        val shownArtists = artists.filter { top !is Top.Artist || it.id != top.a.id }
+        val shownAlbums = albums.filter { top !is Top.Album || it.id != top.a.id }
+        val shownSongs = songs.filter { top !is Top.Song || it.id != top.t.id }
+        // 3 por sección y "Ver todo (N)" (D-162, S-3); se abre en el lugar y vuelve a cerrarse.
+        if (shownArtists.isNotEmpty()) {
+            item { SectionLabel("$label · artistas") }
+            items(if (allArtists) shownArtists else shownArtists.take(3), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
+            if (shownArtists.size > 3) item { SeeAllToggle(allArtists, shownArtists.size) { allArtists = !allArtists } }
+        }
+        if (shownAlbums.isNotEmpty()) item {
             SectionLabel("$label · álbumes")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(albums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
+                items(shownAlbums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
             }
         }
-        if (songs.isNotEmpty()) {
-            item { SectionLabel("$label · " + plural(songs.size, "canción", "canciones")) }
-            itemsIndexed(songs, key = { _, t -> "t${t.id}" }) { i, t -> TrackLine(t, actions) { actions.play(songs.map { it.id }, i, false) } }
+        if (shownSongs.isNotEmpty()) {
+            item { SectionLabel("$label · " + plural(shownSongs.size, "canción", "canciones")) }
+            itemsIndexed(if (allSongs) shownSongs else shownSongs.take(3), key = { _, t -> "t${t.id}" }) { _, t ->
+                TrackLine(t, actions) { actions.play(songs.map { it.id }, songs.indexOf(t), false) }
+            }
+            if (shownSongs.size > 3) item { SeeAllToggle(allSongs, shownSongs.size) { allSongs = !allSongs } }
         }
         if (catalogOn) tidalSearchResults(library, catalog, actions, "En el catálogo de Tidal")
     }
+}
+
+private sealed interface Top {
+    data class Artist(val a: app.nimbeat.library.db.ArtistRow) : Top
+    data class Album(val a: app.nimbeat.library.db.AlbumRow) : Top
+    data class Song(val t: app.nimbeat.library.db.TrackEntity) : Top
+}
+
+private fun bestMatch(query: String, artists: List<app.nimbeat.library.db.ArtistRow>, albums: List<app.nimbeat.library.db.AlbumRow>,
+                      songs: List<app.nimbeat.library.db.TrackEntity>): Top? {
+    val q = app.nimbeat.library.Names.key(query)
+    fun starts(name: String) = q.isNotEmpty() && app.nimbeat.library.Names.key(name).startsWith(q)
+    artists.firstOrNull { starts(it.name) }?.let { return Top.Artist(it) }
+    albums.firstOrNull { starts(it.title) }?.let { return Top.Album(it) }
+    songs.firstOrNull { starts(it.title) }?.let { return Top.Song(it) }
+    return albums.firstOrNull()?.let(Top::Album) ?: songs.firstOrNull()?.let(Top::Song) ?: artists.firstOrNull()?.let(Top::Artist)
+}
+
+@Composable
+private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbeat.library.db.TrackEntity>, albums: List<app.nimbeat.library.db.AlbumRow>) {
+    val (title, sub) = when (top) {
+        is Top.Artist -> top.a.name to "Artista · " + plural(top.a.tracks, "canción", "canciones")
+        is Top.Album -> top.a.title to "Álbum · " + top.a.artist
+        is Top.Song -> top.t.title to "Canción · " + top.t.artist
+    }
+    val open = {
+        when (top) {
+            is Top.Artist -> actions.open(Page.Artist(top.a.id, top.a.name))
+            is Top.Album -> actions.open(Page.Album(top.a.id))
+            is Top.Song -> actions.open(Page.Album(top.t.albumId))
+        }
+    }
+    NbCard(onClick = open, padding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (top) {
+                is Top.Artist -> ArtistAvatar(top.a, 64.dp)
+                is Top.Album -> ArtImage(top.a.artPath, Modifier.size(64.dp), corner = 12.dp)
+                is Top.Song -> ArtImage(albums.firstOrNull { it.id == top.t.albumId }?.artPath, Modifier.size(64.dp), corner = 12.dp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            // El artista no tiene una acción de "reproducir todo" en la app: se abre (no se inventa una función).
+            if (top !is Top.Artist) {
+                val label = "Reproducir $title"
+                Box(Modifier.size(52.dp).clip(CircleShape).background(Nb.accent)
+                    .clickable(onClickLabel = label) {
+                        when (top) {
+                            is Top.Album -> actions.playAlbums(listOf(top.a.id), false)
+                            is Top.Song -> actions.play(songs.map { it.id }, songs.indexOf(top.t).coerceAtLeast(0), false)
+                            else -> Unit
+                        }
+                    }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                    Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeeAllToggle(open: Boolean, total: Int, onClick: () -> Unit) {
+    Box(Modifier.padding(top = 2.dp, bottom = 4.dp)) { TextAction(if (open) "Ver menos" else "Ver todo ($total)", onClick) }
 }
 
 /** Un filtro de Buscar: dónde buscar, con la sigla de la fuente. */
