@@ -23,6 +23,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -155,13 +157,18 @@ class AppScreensTest {
     }
 
     private fun tab(label: String) {
+        // Reproduciendo cubre el menú (D-153): se cierra como lo haría una persona.
+        if (compose.onAllNodes(hasTestTag("menu")).fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodes(hasContentDescription("Cerrar Reproduciendo")).fetchSemanticsNodes().isNotEmpty()) tapDesc("Cerrar Reproduciendo")
         compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
         compose.waitForIdle()
     }
 
     /** Reproduciendo es una capa que se abre desde el minirreproductor (D-153). */
     private fun openPlaying() {
-        compose.onNodeWithTag("miniplayer").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().isNotEmpty() }
+        // Se toca la portada o el título (a la izquierda); el chip de salida a la derecha abre la hoja de Sonido.
+        compose.onNodeWithTag("miniplayer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.2f, centerY)) }
         compose.waitForIdle()
     }
 
@@ -245,16 +252,17 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
 
         // Inicio y Biblioteca
-        see("PARA REDESCUBRIR")
-        see("AGREGADOS RECIENTEMENTE")
         see("TU BIBLIOTECA")
         see("Fuentes ›")
+        scrollTo("AGREGADOS RECIENTEMENTE")
+        scrollTo("PARA REDESCUBRIR")
         shot("00-inicio")
         tab("Biblioteca")
         see("Biblioteca unificada")
         see("Calidad CD")
         scrollTo("Canción Animal") { tab("Inicio"); tab("Biblioteca") }
         shot("01-biblioteca")
+        scrollTo("Artistas")
         tap("Artistas")
         scrollTo("Gustavo Cerati")
         shot("02-artistas")
@@ -770,7 +778,7 @@ class AppScreensTest {
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        see("PARA REDESCUBRIR")
+        scrollTo("PARA REDESCUBRIR")
         shot("30-tableta-inicio")
         tab("Biblioteca")
         scrollTo("Canción Animal")
