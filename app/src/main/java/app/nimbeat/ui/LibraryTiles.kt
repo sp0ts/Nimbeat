@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -136,7 +137,9 @@ internal fun QualityFilters(quality: QualityFilter, offline: Boolean, onQuality:
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
-            .clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 7.dp),
+        // 44 dp de alto para tocar (E11): la pastilla visible queda igual y el resto es margen transparente.
+        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }
+            .padding(vertical = 7.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }

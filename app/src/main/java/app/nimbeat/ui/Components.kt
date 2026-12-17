@@ -170,12 +170,12 @@ fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = Font
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val on = enabled && LocalEnabled.current
-    val shape = RoundedCornerShape(18.dp)
-    Row(modifier.fillMaxWidth().height(36.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
-                Modifier.weight(1f).height(36.dp).background(if (sel) Nb.selected else Color.Transparent)
+                Modifier.weight(1f).height(44.dp).background(if (sel) Nb.selected else Color.Transparent)
                     .clickable(enabled = on && !sel) { onSelect(i) }
                     .semantics { this.selected = sel; role = Role.Tab },
                 contentAlignment = Alignment.Center,
@@ -215,7 +215,7 @@ fun SwitchLine(title: String, help: String?, checked: Boolean, onChange: (Boolea
 fun TextAction(text: String, onClick: () -> Unit, color: Color = Nb.accent, enabled: Boolean = true, onLongClick: (() -> Unit)? = null) {
     val on = enabled && LocalEnabled.current
     Box(
-        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
             .then(if (onLongClick == null) Modifier.clickable(enabled = on, role = Role.Button, onClick = onClick)
                 else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = "Más formas de reproducir", onLongClick = onLongClick, onClick = onClick))
             .padding(horizontal = 14.dp),

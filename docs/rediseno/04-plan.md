@@ -66,5 +66,8 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
   pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de Álbumes). La
   notificación ya mostraba la portada de la copia que suena (`Player.loadMeta` usa la portada de esa copia) y no pone
   la calidad en el campo del artista (O-3): no hizo falta cambiarla.
-- **E11 pendiente.** Pulido y auditoría en dispositivo.
+- **E11 parcial.** Áreas táctiles de 44 dp donde faltaban (selectores, botones de texto, pastillas de filtros y de
+  Buscar, Play sobre las portadas de Inicio, botones chicos de salidas, Tidal y playlists); lo visible no cambia de
+  tamaño salvo los selectores (36 → 44 dp). **Falta, en dispositivo:** contraste con portadas extremas, texto al
+  200 %, TalkBack, "Quitar animaciones" y perfiles de rendimiento.
 - Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.

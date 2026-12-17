@@ -290,7 +290,7 @@ internal fun TidalHeart(library: Library, t: TTrack) {
     val notice = rememberNotice()
     val label = if (on) "Quitar me gusta" else "Me gusta"
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+        Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
             library.tidal.favoriteTrack(t, !on)
             notice(if (on) "Quitado de tu biblioteca y de tus favoritos de Tidal." else "Agregado a tu biblioteca y a tus favoritos de Tidal.")
         }.semantics { contentDescription = label; stateDescription = if (on) "Con me gusta" else "Sin me gusta" },
@@ -310,7 +310,7 @@ internal fun TidalKeepButton(library: Library, t: TTrack) {
     val added = mine || other
     val label = if (added) "En tu biblioteca" else "Agregar a la biblioteca"
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+        Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
             scope.launch {
                 when {
                     mine -> { library.tidal.unkeep(trackIds = listOf(t.id)); notice(if (other) "Sigue en tu biblioteca por su me gusta o su álbum." else "Quitada de tu biblioteca.") }

@@ -484,10 +484,10 @@ private fun DeviceChip(
     }
 }
 
-/** Un botón redondo chico dentro de un chip (lápiz, ✓, ✕), con área táctil de 32 dp. */
+/** Un botón redondo chico dentro de un chip (lápiz, ✓, ✕), con área táctil de 44 dp (E11). */
 @Composable
 private fun ChipButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
     }

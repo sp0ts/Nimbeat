@@ -776,7 +776,7 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
                         .clip(RoundedCornerShape(12.dp)).background(if (dragged) Nb.surface2 else Nb.bg),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "Quitar ${item.title}") {
+                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "Quitar ${item.title}") {
                         scope.launch { pl.removeForUndo(item.id)?.let { undo = it } }
                     }, contentAlignment = Alignment.Center) {
                         Icon(LineIcons.Minus, null, tint = Nb.danger, modifier = Modifier.size(22.dp))

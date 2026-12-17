@@ -247,11 +247,14 @@ private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
                         ArtImage(a.artPath, Modifier.matchParentSize())
                         CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps), compact = true)
-                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(34.dp).clip(CircleShape).background(Nb.accent)
+                        // Área táctil de 44 dp (E11) con el círculo visible de 34 dp.
+                        Box(Modifier.align(Alignment.TopEnd).padding(1.dp).size(44.dp).clip(CircleShape)
                             .clickable(onClickLabel = playLabel) { actions.playAlbums(listOf(a.id), false) }
                             .semantics { contentDescription = playLabel },
                             contentAlignment = Alignment.Center) {
-                            Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(18.dp))
+                            Box(Modifier.size(34.dp).background(Nb.accent, CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                     Text(a.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -439,9 +442,11 @@ private fun SeeAllToggle(open: Boolean, total: Int, onClick: () -> Unit) {
 private fun ScopeChip(text: String, kind: String?, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.height(32.dp).clip(shape).background(if (on) Nb.selected else Nb.surface, shape)
+        // 44 dp para tocar (E11); la pastilla visible sigue en 32 dp.
+        Modifier.height(44.dp).clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(vertical = 6.dp)
+            .clip(shape).background(if (on) Nb.selected else Nb.surface, shape)
             .border(1.dp, if (on) (kind?.let(::kindColor) ?: Nb.accent).copy(alpha = 0.6f) else Nb.line, shape)
-            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (kind != null) SourceMark(kind) else Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(14.dp))

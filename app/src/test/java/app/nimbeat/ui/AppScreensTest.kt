@@ -440,6 +440,7 @@ class AppScreensTest {
         compose.waitForIdle()
         shot("14b-ecualizador")
         scrollTo("Crossfeed")
+        scrollTo("Medio")   // los selectores miden 44 dp (E11): el botón queda más abajo
         tap("Medio")
         org.junit.Assert.assertEquals(2, player.dsp.crossfeed)
         scrollTo("Paramétrico")
