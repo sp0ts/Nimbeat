@@ -81,7 +81,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
     val open: (SettingsPage) -> Unit = nav::pushSettings
     val back: () -> Unit = { nav.back() }
     when (val page = nav.settings.last()) {
-        SettingsPage.Main -> SettingsMain(library, player, open)
+        SettingsPage.Main -> SettingsMain(library, player, ui, open)
         SettingsPage.Sources -> SourcesPage(library, back, open)
         is SettingsPage.Source -> SourcePage(library, page.id, back, open)
         SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) })
@@ -154,7 +154,7 @@ private val INDEX = listOf(
 )
 
 @Composable
-private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) -> Unit) {
+private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open: (SettingsPage) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = Names.key(query)
     val hits = remember(q) { if (q.isBlank()) emptyList() else INDEX.filter { e -> q.split(' ').all { it in Names.key(e.title + " " + e.words + " " + e.where) } } }
@@ -166,6 +166,8 @@ private fun SettingsMain(library: Library, player: Player, open: (SettingsPage) 
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle("Tú") }
+        // El perfil del asistente, visible y cambiable sin repetirlo (D-163, Y-3).
+        item { ProfileLine(player, ui) }
         item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Buscar un ajuste (ej. DSD, caché, reloj)") }
         if (q.isNotBlank()) {
             item { SectionLabel(if (hits.isEmpty()) "Sin resultados" else "Resultados") }
@@ -334,3 +336,30 @@ internal fun bytes(b: Long): String = when {
 
 
 private fun Color.compositeOn(bg: Color) = androidx.compose.ui.graphics.lerp(bg, copy(alpha = 1f), alpha)
+
+
+@Composable
+private fun ProfileLine(player: Player, ui: UiSettings) {
+    var open by remember { mutableStateOf(false) }
+    val name = { p: ListenerProfile -> if (p == ListenerProfile.ESSENTIAL) "Esencial" else "Audiófilo" }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Perfil " + name(ui.profile ?: ListenerProfile.AUDIOPHILE), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted)
+        TextAction("Cambiar", { open = true }, color = Nb.text)
+    }
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false }, containerColor = Nb.sheet,
+        title = { Text("Perfil", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Solo cambia valores de partida: Audiófilo deja la señal intacta (ReplayGain apagado); Esencial nivela el volumen por álbum. Ninguna opción desaparece.",
+                    fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+                Segmented(listOf("Audiófilo", "Esencial"), if (ui.profile == ListenerProfile.ESSENTIAL) 1 else 0, {
+                    val p = if (it == 1) ListenerProfile.ESSENTIAL else ListenerProfile.AUDIOPHILE
+                    ui.changeProfile(p)
+                    player.changeReplayGain(if (p == ListenerProfile.AUDIOPHILE) Player.RgMode.OFF else Player.RgMode.ALBUM)
+                })
+            }
+        },
+        confirmButton = { TextAction("Listo", { open = false }, color = Nb.text) },
+    )
+}
