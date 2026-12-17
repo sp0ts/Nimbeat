@@ -874,6 +874,60 @@ class AppScreensTest {
         shot("32-tableta-reproductor")
     }
 
+    /** D-154: el asistente de primer inicio, paso a paso, sin fuentes (aparece solo). */
+    @Test fun setupWizard() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("All your music. One library.")
+        shot("80-asistente-bienvenida")
+        tap("Get started")
+        see("How do you like to listen?")
+        tap("Audiophile")
+        shot("81-asistente-perfil")
+        tap("Continue")
+        see("Where is your music?")
+        shot("82-asistente-fuentes")
+        tap("Continue")
+        see("How it sounds")
+        shot("83-asistente-sonido")
+        tap("Continue")
+        see("Make it yours")
+        tap("Light")
+        shot("84-asistente-apariencia-claro")
+        tap("Continue")
+        see("You're all set")
+        shot("85-asistente-resumen")
+        tap("Start listening")
+        assertEquals(true, ui.setupDone)
+        ui.changeThemeMode(ThemeMode.SYSTEM)
+    }
+
+    /** D-151: el modo claro de verdad, en las pantallas principales. */
+    @Test fun lightTheme() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(ThemeMode.LIGHT) }
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            see("TU BIBLIOTECA")
+            shot("90-claro-inicio")
+            tab("Biblioteca")
+            scrollTo("Canción Animal")
+            shot("91-claro-biblioteca")
+            tab("Tú")
+            shot("92-claro-tu")
+            val tracks = runBlocking { library.playablesOf(library.dao.allTracks().first().map { it.id }).map(::trackOf) }
+            player.showQueueForTest(tracks, 0)
+            openPlaying()
+            see("Reproduciendo desde")
+            shot("93-claro-reproduciendo")
+        } finally {
+            ui.changeThemeMode(ThemeMode.SYSTEM)
+        }
+    }
+
     /** Buscar recuerda el texto y los resultados al volver de un álbum (otra pestaña) con Atrás. */
     @Test fun searchKeepsItsQueryAfterBack() {
         val library = sampleLibrary()
