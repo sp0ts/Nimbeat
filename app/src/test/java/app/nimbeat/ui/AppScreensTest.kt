@@ -380,7 +380,9 @@ class AppScreensTest {
         shot("02-artistas")
         // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y Cambiar imagen
         tap("Gustavo Cerati")
-        see("Cambiar imagen")
+        compose.waitUntil(15000) {
+            compose.onAllNodes(hasContentDescription("Cambiar imagen")).fetchSemanticsNodes().isNotEmpty()
+        }
         seeSome("1 álbum")
         shot("02b-artista")
         back()

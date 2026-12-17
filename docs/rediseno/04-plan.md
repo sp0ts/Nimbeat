@@ -31,7 +31,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F3 | Componentes | Hecha (2026-12-17) |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Hecha (2026-12-17) |
-| F6 | Library y sus páginas | En curso (2026-12-17) |
+| F6 | Library y sus páginas | Hecha (2026-12-17) |
 | F7 | Reproduciendo (punto de control 2) | Pendiente |
 | F8 | Search | Pendiente |
 | F9 | You, Ajustes e historial | Pendiente |
@@ -106,7 +106,7 @@ Robolectric, donde RenderScript no existe); el mini sin cola muestra una nota ne
 biblioteca; Tidal y Hi-Res están actualizados en `iconos.json` y en etapa-02; la píldora del catálogo ya no se
 corta. Lámina: `fidelidad/laminas/etapa-05/`. Decisión: D-182.
 
-**Fidelidad · F6 (en curso, 2026-12-17).** Library ya usa la cabecera del prototipo (título, subtítulo y botón de
+**Fidelidad · F6 (2026-12-17).** Library ya usa la cabecera del prototipo (título, subtítulo y botón de
 filtro), chips de fuente con punto y cantidad, `SegmentedPill`, grilla de dos columnas con `CoverTile` 120/radio 16,
 insignia de calidad abajo-izquierda y puntos/copies; Artistas usa avatar redondo de 44 y chevron; Carpetas es un
 `GlassGroup` de filas de 56 (Dropbox/NAS/Phone y Tidal/Jellyfin con su aviso); el filtro y el orden pasan a una hoja
@@ -114,9 +114,11 @@ modal (calidad, offline, radios de Artist/Title/Year/Recently added). Álbum usa
 título 28, píldora de copia que abre la hoja de copias, Play/Shuffle/⋮ y filas numeradas con duración debajo.
 Se agregaron los pasos `37-filter` y `40-copies` a `FidelityShotsTest`; el paso 07 abre Clics Modernos y el 08 a
 Charly García, como sus referencias. Songs ya muestra portada 44, título 15 Bold y calidad debajo; Playlists ya es
-una grilla de mosaicos con Me gusta primero, botones nuevos y títulos/cantidades. **Pendiente para F6:** terminar el
-⋮ y el cambio de imagen de Artista y revisar las pantallas internas de playlist/carpeta. Decisión: D-183 (avance
-D-184). **No está cerrada.**
+una grilla de mosaicos con Me gusta primero, botones nuevos y títulos/cantidades. El orden inicial de Songs es
+Artist, como la captura, y cada fila lleva los puntos de copia. El ⋮ de Artista ahora está junto a Play all/Shuffle
+y abre las opciones de imagen; ya no queda una línea suelta «Change image». Láminas:
+`fidelidad/laminas/etapa-06/` (02–08, 37 y 40 en claro y oscuro). Decisiones: D-183, D-184 y D-185. Salvedades:
+la casilla de Me gusta es un mosaico degradado con corazón y los puntos de Songs salen de las copias del álbum.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

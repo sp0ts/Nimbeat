@@ -213,7 +213,7 @@ private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongAc
 internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
     var tab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
     var albumSort by rememberSaveable { mutableStateOf(AlbumSort.ARTIST) }
-    var songSort by rememberSaveable { mutableStateOf(SongSort.TITLE) }
+    var songSort by rememberSaveable { mutableStateOf(SongSort.ARTIST) }
     var artistSort by rememberSaveable { mutableStateOf(ArtistSort.NAME) }
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
     var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
@@ -261,6 +261,9 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             }
     }
     val artByAlbum = remember(albums) { albums.associate { it.id to it.artPath } }
+    val kindsByAlbum = remember(albums) { albums.associate { a ->
+        a.id to ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }.map { kindColor(it) }
+    } }
     val shownSongs = remember(songs, songSort, onlyOffline, quality) {
         songs.filter { (!onlyOffline || it.available) && quality.accepts(it.rate, it.bits, it.dsd) }.let { list ->
             when (songSort) {
@@ -274,7 +277,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
     val filterActive = quality != QualityFilter.ALL || onlyOffline || when (tab) {
         Tab.ALBUMS -> albumSort != AlbumSort.ARTIST
-        Tab.SONGS -> songSort != SongSort.TITLE
+        Tab.SONGS -> songSort != SongSort.ARTIST
         Tab.ARTISTS -> artistSort != ArtistSort.NAME
         else -> false
     }
@@ -393,7 +396,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     }
                     items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
                         val ids = remember(shownSongs) { shownSongs.map { it.id } }
-                        SongLine(shownSongs[i], showAlbum = true, actions = actions, artPath = artByAlbum[shownSongs[i].albumId]) {
+                        SongLine(shownSongs[i], showAlbum = true, actions = actions, artPath = artByAlbum[shownSongs[i].albumId],
+                            copyColors = kindsByAlbum[shownSongs[i].albumId].orEmpty()) {
                             actions.play(ids, i, false)
                         }
                     }
@@ -744,7 +748,7 @@ private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.
 /** Una canción de una lista, con su menú: a continuación, a la cola, ir al álbum. */
 @Composable
 internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false,
-                      artPath: String? = null, onClick: () -> Unit) {
+                      artPath: String? = null, copyColors: List<Color> = emptyList(), onClick: () -> Unit) {
     val q = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     val sub = if (artPath != null) listOf(s.artist, listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" "))
         .filter { it.isNotBlank() }.joinToString(" · ") else if (showAlbum) "${s.artist} · ${s.album}" else s.artist
@@ -754,7 +758,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
         quality = q,
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
         actions = actions, onClick = onClick, mqa = s.mqa, cloud = s.cloud, offline = s.offline,
-        artPath = artPath,
+        artPath = artPath, copyColors = copyColors,
     )
 }
 
@@ -770,7 +774,7 @@ internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit
 private fun SongLineView(
     id: Long, title: String, sub: String, number: String?, quality: Quality?, available: Boolean, durationMs: Long,
     albumId: Long?, actions: SongActions, onClick: () -> Unit, mqa: Boolean = false, cloud: Boolean = false, offline: Boolean = false,
-    lookup: Boolean = false, artPath: String? = null,
+    lookup: Boolean = false, artPath: String? = null, copyColors: List<Color> = emptyList(),
 ) {
     var menu by remember { mutableStateOf(false) }
     // Sin el estado de descarga en la fila: se pregunta al abrir el menú.
@@ -795,6 +799,10 @@ private fun SongLineView(
         if (number == null && artPath == null && quality != null) SongQuality(quality, mqa)
         if (number == null && artPath == null && !available) SourceDot(cloud = true, size = 6.dp)
         if (number == null && artPath == null && durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+        if (artPath != null && copyColors.isNotEmpty()) {
+            CopyDots(copyColors)
+            Spacer(Modifier.width(8.dp))
+        }
         Box {
             IconTap(LineIcons.More, str(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
@@ -987,14 +995,9 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
             ArtistHeader(library, page, row, albums + appears,
                 qty(R.plurals.albums, albums.size, thousands(albums.size)) + " · " +
                     qty(R.plurals.songs, albums.sumOf { it.tracks }, thousands(albums.sumOf { it.tracks })) +
-                    (if (appears.isNotEmpty()) str(R.string.lib_dot_appears_on, appears.size) else ""))
-        }
-        if (albums.isNotEmpty()) full {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically) {
-                PrimaryButton(str(R.string.play_all), { actions.playAlbums(albums.map { it.id }, false) }, icon = TransportIcons.Play)
-                SecondaryButton(str(R.string.shuffle), { actions.playAlbums(albums.map { it.id }, true) }, icon = LineIcons.Shuffle)
-            }
+                    (if (appears.isNotEmpty()) str(R.string.lib_dot_appears_on, appears.size) else ""),
+                onPlayAll = { actions.playAlbums(albums.map { it.id }, false) },
+                onShuffle = { actions.playAlbums(albums.map { it.id }, true) })
         }
         if (albums.isNotEmpty()) {
             full { SectionLabel(str(R.string.albums_title)) }
@@ -1015,7 +1018,8 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
 
 /** Cabecera del artista (D-129): su imagen, el nombre y str(R.string.pl_change_image) (un álbum suyo, una foto o lo automático). */
 @Composable
-private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, albums: List<AlbumRow>, subtitle: String) {
+private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, albums: List<AlbumRow>, subtitle: String,
+                         onPlayAll: () -> Unit, onShuffle: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -1033,16 +1037,20 @@ private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, a
         Spacer(Modifier.height(4.dp))
         Text(page.name, style = NbType.albumTitle, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         Text(subtitle, style = NbType.secondary, color = Nb.muted)
-        if (key.isNotEmpty()) Box {
-            TextAction(str(R.string.pl_change_image), { menu = true })
-            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                if (albums.any { it.artPath != null }) DropdownMenuItem({ Text(str(R.string.lib_one_of_their_albums), color = Nb.text) }, { menu = false; chooseAlbum = true })
-                DropdownMenuItem({ Text(str(R.string.lib_photo_from_phone), color = Nb.text) }, {
-                    menu = false
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
-                if (row?.userPath != null || row?.userAlbumArt != null)
-                    DropdownMenuItem({ Text(str(R.string.lib_back_to_auto), color = Nb.text) }, { menu = false; library.clearArtistChoice(key) })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(str(R.string.play_all), onPlayAll, enabled = albums.isNotEmpty(), icon = TransportIcons.Play)
+            SecondaryButton(str(R.string.shuffle), onShuffle, enabled = albums.isNotEmpty(), icon = LineIcons.Shuffle)
+            if (key.isNotEmpty()) Box {
+                IconButton44(LineIcons.More, str(R.string.pl_change_image), { menu = true })
+                DropdownMenu(menu, { menu = false }, containerColor = Nb.surface) {
+                    if (albums.any { it.artPath != null }) DropdownMenuItem({ Text(str(R.string.lib_one_of_their_albums), color = Nb.text) }, { menu = false; chooseAlbum = true })
+                    DropdownMenuItem({ Text(str(R.string.lib_photo_from_phone), color = Nb.text) }, {
+                        menu = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    })
+                    if (row?.userPath != null || row?.userAlbumArt != null)
+                        DropdownMenuItem({ Text(str(R.string.lib_back_to_auto), color = Nb.text) }, { menu = false; library.clearArtistChoice(key) })
+                }
             }
         }
     }
