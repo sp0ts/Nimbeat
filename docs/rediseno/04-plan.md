@@ -10,13 +10,13 @@ G7 con el FiiO Q11) antes de la siguiente.
 | E2 | **Navegación de 4 destinos.** Home · Library · Search · You; Reproduciendo como capa desde el minirreproductor; chip de salida en el minirreproductor que abre la hoja de Sonido; Ajustes dentro de You. | Medio: toca `RootScreen` | Ver "Avance" |
 | E3 | **Asistente de primer inicio** con recursos en inglés y español, guardado del avance y "Run setup again". | Bajo: pantalla nueva | Ver "Avance" |
 | E4 | **Home** (D-159): línea de estado, nube de fuentes, retomar condicional, "See all" a su vista. | Bajo | Ver "Avance" |
-| E5 | **Library** (D-160): filtros por fuente con cantidad, cabecera que se reduce, filtros visibles, desplazamiento rápido, línea "Plays from", playlists parciales. Quitar la opción tarjetas/desplegable. | Medio: pantalla grande | Pendiente |
-| E6 | **Now Playing** (D-161, D-158): franja con el paso cambiado, menú ⋮, "Playing from" enlace, deslizar portada, ruta de 6 pasos, "Make it bit-perfect". | Medio: requiere datos del motor | Pendiente |
-| E7 | **Search** (D-162). | Bajo | Pendiente |
-| E8 | **You y Fuentes** (D-163): estados por fuente, perfil, "Downloaded music", "Storage". | Bajo | Pendiente |
-| E9 | **Textos a recursos** (D-152) en todas las pantallas existentes, inglés por defecto y español. | Bajo pero largo | Pendiente |
-| E10 | **Fuera de la app** (D-164): widgets Ambient, Me gusta en la notificación, pestañas de Android Auto. | Medio: Media3 | Pendiente |
-| E11 | **Pulido y auditoría en dispositivo**: contraste con portadas extremas, 200 % de texto, TalkBack, reducir movimiento, perfiles de rendimiento. | — | Pendiente |
+| E5 | **Library** (D-160): filtros por fuente con cantidad, cabecera que se reduce, filtros visibles, desplazamiento rápido, línea "Plays from", playlists parciales. Quitar la opción tarjetas/desplegable. | Medio: pantalla grande | Ver "Avance" |
+| E6 | **Now Playing** (D-161, D-158): franja con el paso cambiado, menú ⋮, "Playing from" enlace, deslizar portada, ruta de 6 pasos, "Make it bit-perfect". | Medio: requiere datos del motor | Ver "Avance" |
+| E7 | **Search** (D-162). | Bajo | Ver "Avance" |
+| E8 | **You y Fuentes** (D-163): estados por fuente, perfil, "Downloaded music", "Storage". | Bajo | Ver "Avance" |
+| E9 | **Textos a recursos** (D-152) en todas las pantallas existentes, inglés por defecto y español. | Bajo pero largo | Ver "Avance" |
+| E10 | **Fuera de la app** (D-164): widgets Ambient, Me gusta en la notificación, pestañas de Android Auto. | Medio: Media3 | Ver "Avance" |
+| E11 | **Pulido y auditoría en dispositivo**: contraste con portadas extremas, 200 % de texto, TalkBack, reducir movimiento, perfiles de rendimiento. | — | Ver "Avance" |
 
 ## Cómo probar cada etapa
 
@@ -44,8 +44,10 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
   retomar solo sin cola, "Ver todo" en Agregados recientemente (álbumes por fecha de llegada). "Seguir escuchando"
   y "Para redescubrir" no tienen "Ver todo": no hay una vista de historial a la que llevarlos (sería una función nueva).
 - **E5 parcial.** Filtros por fuente como pastillas con su cantidad (L-1); sin la opción tarjetas/desplegable
-  (R-14). L-5 ya existía (insignia "encontradas/total" y tarjeta de cobertura). **Falta:** cabecera que se reduce
-  con filtros fijos, filtros activos visibles, desplazamiento rápido con letra, línea "Suena desde … · N copias".
+  (R-14). L-5 ya existía (insignia "encontradas/total" y tarjeta de cobertura). Resumen de la biblioteca en dos
+  líneas (cantidades y dónde está) en vez de tarjeta. Desplazamiento rápido con letra (aparece al desplazar listas
+  de 40 o más, orden por título o artista; área de 44×48 dp). **Falta:** cabecera que se reduce con filtros fijos,
+  filtros activos visibles, línea "Suena desde … · N copias" en el álbum.
 - **E6 casi hecha.** Ruta de señal con la fuente como primer paso, pasos numerados con nombres claros y resumen
   "N pasos · nada cambió" solo cuando es cierto; "Hacerlo bit-perfect" con Deshacer (sin tocar el modo de volumen);
   la franja dice el nivel y cuántos pasos hay; "Reproduciendo desde" lleva al álbum; menú ⋮; ⌄ en la misma fila;
@@ -54,8 +56,8 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E8 hecha.** Fuentes con problemas primero, "+" en la cabecera, "Música descargada" arriba y "Almacenamiento",
   perfil visible y cambiable en Tú.
 - **E9 pendiente.** Solo el asistente, la notificación y los textos del sistema están en recursos (inglés y español).
-- **E10 parcial.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y oscuro.
-  **Falta:** el orden de pestañas de Android Auto (Recent, Liked songs, Playlists, Albums) y la portada de la copia
-  que suena en la notificación.
+- **E10 casi hecha.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y
+  oscuro; pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de
+  Álbumes). **Falta:** la portada de la copia que suena en la notificación.
 - **E11 pendiente.** Pulido y auditoría en dispositivo.
 - Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.

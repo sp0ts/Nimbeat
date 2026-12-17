@@ -170,7 +170,14 @@ class AppScreensTest {
     private fun openPlaying() {
         compose.waitUntil(15000) { compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().isNotEmpty() }
         // Se toca la portada o el título (a la izquierda); el chip de salida a la derecha abre la hoja de Sonido.
-        compose.onNodeWithTag("miniplayer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.2f, centerY)) }
+        // En CI lento el primer toque puede caer mientras el mini reproductor aún se acomoda: se reintenta.
+        compose.waitUntil(15000) {
+            val open = compose.onAllNodes(hasContentDescription("Cerrar Reproduciendo")).fetchSemanticsNodes().isNotEmpty()
+            if (!open) compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().firstOrNull()?.let {
+                compose.onNodeWithTag("miniplayer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.2f, centerY)) }
+            }
+            open
+        }
         compose.waitForIdle()
     }
 
