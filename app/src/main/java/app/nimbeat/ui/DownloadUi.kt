@@ -50,14 +50,14 @@ internal fun qualityShort(q: DownloadQuality): String = when (q) {
 @Composable
 internal fun QualityRow(q: DownloadQuality, selected: Boolean, size: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) Nb.accent.copy(alpha = .12f) else Nb.surface)
-        .clickable(onClickLabel = q.label, onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp),
+        .clickable(onClickLabel = q.uiLabel, onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (selected) Nb.accent else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
             if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.accent))
         }
         Column(Modifier.weight(1f)) {
-            Text(q.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(q.detail, fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
+            Text(q.uiLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Text(q.uiDetail, fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
         }
         if (size != null) Text(size, fontFamily = Mono, fontSize = 12.sp, color = if (selected) Nb.text else Nb.muted)
     }
@@ -106,7 +106,7 @@ internal fun DownloadDialog(
                         if (replace) Icon(LineIcons.Check, null, tint = Nb.onAccent, modifier = Modifier.size(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Pasar también ${qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality))} a ${chosen.label}", fontSize = 13.sp,
+                        Text("Pasar también ${qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality))} a ${chosen.uiLabel}", fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, color = Nb.text)
                         Text("Están en otra calidad. Mientras se rehacen, se sigue escuchando la que hay.", fontSize = 12.sp, color = Nb.soft)
                     }

@@ -1,5 +1,8 @@
 package app.nimbeat.player
 
+import app.nimbeat.ui.str
+import app.nimbeat.R
+import androidx.annotation.StringRes
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -72,48 +75,69 @@ import java.util.Locale
  * El id de pista que se le da al motor es la posición en la cola.
  */
 class Player(private val context: Context) {
-    enum class Output(val label: String, val short: String, val hint: String) {
-        AUTO("Automático", "Auto", "Compartido mientras alcance; pasa a Exclusivo solo cuando el archivo lo necesita (DSD o una frecuencia que Android no ofrece) y ahí se queda hasta reconectar el cable."),
-        EXCLUSIVE("Exclusivo", "Exclusivo", "USB directo al DAC. Bit-perfect, DSD nativo y DoP. Mientras Nimbeat lo tenga, las otras apps suenan por el teléfono."),
-        SHARED("Compartido", "Compartido", "Por Android, pidiendo al DAC la frecuencia y resolución del archivo. Lo que Android no ofrece lo convierte Nimbeat. El DAC sigue disponible para otras apps."),
-        SYSTEM("Sistema", "Sistema", "La salida que elija Android: altavoz, audífonos o Bluetooth. Android mezcla y puede remuestrear."),
+    enum class Output(@StringRes private val labelId: Int, @StringRes private val shortId: Int, @StringRes private val hintId: Int) {
+        AUTO(R.string.output_auto, R.string.output_auto_short, R.string.output_auto_hint),
+        EXCLUSIVE(R.string.output_exclusive, R.string.output_exclusive, R.string.output_exclusive_hint),
+        SHARED(R.string.output_shared, R.string.output_shared, R.string.output_shared_hint),
+        SYSTEM(R.string.output_system, R.string.output_system, R.string.output_system_hint);
+
+        val label: String get() = str(labelId)
+        val short: String get() = str(shortId)
+        val hint: String get() = str(hintId)
     }
 
-    enum class DsdPref(val label: String) { AUTO("Automático"), DOP("DoP"), NATIVE("Nativo") }
+    enum class DsdPref(@StringRes private val labelId: Int) {
+        AUTO(R.string.output_auto), DOP(R.string.dsd_dop), NATIVE(R.string.dsd_native);
+
+        val label: String get() = str(labelId)
+    }
 
     /** Volumen en modo exclusivo (D-26). */
-    enum class VolumeMode(val label: String, val hint: String) {
-        AUTO("Automático", "En el DAC por USB si lo acepta (la señal no se toca). Si no, digital con dither; el DSD queda a volumen fijo."),
-        DAC("Solo el DAC", "Nimbeat nunca toca la señal: el volumen se maneja en el DAC (perilla, o por USB si lo acepta)."),
-        SOFTWARE("Software", "Siempre en Nimbeat, en 64 bits con dither. El DSD se convierte a PCM para poder bajarlo."),
+    enum class VolumeMode(@StringRes private val labelId: Int, @StringRes private val hintId: Int) {
+        AUTO(R.string.output_auto, R.string.volmode_auto_hint),
+        DAC(R.string.volmode_dac, R.string.volmode_dac_hint),
+        SOFTWARE(R.string.volmode_software, R.string.volmode_software_hint);
+
+        val label: String get() = str(labelId)
+        val hint: String get() = str(hintId)
     }
 
     /** Qué mueve la barra de volumen con la salida actual. */
     enum class VolumeControl { NONE, HARDWARE, SOFTWARE, FIXED, ANDROID, REMOTE }
 
-    enum class Level(val label: String, val tone: Tone) {
-        PATH_BIT_PERFECT("Ruta bit-perfect", Tone.GOOD),
-        BIT_PERFECT_REQUESTED("Bit-perfect solicitado", Tone.GOOD),
-        NO_RESAMPLING("Sin remuestreo", Tone.GOOD),
-        RESAMPLED("Android remuestrea", Tone.WARN),
-        DIGITAL_VOLUME("Volumen digital con dither", Tone.GOOD),
-        RESAMPLED_NIMBEAT("Remuestreado por Nimbeat", Tone.NEUTRAL),
-        DSD_TO_PCM("DSD convertido a PCM", Tone.NEUTRAL),
-        RATE_MISMATCH("El DAC no confirmó la frecuencia", Tone.WARN),
-        CLOCK_INVALID("El reloj del DAC no quedó válido", Tone.WARN),
-        MIXED("Mezclado por Android", Tone.NEUTRAL),
-        DIRECT("Directo al Quad DAC", Tone.GOOD),
-        REMOTE_ORIGINAL("Archivo original al equipo", Tone.GOOD),
-        REMOTE_PCM("PCM sin cambios al equipo", Tone.GOOD),
-        REMOTE_CONVERTED("Convertido para el equipo", Tone.NEUTRAL),
-        PROCESSED("Sin pérdida, procesado", Tone.GOOD),
+    enum class Level(@StringRes private val labelId: Int, val tone: Tone) {
+        PATH_BIT_PERFECT(R.string.level_path_bp, Tone.GOOD),
+        BIT_PERFECT_REQUESTED(R.string.level_bp_requested, Tone.GOOD),
+        NO_RESAMPLING(R.string.level_no_resampling, Tone.GOOD),
+        RESAMPLED(R.string.level_resampled, Tone.WARN),
+        DIGITAL_VOLUME(R.string.level_digital_volume, Tone.GOOD),
+        RESAMPLED_NIMBEAT(R.string.level_resampled_nimbeat, Tone.NEUTRAL),
+        DSD_TO_PCM(R.string.level_dsd_to_pcm, Tone.NEUTRAL),
+        RATE_MISMATCH(R.string.level_rate_mismatch, Tone.WARN),
+        CLOCK_INVALID(R.string.level_clock_invalid, Tone.WARN),
+        MIXED(R.string.level_mixed, Tone.NEUTRAL),
+        DIRECT(R.string.level_direct, Tone.GOOD),
+        REMOTE_ORIGINAL(R.string.level_remote_original, Tone.GOOD),
+        REMOTE_PCM(R.string.level_remote_pcm, Tone.GOOD),
+        REMOTE_CONVERTED(R.string.level_remote_converted, Tone.NEUTRAL),
+        PROCESSED(R.string.level_processed, Tone.GOOD);
+
+        val label: String get() = str(labelId)
     }
 
     /** ReplayGain (D-126). Automático: el del álbum si suena un álbum en orden; el de cada canción si no. */
-    enum class RgMode(val label: String) { OFF("Apagado"), TRACK("Canción"), ALBUM("Álbum"), AUTO("Automático") }
+    enum class RgMode(@StringRes private val labelId: Int) {
+        OFF(R.string.rg_off), TRACK(R.string.rg_track), ALBUM(R.string.rg_album), AUTO(R.string.rg_auto);
+
+        val label: String get() = str(labelId)
+    }
 
     /** Tipos de salida de este teléfono (D-125). */
-    enum class LocalKind(val label: String) { USB("DAC USB"), BLUETOOTH("Bluetooth"), WIRED("Con cable"), SPEAKER("Altavoz") }
+    enum class LocalKind(@StringRes private val labelId: Int) {
+        USB(R.string.kind_usb), BLUETOOTH(R.string.kind_bluetooth), WIRED(R.string.kind_wired), SPEAKER(R.string.kind_speaker);
+
+        val label: String get() = str(labelId)
+    }
 
     /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
     data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
@@ -123,7 +147,11 @@ class Player(private val context: Context) {
 
     enum class Tone { GOOD, WARN, NEUTRAL }
 
-    enum class Repeat(val label: String) { OFF("Repetir: no"), ALL("Repetir la cola"), ONE("Repetir esta canción") }
+    enum class Repeat(@StringRes private val labelId: Int) {
+        OFF(R.string.repeat_off), ALL(R.string.repeat_all), ONE(R.string.repeat_one);
+
+        val label: String get() = str(labelId)
+    }
 
     /** Una pista de la cola. Desde la biblioteca llega con sus etiquetas ([tags]) y su portada ([artPath]). */
     data class Track(

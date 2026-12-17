@@ -459,7 +459,7 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
             CoverageCard(list, looks, missing, onlyMissing, { onlyMissing = !onlyMissing }, ruleLabel(rule.mode, rule.order, sources, playlist = true),
                 rule.mode != CopyMode.SETTINGS, online, p?.remoteTotal, p?.origin.orEmpty(), onChangeRule = { ruleDialog = true },
                 download = if (downloadable.isEmpty()) null else DownloadLine(downloadedCount, downloadable.size,
-                    (ownQuality ?: library.downloadQuality).label, ownQuality != null, onDownload = { downloadAsk = true },
+                    (ownQuality ?: library.downloadQuality).uiLabel, ownQuality != null, onDownload = { downloadAsk = true },
                     onRemove = { uiScope.launch { library.downloads.remove(withContext(Dispatchers.IO) { library.dao.tracks(downloadable) }) } }))
         }
         if (list.isEmpty() && !readOnly) item {
@@ -1174,7 +1174,11 @@ private fun ServiceLine(origin: String, help: String) {
 
 // ---------------------------------------------------------------- actualizar desde el enlace
 
-private enum class RemoveChoice(val label: String) { ALL(str(R.string.all_f)), PICK(str(R.string.choose)), NONE(str(R.string.none_f)) }
+private enum class RemoveChoice(@androidx.annotation.StringRes val labelId: Int) {
+    ALL(R.string.all_f), PICK(R.string.choose), NONE(R.string.none_f);
+
+    val label: String get() = str(labelId)
+}
 
 @Composable
 internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) {

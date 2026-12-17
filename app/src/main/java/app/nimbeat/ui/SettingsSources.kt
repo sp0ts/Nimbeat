@@ -365,8 +365,8 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
         item {
             OptionCard(str(R.string.storage_quality), str(R.string.storage_quality_body)) {
                 val all = app.nimbeat.library.DownloadQuality.entries
-                Segmented(all.map { it.label }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
-                OptionNote(quality.detail + when (quality) {
+                Segmented(all.map { it.uiLabel }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
+                OptionNote(quality.uiDetail + when (quality) {
                     app.nimbeat.library.DownloadQuality.MAX -> "."
                     app.nimbeat.library.DownloadQuality.MID -> str(R.string.storage_mid_note)
                     app.nimbeat.library.DownloadQuality.LOW -> str(R.string.storage_low_note)
@@ -382,12 +382,12 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
                 if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
                     val g = groups[q] ?: return@forEach
                     Row {
-                        Text(q.label, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+                        Text(q.uiLabel, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
                         Text("${g.sumOf { it.files }} · ${bytes(g.sumOf { it.bytes })}", fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
                     }
                 }
                 val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
-                if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.label), { convertAsk = quality }) }
+                if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.uiLabel), { convertAsk = quality }) }
                 if (dl.active) {
                     Text(str(R.string.storage_downloading, dl.current.orEmpty(), dl.queued), color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ThinProgress(null)
@@ -418,10 +418,10 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
         val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != q }.sumOf { it.files }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { convertAsk = null }, containerColor = Nb.surface,
-            title = { Text(str(R.string.storage_convert_title, q.label), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+            title = { Text(str(R.string.storage_convert_title, q.uiLabel), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
             text = {
                 Text(buildString {
-                    append(str(R.string.storage_convert_redo, thousands(others), q.label))
+                    append(str(R.string.storage_convert_redo, thousands(others), q.uiLabel))
                     append(str(if (q == app.nimbeat.library.DownloadQuality.MAX) R.string.storage_convert_max else R.string.storage_convert_local))
                     append(" ")
                     append(str(R.string.storage_convert_meanwhile))

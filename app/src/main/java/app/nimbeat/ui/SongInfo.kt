@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,7 +43,7 @@ internal fun SongInfoDialog(d: SongDetails, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss, containerColor = Nb.surface,
         title = { Text(d.track.title, color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
         text = { SongInfoContent(d) },
-        confirmButton = { TextButton(onDismiss) { Text("Cerrar", color = Nb.accent, fontWeight = FontWeight.Bold) } },
+        confirmButton = { TextButton(onDismiss) { Text(str(R.string.close), color = Nb.accent, fontWeight = FontWeight.Bold) } },
     )
 }
 
@@ -58,21 +60,21 @@ internal fun TidalTrackInfoDialog(t: TTrack, details: SongDetails?, onDismiss: (
             val d = details
             if (d != null) SongInfoContent(d) else Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionLabel("En el catálogo de Tidal")
-                InfoRow("Título", t.title)
-                InfoRow("Artista", t.artists.joinToString(", "))
-                InfoRow("Álbum", t.album)
-                InfoRow("Artista del álbum", t.albumArtist)
-                InfoRow("Disco · pista", listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
-                InfoRow("Año", t.year?.takeIf { it > 0 }?.toString())
-                InfoRow("Duración", t.durationSec.takeIf { it > 0 }?.let { Player.time(it.toDouble()) })
+                SectionLabel(str(R.string.info_in_catalog))
+                InfoRow(str(R.string.sort_title), t.title)
+                InfoRow(str(R.string.sort_artist), t.artists.joinToString(", "))
+                InfoRow(str(R.string.sort_album), t.album)
+                InfoRow(str(R.string.info_album_artist), t.albumArtist)
+                InfoRow(str(R.string.info_disc_track), listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
+                InfoRow(str(R.string.sort_year), t.year?.takeIf { it > 0 }?.toString())
+                InfoRow(str(R.string.info_duration), t.durationSec.takeIf { it > 0 }?.let { Player.time(it.toDouble()) })
                 InfoRow("ISRC", t.isrc)
-                InfoRow("Calidad", tidalQuality(t.quality, t.hiRes).let { listOf(it.tier.label, it.format, it.detail).filter { x -> x.isNotEmpty() }.joinToString(" · ") })
-                InfoRow("Id en Tidal", t.id.toString())
-                InfoRow("En tu biblioteca", if (t.streamable) "No (agrégala con +)" else "No disponible en tu país")
+                InfoRow(str(R.string.info_quality), tidalQuality(t.quality, t.hiRes).let { listOf(it.tier.label, it.format, it.detail).filter { x -> x.isNotEmpty() }.joinToString(" · ") })
+                InfoRow(str(R.string.info_tidal_id), t.id.toString())
+                InfoRow(str(R.string.td_in_library), if (t.streamable) str(R.string.info_not_in_lib) else str(R.string.td_not_in_country))
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Cerrar", color = Nb.accent, fontWeight = FontWeight.Bold) } },
+        confirmButton = { TextButton(onDismiss) { Text(str(R.string.close), color = Nb.accent, fontWeight = FontWeight.Bold) } },
     )
 }
 
@@ -80,18 +82,18 @@ internal fun TidalTrackInfoDialog(t: TTrack, details: SongDetails?, onDismiss: (
 internal fun SongInfoContent(d: SongDetails) {
     val t = d.track
     Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionLabel("Etiquetas")
-        InfoRow("Título", t.title)
-        InfoRow("Artista", t.artist)
-        InfoRow("Álbum", t.album)
-        InfoRow("Artista del álbum", t.albumArtist)
-        InfoRow("Disco · pista", listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
-        InfoRow("Año", t.year.takeIf { it > 0 }?.toString())
-        InfoRow("Género", t.genre)
-        InfoRow("Duración", t.durationMs.takeIf { it > 0 }?.let { Player.time(it / 1000.0) })
+        SectionLabel(str(R.string.info_tags))
+        InfoRow(str(R.string.sort_title), t.title)
+        InfoRow(str(R.string.sort_artist), t.artist)
+        InfoRow(str(R.string.sort_album), t.album)
+        InfoRow(str(R.string.info_album_artist), t.albumArtist)
+        InfoRow(str(R.string.info_disc_track), listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
+        InfoRow(str(R.string.sort_year), t.year.takeIf { it > 0 }?.toString())
+        InfoRow(str(R.string.info_genre), t.genre)
+        InfoRow(str(R.string.info_duration), t.durationMs.takeIf { it > 0 }?.let { Player.time(it / 1000.0) })
         InfoRow("ISRC", t.isrc)
         InfoRow("MusicBrainz", t.mbRecording)
-        InfoRow("Letra", d.lyrics?.let(::lyricsName))
+        InfoRow(str(R.string.info_lyrics), d.lyrics?.let(::lyricsName))
         d.copies.forEachIndexed { n, c -> CopyBlock(c, first = n == 0, count = d.copies.size) }
     }
 }
@@ -109,23 +111,23 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
     qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
         Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
     }
-    InfoRow("Formato", listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
-    InfoRow("Frecuencia", i.sampleRate.takeIf { it > 0 }?.let(::rate))
+    InfoRow(str(R.string.info_format), listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
+    InfoRow(str(R.string.step_rate), i.sampleRate.takeIf { it > 0 }?.let(::rate))
     InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
-    InfoRow("Tasa de bits", i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
-    InfoRow("Tamaño", i.size.takeIf { it > 0 }?.let(::bytes))
+    InfoRow(str(R.string.info_bitrate), i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
+    InfoRow(str(R.string.info_size), i.size.takeIf { it > 0 }?.let(::bytes))
     c.analysis?.takeIf { it.mqa >= 2 }?.let { a ->
-        InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${rate(a.mqaRate)}" else ""))
+        InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) str(R.string.info_mqa_original, rate(a.mqaRate)) else ""))
     }
-    InfoRow(if (c.sourceKind == SourceKind.TIDAL) "Id en Tidal" else "Ruta", if (c.sourceKind == SourceKind.TIDAL) i.location else i.path)
-    InfoRow("Sin conexión", when {
-        c.sourceKind == SourceKind.LOCAL -> "En el teléfono"
-        c.offline -> "Descargada" + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-        c.sourceKind == SourceKind.TIDAL -> "Streaming de Tidal"
-        else -> "No descargada"
+    InfoRow(if (c.sourceKind == SourceKind.TIDAL) str(R.string.info_tidal_id) else str(R.string.info_path), if (c.sourceKind == SourceKind.TIDAL) i.location else i.path)
+    InfoRow(str(R.string.ts_offline), when {
+        c.sourceKind == SourceKind.LOCAL -> str(R.string.lib_group_phone)
+        c.offline -> str(R.string.np_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+        c.sourceKind == SourceKind.TIDAL -> str(R.string.info_tidal_streaming)
+        else -> str(R.string.info_not_downloaded)
     })
-    if (i.fromPath) InfoRow("Datos", "Sacados de la ruta (el archivo no tenía etiquetas legibles)")
-    InfoRow("Agregada", SimpleDateFormat("d MMM yyyy, HH:mm", Locale("es")).format(Date(i.scannedAt)))
+    if (i.fromPath) InfoRow(str(R.string.info_data), str(R.string.info_from_path))
+    InfoRow(str(R.string.info_added), SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(i.scannedAt)))
 }
 
 @Composable
@@ -139,13 +141,13 @@ private fun InfoRow(label: String, value: String?) {
 
 private fun rate(hz: Int) = if (hz >= 1_000_000) "DSD${hz / 44100}" else
     (if (hz % 1000 == 0) "${hz / 1000}" else String.format(Locale("es"), "%.1f", hz / 1000.0)) + " kHz"
-private fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> "estéreo"; else -> "$n canales" }
+private fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> str(R.string.info_stereo); else -> str(R.string.info_channels, n) }
 private fun lyricsName(source: String) = when (source) {
-    LyricsSource.EMBEDDED -> "En el archivo"
-    LyricsSource.FILE -> "Archivo .lrc"
+    LyricsSource.EMBEDDED -> str(R.string.info_lyrics_embedded)
+    LyricsSource.FILE -> str(R.string.info_lyrics_lrc)
     LyricsSource.TIDAL -> "Tidal"
     LyricsSource.LRCLIB -> "LRCLIB"
-    LyricsSource.USER -> "Escrita por ti"
-    LyricsSource.NONE -> "Quitada"
+    LyricsSource.USER -> str(R.string.info_lyrics_user)
+    LyricsSource.NONE -> str(R.string.info_lyrics_removed)
     else -> source
 }

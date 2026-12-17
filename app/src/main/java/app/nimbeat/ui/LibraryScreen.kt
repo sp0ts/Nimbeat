@@ -463,19 +463,19 @@ private fun LibrarySelector(
     val current = sources.firstOrNull { it.id == selected }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(20.dp)).background(Nb.surface2).clickable(onClickLabel = "Elegir biblioteca") { open = true }
+            Modifier.clip(RoundedCornerShape(20.dp)).background(Nb.surface2).clickable(onClickLabel = str(R.string.lib_choose)) { open = true }
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             current?.let { KindDot(it.kind) }
-            Text(current?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Text(current?.let(::libraryName) ?: str(R.string.lib_unified), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
-            DropdownMenuItem({ Text("Biblioteca unificada", color = Nb.text) }, { open = false; onSelect(0) })
+            DropdownMenuItem({ Text(str(R.string.lib_unified), color = Nb.text) }, { open = false; onSelect(0) })
             val own = sources.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
-            val groups = listOf("Nube" to sources.filter { it.kind != SourceKind.LOCAL && it !in own }, "Servidores y red" to own,
-                "En el teléfono" to sources.filter { it.kind == SourceKind.LOCAL })
+            val groups = listOf(str(R.string.lib_group_cloud) to sources.filter { it.kind != SourceKind.LOCAL && it !in own }, str(R.string.lib_group_network) to own,
+                str(R.string.lib_group_phone) to sources.filter { it.kind == SourceKind.LOCAL })
             groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                 Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
                 list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { KindDot(s.kind) }) }
@@ -512,7 +512,7 @@ private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filte
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Cambiar el orden") { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
+                Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.lib_change_order)) { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(LineIcons.Sort, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
@@ -533,16 +533,16 @@ private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filte
 @Composable
 private fun ScanCard(name: String?, st: ScanState) {
     NbCard(spacing = 6.dp, padding = 12.dp) {
-        val what = if (st.detail == "Portadas") "Portadas" else "Leyendo etiquetas"
+        val what = if (st.detail == "Portadas") str(R.string.lib_covers) else str(R.string.lib_reading_tags)
         Text(
             (name?.let { "$it · " } ?: "") + when (st.phase) {
-                ScanState.Phase.READING -> "$what: ${st.done} de ${st.total}"
-                else -> "Buscando archivos… ${st.done}"
+                ScanState.Phase.READING -> str(R.string.lib_scan_progress, what, st.done, st.total)
+                else -> str(R.string.lib_scan_finding, st.done)
             },
             fontSize = 13.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         ThinProgress(if (st.total > 0) st.done.toFloat() / st.total else null)
-        if (st.detail.startsWith("La biblioteca ya está armada")) Text("Ya puedes navegar: las etiquetas completan duración y calidad.", fontSize = 12.sp, color = Nb.soft)
+        if (st.detail.startsWith("La biblioteca ya está armada")) Text(str(R.string.lib_scan_browse), fontSize = 12.sp, color = Nb.soft)
     }
 }
 
@@ -590,7 +590,7 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
             val kinds = a.kinds.orEmpty().split(',')
             ALL_KINDS.filter { it in kinds }.forEach { SourceMark(it) }
             if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
-                Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = "Descargado" })
+                Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = str(R.string.downloaded) })
         }
     }
 }
@@ -652,7 +652,7 @@ private fun SongLineView(
     val canDownload = if (lookup) looked?.canDownload == true else cloud && !offline && !available
     val isOffline = if (lookup) looked?.offline == true else offline
     // Mantener presionada: los metadatos de la canción (D-144).
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = "Ver información", onLongClick = { actions.info(id) })
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(id) })
         .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (number != null) Text(number, fontFamily = Mono, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(30.dp))
         Column(Modifier.weight(1f)) {
@@ -663,16 +663,16 @@ private fun SongLineView(
         if (!available) SourceDot(cloud = true, size = 6.dp)
         if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {
-            IconTap(LineIcons.More, "Más opciones de $title", { menu = true }, tint = Nb.muted)
+            IconTap(LineIcons.More, str(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                DropdownMenuItem({ Text("Reproducir a continuación", color = Nb.text) }, { menu = false; actions.playNext(listOf(id)) })
-                DropdownMenuItem({ Text("Agregar a la cola", color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
-                DropdownMenuItem({ Text("Agregar a playlist…", color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
-                if (albumId != null) DropdownMenuItem({ Text("Ir al álbum", color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
+                DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(listOf(id)) })
+                DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
+                DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
+                if (albumId != null) DropdownMenuItem({ Text(str(R.string.go_to_album), color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
                 // Descarga de una sola canción (D-144): solo las que tienen copia en una nube propia.
-                if (canDownload) DropdownMenuItem({ Text("Descargar", color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
-                if (isOffline) DropdownMenuItem({ Text("Quitar descarga", color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
-                DropdownMenuItem({ Text("Información", color = Nb.text) }, { menu = false; actions.info(id) })
+                if (canDownload) DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
+                if (isOffline) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
+                DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { menu = false; actions.info(id) })
             }
         }
     }
@@ -714,7 +714,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                 Spacer(Modifier.height(4.dp))
                 Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                 Text(a.artist, color = Nb.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = artistId != null, onClickLabel = "Ir al artista") {
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = artistId != null, onClickLabel = str(R.string.go_to_artist)) {
                         artistId?.let { actions.open(Page.Artist(it, a.artist)) }
                     }.padding(horizontal = 6.dp, vertical = 2.dp))
                 val total = songs.sumOf { it.durationMs } / 60000
@@ -731,29 +731,29 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                     var modes by remember { mutableStateOf(false) }
                     Box {
                         // Mantener presionado (D-147): reproducir en máxima calidad, ahorrando datos o solo lo del teléfono.
-                        TextAction("Reproducir", { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), onLongClick = { modes = true })
+                        TextAction(str(R.string.play), { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), onLongClick = { modes = true })
                         PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
                     }
-                    TextAction("Aleatorio", { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
-                    TextAction("A la cola", { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
+                    TextAction(str(R.string.shuffle), { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
+                    TextAction(str(R.string.to_queue), { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                 }
-                Actions { TextAction("Agregar a playlist", { actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty()) }
+                Actions { TextAction(str(R.string.add_to_playlist), { actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty()) }
                 if (cloudTracks.isNotEmpty()) {
                     Actions {
                         // D-148: se elige la calidad viendo cuánto ocupa (Ajustes › Descargas da la de siempre).
-                        TextAction("Descargar", { downloadAsk = true })
-                        if (downloaded > 0) TextAction("Quitar descarga", { library.downloads.remove(cloudTracks) })
+                        TextAction(str(R.string.download), { downloadAsk = true })
+                        if (downloaded > 0) TextAction(str(R.string.remove_download), { library.downloads.remove(cloudTracks) })
                     }
-                    Text("Sin conexión: $downloaded de ${cloudTracks.size} descargadas" + if (dl.active) " · descargando…" else "",
+                    Text(str(R.string.lib_offline_x, downloaded, cloudTracks.size) + if (dl.active) str(R.string.lib_dot_downloading) else "",
                         color = Nb.muted, fontSize = 12.sp)
-                    if (downloadAsk) DownloadDialogHost(library, "Descargar el álbum", cloudTracks.map { it.id }, library.downloadQuality,
+                    if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudTracks.map { it.id }, library.downloadQuality,
                         onClose = { downloadAsk = false })
                 }
                 Spacer(Modifier.height(6.dp))
             }
         }
         itemsIndexed(songs, key = { _, t -> t.id }) { i, s ->
-            if (discs && (i == 0 || songs[i - 1].disc != s.disc)) Text("Disco ${s.disc}", fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
+            if (discs && (i == 0 || songs[i - 1].disc != s.disc)) Text(str(R.string.lib_disc_n, s.disc), fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
             SongLine(s, showAlbum = false, actions = actions, number = true) { actions.play(ids, i, false) }
         }
     }
@@ -767,20 +767,20 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
 internal fun playsFromLine(looks: Collection<Library.TrackLook>): String? {
     if (looks.isEmpty()) return null
     val playing = looks.mapNotNull { l -> l.copies.firstOrNull { it.plays } }
-    if (playing.isEmpty()) return "Ninguna copia puede sonar ahora"
+    if (playing.isEmpty()) return str(R.string.lib_no_copy_plays)
     val bySource = playing.groupBy { it.source }
     val copies = looks.maxOf { it.copies.size }
     val parts = mutableListOf<String>()
     if (bySource.size == 1) {
-        parts += "Suena desde ${bySource.keys.first()}"
+        parts += str(R.string.lib_plays_from, bySource.keys.first())
         val q = playing.map { c -> listOf(c.format.uppercase(), qualityLabel(c.rate, c.bits, c.format.uppercase() in DSD_FORMATS)).filter { it.isNotBlank() }.joinToString(" ") }.distinct()
         q.singleOrNull()?.takeIf { it.isNotBlank() }?.let { parts += it }
     } else {
         val list = bySource.entries.sortedByDescending { it.value.size }.map { "${it.key} (${it.value.size})" }
-        parts += "Suena desde " + list.dropLast(1).joinToString(", ") + " y " + list.last()
+        parts += str(R.string.lib_plays_from_many, list.dropLast(1).joinToString(", "), list.last())
     }
-    if (copies > 1) parts += "$copies copias"
-    if (playing.size < looks.size) parts += "${looks.size - playing.size} sin copia disponible"
+    if (copies > 1) parts += str(R.string.lib_copies, copies)
+    if (playing.size < looks.size) parts += str(R.string.lib_no_copy_n, looks.size - playing.size)
     return parts.joinToString(" · ")
 }
 
@@ -802,24 +802,24 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
         full { SubpageHeader("", onBack) }
         full {
             ArtistHeader(library, page, row, albums + appears,
-                qty(R.plurals.albums, albums.size, thousands(albums.size)) + (if (appears.isNotEmpty()) " · aparece en ${appears.size}" else ""))
+                qty(R.plurals.albums, albums.size, thousands(albums.size)) + (if (appears.isNotEmpty()) str(R.string.lib_dot_appears_on, appears.size) else ""))
         }
         if (albums.isNotEmpty()) full {
             Actions {
-                TextAction("Reproducir todo", { actions.playAlbums(albums.map { it.id }, false) })
-                TextAction("Aleatorio", { actions.playAlbums(albums.map { it.id }, true) })
+                TextAction(str(R.string.play_all), { actions.playAlbums(albums.map { it.id }, false) })
+                TextAction(str(R.string.shuffle), { actions.playAlbums(albums.map { it.id }, true) })
             }
         }
         if (albums.isNotEmpty()) {
-            full { SectionLabel("Álbumes") }
+            full { SectionLabel(str(R.string.albums_title)) }
             items(albums, key = { "a${it.id}" }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
         }
         if (appears.isNotEmpty()) {
-            full { SectionLabel("Aparece en") }
+            full { SectionLabel(str(R.string.lib_appears_on)) }
             items(appears, key = { "p${it.id}" }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
         }
         if (loose.isNotEmpty()) {
-            full { SectionLabel("Canciones en otros álbumes") }
+            full { SectionLabel(str(R.string.lib_songs_other_albums)) }
             items(loose.size, key = { "t${loose[it].id}" }, span = { GridItemSpan(maxLineSpan) }) { i ->
                 TrackLine(loose[i], actions) { actions.play(loose.map { it.id }, i, false) }
             }
@@ -827,7 +827,7 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
     }
 }
 
-/** Cabecera del artista (D-129): su imagen, el nombre y "Cambiar imagen" (un álbum suyo, una foto o lo automático). */
+/** Cabecera del artista (D-129): su imagen, el nombre y str(R.string.pl_change_image) (un álbum suyo, una foto o lo automático). */
 @Composable
 private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, albums: List<AlbumRow>, subtitle: String) {
     val context = LocalContext.current
@@ -848,33 +848,33 @@ private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, a
         Text(page.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(subtitle, fontSize = 13.sp, color = Nb.soft)
         if (key.isNotEmpty()) Box {
-            TextAction("Cambiar imagen", { menu = true })
+            TextAction(str(R.string.pl_change_image), { menu = true })
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                if (albums.any { it.artPath != null }) DropdownMenuItem({ Text("Un álbum suyo…", color = Nb.text) }, { menu = false; chooseAlbum = true })
-                DropdownMenuItem({ Text("Una foto del teléfono…", color = Nb.text) }, {
+                if (albums.any { it.artPath != null }) DropdownMenuItem({ Text(str(R.string.lib_one_of_their_albums), color = Nb.text) }, { menu = false; chooseAlbum = true })
+                DropdownMenuItem({ Text(str(R.string.lib_photo_from_phone), color = Nb.text) }, {
                     menu = false
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 })
                 if (row?.userPath != null || row?.userAlbumArt != null)
-                    DropdownMenuItem({ Text("Volver a lo automático", color = Nb.text) }, { menu = false; library.clearArtistChoice(key) })
+                    DropdownMenuItem({ Text(str(R.string.lib_back_to_auto), color = Nb.text) }, { menu = false; library.clearArtistChoice(key) })
             }
         }
     }
     if (chooseAlbum) {
         AlertDialog(
             onDismissRequest = { chooseAlbum = false }, containerColor = Nb.surface,
-            title = { Text("Imagen de ${page.name}", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+            title = { Text(str(R.string.lib_image_of, page.name), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
             text = {
                 LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.heightIn(max = 420.dp)) {
                     items(albums.filter { it.artPath != null }, key = { it.id }) { a ->
-                        ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f).clickable(onClickLabel = "Usar ${a.title}") {
+                        ArtImage(a.artPath, Modifier.fillMaxWidth().aspectRatio(1f).clickable(onClickLabel = str(R.string.lib_use_x, a.title)) {
                             library.setArtistAlbum(key, a.id); chooseAlbum = false
                         }.semantics { contentDescription = a.title }, corner = 10.dp, px = 200)
                     }
                 }
             },
-            confirmButton = { TextAction("Cancelar", { chooseAlbum = false }) },
+            confirmButton = { TextAction(str(R.string.cancel), { chooseAlbum = false }) },
         )
     }
 }
@@ -895,13 +895,13 @@ private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions
         }
         if (tracks.isNotEmpty()) item {
             Actions {
-                TextAction("Reproducir", { actions.play(ids, 0, false) })
-                TextAction("Aleatorio", { actions.play(ids, 0, true) })
-                TextAction("A la cola", { actions.addToQueue(ids) })
+                TextAction(str(R.string.play), { actions.play(ids, 0, false) })
+                TextAction(str(R.string.shuffle), { actions.play(ids, 0, true) })
+                TextAction(str(R.string.to_queue), { actions.addToQueue(ids) })
             }
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { i, t -> TrackLine(t, actions) { actions.play(ids, i, false) } }
-        if (children.isEmpty() && tracks.isEmpty()) item { NoneText("Carpeta vacía.") }
+        if (children.isEmpty() && tracks.isEmpty()) item { NoneText(str(R.string.lib_empty_folder)) }
     }
 }
 

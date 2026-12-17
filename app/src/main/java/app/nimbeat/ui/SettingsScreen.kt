@@ -114,54 +114,55 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
 /** Una entrada del buscador de ajustes: dónde está y con qué palabras se encuentra. */
 private class Entry(val title: String, val where: String, val words: String, val page: SettingsPage)
 
-private val INDEX = listOf(
-    Entry("Agregar carpeta del teléfono", "01 Fuentes y cuentas", "fuente local almacenamiento escanear", SettingsPage.Sources),
-    Entry("Conectar Dropbox", "01 Fuentes y cuentas", "nube cuenta login escanear actualizar", SettingsPage.Sources),
-    Entry("Conectar un servidor", "01 Fuentes y cuentas", "navidrome subsonic airsonic gonic jellyfin plex servidor propio streaming", SettingsPage.ConnectServer()),
-    Entry("Agregar carpeta de red", "01 Fuentes y cuentas", "nas smb samba windows compartida sftp ssh ftp webdav nextcloud red casa", SettingsPage.AddNetwork()),
-    Entry("Letras", "La app", "letra lyrics lrc lrclib sincronizar karaoke desfase buscar", SettingsPage.Lyrics),
-    Entry("Tidal", "01 Fuentes y cuentas", "streaming cuenta conectar me gusta favoritos calidad hi-res sincronizar", SettingsPage.Tidal),
-    Entry("Organizar por etiquetas o carpetas", "01 Fuentes y cuentas › una fuente", "carpetas etiquetas tags rapido", SettingsPage.Sources),
-    Entry("Portada de la carpeta o incrustada", "01 Fuentes y cuentas › una fuente", "cover caratula imagen arte", SettingsPage.Sources),
-    Entry("Artistas del álbum o de cada canción", "02 Biblioteca", "artista invitados aparece en featuring", SettingsPage.Library),
-    Entry("Biblioteca al abrir la app", "02 Biblioteca", "unificada ultima inicio", SettingsPage.Library),
-    Entry("Canciones repetidas", "02 Biblioteca", "duplicados copias emparejar unir", SettingsPage.Library),
-    Entry("Historial de escucha", "02 Biblioteca", "historial borrar seguir escuchando privacidad", SettingsPage.Library),
-    Entry("MQA", "02 Biblioteca", "mqa studio revisar segundo plano master", SettingsPage.Library),
-    Entry("Descargas sin conexión", "03 Almacenamiento", "offline descargar avion espacio", SettingsPage.Storage),
-    Entry("Calidad de las descargas", "03 Almacenamiento", "maxima intermedia bajo espacio opus flac convertir tidal", SettingsPage.Storage),
-    Entry("Límite de la caché", "03 Almacenamiento", "cache streaming espacio vaciar gb", SettingsPage.Storage),
-    Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),
-    Entry("Otras apps y llamadas", "04 Reproducción", "foco audio llamada pausar retomar notificaciones", SettingsPage.Playback),
-    Entry("Pausar al desconectar", "04 Reproducción", "audifonos bluetooth desconectar", SettingsPage.Playback),
-    Entry("Gapless", "04 Reproducción", "sin pausa encadenar", SettingsPage.Playback),
-    Entry("ReplayGain", "04 Reproducción", "normalizar volumen ganancia", SettingsPage.Playback),
-    Entry("Ecualizador", "06 Ecualizador", "eq gráfico paramétrico bandas graves agudos preset curva", SettingsPage.Equalizer),
-    Entry("AutoEQ", "06 Ecualizador", "audifonos corrección autoeq importar equalizer apo parametric", SettingsPage.Equalizer),
-    Entry("Crossfeed", "06 Ecualizador", "crossfeed audifonos bs2b mezcla canales", SettingsPage.Equalizer),
-    Entry("Balance", "06 Ecualizador", "balance izquierda derecha canal oido", SettingsPage.Equalizer),
-    Entry("Remuestreo", "05 Motor", "soxr frecuencia khz sample rate", SettingsPage.Engine),
-    Entry("DSD a PCM", "05 Motor", "dsd dop nativo convertir", SettingsPage.Engine),
-    Entry("Dither", "05 Motor", "volumen software bits", SettingsPage.Engine),
-    Entry("Modo de salida", "07 Salidas", "exclusivo compartido sistema automatico usb dac bit perfect", SettingsPage.Outputs),
-    Entry("Volumen", "07 Salidas", "volumen dac software exclusivo", SettingsPage.Outputs),
-    Entry("DSD nativo o DoP", "07 Salidas", "dsd dop nativo", SettingsPage.Outputs),
-    Entry("Reloj del DAC", "07 Salidas", "reloj clock fuente avanzado", SettingsPage.Outputs),
-    Entry("Chromecast y DLNA", "07 Salidas", "chromecast cast dlna upnp red wifi parlante televisor tv reproducir en otro equipo", SettingsPage.Outputs),
-    Entry("Ajustes de cada DAC", "07 Salidas", "perfil perfiles dispositivo dac olvidar", SettingsPage.Outputs),
-    Entry("Paleta de colores", "Apariencia", "tema color nocturno medianoche bosque ambar vino grafito oled", SettingsPage.Appearance),
-    Entry("Color según la portada", "Apariencia", "color portada acento", SettingsPage.Appearance),
-    Entry("Selector de bibliotecas", "Apariencia", "fuentes botones menu desplegable", SettingsPage.Appearance),
-    Entry("Informe y registro", "Diagnóstico", "log error copiar compartir informe", SettingsPage.Diagnostics),
-    Entry("Prueba del Quad DAC de LG", "Salida directa", "quad dac lg hifi directo bit-perfect g7 v50", SettingsPage.DirectProbe),
-    Entry("Versión y licencias", "Acerca de", "version licencia ffmpeg soxr", SettingsPage.About),
+/** El índice en el idioma de la interfaz; las palabras clave quedan en español y la búsqueda también mira título y lugar. */
+private fun settingsIndex() = listOf(
+    Entry(str(R.string.idx_add_phone_folder), "01 " + str(R.string.node_sources), "fuente local almacenamiento escanear", SettingsPage.Sources),
+    Entry(str(R.string.play_start_dropbox), "01 " + str(R.string.node_sources), "nube cuenta login escanear actualizar", SettingsPage.Sources),
+    Entry(str(R.string.srv_connect_server), "01 " + str(R.string.node_sources), "navidrome subsonic airsonic gonic jellyfin plex servidor propio streaming", SettingsPage.ConnectServer()),
+    Entry(str(R.string.sources_add_network), "01 " + str(R.string.node_sources), "nas smb samba windows compartida sftp ssh ftp webdav nextcloud red casa", SettingsPage.AddNetwork()),
+    Entry(str(R.string.panel_lyrics), str(R.string.idx_the_app), "letra lyrics lrc lrclib sincronizar karaoke desfase buscar", SettingsPage.Lyrics),
+    Entry("Tidal", "01 " + str(R.string.node_sources), "streaming cuenta conectar me gusta favoritos calidad hi-res sincronizar", SettingsPage.Tidal),
+    Entry(str(R.string.idx_organize), "01 " + str(R.string.node_sources) + " › " + str(R.string.idx_one_source), "carpetas etiquetas tags rapido", SettingsPage.Sources),
+    Entry(str(R.string.idx_cover_source), "01 " + str(R.string.node_sources) + " › " + str(R.string.idx_one_source), "cover caratula imagen arte", SettingsPage.Sources),
+    Entry(str(R.string.idx_artists), "02 " + str(R.string.tab_library), "artista invitados aparece en featuring", SettingsPage.Library),
+    Entry(str(R.string.idx_open_library), "02 " + str(R.string.tab_library), "unificada ultima inicio", SettingsPage.Library),
+    Entry(str(R.string.idx_duplicates), "02 " + str(R.string.tab_library), "duplicados copias emparejar unir", SettingsPage.Library),
+    Entry(str(R.string.idx_history), "02 " + str(R.string.tab_library), "historial borrar seguir escuchando privacidad", SettingsPage.Library),
+    Entry("MQA", "02 " + str(R.string.tab_library), "mqa studio revisar segundo plano master", SettingsPage.Library),
+    Entry(str(R.string.idx_offline), "03 " + str(R.string.node_storage), "offline descargar avion espacio", SettingsPage.Storage),
+    Entry(str(R.string.idx_dl_quality), "03 " + str(R.string.node_storage), "maxima intermedia bajo espacio opus flac convertir tidal", SettingsPage.Storage),
+    Entry(str(R.string.idx_cache_limit), "03 " + str(R.string.node_storage), "cache streaming espacio vaciar gb", SettingsPage.Storage),
+    Entry(str(R.string.idx_long_pause), "04 " + str(R.string.node_playback), "bateria pausa cerrar salida minutos", SettingsPage.Playback),
+    Entry(str(R.string.idx_other_apps), "04 " + str(R.string.node_playback), "foco audio llamada pausar retomar notificaciones", SettingsPage.Playback),
+    Entry(str(R.string.idx_pause_unplug), "04 " + str(R.string.node_playback), "audifonos bluetooth desconectar", SettingsPage.Playback),
+    Entry("Gapless", "04 " + str(R.string.node_playback), "sin pausa encadenar", SettingsPage.Playback),
+    Entry("ReplayGain", "04 " + str(R.string.node_playback), "normalizar volumen ganancia", SettingsPage.Playback),
+    Entry(str(R.string.equalizer), "06 " + str(R.string.equalizer), "eq gráfico paramétrico bandas graves agudos preset curva", SettingsPage.Equalizer),
+    Entry("AutoEQ", "06 " + str(R.string.equalizer), "audifonos corrección autoeq importar equalizer apo parametric", SettingsPage.Equalizer),
+    Entry("Crossfeed", "06 " + str(R.string.equalizer), "crossfeed audifonos bs2b mezcla canales", SettingsPage.Equalizer),
+    Entry("Balance", "06 " + str(R.string.equalizer), "balance izquierda derecha canal oido", SettingsPage.Equalizer),
+    Entry(str(R.string.idx_resampling), "05 " + str(R.string.node_engine), "soxr frecuencia khz sample rate", SettingsPage.Engine),
+    Entry(str(R.string.idx_dsd_pcm), "05 " + str(R.string.node_engine), "dsd dop nativo convertir", SettingsPage.Engine),
+    Entry("Dither", "05 " + str(R.string.node_engine), "volumen software bits", SettingsPage.Engine),
+    Entry(str(R.string.idx_output_mode), "07 " + str(R.string.node_outputs), "exclusivo compartido sistema automatico usb dac bit perfect", SettingsPage.Outputs),
+    Entry(str(R.string.volume), "07 " + str(R.string.node_outputs), "volumen dac software exclusivo", SettingsPage.Outputs),
+    Entry(str(R.string.idx_dsd_dop), "07 " + str(R.string.node_outputs), "dsd dop nativo", SettingsPage.Outputs),
+    Entry(str(R.string.idx_dac_clock), "07 " + str(R.string.node_outputs), "reloj clock fuente avanzado", SettingsPage.Outputs),
+    Entry(str(R.string.idx_cast), "07 " + str(R.string.node_outputs), "chromecast cast dlna upnp red wifi parlante televisor tv reproducir en otro equipo", SettingsPage.Outputs),
+    Entry(str(R.string.idx_dac_settings), "07 " + str(R.string.node_outputs), "perfil perfiles dispositivo dac olvidar", SettingsPage.Outputs),
+    Entry(str(R.string.idx_palette), str(R.string.setup_look), "tema color nocturno medianoche bosque ambar vino grafito oled", SettingsPage.Appearance),
+    Entry(str(R.string.idx_cover_color), str(R.string.setup_look), "color portada acento", SettingsPage.Appearance),
+    Entry(str(R.string.idx_lib_picker), str(R.string.setup_look), "fuentes botones menu desplegable", SettingsPage.Appearance),
+    Entry(str(R.string.idx_report), str(R.string.idx_diagnostics), "log error copiar compartir informe", SettingsPage.Diagnostics),
+    Entry(str(R.string.idx_quad_probe), str(R.string.idx_direct_out), "quad dac lg hifi directo bit-perfect g7 v50", SettingsPage.DirectProbe),
+    Entry(str(R.string.idx_version), str(R.string.idx_about), "version licencia ffmpeg soxr", SettingsPage.About),
 )
 
 @Composable
 private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open: (SettingsPage) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val q = Names.key(query)
-    val hits = remember(q) { if (q.isBlank()) emptyList() else INDEX.filter { e -> q.split(' ').all { it in Names.key(e.title + " " + e.words + " " + e.where) } } }
+    val hits = remember(q) { if (q.isBlank()) emptyList() else settingsIndex().filter { e -> q.split(' ').all { it in Names.key(e.title + " " + e.words + " " + e.where) } } }
     val count by remember { library.dao.trackCount() }.collectAsState(0)
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
@@ -250,7 +251,7 @@ private fun eqSummary(player: Player): String {
     val parts = listOfNotNull(
         s.preset.name.takeIf { s.eqActive }, "crossfeed".takeIf { s.crossfeed > 0 }, "balance".takeIf { s.balance != 0.0 },
     )
-    return (if (parts.isEmpty()) "Apagado" else parts.joinToString(" · ")) + " · ${player.dspOutputName()}"
+    return (if (parts.isEmpty()) str(R.string.rg_off) else parts.joinToString(" · ")) + " · ${player.dspOutputName()}"
 }
 
 private class Node(val step: String, val title: String, val detail: String, val page: SettingsPage?, val color: Color? = null)

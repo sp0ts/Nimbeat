@@ -59,7 +59,7 @@ internal val PLAYLIST_MODES = listOf(CopyMode.SETTINGS, CopyMode.DEVICE, CopyMod
 /** El nombre de una regla, como se muestra en un chip. Para una playlist, "Orden propio" es "Una fuente primero". */
 internal fun ruleLabel(mode: CopyMode, order: List<Long>, sources: List<SourceEntity>, playlist: Boolean): String = when {
     mode == CopyMode.ORDER && playlist -> "Primero " + (sources.firstOrNull { it.id == order.firstOrNull() }?.let(::sourceLabel) ?: "una fuente")
-    else -> mode.label
+    else -> mode.uiLabel
 }
 
 internal fun sourceLabel(s: SourceEntity): String = s.label ?: when (s.kind) {
@@ -94,14 +94,14 @@ internal fun CopyModeDialog(
                 modes.forEach { m ->
                     val on = m == chosen
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Nb.accent.copy(alpha = .12f) else Nb.surface)
-                        .clickable(onClickLabel = m.label) { chosen = m }.padding(horizontal = 10.dp, vertical = 9.dp),
+                        .clickable(onClickLabel = m.uiLabel) { chosen = m }.padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (on) Nb.accent else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
                             if (on) Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.accent))
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(if (m == CopyMode.ORDER && playlist) "Una fuente primero" else m.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                            Text(if (m == CopyMode.ORDER && playlist) "La copia de la fuente que elijas; si no la tiene, la de Ajustes" else m.detail,
+                            Text(if (m == CopyMode.ORDER && playlist) "Una fuente primero" else m.uiLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                            Text(if (m == CopyMode.ORDER && playlist) "La copia de la fuente que elijas; si no la tiene, la de Ajustes" else m.uiDetail,
                                 fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
                         }
                     }
@@ -256,7 +256,7 @@ internal fun TidalQualityChip(library: Library, modifier: Modifier = Modifier) {
     val q by library.tidal.catalogQualityFlow.collectAsState()
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        RuleChip("Tidal", if (q.isEmpty()) "Según la red" else TidalQuality.label(q), q.isNotEmpty()) { open = true }
+        RuleChip("Tidal", if (q.isEmpty()) "Según la red" else tidalQualityLabel(q), q.isNotEmpty()) { open = true }
         DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
             listOf("" to "Según la red (Ajustes › Tidal)", TidalQuality.HI_RES to "Hi-Res (hasta 24/192)", TidalQuality.LOSSLESS to "Calidad CD (16/44,1)",
                 TidalQuality.HIGH to "AAC 320 (gasta menos datos)").forEach { (v, label) ->

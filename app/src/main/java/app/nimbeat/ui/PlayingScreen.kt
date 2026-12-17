@@ -172,7 +172,7 @@ private fun NothingPlaying(player: Player, library: Library, actions: SongAction
             if (liked.isNotEmpty()) StartTile(LineIcons.Heart, Like, stringResource(R.string.liked), pluralStringResource(R.plurals.songs, liked.size, thousands(liked.size)) + " · " + stringResource(R.string.shuffle).lowercase()) {
                 actions?.play?.invoke(liked.map { it.id }, 0, true)
             }
-            Text("Al abrir la app, Nimbeat retoma la última cola en pausa y en el mismo punto. Para un archivo suelto, ábrelo desde el explorador de archivos con \"Abrir con Nimbeat\".",
+            Text(str(R.string.np_resume_note),
                 fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
         }
     }
@@ -381,7 +381,7 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     val color = level?.let { toneColor(it.tone) } ?: Nb.muted
     val kind = sourceKindOf(track)
     val from = when {
-        copy?.offline == true -> "Descargada"
+        copy?.offline == true -> str(R.string.np_downloaded)
         else -> kindName(kind)
     }
     val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
@@ -476,18 +476,18 @@ private fun origin(track: Player.Track): String {
     val c0 = track.info?.copy
     // D-148: la calidad de la descarga, si no es la original ("· Bajo espacio").
     val note = c0?.offlineNote?.substringBefore(" · ")?.takeIf { c0.offline && it.isNotEmpty() && it != "Máxima" }?.let { " · $it" }.orEmpty()
-    if (sourceKindOf(track) == SourceKind.TIDAL) return if (c0?.offline == true) "Descargada de Tidal$note" else "Tidal · streaming, sin descarga"
+    if (sourceKindOf(track) == SourceKind.TIDAL) return if (c0?.offline == true) str(R.string.np_downloaded_from, "Tidal") + note else str(R.string.np_tidal_streaming)
     return originOf(track) + note
 }
 
 private fun originOf(track: Player.Track): String {
-    val c = track.info?.copy ?: return "Teléfono" + (track.folder.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+    val c = track.info?.copy ?: return str(R.string.np_phone) + (track.folder.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
     val folder = "/" + c.path.substringBeforeLast('/', "")
     return when {
-        c.sourceKind == SourceKind.LOCAL -> "Teléfono · ${c.sourceName}$folder".trimEnd('/')
-        c.sourceKind in SourceKind.SERVERS -> (if (c.offline) "Descargada de " else "") + "${kindName(c.sourceKind)} · ${c.sourceName}"
-        c.sourceKind in SourceKind.NETWORK -> (if (c.offline) "Descargada de " else "") + "${c.sourceName.substringBefore(" · ")} · $folder".trimEnd('/')
-        c.offline -> "Descargada de Dropbox · $folder"
+        c.sourceKind == SourceKind.LOCAL -> (str(R.string.np_phone) + " · ${c.sourceName}$folder").trimEnd('/')
+        c.sourceKind in SourceKind.SERVERS -> "${kindName(c.sourceKind)} · ${c.sourceName}".let { if (c.offline) str(R.string.np_downloaded_from, it) else it }
+        c.sourceKind in SourceKind.NETWORK -> "${c.sourceName.substringBefore(" · ")} · $folder".trimEnd('/').let { if (c.offline) str(R.string.np_downloaded_from, it) else it }
+        c.offline -> str(R.string.np_downloaded_from, "Dropbox · $folder")
         else -> "Dropbox · $folder"
     }
 }
@@ -550,7 +550,7 @@ private fun QueuePanel(player: Player, library: Library) {
                     modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = "Sonando", editable = false, onCopy = pick) } }
+        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = str(R.string.np_playing_now), editable = false, onCopy = pick) } }
         items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = stringResource(R.string.queue_on_the_way), editable = false, onCopy = pick) }
         if (userAdded.isNotEmpty()) {
             item { QueueHeader(stringResource(R.string.queue_added_by_you)) }
@@ -795,14 +795,25 @@ internal fun SignalPathCard(path: Player.Path?, source: String? = null) {
 
 /** El nombre que ve la persona para cada etapa del motor (D-158): qué le pasa a la señal, no cómo se llama por dentro. */
 internal fun stepName(title: String) = when (title) {
-    "Origen" -> "Archivo"
-    "MQA" -> "Archivo · MQA"
-    "Decodificador" -> "Decodificación"
-    "Motor" -> "Frecuencia"
-    "ReplayGain", "Ecualizador", "Crossfeed", "Balance" -> "Proceso · $title"
-    "Android" -> "Salida · Android"
-    "Bluetooth" -> "Salida · Bluetooth"
-    "Equipo" -> "Salida · equipo"
+    "Origen" -> str(R.string.step_file)
+    "MQA" -> str(R.string.step_file_mqa)
+    "Decodificador" -> str(R.string.step_decoding)
+    "Motor" -> str(R.string.step_rate)
+    "ReplayGain", "Ecualizador", "Crossfeed", "Balance" -> str(R.string.step_process, stageTitle(title))
+    "Android" -> str(R.string.step_out_android)
+    "Bluetooth" -> str(R.string.step_out_bt)
+    "Equipo" -> str(R.string.step_out_device)
+    else -> stageTitle(title)
+}
+
+/** El título de una etapa del motor en el idioma de la interfaz (el motor los nombra en español, como identificadores). */
+private fun stageTitle(title: String) = when (title) {
+    "Ecualizador" -> str(R.string.equalizer)
+    "Volumen" -> str(R.string.volume)
+    "Salida" -> str(R.string.step_output)
+    "Fuente" -> str(R.string.step_source)
+    "Envío" -> str(R.string.step_delivery)
+    "Entre canciones" -> str(R.string.step_between)
     else -> title
 }
 
@@ -810,9 +821,9 @@ internal fun stepName(title: String) = when (title) {
 internal fun pathSummary(steps: Int, level: Player.Level?): String {
     // Solo lo confirmado: "solicitado" o el Quad DAC (con el volumen de Android) no aseguran que nada cambió.
     val unchanged = level in setOf(Player.Level.PATH_BIT_PERFECT, Player.Level.REMOTE_ORIGINAL, Player.Level.REMOTE_PCM)
-    return "$steps pasos · " + when {
-        unchanged -> "nada cambió"
+    return str(R.string.path_summary, qty(R.plurals.steps, steps), when {
+        unchanged -> str(R.string.path_unchanged)
         level != null -> level.label.replaceFirstChar { it.lowercase() }
-        else -> "sin datos del motor"
-    }
+        else -> str(R.string.path_no_engine)
+    })
 }

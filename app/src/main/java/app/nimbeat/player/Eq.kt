@@ -1,5 +1,8 @@
 package app.nimbeat.player
 
+import app.nimbeat.ui.str
+import app.nimbeat.R
+import androidx.annotation.StringRes
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
@@ -20,24 +23,28 @@ import kotlin.math.sqrt
 object Eq {
 
     /** Tipos de filtro; el orden es el código que entiende el motor. */
-    enum class Type(val label: String, val short: String, val hasGain: Boolean) {
-        PEAK("Pico", "PK", true),
-        LOW_SHELF("Graves (shelf)", "LS", true),
-        HIGH_SHELF("Agudos (shelf)", "HS", true),
-        LOW_PASS("Paso bajo", "LP", false),
-        HIGH_PASS("Paso alto", "HP", false),
-        NOTCH("Notch", "NO", false),
-        BAND_PASS("Paso banda", "BP", false),
+    enum class Type(@StringRes private val labelId: Int, val short: String, val hasGain: Boolean) {
+        PEAK(R.string.eqt_peak, "PK", true),
+        LOW_SHELF(R.string.eqt_low_shelf, "LS", true),
+        HIGH_SHELF(R.string.eqt_high_shelf, "HS", true),
+        LOW_PASS(R.string.eqt_low_pass, "LP", false),
+        HIGH_PASS(R.string.eqt_high_pass, "HP", false),
+        NOTCH(R.string.eqt_notch, "NO", false),
+        BAND_PASS(R.string.eqt_band_pass, "BP", false);
+
+        val label: String get() = str(labelId)
     }
 
     data class Band(val type: Type, val freq: Double, val gain: Double, val q: Double)
 
     /** Gráfico de 5, 10 o 15 bandas, o paramétrico (bandas libres). */
-    enum class Kind(val label: String, val freqs: List<Double>, val q: Double) {
+    enum class Kind(private val labelText: String?, val freqs: List<Double>, val q: Double) {
         G5("5", listOf(60.0, 230.0, 910.0, 3600.0, 14000.0), 0.7),
         G10("10", listOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0), 1.41),
         G15("15", listOf(25.0, 40.0, 63.0, 100.0, 160.0, 250.0, 400.0, 630.0, 1000.0, 1600.0, 2500.0, 4000.0, 6300.0, 10000.0, 16000.0), 2.15),
-        PARAMETRIC("Paramétrico", emptyList(), 1.0);
+        PARAMETRIC(null, emptyList(), 1.0);
+
+        val label: String get() = labelText ?: str(R.string.eq_parametric)
 
         val graphic get() = this != PARAMETRIC
     }

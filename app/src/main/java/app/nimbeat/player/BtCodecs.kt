@@ -1,5 +1,8 @@
 package app.nimbeat.player
 
+import app.nimbeat.ui.str
+import app.nimbeat.R
+import androidx.annotation.StringRes
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
@@ -282,10 +285,13 @@ data class BtProfile(
     /** LDAC: calidad (codecSpecific1); 0 = la que tenga. */
     val ldac: Long = 0,
 ) {
-    enum class Mode(val label: String, val hint: String) {
-        SYSTEM("Android", "Nimbeat no toca el códec: queda el que elijan Android y los audífonos."),
-        FIXED("Fijo", "Al conectar estos audífonos (y al reproducir), Nimbeat pone el códec, la frecuencia y los bits elegidos."),
-        FOLLOW("Según la canción", "En cada canción, Nimbeat pone en el códec la frecuencia del archivo (o la más cercana que admita) y la mayor profundidad. Al cambiar de frecuencia hay un corte breve."),
+    enum class Mode(@StringRes private val labelId: Int, @StringRes private val hintId: Int) {
+        SYSTEM(R.string.bt_mode_system, R.string.bt_mode_system_hint),
+        FIXED(R.string.bt_mode_fixed, R.string.bt_mode_fixed_hint),
+        FOLLOW(R.string.bt_mode_follow, R.string.bt_mode_follow_hint);
+
+        val label: String get() = str(labelId)
+        val hint: String get() = str(hintId)
     }
 
     fun json(): String = JSONObject().put("mode", mode.name).put("codec", codec ?: -1).put("rate", rate).put("bits", bits).put("ldac", ldac).toString()
