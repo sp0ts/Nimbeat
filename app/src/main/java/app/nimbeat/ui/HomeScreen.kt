@@ -76,6 +76,9 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
         val heard = plays.map { it.albumId }.toSet()
         albums.filter { it.id !in heard }.ifEmpty { albums }.shuffled(kotlin.random.Random(seed)).take(12)
     }
+    // Se leen fuera de la lista: las filas condicionales cambian con la composición, no a mitad de una medida.
+    val idle = player.current == null
+    val setupDone = ui.setupDone
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item {
             // Saludo chico y una línea con el estado real de la biblioteca (D-159, H-2). La salida va en el minirreproductor.
@@ -83,10 +86,10 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             Text("Nimbeat", fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.semantics { heading() })
             StatusLine(sources, scans) { nav.openSettings(SettingsPage.Sources) }
         }
-        if (!ui.setupDone) item { Box(Modifier.padding(top = 12.dp)) { FinishSetupCard(ui) } }
+        if (!setupDone) item(key = "setup") { Box(Modifier.padding(top = 12.dp)) { FinishSetupCard(ui) } }
         // Retomar (D-159, H-1): solo si no hay cola; con cola, el minirreproductor ya la muestra.
-        if (player.current == null) recent.firstOrNull()?.let { a ->
-            item {
+        if (idle) recent.firstOrNull()?.let { a ->
+            item(key = "resume") {
                 SectionLabel("Retoma donde lo dejaste")
                 NbCard(onClick = { nav.openLibrary(Page.Album(a.id)) }, padding = 12.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
