@@ -74,5 +74,5 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **Pruebas intermitentes en CI.** En las pruebas de Robolectric, el despachador sin confinar de
   `createAndroidComposeRule` deja que una corrutina de la UI siga en un hilo de fondo al volver de
   `withContext(IO)`. Por eso a veces la UI se mide desde dos hilos (`performMeasureAndLayout called during measure
-  layout`). En el teléfono no pasa. Usar `StandardTestDispatcher` lo evita, pero cuelga `lyricsScreens`: falta
-  adaptar esa prueba antes de activarlo.
+  layout`). En el teléfono no pasa. Usar `StandardTestDispatcher` lo evita, pero cuelga `performScrollToNode` (el desplazamiento queda en cola): falta cambiar el ayudante `scrollTo` de las pruebas
+  antes de activarlo.
