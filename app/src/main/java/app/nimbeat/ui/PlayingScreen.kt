@@ -579,7 +579,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { SubpageHeader("Ruta de señal", onBack, subtitle = "Del archivo al oído") }
-        item { SignalPathCard(player.path) }
+        item { SignalPathCard(player.path, track?.let(::origin)) }
         if (track != null) item {
             NbCard(spacing = 6.dp) {
                 Text("Archivo", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
@@ -675,29 +675,58 @@ internal fun VolumeSlider(player: Player) {
 }
 
 @Composable
-internal fun SignalPathCard(path: Player.Path?) {
+internal fun SignalPathCard(path: Player.Path?, source: String? = null) {
     NbCard(spacing = 10.dp) {
         Text("Ruta de señal", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
         if (path == null) {
             Text("Aparece al reproducir: muestra cada paso desde el archivo hasta el DAC.", color = Nb.soft, fontSize = 13.sp)
             return@NbCard
         }
+        // Pasos con nombres claros (D-158): la fuente primero y cada paso del motor con el nombre de su etapa.
+        val steps = (if (source != null) listOf(Player.Stage("Fuente", source)) else emptyList()) + path.stages
         path.level?.let { QualityChip(it) }
+        Text(pathSummary(steps.size, path.level), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
         path.note?.let { Text(it, color = Nb.soft, fontSize = 13.sp, lineHeight = 18.sp) }
         Column {
-            path.stages.forEachIndexed { i, s ->
+            steps.forEachIndexed { i, s ->
                 Row {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(18.dp)) {
-                        Box(Modifier.padding(top = 5.dp).size(9.dp).background(Nb.accent, CircleShape))
-                        if (i < path.stages.lastIndex) Box(Modifier.width(2.dp).height(34.dp).background(Nb.surface2))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(22.dp)) {
+                        Box(Modifier.padding(top = 1.dp).size(20.dp).background(Nb.surface2, CircleShape), contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", fontFamily = Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        }
+                        if (i < steps.lastIndex) Box(Modifier.width(2.dp).height(30.dp).background(Nb.surface2))
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.padding(bottom = 6.dp)) {
-                        Text(s.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text)
+                        Text(stepName(s.title), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text)
                         Text(s.detail, color = Nb.soft, fontSize = 12.sp, lineHeight = 17.sp)
                     }
                 }
             }
         }
+    }
+}
+
+/** El nombre que ve la persona para cada etapa del motor (D-158): qué le pasa a la señal, no cómo se llama por dentro. */
+internal fun stepName(title: String) = when (title) {
+    "Origen" -> "Archivo"
+    "MQA" -> "Archivo · MQA"
+    "Decodificador" -> "Decodificación"
+    "Motor" -> "Frecuencia"
+    "ReplayGain", "Ecualizador", "Crossfeed", "Balance" -> "Proceso · $title"
+    "Android" -> "Salida · Android"
+    "Bluetooth" -> "Salida · Bluetooth"
+    "Equipo" -> "Salida · equipo"
+    else -> title
+}
+
+/** "6 pasos · nada cambió" solo cuando el nivel lo asegura; si no, el nivel dice qué pasó. */
+internal fun pathSummary(steps: Int, level: Player.Level?): String {
+    // Solo lo confirmado: "solicitado" o el Quad DAC (con el volumen de Android) no aseguran que nada cambió.
+    val unchanged = level in setOf(Player.Level.PATH_BIT_PERFECT, Player.Level.REMOTE_ORIGINAL, Player.Level.REMOTE_PCM)
+    return "$steps pasos · " + when {
+        unchanged -> "nada cambió"
+        level != null -> level.label.replaceFirstChar { it.lowercase() }
+        else -> "sin datos del motor"
     }
 }
