@@ -240,119 +240,142 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         newPlaylist = false
         uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) }
     }, { newPlaylist = false })
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
-        if (known.isNotEmpty()) {
-            full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
-            // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
-            if (!tidalShown) full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
+    // Desplazamiento rápido con letra (D-160) según el orden elegido; sin orden alfabético no aparece.
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val scrollLabels: List<String> = when {
+        tidalShown && tidalCatalogView -> emptyList()
+        tab == Tab.ALBUMS -> when (albumSort) {
+            AlbumSort.ARTIST -> shownAlbums.map { it.artist }
+            AlbumSort.TITLE -> shownAlbums.map { it.title }
+            AlbumSort.YEAR -> shownAlbums.map { if (it.year > 0) it.year.toString() else "#" }
+            AlbumSort.ADDED -> emptyList()
         }
-        if (tidalShown) {
-            full { TidalLibraryCard(library, tidalCatalogView, { tidalCatalogView = it }, onTidalSettings) }
-            if (tidalCatalogView) {
-                tidalCatalog(library, catalog, actions)
+        tab == Tab.ARTISTS && artistSort == ArtistSort.NAME -> shownArtists.map { it.name }
+        tab == Tab.SONGS -> when (songSort) {
+            SongSort.TITLE -> shownSongs.map { it.title }
+            SongSort.ARTIST -> shownSongs.map { it.artist }
+            SongSort.ALBUM -> shownSongs.map { it.album }
+            SongSort.ADDED -> emptyList()
+        }
+        else -> emptyList()
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Adaptive(150.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
+            if (known.isNotEmpty()) {
+                full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
+                // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
+                if (!tidalShown) full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
+            }
+            if (tidalShown) {
+                full { TidalLibraryCard(library, tidalCatalogView, { tidalCatalogView = it }, onTidalSettings) }
+                if (tidalCatalogView) {
+                    tidalCatalog(library, catalog, actions)
+                    return@LazyVerticalGrid
+                }
+            }
+
+            // Estados: escaneando, reagrupando, sin conexión, errores (3b).
+            scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
+            if (regrouping) full { Banner("Reorganizando la biblioteca con las opciones nuevas… (sin volver a escanear)", Nb.accent) }
+            val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
+            if (!online && cloudShown) full {
+                NbCard(spacing = 8.dp, padding = 14.dp) {
+                    Text("Sin conexión", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
+                    Text("Lo de la nube que no está descargado no va a sonar hasta que vuelva la red.", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+                    if (!onlyOffline) Actions { TextAction("Ver solo lo disponible", { onlyOffline = true }) }
+                }
+            }
+            known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
+                full {
+                    NbCard(spacing = 6.dp, padding = 14.dp) {
+                        Text("${s.name}: no se pudo actualizar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
+                        Text(s.lastError.orEmpty(), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                        Actions {
+                            TextAction("Reintentar", { library.scan(s.id) })
+                            TextAction("Fuentes", onSources)
+                        }
+                    }
+                }
+            }
+
+            if (known.isEmpty()) {
+                full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono, tu Dropbox o tu cuenta de Tidal en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
                 return@LazyVerticalGrid
             }
-        }
-
-        // Estados: escaneando, reagrupando, sin conexión, errores (3b).
-        scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
-        if (regrouping) full { Banner("Reorganizando la biblioteca con las opciones nuevas… (sin volver a escanear)", Nb.accent) }
-        val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
-        if (!online && cloudShown) full {
-            NbCard(spacing = 8.dp, padding = 14.dp) {
-                Text("Sin conexión", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
-                Text("Lo de la nube que no está descargado no va a sonar hasta que vuelva la red.", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                if (!onlyOffline) Actions { TextAction("Ver solo lo disponible", { onlyOffline = true }) }
+            if (count == 0 && scanning == null) {
+                full { EmptyCard("Todavía no hay canciones", "Las fuentes no tienen archivos de audio o falta actualizarlas.", "Ver fuentes", onSources) }
+                return@LazyVerticalGrid
             }
-        }
-        known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
-            full {
-                NbCard(spacing = 6.dp, padding = 14.dp) {
-                    Text("${s.name}: no se pudo actualizar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
-                    Text(s.lastError.orEmpty(), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                    Actions {
-                        TextAction("Reintentar", { library.scan(s.id) })
-                        TextAction("Fuentes", onSources)
-                    }
-                }
-            }
-        }
-
-        if (known.isEmpty()) {
-            full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono, tu Dropbox o tu cuenta de Tidal en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
-            return@LazyVerticalGrid
-        }
-        if (count == 0 && scanning == null) {
-            full { EmptyCard("Todavía no hay canciones", "Las fuentes no tienen archivos de audio o falta actualizarlas.", "Ver fuentes", onSources) }
-            return@LazyVerticalGrid
-        }
-        full { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
-        if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
-        when (tab) {
-            Tab.ALBUMS -> {
-                full {
-                    Toolbar(AlbumSort.entries.map { it.label }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
-                    }
-                }
-                if (shownAlbums.isEmpty()) full { NoneText(if (scanning != null) "Los álbumes aparecen a medida que se leen." else "Ningún álbum con este filtro.") }
-                items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
-            }
-            Tab.ARTISTS -> {
-                full {
-                    Toolbar(ArtistSort.entries.map { it.label }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
-                        Text(plural(artists.size, "artista", "artistas") + (if (ui.artistsPerTrack) " · de cada canción" else " · del álbum"), fontSize = 12.sp, color = Nb.muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
-            }
-            Tab.SONGS -> {
-                full {
-                    Toolbar(SongSort.entries.map { it.label }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
-                    }
-                }
-                if (shownSongs.isNotEmpty()) full {
-                    Actions {
-                        TextAction("Reproducir todo", { actions.play(shownSongs.map { it.id }, 0, false) })
-                        TextAction("Aleatorio", { actions.play(shownSongs.map { it.id }, 0, true) })
-                    }
-                }
-                items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
-                    val ids = remember(shownSongs) { shownSongs.map { it.id } }
-                    SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
-                }
-            }
-            Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
-                onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
-            Tab.FOLDERS -> {
-                if (src == 0L) {
-                    full { NoneText("Cada fuente tiene sus carpetas:") }
-                    items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                        FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, plural(s.files, "archivo", "archivos"), color = kindColor(s.kind)) {
-                            actions.open(Page.Folder(s.id, "", s.name))
+            full { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
+            if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
+            when (tab) {
+                Tab.ALBUMS -> {
+                    full {
+                        Toolbar(AlbumSort.entries.map { it.label }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
                         }
                     }
-                } else if (tidalShown) {
-                    full { NoneText("Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.") }
-                } else if (known.firstOrNull { it.id == src }?.kind in SourceKind.SERVERS) {
-                    full { NoneText("El servidor ordena su música por álbumes, artistas y playlists; aquí no hay carpetas.") }
-                } else {
-                    val children = childFolders(folders, "")
-                    items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
-                        FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
-                            actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
+                    if (shownAlbums.isEmpty()) full { NoneText(if (scanning != null) "Los álbumes aparecen a medida que se leen." else "Ningún álbum con este filtro.") }
+                    items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
+                }
+                Tab.ARTISTS -> {
+                    full {
+                        Toolbar(ArtistSort.entries.map { it.label }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
+                            Text(plural(artists.size, "artista", "artistas") + (if (ui.artistsPerTrack) " · de cada canción" else " · del álbum"), fontSize = 12.sp, color = Nb.muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
+                }
+                Tab.SONGS -> {
+                    full {
+                        Toolbar(SongSort.entries.map { it.label }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
+                        }
+                    }
+                    if (shownSongs.isNotEmpty()) full {
+                        Actions {
+                            TextAction("Reproducir todo", { actions.play(shownSongs.map { it.id }, 0, false) })
+                            TextAction("Aleatorio", { actions.play(shownSongs.map { it.id }, 0, true) })
+                        }
+                    }
+                    items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
+                        val ids = remember(shownSongs) { shownSongs.map { it.id } }
+                        SongLine(shownSongs[i], showAlbum = true, actions = actions) { actions.play(ids, i, false) }
+                    }
+                }
+                Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
+                    onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
+                Tab.FOLDERS -> {
+                    if (src == 0L) {
+                        full { NoneText("Cada fuente tiene sus carpetas:") }
+                        items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, plural(s.files, "archivo", "archivos"), color = kindColor(s.kind)) {
+                                actions.open(Page.Folder(s.id, "", s.name))
+                            }
+                        }
+                    } else if (tidalShown) {
+                        full { NoneText("Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.") }
+                    } else if (known.firstOrNull { it.id == src }?.kind in SourceKind.SERVERS) {
+                        full { NoneText("El servidor ordena su música por álbumes, artistas y playlists; aquí no hay carpetas.") }
+                    } else {
+                        val children = childFolders(folders, "")
+                        items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
+                            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
+                                actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
+                            }
                         }
                     }
                 }
             }
         }
+        FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd))
     }
 }
 
