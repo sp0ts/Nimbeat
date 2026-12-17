@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -127,6 +128,12 @@ class SongActions(
     val downloadState: suspend (Long) -> app.nimbeat.library.TrackDownload? = { null },
 )
 
+/** Un pedido de otra pantalla para abrir Biblioteca en una vista concreta (D-159, H-4). Se consume al llegar. */
+internal object LibraryJump {
+    const val ADDED = "added"
+    var view by androidx.compose.runtime.mutableStateOf<String?>(null)
+}
+
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
 
 private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Título"), YEAR("Año"), ADDED("Agregados recientemente") }
@@ -172,6 +179,12 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
     var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
     var tidalCatalogView by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(LibraryJump.view) {
+        when (LibraryJump.view) {
+            LibraryJump.ADDED -> { tab = Tab.ALBUMS; albumSort = AlbumSort.ADDED; tidalCatalogView = false }
+        }
+        LibraryJump.view = null
+    }
 
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val known = sources ?: return   // todavía cargando: no se muestra "vacía" un instante

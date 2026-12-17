@@ -385,7 +385,7 @@ class AppScreensTest {
         back(); back()
 
         val pages = listOf(
-            "Biblioteca" to "Artistas", "Descargas y caché" to "Caché de lo escuchado", "Reproducción" to "Pausa larga",
+            "Biblioteca" to "Artistas", "Almacenamiento" to "Caché de lo escuchado", "Reproducción" to "Pausa larga",
             "Motor" to "Remuestreo", "Salidas" to "Buscar de nuevo",
         )
         pages.forEachIndexed { i, (page, inside) ->

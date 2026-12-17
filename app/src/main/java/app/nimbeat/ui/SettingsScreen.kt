@@ -125,8 +125,8 @@ private val INDEX = listOf(
     Entry("Canciones repetidas", "02 Biblioteca", "duplicados copias emparejar unir", SettingsPage.Library),
     Entry("Historial de escucha", "02 Biblioteca", "historial borrar seguir escuchando privacidad", SettingsPage.Library),
     Entry("MQA", "02 Biblioteca", "mqa studio revisar segundo plano master", SettingsPage.Library),
-    Entry("Descargas sin conexión", "03 Descargas y caché", "offline descargar avion espacio", SettingsPage.Storage),
-    Entry("Límite de la caché", "03 Descargas y caché", "cache streaming espacio vaciar gb", SettingsPage.Storage),
+    Entry("Descargas sin conexión", "03 Almacenamiento", "offline descargar avion espacio", SettingsPage.Storage),
+    Entry("Límite de la caché", "03 Almacenamiento", "cache streaming espacio vaciar gb", SettingsPage.Storage),
     Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),
     Entry("Otras apps y llamadas", "04 Reproducción", "foco audio llamada pausar retomar notificaciones", SettingsPage.Playback),
     Entry("Pausar al desconectar", "04 Reproducción", "audifonos bluetooth desconectar", SettingsPage.Playback),
@@ -188,12 +188,13 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
                     Text(thousands(count), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
                     Text((if (count == 1) "canción" else "canciones") + " · " + plural(sources.size, "fuente", "fuentes"), fontSize = 12.sp, color = Nb.soft)
                 }
-                Tile("Espacio", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
+                // "Música descargada" arriba (D-163, Y-2); la caché y los límites quedan en 03 Almacenamiento.
+                Tile("Música descargada", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Ring(if (cacheLimit > 0) cacheUsed.toFloat() / cacheLimit else 0f)
                         Column {
-                            Text(bytes(cacheUsed + usage.bytes), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                            Text("en uso", fontSize = 11.sp, color = Nb.soft)
+                            Text(thousands(usage.files), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                            Text("sin conexión · ${bytes(usage.bytes)}", fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -205,7 +206,7 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
             val nodes = listOf(
                 Node("01", "Fuentes y cuentas", sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { "Agrega el teléfono, Dropbox, Tidal, un servidor o una carpeta de red" }, SettingsPage.Sources),
                 Node("02", "Biblioteca", "Artistas, al abrir, canciones repetidas", SettingsPage.Library),
-                Node("03", "Descargas y caché", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
+                Node("03", "Almacenamiento", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
                 Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
                 Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
                 Node("06", "Ecualizador", eqSummary(player), SettingsPage.Equalizer, if (player.dsp.active) Nb.accent else Nb.good),

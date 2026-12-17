@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,13 +58,15 @@ import app.nimbeat.library.scan.ScanState
 @Composable
 internal fun SubPage(
     title: String, onBack: () -> Unit, step: String? = null, stepColor: androidx.compose.ui.graphics.Color = Nb.accent,
-    subtitle: String? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    subtitle: String? = null, state: androidx.compose.foundation.lazy.LazyListState? = null,
+    action: (@Composable () -> Unit)? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        Modifier.fillMaxSize(), state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { Column(Modifier.padding(start = 0.dp)) { SubpageHeader(title, onBack, step, stepColor, subtitle) } }
+        item { Column(Modifier.padding(start = 0.dp)) { SubpageHeader(title, onBack, step, stepColor, subtitle, action) } }
         content()
     }
 }
@@ -83,29 +87,37 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         Unit
     }
-    val local = sources.filter { it.kind == SourceKind.LOCAL }
-    val own = sources.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
-    val cloud = sources.filter { it.kind != SourceKind.LOCAL && it !in own }
+    // Problemas primero (D-163, Y-1): una fuente con error o que pide reconectar sube a su propia sección.
+    val trouble = sources.filter { s -> needsReconnect(s, scans[s.id]) || (scans[s.id]?.running != true &&
+        (scans[s.id]?.phase == ScanState.Phase.ERROR || (scans[s.id] == null && s.lastError != null))) }
+    val rest = sources - trouble.toSet()
+    val local = rest.filter { it.kind == SourceKind.LOCAL }
+    val own = rest.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
+    val cloud = rest.filter { it.kind != SourceKind.LOCAL && it !in own }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val tidal by library.tidal.state.collectAsState()
     val optionsOf = { s: SourceRow -> if (s.kind == SourceKind.TIDAL) SettingsPage.Tidal else SettingsPage.Source(s.id) }
+    val reconnect = { s: SourceRow ->
+        when (s.kind) {
+            SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
+            in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
+            in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))
+            else -> connectDropbox()
+        }
+    }
+    // "+" fijo en la cabecera (D-163, Y-4): lleva a las formas de agregar, que siguen al final de la lista.
     SubPage("Fuentes y cuentas", onBack, step = "01",
-        subtitle = "De dónde sale tu música. Nimbeat lee las etiquetas y arma la biblioteca; los archivos no se tocan.") {
+        subtitle = "De dónde sale tu música. Nimbeat lee las etiquetas y arma la biblioteca; los archivos no se tocan.",
+        state = list, action = { IconTap(LineIcons.Plus, "Agregar una fuente", { scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) } }) }) {
+        if (trouble.isNotEmpty()) item { SectionLabel("Necesitan atención", Modifier.padding(top = 0.dp)) }
+        trouble.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) } }
         if (local.isNotEmpty()) item { SectionLabel("En el teléfono", Modifier.padding(top = 0.dp)) }
         local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = connectDropbox) } }
         if (cloud.isNotEmpty()) item { SectionLabel("Nube y streaming", Modifier.padding(top = 0.dp)) }
         (cloud + own).forEachIndexed { i, s ->
             if (i == cloud.size) item { SectionLabel("Servidores y red de la casa", Modifier.padding(top = 0.dp)) }
-            item(key = s.id) {
-                SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) },
-                    onReconnect = {
-                        when (s.kind) {
-                            SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
-                            in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
-                            in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))
-                            else -> connectDropbox()
-                        }
-                    })
-            }
+            item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) }
         }
         item {
             when (val l = login) {
@@ -333,7 +345,7 @@ private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
     )
 }
 
-// ---------------------------------------------------------------- 03 Descargas y caché
+// ---------------------------------------------------------------- 03 Almacenamiento
 
 private val CACHE_OPTIONS = listOf(1024L, 2048L, 5120L, 10240L)
 
@@ -344,7 +356,7 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
     var limit by remember { mutableStateOf(library.streamCacheLimitMb) }
     var refresh by remember { mutableIntStateOf(0) }
     val used by produceState(0L, refresh, dl.done, limit) { value = library.streamCacheUsed() }
-    SubPage("Descargas y caché", onBack, step = "03", subtitle = "Lo que Nimbeat guarda en el teléfono para la música de la nube.") {
+    SubPage("Almacenamiento", onBack, step = "03", subtitle = "Lo que Nimbeat guarda en el teléfono para la música de la nube.") {
         item {
             OptionCard("Sin conexión", "Álbumes descargados con Descargar en su página. Android no los borra y no cuentan en el límite de la caché.") {
                 Text("${usage.files} canciones · ${bytes(usage.bytes)}", fontFamily = Mono, fontSize = 13.sp, color = Nb.text)

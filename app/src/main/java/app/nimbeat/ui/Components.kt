@@ -68,12 +68,17 @@ fun StepBadge(step: String, color: Color = Nb.accent, size: Dp = 30.dp) {
 
 /** Cabecera de un submenú: volver, número del paso (si lo tiene) y título. */
 @Composable
-fun SubpageHeader(title: String, onBack: () -> Unit, step: String? = null, stepColor: Color = Nb.accent, subtitle: String? = null) {
+fun SubpageHeader(
+    title: String, onBack: () -> Unit, step: String? = null, stepColor: Color = Nb.accent, subtitle: String? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp)) {
             IconTap(LineIcons.Back, "Volver", onBack)
             if (step != null) { StepBadge(step, stepColor); Spacer(Modifier.width(10.dp)) }
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            if (action != null) { Spacer(Modifier.weight(1f)); action() }
         }
         if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Nb.soft, lineHeight = 19.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp, end = 4.dp))
     }

@@ -126,7 +126,8 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             return@LazyColumn
         }
         if (recent.isNotEmpty()) item { AlbumShelf("Seguir escuchando", recent, nav, actions) }
-        item { AlbumShelf("Agregados recientemente", added, nav, actions) }
+        // "Ver todo" lleva a su vista (D-159, H-4): los álbumes de la biblioteca ordenados por fecha de llegada.
+        item { AlbumShelf("Agregados recientemente", added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
         item { AlbumShelf("Para redescubrir", rediscover, nav, actions) }
     }
 }
@@ -223,10 +224,14 @@ private fun greeting(): String = when (java.util.Calendar.getInstance().get(java
 
 /** Una fila de álbumes que se desliza de lado: tocar abre el álbum; el botón lo reproduce. */
 @Composable
-private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow>, nav: Navigation, actions: SongActions) {
+private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow>, nav: Navigation, actions: SongActions, seeAll: (() -> Unit)? = null) {
     if (list.isEmpty()) return
     Column {
-        SectionLabel(title)
+        if (seeAll == null) SectionLabel(title)
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel(title, Modifier.weight(1f))
+            TextAction("Ver todo ›", seeAll)
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.id }) { a ->
                 Column(Modifier.width(132.dp).clickable(onClickLabel = "Abrir ${a.title}") { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
