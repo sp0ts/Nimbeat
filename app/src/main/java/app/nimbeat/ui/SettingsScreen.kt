@@ -300,7 +300,7 @@ private fun OutputTile(player: Player, onClick: () -> Unit) {
         else -> "La salida que elija Android"
     }
     val tint = if (good) Nb.good else Nb.accent
-    Tile("Sonando en", Modifier.fillMaxWidth(), onClick = onClick, color = if (good) Color(0xFF13231C) else Nb.surface, labelColor = tint) {
+    Tile("Sonando en", Modifier.fillMaxWidth(), onClick = onClick, color = if (good) Nb.good.copy(alpha = 0.14f).compositeOn(Nb.surface) else Nb.surface, labelColor = tint) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -331,3 +331,6 @@ internal fun bytes(b: Long): String = when {
     else -> "${b shr 20} MB"
 }
 
+
+
+private fun Color.compositeOn(bg: Color) = androidx.compose.ui.graphics.lerp(bg, copy(alpha = 1f), alpha)

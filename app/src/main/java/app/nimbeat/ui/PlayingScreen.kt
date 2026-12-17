@@ -291,7 +291,7 @@ private fun LikeButton(library: Library, trackId: Long) {
     }, tint = if (liked) Like else Nb.text)
 }
 
-internal val Like = androidx.compose.ui.graphics.Color(0xFFF08AA8)
+internal val Like: androidx.compose.ui.graphics.Color get() = Nb.like
 
 /**
  * La ruta de señal en una línea (F2, D-127): de dónde viene → cómo va → a dónde llega. El color de las líneas es la

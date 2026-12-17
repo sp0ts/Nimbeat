@@ -275,7 +275,12 @@ internal fun EnginePage(onBack: () -> Unit) {
 internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
     SubPage("Apariencia", onBack) {
         item {
-            OptionCard("Paleta", "Seis paletas oscuras. Cambian toda la app al instante.") {
+            OptionCard("Tema", "Claro, oscuro o el que use el teléfono.") {
+                Segmented(listOf("Sistema", "Claro", "Oscuro"), ui.themeMode.ordinal, { ui.changeThemeMode(ThemeMode.entries[it]) })
+            }
+        }
+        item {
+            OptionCard("Color de reposo", "Tiñe el fondo cuando no suena nada o cuando el color de la portada está apagado.") {
                 Palettes.all.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { p -> PaletteSwatch(p, p.id == ui.paletteId, Modifier.weight(1f)) { ui.setPalette(p) } }
@@ -284,8 +289,8 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard("Color según la portada", "Los acentos se tiñen con la portada que suena, siempre con texto legible.") {
-                SwitchLine("Teñir con la portada", "La base sigue siendo la paleta. Las portadas en blanco y negro dejan el acento de la paleta.",
+            OptionCard("Color según la portada", "El fondo se tiñe con la portada que suena, siempre con texto legible.") {
+                SwitchLine("Teñir con la portada", "Las portadas en blanco y negro dejan el color de reposo.",
                     ui.coverColor, ui::changeCoverColor)
             }
         }
@@ -303,18 +308,13 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
 private fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier.background(p.bg, shape).border(2.dp, if (selected) p.accent else p.surface2, shape)
+        modifier.background(Nb.surface, shape).border(2.dp, if (selected) Nb.text else Nb.line, shape)
             .clickable(role = Role.RadioButton, onClickLabel = p.name, onClick = onClick).semantics { this.selected = selected }
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.size(18.dp).background(p.accent, CircleShape))
-            Box(Modifier.size(18.dp).background(p.selected, CircleShape))
-            Box(Modifier.size(18.dp).background(p.surface2, CircleShape))
-        }
+        Box(Modifier.size(36.dp).background(p.accent, CircleShape))
         FitText(p.name, 13.sp, Nb.text, FontWeight.ExtraBold, min = 10.sp)
-        Text(p.hint, fontSize = 11.sp, color = p.muted, maxLines = 1)
     }
 }
 
@@ -392,7 +392,7 @@ private val LICENSES = listOf(
     "FFmpeg 8.0.4" to "LGPL 2.1 o posterior. Sin componentes GPL ni nonfree, enlazado de forma dinámica.",
     "libsoxr 0.1.3" to "LGPL 2.1 o posterior, enlazado de forma dinámica.",
     "Mod Aurora / Aurora" to "Apache 2.0. Lector de etiquetas y cliente de Dropbox portados, con la atribución en cada archivo.",
-    "Manrope y JetBrains Mono" to "SIL Open Font License 1.1.",
+    "Hanken Grotesk y JetBrains Mono" to "SIL Open Font License 1.1.",
     "AndroidX, Jetpack Compose, Room, Media3 y OkHttp" to "Apache 2.0.",
     "HiddenApiBypass (LSPosed)" to "Apache License 2.0. Para leer y cambiar el códec Bluetooth.",
 )

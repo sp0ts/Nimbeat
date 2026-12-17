@@ -156,7 +156,7 @@ fun OptionNote(text: String) {
 /** Texto de una línea que se achica (hasta [min]) en vez de cortarse: menú, segmentados, nombres de paletas. */
 @Composable
 fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = FontWeight.Bold, min: TextUnit = 8.sp, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = TextStyle(fontFamily = Manrope, fontWeight = weight, color = color), maxLines = 1, softWrap = false,
+    BasicText(text, modifier, style = TextStyle(fontFamily = UiFont, fontWeight = weight, color = color), maxLines = 1, softWrap = false,
         autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max, stepSize = 0.25.sp))
 }
 

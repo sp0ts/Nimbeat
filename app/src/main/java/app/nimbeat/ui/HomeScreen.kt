@@ -260,7 +260,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) 
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, color = Nb.muted, maxLines = 1)
-            BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(fontFamily = Manrope, fontSize = 14.sp, color = Nb.text),
+            BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 14.sp, color = Nb.text),
                 cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder })
         }
         if (value.isNotEmpty()) IconTap(LineIcons.Close, "Borrar", { onChange("") }, tint = Nb.muted)

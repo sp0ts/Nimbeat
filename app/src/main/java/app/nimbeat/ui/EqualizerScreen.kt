@@ -321,7 +321,7 @@ private fun NameField(initial: String, onDone: (String) -> Unit, onCancel: () ->
     var text by remember { mutableStateOf(initial) }
     Box(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).border(1.dp, Nb.selected, RoundedCornerShape(12.dp)).padding(12.dp)) {
         if (text.isEmpty()) Text("Nombre del preset", fontSize = 14.sp, color = Nb.muted)
-        BasicTextField(text, { text = it.take(40) }, singleLine = true, textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, color = Nb.text),
+        BasicTextField(text, { text = it.take(40) }, singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 15.sp, color = Nb.text),
             cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nombre del preset" })
     }
     Actions {

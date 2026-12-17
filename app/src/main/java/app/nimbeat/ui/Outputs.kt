@@ -465,7 +465,7 @@ private fun DeviceChip(
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             BasicTextField(text, { v -> text = if (v.text.length <= 40) v else v.copy(text = v.text.take(40)) }, singleLine = true,
-                textStyle = TextStyle(fontFamily = Manrope, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text),
+                textStyle = TextStyle(fontFamily = UiFont, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text),
                 cursorBrush = SolidColor(Nb.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onRename(text.text) }),

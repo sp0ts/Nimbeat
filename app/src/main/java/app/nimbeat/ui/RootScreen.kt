@@ -249,7 +249,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             else withContext(Dispatchers.Default) { runCatching { CoverColor.tintFor(art, Nb.palette.bg) }.getOrNull() }
     }
     CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui)) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(Nb.bg)) {
+    AmbientBackground(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
         val rail = maxWidth >= 600.dp
         val content: @Composable () -> Unit = {
@@ -287,6 +288,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         }
         if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
             onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) })
+    }
     }
     }
 }

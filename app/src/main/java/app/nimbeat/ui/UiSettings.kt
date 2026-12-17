@@ -20,8 +20,8 @@ class UiSettings(context: Context) {
     var artistsPerTrack by mutableStateOf(prefs.getBoolean("artistsPerTrack", false))
         private set
 
-    /** Color según la portada que suena (D-103): apagado por defecto. */
-    var coverColor by mutableStateOf(prefs.getBoolean("coverColor", false))
+    /** Color según la portada que suena (D-103): en Ambient tiñe el fondo y viene encendido (D-150). */
+    var coverColor by mutableStateOf(prefs.getBoolean("coverColor", true))
         private set
 
     /** Al abrir la app: true = la última biblioteca usada, false = la unificada (D-106, por defecto). */
@@ -36,7 +36,17 @@ class UiSettings(context: Context) {
     var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
         private set
 
-    init { Nb.palette = Palettes.byId(paletteId) }
+    /** Tema (D-151): Sistema por defecto. */
+    var themeMode by mutableStateOf(ThemeMode.entries.getOrElse(prefs.getInt("themeMode", 0)) { ThemeMode.SYSTEM })
+        private set
+
+    init { Nb.palette = Palettes.byId(paletteId); Nb.mode = themeMode }
+
+    fun changeThemeMode(v: ThemeMode) {
+        themeMode = v
+        Nb.mode = v
+        prefs.edit().putInt("themeMode", v.ordinal).apply()
+    }
 
     fun changeCoverColor(v: Boolean) {
         coverColor = v

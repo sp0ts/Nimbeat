@@ -892,7 +892,7 @@ internal fun NbTextField(
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(label, fontSize = 14.sp, color = Nb.muted)
             BasicTextField(value, onChange, singleLine = singleLine, minLines = if (singleLine) 1 else 2,
-                textStyle = TextStyle(fontFamily = if (mono) Mono else Manrope, fontSize = if (mono) 13.sp else 15.sp, color = Nb.text),
+                textStyle = TextStyle(fontFamily = if (mono) Mono else UiFont, fontSize = if (mono) 13.sp else 15.sp, color = Nb.text),
                 cursorBrush = SolidColor(Nb.accent),
                 visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 keyboardOptions = if (password) androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false)

@@ -444,7 +444,7 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
         ) {
             if (text.isEmpty()) Text("Escribe o pega la letra. Una línea por verso; con [mm:ss.xx] al inicio queda sincronizada.",
                 fontSize = 14.sp, lineHeight = 20.sp, color = Nb.muted)
-            BasicTextField(text, { text = it }, textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, lineHeight = 22.sp, color = Nb.text),
+            BasicTextField(text, { text = it }, textStyle = TextStyle(fontFamily = UiFont, fontSize = 15.sp, lineHeight = 22.sp, color = Nb.text),
                 cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .semantics { contentDescription = "Texto de la letra" })
         }
