@@ -116,4 +116,9 @@
         <item quantity="one">from %1$d source; duplicates appear once</item>
         <item quantity="other">from %1$d sources; duplicates appear once</item>
     </plurals>
+    <!-- Idioma (E9) -->
+    <string name="language_title">Language</string>
+    <string name="language_body">The app\'s language. System follows your phone.</string>
+    <string name="language_system">System</string>
+    <string name="language_follows_phone">Nimbeat follows your phone\'s language: English or Spanish.</string>
 </resources>

@@ -271,6 +271,33 @@ internal fun EnginePage(onBack: () -> Unit) {
 
 // ---------------------------------------------------------------- Apariencia
 
+/**
+ * Idioma de la interfaz (E9, D-152): en Android 13 o superior, el idioma por app del sistema (Sistema, English,
+ * Español); Android lo guarda y reabre la pantalla. En versiones anteriores, Nimbeat sigue el idioma del teléfono.
+ */
+@Composable
+private fun LanguageOption() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val title = androidx.compose.ui.res.stringResource(app.nimbeat.R.string.language_title)
+    if (android.os.Build.VERSION.SDK_INT < 33) {
+        OptionCard(title, androidx.compose.ui.res.stringResource(app.nimbeat.R.string.language_follows_phone)) {}
+        return
+    }
+    val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) }
+    val tags = listOf("", "en", "es")
+    var current by remember { mutableStateOf(lm.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()) }
+    OptionCard(title, androidx.compose.ui.res.stringResource(app.nimbeat.R.string.language_body)) {
+        Segmented(
+            listOf(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.language_system), "English", "Español"),
+            tags.indexOf(current).coerceAtLeast(0),
+            { i ->
+                current = tags[i]
+                lm.applicationLocales = if (tags[i].isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tags[i])
+            },
+        )
+    }
+}
+
 @Composable
 internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
     SubPage("Apariencia", onBack) {
@@ -294,6 +321,7 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
                     ui.coverColor, ui::changeCoverColor)
             }
         }
+        item { LanguageOption() }
     }
 }
 

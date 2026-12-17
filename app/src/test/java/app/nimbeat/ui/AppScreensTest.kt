@@ -497,6 +497,8 @@ class AppScreensTest {
         tap("Forest")
         see("Teñir con la portada")
         shot("16-apariencia-bosque")
+        scrollTo("Idioma")   // E9: Sistema, English o Español (Android 13+)
+        see("Español")
         tap("Nocturne")
         back()
         scrollTo("Diagnóstico")

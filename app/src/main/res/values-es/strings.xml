@@ -116,4 +116,9 @@
         <item quantity="one">de %1$d fuente; las repetidas aparecen una vez</item>
         <item quantity="other">de %1$d fuentes; las repetidas aparecen una vez</item>
     </plurals>
+    <!-- Idioma (E9) -->
+    <string name="language_title">Idioma</string>
+    <string name="language_body">El idioma de la app. Sistema sigue al del teléfono.</string>
+    <string name="language_system">Sistema</string>
+    <string name="language_follows_phone">Nimbeat sigue el idioma del teléfono: inglés o español.</string>
 </resources>
