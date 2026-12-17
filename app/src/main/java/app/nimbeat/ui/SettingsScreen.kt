@@ -126,6 +126,7 @@ private val INDEX = listOf(
     Entry("Historial de escucha", "02 Biblioteca", "historial borrar seguir escuchando privacidad", SettingsPage.Library),
     Entry("MQA", "02 Biblioteca", "mqa studio revisar segundo plano master", SettingsPage.Library),
     Entry("Descargas sin conexión", "03 Almacenamiento", "offline descargar avion espacio", SettingsPage.Storage),
+    Entry("Calidad de las descargas", "03 Almacenamiento", "maxima intermedia bajo espacio opus flac convertir tidal", SettingsPage.Storage),
     Entry("Límite de la caché", "03 Almacenamiento", "cache streaming espacio vaciar gb", SettingsPage.Storage),
     Entry("Pausa larga", "04 Reproducción", "bateria pausa cerrar salida minutos", SettingsPage.Playback),
     Entry("Otras apps y llamadas", "04 Reproducción", "foco audio llamada pausar retomar notificaciones", SettingsPage.Playback),

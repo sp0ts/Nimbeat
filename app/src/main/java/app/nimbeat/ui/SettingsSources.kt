@@ -356,10 +356,36 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
     var limit by remember { mutableStateOf(library.streamCacheLimitMb) }
     var refresh by remember { mutableIntStateOf(0) }
     val used by produceState(0L, refresh, dl.done, limit) { value = library.streamCacheUsed() }
+    val byQuality by remember { library.dao.offlineByQuality() }.collectAsState(emptyList())
+    var quality by remember { mutableStateOf(library.downloadQuality) }
+    var convertAsk by remember { mutableStateOf<app.nimbeat.library.DownloadQuality?>(null) }
     SubPage("Almacenamiento", onBack, step = "03", subtitle = "Lo que Nimbeat guarda en el teléfono para la música de la nube.") {
         item {
-            OptionCard("Sin conexión", "Álbumes descargados con Descargar en su página. Android no los borra y no cuentan en el límite de la caché.") {
+            OptionCard("Calidad de las descargas", "La que se usa al descargar. En un álbum o una playlist puedes elegir otra al tocar Descargar.") {
+                val all = app.nimbeat.library.DownloadQuality.entries
+                Segmented(all.map { it.label }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
+                OptionNote(quality.detail + when (quality) {
+                    app.nimbeat.library.DownloadQuality.MAX -> "."
+                    app.nimbeat.library.DownloadQuality.MID -> ". Lo que ya es FLAC calidad CD o con pérdida queda igual; DSD pasa a FLAC 24 bits."
+                    app.nimbeat.library.DownloadQuality.LOW -> ". Lo que ya viene con pérdida (MP3, AAC) no se vuelve a comprimir."
+                })
+                Text("Se convierte en el teléfono después de bajar el archivo. Tidal se descarga de a una canción.", fontSize = 12.sp, color = Nb.muted)
+            }
+        }
+        item {
+            OptionCard("Sin conexión", "Lo descargado con Descargar. Android no lo borra y no cuenta en el límite de la caché. Lo de Tidal se borra al cerrar sesión.") {
                 Text("${usage.files} canciones · ${bytes(usage.bytes)}", fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
+                // Cuánto hay de cada calidad (lo de antes de la dev40 es el original).
+                val groups = byQuality.groupBy { app.nimbeat.library.DownloadQuality.of(it.quality) }
+                if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
+                    val g = groups[q] ?: return@forEach
+                    Row {
+                        Text(q.label, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+                        Text("${g.sumOf { it.files }} · ${bytes(g.sumOf { it.bytes })}", fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
+                    }
+                }
+                val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
+                if (others > 0) Actions { TextAction("Convertir lo descargado a ${quality.label}", { convertAsk = quality }) }
                 if (dl.active) {
                     Text("Descargando ${dl.current} · faltan ${dl.queued}", color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ThinProgress(null)
@@ -383,8 +409,25 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard("Descargar solo con Wi-Fi", "Y la calidad de las descargas.", soon = "Fase 8") {}
+            OptionCard("Descargar solo con Wi-Fi", "Esperar a una red Wi-Fi para bajar.", soon = "Más adelante") {}
         }
+    }
+    convertAsk?.let { q ->
+        val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != q }.sumOf { it.files }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { convertAsk = null }, containerColor = Nb.surface,
+            title = { Text("¿Pasar todo a ${q.label}?", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(buildString {
+                    append("Se rehacen ${thousands(others)} descargas en ${q.label}. ")
+                    append(if (q == app.nimbeat.library.DownloadQuality.MAX) "Para volver al original hay que bajarlas otra vez de la nube."
+                           else "Se convierte desde el archivo que ya está en el teléfono, sin volver a bajarlo, salvo que haga falta más calidad.")
+                    append(" Mientras tanto se sigue escuchando lo que hay.")
+                }, color = Nb.soft, fontSize = 14.sp, lineHeight = 20.sp)
+            },
+            confirmButton = { TextAction("Convertir", { library.downloads.convertAll(q); convertAsk = null }) },
+            dismissButton = { TextAction("Cancelar", { convertAsk = null }, color = Nb.muted) },
+        )
     }
 }
 

@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import app.nimbeat.library.ArtStore
+import app.nimbeat.library.CopyMode
 import app.nimbeat.library.Library
 import app.nimbeat.library.playlists.Candidate
 import app.nimbeat.library.MemoryCredentials
@@ -195,6 +197,16 @@ class AppScreensTest {
         throw AssertionError("No aparece \"$until\" al mantener presionado \"$text\"")
     }
 
+    /** Toca lo que tiene esa etiqueta de acción (para los que no tienen texto ni descripción propios). */
+    private fun tapAction(label: String) {
+        val m = SemanticsMatcher("se toca para \"$label\"") {
+            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == label
+        }
+        compose.waitUntil(15000) { compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(m)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
     private fun tap(text: String) {
         compose.waitUntil(15000) { compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasText(text) and hasClickAction())[0].performClick()
@@ -236,7 +248,7 @@ class AppScreensTest {
 
     @Test fun appPagesRender() {
         val context = compose.activity
-        val library = Library(context, "clave", MemoryCredentials(), links = links)
+        val library = Library(context, "clave", MemoryCredentials(), links = links).also { it.onlineCheck = { true } }   // Robolectric no informa red
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
@@ -315,7 +327,7 @@ class AppScreensTest {
         shot("04c-playlists")
         tap("Para el auto")
         see("Tabú")
-        see("Suena la copia del teléfono")
+        see("Suena: Según ajustes")
         seeSome("Dropbox · FLAC")   // la copia que suena, cuando termina de calcularse
         shot("04d-playlist")
         tapDesc("Editar la playlist")
@@ -544,6 +556,7 @@ class AppScreensTest {
                 System.currentTimeMillis() + 3_600_000, 7, "CL", "s", pkce = true).toJson())
             val library = Library(context, "clave", credentials, tidalKeys = app.nimbeat.library.tidal.TidalKeys("d", "ds", "p", "ps"),
                 tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+            library.onlineCheck = { true }
             runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.tidal.sync() }
             val player = Player(context)
             val ui = UiSettings(context).apply { finishSetup() }
@@ -630,7 +643,7 @@ class AppScreensTest {
 
     private fun sampleLibrary(lrclib: String? = null): Library {
         val context = compose.activity
-        val library = Library(context, "clave", MemoryCredentials(), lrclibBase = lrclib)
+        val library = Library(context, "clave", MemoryCredentials(), lrclibBase = lrclib).also { it.onlineCheck = { true } }
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica/Libreria", account = "a"))
             Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf(
@@ -640,6 +653,75 @@ class AppScreensTest {
             ))) {}
         }
         return library
+    }
+
+    /**
+     * Qué copia suena (D-147): el modo de calidad de la cola, elegir otra copia en una fila, la regla de una playlist y
+     * la copia fijada. "Un Millón de Años Luz" está en Dropbox y en el teléfono; las otras dos, solo en Dropbox.
+     */
+    @Test fun copyRulesScreens() {
+        val library = sampleLibrary()
+        val context = compose.activity
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://t"))
+            Scanner(library.db, ArtStore(context)).scan(phone, Fake(mapOf(
+                "Telefono/02.flac" to flac("TITLE=Un Millón de Años Luz", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2", "DATE=1990"),
+            ))) {}
+            library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+        }
+        assertEquals(3, ids.size)
+        val million = ids[1]
+        val pid = runBlocking { library.playlists.create("Ruta", ids) }
+        val player = Player(context)
+        player.resolveFn = library::resolve
+        val ui = UiSettings(context).apply { finishSetup() }
+        player.showQueueForTest(runBlocking { library.playablesOf(ids).map(::trackOf) }, 0)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        openPlaying()
+        tap("Cola")
+        seeSome("Sonando")
+        tapDesc("Calidad: Según ajustes")
+        see("Calidad de esta cola")
+        see("Máxima calidad")
+        see("Aplicar también a la que suena")
+        shot("65-cola-calidad")
+        tap("Solo en el teléfono")
+        tap("Aplicar")
+        // La que solo está en Dropbox se salta; la que también está en el teléfono pasa a esa copia.
+        compose.waitUntil(15000) { idleMain(); player.queue.count { it.blocked } == 1 }
+        assertEquals(CopyMode.DEVICE_ONLY, player.queueMode)
+        assertEquals(SourceKind.LOCAL, player.queue[1].info?.copy?.sourceKind)
+        seeSome("1 se salta")
+        shot("66-cola-solo-telefono")
+        tapAction("Elegir otra copia de Un Millón de Años Luz")
+        see("¿Qué copia suena?")
+        seeSome("no puede sonar ahora")
+        shot("67-cola-elegir-copia")
+        tap("Cerrar")
+
+        // La playlist: su regla y una copia fijada.
+        tab("Biblioteca")
+        tap("Playlists")
+        scrollTo("Ruta") { tap("Álbumes"); tap("Playlists") }
+        tap("Ruta")
+        see("Suena: Según ajustes")
+        tapAction("Cambiar qué copia suena en esta playlist")
+        see("Qué copia suena en esta playlist")
+        tap("Una fuente primero")
+        tapAction("Primero Teléfono")
+        shot("68-playlist-regla")
+        tap("Aplicar")
+        compose.waitUntil(15000) { runBlocking { library.playlistPolicy(pid) }.mode == CopyMode.ORDER }
+        see("Suena: Primero Teléfono")
+        scrollTo("Un Millón de Años Luz")
+        tapAction("Opciones de la copia de Dropbox")
+        tap("Usar esta en esta playlist")
+        compose.waitUntil(15000) { runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playlistItemEntities(pid) }.any { it.pinInstance != null } }
+        compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription("fijada en esta playlist", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        shot("69-playlist-fijada")
+        // Al reproducir, la fijada manda: Dropbox aunque la regla diga el teléfono primero.
+        val pinned = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.playablesOf(listOf(million), library.playlistPolicy(pid), mapOf(million to library.dao.playlistItemEntities(pid).first { it.pinInstance != null }.pinInstance!!)) }
+        assertEquals(SourceKind.DROPBOX, pinned.single().copy?.sourceKind)
     }
 
     /** Reproductor E (D-121) con una cola cargada (sin el motor): datos de la copia, paneles, cola editable y ruta de señal. */
@@ -665,8 +747,10 @@ class AppScreensTest {
         see("DESPUÉS, DE CANCIÓN ANIMAL")
         shot("21-cola")
         // Bajar la segunda: queda tercera (la cola se edita sin motor porque no está sonando)
+        scrollTo("Un Millón de Años Luz")   // el selector de calidad de la cola (D-147) deja las filas más abajo
         compose.onNodeWithContentDescription("Bajar Un Millón de Años Luz").performClick()
         compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
+        scrollTo("De Música Ligera")
         compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
         compose.waitUntil(5000) { idleMain(); player.queue.size == 2 }
         library.lyrics.online = false
@@ -836,6 +920,71 @@ class AppScreensTest {
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Información").assertExists()
         shot("64-menu-cancion-buscar")
+    }
+
+    /**
+     * Calidades de descarga (D-148): el diálogo al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
+     * (la calidad por defecto, lo descargado por calidad y "Convertir lo descargado") y la línea de la playlist.
+     */
+    @Test fun downloadQualityScreens() {
+        val library = sampleLibrary()
+        library.converter = null
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.allTracks().first().sortedBy { it.number }.map { it.id } }
+        runBlocking { library.playlists.create("Para el auto", ids) }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca")
+        tap("Álbumes")
+        scrollTo("Canción Animal")
+        tap("Canción Animal")
+        tap("Descargar")
+        see("Descargar el álbum")
+        see("Intermedia")
+        see("Bajo espacio")
+        seeSome("3 canciones por bajar")
+        shot("70-descargar-calidad")
+        tap("Bajo espacio")
+        val confirm = compose.onAllNodes(hasText("Descargar") and hasClickAction())
+        confirm[confirm.fetchSemanticsNodes().size - 1].performClick()
+        compose.waitForIdle()
+        // Se pusieron en la cola (aquí no hay Dropbox de verdad: se dan por bajadas en Máxima a mano).
+        compose.waitUntil(15000) { library.downloads.state.value.let { it.queued > 0 || it.failed > 0 } }
+        compose.waitUntil(30000) { library.downloads.state.value.queued == 0 }
+        val cache = compose.activity.cacheDir
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.allTracks().first().forEach { t ->
+                val i = library.dao.instancesOf(t.id).first()
+                val f = java.io.File(cache, "dl-${i.id}.flac").apply { writeBytes(ByteArray(1000)) }
+                library.dao.insertOffline(app.nimbeat.library.db.OfflineEntity(i.id, f.path, i.rev, f.length(), 0, quality = "max"))
+            }
+        }
+        back()
+
+        // La playlist: cuántas hay descargadas y en qué calidad.
+        tap("Playlists")
+        scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
+        tap("Para el auto")
+        seeSome("Descargadas 3 de 3"); seeSome("Máxima · por defecto")
+        shot("71-playlist-descargas")
+        back()
+
+        // Ajustes › Descargas: elegir Bajo espacio ofrece pasar lo descargado.
+        tab("Tú")
+        val node = hasText("Almacenamiento") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(node)
+        compose.onAllNodes(node)[0].performClick()
+        compose.waitForIdle()
+        see("Calidad de las descargas")
+        tap("Bajo espacio")
+        assertEquals(app.nimbeat.library.DownloadQuality.LOW, library.downloadQuality)
+        seeSome("Opus 160 kbps")
+        scrollTo("Convertir lo descargado a Bajo espacio")
+        shot("72-ajustes-descargas")
+        tap("Convertir lo descargado a Bajo espacio")
+        see("¿Pasar todo a Bajo espacio?")
+        shot("73-convertir-descargas")
+        tap("Cancelar")
     }
 
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */

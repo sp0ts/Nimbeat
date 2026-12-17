@@ -3,6 +3,7 @@ package app.nimbeat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -210,10 +211,13 @@ fun SwitchLine(title: String, help: String?, checked: Boolean, onChange: (Boolea
 
 /** Botón de texto en el color del acento (Actualizar, Opciones, Vaciar caché…). */
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, color: Color = Nb.accent, enabled: Boolean = true) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun TextAction(text: String, onClick: () -> Unit, color: Color = Nb.accent, enabled: Boolean = true, onLongClick: (() -> Unit)? = null) {
     val on = enabled && LocalEnabled.current
     Box(
-        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = on, role = Role.Button, onClick = onClick)
+        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+            .then(if (onLongClick == null) Modifier.clickable(enabled = on, role = Role.Button, onClick = onClick)
+                else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = "Más formas de reproducir", onLongClick = onLongClick, onClick = onClick))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) color else color.copy(alpha = 0.4f)) }

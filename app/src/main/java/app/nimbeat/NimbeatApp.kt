@@ -25,7 +25,7 @@ class NimbeatApp : Application() {
         Library(this, BuildConfig.DROPBOX_APP_KEY, userAgent = "Nimbeat/${BuildConfig.VERSION_NAME} (Android music player)",
             // Claves de cliente de Tidal (D-132): llegan al compilar desde local.properties o los secretos de la CI; sin ellas, no hay Tidal.
             tidalKeys = app.nimbeat.library.tidal.TidalKeys(BuildConfig.TIDAL_DEVICE_CLIENT_ID, BuildConfig.TIDAL_DEVICE_CLIENT_SECRET,
-                BuildConfig.TIDAL_PKCE_CLIENT_ID, BuildConfig.TIDAL_PKCE_CLIENT_SECRET))
+                BuildConfig.TIDAL_PKCE_CLIENT_ID, BuildConfig.TIDAL_PKCE_CLIENT_SECRET)).also { it.converter = EngineConverter }
     }
     val ui: UiSettings by lazy { UiSettings(this) }
     /** La prueba de la salida directa del teléfono (D-137). */
@@ -33,7 +33,8 @@ class NimbeatApp : Application() {
     /** Revisión de MQA en segundo plano (D-145). */
     val mqaScan by lazy { MqaScan(this, library, MainScope()) }
     val player: Player by lazy { Player(this).also { it.openRemote = library::open; it.directLink = library::directLink
-        it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) } } }
+        it.loadAnalysisFn = library::analysisOf; it.saveAnalysisFn = { a -> library.saveAnalysis(a) }
+        it.alternativeFn = library::alternative; it.resolveFn = library::resolve } }
 
     override fun onCreate() {
         super.onCreate()
@@ -116,5 +117,31 @@ class NimbeatApp : Application() {
             }
             library.recordPlay(p)
         }
+    }
+}
+
+/**
+ * Las calidades de descarga (D-148): el motor convierte en el teléfono a FLAC 16 bits (Intermedia) u Opus 160 kbps
+ * (Bajo espacio). Devuelve el formato que quedó, como "FLAC 16/48" u "Opus 160".
+ */
+object EngineConverter : app.nimbeat.library.AudioConverter {
+    override suspend fun convert(input: java.io.File, output: java.io.File, quality: app.nimbeat.library.DownloadQuality,
+                                 tags: Map<String, String>): String = withContext(Dispatchers.Default) {
+        val target = if (quality == app.nimbeat.library.DownloadQuality.LOW) app.nimbeat.engine.Transcoder.OPUS160
+                     else app.nimbeat.engine.Transcoder.FLAC16
+        val json = android.os.ParcelFileDescriptor.open(input, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            app.nimbeat.engine.Transcoder().use { t ->
+                kotlinx.coroutines.coroutineScope {
+                    // Si se cancela la descarga, el motor corta la conversión y borra el archivo a medias.
+                    val watch = launch { try { kotlinx.coroutines.awaitCancellation() } finally { t.cancel() } }
+                    try { t.run(pfd.fd, output.path, target, tags) } finally { watch.cancel() }
+                }
+            }
+        }
+        val o = org.json.JSONObject(json)
+        if (o.has("error")) throw java.io.IOException("No se pudo convertir: ${o.getString("error")}")
+        if (o.optString("format").equals("opus", ignoreCase = true)) "Opus 160"
+        else "FLAC ${o.optInt("bits", 16)}/" + (o.optInt("rate") / 1000.0).let { k ->
+            if (k == Math.floor(k)) k.toInt().toString() else ("%.1f".format(java.util.Locale.ROOT, k)).replace('.', ',') }
     }
 }
