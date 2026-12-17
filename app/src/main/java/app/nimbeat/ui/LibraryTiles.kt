@@ -114,8 +114,8 @@ internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: 
 }
 
 /** Filtro por calidad de la Biblioteca (D-127). */
-internal enum class QualityFilter(val label: String) {
-    ALL("Todo"), HIRES("Hi-Res"), DSD("DSD"), CD("Calidad CD");
+internal enum class QualityFilter(@androidx.annotation.StringRes val label: Int) {
+    ALL(app.nimbeat.R.string.search_scope_all), HIRES(app.nimbeat.R.string.quality_hires), DSD(app.nimbeat.R.string.quality_dsd), CD(app.nimbeat.R.string.quality_cd);
     fun accepts(rate: Int, bits: Int, dsd: Boolean) = when (this) {
         ALL -> true
         HIRES -> hiRes(rate, bits, dsd)
@@ -127,8 +127,8 @@ internal enum class QualityFilter(val label: String) {
 @Composable
 internal fun QualityFilters(quality: QualityFilter, offline: Boolean, onQuality: (QualityFilter) -> Unit, onOffline: () -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QualityFilter.entries.forEach { q -> Chip(q.label, quality == q) { onQuality(q) } }
-        Chip("Sin conexión", offline, onOffline)
+        QualityFilter.entries.forEach { q -> Chip(androidx.compose.ui.res.stringResource(q.label), quality == q) { onQuality(q) } }
+        Chip(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.lib_offline_title), offline, onOffline)
     }
 }
 

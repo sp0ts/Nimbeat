@@ -1,5 +1,8 @@
 package app.nimbeat.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.R
 import android.content.Context
 import androidx.compose.foundation.layout.heightIn
 import kotlinx.coroutines.launch
@@ -148,11 +151,11 @@ internal object LibraryJump {
     var view by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
 
-private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
+private enum class Tab(@androidx.annotation.StringRes val label: Int) { ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), FOLDERS(R.string.lib_folders), PLAYLISTS(R.string.lib_playlists) }
 
-private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Título"), YEAR("Año"), ADDED("Agregados recientemente") }
-private enum class SongSort(val label: String) { TITLE("Título"), ARTIST("Artista"), ALBUM("Álbum"), ADDED("Agregadas recientemente") }
-private enum class ArtistSort(val label: String) { NAME("Nombre"), TRACKS("Más canciones") }
+private enum class AlbumSort(@androidx.annotation.StringRes val label: Int) { ARTIST(R.string.sort_artist), TITLE(R.string.sort_title), YEAR(R.string.sort_year), ADDED(R.string.sort_added_albums) }
+private enum class SongSort(@androidx.annotation.StringRes val label: Int) { TITLE(R.string.sort_title), ARTIST(R.string.sort_artist), ALBUM(R.string.sort_album), ADDED(R.string.sort_added_songs) }
+private enum class ArtistSort(@androidx.annotation.StringRes val label: Int) { NAME(R.string.sort_name), TRACKS(R.string.sort_most_songs) }
 
 /** Las páginas de la biblioteca: muestra la de arriba de la pila; "atrás" lo resuelve la navegación (D-134). */
 @Composable
@@ -244,7 +247,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }
     val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
 
-    if (newPlaylist) NameDialog("Nueva playlist", "", "Crear", { name ->
+    if (newPlaylist) NameDialog(stringResource(R.string.new_playlist), "", stringResource(R.string.create), { name ->
         newPlaylist = false
         uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) }
     }, { newPlaylist = false })
@@ -276,7 +279,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
+            item(key = "title", span = { GridItemSpan(maxLineSpan) }) { ScreenTitle(stringResource(R.string.tab_library), pluralStringResource(R.plurals.songs, count, thousands(count))) }
             if (known.isNotEmpty()) {
                 full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
                 // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
@@ -292,51 +295,51 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
 
             // Estados: escaneando, reagrupando, sin conexión, errores (3b).
             scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
-            if (regrouping) full { Banner("Reorganizando la biblioteca con las opciones nuevas… (sin volver a escanear)", Nb.accent) }
+            if (regrouping) full { Banner(stringResource(R.string.lib_regrouping), Nb.accent) }
             val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
             if (!online && cloudShown) full {
                 NbCard(spacing = 8.dp, padding = 14.dp) {
-                    Text("Sin conexión", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
-                    Text("Lo de la nube que no está descargado no va a sonar hasta que vuelva la red.", fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                    if (!onlyOffline) Actions { TextAction("Ver solo lo disponible", { onlyOffline = true }) }
+                    Text(stringResource(R.string.lib_offline_title), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
+                    Text(stringResource(R.string.lib_offline_body), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+                    if (!onlyOffline) Actions { TextAction(stringResource(R.string.lib_only_available), { onlyOffline = true }) }
                 }
             }
             known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
                 full {
                     NbCard(spacing = 6.dp, padding = 14.dp) {
-                        Text("${s.name}: no se pudo actualizar", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
+                        Text(stringResource(R.string.lib_source_failed, s.name), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
                         Text(s.lastError.orEmpty(), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
                         Actions {
-                            TextAction("Reintentar", { library.scan(s.id) })
-                            TextAction("Fuentes", onSources)
+                            TextAction(stringResource(R.string.retry), { library.scan(s.id) })
+                            TextAction(stringResource(R.string.sources), onSources)
                         }
                     }
                 }
             }
 
             if (known.isEmpty()) {
-                full { EmptyCard("La biblioteca está vacía", "Agrega una carpeta del teléfono, tu Dropbox o tu cuenta de Tidal en Ajustes › Fuentes y cuentas.", "Agregar música", onSources) }
+                full { EmptyCard(stringResource(R.string.lib_empty_title), stringResource(R.string.lib_empty_body), stringResource(R.string.add_music), onSources) }
                 return@LazyVerticalGrid
             }
             if (count == 0 && scanning == null) {
-                full { EmptyCard("Todavía no hay canciones", "Las fuentes no tienen archivos de audio o falta actualizarlas.", "Ver fuentes", onSources) }
+                full { EmptyCard(stringResource(R.string.lib_no_songs_title), stringResource(R.string.lib_no_songs_body), stringResource(R.string.lib_see_sources), onSources) }
                 return@LazyVerticalGrid
             }
-            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) { Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] }) }
+            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) { Segmented(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] }) }
             if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
             when (tab) {
                 Tab.ALBUMS -> {
                     full {
-                        Toolbar(AlbumSort.entries.map { it.label }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
+                        Toolbar(AlbumSort.entries.map { stringResource(it.label) }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
                         }
                     }
-                    if (shownAlbums.isEmpty()) full { NoneText(if (scanning != null) "Los álbumes aparecen a medida que se leen." else "Ningún álbum con este filtro.") }
+                    if (shownAlbums.isEmpty()) full { NoneText(stringResource(if (scanning != null) R.string.lib_albums_loading else R.string.lib_no_albums_filter)) }
                     items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
                 }
                 Tab.ARTISTS -> {
                     full {
-                        Toolbar(ArtistSort.entries.map { it.label }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
-                            Text(plural(artists.size, "artista", "artistas") + (if (ui.artistsPerTrack) " · de cada canción" else " · del álbum"), fontSize = 12.sp, color = Nb.muted,
+                        Toolbar(ArtistSort.entries.map { stringResource(it.label) }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
+                            Text(pluralStringResource(R.plurals.artists, artists.size, thousands(artists.size)) + " · " + stringResource(if (ui.artistsPerTrack) R.string.lib_artists_per_track else R.string.lib_artists_per_album), fontSize = 12.sp, color = Nb.muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -344,13 +347,13 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 }
                 Tab.SONGS -> {
                     full {
-                        Toolbar(SongSort.entries.map { it.label }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
+                        Toolbar(SongSort.entries.map { stringResource(it.label) }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
                         }
                     }
                     if (shownSongs.isNotEmpty()) full {
                         Actions {
-                            TextAction("Reproducir todo", { actions.play(shownSongs.map { it.id }, 0, false) })
-                            TextAction("Aleatorio", { actions.play(shownSongs.map { it.id }, 0, true) })
+                            TextAction(stringResource(R.string.play_all), { actions.play(shownSongs.map { it.id }, 0, false) })
+                            TextAction(stringResource(R.string.shuffle), { actions.play(shownSongs.map { it.id }, 0, true) })
                         }
                     }
                     items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
@@ -362,20 +365,20 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
                 Tab.FOLDERS -> {
                     if (src == 0L) {
-                        full { NoneText("Cada fuente tiene sus carpetas:") }
+                        full { NoneText(stringResource(R.string.lib_folders_each)) }
                         items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, plural(s.files, "archivo", "archivos"), color = kindColor(s.kind)) {
+                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, pluralStringResource(R.plurals.files, s.files, thousands(s.files)), color = kindColor(s.kind)) {
                                 actions.open(Page.Folder(s.id, "", s.name))
                             }
                         }
                     } else if (tidalShown) {
-                        full { NoneText("Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.") }
+                        full { NoneText(stringResource(R.string.lib_no_folders_tidal)) }
                     } else if (known.firstOrNull { it.id == src }?.kind in SourceKind.SERVERS) {
-                        full { NoneText("El servidor ordena su música por álbumes, artistas y playlists; aquí no hay carpetas.") }
+                        full { NoneText(stringResource(R.string.lib_no_folders_server)) }
                     } else {
                         val children = childFolders(folders, "")
                         items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
-                            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
+                            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
                                 actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
                             }
                         }
@@ -397,11 +400,11 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    listOfNotNull("Biblioteca", where?.name, java.text.NumberFormat.getIntegerInstance().format(if (where == null) count else where.files)).joinToString(" · "),
+                    listOfNotNull(stringResource(R.string.tab_library), where?.name, thousands(if (where == null) count else where.files)).joinToString(" · "),
                     fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                Segmented(Tab.entries.map { it.label }, tab.ordinal, { tab = Tab.entries[it] })
+                Segmented(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] })
             }
         }
         FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd))
@@ -486,15 +489,15 @@ private fun LibrarySelector(
 @Composable
 private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists: Int, sources: Int) {
     // Una línea en vez de una tarjeta (D-160): las pastillas de arriba ya dicen qué fuente es; aquí, cuánto y dónde.
-    val counts = plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " +
-        plural(albums, "álbum", "álbumes") + " · " + plural(artists, "artista", "artistas")
+    val counts = pluralStringResource(if (source == null) R.plurals.songs else R.plurals.files, songs, thousands(songs)) + " · " +
+        pluralStringResource(R.plurals.albums, albums, thousands(albums)) + " · " + pluralStringResource(R.plurals.artists, artists, thousands(artists))
     val where = when {
-        source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
-        source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
-        source.kind == SourceKind.TIDAL -> "Tu cuenta de Tidal · streaming"
+        source == null -> if (sources == 1) stringResource(R.string.lib_one_source) else stringResource(R.string.lib_merges_sources, sources)
+        source.kind == SourceKind.LOCAL -> stringResource(R.string.lib_on_phone, source.root.substringAfterLast(':').ifEmpty { source.root })
+        source.kind == SourceKind.TIDAL -> stringResource(R.string.lib_tidal_account)
         source.kind in SourceKind.SERVERS -> kindName(source.kind) + " · " + source.root.substringAfter("://")
-        source.kind in SourceKind.NETWORK -> "En la red · " + source.root
-        else -> "En la nube · " + source.root.ifEmpty { "/" }
+        source.kind in SourceKind.NETWORK -> stringResource(R.string.lib_on_network, source.root)
+        else -> stringResource(R.string.lib_in_cloud, source.root.ifEmpty { "/" })
     }
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(counts, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -886,7 +889,7 @@ private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions
         item { SubpageHeader(page.title.ifEmpty { "/" }, onBack, subtitle = page.path.ifEmpty { null }) }
         items(children.size) { i ->
             val (path, files) = children[i]
-            FolderLine(path.substringAfterLast('/'), plural(files, "archivo", "archivos"), color = Nb.phone) {
+            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = Nb.phone) {
                 actions.open(Page.Folder(page.sourceId, path, path.substringAfterLast('/')))
             }
         }

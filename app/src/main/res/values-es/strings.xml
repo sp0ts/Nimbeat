@@ -142,4 +142,62 @@
     <string name="search_kind_song">Canción</string>
     <string name="see_less">Ver menos</string>
     <string name="see_all_n">Ver todo (%1$d)</string>
+    <!-- Biblioteca (E9) -->
+    <string name="lib_albums">Álbumes</string>
+    <string name="lib_artists">Artistas</string>
+    <string name="lib_songs">Canciones</string>
+    <string name="lib_folders">Carpetas</string>
+    <string name="lib_playlists">Playlists</string>
+    <string name="sort_artist">Artista</string>
+    <string name="sort_title">Título</string>
+    <string name="sort_year">Año</string>
+    <string name="sort_album">Álbum</string>
+    <string name="sort_name">Nombre</string>
+    <string name="sort_most_songs">Más canciones</string>
+    <string name="sort_added_albums">Agregados recientemente</string>
+    <string name="sort_added_songs">Agregadas recientemente</string>
+    <string name="new_playlist">Nueva playlist</string>
+    <string name="create">Crear</string>
+    <string name="lib_regrouping">Reorganizando la biblioteca con las opciones nuevas… (sin volver a escanear)</string>
+    <string name="lib_offline_title">Sin conexión</string>
+    <string name="lib_offline_body">Lo de la nube que no está descargado no va a sonar hasta que vuelva la red.</string>
+    <string name="lib_only_available">Ver solo lo disponible</string>
+    <string name="lib_source_failed">%1$s: no se pudo actualizar</string>
+    <string name="retry">Reintentar</string>
+    <string name="sources">Fuentes</string>
+    <string name="lib_empty_title">La biblioteca está vacía</string>
+    <string name="lib_empty_body">Agrega una carpeta del teléfono, tu Dropbox o tu cuenta de Tidal en Tú › Fuentes.</string>
+    <string name="lib_no_songs_title">Todavía no hay canciones</string>
+    <string name="lib_no_songs_body">Las fuentes no tienen archivos de audio o falta actualizarlas.</string>
+    <string name="lib_see_sources">Ver fuentes</string>
+    <string name="lib_albums_loading">Los álbumes aparecen a medida que se leen.</string>
+    <string name="lib_no_albums_filter">Ningún álbum con este filtro.</string>
+    <string name="lib_artists_per_track">de cada canción</string>
+    <string name="lib_artists_per_album">del álbum</string>
+    <string name="play_all">Reproducir todo</string>
+    <string name="shuffle">Aleatorio</string>
+    <string name="lib_folders_each">Cada fuente tiene sus carpetas:</string>
+    <string name="lib_no_folders_tidal">Tidal no tiene carpetas: su música se ordena por álbumes, artistas y playlists.</string>
+    <string name="lib_no_folders_server">El servidor ordena su música por álbumes, artistas y playlists; aquí no hay carpetas.</string>
+    <string name="lib_one_source">Una fuente</string>
+    <string name="lib_merges_sources">Une %1$d fuentes; las canciones repetidas aparecen una vez.</string>
+    <string name="lib_on_phone">En el teléfono · %1$s</string>
+    <string name="lib_tidal_account">Tu cuenta de Tidal · streaming</string>
+    <string name="lib_on_network">En la red · %1$s</string>
+    <string name="lib_in_cloud">En la nube · %1$s</string>
+    <string name="quality_hires">Hi-Res</string>
+    <string name="quality_dsd">DSD</string>
+    <string name="quality_cd">Calidad CD</string>
+    <plurals name="files">
+        <item quantity="one">%1$s archivo</item>
+        <item quantity="other">%1$s archivos</item>
+    </plurals>
+    <plurals name="albums">
+        <item quantity="one">%1$s álbum</item>
+        <item quantity="other">%1$s álbumes</item>
+    </plurals>
+    <plurals name="artists">
+        <item quantity="one">%1$s artista</item>
+        <item quantity="other">%1$s artistas</item>
+    </plurals>
 </resources>
