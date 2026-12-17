@@ -80,7 +80,7 @@ fun MiniProgress(progress: Float, modifier: Modifier = Modifier) {
 fun MiniPlayer(
     artPath: String?, title: String, artist: String, progress: Float, outputIcon: ImageVector, outputName: String,
     qualityColor: Color, playing: Boolean, onTogglePlay: () -> Unit, onClick: () -> Unit, onOutputClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    outputDescription: String = outputName, modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Box(modifier.fillMaxWidth().nbShadow(NbShadows.mini, shape).clip(shape).nbGlass(shape)) {
@@ -95,7 +95,7 @@ fun MiniPlayer(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            OutputChip(outputIcon, outputName, qualityColor, onClick = onOutputClick)
+            OutputChip(outputIcon, outputName, qualityColor, onClick = onOutputClick, contentDescription = outputDescription)
             Box(Modifier.size(44.dp).clip(CircleShape).background(Nb.primary)
                 .clickable(role = Role.Button, onClick = onTogglePlay), contentAlignment = Alignment.Center) {
                 Icon(if (playing) TransportIcons.Pause else TransportIcons.Play, if (playing) "Pause" else "Play", tint = Nb.onPrimary,
@@ -115,7 +115,7 @@ private fun NavButton(item: NavItem, selected: Boolean, onClick: () -> Unit, mod
     val shape = RoundedCornerShape(if (rail) 20.dp else 26.dp)
     val contentColor = if (selected) Nb.onPrimary else Nb.muted
     Box(modifier.height(if (rail) 64.dp else 52.dp).clip(shape).background(if (selected) Nb.primary else Color.Transparent)
-        .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+        .selectable(selected = selected, role = Role.Tab, onClick = onClick).semantics { contentDescription = item.label },
         contentAlignment = Alignment.Center) {
         if (rail) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

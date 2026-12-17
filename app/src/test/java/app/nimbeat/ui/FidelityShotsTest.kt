@@ -136,7 +136,11 @@ class FidelityShotsTest {
      */
     private fun see(text: String, retry: (() -> Unit)? = null) {
         if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
-        compose.onNodeWithText(text).assertIsDisplayed()
+        // El mini muestra título y artista: el mismo texto puede estar en la pantalla y en el mini.
+        val nodes = compose.onAllNodesWithText(text)
+        if ((0 until nodes.fetchSemanticsNodes().size).none { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) {
+            throw AssertionError("No se ve \"$text\"")
+        }
     }
 
     private fun waitText(text: String): Boolean {
@@ -258,7 +262,7 @@ class FidelityShotsTest {
         // Reproduciendo cubre el menú (D-153): se cierra como lo haría una persona.
         if (compose.onAllNodes(hasTestTag("menu")).fetchSemanticsNodes().isEmpty() &&
             compose.onAllNodes(hasContentDescription("Close Now playing")).fetchSemanticsNodes().isNotEmpty()) tapDesc("Close Now playing")
-        compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
+        compose.onNode((hasText(label) or hasContentDescription(label)) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
         compose.waitForIdle()
     }
 
@@ -442,6 +446,26 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
+    private fun captureTablet(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            step("$prefix-rail") {
+                waitFor { compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 300)
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
 }

@@ -29,7 +29,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F1 | Tokens, malla, tipografía, colores por fuente | Hecha (2026-12-17) |
 | F2 | Íconos | Hecha (2026-12-17) |
 | F3 | Componentes | Hecha (2026-12-17) |
-| F4 | Barra, riel y minirreproductor (punto de control 1) | Pendiente |
+| F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Pendiente |
 | F6 | Library y sus páginas | Pendiente |
 | F7 | Reproduciendo (punto de control 2) | Pendiente |
@@ -87,6 +87,14 @@ Decisión: D-179.
 `fidelidad/laminas/etapa-03/components-{light,dark}.jpg`. Los componentes de gesto/estructura que dependen de una
 pantalla (`CollapsingLibraryHeader`, `FastScroller`, `PlayerHeader`, `Seek`, `SignalPath`, `CopyLine`,
 `ProfileLine`) se terminan con ella en F6/F7. Decisión: D-180.
+
+**Fidelidad · F4 (2026-12-17).** `RootScreen` usa `PillNavBar` (cuatro destinos, 52 de alto, radio 26; la elegida
+rellena de tinta con su nombre y las otras solo ícono con descripción accesible) y `NavRail` desde ≥ 700 dp
+(ancho 84, botones de 64 con nombre). El `MiniPlayer` nuevo muestra portada cuadrada de 44 con radio 12, título y
+artista del prototipo, chip de salida de 44 con ícono según el tipo (USB/DAC, Bluetooth, cable, altavoz o Cast),
+play/pausa de 44 y progreso de 2. En tableta el mini se limita a 560; en teléfono va de 12 a 12. Sin cola se
+mantiene el aviso y el botón de aleatorio dentro de la forma nueva. Láminas: `fidelidad/laminas/etapa-04/`.
+Decisiones: D-181. **Punto de control 1: no se avanza a F5 hasta la aprobación del usuario.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

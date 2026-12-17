@@ -50,6 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.player.Player
+import app.nimbeat.ui.components.MiniPlayer as AmbientMiniPlayer
+import app.nimbeat.ui.components.NavItem
+import app.nimbeat.ui.components.NavRail
+import app.nimbeat.ui.components.PillNavBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import app.nimbeat.R
@@ -295,7 +299,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     AmbientBackground(Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
-        val rail = maxWidth >= 600.dp
+        val rail = maxWidth >= 700.dp
         val content: @Composable () -> Unit = {
             when (nav.tab) {
                 MainTab.HOME -> tabState.SaveableStateProvider("home") { HomeScreen(library, player, nav, actions, ui) }
@@ -325,14 +329,18 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 if (!overlay) SideRail(nav.tab, nav::select)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
-                    if (!overlay) Box(Modifier.navigationBarsPadding()) { MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) } }
+                    if (!overlay) Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                        MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                    }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding()) { content() }
                 if (!overlay) {
-                    MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                    Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                        MiniPlayer(player, { nav.outputPicker = true }) { nav.select(MainTab.PLAYING) }
+                    }
                     BottomBar(nav.tab, nav::select)
                 } else Spacer(Modifier.navigationBarsPadding())
             }
@@ -353,27 +361,23 @@ internal fun trackOf(p: app.nimbeat.library.Playable) =
 /** El menú como riel vertical, para tableta y horizontal (3d, D-153). */
 @Composable
 internal fun SideRail(current: MainTab, onSelect: (MainTab) -> Unit) {
-    Row(Modifier.fillMaxHeight().background(Nb.surface.copy(alpha = 0.7f))) {
-        Column(
-            Modifier.fillMaxHeight().width(88.dp).statusBarsPadding().navigationBarsPadding().testTag("menu"),
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MainTab.entries.filter { it.inMenu }.forEach { t -> TabButton(t, t == current, Modifier.fillMaxWidth().height(64.dp)) { onSelect(t) } }
-        }
-        Box(Modifier.fillMaxHeight().width(1.dp).background(Nb.line))
+    val tabs = MainTab.entries.filter { it.inMenu }
+    val items = tabs.map { NavItem(stringResource(it.label), it.icon) }
+    Box(
+        Modifier.fillMaxHeight().width(96.dp).statusBarsPadding().navigationBarsPadding()
+            .padding(start = 12.dp, top = 42.dp, bottom = 12.dp),
+    ) {
+        NavRail(items, tabs.indexOf(current), { onSelect(tabs[it]) }, Modifier.fillMaxHeight().testTag("menu"))
     }
 }
 
-/** Menú flotante en píldora (Ambient, D-150 y D-153). */
+/** Menú flotante en píldora (Ambient, D-150 y D-153; F4: PillNavBar del prototipo). */
 @Composable
 internal fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
-    val shape = RoundedCornerShape(32.dp)
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).height(64.dp)
-            .clip(shape).background(Nb.surface.copy(alpha = 0.94f), shape).border(1.dp, Nb.line, shape).testTag("menu"),
-    ) {
-        MainTab.entries.filter { it.inMenu }.forEach { t -> TabButton(t, t == current, Modifier.weight(1f).fillMaxSize()) { onSelect(t) } }
-    }
+    val tabs = MainTab.entries.filter { it.inMenu }
+    val items = tabs.map { NavItem(stringResource(it.label), it.icon) }
+    PillNavBar(items, tabs.indexOf(current), { onSelect(tabs[it]) },
+        Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 14.dp).testTag("menu"))
 }
 
 @Composable
@@ -400,37 +404,50 @@ private fun TabButton(t: MainTab, on: Boolean, modifier: Modifier, onClick: () -
  */
 @Composable
 internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(28.dp)
-    val pill = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(shape)
-        .background(Nb.surface.copy(alpha = 0.94f), shape).border(1.dp, Nb.line, shape)
     val t = player.current
     if (t == null) {
+        val shape = RoundedCornerShape(24.dp)
+        val idle = stringResource(R.string.mini_idle)
+        val openLabel = stringResource(R.string.open_playing)
         Row(
-            pill.clickable(onClickLabel = stringResource(R.string.open_playing), onClick = onOpen).testTag("miniplayer").padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("miniplayer").clip(shape).nbGlass(shape)
+                .clickable(onClickLabel = openLabel, onClick = onOpen).padding(7.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(LineIcons.Shuffle, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
-            Text(stringResource(R.string.mini_idle), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Nb.chip), contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Shuffle, null, tint = Nb.soft, modifier = Modifier.size(20.dp))
+            }
+            Text(idle, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Nb.primary)
+                .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen), contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Shuffle, openLabel, tint = Nb.onPrimary, modifier = Modifier.size(18.dp))
+            }
         }
         return
     }
     val m = player.meta[t.uri] ?: t.tags
-    Row(
-        pill.clickable(onClickLabel = stringResource(R.string.open_playing), onClick = onOpen).testTag("miniplayer").padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ArtImage(t.artPath, Modifier.size(44.dp), corner = 22.dp)
-        Column(Modifier.weight(1f)) {
-            Text(m?.title ?: t.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(m?.artist, m?.album).joinToString(" · ").ifEmpty { t.folder },
-                color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        SoundChip(player, onPicker)
-        val playingNow = player.playing && !player.paused
-        IconTap(if (playingNow) TransportIcons.Pause else TransportIcons.Play, stringResource(if (playingNow) R.string.pause else R.string.play),
-            { if (!player.busy) player.togglePause() })
+    val duration = player.durationOf(player.index) ?: 0.0
+    val progress = if (duration > 0.0) (player.positionSeconds() / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val local = player.localOutputs.firstOrNull { it.key == player.localKey }
+    val outputIcon = when {
+        player.target != null -> LineIcons.Cast
+        local?.kind == Player.LocalKind.USB || player.localKey.startsWith("usb:") -> LineIcons.Dac
+        local?.kind == Player.LocalKind.BLUETOOTH -> LineIcons.Bluetooth
+        local?.kind == Player.LocalKind.WIRED -> LineIcons.Volume
+        else -> LineIcons.Speaker
     }
+    val outputName = player.target?.let(player::nameOf) ?: player.deviceLabel
+    val level = player.path?.level
+    val dot = level?.tone?.let(::toneColor) ?: Nb.muted
+    val outputDescription = stringResource(R.string.sound_chip, outputName) + (level?.let { ", ${it.label}" } ?: "")
+    val playingNow = player.playing && !player.paused
+    AmbientMiniPlayer(
+        artPath = t.artPath, title = m?.title ?: t.name, artist = m?.artist ?: t.folder, progress = progress,
+        outputIcon = outputIcon, outputName = outputName, qualityColor = dot, playing = playingNow,
+        onTogglePlay = { if (!player.busy) player.togglePause() }, onClick = onOpen, onOutputClick = onPicker,
+        outputDescription = outputDescription, modifier = Modifier.widthIn(max = 560.dp).testTag("miniplayer"),
+    )
 }
 
 /**

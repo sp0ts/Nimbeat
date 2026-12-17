@@ -132,7 +132,11 @@ class AppScreensTest {
      */
     private fun see(text: String, retry: (() -> Unit)? = null) {
         if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
-        compose.onNodeWithText(text).assertIsDisplayed()
+        // El mini muestra título y artista: el mismo texto puede estar en la pantalla y en el mini.
+        val nodes = compose.onAllNodesWithText(text)
+        if ((0 until nodes.fetchSemanticsNodes().size).none { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) {
+            throw AssertionError("No se ve \"$text\"")
+        }
     }
 
     private fun waitText(text: String): Boolean {
@@ -243,7 +247,7 @@ class AppScreensTest {
         // Reproduciendo cubre el menú (D-153): se cierra como lo haría una persona.
         if (compose.onAllNodes(hasTestTag("menu")).fetchSemanticsNodes().isEmpty() &&
             compose.onAllNodes(hasContentDescription("Cerrar Reproduciendo")).fetchSemanticsNodes().isNotEmpty()) tapDesc("Cerrar Reproduciendo")
-        compose.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
+        compose.onNode((hasText(label) or hasContentDescription(label)) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
         compose.waitForIdle()
     }
 
@@ -1005,7 +1009,12 @@ class AppScreensTest {
         tap("Start listening")
         assertEquals(true, ui.setupDone)
         // E9: el menú y el minirreproductor también en inglés.
-        see("Home"); see("Library"); see("Search"); see("You")
+        // F4: el nombre visible queda solo en la pestaña elegida; las demás conservan su descripción accesible.
+        see("Home")
+        for (label in listOf("Library", "Search", "You")) {
+            check(compose.onAllNodes(hasContentDescription(label) and hasAnyAncestor(hasTestTag("menu")))
+                .fetchSemanticsNodes().isNotEmpty()) { "Falta la pestaña accesible $label" }
+        }
         seeSome("Nothing playing")
         shot("86-menu-en-ingles")
         ui.changeThemeMode(ThemeMode.SYSTEM)
