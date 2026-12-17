@@ -187,9 +187,9 @@ private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptio
 
 private fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != true && when (s.kind) {
     SourceKind.DROPBOX -> s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT
-    SourceKind.TIDAL -> (scan?.detail ?: s.lastError)?.contains("caducó") == true
+    SourceKind.TIDAL -> (scan?.detail ?: s.lastError)?.let { it.contains("caducó") || it.contains("expired") } == true
     in SourceKind.SERVERS -> (scan?.detail ?: s.lastError) == app.nimbeat.library.server.Servers.RECONNECT ||
-        (scan?.phase == ScanState.Phase.ERROR || s.lastError != null) && (scan?.detail ?: s.lastError).orEmpty().contains("clave", true)
+        (scan?.phase == ScanState.Phase.ERROR || s.lastError != null) && (scan?.detail ?: s.lastError).orEmpty().let { it.contains("clave", true) || it.contains("password", true) }
     in SourceKind.NETWORK -> (scan?.phase == ScanState.Phase.ERROR || s.lastError != null) &&
         (scan?.detail ?: s.lastError).orEmpty().let { it.contains("clave", true) || it.contains("huella", true) }
     else -> false
@@ -291,7 +291,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
             Column(Modifier.padding(top = 6.dp)) {
                 Actions {
                     TextAction(if (confirm) str(R.string.confirm_remove) else str(R.string.sources_remove), { if (confirm) library.remove(s.id) else confirm = true }, color = Nb.danger)
-                    if (confirm) TextAction("No", { confirm = false })
+                    if (confirm) TextAction(str(R.string.no), { confirm = false })
                 }
                 Text(str(R.string.sources_remove_note),
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))

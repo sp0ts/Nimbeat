@@ -208,7 +208,7 @@ private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, tot
 private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
     val colors = sorted.map { kindColor(it.kind) }
     val others = Nb.muted
-    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = "Fuentes: " + sorted.joinToString { it.label ?: it.name } }) {
+    androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = str(R.string.sources_colon) + sorted.joinToString { it.label ?: it.name } }) {
         val total = sorted.sumOf { it.files }.coerceAtLeast(1).toFloat()
         val main = sorted.take(4)
         val rest = sorted.drop(4).sumOf { it.files }
@@ -470,7 +470,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
                 cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().let { m -> focus?.let { m.focusRequester(it) } ?: m }
                     .semantics { contentDescription = placeholder })
         }
-        if (value.isNotEmpty()) IconTap(LineIcons.Close, "Borrar", { onChange("") }, tint = Nb.muted)
+        if (value.isNotEmpty()) IconTap(LineIcons.Close, str(R.string.delete), { onChange("") }, tint = Nb.muted)
     }
 }
 

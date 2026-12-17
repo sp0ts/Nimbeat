@@ -1,5 +1,7 @@
 package app.nimbeat
 
+import app.nimbeat.R
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -117,7 +119,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyReport() {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Informe Nimbeat", report()))
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.report_title), report()))
     }
 
     /**
@@ -135,8 +137,8 @@ class MainActivity : ComponentActivity() {
 
     private fun shareReport() {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, "Informe Nimbeat")
+            .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.report_title))
             .putExtra(Intent.EXTRA_TEXT, report())
-        startActivity(Intent.createChooser(send, "Compartir informe"))
+        startActivity(Intent.createChooser(send, getString(R.string.report_share)))
     }
 }

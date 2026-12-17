@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 
 /** D-160: el desplazamiento rápido aparece al moverse la lista y, al arrastrarlo, lleva lejos. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class FastScrollerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

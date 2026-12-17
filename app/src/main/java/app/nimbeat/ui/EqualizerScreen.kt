@@ -188,7 +188,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
     SubPage(str(R.string.equalizer), onBack, step = "06", subtitle = str(R.string.eq_subtitle, player.dspOutputName())) {
         item {
             NbCard(spacing = 10.dp) {
-                SwitchLine(str(R.string.equalizer), if (s.eqOn) if (modified) str(R.string.eq_modified, p.name) else p.name else str(R.string.eq_off_intact), s.eqOn, { set(s.copy(eqOn = it)) })
+                SwitchLine(str(R.string.equalizer), if (s.eqOn) if (modified) str(R.string.eq_modified, Eq.label(p.name)) else Eq.label(p.name) else str(R.string.eq_off_intact), s.eqOn, { set(s.copy(eqOn = it)) })
                 EqCurve(p, s.eqOn, selected, 190.dp, onSelect = { selected = it }, onChange = { i, b ->
                     set(s.copy(eqOn = true, preset = p.copy(bands = p.bands.toMutableList().also { it[i] = b })))   // tocar la curva lo enciende
                 })
@@ -225,10 +225,10 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         item {
-            OptionCard(str(R.string.eq_presets), p.source?.let { str(R.string.eq_playing_x, p.name, it) }) {
+            OptionCard(str(R.string.eq_presets), p.source?.let { str(R.string.eq_playing_x, Eq.label(p.name), it) }) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     (Eq.BUILT_IN + player.userPresets).forEach { pr ->
-                        Chip(pr.name, on = s.base == pr.name) { selected = null; set(s.copy(eqOn = true, preset = pr, base = pr.name)) }
+                        Chip(Eq.label(pr.name), on = s.base == pr.name) { selected = null; set(s.copy(eqOn = true, preset = pr, base = pr.name)) }
                     }
                 }
                 if (naming) NameField(if (player.userPresets.any { it.name == s.base }) s.base else "", { player.savePreset(it); naming = false }, { naming = false })
@@ -379,7 +379,7 @@ internal fun EqQuickPanel(player: Player, onOpen: () -> Unit) {
     )
     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = androidx.compose.ui.Alignment.Center) {
         NbCard(spacing = 8.dp) {
-            SwitchLine(str(R.string.eq_on_output, player.dspOutputName()), if (s.eqOn) s.preset.name else str(R.string.state_off), s.eqOn, { player.updateDsp(s.copy(eqOn = it)) })
+            SwitchLine(str(R.string.eq_on_output, player.dspOutputName()), if (s.eqOn) Eq.label(s.preset.name) else str(R.string.state_off), s.eqOn, { player.updateDsp(s.copy(eqOn = it)) })
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(extra.joinToString(" · ").ifEmpty { if (s.active) str(R.string.eq_processed_not_bp) else "Bit-perfect" },
                     fontSize = 12.sp, color = if (s.active) Nb.soft else Nb.good, modifier = Modifier.weight(1f))
@@ -388,7 +388,7 @@ internal fun EqQuickPanel(player: Player, onOpen: () -> Unit) {
             EqCurve(s.preset, s.eqOn, null, 90.dp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (Eq.BUILT_IN + player.userPresets).forEach { pr ->
-                    Chip(pr.name, small = true, on = s.base == pr.name) { player.updateDsp(s.copy(eqOn = true, preset = pr, base = pr.name)) }
+                    Chip(Eq.label(pr.name), small = true, on = s.base == pr.name) { player.updateDsp(s.copy(eqOn = true, preset = pr, base = pr.name)) }
                 }
             }
         }

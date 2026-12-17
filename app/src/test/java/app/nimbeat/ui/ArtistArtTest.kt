@@ -30,7 +30,7 @@ import java.io.File
 /** Imagen de los artistas (D-129): el respaldo (último álbum, mosaico de 2 y de 4), lo elegido a mano y la inicial. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class ArtistArtTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

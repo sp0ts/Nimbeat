@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 /** Lo que ocupa cada calidad, en una línea corta: "Opus 160 kbps". */
 internal fun qualityShort(q: DownloadQuality): String = when (q) {
-    DownloadQuality.MAX -> "El original"
+    DownloadQuality.MAX -> str(R.string.dl_original)
     DownloadQuality.MID -> "FLAC 16 bits"
     DownloadQuality.LOW -> "Opus 160 kbps"
 }
@@ -89,35 +89,35 @@ internal fun DownloadDialog(
                 }
                 Spacer(Modifier.height(6.dp))
                 when {
-                    e == null -> Text("Calculando…", fontSize = 12.sp, color = Nb.muted)
+                    e == null -> Text(str(R.string.dl_calculating), fontSize = 12.sp, color = Nb.muted)
                     else -> {
                         Text(buildString {
-                            append(if (e.tracks == 0) "No queda nada por bajar." else qty(R.plurals.dl_songs_to_get, e.tracks, thousands(e.tracks)))
-                            if (e.already > 0) append(" · ${e.already} ya están en el teléfono")
+                            append(if (e.tracks == 0) str(R.string.dl_nothing_left) else qty(R.plurals.dl_songs_to_get, e.tracks, thousands(e.tracks)))
+                            if (e.already > 0) append(str(R.string.dl_already_x, e.already))
                         }, fontSize = 12.sp, color = Nb.soft)
-                        if (e.tracks > 0) Text("El tamaño es aproximado: el exacto se sabe al convertir.", fontSize = 11.sp, color = Nb.muted)
+                        if (e.tracks > 0) Text(str(R.string.dl_size_approx), fontSize = 11.sp, color = Nb.muted)
                     }
                 }
                 if (e != null && e.otherQuality > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(onClickLabel = "Pasar también las descargadas a esta calidad") { replace = !replace }
+                    .clickable(onClickLabel = str(R.string.dl_convert_too)) { replace = !replace }
                     .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).border(2.dp, if (replace) Nb.accent else Nb.muted, RoundedCornerShape(5.dp))
                         .background(if (replace) Nb.accent else Nb.surface), contentAlignment = Alignment.Center) {
                         if (replace) Icon(LineIcons.Check, null, tint = Nb.onAccent, modifier = Modifier.size(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Pasar también ${qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality))} a ${chosen.uiLabel}", fontSize = 13.sp,
+                        Text(str(R.string.dl_convert_x, qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality)), chosen.uiLabel), fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, color = Nb.text)
-                        Text("Están en otra calidad. Mientras se rehacen, se sigue escuchando la que hay.", fontSize = 12.sp, color = Nb.soft)
+                        Text(str(R.string.dl_other_quality), fontSize = 12.sp, color = Nb.soft)
                     }
                 }
             }
         },
         confirmButton = {
-            TextAction("Descargar", { onDownload(chosen, replace) },
+            TextAction(str(R.string.download), { onDownload(chosen, replace) },
                 enabled = e != null && (e.tracks > 0 || (replace && e.otherQuality > 0)))
         },
-        dismissButton = { TextAction("Cancelar", onDismiss, color = Nb.muted) },
+        dismissButton = { TextAction(str(R.string.cancel), onDismiss, color = Nb.muted) },
     )
 }
 

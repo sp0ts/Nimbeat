@@ -38,6 +38,9 @@ class NimbeatApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.nimbeat.ui.UiText.init(this)
+        // Los mensajes de la biblioteca (errores de conexión, avance de Tidal) en el idioma de la interfaz.
+        app.nimbeat.library.LibText.english = { app.nimbeat.ui.UiText.locale.language != "es" }
         recordCrashes()
         // El estado del reproductor es estado de Compose. Sin pantalla abierta (por ejemplo, si la reproducción la
         // retoma un botón Bluetooth), nadie publicaría sus cambios: la sesión multimedia no se enteraría.
@@ -139,7 +142,7 @@ object EngineConverter : app.nimbeat.library.AudioConverter {
             }
         }
         val o = org.json.JSONObject(json)
-        if (o.has("error")) throw java.io.IOException("No se pudo convertir: ${o.getString("error")}")
+        if (o.has("error")) throw java.io.IOException(app.nimbeat.ui.str(R.string.convert_failed, o.getString("error")))
         if (o.optString("format").equals("opus", ignoreCase = true)) "Opus 160"
         else "FLAC ${o.optInt("bits", 16)}/" + (o.optInt("rate") / 1000.0).let { k ->
             if (k == Math.floor(k)) k.toInt().toString() else ("%.1f".format(java.util.Locale.ROOT, k)).replace('.', ',') }

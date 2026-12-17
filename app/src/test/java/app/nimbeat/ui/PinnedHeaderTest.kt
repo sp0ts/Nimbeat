@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 /** L-1: las pestañas de Biblioteca quedan fijas cuando pasan por arriba, y se sueltan al volver. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class PinnedHeaderTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

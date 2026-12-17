@@ -135,7 +135,7 @@ private fun rememberPositionMs(player: Player): State<Long> = produceState(0L, p
 private fun sourceLabel(source: String, synced: Boolean) =
     Lyrics.sourceName(source) + if (synced) str(R.string.ly_dot_synced) else str(R.string.ly_dot_unsynced)
 
-private fun seconds(ms: Long) = String.format(Locale.getDefault(), "%+.2f s", ms / 1000.0)
+private fun seconds(ms: Long) = String.format(app.nimbeat.ui.UiText.locale, "%+.2f s", ms / 1000.0)
 
 // ---------------------------------------------------------------- panel del reproductor
 

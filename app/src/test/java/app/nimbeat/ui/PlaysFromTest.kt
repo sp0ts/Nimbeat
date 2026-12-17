@@ -5,9 +5,17 @@ import app.nimbeat.library.db.SourceKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** L-4: la línea "Suena desde … · N copias" del álbum. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "es", application = android.app.Application::class)
 class PlaysFromTest {
+    // El texto sale de los recursos (en español, como lo ve la prueba).
+    @org.junit.Before fun res() { UiText.res = org.robolectric.RuntimeEnvironment.getApplication().resources }
+
     private fun copy(source: String, plays: Boolean, format: String = "FLAC", rate: Int = 96000, bits: Int = 24) =
         Library.TrackCopy(1, source, source != "Teléfono", format, rate, bits, 0, false, plays, if (source == "Teléfono") SourceKind.LOCAL else SourceKind.DROPBOX)
 

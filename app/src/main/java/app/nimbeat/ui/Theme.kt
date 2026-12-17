@@ -201,6 +201,9 @@ fun NimbeatTheme(content: @Composable () -> Unit) {
         outline = s.muted, outlineVariant = s.line,
         error = s.danger,
     )
-    UiText.res = androidx.compose.ui.platform.LocalContext.current.resources
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    UiText.res = res
+    // Al cerrarse la pantalla no se guarda su referencia: los textos vuelven a los de la app.
+    androidx.compose.runtime.DisposableEffect(res) { onDispose { if (UiText.res === res) UiText.res = null } }
     MaterialTheme(colorScheme = scheme, typography = NbTypography, content = content)
 }

@@ -127,7 +127,7 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
         else -> str(R.string.info_not_downloaded)
     })
     if (i.fromPath) InfoRow(str(R.string.info_data), str(R.string.info_from_path))
-    InfoRow(str(R.string.info_added), SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(i.scannedAt)))
+    InfoRow(str(R.string.info_added), SimpleDateFormat("d MMM yyyy, HH:mm", app.nimbeat.ui.UiText.locale).format(Date(i.scannedAt)))
 }
 
 @Composable

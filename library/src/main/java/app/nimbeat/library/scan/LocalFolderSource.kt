@@ -1,5 +1,7 @@
 package app.nimbeat.library.scan
 
+import app.nimbeat.library.tr
+
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -32,7 +34,7 @@ class LocalFolderSource(private val context: Context, private val tree: Uri) : L
             val (docId, folder) = pending.removeFirst()
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             val cursor = context.contentResolver.query(children, cols, null, null, null)
-                ?: throw IOException("Android no deja leer la carpeta (¿se quitó el permiso?)")
+                ?: throw IOException(tr("Android no deja leer la carpeta (¿se quitó el permiso?)", "Android won't let us read the folder (was the permission removed?)"))
             cursor.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getString(0)
@@ -58,7 +60,7 @@ class LocalFolderSource(private val context: Context, private val tree: Uri) : L
     }
 
     override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T = withContext(Dispatchers.IO) {
-        val pfd = context.contentResolver.openFileDescriptor(Uri.parse(file.uri), "r") ?: throw IOException("No se pudo abrir ${file.path}")
+        val pfd = context.contentResolver.openFileDescriptor(Uri.parse(file.uri), "r") ?: throw IOException(tr("No se pudo abrir ${file.path}", "Couldn't open ${file.path}"))
         pfd.use {
             FileInputStream(it.fileDescriptor).channel.use { ch ->
                 val size = ch.size()

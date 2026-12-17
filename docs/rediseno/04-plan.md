@@ -56,12 +56,15 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E7 hecha.** Mejor resultado con Play, 3 por sección con "Ver todo (N)", foco del campo al abrir.
 - **E8 hecha.** Fuentes con problemas primero, "+" en la cabecera, "Música descargada" arriba y "Almacenamiento",
   perfil visible y cambiable en Tú.
-- **E9 parcial.** En recursos, en inglés (por defecto) y español: el asistente, la notificación, el menú y el
-  minirreproductor, Inicio, Buscar, Biblioteca (pantalla principal y álbum), Reproduciendo (paneles, cola, controles,
-  bit-perfect, estados) y la pantalla Tú. Selector de idioma en Tú › Apariencia (Android 13+, D-167 14). Las pruebas de
-  pantallas corren en español y el asistente y el menú, en inglés. **Falta:** las páginas internas de Ajustes (Fuentes,
-  Salidas, Motor, Ecualizador, Almacenamiento, Reproducción, Letras, Diagnóstico, Tidal, servidores), Playlists,
-  Información de canción, y los textos que arma el motor (nombres de etapas de la ruta de señal, niveles, avisos).
+- **E9 hecha.** Toda la interfaz en recursos, en inglés (por defecto) y español: el asistente, la notificación, el
+  menú, Inicio, Buscar, Biblioteca, Reproduciendo, Tú, todas las páginas internas de Ajustes (Fuentes, Salidas, Motor,
+  Ecualizador, Almacenamiento, Reproducción, Letras, Diagnóstico, Tidal, servidores, carpetas de red, reglas de copia),
+  Playlists, Información de canción, descargas, Cast/DLNA y Bluetooth. También los textos que arma el reproductor
+  (etapas y resumen de la ruta de señal, niveles, avisos, modos) y los mensajes de la biblioteca (errores de conexión,
+  avance de Tidal), que siguen el idioma de la interfaz (D-168). Selector de idioma en Tú › Apariencia (Android 13+).
+  **Quedan en español a propósito:** el registro de diagnóstico que se copia para el informe (para el desarrollador),
+  los resultados de la prueba de salida directa (informe técnico) y los nombres internos de los presets del
+  ecualizador, que se muestran traducidos (D-168).
 - **E10 hecha.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y oscuro;
   pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de Álbumes). La
   notificación ya mostraba la portada de la copia que suena (`Player.loadMeta` usa la portada de esa copia) y no pone
@@ -71,8 +74,8 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
   tamaño salvo los selectores (36 → 44 dp). **Falta, en dispositivo:** contraste con portadas extremas, texto al
   200 %, TalkBack, "Quitar animaciones" y perfiles de rendimiento.
 - Pruebas nuevas: capturas del asistente (80-85) y del modo claro (90-93) en `app/build/screens`.
-- **Pruebas intermitentes en CI.** En las pruebas de Robolectric, el despachador sin confinar de
-  `createAndroidComposeRule` deja que una corrutina de la UI siga en un hilo de fondo al volver de
-  `withContext(IO)`. Por eso a veces la UI se mide desde dos hilos (`performMeasureAndLayout called during measure
-  layout`). En el teléfono no pasa. Usar `StandardTestDispatcher` lo evita, pero cuelga `performScrollToNode` (el desplazamiento queda en cola): falta cambiar el ayudante `scrollTo` de las pruebas
-  antes de activarlo.
+- **Pruebas intermitentes en CI, resueltas.** (1) Las pruebas de pantallas usan `StandardTestDispatcher` y se
+  desplazan arrastrando el dedo, en vez del despachador sin confinar que medía la UI desde dos hilos. (2) `tap()` usa la
+  acción de la semántica sobre el nodo visible: un toque inyectado mientras la página aún se movía caía en la posición
+  vieja. (3) En `OfflineTest` los contadores son atómicos: las descargas en paralelo perdían una cuenta (3 en vez de 4).
+  (4) Las pruebas que comparan textos fijan el idioma (`qualifiers = "es"`). 148 pruebas en verde.

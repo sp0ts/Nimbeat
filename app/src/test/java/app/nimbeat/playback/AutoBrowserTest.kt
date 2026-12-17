@@ -32,7 +32,7 @@ import java.io.FileNotFoundException
 
 /** Android Auto (D-136): el árbol que ve el auto, la cola que arma cada toque o pedido por voz y las portadas. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = android.app.Application::class)
+@Config(qualifiers = "es", application = android.app.Application::class)
 class AutoBrowserTest {
     private val context = ApplicationProvider.getApplicationContext<android.app.Application>()
 

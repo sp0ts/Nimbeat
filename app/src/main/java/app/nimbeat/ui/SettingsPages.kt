@@ -91,7 +91,7 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
             OptionCard(str(R.string.lib_history), str(R.string.lib_history_body)) {
                 Actions {
                     TextAction(if (clearAsk) str(R.string.confirm_delete) else str(R.string.lib_history_clear), { if (clearAsk) { library.clearHistory(); clearAsk = false } else clearAsk = true }, color = Nb.danger)
-                    if (clearAsk) TextAction("No", { clearAsk = false })
+                    if (clearAsk) TextAction(str(R.string.no), { clearAsk = false })
                 }
             }
         }

@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -20,25 +22,25 @@ import app.nimbeat.player.Player
 internal fun DirectProbePage(probe: DirectProbeRunner, player: Player, onBack: () -> Unit) {
     LaunchedEffect(Unit) { probe.loadInfo() }
     DisposableEffect(Unit) { onDispose { probe.stop() } }
-    SubPage("Salida directa", onBack, subtitle = "Prueba si el Quad DAC de LG puede recibir el audio sin pasar por el mezclador de Android.") {
+    SubPage(str(R.string.idx_direct_out), onBack, subtitle = str(R.string.dp_sub)) {
         probe.unfinished?.let { last ->
             item {
-                OptionCard("La prueba anterior no terminó", "\"$last\": la app se cerró mientras sonaba. Si se cerró sola, esa forma no sirve en este teléfono; anótalo en el informe.") {}
+                OptionCard(str(R.string.dp_last_title), str(R.string.dp_last_body, last)) {}
             }
         }
         item {
-            OptionCard("Este teléfono", null) {
-                if (probe.info.isEmpty()) Text("Revisando…", fontSize = 12.sp, color = Nb.soft) else MonoBlock(probe.info.joinToString("\n"))
+            OptionCard(str(R.string.dp_this_phone), null) {
+                if (probe.info.isEmpty()) Text(str(R.string.dp_checking), fontSize = 12.sp, color = Nb.soft) else MonoBlock(probe.info.joinToString("\n"))
             }
         }
         item {
-            OptionCard("Hi-Fi Quad DAC", "Nimbeat no puede encenderlo: se activa en los ajustes de sonido de LG. Déjalo encendido y usa audífonos con cable.") {
-                Actions { TextAction("Abrir ajustes Hi-Fi", { probe.openLgSettings() }) }
+            OptionCard("Hi-Fi Quad DAC", str(R.string.dp_quad_body)) {
+                Actions { TextAction(str(R.string.dp_open_hifi), { probe.openLgSettings() }) }
             }
         }
         item {
-            OptionCard("Frecuencia del tono", "Suena un tono suave de 440 Hz hasta que lo detienes (máximo un minuto). Baja el volumen antes de probar.") {
-                Segmented(probe.rates.map { String.format(java.util.Locale.ROOT, "%.1f", it / 1000.0).removeSuffix(".0").replace('.', ',') }, probe.rates.indexOf(probe.rate),
+            OptionCard(str(R.string.dp_tone_rate), str(R.string.dp_tone_body)) {
+                Segmented(probe.rates.map { String.format(app.nimbeat.ui.UiText.locale, "%.1f", it / 1000.0).removeSuffix(".0").removeSuffix(",0") }, probe.rates.indexOf(probe.rate),
                     { probe.rate = probe.rates[it] }, enabled = probe.playing == null)
             }
         }
@@ -57,8 +59,8 @@ internal fun DirectProbePage(probe: DirectProbeRunner, player: Player, onBack: (
                     if (mine) probe.live?.let { Text(it, fontSize = 12.sp, color = Nb.soft, fontFamily = Mono) }
                     Row(Modifier.fillMaxWidth()) {
                         Actions {
-                            if (mine) TextAction("Detener", { probe.stop() })
-                            else TextAction("Probar", {
+                            if (mine) TextAction(str(R.string.dp_stop), { probe.stop() })
+                            else TextAction(str(R.string.srv_test), {
                                 if (player.playing && !player.paused) player.pause()
                                 probe.play(a)
                             }, enabled = probe.ready && probe.playing == null)
@@ -68,12 +70,12 @@ internal fun DirectProbePage(probe: DirectProbeRunner, player: Player, onBack: (
             }
         }
         item {
-            OptionCard("Comprobar con adb", "Mientras suena el tono, con el teléfono conectado al PC. Directa de verdad: \"type 1 (DIRECT)\" y la frecuencia elegida; con el mezclador sale \"type 0 (MIXER)\" a 48000 Hz.") {
+            OptionCard(str(R.string.dp_adb), str(R.string.dp_adb_body)) {
                 MonoBlock("adb shell dumpsys media.audio_flinger")
             }
         }
         if (probe.results.isNotEmpty()) item {
-            OptionCard("Resultados", "También van al final del informe de Diagnóstico.") { MonoBlock(probe.results.joinToString("\n")) }
+            OptionCard(str(R.string.dp_results), str(R.string.dp_results_body)) { MonoBlock(probe.results.joinToString("\n")) }
         }
     }
 }

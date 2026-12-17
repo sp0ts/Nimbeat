@@ -1,5 +1,7 @@
 package app.nimbeat.library.tidal
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.stream.RangeFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -31,7 +33,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
         suspend fun prepare(http: OkHttpClient, stream: TStream, refresh: suspend () -> TStream): TidalMedia = when (stream) {
             is TStream.Direct -> direct(http, stream, refresh)
             is TStream.Dash -> dash(http, stream, refresh)
-            is TStream.Encrypted -> throw IOException("Tidal entregó esta pista cifrada: Nimbeat no puede reproducirla")
+            is TStream.Encrypted -> throw IOException(tr("Tidal entregó esta pista cifrada: Nimbeat no puede reproducirla", "Tidal sent this track encrypted: Nimbeat can't play it"))
         }
 
         private suspend fun direct(http: OkHttpClient, first: TStream.Direct, refresh: suspend () -> TStream): TidalMedia {
@@ -43,7 +45,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                     try {
                         get(http, url, offset, null, consume)
                     } catch (e: Expired) {
-                        url = (refresh() as? TStream.Direct)?.url ?: throw IOException("Tidal ya no entrega esta pista")
+                        url = (refresh() as? TStream.Direct)?.url ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
                         get(http, url, offset, null, consume)
                     }
                 }
@@ -73,7 +75,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                     try {
                         chain.feed(consume)
                     } catch (e: Expired) {
-                        val again = refresh() as? TStream.Dash ?: throw IOException("Tidal ya no entrega esta pista")
+                        val again = refresh() as? TStream.Dash ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
                         mpd = Mpd.parse(again.mpd)
                         SegmentChain(http, head, starts, offset) { i -> mpd.segments[i] }.feed(consume)
                     }
@@ -86,19 +88,19 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
             val req = Request.Builder().url(url).header("Range", "bytes=0-${bytes - 1}").build()
             http.newCall(req).execute().use { r ->
                 if (r.code == 403 || r.code == 410) throw Expired()
-                if (!r.isSuccessful) throw IOException("Tidal respondió ${r.code} al pedir el audio")
+                if (!r.isSuccessful) throw IOException(tr("Tidal respondió ${r.code} al pedir el audio", "Tidal answered ${r.code} when asked for the audio"))
                 val head = r.body?.byteStream()?.use { it.readUpTo(bytes) } ?: ByteArray(0)
                 val total = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                     ?: r.body?.contentLength()?.takeIf { r.code == 200 && it > 0 }
-                    ?: throw IOException("Tidal no dijo el tamaño del audio")
+                    ?: throw IOException(tr("Tidal no dijo el tamaño del audio", "Tidal didn't say the audio size"))
                 return total to head
             }
         }
 
         private fun whole(http: OkHttpClient, url: String): ByteArray =
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (!r.isSuccessful) throw IOException("Tidal respondió ${r.code} al pedir el inicio del audio")
-                r.body?.bytes() ?: throw IOException("Tidal respondió sin contenido")
+                if (!r.isSuccessful) throw IOException(tr("Tidal respondió ${r.code} al pedir el inicio del audio", "Tidal answered ${r.code} when asked for the start of the audio"))
+                r.body?.bytes() ?: throw IOException(tr("Tidal respondió sin contenido", "Tidal sent an empty answer"))
             }
 
         /** Abre [url] desde [offset] (hasta [end] si se da) y se lo pasa a [consume]. */
@@ -107,8 +109,8 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
             val req = Request.Builder().url(url).apply { if (offset > 0 || end != null) header("Range", range) }.build()
             http.newCall(req).execute().use { r ->
                 if (r.code == 403 || r.code == 410) throw Expired()
-                if (!r.isSuccessful) throw IOException("Tidal respondió ${r.code} al leer el audio")
-                val input = r.body?.byteStream() ?: throw IOException("Tidal respondió sin contenido")
+                if (!r.isSuccessful) throw IOException(tr("Tidal respondió ${r.code} al leer el audio", "Tidal answered ${r.code} while reading the audio"))
+                val input = r.body?.byteStream() ?: throw IOException(tr("Tidal respondió sin contenido", "Tidal sent an empty answer"))
                 if (offset > 0 && r.code != 206) input.skipFully(offset)
                 consume(input)
             }
@@ -164,7 +166,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
     }
 
     /** La dirección firmada caducó: hay que pedir la pista otra vez. */
-    private class Expired : IOException("La dirección de Tidal caducó")
+    private class Expired : IOException(tr("La dirección de Tidal caducó", "The Tidal address expired"))
 
     /** Lee el archivo virtual desde [offset]: la cabecera en memoria y después cada segmento a medida que se consume. */
     private class SegmentChain(
@@ -195,7 +197,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
             val i = segmentAt(pos)
             if (i != segment || current == null) openSegment(i)
             val n = current!!.read(b, off, minOf(len.toLong(), starts[i + 1] - pos).toInt())
-            if (n < 0) throw IOException("Tidal cortó el segmento ${i + 1}")
+            if (n < 0) throw IOException(tr("Tidal cortó el segmento ${i + 1}", "Tidal cut segment ${i + 1}"))
             pos += n
             if (pos >= starts[i + 1]) closeSegment()
             return n
@@ -213,7 +215,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
             val req = Request.Builder().url(urlOf(i)).apply { if (within > 0) header("Range", "bytes=$within-") }.build()
             val r = http.newCall(req).execute()
             if (r.code == 403 || r.code == 410) { r.close(); throw Expired() }
-            if (!r.isSuccessful) { r.close(); throw IOException("Tidal respondió ${r.code} al leer el segmento ${i + 1}") }
+            if (!r.isSuccessful) { r.close(); throw IOException(tr("Tidal respondió ${r.code} al leer el segmento ${i + 1}", "Tidal answered ${r.code} while reading segment ${i + 1}")) }
             val input = r.body!!.byteStream()
             if (within > 0 && r.code != 206) input.skipFully(within)
             response = r
@@ -237,11 +239,11 @@ internal class Mpd(val initUrl: String, val segments: List<String>, val duration
     companion object {
         fun parse(xml: String): Mpd {
             val template = Regex("<SegmentTemplate\\b([^>]*)>").find(xml)?.groupValues?.get(1)
-                ?: throw IOException("Tidal entregó un MPD sin SegmentTemplate")
+                ?: throw IOException(tr("Tidal entregó un MPD sin SegmentTemplate", "Tidal sent an MPD without SegmentTemplate"))
             fun attr(src: String, name: String) = Regex("\\b$name=\"([^\"]*)\"").find(src)?.groupValues?.get(1)?.let(::unescape)
             val timescale = attr(template, "timescale")?.toLongOrNull() ?: 1
-            val init = attr(template, "initialization") ?: throw IOException("MPD sin segmento de inicio")
-            val media = attr(template, "media") ?: throw IOException("MPD sin segmentos")
+            val init = attr(template, "initialization") ?: throw IOException(tr("MPD sin segmento de inicio", "MPD without an initialization segment"))
+            val media = attr(template, "media") ?: throw IOException(tr("MPD sin segmentos", "MPD without segments"))
             val startNumber = attr(template, "startNumber")?.toIntOrNull() ?: 1
             val durations = ArrayList<Long>()
             var start = -1L
@@ -251,7 +253,7 @@ internal class Mpd(val initUrl: String, val segments: List<String>, val duration
                 if (start < 0) start = attr(a, "t")?.toLongOrNull() ?: 0
                 repeat(1 + (attr(a, "r")?.toIntOrNull() ?: 0).coerceAtLeast(0)) { durations += d }
             }
-            if (durations.isEmpty()) throw IOException("MPD sin línea de tiempo")
+            if (durations.isEmpty()) throw IOException(tr("MPD sin línea de tiempo", "MPD without a timeline"))
             val urls = durations.indices.map { media.replace("\$Number\$", (startNumber + it).toString()) }
             return Mpd(init, urls, durations, timescale, start.coerceAtLeast(0))
         }

@@ -883,7 +883,7 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
                 }
             }
         }
-        PillButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else "Agregar ${qty(R.plurals.songs, total.size, thousands(total.size))}", LineIcons.Plus, {
+        PillButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size))), LineIcons.Plus, {
             pl.add(id, total); onBack()
         }, enabled = total.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().height(48.dp))
     }
@@ -996,7 +996,7 @@ internal fun AddToPlaylistDialog(library: Library, ids: List<Long>, onDismiss: (
     }
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text("Agregar ${qty(R.plurals.songs, ids.size, thousands(ids.size))} a…", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        title = { Text(str(R.string.pl_add_x_to, qty(R.plurals.songs, ids.size, thousands(ids.size))), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
         text = {
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 item {

@@ -174,7 +174,7 @@ private fun CountLine(label: String, n: Int) {
     }
 }
 
-private val changeTime get() = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+private val changeTime get() = SimpleDateFormat("d MMM HH:mm", app.nimbeat.ui.UiText.locale)
 
 @Composable
 private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {

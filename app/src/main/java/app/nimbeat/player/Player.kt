@@ -75,6 +75,9 @@ import java.util.Locale
  * El id de pista que se le da al motor es la posición en la cola.
  */
 class Player(private val context: Context) {
+    // Antes que cualquier propiedad: los textos que arma el reproductor salen de los recursos, también sin pantalla.
+    init { app.nimbeat.ui.UiText.init(context) }
+
     enum class Output(@StringRes private val labelId: Int, @StringRes private val shortId: Int, @StringRes private val hintId: Int) {
         AUTO(R.string.output_auto, R.string.output_auto_short, R.string.output_auto_hint),
         EXCLUSIVE(R.string.output_exclusive, R.string.output_exclusive, R.string.output_exclusive_hint),
@@ -340,7 +343,7 @@ class Player(private val context: Context) {
 
     /** El dispositivo local que manda (D-121, 4a): "usb:vvvv:pppp" con un DAC USB conectado, o [PHONE]. */
     var deviceKey by mutableStateOf(PHONE); private set
-    var deviceLabel by mutableStateOf("Este teléfono"); private set
+    var deviceLabel by mutableStateOf(str(R.string.dp_this_phone)); private set
     /** Los DAC que Nimbeat ya conoce (clave → nombre), conectados o no. */
     val knownDacs = mutableStateMapOf<String, String>()
     /** Las salidas de este teléfono (D-125): altavoz, con cable, Bluetooth y los DAC USB conocidos. */
@@ -425,7 +428,7 @@ class Player(private val context: Context) {
         localKey = local?.key ?: SPEAKER
         localDeviceId = if (chosen != null && chosen.kind != LocalKind.USB) chosen.deviceId else 0
         val key = if (local?.kind == LocalKind.USB) local.key else PHONE
-        val label = local?.let { nameOf(it) } ?: "Este teléfono"
+        val label = local?.let { nameOf(it) } ?: str(R.string.dp_this_phone)
         if (first) {
             deviceKey = key
             deviceLabel = label
@@ -449,13 +452,13 @@ class Player(private val context: Context) {
             list += LocalOutput(k, LocalKind.USB, name, if (on) outs.firstOrNull(AndroidMixer::isUsb)?.id ?: 0 else 0, on)
         }
         outs.filter { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-            .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, "Audífonos con cable", it.id, true) }
+            .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, str(R.string.pl_wired_headphones), it.id, true) }
         outs.filter { it.type in BT_TYPES }.forEach { o ->
             val name = o.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
             val key = "bt:" + (o.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" } ?: name)
             if (list.none { it.key == key }) list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true)
         }
-        outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, "Altavoz del teléfono", it.id, true) }
+        outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, str(R.string.pl_phone_speaker), it.id, true) }
         if (list != localOutputs.toList()) { localOutputs.clear(); localOutputs.addAll(list) }
     }
 
@@ -598,7 +601,7 @@ class Player(private val context: Context) {
     // ---------------------------------------------------------------- cola
 
     fun setQueue(tracks: List<Track>, start: Int = 0, mode: CopyMode = CopyMode.SETTINGS, order: List<Long> = emptyList()) {
-        if (tracks.isEmpty()) { message = "No encontré archivos de audio ahí."; return }
+        if (tracks.isEmpty()) { message = str(R.string.pl_no_audio); return }
         scope.launch {
             ops.withLock { stopLocked() }
             queue.clear()
@@ -677,7 +680,7 @@ class Player(private val context: Context) {
     fun playNext(tracks: List<Track>) {
         if (queue.isEmpty() || index < 0) return setQueue(tracks)
         editQueue { items, first -> items.addAll(first.coerceAtMost(items.size), tracks.map { it.copy(addedByUser = true) }.map { it to null }) }
-        message = if (tracks.size == 1) "Sonará a continuación" else "${tracks.size} canciones sonarán a continuación"
+        message = if (tracks.size == 1) str(R.string.pl_plays_next) else str(R.string.pl_n_play_next, tracks.size)
     }
 
     /** "Agregar a la cola": después de las que ya agregaste a mano, antes del resto. */
@@ -688,7 +691,7 @@ class Player(private val context: Context) {
             while (at < items.size && items[at].first.addedByUser) at++
             items.addAll(at, tracks.map { it.copy(addedByUser = true) to null })
         }
-        message = if (tracks.size == 1) "Agregada a la cola" else "${tracks.size} canciones agregadas a la cola"
+        message = if (tracks.size == 1) str(R.string.pl_added_queue) else str(R.string.pl_n_added_queue, tracks.size)
     }
 
     fun removeFromQueue(t: Track) = editQueue { items, first ->
@@ -766,7 +769,7 @@ class Player(private val context: Context) {
     fun playIndex(i: Int, at: Double = 0.0) {
         if (i !in queue.indices) return
         if (queue[i].blocked) {   // D-147: sin copia que pueda sonar ahora; suena la siguiente que sí
-            message = "\"${queue[i].name}\" no tiene copia en el teléfono: se salta."
+            message = str(R.string.pl_no_copy_skip, queue[i].name)
             return stepFrom(i).takeIf { it >= 0 && it != i }?.let { playIndex(it, 0.0) } ?: Unit
         }
         starting++
@@ -981,7 +984,7 @@ class Player(private val context: Context) {
         if (hasFocus) return true
         hasFocus = am.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (!hasFocus) {
-            message = "Android no deja reproducir ahora (¿hay una llamada en curso?)."
+            message = str(R.string.pl_focus_denied)
             add("Foco de audio", "Denegado")
         }
         return hasFocus
@@ -1032,7 +1035,7 @@ class Player(private val context: Context) {
                 output = o
                 saveProfile()
                 warning = if (o == Output.SHARED && releasedDac)
-                    "Nimbeat usó el DAC en exclusivo: para que Android vuelva a usarlo, desconecta y vuelve a conectar el cable." else null
+                    str(R.string.pl_release_dac) else null
                 warning?.let { add("Aviso", it) }
                 if (wasPlaying && index >= 0 && target == null) fullStart(index, at)
             }
@@ -1145,7 +1148,7 @@ class Player(private val context: Context) {
                 true
             }
             VolumeControl.FIXED -> {
-                message = "Volumen fijo: usa la perilla del DAC. Para bajarlo desde el teléfono, elige Volumen · Software."
+                message = str(R.string.pl_fixed_volume)
                 true
             }
             else -> false
@@ -1153,13 +1156,13 @@ class Player(private val context: Context) {
     }
 
     fun volumeText(): String = when (volumeControl) {
-        VolumeControl.NONE -> "Volumen de Nimbeat: ${dbText(exclusiveVolume)} (se aplica al reproducir en exclusivo)"
-        VolumeControl.HARDWARE -> "En el DAC por USB: ${dbText(exclusiveVolume)} · la señal no se toca"
-        VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) "Digital al 100 %: la señal pasa intacta (bit-perfect)"
-            else "Digital: ${dbText(exclusiveVolume)} · 64 bits con dither"
-        VolumeControl.FIXED -> "Fijo (${if (source?.dsd == true) "DSD sin convertir" else "Solo el DAC"}): usa la perilla del DAC"
-        VolumeControl.ANDROID -> "Volumen de Android: ${Math.round(androidVolume * 100)} %"
-        VolumeControl.REMOTE -> "Volumen de ${target?.name ?: "el equipo"}: ${Math.round(remoteVolume * 100)} %"
+        VolumeControl.NONE -> str(R.string.pl_vol_nimbeat, dbText(exclusiveVolume))
+        VolumeControl.HARDWARE -> str(R.string.pl_vol_hw, dbText(exclusiveVolume))
+        VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) str(R.string.pl_digital_100)
+            else str(R.string.pl_vol_digital, dbText(exclusiveVolume))
+        VolumeControl.FIXED -> str(R.string.pl_vol_fixed, if (source?.dsd == true) str(R.string.pl_dsd_unconverted) else str(R.string.volmode_dac))
+        VolumeControl.ANDROID -> str(R.string.pl_vol_android, Math.round(androidVolume * 100))
+        VolumeControl.REMOTE -> str(R.string.pl_vol_remote, target?.name ?: str(R.string.pl_the_device), Math.round(remoteVolume * 100))
     }
 
     /** Decide qué controla el volumen para la salida que acaba de abrirse y lo aplica. */
@@ -1220,10 +1223,10 @@ class Player(private val context: Context) {
             usbReport = null
             add("DAC USB", "La conexión anterior con el DAC ya no existe (se reconectó): se abre de nuevo.")
         }
-        val dev = usb.findAudioDevices().firstOrNull() ?: return "No hay un DAC USB conectado."
-        if (!usb.requestPermission(dev)) return "Sin permiso para usar el DAC USB."
+        val dev = usb.findAudioDevices().firstOrNull() ?: return str(R.string.pl_no_dac)
+        if (!usb.requestPermission(dev)) return str(R.string.pl_no_dac_perm)
         engine.usbDetach()
-        val opened = usb.open(dev) ?: return "Android no dejó abrir el DAC USB."
+        val opened = usb.open(dev) ?: return str(R.string.pl_dac_open_denied)
         var report = JSONObject(engine.usbAttach(opened.first, opened.second))
         val saved = prefs.getInt(clockKey(report), -1)
         if (saved >= 0) {
@@ -1255,9 +1258,9 @@ class Player(private val context: Context) {
             ended = false
             val t = queue[i]
             val info = openWithFallback(i) { JSONObject(engine.openFile(it, i)) }
-                ?: JSONObject().put("error", if (isLocal(queue[i].uri)) "Android no entregó el archivo" else "no se pudo descargar de la nube (¿sin conexión?)")
+                ?: JSONObject().put("error", if (isLocal(queue[i].uri)) str(R.string.pl_file_not_delivered) else str(R.string.pl_cloud_failed))
             if (info.has("error")) {
-                fail("No se pudo abrir \"${t.name}\": ${info.getString("error")}")
+                fail(str(R.string.pl_cant_open_x, t.name, info.getString("error")))
                 return
             }
             val src = parseSource(info)
@@ -1324,11 +1327,10 @@ class Player(private val context: Context) {
         val reason = r.optString("reason")
         add("Quad DAC directo: no se pudo", "$reason: ${r.optString("error")}")
         directNote = when (reason) {
-            "busy" -> "Otra app tiene tomado el Quad DAC directo (por ejemplo LG Music, aunque esté en pausa) o hay un efecto de sonido activo. " +
-                "Suena por el mezclador de Android: cierra esa app y vuelve a reproducir."
-            "rate" -> "El Quad DAC directo no corre a ${khz(w.getInt("sampleRate"))}: suena por el mezclador de Android."
-            "unavailable" -> "Este teléfono no permite la salida directa (${r.optString("error")}): suena por el mezclador de Android."
-            else -> "Android no aceptó la salida directa (${r.optString("error")}): suena por el mezclador de Android."
+            "busy" -> str(R.string.pl_quad_busy)
+            "rate" -> str(R.string.pl_quad_rate, khz(w.getInt("sampleRate")))
+            "unavailable" -> str(R.string.pl_quad_unavailable, r.optString("error"))
+            else -> str(R.string.pl_quad_refused, r.optString("error"))
         }
         val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
         if (ok) directNote?.let { warning = it }
@@ -1399,8 +1401,8 @@ class Player(private val context: Context) {
         val cap = st?.let { BtPlan.cap(it, p) }
         if (st == null || cap == null || addr == null) {
             if (p.mode != BtProfile.Mode.SYSTEM) {
-                val why = addr?.let { withContext(Dispatchers.IO) { bt.statusError(it) } } ?: "Android no da la dirección de estos audífonos"
-                btNote = "No se pudo leer el códec Bluetooth ($why): suena con el que elija Android."
+                val why = addr?.let { withContext(Dispatchers.IO) { bt.statusError(it) } } ?: str(R.string.pl_bt_no_address)
+                btNote = str(R.string.pl_bt_read_failed, why)
                 add("Códec Bluetooth", btNote!!)
             }
             val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
@@ -1417,9 +1419,9 @@ class Player(private val context: Context) {
                 is BtCodecs.Result.Done -> { now = r.status.current; btStatus[key] = r.status }
                 is BtCodecs.Result.Ignored -> {
                     r.status?.let { now = it.current; btStatus[key] = it }
-                    btNote = "Se pidió ${want.text} pero quedó ${now.text}: estos audífonos o el teléfono no lo permiten."
+                    btNote = str(R.string.pl_bt_ignored, want.text, now.text)
                 }
-                is BtCodecs.Result.Refused -> btNote = "No se pudo cambiar el códec (${r.why}): sigue ${now.text}."
+                is BtCodecs.Result.Refused -> btNote = str(R.string.pl_bt_refused, r.why, now.text)
             }
         }
         val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
@@ -1434,17 +1436,17 @@ class Player(private val context: Context) {
             val why = exclusiveReason(src) ?: return startAndroid(src, shared = true, auto = true)
             autoExclusive = true
             mixer.clear()
-            warning = "Automático pasó a Exclusivo: $why. Las otras apps sonarán por el teléfono hasta que reconectes el cable del DAC."
+            warning = str(R.string.pl_auto_to_exclusive, why)
             add("Automático → Exclusivo", why)
         }
         return startExclusive(src)
     }
 
     private fun exclusiveReason(src: Source): String? {
-        if (src.dsd) return "la pista es DSD${src.dsdMultiple}"
-        val dev = usbDacDevice() ?: return "Android no ve el DAC"
+        if (src.dsd) return str(R.string.pl_track_is_dsd, src.dsdMultiple)
+        val dev = usbDacDevice() ?: return str(R.string.pl_android_no_dac)
         val rates = mixer.rates(dev)
-        if (rates.isNotEmpty() && src.sampleRate !in rates) return "Android no ofrece ${khz(src.sampleRate)} para este DAC"
+        if (rates.isNotEmpty() && src.sampleRate !in rates) return str(R.string.pl_android_no_rate, khz(src.sampleRate))
         return null
     }
 
@@ -1473,10 +1475,10 @@ class Player(private val context: Context) {
         // DSD a PCM (D-26, D-113): con volumen por software, para poder bajarlo, o si el DAC no acepta este DSD.
         dsdPcmReason = when {
             !src.dsd -> null
-            dsp.active && dsp.dsdProcessed -> "Con el ecualizador, el crossfeed o el balance activos, el DSD se convierte a PCM para procesarlo. " +
-                "Para mantener el DSD nativo sin procesar en esta salida: Ecualizador › DSD."
-            volumeMode == VolumeMode.SOFTWARE -> "Con Volumen · Software, el DSD se convierte a PCM para poder bajarlo. Con Automático o Solo el DAC va nativo o DoP."
-            !dacAcceptsDsd(src.sampleRate, nativeDsd) -> "El DAC no acepta DSD${src.dsdMultiple} ni nativo ni por DoP: Nimbeat lo convierte a PCM a la mejor frecuencia que admite."
+            dsp.active && dsp.dsdProcessed -> str(R.string.pl_dsd_dsp) +
+                str(R.string.pl_dsd_keep_native)
+            volumeMode == VolumeMode.SOFTWARE -> str(R.string.pl_dsd_software)
+            !dacAcceptsDsd(src.sampleRate, nativeDsd) -> str(R.string.pl_dac_no_dsd, src.dsdMultiple)
             else -> null
         }
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
@@ -1504,8 +1506,8 @@ class Player(private val context: Context) {
     private suspend fun startAndroid(src: Source, shared: Boolean, auto: Boolean, deviceIdOverride: Int = 0, prepared: JSONObject? = null): Boolean {
         val dev = if (shared) usbDacDevice() else null
         if (shared && dev == null) {
-            fail(if (releasedDac) "Android todavía no ve el DAC: desconecta y vuelve a conectar el cable."
-                 else "Android no ve ningún DAC USB. Conéctalo o usa la salida Sistema.")
+            fail(if (releasedDac) str(R.string.pl_dac_not_yet)
+                 else str(R.string.pl_no_usb_dac))
             return false
         }
         val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
@@ -1531,7 +1533,7 @@ class Player(private val context: Context) {
         val r = withContext(Dispatchers.IO) { JSONObject(engine.androidStart(deviceId, container)) }
         if (r.has("error")) {
             engine.stop()
-            fail("Android no abrió la salida: ${r.getString("error")}")
+            fail(str(R.string.pl_android_out_failed, r.getString("error")))
             return false
         }
         add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
@@ -1620,7 +1622,7 @@ class Player(private val context: Context) {
     }
 
     private fun usbError(e: String) = when {
-        e.contains("No such device", true) -> "El DAC se desconectó. Vuelve a conectarlo y reproduce de nuevo."
+        e.contains("No such device", true) -> str(R.string.pl_dac_gone)
         else -> e
     }
 
@@ -1670,8 +1672,8 @@ class Player(private val context: Context) {
             if (!tried.add(failed)) break
             val alt = try { fn(p.trackId, policyFor(t), tried) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
             queue[i] = t.withCopy(alt)
-            val why = if (r == null) "no respondió" else "no pudo abrirla"
-            message = "Sonó desde ${copyName(alt)}: ${copyName(p)} $why"
+            val why = if (r == null) str(R.string.pl_no_answer) else str(R.string.pl_couldnt_open)
+            message = str(R.string.pl_played_from, copyName(alt), copyName(p), why)
             add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${r?.optString("error") ?: "sin acceso"}); se abre la de ${copyName(alt)}")
             r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
         }
@@ -1680,11 +1682,11 @@ class Player(private val context: Context) {
 
     private fun copyName(p: app.nimbeat.library.Playable): String = p.copy?.let { c ->
         when {
-            c.offline -> "el teléfono (descarga)"
-            c.sourceKind == app.nimbeat.library.db.SourceKind.LOCAL -> "el teléfono"
+            c.offline -> str(R.string.pl_phone_download)
+            c.sourceKind == app.nimbeat.library.db.SourceKind.LOCAL -> str(R.string.pl_the_phone)
             else -> c.sourceName.substringBefore(" · ")
         }
-    } ?: "otra copia"
+    } ?: str(R.string.pl_other_copy)
 
     /**
      * Cambia el modo de calidad de la cola (D-147) y vuelve a elegir la copia de lo que viene. Con [applyNow], también la
@@ -1793,8 +1795,8 @@ class Player(private val context: Context) {
     fun analysisText(a: AnalysisEntity): String {
         val parts = mutableListOf<String>()
         // D-145: solo se informa MQA; la calidad la dice el archivo.
-        if (a.mqa >= 2) parts += (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${khz(a.mqaRate)}" else "")
-        else parts += "No es MQA"
+        if (a.mqa >= 2) parts += (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) str(R.string.info_mqa_original, khz(a.mqaRate)) else "")
+        else parts += str(R.string.pl_not_mqa)
         return parts.joinToString(" · ")
     }
 
@@ -1889,7 +1891,7 @@ class Player(private val context: Context) {
                         return
                     }
                     if (a.optBoolean("disconnected")) {
-                        fail("La salida de Android se desconectó. Reproducción detenida.")
+                        fail(str(R.string.pl_android_out_gone))
                         ops.withLock { stopLocked() }
                         return
                     }
@@ -1902,7 +1904,7 @@ class Player(private val context: Context) {
                     val consumed = a.optLong("framesPlayed").toDouble() / a.optInt("sampleRate", 1).coerceAtLeast(1)
                     if (out == Output.SHARED && !stallWarned && elapsed >= 4.0 && consumed < elapsed * 0.6) {
                         stallWarned = true
-                        warning = "El audio está atascado: Android no le está entregando sonido al DAC. Desconecta y vuelve a conectar el cable."
+                        warning = str(R.string.pl_stalled)
                         add("⚠ Audio atascado", "Android avanzó %.1f s en %.1f s".format(consumed, elapsed))
                     }
                 }
@@ -1968,25 +1970,25 @@ class Player(private val context: Context) {
         val w = lastWire ?: return null
         val stages = mutableListOf<Stage>()
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
-            "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) " · sin pérdida" else " · con pérdida, ${src.bitrate / 1000} kbps"))
+            "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy_kbps, src.bitrate / 1000)))
         if (analysisFor != index) loadAnalysis(index)
         analysis?.takeIf { it.mqa >= 2 }?.let { stages += Stage("MQA", analysisText(it)) }
         stages += Stage("Decodificador", when {
-            src.dsd -> "Lector DSD de Nimbeat"
-            else -> "FFmpeg" + (if (src.floatSource) " (decodifica en float; se entrega en 32 bit sin recortar)" else "") +
-                (if (src.channels == 1) " · mono duplicado a estéreo" else "")
+            src.dsd -> str(R.string.pl_dsd_reader)
+            else -> "FFmpeg" + (if (src.floatSource) str(R.string.pl_float_decode) else "") +
+                (if (src.channels == 1) str(R.string.pl_mono_dup) else "")
         })
         val wRate = w.getInt("sampleRate")
         val wBits = w.getInt("validBits")
         val resampled = conversion.contains("soxr") && !src.dsd && src.sampleRate != wRate
         val dsdPcm = src.dsd && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
         stages += Stage("Motor", when {
-            w.optBoolean("dop") -> "DoP: DSD empaquetado en PCM 24 bit / ${khz(wRate)}"
-            w.optBoolean("nativeDsd") -> "DSD nativo, palabras de 32 bit a ${khz(wRate)}"
+            w.optBoolean("dop") -> str(R.string.pl_dop_wire, khz(wRate))
+            w.optBoolean("nativeDsd") -> str(R.string.pl_native_dsd_wire, khz(wRate))
             dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion"
-            resampled -> "Remuestreo ${khz(src.sampleRate)} → ${khz(wRate)} · $conversion"
-            else -> "PCM $wBits bit / ${khz(wRate)} · sin conversión" +
-                (if (!src.floatSource && src.bits < wBits) " · la pista de ${src.bits} bit va dentro del cable de $wBits (relleno con ceros, sin alterar)" else "")
+            resampled -> str(R.string.pl_resample_wire, khz(src.sampleRate), khz(wRate), conversion)
+            else -> str(R.string.pl_pcm_wire, wBits, khz(wRate)) +
+                (if (!src.floatSource && src.bits < wBits) str(R.string.pl_padded, src.bits, wBits) else "")
         })
         val pcmWire = !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
         stages += processingStages(src, pcmWire)
@@ -1994,7 +1996,7 @@ class Player(private val context: Context) {
         val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
-                (if (digitalVolume) " TPDF a ${usbStatsBits()} bit" else ""))
+                (if (digitalVolume) str(R.string.pl_tpdf, usbStatsBits()) else ""))
             else -> {}
         }
         val level: Level
@@ -2002,8 +2004,8 @@ class Player(private val context: Context) {
         val usbStats = lastUsb
         if (usbStats != null) {
             val confirmed = usbStats.optInt("confirmedRate")
-            stages += Stage("Salida", "USB directo a $dacName · ${usbStats.optString("mode")} · ${usbStats.optInt("bits")} bit" +
-                (if (confirmed > 0) " · el DAC confirmó ${khz(confirmed)}" else ""))
+            stages += Stage("Salida", str(R.string.pl_usb_direct, dacName.orEmpty(), usbStats.optString("mode"), usbStats.optInt("bits")) +
+                (if (confirmed > 0) str(R.string.pl_dac_confirmed, khz(confirmed)) else ""))
             level = when {
                 confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
                 usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
@@ -2013,12 +2015,12 @@ class Player(private val context: Context) {
                 else -> Level.PATH_BIT_PERFECT
             }
             note = when (level) {
-                Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) "Si el DAC muestra DSD, el DoP llegó intacto." else null
-                Level.DSD_TO_PCM -> dsdPcmReason ?: "El DSD se convierte a PCM."
-                Level.RESAMPLED_NIMBEAT -> "El DAC no anuncia ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr en muy alta calidad."
-                Level.DIGITAL_VOLUME -> "Al 100 % la señal vuelve a pasar intacta (bit-perfect)."
-                Level.CLOCK_INVALID -> "El DAC aceptó la frecuencia pero dice que su reloj no está estable: puede sonar mal. " +
-                    "Si pasa siempre con este DAC, prueba otro reloj en Salida · Avanzado y mándame el informe."
+                Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) str(R.string.pl_dop_intact) else null
+                Level.DSD_TO_PCM -> dsdPcmReason ?: str(R.string.pl_dsd_to_pcm)
+                Level.RESAMPLED_NIMBEAT -> str(R.string.pl_dac_no_rate, khz(src.sampleRate))
+                Level.DIGITAL_VOLUME -> str(R.string.pl_at_100)
+                Level.CLOCK_INVALID -> str(R.string.pl_clock_bad) +
+                    str(R.string.pl_clock_bad2)
                 else -> null
             }
         } else {
@@ -2027,11 +2029,11 @@ class Player(private val context: Context) {
             val fmt = a?.optString("format") ?: ""
             val mix = lastMix
             if (mix != null) {
-                stages += Stage("Android", "Mezclador ${mix.detail}")
+                stages += Stage("Android", str(R.string.pl_mixer_x, mix.detail))
                 androidPercent().takeIf { it < 100 }?.let {
-                    stages += Stage("Volumen", "Android al $it %: para la mejor calidad, súbelo al 100 % y controla el volumen con el DAC.")
+                    stages += Stage("Volumen", str(R.string.pl_android_vol_low, it))
                 }
-                stages += Stage("Salida", "DAC USB por Android · AAudio ${khz(actual)} $fmt")
+                stages += Stage("Salida", str(R.string.pl_usb_via_android, khz(actual), fmt))
                 level = when {
                     mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
                     dsdPcm -> Level.DSD_TO_PCM
@@ -2040,34 +2042,34 @@ class Player(private val context: Context) {
                     else -> Level.NO_RESAMPLING
                 }
                 note = when (level) {
-                    Level.NO_RESAMPLING -> "Android no remuestrea, pero pasa por su mezclador: no es bit-perfect."
+                    Level.NO_RESAMPLING -> str(R.string.pl_mixer_no_resample)
                     Level.RESAMPLED -> mix.detail
-                    Level.DSD_TO_PCM -> "Android no acepta DSD: Nimbeat lo convierte a PCM y Android ya no remuestrea. Para DSD nativo o DoP, usa Exclusivo o Automático."
-                    Level.RESAMPLED_NIMBEAT -> "Android no ofrece ${khz(src.sampleRate)} para este DAC: Nimbeat remuestrea con soxr en muy alta calidad y Android ya no vuelve a hacerlo."
+                    Level.DSD_TO_PCM -> str(R.string.pl_android_no_dsd)
+                    Level.RESAMPLED_NIMBEAT -> str(R.string.pl_android_no_rate_resample, khz(src.sampleRate))
                     else -> null
                 }
             } else if (a?.optBoolean("direct") == true) {
-                stages += Stage("Android", "Sin mezclador: salida directa ${a.optInt("output")} a ${khz(actual)}")
-                stages += Stage("Volumen", "Volumen de Android al ${androidPercent()} %: lo aplica el sistema de LG en el Quad DAC.")
-                stages += Stage("Salida", "Quad DAC de $deviceLabel · PCM 24 bit / ${khz(actual)}")
+                stages += Stage("Android", str(R.string.pl_no_mixer, a.optInt("output"), khz(actual)))
+                stages += Stage("Volumen", str(R.string.pl_quad_volume, androidPercent()))
+                stages += Stage("Salida", str(R.string.pl_quad_out, deviceLabel, khz(actual)))
                 level = when {
                     dsdPcm -> Level.DSD_TO_PCM
                     resampled -> Level.RESAMPLED_NIMBEAT
                     else -> Level.DIRECT
                 }
                 note = when (level) {
-                    Level.DSD_TO_PCM -> "El Quad DAC no recibe DSD: Nimbeat lo convierte a PCM y va directo, sin el mezclador de Android."
-                    Level.RESAMPLED_NIMBEAT -> "El Quad DAC directo no admite ${khz(src.sampleRate)}: Nimbeat remuestrea con soxr y va directo, sin el mezclador de Android."
-                    else -> "Android no mezcla ni remuestrea: llega al Quad DAC en 24 bit a ${khz(actual)}. El volumen lo aplica el sistema de LG " +
-                        "en el DAC; como Nimbeat no puede comprobar ese último tramo, no dice bit-perfect."
+                    Level.DSD_TO_PCM -> str(R.string.pl_quad_no_dsd)
+                    Level.RESAMPLED_NIMBEAT -> str(R.string.pl_quad_resample, khz(src.sampleRate))
+                    else -> str(R.string.pl_quad_note1, khz(actual)) +
+                        str(R.string.pl_quad_note2)
                 }
             } else {
-                val where = if (localDeviceId != 0) "$deviceLabel (elegida)" else "Android elige el dispositivo (ahora: $deviceLabel)"
+                val where = if (localDeviceId != 0) str(R.string.pl_chosen_x, deviceLabel) else str(R.string.pl_android_picks, deviceLabel)
                 stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
-                btPlaying?.let { stages += Stage("Bluetooth", "Códec ${it.text}" + if (it.rate > 0 && it.rate != actual) " · Android convierte ${khz(actual)} → ${khz(it.rate)}" else "") }
+                btPlaying?.let { stages += Stage("Bluetooth", str(R.string.pl_codec_x, it.text) + if (it.rate > 0 && it.rate != actual) str(R.string.pl_android_converts, khz(actual), khz(it.rate)) else "") }
                 level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
-                note = btNote ?: directNote ?: btPlaying?.let { "Android mezcla y el Bluetooth comprime con ${it.name}." } ?: if (dsdPcm) "Nimbeat convierte el DSD a PCM; después Android mezcla y puede remuestrear."
-                    else "Android mezcla con las otras apps y puede remuestrear."
+                note = btNote ?: directNote ?: btPlaying?.let { str(R.string.pl_bt_compresses, it.name) } ?: if (dsdPcm) str(R.string.pl_dsd_then_mix)
+                    else str(R.string.pl_android_mixes)
             }
         }
         if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages)
@@ -2099,7 +2101,7 @@ class Player(private val context: Context) {
                 }
                 connecting = dev
                 val r = try { remotes.connect(dev) } catch (e: Exception) {
-                    fail("No se pudo conectar con ${dev.name}: ${e.message ?: e.javaClass.simpleName}")
+                    fail(str(R.string.pl_connect_failed, dev.name, e.message ?: e.javaClass.simpleName))
                     null
                 } finally { connecting = null }
                 if (r == null) {
@@ -2116,13 +2118,13 @@ class Player(private val context: Context) {
     }
 
     private fun describeCaps(r: Renderer): String {
-        val f = r.caps.mimes.map { it.removePrefix("audio/").uppercase() }.sorted().joinToString(", ").ifEmpty { "no lo informa" }
+        val f = r.caps.mimes.map { it.removePrefix("audio/").uppercase() }.sorted().joinToString(", ").ifEmpty { str(R.string.pl_not_reported) }
         val next = when {
-            r.device.kind == RemoteDevice.Kind.CAST -> "precarga la siguiente (silencio corto entre canciones)"
-            r.supportsNext -> "recibe la siguiente por adelantado (gapless si el equipo lo cumple)"
-            else -> "no recibe la siguiente por adelantado (pausa entre canciones)"
+            r.device.kind == RemoteDevice.Kind.CAST -> str(R.string.pl_cast_preload)
+            r.supportsNext -> str(R.string.pl_gets_next)
+            else -> str(R.string.pl_no_next)
         }
-        return "Acepta: $f · $next"
+        return str(R.string.pl_accepts, f, next)
     }
 
     /** Abre una canción para el servidor de audio (del teléfono o de la nube). */
@@ -2139,8 +2141,8 @@ class Player(private val context: Context) {
 
     private suspend fun prepareRemote(i: Int, r: Renderer): Publisher.Prepared {
         val force = when {
-            remoteAlwaysPcm(r.device.id) -> "el equipo está configurado para recibir siempre PCM"
-            dsp.active || rgMode != RgMode.OFF -> "el ecualizador, el crossfeed, el balance o ReplayGain están activos: Nimbeat procesa la señal"
+            remoteAlwaysPcm(r.device.id) -> str(R.string.pl_force_pcm)
+            dsp.active || rgMode != RgMode.OFF -> str(R.string.pl_force_dsp)
             else -> null
         }
         return publisher.prepare(songOf(queue[i]), r, force, processing())
@@ -2155,14 +2157,14 @@ class Player(private val context: Context) {
             remotePoll?.cancel()
             remotePoll = null
             val prep = try { prepareRemote(i, r) } catch (e: Exception) {
-                fail("No se pudo preparar \"${queue[i].name}\" para ${r.device.name}: ${e.message ?: e.javaClass.simpleName}")
+                fail(str(R.string.pl_prepare_failed, queue[i].name, r.device.name, e.message ?: e.javaClass.simpleName))
                 return
             }
             try {
                 r.load(prep.item, at)
                 if (!play) runCatching { r.pause() }
             } catch (e: Exception) {
-                fail("${r.device.name} no pudo reproducir \"${queue[i].name}\": ${e.message ?: e.javaClass.simpleName}")
+                fail(str(R.string.pl_remote_play_failed, r.device.name, queue[i].name, e.message ?: e.javaClass.simpleName))
                 return
             }
             remoteNow = prep
@@ -2235,7 +2237,7 @@ class Player(private val context: Context) {
             val now = remoteNow ?: return
             val st = try { r.status() } catch (e: Exception) {
                 if (++errors >= 6) {
-                    fail("Se perdió la conexión con ${r.device.name}. Elige otra salida en Reproducir en para seguir desde aquí.")
+                    fail(str(R.string.pl_remote_lost, r.device.name))
                     ops.withLock {
                         remoteHalt(stop = false)
                         if (index in queue.indices) { suspended = true; parked = true }   // se reanuda en el mismo punto
@@ -2346,7 +2348,7 @@ class Player(private val context: Context) {
         if (!playing) { resumeAt = seconds.coerceAtLeast(0.0); return }
         live = live?.copy(position = seconds)
         remoteCommandAt = System.currentTimeMillis()
-        scope.launch { runCatching { r.seek(seconds) }.onFailure { fail("${r.device.name} no pudo adelantar: ${it.message}") } }
+        scope.launch { runCatching { r.seek(seconds) }.onFailure { fail(str(R.string.pl_remote_seek_failed, r.device.name, it.message.orEmpty())) } }
     }
 
     /** Deja de sonar en el equipo (sigue conectado). Con [ops] tomado. */
@@ -2386,40 +2388,40 @@ class Player(private val context: Context) {
     )
 
     private fun deliveryText(item: RemoteItem): String = when (val d = item.delivery) {
-        RemoteItem.Delivery.Original -> "El archivo original, sin tocar, servido por el teléfono en tu Wi-Fi (${item.mime})"
-        RemoteItem.Delivery.Direct -> "El archivo original: el equipo lo lee directo de la nube, sin pasar por el teléfono"
-        is RemoteItem.Delivery.Converted -> "Nimbeat lo convierte a ${d.detail}, porque ${d.reason}"
+        RemoteItem.Delivery.Original -> str(R.string.pl_served_original, item.mime)
+        RemoteItem.Delivery.Direct -> str(R.string.pl_direct_cloud)
+        is RemoteItem.Delivery.Converted -> str(R.string.pl_converts_to, d.detail, d.reason)
     }
 
     private fun remotePath(prep: Publisher.Prepared, r: Renderer): Path {
         val src = prep.source
         val stages = mutableListOf<Stage>()
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD (${khz(src.sampleRate)})" else
-            "${src.bits} bit / ${khz(src.sampleRate)}" + if (src.lossless) " · sin pérdida" else " · con pérdida")
+            "${src.bits} bit / ${khz(src.sampleRate)}" + if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy))
         val d = prep.item.delivery
         stages += Stage("Envío", deliveryText(prep.item))
         if (d is RemoteItem.Delivery.Converted) stages += processingStages(sourceOf(src), true)
         stages += Stage("Equipo", "${r.device.kind.label} · ${r.device.name}" + when (r.device.kind) {
-            RemoteDevice.Kind.CAST -> " · el receptor de Google decodifica (hasta 24 bit / 96 kHz)"
-            RemoteDevice.Kind.DLNA -> " · el equipo decodifica"
+            RemoteDevice.Kind.CAST -> str(R.string.pl_cast_decodes)
+            RemoteDevice.Kind.DLNA -> str(R.string.pl_device_decodes)
         })
         stages += Stage("Entre canciones", when {
-            r.device.kind == RemoteDevice.Kind.CAST -> "Precarga la siguiente: queda un silencio corto"
-            r.supportsNext -> "Recibe la siguiente por adelantado: gapless si el equipo lo cumple"
-            else -> "No recibe la siguiente por adelantado: pausa corta entre canciones"
+            r.device.kind == RemoteDevice.Kind.CAST -> str(R.string.pl_cast_preload2)
+            r.supportsNext -> str(R.string.pl_gets_next2)
+            else -> str(R.string.pl_no_next2)
         })
-        if (r.hasVolume) stages += Stage("Volumen", "El del equipo")
+        if (r.hasVolume) stages += Stage("Volumen", str(R.string.pl_devices_own))
         val level = when (d) {
             RemoteItem.Delivery.Original, RemoteItem.Delivery.Direct -> Level.REMOTE_ORIGINAL
             is RemoteItem.Delivery.Converted ->
                 if (!src.dsd && src.lossless && d.sampleRate == src.sampleRate && d.bits >= src.bits) Level.REMOTE_PCM else Level.REMOTE_CONVERTED
         }
         if (d is RemoteItem.Delivery.Converted && (dsp.active || rgMode != RgMode.OFF) && level == Level.REMOTE_PCM)
-            return Path(Level.PROCESSED, processedNote() + " Desde ahí decide el equipo.", stages)
+            return Path(Level.PROCESSED, processedNote() + str(R.string.pl_device_decides_tail), stages)
         val note = when (level) {
-            Level.REMOTE_PCM -> "Cambia el envase (${d.let { (it as RemoteItem.Delivery.Converted).container.mime }}), no el sonido: las muestras llegan iguales. Desde ahí decide el equipo."
-            Level.REMOTE_CONVERTED -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
-            else -> "Desde ahí decide el equipo: Nimbeat no puede ver si lo reproduce sin cambios."
+            Level.REMOTE_PCM -> str(R.string.pl_container_only, d.let { (it as RemoteItem.Delivery.Converted).container.mime })
+            Level.REMOTE_CONVERTED -> str(R.string.pl_device_decides)
+            else -> str(R.string.pl_device_decides)
         }
         return Path(level, note, stages)
     }
@@ -2538,26 +2540,25 @@ class Player(private val context: Context) {
     /** Etapas de la ruta de señal para el procesado (D-64: todo esto quita el bit-perfect). */
     private fun processingStages(src: Source, pcm: Boolean): List<Stage> {
         val out = mutableListOf<Stage>()
-        if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) "No se aplica al DSD nativo ni al DoP" else
-            replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) "álbum" else "canción"})" else "") +
+        if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) str(R.string.pl_not_dsd_dop) else
+            replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) str(R.string.pl_album_lc) else str(R.string.pl_song_lc)})" else "") +
                 ": ${Eq.db(db)}, $from" })
-        if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) "No se aplica: el DSD va nativo (Ecualizador › DSD)" else
-            "${dsp.preset.name} · ${dsp.preset.bands.size} bandas · preamplificación ${Eq.db(dsp.preset.preampDb)}" +
-                (if (dsp.preset.autoPreamp) " (automática)" else "") + " · doble precisión")
-        if (dsp.crossfeed > 0) out += Stage("Crossfeed", if (!pcm) "No se aplica al DSD nativo" else "${Eq.CROSSFEED[dsp.crossfeed]} (método de Bauer)")
-        if (dsp.balance != 0.0) out += Stage("Balance", if (!pcm) "No se aplica al DSD nativo" else balanceText(dsp.balance))
+        if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) str(R.string.pl_eq_not_dsd) else
+            str(R.string.pl_eq_stage, Eq.label(dsp.preset.name), dsp.preset.bands.size, Eq.db(dsp.preset.preampDb)) +
+                (if (dsp.preset.autoPreamp) str(R.string.pl_auto_paren) else "") + str(R.string.pl_double_precision))
+        if (dsp.crossfeed > 0) out += Stage("Crossfeed", if (!pcm) str(R.string.pl_not_dsd) else str(R.string.pl_bauer, Eq.CROSSFEED[dsp.crossfeed]))
+        if (dsp.balance != 0.0) out += Stage("Balance", if (!pcm) str(R.string.pl_not_dsd) else balanceText(dsp.balance))
         return out
     }
 
     private fun processedNote(): String {
         val what = listOfNotNull(
-            "el ecualizador".takeIf { dsp.eqActive }, "el crossfeed".takeIf { dsp.crossfeed > 0 }, "el balance".takeIf { dsp.balance != 0.0 },
-            "ReplayGain".takeIf { rgMode != RgMode.OFF },
+            str(R.string.pl_proc_eq).takeIf { dsp.eqActive }, str(R.string.pl_proc_crossfeed).takeIf { dsp.crossfeed > 0 },
+            str(R.string.pl_proc_balance).takeIf { dsp.balance != 0.0 }, "ReplayGain".takeIf { rgMode != RgMode.OFF },
         )
-        val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + " y " + what.last() else what.firstOrNull() ?: "el procesado"
-        return "${list.replaceFirstChar { it.uppercase() }} cambia${if (what.size > 1) "n" else ""} la señal en doble precisión con dither: " +
-            "sin pérdida, pero no es bit-perfect. Al apagarlo vuelve la ruta bit-perfect." +
-            if (clips > 0) " Saturó $clips muestras: baja la preamplificación." else ""
+        val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + str(R.string.pl_and) + what.last() else what.firstOrNull() ?: str(R.string.pl_proc_generic)
+        return str(if (what.size > 1) R.string.pl_proc_note_many else R.string.pl_proc_note_one, list.replaceFirstChar { it.uppercase() }) +
+            if (clips > 0) str(R.string.pl_proc_clipped, clips) else ""
     }
 
     private fun refreshPath() {
@@ -2586,7 +2587,7 @@ class Player(private val context: Context) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             if (usb.device?.deviceName == dev.deviceName) {
-                if (playing && playingOutput == Output.EXCLUSIVE) fail("Se desconectó el DAC.")
+                if (playing && playingOutput == Output.EXCLUSIVE) fail(str(R.string.pl_dac_disconnected))
                 scope.launch {
                     ops.withLock {
                         if (playingOutput == Output.EXCLUSIVE) stopLocked()
@@ -2712,14 +2713,14 @@ class Player(private val context: Context) {
         val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)
-        fun dbText(v: Float): String = if (v <= 0f) "silencio" else if (v >= 1f) "0 dB" else "%.1f dB".format(Locale("es"), dbOf(v))
+        fun dbText(v: Float): String = if (v <= 0f) str(R.string.pl_silence) else if (v >= 1f) "0 dB" else "%.1f dB".format(app.nimbeat.ui.UiText.locale, dbOf(v))
         fun balanceText(b: Double): String = when {
-            b == 0.0 -> "Centro"
-            b < 0 -> "Derecha ${Math.round(-b * 100)} % más baja"
-            else -> "Izquierda ${Math.round(b * 100)} % más baja"
+            b == 0.0 -> str(R.string.pl_center)
+            b < 0 -> str(R.string.pl_right_lower, Math.round(-b * 100))
+            else -> str(R.string.pl_left_lower, Math.round(b * 100))
         }
         private val BIT_PERFECT_LEVELS = setOf(Level.PATH_BIT_PERFECT, Level.BIT_PERFECT_REQUESTED, Level.NO_RESAMPLING, Level.DIGITAL_VOLUME, Level.DIRECT)
-        fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(Locale("es"), hz / 1000.0)
+        fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(app.nimbeat.ui.UiText.locale, hz / 1000.0)
         fun time(s: Double): String {
             val t = s.toLong().coerceAtLeast(0)
             return "%d:%02d".format(t / 60, t % 60)

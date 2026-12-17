@@ -296,5 +296,18 @@ object Eq {
         else -> "${Math.round(f)} Hz"
     }
 
-    val CROSSFEED = listOf("Apagado", "Suave", "Medio", "Fuerte")
+    val CROSSFEED: List<String> get() = listOf(str(R.string.rg_off), str(R.string.cf_soft), str(R.string.cf_medium), str(R.string.cf_strong))
+
+    /**
+     * El nombre de un preset para mostrar. Los incluidos se guardan y se comparan por su nombre en español (así quedan
+     * los ajustes guardados); aquí se traducen al idioma de la interfaz. Los del usuario se muestran tal cual.
+     */
+    fun label(name: String): String = when (name) {
+        "Plano" -> str(R.string.eqp_flat)
+        "Más graves" -> str(R.string.eqp_bass)
+        "Voces" -> str(R.string.eqp_vocals)
+        "Agudos suaves" -> str(R.string.eqp_soft_treble)
+        "Más claridad" -> str(R.string.eqp_clarity)
+        else -> name
+    }
 }

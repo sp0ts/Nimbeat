@@ -297,7 +297,13 @@ class AppScreensTest {
 
     private fun tap(text: String) {
         compose.waitUntil(15000) { compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(hasText(text) and hasClickAction())[0].performClick()
+        // El primero que se ve: la lista puede tener precargado (fuera de la pantalla) otro nodo con el mismo texto.
+        val all = compose.onAllNodes(hasText(text) and hasClickAction())
+        val n = all.fetchSemanticsNodes().size
+        // La acción de la semántica y no un toque inyectado: si la página aún se está desplazando o animando
+        // (al volver de otra), el toque caía en la posición vieja y la navegación no ocurría.
+        val node = (0 until n).firstOrNull { all[it].isDisplayed() }?.let { all[it] } ?: all[0]
+        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 

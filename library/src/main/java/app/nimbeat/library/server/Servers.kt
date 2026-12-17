@@ -1,5 +1,7 @@
 package app.nimbeat.library.server
 
+import app.nimbeat.library.tr
+
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -143,7 +145,7 @@ class Servers internal constructor(
         } catch (e: ServerAuthException) {
             throw Scanner.SourceFailure(RECONNECT, e)
         } catch (e: IOException) {
-            throw Scanner.SourceFailure("No se pudo leer ${s.name}: ${e.message}", e)
+            throw Scanner.SourceFailure(tr("No se pudo leer ${s.name}: ${e.message}", "Couldn't read ${s.name}: ${e.message}"), e)
         }
         val existing = dao.sourceInstances(s.id).associateBy { it.location }
         // Lo que ya tenía frecuencia y bits (de antes o de reproducirlo) no se vuelve a pedir.
@@ -269,7 +271,7 @@ class Servers internal constructor(
         val tmp = File(target.path + ".part")
         tmp.parentFile?.mkdirs()
         tmp.outputStream().use { out -> api(s).fetchFrom(inst.location, 0) { it.copyTo(out, 256 * 1024) } }
-        if (!tmp.renameTo(target)) throw IOException("No se pudo guardar la descarga")
+        if (!tmp.renameTo(target)) throw IOException(tr("No se pudo guardar la descarga", "Couldn't save the download"))
     }
 
     private fun cacheKey(i: InstanceEntity) = "${i.sourceId}|${i.location}|${i.rev}"

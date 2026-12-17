@@ -1,5 +1,8 @@
 package app.nimbeat.remote
 
+import app.nimbeat.R
+import app.nimbeat.ui.str
+
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -50,13 +53,13 @@ class Publisher(
 
     suspend fun prepare(song: Song, renderer: Renderer, forceConvert: String?, processing: Processing): Prepared = withContext(Dispatchers.IO) {
         this@Publisher.processing = processing
-        val ip = RemoteDevices.localAddress(context)?.hostAddress ?: throw RemoteException("El teléfono no está en una red Wi-Fi.")
+        val ip = RemoteDevices.localAddress(context)?.hostAddress ?: throw RemoteException(str(R.string.rm_no_wifi))
         server.start()
         val base = "http://$ip:${server.port}"
         val ext = song.fileName.substringAfterLast('.', "").lowercase()
         val (src, size) = probe(song.uri, ext)
         // Tidal (D-132): el audio llega en otro envase (MP4 por segmentos) y su dirección caduca; se entrega convertido.
-        val plan = Formats.plan(src, renderer.caps, forceConvert ?: if (song.uri.scheme == "tidal") "Tidal se entrega convertido" else null)
+        val plan = Formats.plan(src, renderer.caps, forceConvert ?: if (song.uri.scheme == "tidal") str(R.string.rm_tidal_converted) else null)
         val art = artPath(song)?.let { "$base$it" }
         val item = when (plan) {
             is Formats.Plan.Original -> {
@@ -91,7 +94,7 @@ class Publisher(
 
     /** Abre la canción con el motor: formato y duración (sin preparar la salida). */
     private suspend fun probe(uri: Uri, ext: String): Pair<Formats.Source, Long> {
-        val pfd = openFd(uri) ?: throw RemoteException("No se pudo abrir la canción (¿sin conexión?)")
+        val pfd = openFd(uri) ?: throw RemoteException(str(R.string.rm_cant_open_song))
         return pfd.use { p ->
             val info = NativeEngine().use { e -> JSONObject(e.openFile(p.fd, 0)) }
             if (info.has("error")) throw RemoteException(info.getString("error"))
@@ -105,7 +108,7 @@ class Publisher(
 
     /** La frecuencia y conversión que elegiría el motor para [rates] (igual que al abrir una salida). */
     private suspend fun wireOf(uri: Uri, rates: IntArray): JSONObject {
-        val pfd = openFd(uri) ?: throw RemoteException("No se pudo abrir la canción (¿sin conexión?)")
+        val pfd = openFd(uri) ?: throw RemoteException(str(R.string.rm_cant_open_song))
         return NativeEngine().use { e ->
             pfd.use { e.openFile(it.fd, 0) }
             val w = JSONObject(e.prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = true))
@@ -116,7 +119,7 @@ class Publisher(
     }
 
     private fun channel(uri: Uri): java.nio.channels.FileChannel {
-        val pfd = runBlocking { openFd(uri) } ?: throw java.io.IOException("no se pudo abrir")
+        val pfd = runBlocking { openFd(uri) } ?: throw java.io.IOException(str(R.string.rm_couldnt_open))
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).channel
     }
 
@@ -139,12 +142,12 @@ class Publisher(
         private val buffer: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024)
 
         init {
-            val pfd = runBlocking { openFd(uri) } ?: run { engine.close(); throw java.io.IOException("no se pudo abrir la canción") }
+            val pfd = runBlocking { openFd(uri) } ?: run { engine.close(); throw java.io.IOException(str(R.string.rm_couldnt_open_song)) }
             var ok = pfd.use { !JSONObject(engine.openFile(it.fd, 0)).has("error") }
             processing?.applyTo(engine)
             if (ok && startSeconds > 0) engine.seek(0, startSeconds)
             ok = ok && !JSONObject(engine.prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = true)).has("error")
-            if (!ok) { engine.close(); throw java.io.IOException("el motor no pudo convertir la canción") }
+            if (!ok) { engine.close(); throw java.io.IOException(str(R.string.rm_engine_convert)) }
             running += engine
         }
 

@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -67,6 +69,7 @@ internal fun FastScroller(state: LazyGridState, labels: List<String>, modifier: 
     val index = (shown * labels.lastIndex).roundToInt().coerceIn(0, labels.lastIndex)
     BoxWithConstraints(modifier.fillMaxHeight().width(72.dp).padding(vertical = 8.dp)) {
         val thumb = 48.dp
+        val handleLabel = androidx.compose.ui.res.stringResource(R.string.fast_scroll)
         val density = LocalDensity.current
         val track = with(density) { (maxHeight - thumb).toPx() }.coerceAtLeast(1f)
         AnimatedVisibility(visible, enter = fadeIn(tween(150)), exit = fadeOut(tween(250)), modifier = Modifier.align(Alignment.TopEnd)) {
@@ -79,7 +82,7 @@ internal fun FastScroller(state: LazyGridState, labels: List<String>, modifier: 
                 }
                 // La manija: 44 × 48 dp para el dedo, una barra fina a la vista.
                 Box(
-                    Modifier.size(44.dp, thumb).semantics { contentDescription = "Desplazamiento rápido" }
+                    Modifier.size(44.dp, thumb).semantics { contentDescription = handleLabel }
                         .pointerInput(labels) {
                             detectVerticalDragGestures(
                                 onDragStart = { dragging = true; dragFraction = fraction },

@@ -1,5 +1,9 @@
 package app.nimbeat.playback
 
+import app.nimbeat.R
+import app.nimbeat.ui.qty
+import app.nimbeat.ui.str
+
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
@@ -40,27 +44,27 @@ class AutoBrowser(private val library: Library) {
     suspend fun children(parentId: String): List<MediaItem> = when {
         // Cuatro pestañas (D-164, O-4): Recientes, Me gusta, Playlists y Álbumes; Artistas va dentro de Álbumes.
         parentId == ROOT -> listOf(
-            folder(RECENT, "Recientes", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, grid = true),
-            item(LIKED, "Me gusta", MediaMetadata.MEDIA_TYPE_PLAYLIST, browsable = true, playable = true,
-                subtitle = plural(dao.likeCount().first(), "canción", "canciones")),
-            folder(PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
-            folder(ALBUMS, "Álbumes", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, grid = true),
+            folder(RECENT, str(R.string.auto_recent), MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, grid = true),
+            item(LIKED, str(R.string.liked), MediaMetadata.MEDIA_TYPE_PLAYLIST, browsable = true, playable = true,
+                subtitle = dao.likeCount().first().let { qty(R.plurals.songs, it, it) }),
+            folder(PLAYLISTS, str(R.string.auto_playlists), MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+            folder(ALBUMS, str(R.string.albums_title), MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS, grid = true),
         )
         parentId == RECENT -> {
             val recent = dao.recentAlbums(40).first().map { it.albumId }
             val rows = if (recent.isEmpty()) emptyMap() else dao.albumsByIds(recent).first().associateBy { it.id }
             recent.mapNotNull { rows[it] }.map(::albumItem)
         }
-        parentId == ALBUMS -> listOf(folder(ARTISTS, "Artistas", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)) + dao.albums().first().map(::albumItem)
+        parentId == ALBUMS -> listOf(folder(ARTISTS, str(R.string.auto_artists), MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)) + dao.albums().first().map(::albumItem)
         parentId == ARTISTS -> dao.artists(false).first().map { a ->
             item("artist:${a.id}", a.name, MediaMetadata.MEDIA_TYPE_ARTIST, browsable = true, playable = false,
-                subtitle = plural(a.albums, "álbum", "álbumes"), art = a.userPath ?: a.userAlbumArt ?: a.webPath?.takeIf { library.artistWebEnabled },
+                subtitle = qty(R.plurals.albums, a.albums, a.albums), art = a.userPath ?: a.userAlbumArt ?: a.webPath?.takeIf { library.artistWebEnabled },
                 grid = true)
         }
         parentId == PLAYLISTS -> buildList {
             dao.playlists().first().forEach { p ->
                 add(item("playlist:${p.id}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, browsable = true, playable = true,
-                    subtitle = plural(p.items - p.unmatched, "canción", "canciones"), art = p.imagePath ?: p.artPath))
+                    subtitle = (p.items - p.unmatched).let { qty(R.plurals.songs, it, it) }, art = p.imagePath ?: p.artPath))
             }
         }
         parentId.startsWith("artist:") -> dao.albumsBy(parentId.id()).first().map(::albumItem)
@@ -77,7 +81,7 @@ class AutoBrowser(private val library: Library) {
             }
         }
         mediaId.startsWith("album:") -> dao.albumsByIds(listOf(mediaId.id())).first().firstOrNull()?.let(::albumItem)
-        mediaId == ARTISTS -> folder(ARTISTS, "Artistas", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
+        mediaId == ARTISTS -> folder(ARTISTS, str(R.string.auto_artists), MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS)
         else -> children(ROOT).firstOrNull { it.mediaId == mediaId }
     }
 
@@ -195,7 +199,6 @@ class AutoBrowser(private val library: Library) {
                 .appendPath(f.name).build()
         }
 
-        private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
     }
 }
 

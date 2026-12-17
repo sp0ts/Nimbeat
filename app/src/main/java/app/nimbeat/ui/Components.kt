@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +77,7 @@ fun SubpageHeader(
 ) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp)) {
-            IconTap(LineIcons.Back, "Volver", onBack)
+            IconTap(LineIcons.Back, str(R.string.back), onBack)
             if (step != null) { StepBadge(step, stepColor); Spacer(Modifier.width(10.dp)) }
             Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
@@ -217,7 +219,7 @@ fun TextAction(text: String, onClick: () -> Unit, color: Color = Nb.accent, enab
     Box(
         Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
             .then(if (onLongClick == null) Modifier.clickable(enabled = on, role = Role.Button, onClick = onClick)
-                else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = "Más formas de reproducir", onLongClick = onLongClick, onClick = onClick))
+                else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = str(R.string.more_ways_to_play), onLongClick = onLongClick, onClick = onClick))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) color else color.copy(alpha = 0.4f)) }
@@ -323,7 +325,7 @@ fun kindMark(kind: String): String = when (kind) {
 
 /** Nombre corto de cada tipo de fuente. */
 fun kindName(kind: String): String = when (kind) {
-    app.nimbeat.library.db.SourceKind.LOCAL -> "Teléfono"
+    app.nimbeat.library.db.SourceKind.LOCAL -> str(R.string.np_phone)
     app.nimbeat.library.db.SourceKind.TIDAL -> "Tidal"
     app.nimbeat.library.db.SourceKind.SUBSONIC -> "Subsonic"
     app.nimbeat.library.db.SourceKind.JELLYFIN -> "Jellyfin"

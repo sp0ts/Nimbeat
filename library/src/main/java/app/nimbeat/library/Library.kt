@@ -315,7 +315,7 @@ class Library(
                 try {
                     work(s, report)
                 } catch (e: CancellationException) {
-                    report(ScanState(ScanState.Phase.CANCELLED, detail = "Cancelado: lo leído queda guardado"))
+                    report(ScanState(ScanState.Phase.CANCELLED, detail = tr("Cancelado: lo leído queda guardado", "Cancelled: what was read stays saved")))
                     throw e
                 } catch (e: Exception) {
                     val text = e.message ?: e.javaClass.simpleName
@@ -431,7 +431,7 @@ class Library(
                 } catch (e: Exception) {
                     // Sin red o un servicio caído: lo que falta se busca la próxima vez.
                     _artistImages.update {
-                        it.copy(running = false, error = if (e is ArtistWeb.Busy) "MusicBrainz está saturado" else e.message ?: e.javaClass.simpleName)
+                        it.copy(running = false, error = if (e is ArtistWeb.Busy) tr("MusicBrainz está saturado", "MusicBrainz is overloaded") else e.message ?: e.javaClass.simpleName)
                     }
                 }
             }
@@ -961,7 +961,7 @@ class Library(
             DropboxSource(s.id, s.root, dropbox.client(s.account), dropboxListing(s.id))
         }
         in SourceKind.NETWORK -> network.source(s)
-        else -> error("Fuente ${s.kind} todavía no disponible")
+        else -> error(tr("Fuente ${s.kind} todavía no disponible", "Source ${s.kind} isn't available yet"))
     }
 
     private fun folderName(tree: Uri): String =

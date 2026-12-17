@@ -1,5 +1,8 @@
 package app.nimbeat.remote
 
+import app.nimbeat.R
+import app.nimbeat.ui.str
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -58,14 +61,14 @@ class RemoteDevices(private val context: Context) {
                 syncCast()
                 val local = localAddress(context)
                 if (local == null) {
-                    note = "Conéctate a una red Wi-Fi para ver los equipos de tu casa."
+                    note = str(R.string.rm_connect_wifi)
                 } else withMulticast {
                     Ssdp.search(local) { location, _ -> scope.launch { addDlna(location) } }
                 }
                 delay(1500)   // los Chromecast pueden tardar un poco más que DLNA en aparecer
                 syncCast()
             } catch (e: Exception) {
-                note = "No se pudo buscar en la red: ${e.message}"
+                note = str(R.string.rm_search_failed, e.message.orEmpty())
             } finally {
                 searching = false
             }
@@ -89,10 +92,10 @@ class RemoteDevices(private val context: Context) {
 
     suspend fun connect(dev: RemoteDevice): Renderer = when (dev.kind) {
         RemoteDevice.Kind.CAST -> {
-            if (!cast.init()) throw RemoteException(cast.unavailable ?: "Chromecast no disponible")
+            if (!cast.init()) throw RemoteException(cast.unavailable ?: str(R.string.rm_cast_unavailable))
             cast.connect(dev)
         }
-        RemoteDevice.Kind.DLNA -> DlnaRenderer.connect(http, dlna[dev.id] ?: throw RemoteException("El equipo ya no aparece en la red"))
+        RemoteDevice.Kind.DLNA -> DlnaRenderer.connect(http, dlna[dev.id] ?: throw RemoteException(str(R.string.rm_gone)))
     }
 
     private inline fun <T> withMulticast(block: () -> T): T {

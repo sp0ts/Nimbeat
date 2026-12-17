@@ -1,5 +1,7 @@
 package app.nimbeat.library.scan
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.Librarian
 import app.nimbeat.library.PathTags
@@ -164,7 +166,7 @@ class Scanner(private val db: LibraryDatabase, private val art: ArtStore, mergeD
                 report(ScanState(ScanState.Phase.READING, done, folders.size, "Portadas"))
             }
         }
-        report(ScanState(ScanState.Phase.DONE, done, folders.size, "Portadas actualizadas: ${folders.size} carpetas"))
+        report(ScanState(ScanState.Phase.DONE, done, folders.size, tr("Portadas actualizadas: ${folders.size} carpetas", "Covers updated: ${folders.size} folders")))
     }
 
     private fun commit(sourceId: Long, r: FolderRead) {

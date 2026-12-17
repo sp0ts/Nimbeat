@@ -252,7 +252,7 @@ class Downloads(
         if (reuse) {
             original = File(existing!!.path)
         } else if (isTidal) {
-            val get = tidal() ?: throw IOException("Tidal no está conectado")
+            val get = tidal() ?: throw IOException(tr("Tidal no está conectado", "Tidal isn't connected"))
             val tq = tidalQualityFor(q)
             val (file, how) = tidalLock.withLock { get(inst, tq) { ext -> if (convertTo != null) named(ext, ".src") else named(ext) } }
             original = file
@@ -266,7 +266,7 @@ class Downloads(
             if (cached != null) {
                 val tmp = File(target.path + ".part")
                 cached.copyTo(tmp, overwrite = true)
-                if (!tmp.renameTo(target)) error("No se pudo guardar ${target.name}")
+                if (!tmp.renameTo(target)) error(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}"))
             } else {
                 get(inst, target)
             }
@@ -283,7 +283,7 @@ class Downloads(
             val tmp = File(out.path + ".part")
             try {
                 format = conv.convert(original, tmp, convertTo, tagsOf(inst))
-                if (!tmp.renameTo(out)) throw IOException("No se pudo guardar ${out.name}")
+                if (!tmp.renameTo(out)) throw IOException(tr("No se pudo guardar ${out.name}", "Couldn't save ${out.name}"))
             } catch (e: Exception) {
                 tmp.delete()
                 if (!reuse) original.delete()

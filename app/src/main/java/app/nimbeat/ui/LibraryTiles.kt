@@ -41,7 +41,7 @@ import app.nimbeat.library.scan.ScanState
 
 /**
  * Selector de bibliotecas (D-127): la unificada con su icono propio y, al lado, cada fuente con su cantidad
- * y el progreso del escaneo; al final, "Agregar". Lo usan Inicio y Biblioteca.
+ * y el progreso del escaneo; al final, str(R.string.lt_add). Lo usan Inicio y Biblioteca.
  */
 @Composable
 internal fun LibraryTiles(
@@ -51,14 +51,14 @@ internal fun LibraryTiles(
     // Filtros por fuente con su cantidad (D-157, L-1): chips de una línea en vez de tarjetas, para dejarle la pantalla a la música.
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        SourceChip(LineIcons.Unified, Nb.accent, "Todas", thousands(total), "Todas las fuentes: " + qty(R.plurals.songs, total, thousands(total)),
+        SourceChip(LineIcons.Unified, Nb.accent, str(R.string.lt_all), thousands(total), str(R.string.lt_all_sources) + qty(R.plurals.songs, total, thousands(total)),
             selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
             val unit = if (s.kind == SourceKind.TIDAL) qty(R.plurals.songs, s.files, thousands(s.files)) else qty(R.plurals.files, s.files, thousands(s.files))
             SourceChip(kindIcon(s.kind), kindColor(s.kind), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
                 selected == s.id, scans[s.id]?.takeIf { it.running }) { onSelect(s.id) }
         }
-        SourceChip(LineIcons.Plus, Nb.muted, "Agregar", null, "Agregar una fuente", false, null, dashed = true, onClick = onAdd)
+        SourceChip(LineIcons.Plus, Nb.muted, str(R.string.lt_add), null, str(R.string.lt_add_source), false, null, dashed = true, onClick = onAdd)
     }
 }
 
@@ -91,8 +91,8 @@ private fun SourceChip(
 /** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono", "Tidal") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
 private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: kindName(s.kind)
 private fun tileFolder(s: SourceRow) = when (s.kind) {
-    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" }
-    SourceKind.TIDAL -> "Tu cuenta"
+    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { str(R.string.lt_all_dropbox) }
+    SourceKind.TIDAL -> str(R.string.lt_your_account)
     in SourceKind.SERVERS -> s.name
     in SourceKind.NETWORK -> s.name.substringBefore(" · ")
     else -> s.name

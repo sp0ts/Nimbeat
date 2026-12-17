@@ -1,5 +1,8 @@
 package app.nimbeat.remote
 
+import app.nimbeat.R
+import app.nimbeat.ui.str
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -102,7 +105,7 @@ data class DlnaDescription(
                 short to Service(type, resolve(base, ctrl), resolve(base, scpd))
             }
             fun text(n: String) = Xml.child(dev, n)?.textContent?.trim() ?: ""
-            return DlnaDescription(location, text("UDN"), text("friendlyName").ifEmpty { "Equipo DLNA" }, text("manufacturer"),
+            return DlnaDescription(location, text("UDN"), text("friendlyName").ifEmpty { str(R.string.rm_dlna_device) }, text("manufacturer"),
                 text("modelName"), services)
         }
 
@@ -131,11 +134,11 @@ object Soap {
 
     /** Los valores de la respuesta (los hijos de <ActionResponse>). Lanza [RemoteException] si es un error UPnP. */
     fun parseResponse(xml: String, action: String): Map<String, String> {
-        val doc = Xml.parse(xml) ?: throw RemoteException("El equipo respondió algo que no es XML")
+        val doc = Xml.parse(xml) ?: throw RemoteException(str(R.string.rm_not_xml))
         Xml.descendants(doc.documentElement, "Fault").firstOrNull()?.let { f ->
             val code = Xml.descendants(f, "errorCode").firstOrNull()?.textContent?.trim()
             val desc = Xml.descendants(f, "errorDescription").firstOrNull()?.textContent?.trim()
-            throw RemoteException("El equipo rechazó $action" + (code?.let { " (error $it${desc?.let { d -> ": $d" } ?: ""})" } ?: ""))
+            throw RemoteException(str(R.string.rm_refused, action) + (code?.let { " (error $it${desc?.let { d -> ": $d" } ?: ""})" } ?: ""))
         }
         val resp = Xml.descendants(doc.documentElement, "${action}Response").firstOrNull() ?: return emptyMap()
         return Xml.elements(resp).associate { it.localNameOrName() to it.textContent }
@@ -231,13 +234,13 @@ class DlnaRenderer(
             state = if (status == "ERROR_OCCURRED") RemoteState.ERROR else state,
             position = seconds(p["RelTime"]), duration = seconds(p["TrackDuration"]),
             currentUrl = url, volume = vol?.let { it / 100f },
-            error = if (status == "ERROR_OCCURRED") "El equipo no pudo reproducir la canción" else null,
+            error = if (status == "ERROR_OCCURRED") str(R.string.rm_play_failed) else null,
         )
     }
 
     override fun release() {}
 
-    private fun av() = description.avTransport ?: throw RemoteException("El equipo no tiene AVTransport")
+    private fun av() = description.avTransport ?: throw RemoteException(str(R.string.rm_no_avt))
 
     private suspend fun action(s: DlnaDescription.Service, name: String, args: List<Pair<String, String>>): Map<String, String> =
         call(http, s, name, listOf("InstanceID" to "0") + args)
@@ -253,18 +256,18 @@ class DlnaRenderer(
                 try {
                     http.newCall(req).execute().use { r ->
                         val text = r.body?.string() ?: ""
-                        if (!r.isSuccessful && !text.contains("Fault")) throw RemoteException("El equipo respondió ${r.code} a $name")
+                        if (!r.isSuccessful && !text.contains("Fault")) throw RemoteException(str(R.string.rm_answered_to, r.code, name))
                         Soap.parseResponse(text, name)
                     }
                 } catch (e: IOException) {
-                    throw RemoteException("No se pudo hablar con el equipo (${e.message ?: "sin respuesta"})")
+                    throw RemoteException(str(R.string.rm_cant_talk, e.message ?: str(R.string.rm_no_response)))
                 }
             }
 
         /** Lee la descripción, los formatos que acepta y si sabe recibir la siguiente canción. */
         suspend fun connect(http: OkHttpClient, location: String): DlnaRenderer = withContext(Dispatchers.IO) {
             val xml = get(http, location)
-            val d = DlnaDescription.parse(xml, location) ?: throw RemoteException("El equipo no es un reproductor DLNA")
+            val d = DlnaDescription.parse(xml, location) ?: throw RemoteException(str(R.string.rm_not_dlna))
             val cm = d.connectionManager
             val caps = cm?.let { runCatching { call(http, it, "GetProtocolInfo", emptyList())["Sink"] }.getOrNull() }
                 ?.let(Formats::capsFromProtocolInfo) ?: Formats.Caps(emptySet(), 384_000)
@@ -280,11 +283,11 @@ class DlnaRenderer(
 
         private fun get(http: OkHttpClient, url: String): String = try {
             http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (!r.isSuccessful) throw RemoteException("El equipo respondió ${r.code}")
+                if (!r.isSuccessful) throw RemoteException(str(R.string.rm_answered, r.code))
                 r.body?.string() ?: ""
             }
         } catch (e: IOException) {
-            throw RemoteException("No se pudo leer la descripción del equipo (${e.message ?: "sin respuesta"})")
+            throw RemoteException(str(R.string.rm_cant_read_desc, e.message ?: str(R.string.rm_no_response)))
         }
 
         /** Metadatos DIDL-Lite: título, artista, álbum, portada y el recurso con su formato. */

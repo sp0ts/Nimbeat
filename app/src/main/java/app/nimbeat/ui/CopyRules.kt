@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,14 +58,14 @@ import kotlinx.coroutines.launch
 internal val QUEUE_MODES = CopyMode.entries.toList()
 internal val PLAYLIST_MODES = listOf(CopyMode.SETTINGS, CopyMode.DEVICE, CopyMode.QUALITY, CopyMode.ORDER)
 
-/** El nombre de una regla, como se muestra en un chip. Para una playlist, "Orden propio" es "Una fuente primero". */
+/** El nombre de una regla, como se muestra en un chip. Para una playlist, "Orden propio" es str(R.string.cr_one_source_first). */
 internal fun ruleLabel(mode: CopyMode, order: List<Long>, sources: List<SourceEntity>, playlist: Boolean): String = when {
-    mode == CopyMode.ORDER && playlist -> "Primero " + (sources.firstOrNull { it.id == order.firstOrNull() }?.let(::sourceLabel) ?: "una fuente")
+    mode == CopyMode.ORDER && playlist -> str(R.string.cr_first_x, sources.firstOrNull { it.id == order.firstOrNull() }?.let(::sourceLabel) ?: str(R.string.idx_one_source))
     else -> mode.uiLabel
 }
 
 internal fun sourceLabel(s: SourceEntity): String = s.label ?: when (s.kind) {
-    SourceKind.LOCAL -> "Teléfono"
+    SourceKind.LOCAL -> str(R.string.np_phone)
     SourceKind.DROPBOX -> "Dropbox"
     SourceKind.TIDAL -> "Tidal"
     else -> s.name.substringBefore(" · ")
@@ -100,48 +102,48 @@ internal fun CopyModeDialog(
                             if (on) Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.accent))
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(if (m == CopyMode.ORDER && playlist) "Una fuente primero" else m.uiLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                            Text(if (m == CopyMode.ORDER && playlist) "La copia de la fuente que elijas; si no la tiene, la de Ajustes" else m.uiDetail,
+                            Text(if (m == CopyMode.ORDER && playlist) str(R.string.cr_one_source_first) else m.uiLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                            Text(if (m == CopyMode.ORDER && playlist) str(R.string.cr_one_source_detail) else m.uiDetail,
                                 fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
                         }
                     }
                 }
                 if (chosen == CopyMode.ORDER) {
                     Spacer(Modifier.height(6.dp))
-                    if (sources.isEmpty()) Text("No hay fuentes conectadas.", fontSize = 12.sp, color = Nb.muted)
+                    if (sources.isEmpty()) Text(str(R.string.cr_no_sources), fontSize = 12.sp, color = Nb.muted)
                     list.forEachIndexed { i, id ->
                         val s = sources.firstOrNull { it.id == id } ?: return@forEachIndexed
                         Row(Modifier.fillMaxWidth().padding(start = 28.dp)
-                            .then(if (playlist) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Primero ${sourceLabel(s)}") { list = listOf(id) + list.filter { it != id } } else Modifier)
+                            .then(if (playlist) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = str(R.string.cr_first_x, sourceLabel(s))) { list = listOf(id) + list.filter { it != id } } else Modifier)
                             .padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(if (playlist) (if (i == 0) "●" else "○") else "${i + 1}", fontFamily = Mono, fontSize = 12.sp,
                                 color = if (i == 0) Nb.accent else Nb.muted, modifier = Modifier.width(18.dp))
                             Box(Modifier.size(7.dp).clip(CircleShape).background(kindColor(s.kind)))
                             Text(sourceLabel(s), fontSize = 13.sp, color = Nb.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!playlist) {
-                                IconTap(LineIcons.Up, "Subir ${sourceLabel(s)}", { if (i > 0) list = list.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) } },
+                                IconTap(LineIcons.Up, str(R.string.cr_move_up, sourceLabel(s)), { if (i > 0) list = list.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) } },
                                     tint = if (i > 0) Nb.soft else Nb.surface2)
-                                IconTap(LineIcons.Down, "Bajar ${sourceLabel(s)}", { if (i < list.lastIndex) list = list.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) } },
+                                IconTap(LineIcons.Down, str(R.string.cr_move_down, sourceLabel(s)), { if (i < list.lastIndex) list = list.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) } },
                                     tint = if (i < list.lastIndex) Nb.soft else Nb.surface2)
                             }
                         }
                     }
                 }
-                if (!playlist) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Aplicar también a la que suena") { applyNow = !applyNow }
+                if (!playlist) Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = str(R.string.cr_apply_now)) { applyNow = !applyNow }
                     .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).border(2.dp, if (applyNow) Nb.accent else Nb.muted, RoundedCornerShape(5.dp))
                         .background(if (applyNow) Nb.accent else Nb.surface), contentAlignment = Alignment.Center) {
                         if (applyNow) Icon(LineIcons.Check, null, tint = Nb.onAccent, modifier = Modifier.size(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Aplicar también a la que suena", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                        Text("Si cambia de copia, sigue desde el mismo punto.", fontSize = 12.sp, color = Nb.soft)
+                        Text(str(R.string.cr_apply_now), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        Text(str(R.string.cr_apply_now_body), fontSize = 12.sp, color = Nb.soft)
                     }
                 }
             }
         },
-        confirmButton = { TextAction("Aplicar", { onApply(chosen, if (chosen == CopyMode.ORDER) list else emptyList(), applyNow) }) },
-        dismissButton = { TextAction("Cancelar", onDismiss, color = Nb.muted) },
+        confirmButton = { TextAction(str(R.string.cr_apply), { onApply(chosen, if (chosen == CopyMode.ORDER) list else emptyList(), applyNow) }) },
+        dismissButton = { TextAction(str(R.string.cancel), onDismiss, color = Nb.muted) },
     )
 }
 
@@ -151,8 +153,8 @@ internal fun QueueModeChip(player: Player, library: Library) {
     var open by remember { mutableStateOf(false) }
     val sources = rememberSources(library)
     val mode = player.queueMode
-    RuleChip("Calidad", ruleLabel(mode, player.queueOrder, sources, playlist = false), mode != CopyMode.SETTINGS) { open = true }
-    if (open) CopyModeDialog("Calidad de esta cola", QUEUE_MODES, mode, player.queueOrder, sources, playlist = false,
+    RuleChip(str(R.string.info_quality), ruleLabel(mode, player.queueOrder, sources, playlist = false), mode != CopyMode.SETTINGS) { open = true }
+    if (open) CopyModeDialog(str(R.string.cr_queue_quality), QUEUE_MODES, mode, player.queueOrder, sources, playlist = false,
         onApply = { m, o, now -> open = false; player.setQueueMode(m, o, now) }, onDismiss = { open = false })
 }
 
@@ -160,7 +162,7 @@ internal fun QueueModeChip(player: Player, library: Library) {
 @Composable
 internal fun RuleChip(label: String, value: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(modifier.clip(RoundedCornerShape(50)).background(if (active) Nb.accent.copy(alpha = .16f) else Nb.surface2)
-        .clickable(onClickLabel = "Cambiar $label") { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp)
+        .clickable(onClickLabel = str(R.string.cr_change_x, label)) { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp)
         .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, fontSize = 12.sp, color = Nb.soft)
@@ -182,7 +184,7 @@ internal fun CopyChooserDialog(library: Library, player: Player, track: Player.T
     val current = info.copy?.instanceId
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text("¿Qué copia suena?", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        title = { Text(str(R.string.cr_which_copy), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("${info.title} · ${info.artist}", fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -193,7 +195,7 @@ internal fun CopyChooserDialog(library: Library, player: Player, track: Player.T
                     val on = c.instanceId == current
                     Row(Modifier.fillMaxWidth().alpha(if (c.blocked) .45f else 1f).clip(RoundedCornerShape(12.dp))
                         .background(if (on) Nb.accent.copy(alpha = .12f) else Nb.surface2)
-                        .clickable(enabled = !on && !c.blocked, onClickLabel = "Usar la copia de ${c.source}") {
+                        .clickable(enabled = !on && !c.blocked, onClickLabel = str(R.string.cr_use_copy, c.source)) {
                             scope.launch {
                                 library.playableWith(info.trackId, c.instanceId, policy.mode)?.let { player.useCopy(track, it) }
                                 onDismiss()
@@ -202,17 +204,17 @@ internal fun CopyChooserDialog(library: Library, player: Player, track: Player.T
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(kindColor(c.kind)))
                         Column(Modifier.weight(1f)) {
-                            Text(c.source + (if (c.downloaded) " · descargada" else ""), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                            Text(copyDetail(c) + (if (c.blocked) " · no puede sonar ahora" else ""), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)
+                            Text(c.source + (if (c.downloaded) str(R.string.cr_dot_downloaded) else ""), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                            Text(copyDetail(c) + (if (c.blocked) str(R.string.cr_dot_blocked) else ""), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)
                         }
-                        if (on) Text("Suena", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent)
+                        if (on) Text(str(R.string.cr_plays), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent)
                     }
                 }
-                Text("Vale solo para esta vez. Para dejarla fija en una playlist, toca la copia en la playlist.",
+                Text(str(R.string.cr_once),
                     fontSize = 12.sp, lineHeight = 16.sp, color = Nb.muted, modifier = Modifier.padding(top = 6.dp))
             }
         },
-        confirmButton = { TextAction("Cerrar", onDismiss, color = Nb.muted) },
+        confirmButton = { TextAction(str(R.string.close), onDismiss, color = Nb.muted) },
     )
 }
 
@@ -225,8 +227,8 @@ internal fun copyDetail(c: Library.TrackCopy): String {
 /** Lo corto de una copia para la fila de la cola: "Dropbox · FLAC 24/96". */
 internal fun copyLine(p: app.nimbeat.library.Playable): String? = p.copy?.let { c ->
     val where = when {
-        c.offline -> "Descargada"
-        c.sourceKind == SourceKind.LOCAL -> "Teléfono"
+        c.offline -> str(R.string.np_downloaded)
+        c.sourceKind == SourceKind.LOCAL -> str(R.string.np_phone)
         c.sourceKind == SourceKind.TIDAL -> "Tidal"
         c.sourceKind == SourceKind.DROPBOX -> "Dropbox"
         else -> c.sourceName.substringBefore(" · ")
@@ -243,8 +245,8 @@ internal fun copyLine(p: app.nimbeat.library.Playable): String? = p.copy?.let { 
 @Composable
 internal fun PlayModesMenu(open: Boolean, onDismiss: () -> Unit, onPick: (CopyMode) -> Unit) {
     DropdownMenu(open, onDismiss, containerColor = Nb.surface2) {
-        listOf(CopyMode.QUALITY to "Reproducir en máxima calidad", CopyMode.SAVE_DATA to "Reproducir ahorrando datos",
-            CopyMode.DEVICE to "Reproducir lo del teléfono primero", CopyMode.DEVICE_ONLY to "Reproducir solo lo del teléfono").forEach { (m, label) ->
+        listOf(CopyMode.QUALITY to str(R.string.cr_play_quality), CopyMode.SAVE_DATA to str(R.string.cr_play_save),
+            CopyMode.DEVICE to str(R.string.cr_play_device), CopyMode.DEVICE_ONLY to str(R.string.cr_play_device_only)).forEach { (m, label) ->
             DropdownMenuItem({ Text(label, color = Nb.text) }, { onDismiss(); onPick(m) })
         }
     }
@@ -256,10 +258,10 @@ internal fun TidalQualityChip(library: Library, modifier: Modifier = Modifier) {
     val q by library.tidal.catalogQualityFlow.collectAsState()
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        RuleChip("Tidal", if (q.isEmpty()) "Según la red" else tidalQualityLabel(q), q.isNotEmpty()) { open = true }
+        RuleChip("Tidal", if (q.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(q), q.isNotEmpty()) { open = true }
         DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
-            listOf("" to "Según la red (Ajustes › Tidal)", TidalQuality.HI_RES to "Hi-Res (hasta 24/192)", TidalQuality.LOSSLESS to "Calidad CD (16/44,1)",
-                TidalQuality.HIGH to "AAC 320 (gasta menos datos)").forEach { (v, label) ->
+            listOf("" to str(R.string.cr_by_network_settings), TidalQuality.HI_RES to str(R.string.cr_hires), TidalQuality.LOSSLESS to str(R.string.cr_cd),
+                TidalQuality.HIGH to str(R.string.cr_aac)).forEach { (v, label) ->
                 DropdownMenuItem({ Text(label, color = if (v == q) Nb.accent else Nb.text, fontWeight = if (v == q) FontWeight.Bold else FontWeight.Normal) },
                     { open = false; library.tidal.catalogQuality = v })
             }
