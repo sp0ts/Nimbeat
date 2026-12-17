@@ -48,17 +48,20 @@ internal fun LibraryTiles(
     sources: List<SourceRow>, total: Int, selected: Long?, scans: Map<Long, ScanState>,
     onSelect: (Long) -> Unit, onAdd: () -> Unit,
 ) {
-    // Filtros por fuente con su cantidad (D-157, L-1): chips de una línea en vez de tarjetas, para dejarle la pantalla a la música.
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        SourceChip(LineIcons.Unified, Nb.accent, str(R.string.lt_all), thousands(total), str(R.string.lt_all_sources) + qty(R.plurals.songs, total, thousands(total)),
-            selected == 0L, null) { onSelect(0) }
+    // F6: pastillas del prototipo — vidrio con punto de color y cantidad; la elegida va en tinta. «Agregar» ya no vive
+    // aquí: queda en Sources y en el estado vacío (el parámetro onAdd se conserva por la firma existente).
+    app.nimbeat.ui.components.SourceChips {
+        app.nimbeat.ui.components.Chip(str(R.string.lt_all), selected = selected == 0L, count = thousands(total), onClick = { onSelect(0) })
         sources.forEach { s ->
-            val unit = if (s.kind == SourceKind.TIDAL) qty(R.plurals.songs, s.files, thousands(s.files)) else qty(R.plurals.files, s.files, thousands(s.files))
-            SourceChip(kindIcon(s.kind), Nb.sourceColor(s), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
-                selected == s.id, scans[s.id]?.takeIf { it.running }) { onSelect(s.id) }
+            val scan = scans[s.id]?.takeIf { it.running }
+            val count = when {
+                scan == null -> thousands(s.files)
+                scan.total > 0 -> "${scan.done * 100 / scan.total} %"
+                else -> "…"
+            }
+            app.nimbeat.ui.components.Chip(s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) }, selected = selected == s.id, count = count,
+                dotColor = Nb.sourceColor(s), onClick = { onSelect(s.id) })
         }
-        SourceChip(LineIcons.Plus, Nb.muted, str(R.string.lt_add), null, str(R.string.lt_add_source), false, null, dashed = true, onClick = onAdd)
     }
 }
 

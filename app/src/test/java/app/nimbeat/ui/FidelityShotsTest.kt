@@ -384,6 +384,11 @@ class FidelityShotsTest {
                 waitArt(seeded.covers.getValue("clics"), 300)
                 waitArt(seeded.covers.getValue("ram"), 300)
             }
+            step("$prefix-37-filter") {
+                tapDesc("Filter and sort")
+                waitFor { compose.onAllNodesWithText("Available offline only").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
             step("$prefix-03-library-artists") {
                 tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("clics"), 200)
@@ -400,13 +405,21 @@ class FidelityShotsTest {
             }
             step("$prefix-07-album") {
                 tap("Albums"); waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
-                scrollTo("Canción Animal"); tap("Canción Animal")
-                waitFor { compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() }
+                tap("Clics Modernos")
+                waitFor {
+                    compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Plays from Jellyfin", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
             }
+            step("$prefix-40-copies") {
+                tapDesc("Which copy plays")
+                waitFor { compose.onAllNodesWithText("Change the order in You › Playback").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
             back()
             step("$prefix-08-artist") {
                 tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
-                scrollTo("Soda Stereo"); tap("Soda Stereo"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+                tap("Charly García"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 600)
             }
             back()

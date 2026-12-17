@@ -105,6 +105,28 @@
         <item quantity="other">%1$d álbumes nuevos</item>
     </plurals>
     <string name="home_shared_summary">%1$s en más de una fuente; primero suena la mejor copia</string>
+    <plurals name="lib_header_from_sources">
+        <item quantity="one">de %1$d fuente</item>
+        <item quantity="other">de %1$d fuentes</item>
+    </plurals>
+    <string name="lib_filter_sort">Filtrar y ordenar</string>
+    <string name="lib_filters_on">Filtrar y ordenar, filtros activos</string>
+    <string name="lib_quality_header">Calidad</string>
+    <string name="lib_offline_only">Solo disponibles sin conexión</string>
+    <string name="lib_offline_only_detail">Descargadas o en este teléfono</string>
+    <string name="lib_sort_albums_by">Ordenar álbumes por</string>
+    <string name="lib_sort_songs_by">Ordenar canciones por</string>
+    <string name="lib_sort_artists_by">Ordenar artistas por</string>
+    <string name="lib_by_x">Por %1$s</string>
+    <string name="lib_which_copy">Cuál copia suena</string>
+    <string name="lib_copy_order_hint">Cambia el orden en Tú › Reproducción</string>
+    <string name="lib_plays_first">Suena primero</string>
+    <string name="lib_play_modes">Más opciones de reproducción</string>
+    <string name="lib_no_folders_short">No tiene carpetas. Navega por álbum o artista.</string>
+    <plurals name="lib_in_sources">
+        <item quantity="one">En %1$d fuente</item>
+        <item quantity="other">En %1$d fuentes</item>
+    </plurals>
     <string name="open_sources">Abrir Fuentes</string>
     <string name="open_item">Abrir %1$s</string>
     <string name="play_item">Reproducir %1$s</string>

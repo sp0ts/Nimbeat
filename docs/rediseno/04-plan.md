@@ -31,7 +31,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F3 | Componentes | Hecha (2026-12-17) |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Hecha (2026-12-17) |
-| F6 | Library y sus páginas | Pendiente |
+| F6 | Library y sus páginas | En curso (2026-12-17) |
 | F7 | Reproduciendo (punto de control 2) | Pendiente |
 | F8 | Search | Pendiente |
 | F9 | You, Ajustes e historial | Pendiente |
@@ -105,6 +105,17 @@ insignias. Correcciones de la revisión F4: Haze tiene su `hazeSource` solo en e
 Robolectric, donde RenderScript no existe); el mini sin cola muestra una nota neutra y el botón circular mezcla la
 biblioteca; Tidal y Hi-Res están actualizados en `iconos.json` y en etapa-02; la píldora del catálogo ya no se
 corta. Lámina: `fidelidad/laminas/etapa-05/`. Decisión: D-182.
+
+**Fidelidad · F6 (en curso, 2026-12-17).** Library ya usa la cabecera del prototipo (título, subtítulo y botón de
+filtro), chips de fuente con punto y cantidad, `SegmentedPill`, grilla de dos columnas con `CoverTile` 120/radio 16,
+insignia de calidad abajo-izquierda y puntos/copies; Artistas usa avatar redondo de 44 y chevron; Carpetas es un
+`GlassGroup` de filas de 56 (Dropbox/NAS/Phone y Tidal/Jellyfin con su aviso); el filtro y el orden pasan a una hoja
+modal (calidad, offline, radios de Artist/Title/Year/Recently added). Álbum usa portada 248 radio 22 con sombra,
+título 28, píldora de copia que abre la hoja de copias, Play/Shuffle/⋮ y filas numeradas con duración debajo.
+Se agregaron los pasos `37-filter` y `40-copies` a `FidelityShotsTest`; el paso 07 abre Clics Modernos y el 08 a
+Charly García, como sus referencias. **Pendiente para cerrar F6:** filas con miniatura y puntos de fuente en Songs,
+grilla de mosaicos de Playlists con Liked songs de primero, terminar el ⋮ y el cambio de imagen de Artista, y la
+revisión de las pantallas internas de playlist/carpeta. Decisión: D-183.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

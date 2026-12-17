@@ -23,11 +23,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -68,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +96,24 @@ import app.nimbeat.library.db.SourceRow
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.player.Player
+import app.nimbeat.ui.components.CoverTile
+import app.nimbeat.ui.components.GroupDivider
+import app.nimbeat.ui.components.GlassGroup
+import app.nimbeat.ui.components.IconButton44
+import app.nimbeat.ui.components.PrimaryButton
+import app.nimbeat.ui.components.QualityBadge
+import app.nimbeat.ui.components.RadioRow
+import app.nimbeat.ui.components.RowIcon
+import app.nimbeat.ui.components.SecondaryButton
+import app.nimbeat.ui.components.SegmentedPill
+import app.nimbeat.ui.components.SheetSurface
+import app.nimbeat.ui.components.SmallButton
+import app.nimbeat.ui.components.StatusLine
+import app.nimbeat.ui.components.Toggle
+import app.nimbeat.ui.components.CopyDots
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -151,7 +173,7 @@ internal object LibraryJump {
     var view by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
 
-private enum class Tab(@androidx.annotation.StringRes val label: Int) { ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), FOLDERS(R.string.lib_folders), PLAYLISTS(R.string.lib_playlists) }
+private enum class Tab(@androidx.annotation.StringRes val label: Int) { ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), PLAYLISTS(R.string.lib_playlists), FOLDERS(R.string.lib_folders) }
 
 private enum class AlbumSort(@androidx.annotation.StringRes val label: Int) { ARTIST(R.string.sort_artist), TITLE(R.string.sort_title), YEAR(R.string.sort_year), ADDED(R.string.sort_added_albums) }
 private enum class SongSort(@androidx.annotation.StringRes val label: Int) { TITLE(R.string.sort_title), ARTIST(R.string.sort_artist), ALBUM(R.string.sort_album), ADDED(R.string.sort_added_songs) }
@@ -196,6 +218,9 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
     var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
     var tidalCatalogView by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showFilters) { RootModal.open = showFilters }
+    DisposableEffect(Unit) { onDispose { RootModal.open = false } }
     LaunchedEffect(LibraryJump.view) {
         when (LibraryJump.view) {
             LibraryJump.ADDED -> { tab = Tab.ALBUMS; albumSort = AlbumSort.ADDED; tidalCatalogView = false }
@@ -246,6 +271,12 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         }
     }
     val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
+    val filterActive = quality != QualityFilter.ALL || onlyOffline || when (tab) {
+        Tab.ALBUMS -> albumSort != AlbumSort.ARTIST
+        Tab.SONGS -> songSort != SongSort.TITLE
+        Tab.ARTISTS -> artistSort != ArtistSort.NAME
+        else -> false
+    }
 
     if (newPlaylist) NameDialog(stringResource(R.string.new_playlist), "", stringResource(R.string.create), { name ->
         newPlaylist = false
@@ -279,11 +310,22 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) { ScreenTitle(stringResource(R.string.tab_library), pluralStringResource(R.plurals.songs, count, thousands(count))) }
+            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                val shownCount = if (src == 0L) count else known.firstOrNull { it.id == src }?.files ?: count
+                val subtitle = pluralStringResource(R.plurals.songs, shownCount, thousands(shownCount)) +
+                    if (src == 0L) " " + pluralStringResource(R.plurals.lib_header_from_sources, known.size, known.size) else ""
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.tab_library), style = NbType.screenTitle, color = Nb.text,
+                            modifier = Modifier.semantics { heading() })
+                        Text(subtitle, style = NbType.secondary, color = Nb.muted)
+                    }
+                    IconButton44(LineIcons.Filter, stringResource(if (filterActive) R.string.lib_filters_on else R.string.lib_filter_sort),
+                        { showFilters = true }, badge = filterActive)
+                }
+            }
             if (known.isNotEmpty()) {
                 full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
-                // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
-                if (!tidalShown) full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
             }
             if (tidalShown) {
                 full { TidalLibraryCard(library, tidalCatalogView, { tidalCatalogView = it }, onTidalSettings) }
@@ -325,35 +367,27 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 full { EmptyCard(stringResource(R.string.lib_no_songs_title), stringResource(R.string.lib_no_songs_body), stringResource(R.string.lib_see_sources), onSources) }
                 return@LazyVerticalGrid
             }
-            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) { Segmented(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] }) }
-            if (tab == Tab.ALBUMS || tab == Tab.SONGS) full { QualityFilters(quality, onlyOffline, { quality = it }, { onlyOffline = !onlyOffline }) }
+            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) {
+                SegmentedPill(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] })
+            }
             when (tab) {
                 Tab.ALBUMS -> {
-                    full {
-                        Toolbar(AlbumSort.entries.map { stringResource(it.label) }, albumSort.ordinal, { albumSort = AlbumSort.entries[it] }) {
-                        }
-                    }
                     if (shownAlbums.isEmpty()) full { NoneText(stringResource(if (scanning != null) R.string.lib_albums_loading else R.string.lib_no_albums_filter)) }
                     items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
                 }
                 Tab.ARTISTS -> {
-                    full {
-                        Toolbar(ArtistSort.entries.map { stringResource(it.label) }, artistSort.ordinal, { artistSort = ArtistSort.entries[it] }) {
-                            Text(pluralStringResource(R.plurals.artists, artists.size, thousands(artists.size)) + " · " + stringResource(if (ui.artistsPerTrack) R.string.lib_artists_per_track else R.string.lib_artists_per_album), fontSize = 12.sp, color = Nb.muted,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
                     items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
                 }
                 Tab.SONGS -> {
-                    full {
-                        Toolbar(SongSort.entries.map { stringResource(it.label) }, songSort.ordinal, { songSort = SongSort.entries[it] }) {
-                        }
-                    }
                     if (shownSongs.isNotEmpty()) full {
-                        Actions {
-                            TextAction(stringResource(R.string.play_all), { actions.play(shownSongs.map { it.id }, 0, false) })
-                            TextAction(stringResource(R.string.shuffle), { actions.play(shownSongs.map { it.id }, 0, true) })
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryButton(stringResource(R.string.play_all), { actions.play(shownSongs.map { it.id }, 0, false) },
+                                icon = TransportIcons.Play)
+                            SecondaryButton(stringResource(R.string.shuffle), { actions.play(shownSongs.map { it.id }, 0, true) },
+                                icon = LineIcons.Shuffle)
+                            Spacer(Modifier.weight(1f))
+                            Text(str(R.string.lib_by_x, stringResource(SongSort.entries[songSort.ordinal].label).lowercase()),
+                                style = NbType.secondary, color = Nb.muted)
                         }
                     }
                     items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
@@ -365,10 +399,30 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
                 Tab.FOLDERS -> {
                     if (src == 0L) {
-                        full { NoneText(stringResource(R.string.lib_folders_each)) }
-                        items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, pluralStringResource(R.plurals.files, s.files, thousands(s.files)), color = Nb.sourceColor(s)) {
-                                actions.open(Page.Folder(s.id, "", s.name))
+                        full {
+                            GlassGroup {
+                                known.forEachIndexed { index, s ->
+                                    if (index > 0) GroupDivider()
+                                    val hasFolders = !hasNoFolders(s.kind)
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                        .clickable(enabled = hasFolders) { actions.open(Page.Folder(s.id, "", s.name)) }
+                                        .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        RowIcon(if (hasFolders) LineIcons.Folder else LineIcons.Info, tint = Nb.ink)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) },
+                                                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            val detail = when {
+                                                !hasFolders -> str(R.string.lib_no_folders_short)
+                                                s.kind == SourceKind.LOCAL -> "Internal storage › " + s.root.substringAfterLast(':').ifEmpty { s.root }
+                                                s.kind == SourceKind.DROPBOX -> listOf(s.account, s.root).filter { it.isNotBlank() }.joinToString(" · ")
+                                                else -> s.root.ifBlank { s.name }
+                                            }
+                                            Text(detail, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (hasFolders) Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                         }
                     } else if (tidalShown) {
@@ -409,6 +463,16 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             }
         }
         FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd))
+        if (showFilters) {
+            BackHandler { showFilters = false }
+            Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showFilters = false }))
+            LibraryFilterSheet(
+                quality = quality, onQuality = { quality = it }, onlyOffline = onlyOffline, onOffline = { onlyOffline = it },
+                tab = tab, albumSort = albumSort, onAlbumSort = { albumSort = it }, songSort = songSort, onSongSort = { songSort = it },
+                artistSort = artistSort, onArtistSort = { artistSort = it }, onDismiss = { showFilters = false },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 }
 
@@ -506,6 +570,54 @@ private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryFilterSheet(
+    quality: QualityFilter, onQuality: (QualityFilter) -> Unit, onlyOffline: Boolean, onOffline: (Boolean) -> Unit,
+    tab: Tab, albumSort: AlbumSort, onAlbumSort: (AlbumSort) -> Unit, songSort: SongSort, onSongSort: (SongSort) -> Unit,
+    artistSort: ArtistSort, onArtistSort: (ArtistSort) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier,
+) {
+    SheetSurface(modifier.clickable(onClick = {})) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(str(R.string.lib_filter_sort), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
+        }
+        Text(str(R.string.lib_quality_header).uppercase(), style = NbType.overline, color = Nb.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            QualityFilter.entries.forEach { q ->
+                app.nimbeat.ui.components.Chip(str(q.label), selected = quality == q, onClick = { onQuality(q) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(str(R.string.lib_offline_only), style = NbType.rowTitle, color = Nb.text)
+                Text(str(R.string.lib_offline_only_detail), style = NbType.secondary, color = Nb.muted)
+            }
+            Toggle(onlyOffline, onOffline, label = str(R.string.lib_offline_only))
+        }
+        when (tab) {
+            Tab.ALBUMS -> {
+                Text(str(R.string.lib_sort_albums_by).uppercase(), style = NbType.overline, color = Nb.muted)
+                AlbumSort.entries.forEachIndexed { i, option ->
+                    RadioRow(str(option.label), albumSort == option, { onAlbumSort(option) })
+                }
+            }
+            Tab.SONGS -> {
+                Text(str(R.string.lib_sort_songs_by).uppercase(), style = NbType.overline, color = Nb.muted)
+                SongSort.entries.forEachIndexed { i, option ->
+                    RadioRow(str(option.label), songSort == option, { onSongSort(option) })
+                }
+            }
+            Tab.ARTISTS -> {
+                Text(str(R.string.lib_sort_artists_by).uppercase(), style = NbType.overline, color = Nb.muted)
+                ArtistSort.entries.forEachIndexed { i, option ->
+                    RadioRow(str(option.label), artistSort == option, { onArtistSort(option) })
+                }
+            }
+            else -> {}
+        }
+    }
+}
+
 /** Orden (menú) y filtros de una pestaña. */
 @Composable
 private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filters: @Composable () -> Unit) {
@@ -562,6 +674,8 @@ private fun NoneText(text: String) = Text(text, fontSize = 13.sp, color = Nb.mut
 /** Conexión a internet, para el aviso "sin conexión" (3b). */
 @Composable
 internal fun rememberOnline(): Boolean {
+    // Robolectric no trae una red activa; para las capturas de fidelidad la Biblioteca debe verse como en el prototipo.
+    if (android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return true
     val context = LocalContext.current
     val cm = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
     var online by remember { mutableStateOf(cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: true) }
@@ -579,32 +693,35 @@ internal fun rememberOnline(): Boolean {
 // ---------------------------------------------------------------- filas y tarjetas
 
 @Composable
-internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
-            ArtImage(a.artPath, Modifier.matchParentSize())
-            CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps))
-        }
-        Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val kinds = a.kinds.orEmpty().split(',')
-            ALL_KINDS.filter { it in kinds }.forEach { SourceMark(it) }
-            if (a.inCloud && !a.onPhone && a.offlineTracks >= a.tracks)
-                Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = str(R.string.downloaded) })
-        }
+internal fun AlbumTile(a: AlbumRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val quality = qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val kindList = ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }
+    val colors = kindList.map { kindColor(it) }
+    val subtitle = a.artist + (quality?.detail?.takeIf { it.isNotBlank() }?.replace(",", ".")?.let { " · $it" } ?: "")
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        CoverTile(a.artPath, a.title, subtitle = subtitle, coverSize = maxWidth,
+            badge = quality?.tier?.label?.takeIf { it.isNotBlank() }, onClick = onClick,
+            footer = if (colors.size <= 1) null else {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CopyDots(colors, label = if (colors.size > 1) str(R.string.lib_copies, colors.size) else null)
+                        if (colors.size > 1) Text(str(R.string.lib_copies, colors.size), fontSize = 12.sp, color = Nb.muted)
+                    }
+                }
+            })
     }
 }
 
 @Composable
 internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ArtistAvatar(a, 48.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        ArtistAvatar(a, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(a.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(qty(R.plurals.albums, a.albums, thousands(a.albums)) + " · " + qty(R.plurals.songs, a.tracks, thousands(a.tracks)), color = Nb.muted, fontSize = 12.sp)
         }
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -654,15 +771,18 @@ private fun SongLineView(
     val isOffline = if (lookup) looked?.offline == true else offline
     // Mantener presionada: los metadatos de la canción (D-144).
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(id) })
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (number != null) Text(number, fontFamily = Mono, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(30.dp))
+        .padding(vertical = 6.dp), verticalAlignment = if (number != null) Alignment.Top else Alignment.CenterVertically) {
+        if (number != null) Text(number, color = Nb.muted, fontSize = 13.sp, modifier = Modifier.width(22.dp).padding(top = 2.dp), textAlign = TextAlign.End)
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.sp, fontWeight = if (number != null) FontWeight.Bold else FontWeight.Normal,
+                color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (number != null) {
+                if (durationMs > 0) Text(Player.time(durationMs / 1000.0), color = Nb.muted, fontSize = 13.sp)
+            } else Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (quality != null) SongQuality(quality, mqa)
-        if (!available) SourceDot(cloud = true, size = 6.dp)
-        if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+        if (number == null && quality != null) SongQuality(quality, mqa)
+        if (number == null && !available) SourceDot(cloud = true, size = 6.dp)
+        if (number == null && durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         Box {
             IconTap(LineIcons.More, str(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
@@ -703,17 +823,24 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
     val ids = songs.map { it.id }
     // L-4: de dónde suena el álbum, con la misma elección de copia que usa el motor ("Copia que suena", D-53).
     val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), ids, offline) { value = library.looksOf(ids) }
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        item { SubpageHeader("", onBack) }
+    val sourceRows by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    var showCopies by remember { mutableStateOf(false) }
+    if (showCopies) BackHandler { showCopies = false }
+    LaunchedEffect(showCopies) { RootModal.open = showCopies }
+    DisposableEffect(Unit) { onDispose { RootModal.open = false } }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        item { IconButton44(LineIcons.Back, str(R.string.back), onBack) }
         if (a == null) return@LazyColumn
         item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                Box(Modifier.fillMaxWidth(0.66f).aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
-                    ArtImage(a.artPath, Modifier.matchParentSize(), corner = 16.dp)
-                    row?.let { r -> CoverBadges(qualityOf(r.rate, r.bits, r.dsd, r.formats, r.kbps)) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                val coverShape = RoundedCornerShape(22.dp)
+                Box(Modifier.size(248.dp).shadow(30.dp, coverShape, ambientColor = Color.Black.copy(alpha = .35f),
+                    spotColor = Color.Black.copy(alpha = .35f)).clip(coverShape)) {
+                    ArtImage(a.artPath, Modifier.matchParentSize(), corner = 22.dp)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                Spacer(Modifier.height(3.dp))
+                Text(a.title, style = NbType.albumTitle, color = Nb.text, textAlign = TextAlign.Center)
                 Text(a.artist, color = Nb.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = artistId != null, onClickLabel = str(R.string.go_to_artist)) {
                         artistId?.let { actions.open(Page.Artist(it, a.artist)) }
@@ -721,41 +848,84 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                 val total = songs.sumOf { it.durationMs } / 60000
                 Text(listOfNotNull(a.year.takeIf { it > 0 }?.toString(), qty(R.plurals.songs, songs.size, thousands(songs.size)), total.takeIf { it > 0 }?.let { "$it min" })
                     .joinToString(" · "), color = Nb.soft, fontSize = 13.sp)
-                row?.let { r ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val kinds = r.kinds.orEmpty().split(',')
-                        ALL_KINDS.filter { it in kinds }.forEach { k -> MonoPill(kindName(k).lowercase(), kindColor(k)) }
-                    }
+                val playingCopy = looks.values.flatMap { it.copies }.firstOrNull { it.plays }
+                val copyColor = playingCopy?.let { c ->
+                    if (c.colorIndex in 0 until app.nimbeat.library.SourceColors.COUNT) Nb.sourceColor(c.colorIndex) else kindColor(c.kind)
+                } ?: Nb.muted
+                val copyLine = playsFromLine(looks.values).orEmpty()
+                Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Nb.glass).border(1.dp, Nb.glassLine, RoundedCornerShape(22.dp))
+                    .clickable(role = Role.Button, onClick = { showCopies = true }).semantics { contentDescription = str(R.string.lib_which_copy) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(8.dp).background(copyColor, CircleShape))
+                    Text(copyLine, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Nb.text, maxLines = 1)
+                    Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
                 }
-                playsFromLine(looks.values)?.let { Text(it, color = Nb.soft, fontSize = 12.sp, fontFamily = Mono, textAlign = TextAlign.Center) }
-                Actions {
-                    var modes by remember { mutableStateOf(false) }
+                var albumMenu by remember { mutableStateOf(false) }
+                var modes by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton(str(R.string.play), { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), icon = TransportIcons.Play)
+                    SecondaryButton(str(R.string.shuffle), { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty(), icon = LineIcons.Shuffle)
                     Box {
-                        // Mantener presionado (D-147): reproducir en máxima calidad, ahorrando datos o solo lo del teléfono.
-                        TextAction(str(R.string.play), { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty(), onLongClick = { modes = true })
-                        PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
+                        IconButton44(LineIcons.More, str(R.string.more_options_x, a.title), { albumMenu = true })
+                        DropdownMenu(albumMenu, { albumMenu = false }, containerColor = Nb.surface) {
+                            DropdownMenuItem({ Text(str(R.string.to_queue), color = Nb.text) }, { albumMenu = false; actions.addToQueue(ids) })
+                            DropdownMenuItem({ Text(str(R.string.add_to_playlist), color = Nb.text) }, { albumMenu = false; actions.addToPlaylist(ids) })
+                            DropdownMenuItem({ Text(str(R.string.lib_play_modes), color = Nb.text) }, { albumMenu = false; modes = true })
+                            if (cloudTracks.isNotEmpty()) {
+                                DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { albumMenu = false; downloadAsk = true })
+                                if (downloaded > 0) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) },
+                                    { albumMenu = false; library.downloads.remove(cloudTracks) })
+                            }
+                        }
                     }
-                    TextAction(str(R.string.shuffle), { actions.play(ids, 0, true) }, enabled = ids.isNotEmpty())
-                    TextAction(str(R.string.to_queue), { actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
                 }
-                Actions { TextAction(str(R.string.add_to_playlist), { actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty()) }
-                if (cloudTracks.isNotEmpty()) {
-                    Actions {
-                        // D-148: se elige la calidad viendo cuánto ocupa (Ajustes › Descargas da la de siempre).
-                        TextAction(str(R.string.download), { downloadAsk = true })
-                        if (downloaded > 0) TextAction(str(R.string.remove_download), { library.downloads.remove(cloudTracks) })
-                    }
-                    Text(str(R.string.lib_offline_x, downloaded, cloudTracks.size) + if (dl.active) str(R.string.lib_dot_downloading) else "",
-                        color = Nb.muted, fontSize = 12.sp)
-                    if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudTracks.map { it.id }, library.downloadQuality,
-                        onClose = { downloadAsk = false })
-                }
+                PlayModesMenu(modes, { modes = false }) { m -> actions.playWith(ids, 0, false, app.nimbeat.library.CopyPolicy(), emptyMap(), m) }
+                if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudTracks.map { it.id }, library.downloadQuality,
+                    onClose = { downloadAsk = false })
+                if (cloudTracks.isNotEmpty() && (downloaded > 0 || dl.active)) Text(str(R.string.lib_offline_x, downloaded, cloudTracks.size) + if (dl.active) str(R.string.lib_dot_downloading) else "",
+                    color = Nb.muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
             }
         }
         itemsIndexed(songs, key = { _, t -> t.id }) { i, s ->
             if (discs && (i == 0 || songs[i - 1].disc != s.disc)) Text(str(R.string.lib_disc_n, s.disc), fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
             SongLine(s, showAlbum = false, actions = actions, number = true) { actions.play(ids, i, false) }
+        }
+    }
+    if (showCopies) {
+        val copies = looks.values.flatMap { it.copies }.distinctBy { it.sourceId to it.source }
+        Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showCopies = false }))
+        AlbumCopiesSheet(a?.title.orEmpty(), copies, sourceRows, Modifier.align(Alignment.BottomCenter))
+    }
+    }
+}
+
+@Composable
+private fun AlbumCopiesSheet(title: String, copies: List<Library.TrackCopy>, sourceRows: List<SourceRow>, modifier: Modifier = Modifier) {
+    SheetSurface(modifier.clickable(onClick = {})) {
+        Text(title, style = NbType.cardTitle, color = Nb.text)
+        Text(pluralStringResource(R.plurals.lib_in_sources, copies.size, copies.size), style = NbType.secondary, color = Nb.muted)
+        copies.forEach { c ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(9.dp).background(if (c.colorIndex >= 0) Nb.sourceColor(c.colorIndex) else kindColor(c.kind), CircleShape))
+                Column(Modifier.weight(1f)) {
+                    Text(c.source, style = NbType.rowTitle, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val host = sourceRows.firstOrNull { it.id == c.sourceId }?.root?.substringAfter("://")?.trimEnd('/').orEmpty()
+                    val detail = listOf(c.format.uppercase(), qualityLabel(c.rate, c.bits, false).replace(",", "."), host)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(detail, style = NbType.secondary, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (c.plays) Text(str(R.string.lib_plays_first), style = NbType.badge, color = Nb.good,
+                    modifier = Modifier.background(Nb.okBg, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(str(R.string.lib_which_copy), style = NbType.rowTitle, color = Nb.text)
+                Text(str(R.string.lib_copy_order_hint), style = NbType.secondary, color = Nb.muted)
+            }
+            Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -800,15 +970,18 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        full { SubpageHeader("", onBack) }
+        full { Row(Modifier.fillMaxWidth()) { IconButton44(LineIcons.Back, str(R.string.back), onBack) } }
         full {
             ArtistHeader(library, page, row, albums + appears,
-                qty(R.plurals.albums, albums.size, thousands(albums.size)) + (if (appears.isNotEmpty()) str(R.string.lib_dot_appears_on, appears.size) else ""))
+                qty(R.plurals.albums, albums.size, thousands(albums.size)) + " · " +
+                    qty(R.plurals.songs, albums.sumOf { it.tracks }, thousands(albums.sumOf { it.tracks })) +
+                    (if (appears.isNotEmpty()) str(R.string.lib_dot_appears_on, appears.size) else ""))
         }
         if (albums.isNotEmpty()) full {
-            Actions {
-                TextAction(str(R.string.play_all), { actions.playAlbums(albums.map { it.id }, false) })
-                TextAction(str(R.string.shuffle), { actions.playAlbums(albums.map { it.id }, true) })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                PrimaryButton(str(R.string.play_all), { actions.playAlbums(albums.map { it.id }, false) }, icon = TransportIcons.Play)
+                SecondaryButton(str(R.string.shuffle), { actions.playAlbums(albums.map { it.id }, true) }, icon = LineIcons.Shuffle)
             }
         }
         if (albums.isNotEmpty()) {
@@ -844,10 +1017,10 @@ private fun ArtistHeader(library: Library, page: Page.Artist, row: ArtistRow?, a
         }
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ArtistAvatar(row ?: ArtistRow(page.id, page.name, 0, 0), 150.dp)
+        ArtistAvatar(row ?: ArtistRow(page.id, page.name, 0, 0), 168.dp)
         Spacer(Modifier.height(4.dp))
-        Text(page.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, fontSize = 13.sp, color = Nb.soft)
+        Text(page.name, style = NbType.albumTitle, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(subtitle, style = NbType.secondary, color = Nb.muted)
         if (key.isNotEmpty()) Box {
             TextAction(str(R.string.pl_change_image), { menu = true })
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {

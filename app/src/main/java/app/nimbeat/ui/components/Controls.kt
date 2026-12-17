@@ -219,6 +219,7 @@ fun CopyDots(colors: List<Color>, modifier: Modifier = Modifier, label: String? 
 fun CoverTile(
     artPath: String?, title: String, modifier: Modifier = Modifier, subtitle: String? = null, coverSize: Dp = 120.dp,
     badge: String? = null, showPlay: Boolean = false, onClick: (() -> Unit)? = null, onPlay: (() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
     Column(modifier.width(coverSize).then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick) else Modifier),
@@ -234,6 +235,7 @@ fun CoverTile(
         }
         Text(title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        footer?.invoke()
     }
 }
 

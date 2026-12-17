@@ -105,6 +105,28 @@
         <item quantity="other">%1$d new albums</item>
     </plurals>
     <string name="home_shared_summary">%1$s in more than one source; the best copy plays first</string>
+    <plurals name="lib_header_from_sources">
+        <item quantity="one">from %1$d source</item>
+        <item quantity="other">from %1$d sources</item>
+    </plurals>
+    <string name="lib_filter_sort">Filter and sort</string>
+    <string name="lib_filters_on">Filter and sort, filters on</string>
+    <string name="lib_quality_header">Quality</string>
+    <string name="lib_offline_only">Available offline only</string>
+    <string name="lib_offline_only_detail">Downloaded or on this phone</string>
+    <string name="lib_sort_albums_by">Sort albums by</string>
+    <string name="lib_sort_songs_by">Sort songs by</string>
+    <string name="lib_sort_artists_by">Sort artists by</string>
+    <string name="lib_by_x">By %1$s</string>
+    <string name="lib_which_copy">Which copy plays</string>
+    <string name="lib_copy_order_hint">Change the order in You › Playback</string>
+    <string name="lib_plays_first">Plays first</string>
+    <string name="lib_play_modes">More play options</string>
+    <string name="lib_no_folders_short">Has no folders. Browse it by album or artist.</string>
+    <plurals name="lib_in_sources">
+        <item quantity="one">In %1$d source</item>
+        <item quantity="other">In %1$d sources</item>
+    </plurals>
     <string name="open_sources">Open Sources</string>
     <string name="open_item">Open %1$s</string>
     <string name="play_item">Play %1$s</string>

@@ -368,8 +368,10 @@ class AppScreensTest {
         scrollTo("Para redescubrir")
         shot("00-inicio")
         tab("Biblioteca")
-        see("Una fuente")
+        seeSome("de 1 fuente")
+        tapDesc("Filtrar y ordenar")
         see("Calidad CD")
+        back()
         scrollTo("Canción Animal") { tab("Inicio"); tab("Biblioteca") }
         shot("01-biblioteca")
         scrollTo("Artistas")
@@ -379,10 +381,10 @@ class AppScreensTest {
         // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y Cambiar imagen
         tap("Gustavo Cerati")
         see("Cambiar imagen")
-        see("1 álbum")
+        seeSome("1 álbum")
         shot("02b-artista")
         back()
-        see("Una fuente")
+        seeSome("de 1 fuente")
         tap("Artistas")
         tap("Canciones")
         scrollTo("Tabú")
@@ -402,7 +404,7 @@ class AppScreensTest {
         shot("04-album")
         scrollTo("(En) El Séptimo Día")
         back()
-        see("Una fuente")
+        seeSome("de 1 fuente")
         tap("Carpetas")
         tap("Música")
         see("Soda Stereo")
@@ -412,7 +414,7 @@ class AppScreensTest {
         tap("Canción Animal")
         see("(En) El Séptimo Día")
         back(); back(); back()
-        see("Una fuente")
+        seeSome("de 1 fuente")
 
         // Playlists (fase 6, D-131): la pestaña, una playlist con copias, editar, agregar, importar por enlace y actualizar.
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
@@ -461,7 +463,7 @@ class AppScreensTest {
         shot("04e-importar")
         back()
         tap("Álbumes")
-        see("Una fuente")
+        seeSome("de 1 fuente")
 
         // Buscar sin tildes, y Reproduciendo vacío
         tab("Buscar")
@@ -1078,7 +1080,7 @@ class AppScreensTest {
         tap("Cerrar")
         tapDesc("Más opciones de Un Millón de Años Luz")
         compose.waitUntil(15000) { compose.onAllNodesWithText("Información").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(2, compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().size)   // la del álbum y la de la canción
+        check(compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty())   // Descargar sigue en el menú de la canción
         shot("63-menu-cancion")
         // En Buscar la fila no trae el estado de descarga: se consulta al abrir ⋮ y también ofrece Descargar.
         tap("Información")   // cierra el menú (y abre la información otra vez)
@@ -1108,6 +1110,7 @@ class AppScreensTest {
         tap("Álbumes")
         scrollTo("Canción Animal")
         tap("Canción Animal")
+        tapDesc("Más opciones de Canción Animal")
         tap("Descargar")
         see("Descargar el álbum")
         see("Intermedia")

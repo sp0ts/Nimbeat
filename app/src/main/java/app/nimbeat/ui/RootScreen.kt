@@ -67,6 +67,11 @@ object IncomingLink {
     val text = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 }
 
+/** Una hoja modal de pantalla (p. ej. Filtros de Library) oculta el marco mientras está abierta. */
+internal object RootModal {
+    var open by mutableStateOf(false)
+}
+
 /**
  * Los destinos (D-153): 4 en el menú (Inicio, Biblioteca, Buscar y Tú, donde viven los ajustes). Reproduciendo no va
  * en el menú: es una capa que se abre desde el minirreproductor y se cierra con Atrás.
@@ -330,12 +335,13 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         }
         // Reproduciendo cubre todo, sin menú ni minirreproductor (D-153).
         val overlay = nav.tab == MainTab.PLAYING
+        val modal = RootModal.open
         if (rail) {
             Row(Modifier.fillMaxSize()) {
-                if (!overlay) SideRail(nav.tab, nav::select)
+                if (!overlay && !modal) SideRail(nav.tab, nav::select)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().nbHazeSource()) { content() }
-                    if (!overlay) Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    if (!overlay && !modal) Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                         MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
                             onOpen = { nav.select(MainTab.PLAYING) })
                     }
@@ -345,11 +351,15 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().nbHazeSource()) { content() }
                 if (!overlay) {
+                    if (modal) {
+                        Spacer(Modifier.navigationBarsPadding())
+                    } else {
                     Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
                         MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
                             onOpen = { nav.select(MainTab.PLAYING) })
                     }
                     BottomBar(nav.tab, nav::select)
+                    }
                 } else Spacer(Modifier.navigationBarsPadding())
             }
         }
