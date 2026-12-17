@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -696,6 +697,8 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
     val downloaded = cloudTracks.count { it.id in offline }
     val discs = songs.map { it.disc }.distinct().size > 1
     val ids = songs.map { it.id }
+    // L-4: de dónde suena el álbum, con la misma elección de copia que usa el motor ("Copia que suena", D-53).
+    val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), ids, offline) { value = library.looksOf(ids) }
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
         item { SubpageHeader("", onBack) }
         if (a == null) return@LazyColumn
@@ -720,6 +723,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
                         ALL_KINDS.filter { it in kinds }.forEach { k -> MonoPill(kindName(k).lowercase(), kindColor(k)) }
                     }
                 }
+                playsFromLine(looks.values)?.let { Text(it, color = Nb.soft, fontSize = 12.sp, fontFamily = Mono, textAlign = TextAlign.Center) }
                 Actions {
                     var modes by remember { mutableStateOf(false) }
                     Box {
@@ -751,6 +755,33 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
         }
     }
 }
+
+/**
+ * "Suena desde NAS · FLAC 24/96 · 2 copias" (L-4): la fuente de la copia que suena en cada canción, con su calidad si
+ * es la misma en todo el álbum y cuántas copias hay si hay más de una. Con varias fuentes: "Suena desde Teléfono (8) y
+ * Dropbox (4)". Null mientras no se sabe.
+ */
+internal fun playsFromLine(looks: Collection<Library.TrackLook>): String? {
+    if (looks.isEmpty()) return null
+    val playing = looks.mapNotNull { l -> l.copies.firstOrNull { it.plays } }
+    if (playing.isEmpty()) return "Ninguna copia puede sonar ahora"
+    val bySource = playing.groupBy { it.source }
+    val copies = looks.maxOf { it.copies.size }
+    val parts = mutableListOf<String>()
+    if (bySource.size == 1) {
+        parts += "Suena desde ${bySource.keys.first()}"
+        val q = playing.map { c -> listOf(c.format.uppercase(), qualityLabel(c.rate, c.bits, c.format.uppercase() in DSD_FORMATS)).filter { it.isNotBlank() }.joinToString(" ") }.distinct()
+        q.singleOrNull()?.takeIf { it.isNotBlank() }?.let { parts += it }
+    } else {
+        val list = bySource.entries.sortedByDescending { it.value.size }.map { "${it.key} (${it.value.size})" }
+        parts += "Suena desde " + list.dropLast(1).joinToString(", ") + " y " + list.last()
+    }
+    if (copies > 1) parts += "$copies copias"
+    if (playing.size < looks.size) parts += "${looks.size - playing.size} sin copia disponible"
+    return parts.joinToString(" · ")
+}
+
+private val DSD_FORMATS = setOf("DSF", "DFF", "DSD")
 
 @Composable
 private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, actions: SongActions, onBack: () -> Unit) {

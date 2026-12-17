@@ -43,12 +43,12 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E4 hecha, salvo una parte de H-4.** Línea de estado real, nube de fuentes con total y leyenda de 4 + "+N más",
   retomar solo sin cola, "Ver todo" en Agregados recientemente (álbumes por fecha de llegada). "Seguir escuchando"
   y "Para redescubrir" no tienen "Ver todo": no hay una vista de historial a la que llevarlos (sería una función nueva).
-- **E5 parcial.** Filtros por fuente como pastillas con su cantidad (L-1); sin la opción tarjetas/desplegable
+- **E5 hecha.** Filtros por fuente como pastillas con su cantidad (L-1); sin la opción tarjetas/desplegable
   (R-14). L-5 ya existía (insignia "encontradas/total" y tarjeta de cobertura). Resumen de la biblioteca en dos
   líneas (cantidades y dónde está) en vez de tarjeta. Desplazamiento rápido con letra (aparece al desplazar listas
   de 40 o más, orden por título o artista; área de 44×48 dp). Cabecera fija con el título reducido y las pestañas;
-  los filtros activos ya se ven siempre como pastillas (D-167 12). **Falta:** línea "Suena desde … · N copias" en el
-  álbum (L-4).
+  los filtros activos ya se ven siempre como pastillas (D-167 12). Línea "Suena desde … · N copias" en el álbum
+  (L-4, D-167 13).
 - **E6 casi hecha.** Ruta de señal con la fuente como primer paso, pasos numerados con nombres claros y resumen
   "N pasos · nada cambió" solo cuando es cierto; "Hacerlo bit-perfect" con Deshacer (sin tocar el modo de volumen);
   la franja dice el nivel y cuántos pasos hay; "Reproduciendo desde" lleva al álbum; menú ⋮; ⌄ en la misma fila;

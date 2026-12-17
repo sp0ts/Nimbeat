@@ -302,9 +302,14 @@ class AppScreensTest {
         see("Reproducir")
         see("Descargar")
         see("Sin conexión: 0 de 2 descargadas")
-        see("(En) El Séptimo Día")
         see("Aleatorio")
+        // L-4: de dónde suena (aquí sin red, así que lo de Dropbox no puede sonar).
+        compose.waitUntil(15000) {
+            compose.onAllNodes(hasText("Suena desde", substring = true)).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodes(hasText("Ninguna copia puede sonar ahora")).fetchSemanticsNodes().isNotEmpty()
+        }
         shot("04-album")
+        scrollTo("(En) El Séptimo Día")
         back()
         see("Una fuente")
         tap("Carpetas")
