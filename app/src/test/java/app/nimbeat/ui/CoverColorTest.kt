@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,5 +35,27 @@ class CoverColorTest {
         assertTrue("rojo esperado: ${t.accent}", t.accent.red > t.accent.green && t.accent.red > t.accent.blue)
         val gray = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color(0xFF808080).toArgb()) }
         assertNull(CoverColor.tintFor(gray, Palettes.Nocturno.bg))
+    }
+
+    @Test fun meshKeepsAaForTextOverEveryHueAndMode() {
+        for (h in 0 until 360 step 15) for (s in listOf(0.2f, 0.5f, 0.8f)) {
+            val raw = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h.toFloat(), s, 0.5f)))
+            for (dark in listOf(false, true)) {
+                val tones = CoverColor.meshFrom(raw, dark)
+                assertEquals(3, tones.size)
+                val ink = if (dark) Schemes.Dark.ink else Schemes.Light.ink
+                val muted = if (dark) Schemes.Dark.muted else Schemes.Light.muted
+                for (tone in tones) {
+                    assertTrue("ink $h/$s/$dark ${CoverColor.contrast(tone, ink)}", CoverColor.contrast(tone, ink) >= 4.5)
+                    assertTrue("muted $h/$s/$dark ${CoverColor.contrast(tone, muted)}", CoverColor.contrast(tone, muted) >= 4.5)
+                    val hsl = FloatArray(3)
+                    androidx.core.graphics.ColorUtils.colorToHSL(tone.toArgb(), hsl)
+                    if (dark) assertTrue(hsl[2] in 0.115f..0.195f) else {
+                        assertTrue(hsl[2] in 0.865f..0.925f)
+                        assertTrue(hsl[1] <= 0.551f)
+                    }
+                }
+            }
+        }
     }
 }

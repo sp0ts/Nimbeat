@@ -26,7 +26,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | Etapa | Contenido | Estado |
 |---|---|---|
 | F0 | Datos de prueba iguales al prototipo | Hecha (2026-12-17) |
-| F1 | Tokens, malla, tipografía, colores por fuente | Pendiente |
+| F1 | Tokens, malla, tipografía, colores por fuente | Hecha (2026-12-17) |
 | F2 | Íconos | Pendiente |
 | F3 | Componentes | Pendiente |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Pendiente |
@@ -59,6 +59,16 @@ fuente. La reproducción de prueba queda en «Un millón de años luz», 2:41 de
 exclusivo, mediante un gancho de estado de UI que no carga el motor. Las 34 láminas de la app actual (17 en claro y
 17 en oscuro: 01–12 y 31–35) están en `fidelidad/laminas/etapa-00/`; las demás referencias llegan con las etapas que
 crean esas pantallas. Decisiones de los datos de prueba: D-177.
+
+**Fidelidad · F1 (2026-12-17).** `Schemes.Light` / `Schemes.Dark` tienen los tokens exactos de §6 (vidrio, borde,
+chip, esqueleto, fondos de banner, barra oscura y primario). `AmbientBackground` pinta la base y las tres elipses del
+prototipo (90 %×45 % arriba izquierda, 70 %×40 % arriba derecha, 80 %×50 % abajo), con fundido de 300 ms; las manchas
+salen de la portada o del color de reposo y conservan 4,5:1 con tinta y texto secundario. `NbType` reúne la escala
+Hanken Grotesk de §6 y `NbShadows` las cinco sombras. Haze 1.6.10 (Apache 2.0) está integrado en `AmbientBackground`
+y `Modifier.nbGlass`: 20 dp, sin ruido, vidrio al 90 % sin blur en Android 9–11. La columna `sources.colorIndex`
+(migración Room 13→14) se asigna al arrancar o al aparecer una fuente nueva, y `Nb.sourceColor(source)` es el único
+resolutor en nube, chips, filas, copias y fuentes. Pruebas: `FidelityTokensTest`, `CoverColorTest`, `SourceColorsTest`,
+`SourceColorsMigrationTest`. Muestrario: `fidelidad/laminas/etapa-01/tokens-{light,dark}.jpg`. Decisiones: D-178.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

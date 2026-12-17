@@ -683,7 +683,7 @@ private fun CopyPill(c: Library.TrackCopy, onPin: ((Long?) -> Unit)? = null) {
     ) {
         if (c.pinned) Icon(LineIcons.Lock, null, tint = if (c.plays) Nb.accent else Nb.soft, modifier = Modifier.size(10.dp))
         else if (c.plays) Text("▶", fontSize = 8.sp, color = Nb.accent)
-        Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(c.kind)))
+        Box(Modifier.size(6.dp).clip(CircleShape).background(Nb.sourceColor(c.colorIndex, c.kind)))
         Text(c.source + (if (detail.isNotEmpty()) " · $detail" else "") + (if (c.downloaded) " ↓" else ""), fontFamily = Mono, fontSize = 10.sp,
             color = if (c.plays) Nb.text else Nb.soft, maxLines = 1)
     }
@@ -1290,4 +1290,3 @@ private fun ChangeLine(title: String, artist: String, struck: Boolean) {
         Text(artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-

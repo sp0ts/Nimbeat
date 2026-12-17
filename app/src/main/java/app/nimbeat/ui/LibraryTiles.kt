@@ -55,7 +55,7 @@ internal fun LibraryTiles(
             selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
             val unit = if (s.kind == SourceKind.TIDAL) qty(R.plurals.songs, s.files, thousands(s.files)) else qty(R.plurals.files, s.files, thousands(s.files))
-            SourceChip(kindIcon(s.kind), kindColor(s.kind), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
+            SourceChip(kindIcon(s.kind), Nb.sourceColor(s), tileTitle(s), thousands(s.files), "${libraryName(s)}: $unit",
                 selected == s.id, scans[s.id]?.takeIf { it.running }) { onSelect(s.id) }
         }
         SourceChip(LineIcons.Plus, Nb.muted, str(R.string.lt_add), null, str(R.string.lt_add_source), false, null, dashed = true, onClick = onAdd)

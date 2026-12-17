@@ -187,7 +187,7 @@ private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, tot
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = stringResource(R.string.open_item, s.label ?: s.name)) { onSource(s.id) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(12.dp).background(kindColor(s.kind), CircleShape))
+                Box(Modifier.size(12.dp).background(Nb.sourceColor(s), CircleShape))
                 Text(s.label ?: s.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text(when {
                     s.lastError != null -> stringResource(R.string.source_has_problems)
@@ -206,8 +206,8 @@ private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, tot
 /** Los círculos de la nube: el más grande al centro y los demás alrededor; las fuentes muy chicas se juntan en "otras". */
 @Composable
 private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
-    val colors = sorted.map { kindColor(it.kind) }
-    val others = Nb.muted
+    val colors = sorted.map { Nb.sourceColor(it) }
+    val others = sorted.getOrNull(4)?.let { Nb.sourceColor(it) } ?: Nb.muted
     androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = str(R.string.sources_colon) + sorted.joinToString { it.label ?: it.name } }) {
         val total = sorted.sumOf { it.files }.coerceAtLeast(1).toFloat()
         val main = sorted.take(4)

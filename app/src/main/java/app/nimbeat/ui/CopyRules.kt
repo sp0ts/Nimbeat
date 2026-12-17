@@ -118,7 +118,7 @@ internal fun CopyModeDialog(
                             .padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(if (playlist) (if (i == 0) "●" else "○") else "${i + 1}", fontFamily = Mono, fontSize = 12.sp,
                                 color = if (i == 0) Nb.accent else Nb.muted, modifier = Modifier.width(18.dp))
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(kindColor(s.kind)))
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(Nb.sourceColor(s)))
                             Text(sourceLabel(s), fontSize = 13.sp, color = Nb.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!playlist) {
                                 IconTap(LineIcons.Up, str(R.string.cr_move_up, sourceLabel(s)), { if (i > 0) list = list.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) } },
@@ -202,7 +202,7 @@ internal fun CopyChooserDialog(library: Library, player: Player, track: Player.T
                             }
                         }.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(kindColor(c.kind)))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.sourceColor(c.colorIndex, c.kind)))
                         Column(Modifier.weight(1f)) {
                             Text(c.source + (if (c.downloaded) str(R.string.cr_dot_downloaded) else ""), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                             Text(copyDetail(c) + (if (c.blocked) str(R.string.cr_dot_blocked) else ""), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)

@@ -267,9 +267,18 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     }
     // Color según la portada (D-103, D-104): el acento sigue a la portada que suena; la base es la paleta.
     val art = player.current?.artPath
-    LaunchedEffect(art, ui.coverColor, Nb.palette) {
-        Nb.tint = if (!ui.coverColor || art == null) null
-            else withContext(Dispatchers.Default) { runCatching { CoverColor.tintFor(art, Nb.palette.bg) }.getOrNull() }
+    val dark = Nb.dark
+    LaunchedEffect(art, ui.coverColor, Nb.palette, dark) {
+        if (!ui.coverColor || art == null) {
+            Nb.tint = null
+            Nb.mesh = null
+        } else {
+            val colors = withContext(Dispatchers.Default) {
+                runCatching { CoverColor.tintFor(art, Nb.palette.bg) to CoverColor.meshFor(art, dark) }.getOrNull()
+            }
+            Nb.tint = colors?.first
+            Nb.mesh = colors?.second
+        }
     }
     // Asistente de primer inicio (D-154): solo sin fuentes y sin haberlo terminado. Quien actualiza con fuentes ya
     // configuradas no lo ve.

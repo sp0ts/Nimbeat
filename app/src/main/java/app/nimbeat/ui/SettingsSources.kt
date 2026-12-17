@@ -198,7 +198,7 @@ private fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != tr
 @Composable
 private fun SourceHeading(s: SourceRow) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(kindIcon(s.kind), null, tint = kindColor(s.kind), modifier = Modifier.size(22.dp))
+        Icon(kindIcon(s.kind), null, tint = Nb.sourceColor(s), modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f)) {
             Text(sourceTitle(s), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(when (s.kind) {
@@ -217,9 +217,9 @@ private fun SourceHeading(s: SourceRow) {
 private fun ScanLines(s: SourceRow, scan: ScanState?) {
     Text(scanStatus(s, scan), fontSize = 13.sp, color = if (scan?.phase == ScanState.Phase.ERROR) Nb.warn else Nb.soft)
     if (scan?.phase == ScanState.Phase.READING && scan.total > 0) {
-        ThinProgress(scan.done.toFloat() / scan.total, color = kindColor(s.kind))
+        ThinProgress(scan.done.toFloat() / scan.total, color = Nb.sourceColor(s))
         Text(str(R.string.sources_scan_note), fontSize = 12.sp, color = Nb.muted)
-    } else if (scan?.running == true) ThinProgress(null, color = kindColor(s.kind))
+    } else if (scan?.running == true) ThinProgress(null, color = Nb.sourceColor(s))
 }
 
 /** 01 › una fuente: su estado, cómo se organiza (D-122) y quitarla. */
@@ -236,7 +236,7 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
         return
     }
     SubPage(when { s == null -> ""; s.kind == SourceKind.LOCAL -> str(R.string.folder); s.kind in SourceKind.NETWORK -> str(R.string.network_folder); else -> kindName(s.kind) },
-        onBack, step = "01", stepColor = s?.let { kindColor(it.kind) } ?: Nb.accent) {
+        onBack, step = "01", stepColor = s?.let { Nb.sourceColor(it) } ?: Nb.accent) {
         if (s == null) return@SubPage
         val scan = scans[s.id]
         item {

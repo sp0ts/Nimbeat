@@ -367,7 +367,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     if (src == 0L) {
                         full { NoneText(stringResource(R.string.lib_folders_each)) }
                         items(known.filter { !hasNoFolders(it.kind) }, key = { "s${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { s ->
-                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, pluralStringResource(R.plurals.files, s.files, thousands(s.files)), color = kindColor(s.kind)) {
+                            FolderLine(if (s.kind in SourceKind.NETWORK) libraryName(s) else s.name, pluralStringResource(R.plurals.files, s.files, thousands(s.files)), color = Nb.sourceColor(s)) {
                                 actions.open(Page.Folder(s.id, "", s.name))
                             }
                         }
@@ -378,7 +378,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     } else {
                         val children = childFolders(folders, "")
                         items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
-                            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = kindColor(known.firstOrNull { it.id == src }?.kind ?: SourceKind.LOCAL)) {
+                            val source = known.firstOrNull { it.id == src }
+                            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = source?.let { Nb.sourceColor(it) } ?: Nb.muted) {
                                 actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
                             }
                         }

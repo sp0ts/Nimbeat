@@ -46,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ data class CopyDetails(
     val instance: InstanceEntity, val sourceName: String, val sourceKind: String, val offline: Boolean, val analysis: AnalysisEntity?,
     /** D-148: en qué calidad quedó la descarga ("Intermedia · FLAC 16/48"); vacío si no está descargada. */
     val offlineNote: String = "",
+    /** Color estable de la fuente (D-175). */
+    val colorIndex: Int = -1,
 )
 
 /** Cómo se describe una descarga: la calidad y, si se convirtió, el formato en que quedó. */
@@ -96,6 +99,8 @@ data class CopyInfo(
     val instanceId: Long = 0, val rev: String = "",
     /** D-148: si suena la descarga, su calidad y formato ("Bajo espacio · Opus 160"); vacío si no. */
     val offlineNote: String = "",
+    /** Color estable de la fuente (D-175). */
+    val colorIndex: Int = -1,
 )
 
 /**
@@ -159,6 +164,12 @@ class Library(
         scope.launch {
             File(context.cacheDir, "remote").deleteRecursively()   // la caché provisional de la 2b
             runCatching { downloads.cleanup() }
+        }
+        // D-175: cada fuente recibe un color estable. Al arrancar completa las migradas y también las fuentes nuevas.
+        scope.launch {
+            dao.sourceRows().collect { rows ->
+                if (rows.any { it.colorIndex !in 0 until SourceColors.COUNT }) runCatching { SourceColors.ensure(dao) }
+            }
         }
     }
 
@@ -662,6 +673,8 @@ class Library(
         val blocked: Boolean = false,
         /** D-148: la calidad de la descarga, si está descargada. */
         val offlineNote: String = "",
+        /** Color estable de la fuente (D-175). */
+        val colorIndex: Int = -1,
     )
 
     /** Cómo se ve una canción en una playlist: imagen (portada, si no la foto del artista) y sus copias. */
@@ -685,7 +698,8 @@ class Library(
                 val s = sources.getValue(i.sourceId)
                 TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; SourceKind.LOCAL -> "Teléfono"; else -> s.name.substringBefore(" · ") }, s.kind != SourceKind.LOCAL,
                     i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind,
-                    instanceId = i.id, pinned = i.id == policy.pin, blocked = i !in ok, offlineNote = offlineNote(offline[i.id]))
+                    instanceId = i.id, pinned = i.id == policy.pin, blocked = i !in ok, offlineNote = offlineNote(offline[i.id]),
+                    colorIndex = s.colorIndex)
             }
             val cover = dao.artOf(t.albumId)
             val photo = if (cover == null) dao.mainArtistKey(t.id)?.let(dao::artistImage)?.let { im ->
@@ -746,7 +760,7 @@ class Library(
         val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
-            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]))
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex)
         }
         val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
         SongDetails(t, copies, lyrics)
@@ -778,7 +792,7 @@ class Library(
             ?: q?.let { Uri.parse(best.uri).buildUpon().appendQueryParameter("q", it).build().toString() } ?: best.uri
         val copy = CopyInfo(
             best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
-            best.channels, best.bitrateKbps, best.size, t.year, o != null, best.id, best.rev, offlineNote(o),
+            best.channels, best.bitrateKbps, best.size, t.year, o != null, best.id, best.rev, offlineNote(o), s.colorIndex,
         )
         return Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
     }

@@ -78,6 +78,8 @@ data class OfflineQualityUsage(val quality: String, val files: Int, val bytes: L
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
     val organizeBy: String, val coverFrom: String, val label: String? = null, val account: String = "",
+    /** Posición en la paleta de colores de fuente (D-175). */
+    val colorIndex: Int = -1,
 )
 
 /** Una playlist para la lista (fase 6): cuántas canciones tiene, cuántas faltan emparejar y una portada. */
@@ -108,7 +110,8 @@ interface LibraryDao {
     @Query("UPDATE sources SET organizeBy = :organizeBy WHERE id = :id") fun setOrganizeBy(id: Long, organizeBy: String)
     @Query("UPDATE sources SET coverFrom = :coverFrom WHERE id = :id") fun setCoverFrom(id: Long, coverFrom: String)
     @Query("UPDATE sources SET label = :label WHERE id = :id") fun setSourceLabel(id: Long, label: String?)
-    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account
+    @Query("UPDATE sources SET colorIndex = :colorIndex WHERE id = :id") fun setSourceColor(id: Long, colorIndex: Int)
+    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account, s.colorIndex
               FROM sources s LEFT JOIN instances i ON i.sourceId = s.id GROUP BY s.id ORDER BY s.id""")
     fun sourceRows(): Flow<List<SourceRow>>
 

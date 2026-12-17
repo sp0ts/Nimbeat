@@ -385,7 +385,7 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         else -> kindName(kind)
     }
     val fromIcon = if (copy?.offline == true) LineIcons.Phone else kindIcon(kind)
-    val fromColor = if (copy?.offline == true) Nb.phone else kindColor(kind)
+    val fromColor = if (copy?.offline == true) Nb.phone else Nb.sourceColor(copy?.colorIndex ?: -1, kind)
     // D-148: si suena una descarga convertida, el formato es el del archivo descargado (lo dice el motor).
     val converted = copy?.offline == true && copy.offlineNote.contains(" · ")
     val format = (if (converted) src?.codec?.uppercase(Locale.ROOT) else null) ?: copy?.format ?: src?.codec?.uppercase(Locale.ROOT)
@@ -590,7 +590,7 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
                 val pinned = t.rule?.pin != null && t.rule.pin == p.copy?.instanceId
                 Row(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.queue_pick_copy, m?.title ?: t.name)) { onCopy(t) }
                     .padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    p.copy?.let { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(kindColor(if (c.offline) SourceKind.LOCAL else c.sourceKind))) }
+                    p.copy?.let { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(Nb.sourceColor(c.colorIndex, if (c.offline) SourceKind.LOCAL else c.sourceKind))) }
                     if (pinned) Icon(LineIcons.Lock, "fijada", tint = Nb.soft, modifier = Modifier.size(11.dp))
                     Text(if (t.blocked) stringResource(R.string.queue_no_phone_copy) else copyLine(p).orEmpty(), fontFamily = Mono, fontSize = 10.sp,
                         color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)

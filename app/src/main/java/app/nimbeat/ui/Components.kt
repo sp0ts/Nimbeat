@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nimbeat.library.SourceColors
 
 // Componentes del sistema de diseño (D-121). Medidas y colores salen de la maqueta aprobada.
 
@@ -300,14 +301,8 @@ fun KindDot(kind: String, size: Dp = 8.dp) {
     Box(Modifier.size(size).background(kindColor(kind), CircleShape))
 }
 
-/** Color de cada tipo de fuente: verde teléfono, azul Dropbox, blanco Tidal. */
-fun kindColor(kind: String): Color = when (kind) {
-    app.nimbeat.library.db.SourceKind.LOCAL -> Nb.phone
-    app.nimbeat.library.db.SourceKind.TIDAL -> Nb.tidal
-    in app.nimbeat.library.db.SourceKind.SERVERS -> Nb.server
-    in app.nimbeat.library.db.SourceKind.NETWORK -> Nb.network
-    else -> Nb.cloud
-}
+/** Color preferido de un tipo cuando no hay una fuente concreta; con fuente, usar siempre `Nb.sourceColor(source)`. */
+fun kindColor(kind: String): Color = Nb.sourceColor(SourceColors.preferred(kind) ?: 0)
 
 /** Sigla de cada tipo de fuente (ronda 3 de Tidal): TE, DB, TD. */
 fun kindMark(kind: String): String = when (kind) {
