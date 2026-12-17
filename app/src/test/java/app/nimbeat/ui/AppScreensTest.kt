@@ -270,7 +270,7 @@ class AppScreensTest {
         scrollTo("PARA REDESCUBRIR")
         shot("00-inicio")
         tab("Biblioteca")
-        see("Biblioteca unificada")
+        see("Una fuente")
         see("Calidad CD")
         scrollTo("Canción Animal") { tab("Inicio"); tab("Biblioteca") }
         shot("01-biblioteca")
@@ -284,7 +284,7 @@ class AppScreensTest {
         see("1 álbum")
         shot("02b-artista")
         back()
-        see("Biblioteca unificada")
+        see("Una fuente")
         tap("Artistas")
         tap("Canciones")
         scrollTo("Tabú")
@@ -299,7 +299,7 @@ class AppScreensTest {
         see("Aleatorio")
         shot("04-album")
         back()
-        see("Biblioteca unificada")
+        see("Una fuente")
         tap("Carpetas")
         tap("Música")
         see("Soda Stereo")
@@ -309,7 +309,7 @@ class AppScreensTest {
         tap("Canción Animal")
         see("(En) El Séptimo Día")
         back(); back(); back()
-        see("Biblioteca unificada")
+        see("Una fuente")
 
         // Playlists (fase 6, D-131): la pestaña, una playlist con copias, editar, agregar, importar por enlace y actualizar.
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
@@ -358,7 +358,7 @@ class AppScreensTest {
         shot("04e-importar")
         back()
         tap("Álbumes")
-        see("Biblioteca unificada")
+        see("Una fuente")
 
         // Buscar sin tildes, y Reproduciendo vacío
         tab("Buscar")

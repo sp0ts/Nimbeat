@@ -420,26 +420,20 @@ private fun LibrarySelector(
 /** Resumen de la biblioteca elegida (D-127): nombre, cantidades y estado de la fuente. */
 @Composable
 private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists: Int, sources: Int) {
-    NbCard(spacing = 4.dp, padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (source == null) Icon(LineIcons.Unified, null, tint = Nb.accent, modifier = Modifier.size(18.dp))
-            else KindDot(source.kind)
-            Text(source?.let(::libraryName) ?: "Biblioteca unificada", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " + plural(albums, "álbum", "álbumes") + " · " + plural(artists, "artista", "artistas"),
-            fontSize = 13.sp, color = Nb.soft)
-        Text(
-            when {
-                source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
-                source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
-                source.kind == SourceKind.TIDAL -> "Tu cuenta de Tidal · streaming"
-                source.kind in SourceKind.SERVERS -> kindName(source.kind) + " · " + source.root.substringAfter("://")
-                source.kind in SourceKind.NETWORK -> "En la red · " + source.root
-                else -> "En la nube · " + source.root.ifEmpty { "/" }
-            },
-            fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    // Una línea en vez de una tarjeta (D-160): las pastillas de arriba ya dicen qué fuente es; aquí, cuánto y dónde.
+    val counts = plural(songs, if (source == null) "canción" else "archivo", if (source == null) "canciones" else "archivos") + " · " +
+        plural(albums, "álbum", "álbumes") + " · " + plural(artists, "artista", "artistas")
+    val where = when {
+        source == null -> if (sources == 1) "Una fuente" else "Une ${sources} fuentes; las canciones repetidas aparecen una vez."
+        source.kind == SourceKind.LOCAL -> "En el teléfono · " + source.root.substringAfterLast(':').ifEmpty { source.root }
+        source.kind == SourceKind.TIDAL -> "Tu cuenta de Tidal · streaming"
+        source.kind in SourceKind.SERVERS -> kindName(source.kind) + " · " + source.root.substringAfter("://")
+        source.kind in SourceKind.NETWORK -> "En la red · " + source.root
+        else -> "En la nube · " + source.root.ifEmpty { "/" }
+    }
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(counts, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(where, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
