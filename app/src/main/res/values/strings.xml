@@ -280,4 +280,50 @@
         <item quantity="one">%1$s is skipped</item>
         <item quantity="other">%1$s are skipped</item>
     </plurals>
+    <!-- Tú (E9) -->
+    <string name="you_search_hint">Find a setting (e.g. DSD, cache, clock)</string>
+    <string name="no_results">No results</string>
+    <string name="results">Results</string>
+    <string name="you_downloaded">Downloaded music</string>
+    <string name="you_offline_bytes">offline · %1$s</string>
+    <string name="you_chain">From the file to your ears</string>
+    <string name="node_sources">Sources and accounts</string>
+    <string name="node_sources_hint">Add this phone, Dropbox, Tidal, a server or a network folder</string>
+    <string name="node_library_hint">Artists, on opening, duplicate songs</string>
+    <string name="node_storage">Storage</string>
+    <string name="node_storage_hint">Offline %1$s · cache %2$s of %3$d GB</string>
+    <string name="node_playback">Playback</string>
+    <string name="node_playback_hint">Gapless, long pause, other apps</string>
+    <string name="node_engine">Engine</string>
+    <string name="node_engine_hint">Resampling only when needed · automatic DSD</string>
+    <string name="node_outputs">Outputs</string>
+    <string name="you_the_app">The app</string>
+    <string name="appearance">Appearance</string>
+    <string name="diagnostics">Diagnostics</string>
+    <string name="diagnostics_hint">Report and log</string>
+    <string name="settings_backup">Settings backup</string>
+    <string name="settings_backup_hint">Export and import · phase 8</string>
+    <string name="about">About</string>
+    <string name="about_hint">%1$s · licences</string>
+    <string name="android_auto_hint">And widgets · phase 8</string>
+    <string name="out_on_network">on your network</string>
+    <string name="out_this_phone">This phone</string>
+    <string name="out_usb_exclusive">Direct USB · exclusive · volume %1$s</string>
+    <string name="out_shared">Through Android, at the file\'s rate</string>
+    <string name="out_auto">Automatic: shared until exclusive is needed</string>
+    <string name="out_android">Whatever output Android picks</string>
+    <string name="playing_on_tile">Playing on</string>
+    <string name="profile_named">%1$s profile</string>
+    <string name="change">Change</string>
+    <string name="profile">Profile</string>
+    <string name="profile_body">Only changes starting values: Audiophile keeps the signal untouched (ReplayGain off); Essential levels volume by album. No option disappears.</string>
+    <string name="done">Done</string>
+    <plurals name="songs_word">
+        <item quantity="one">song</item>
+        <item quantity="other">songs</item>
+    </plurals>
+    <plurals name="sources">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
 </resources>

@@ -1,5 +1,8 @@
 package app.nimbeat.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -166,12 +169,12 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
     val cacheLimit = library.streamCacheLimitMb shl 20
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
-        item { ScreenTitle("Tú") }
+        item { ScreenTitle(stringResource(R.string.tab_you)) }
         // El perfil del asistente, visible y cambiable sin repetirlo (D-163, Y-3).
         item { ProfileLine(player, ui) }
-        item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, "Buscar un ajuste (ej. DSD, caché, reloj)") }
+        item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, stringResource(R.string.you_search_hint)) }
         if (q.isNotBlank()) {
-            item { SectionLabel(if (hits.isEmpty()) "Sin resultados" else "Resultados") }
+            item { SectionLabel(stringResource(if (hits.isEmpty()) R.string.no_results else R.string.results)) }
             items(hits, key = { it.title }) { e ->
                 NbCard(onClick = { open(e.page) }, padding = 14.dp, spacing = 2.dp, modifier = Modifier.padding(bottom = 8.dp)) {
                     Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
@@ -185,45 +188,46 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
             OutputTile(player) { open(SettingsPage.Outputs) }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile("Biblioteca", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Sources) }) {
+                Tile(stringResource(R.string.tab_library), Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Sources) }) {
                     Text(thousands(count), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text((if (count == 1) "canción" else "canciones") + " · " + plural(sources.size, "fuente", "fuentes"), fontSize = 12.sp, color = Nb.soft)
+                    Text(pluralStringResource(R.plurals.songs_word, count) + " · " + pluralStringResource(R.plurals.sources, sources.size, sources.size), fontSize = 12.sp, color = Nb.soft)
                 }
                 // "Música descargada" arriba (D-163, Y-2); la caché y los límites quedan en 03 Almacenamiento.
-                Tile("Música descargada", Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
+                Tile(stringResource(R.string.you_downloaded), Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Ring(if (cacheLimit > 0) cacheUsed.toFloat() / cacheLimit else 0f)
                         Column {
                             Text(thousands(usage.files), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                            Text("sin conexión · ${bytes(usage.bytes)}", fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.you_offline_bytes, bytes(usage.bytes)), fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
-        item { SectionLabel("Del archivo al oído") }
+        item { SectionLabel(stringResource(R.string.you_chain)) }
         item {
             val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
+            val addHint = stringResource(R.string.node_sources_hint)
             val nodes = listOf(
-                Node("01", "Fuentes y cuentas", sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { "Agrega el teléfono, Dropbox, Tidal, un servidor o una carpeta de red" }, SettingsPage.Sources),
-                Node("02", "Biblioteca", "Artistas, al abrir, canciones repetidas", SettingsPage.Library),
-                Node("03", "Almacenamiento", "Sin conexión ${bytes(usage.bytes)} · caché ${bytes(cacheUsed)} de ${library.streamCacheLimitMb / 1024} GB", SettingsPage.Storage),
-                Node("04", "Reproducción", "Gapless, pausa larga, otras apps", SettingsPage.Playback),
-                Node("05", "Motor", "Remuestreo solo si hace falta · DSD automático", SettingsPage.Engine, Nb.good),
-                Node("06", "Ecualizador", eqSummary(player), SettingsPage.Equalizer, if (player.dsp.active) Nb.accent else Nb.good),
-                Node("07", "Salidas", player.target?.let { "En ${player.nameOf(it)}" } ?: (player.deviceLabel + if (player.deviceKey != Player.PHONE) " · ${player.output.label}" else ""), SettingsPage.Outputs, Nb.good),
+                Node("01", stringResource(R.string.node_sources), sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { addHint }, SettingsPage.Sources),
+                Node("02", stringResource(R.string.tab_library), stringResource(R.string.node_library_hint), SettingsPage.Library),
+                Node("03", stringResource(R.string.node_storage), stringResource(R.string.node_storage_hint, bytes(usage.bytes), bytes(cacheUsed), library.streamCacheLimitMb / 1024), SettingsPage.Storage),
+                Node("04", stringResource(R.string.node_playback), stringResource(R.string.node_playback_hint), SettingsPage.Playback),
+                Node("05", stringResource(R.string.node_engine), stringResource(R.string.node_engine_hint), SettingsPage.Engine, Nb.good),
+                Node("06", stringResource(R.string.panel_eq), eqSummary(player), SettingsPage.Equalizer, if (player.dsp.active) Nb.accent else Nb.good),
+                Node("07", stringResource(R.string.node_outputs), player.target?.let { stringResource(R.string.search_in, player.nameOf(it)) } ?: (player.deviceLabel + if (player.deviceKey != Player.PHONE) " · ${player.output.label}" else ""), SettingsPage.Outputs, Nb.good),
             )
             Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
         }
-        item { SectionLabel("La app") }
+        item { SectionLabel(stringResource(R.string.you_the_app)) }
         item {
             val apps = listOf(
-                AppItem("Apariencia", Nb.palette.name, SettingsPage.Appearance),
-                AppItem("Diagnóstico", "Informe y registro", SettingsPage.Diagnostics),
-                AppItem("Copia de ajustes", "Exportar e importar · fase 8", null),
-                AppItem("Acerca de", "${BuildConfig.VERSION_NAME} · licencias", SettingsPage.About),
-                AppItem("Letras", lyricsSummary(library), SettingsPage.Lyrics),
-                AppItem("Android Auto", "Y widgets · fase 8", null),
+                AppItem(stringResource(R.string.appearance), Nb.palette.name, SettingsPage.Appearance),
+                AppItem(stringResource(R.string.diagnostics), stringResource(R.string.diagnostics_hint), SettingsPage.Diagnostics),
+                AppItem(stringResource(R.string.settings_backup), stringResource(R.string.settings_backup_hint), null),
+                AppItem(stringResource(R.string.about), stringResource(R.string.about_hint, BuildConfig.VERSION_NAME), SettingsPage.About),
+                AppItem(stringResource(R.string.panel_lyrics), lyricsSummary(library), SettingsPage.Lyrics),
+                AppItem("Android Auto", stringResource(R.string.android_auto_hint), null),
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 apps.chunked(2).forEach { row ->
@@ -296,15 +300,15 @@ private fun OutputTile(player: Player, onClick: () -> Unit) {
     val dac = player.deviceKey != Player.PHONE
     val name = player.target?.let(player::nameOf) ?: player.deviceLabel
     val detail = when {
-        player.target != null -> player.target!!.kind.label + " · en tu red"
-        !dac -> player.localOutputs.firstOrNull { it.key == player.localKey }?.kind?.label ?: "Este teléfono"
-        exclusive -> "USB directo · exclusivo · volumen ${player.volumeMode.label.lowercase()}"
-        player.output == Player.Output.SHARED -> "Por Android, a la frecuencia del archivo"
-        player.output == Player.Output.AUTO -> "Automático: compartido hasta que haga falta exclusivo"
-        else -> "La salida que elija Android"
+        player.target != null -> player.target!!.kind.label + " · " + stringResource(R.string.out_on_network)
+        !dac -> player.localOutputs.firstOrNull { it.key == player.localKey }?.kind?.label ?: stringResource(R.string.out_this_phone)
+        exclusive -> stringResource(R.string.out_usb_exclusive, player.volumeMode.label.lowercase())
+        player.output == Player.Output.SHARED -> stringResource(R.string.out_shared)
+        player.output == Player.Output.AUTO -> stringResource(R.string.out_auto)
+        else -> stringResource(R.string.out_android)
     }
     val tint = if (good) Nb.good else Nb.accent
-    Tile("Sonando en", Modifier.fillMaxWidth(), onClick = onClick, color = if (good) Nb.good.copy(alpha = 0.14f).compositeOn(Nb.surface) else Nb.surface, labelColor = tint) {
+    Tile(stringResource(R.string.playing_on_tile), Modifier.fillMaxWidth(), onClick = onClick, color = if (good) Nb.good.copy(alpha = 0.14f).compositeOn(Nb.surface) else Nb.surface, labelColor = tint) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -344,25 +348,27 @@ private fun Color.compositeOn(bg: Color) = androidx.compose.ui.graphics.lerp(bg,
 @Composable
 private fun ProfileLine(player: Player, ui: UiSettings) {
     var open by remember { mutableStateOf(false) }
-    val name = { p: ListenerProfile -> if (p == ListenerProfile.ESSENTIAL) "Esencial" else "Audiófilo" }
+    val audiophile = stringResource(R.string.setup_audiophile)
+    val essential = stringResource(R.string.setup_essential)
+    val name = { p: ListenerProfile -> if (p == ListenerProfile.ESSENTIAL) essential else audiophile }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Perfil " + name(ui.profile ?: ListenerProfile.AUDIOPHILE), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted)
-        TextAction("Cambiar", { open = true }, color = Nb.text)
+        Text(stringResource(R.string.profile_named, name(ui.profile ?: ListenerProfile.AUDIOPHILE)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted)
+        TextAction(stringResource(R.string.change), { open = true }, color = Nb.text)
     }
     if (open) androidx.compose.material3.AlertDialog(
         onDismissRequest = { open = false }, containerColor = Nb.sheet,
-        title = { Text("Perfil", color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        title = { Text(stringResource(R.string.profile), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Solo cambia valores de partida: Audiófilo deja la señal intacta (ReplayGain apagado); Esencial nivela el volumen por álbum. Ninguna opción desaparece.",
+                Text(stringResource(R.string.profile_body),
                     fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                Segmented(listOf("Audiófilo", "Esencial"), if (ui.profile == ListenerProfile.ESSENTIAL) 1 else 0, {
+                Segmented(listOf(audiophile, essential), if (ui.profile == ListenerProfile.ESSENTIAL) 1 else 0, {
                     val p = if (it == 1) ListenerProfile.ESSENTIAL else ListenerProfile.AUDIOPHILE
                     ui.changeProfile(p)
                     player.changeReplayGain(if (p == ListenerProfile.AUDIOPHILE) Player.RgMode.OFF else Player.RgMode.ALBUM)
                 })
             }
         },
-        confirmButton = { TextAction("Listo", { open = false }, color = Nb.text) },
+        confirmButton = { TextAction(stringResource(R.string.done), { open = false }, color = Nb.text) },
     )
 }

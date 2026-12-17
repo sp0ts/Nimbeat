@@ -280,4 +280,50 @@
         <item quantity="one">%1$s se salta</item>
         <item quantity="other">%1$s se saltan</item>
     </plurals>
+    <!-- Tú (E9) -->
+    <string name="you_search_hint">Buscar un ajuste (ej. DSD, caché, reloj)</string>
+    <string name="no_results">Sin resultados</string>
+    <string name="results">Resultados</string>
+    <string name="you_downloaded">Música descargada</string>
+    <string name="you_offline_bytes">sin conexión · %1$s</string>
+    <string name="you_chain">Del archivo al oído</string>
+    <string name="node_sources">Fuentes y cuentas</string>
+    <string name="node_sources_hint">Agrega el teléfono, Dropbox, Tidal, un servidor o una carpeta de red</string>
+    <string name="node_library_hint">Artistas, al abrir, canciones repetidas</string>
+    <string name="node_storage">Almacenamiento</string>
+    <string name="node_storage_hint">Sin conexión %1$s · caché %2$s de %3$d GB</string>
+    <string name="node_playback">Reproducción</string>
+    <string name="node_playback_hint">Gapless, pausa larga, otras apps</string>
+    <string name="node_engine">Motor</string>
+    <string name="node_engine_hint">Remuestreo solo si hace falta · DSD automático</string>
+    <string name="node_outputs">Salidas</string>
+    <string name="you_the_app">La app</string>
+    <string name="appearance">Apariencia</string>
+    <string name="diagnostics">Diagnóstico</string>
+    <string name="diagnostics_hint">Informe y registro</string>
+    <string name="settings_backup">Copia de ajustes</string>
+    <string name="settings_backup_hint">Exportar e importar · fase 8</string>
+    <string name="about">Acerca de</string>
+    <string name="about_hint">%1$s · licencias</string>
+    <string name="android_auto_hint">Y widgets · fase 8</string>
+    <string name="out_on_network">en tu red</string>
+    <string name="out_this_phone">Este teléfono</string>
+    <string name="out_usb_exclusive">USB directo · exclusivo · volumen %1$s</string>
+    <string name="out_shared">Por Android, a la frecuencia del archivo</string>
+    <string name="out_auto">Automático: compartido hasta que haga falta exclusivo</string>
+    <string name="out_android">La salida que elija Android</string>
+    <string name="playing_on_tile">Sonando en</string>
+    <string name="profile_named">Perfil %1$s</string>
+    <string name="change">Cambiar</string>
+    <string name="profile">Perfil</string>
+    <string name="profile_body">Solo cambia valores de partida: Audiófilo deja la señal intacta (ReplayGain apagado); Esencial nivela el volumen por álbum. Ninguna opción desaparece.</string>
+    <string name="done">Listo</string>
+    <plurals name="songs_word">
+        <item quantity="one">canción</item>
+        <item quantity="other">canciones</item>
+    </plurals>
+    <plurals name="sources">
+        <item quantity="one">%1$d fuente</item>
+        <item quantity="other">%1$d fuentes</item>
+    </plurals>
 </resources>
