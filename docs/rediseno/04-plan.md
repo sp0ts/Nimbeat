@@ -56,7 +56,12 @@ Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó
 - **E7 hecha.** Mejor resultado con Play, 3 por sección con "Ver todo (N)", foco del campo al abrir.
 - **E8 hecha.** Fuentes con problemas primero, "+" en la cabecera, "Música descargada" arriba y "Almacenamiento",
   perfil visible y cambiable en Tú.
-- **E9 pendiente.** Solo el asistente, la notificación y los textos del sistema están en recursos (inglés y español).
+- **E9 parcial.** En recursos, en inglés (por defecto) y español: el asistente, la notificación, el menú y el
+  minirreproductor, Inicio, Buscar, Biblioteca (pantalla principal y álbum), Reproduciendo (paneles, cola, controles,
+  bit-perfect, estados) y la pantalla Tú. Selector de idioma en Tú › Apariencia (Android 13+, D-167 14). Las pruebas de
+  pantallas corren en español y el asistente y el menú, en inglés. **Falta:** las páginas internas de Ajustes (Fuentes,
+  Salidas, Motor, Ecualizador, Almacenamiento, Reproducción, Letras, Diagnóstico, Tidal, servidores), Playlists,
+  Información de canción, y los textos que arma el motor (nombres de etapas de la ruta de señal, niveles, avisos).
 - **E10 hecha.** Me gusta en la notificación (y en Android Auto); widgets con la paleta Ambient en claro y oscuro;
   pestañas de Android Auto en el orden Recientes, Me gusta, Playlists, Álbumes (Artistas dentro de Álbumes). La
   notificación ya mostraba la portada de la copia que suena (`Player.loadMeta` usa la portada de esa copia) y no pone
