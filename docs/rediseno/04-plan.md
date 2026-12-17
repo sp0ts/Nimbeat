@@ -28,7 +28,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F0 | Datos de prueba iguales al prototipo | Hecha (2026-12-17) |
 | F1 | Tokens, malla, tipografía, colores por fuente | Hecha (2026-12-17) |
 | F2 | Íconos | Hecha (2026-12-17) |
-| F3 | Componentes | Pendiente |
+| F3 | Componentes | Hecha (2026-12-17) |
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Pendiente |
 | F5 | Home | Pendiente |
 | F6 | Library y sus páginas | Pendiente |
@@ -77,6 +77,16 @@ paths equivalentes). `LineIcons` y `TransportIcons` conservan sus nombres y dele
 RepeatOne, Up, Edit, Sort, Note, Image, Minus, Share, Unified, HiRes, DsdBars, Disc, Tidal, Dice y Stop. Lámina
 comparativa: `fidelidad/laminas/etapa-02/iconos.png`; pruebas: `FidelityIconsTest`, `FidelityIconsShotTest`.
 Decisión: D-179.
+
+**Fidelidad · F3 (2026-12-17).** Nace `ui/components/` con los componentes base de §9 y `@Preview` claro/oscuro:
+`GlassCard`, `GlassGroup` y `GroupDivider`; `IconButton44`; `PrimaryButton`, `SecondaryButton`, `SmallButton` y
+`TextLink`; `Chip`, `SourceChips`, `SegmentedPill`, `SearchField`; `CoverTile`, `QualityBadge`, `CopyDots`;
+`ListRow`, `RowIcon`, `GroupLabel`, `Toggle`, `Banner`, `EmptyState`, `Skeleton`, `SheetSurface`, `RadioRow`,
+`OptionRow`, `Snackbar`, `StatusLine`, `Pill`; y los de reproducción `OutputChip`, `MiniProgress`, `MiniPlayer`,
+`PillNavBar`, `NavRail`, `QualityStrip`, `Transport`, `PlayerTabs`. Lo visual está en
+`fidelidad/laminas/etapa-03/components-{light,dark}.jpg`. Los componentes de gesto/estructura que dependen de una
+pantalla (`CollapsingLibraryHeader`, `FastScroller`, `PlayerHeader`, `Seek`, `SignalPath`, `CopyLine`,
+`ProfileLine`) se terminan con ella en F6/F7. Decisión: D-180.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 
