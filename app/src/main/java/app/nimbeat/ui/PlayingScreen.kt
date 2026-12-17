@@ -418,7 +418,9 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         player.analysis?.takeIf { it.mqa >= 2 }?.let { a ->   // D-145: solo MQA
             Spacer(Modifier.width(4.dp)); AnalysisTag(true, 18.dp, a.mqaStudio)
         }
-        Text(level?.label ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        // La franja dice qué pasó y cuántos pasos hay detrás (D-161, N-1); el detalle, al tocarla.
+        val steps = player.path?.stages?.size?.let { it + 1 }
+        Text(level?.let { it.label + (steps?.let { n -> " · $n pasos ›" } ?: "") } ?: "Ruta de señal", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 6.dp))
         val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
         Text(listOfNotNull(kbps?.let { "${thousands(it)} kbps" }, copy?.size?.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "),
@@ -611,6 +613,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { SubpageHeader("Ruta de señal", onBack, subtitle = "Del archivo al oído") }
         item { SignalPathCard(player.path, track?.let(::origin)) }
+        item { BitPerfectCard(player) }
         if (track != null) item {
             NbCard(spacing = 6.dp) {
                 Text("Archivo", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
@@ -635,6 +638,53 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
                 }
                 VolumeSlider(player)
             }
+        }
+    }
+}
+
+/**
+ * "Hacerlo bit-perfect" (D-158): con un DAC USB, apaga lo que cambia la señal (ecualizador, crossfeed, balance,
+ * ReplayGain) y pide la salida exclusiva, con Deshacer. El modo de volumen no se toca: pasarlo a "solo el DAC" con un DAC
+ * que no acepta volumen por USB dejaría la música al máximo.
+ */
+@Composable
+private fun BitPerfectCard(player: Player) {
+    var undo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val usb = player.target == null && player.localOutputs.any { it.key == player.deviceKey && it.kind == Player.LocalKind.USB && it.connected }
+    if (!usb) return
+    val d = player.dsp
+    val changes = buildList {
+        if (d.eqActive) add("Apagar el ecualizador")
+        if (d.crossfeed > 0) add("Apagar el crossfeed")
+        if (d.balance != 0.0) add("Centrar el balance")
+        if (player.rgMode != Player.RgMode.OFF) add("Apagar ReplayGain")
+        if (player.output != Player.Output.EXCLUSIVE) add("Salida exclusiva (las otras apps suenan por el teléfono)")
+    }
+    val restore = undo
+    if (restore != null) {
+        NbCard(spacing = 6.dp) {
+            Text("Listo: la ruta quedó sin cambios a la señal.", fontSize = 13.sp, color = Nb.text)
+            Actions { TextAction("Deshacer", { restore(); undo = null }) }
+        }
+        return
+    }
+    if (changes.isEmpty() || player.path?.level == Player.Level.PATH_BIT_PERFECT) return
+    NbCard(spacing = 6.dp) {
+        Text("Hacerlo bit-perfect", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        changes.forEach { Text("· $it", fontSize = 13.sp, color = Nb.soft, lineHeight = 18.sp) }
+        Text("El volumen no cambia: si es digital, manéjalo en el DAC desde Salidas.", fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp)
+        Actions {
+            TextAction("Aplicar", {
+                val before = Triple(d, player.rgMode, player.output)
+                player.updateDsp(d.copy(eqOn = false, crossfeed = 0, balance = 0.0))
+                if (player.rgMode != Player.RgMode.OFF) player.changeReplayGain(Player.RgMode.OFF)
+                player.selectOutput(Player.Output.EXCLUSIVE)
+                undo = {
+                    player.updateDsp(before.first)
+                    if (before.second != Player.RgMode.OFF) player.changeReplayGain(before.second)
+                    player.selectOutput(before.third)
+                }
+            })
         }
     }
 }
