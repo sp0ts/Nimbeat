@@ -40,9 +40,11 @@ punto con anillo (procesado), punto hueco con borde (alterado), y siempre la pal
 
 ### 1.3 Colores de fuente
 
-Un color por tipo de fuente, el mismo en la nube de Inicio, los chips de Biblioteca y Buscar:
-teléfono `#3E9B5A`, Dropbox `#3D74D9`, servidores `#D9733D`, carpetas de red `#2A9C94`, Tidal `#6B6470`
-(en oscuro se aclaran: `#7FD18F`, `#6C9CF2`, `#F29A6C`, `#5FC9C2`, `#E9E6EF`). Siempre acompañados del nombre.
+Un color por fuente (D-175), el mismo en la nube de Home, los chips de Library y Search y los puntos de copias.
+Paleta del prototipo, claro / oscuro, en orden de asignación: Dropbox `#1F5FD1` / `#7FA8FF`, carpeta de red
+`#1A7A43` / `#6FD39B`, teléfono `#C23B22` / `#FF8A73`, Tidal `#4A4550` / `#D6D0DA`, servidor `#7B3FC4` / `#C29BFF`, y
+para las siguientes fuentes `#0E7C86` / `#6FD6DE`, `#A2451B` / `#FFA77A`, `#5B6B1E` / `#C3D46F`. Detalle de la
+asignación en `05-fidelidad.md`.
 
 ### 1.4 Malla de la portada y color de reposo
 

@@ -18,6 +18,28 @@ G7 con el FiiO Q11) antes de la siguiente.
 | E10 | **Fuera de la app** (D-164): widgets Ambient, Me gusta en la notificación, pestañas de Android Auto. | Medio: Media3 | Ver "Avance" |
 | E11 | **Pulido y auditoría en dispositivo**: contraste con portadas extremas, 200 % de texto, TalkBack, reducir movimiento, perfiles de rendimiento. | — | Ver "Avance" |
 
+## Etapa de fidelidad (D-170)
+
+La implementación E1–E11 se rehace visualmente contra el prototipo aprobado. Especificación, criterios y forma de
+entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fidelidad/).
+
+| Etapa | Contenido | Estado |
+|---|---|---|
+| F0 | Datos de prueba iguales al prototipo | Pendiente |
+| F1 | Tokens, malla, tipografía, colores por fuente | Pendiente |
+| F2 | Íconos | Pendiente |
+| F3 | Componentes | Pendiente |
+| F4 | Barra, riel y minirreproductor (punto de control 1) | Pendiente |
+| F5 | Home | Pendiente |
+| F6 | Library y sus páginas | Pendiente |
+| F7 | Reproduciendo (punto de control 2) | Pendiente |
+| F8 | Search | Pendiente |
+| F9 | You, Ajustes e historial | Pendiente |
+| F10 | Sources (punto de control 3) | Pendiente |
+| F11 | Asistente | Pendiente |
+| F12 | Pantallas sin prototipo | Pendiente |
+| F13 | Cierre (punto de control 4) | Pendiente |
+
 ## Cómo probar cada etapa
 
 1. Compilar `assembleDebug` e instalar sobre la versión actual (los datos se conservan).

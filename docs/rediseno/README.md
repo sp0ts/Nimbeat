@@ -9,6 +9,7 @@ Las decisiones están en [`../DECISIONS.md`](../DECISIONS.md), sección 12 (D-15
 | [`02-sistema-de-diseno.md`](02-sistema-de-diseno.md) | Tokens (color, tipografía, forma, espacio, movimiento) y componentes |
 | [`03-pantallas.md`](03-pantallas.md) | Especificación por pantalla, incluidas las que no tienen prototipo |
 | [`04-plan.md`](04-plan.md) | Plan de implementación por etapas, sin romper la app actual, y su estado |
+| [`05-fidelidad.md`](05-fidelidad.md) | Etapa de fidelidad: el catastro prototipo / app, la especificación exacta y el plan F0–F13 (D-170). Material en [`fidelidad/`](fidelidad/) |
 
 ## Prototipos (artifacts de claude.ai, privados del usuario)
 

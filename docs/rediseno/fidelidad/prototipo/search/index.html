@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbeat search prototype</title>
+<meta name="claude:search" content="Interactive prototype of the Search screen of Nimbeat, a music player that merges several libraries. A search field with scope chips (all, on this phone, cloud, servers, Tidal) shows artists, albums and songs from every source, plus albums from the Tidal catalogue that can be added with a plus button.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="stage">
+<div class="dwrap"><div class="device" id="dev"><div class="app" id="app"><div class="sbar" aria-hidden="true"><span>21:47</span><span>Q11 · 84%</span></div><main class="scr" id="scr" aria-live="polite"></main><div id="mini"></div><nav class="nav" id="nav" aria-label="Main"></nav><div id="player"></div><div id="sheet"></div><div id="snack"></div></div></div></div>
+<aside class="panel" lang="es">
+<div><p class="small">Nimbeat · Fase 3 · dirección Ambient, navegación C + D</p><h1>Prototipo 4 · Buscar</h1></div>
+<div class="ctl">
+<label>Estado</label><div class="seg"><button data-ctl="demo:ok" aria-pressed="false">Éxito</button><button data-ctl="demo:loading" aria-pressed="false">Cargando</button><button data-ctl="demo:empty" aria-pressed="false">Vacío</button><button data-ctl="demo:error" aria-pressed="false">Error</button></div>
+<label>Tema</label><div class="seg"><button data-ctl="th:light" aria-pressed="false">Claro</button><button data-ctl="th:dark" aria-pressed="false">Oscuro</button></div>
+<label>Tamaño</label><div class="seg"><button data-ctl="sz:phone" aria-pressed="false">Teléfono</button><button data-ctl="sz:wide" aria-pressed="false">Tableta</button></div>
+
+</div>
+<section><h2>Probá esto</h2><ul><li>Escribí “cerati”: arriba aparece el artista con Play; tocá “See all songs”.</li><li>Escribí “kind of blue” o “canci” (sin tilde).</li><li>Filtrá por NAS o Tidal, como en la Biblioteca.</li><li>Estado Error: Tidal no responde y quedan solo tus resultados.</li><li>Andá a Home y volvé a Search con el campo vacío: el cursor queda listo para escribir.</li></ul></section>
+<section><h2>Qué cambió</h2><ul><li>Fase 5 · S-1: arriba va el mejor resultado en una tarjeta grande con Play directo.</li><li>Fase 5 · S-2: los filtros son las mismas fuentes que en la Biblioteca, con sus colores.</li><li>Fase 5 · S-3: 3 resultados por sección y “See all songs (N)” para ver el resto.</li><li>Fase 5 · S-4: al tocar la pestaña Search el cursor queda en el campo; si ya había una búsqueda, se conserva.</li><li>La búsqueda ignora tildes y mayúsculas y separa tu biblioteca del catálogo de Tidal, con “+” para agregar.</li></ul></section>
+<section><h2>Por qué</h2><ul><li>“Todo en un lugar” es la promesa central: la búsqueda tiene que mostrar de dónde viene cada resultado.</li><li>Separar el catálogo de Tidal evita confundir lo que ya tenés con lo que podrías agregar.</li></ul></section>
+<section><h2>Funciones del inventario que cubre</h2><div class="cov"><span>I-39 palabras sueltas y sin tildes</span><span>I-40 alcance y catálogo de Tidal</span><span>I-41 recuerda el texto</span><span>I-38 botón +</span><span>I-26 menú ⋮ en canciones</span></div></section>
+<p class="small">La app está en inglés, el idioma principal. Los discos, las fuentes y los números son datos de ejemplo. Las letras se muestran ocultas en el prototipo.</p>
+</aside>
+</div>
+<script>window.NB_CFG={start:"search"};</script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

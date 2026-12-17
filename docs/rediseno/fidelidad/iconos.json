@@ -1,0 +1,318 @@
+{
+ "viewBox": "0 0 24 24",
+ "fill": "none",
+ "stroke": "currentColor",
+ "strokeWidth": 1.8,
+ "strokeLinecap": "round",
+ "strokeLinejoin": "round",
+ "icons": [
+  {
+   "name": "down",
+   "use": "Cerrar el reproductor",
+   "appIcon": "Down",
+   "status": "stroke-only",
+   "svg": "<path d=\"M6 9l6 6 6-6\"/>"
+  },
+  {
+   "name": "heart",
+   "use": "Me gusta",
+   "appIcon": "Heart",
+   "status": "stroke-only",
+   "svg": "<path d=\"M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z\"/>"
+  },
+  {
+   "name": "heartf",
+   "use": "Me gusta marcado",
+   "appIcon": "HeartFilled",
+   "status": "stroke-only",
+   "svg": "<path fill=\"currentColor\" d=\"M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z\"/>"
+  },
+  {
+   "name": "shuffle",
+   "use": "Aleatorio",
+   "appIcon": "Shuffle",
+   "status": "different",
+   "svg": "<path d=\"M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M18 5l2 2-2 2M18 15l2 2-2 2\"/>"
+  },
+  {
+   "name": "prev",
+   "use": "Anterior",
+   "appIcon": "Previous",
+   "status": "different",
+   "svg": "<path d=\"M7 6v12M18 6l-8 6 8 6z\"/>"
+  },
+  {
+   "name": "next",
+   "use": "Siguiente",
+   "appIcon": "Next",
+   "status": "different",
+   "svg": "<path d=\"M17 6v12M6 6l8 6-8 6z\"/>"
+  },
+  {
+   "name": "repeat",
+   "use": "Repetir",
+   "appIcon": "Repeat",
+   "status": "different",
+   "svg": "<path d=\"M5 11V9a2 2 0 0 1 2-2h11l-3-3M19 13v2a2 2 0 0 1-2 2H6l3 3\"/>"
+  },
+  {
+   "name": "pause",
+   "use": "Pausa",
+   "appIcon": "Pause",
+   "status": "different",
+   "svg": "<path d=\"M9 6v12M15 6v12\"/>"
+  },
+  {
+   "name": "play",
+   "use": "Reproducir",
+   "appIcon": "Play",
+   "status": "different",
+   "svg": "<path d=\"M8 5l11 7-11 7z\" fill=\"currentColor\"/>"
+  },
+  {
+   "name": "home",
+   "use": "Menú: Home",
+   "appIcon": "Home",
+   "status": "different",
+   "svg": "<path d=\"M4 11l8-7 8 7v9h-5v-6H9v6H4z\"/>"
+  },
+  {
+   "name": "lib",
+   "use": "Menú: Library",
+   "appIcon": "Library",
+   "status": "different",
+   "svg": "<path d=\"M5 4v16M10 4v16M15 4l4 16\"/>"
+  },
+  {
+   "name": "search",
+   "use": "Menú: Search",
+   "appIcon": "Search",
+   "status": "different",
+   "svg": "<path d=\"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4\"/>"
+  },
+  {
+   "name": "filter",
+   "use": "Filtrar y ordenar (Library)",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M4 7h16M7 12h10M10 17h4\"/>"
+  },
+  {
+   "name": "user",
+   "use": "Menú: You · perfil",
+   "appIcon": "You",
+   "status": "different",
+   "svg": "<circle cx=\"12\" cy=\"8\" r=\"3.5\"/><path d=\"M5 20a7 7 0 0 1 14 0\"/>"
+  },
+  {
+   "name": "lyrics",
+   "use": "Panel Lyrics",
+   "appIcon": "Lyrics",
+   "status": "different",
+   "svg": "<path d=\"M5 6h14M5 10h14M5 14h9M5 18h6\"/>"
+  },
+  {
+   "name": "queue",
+   "use": "Panel Up next",
+   "appIcon": "Queue",
+   "status": "different",
+   "svg": "<path d=\"M4 6h11M4 11h11M4 16h7M17 13v7M14 17l3 3 3-3\"/>"
+  },
+  {
+   "name": "sliders",
+   "use": "Sound / ecualizador",
+   "appIcon": "Eq",
+   "status": "different",
+   "svg": "<path d=\"M6 4v16M12 4v16M18 4v16\"/><circle cx=\"6\" cy=\"14\" r=\"2.2\"/><circle cx=\"12\" cy=\"8\" r=\"2.2\"/><circle cx=\"18\" cy=\"16\" r=\"2.2\"/>"
+  },
+  {
+   "name": "speaker",
+   "use": "Volumen y altavoz",
+   "appIcon": "Volume",
+   "status": "different",
+   "svg": "<path d=\"M5 9h3l5-4v14l-5-4H5zM16 9a4 4 0 0 1 0 6\"/>"
+  },
+  {
+   "name": "usb",
+   "use": "Salida USB (DAC)",
+   "appIcon": "Dac",
+   "status": "different",
+   "svg": "<path d=\"M12 3v14M9 6l3-3 3 3M8 11v2l4 3 4-3v-3M12 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4z\"/>"
+  },
+  {
+   "name": "bt",
+   "use": "Salida Bluetooth",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M7 7l10 10-5 4V3l5 4L7 17\"/>"
+  },
+  {
+   "name": "cast",
+   "use": "Chromecast / DLNA",
+   "appIcon": "Cast",
+   "status": "same",
+   "svg": "<path d=\"M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 20h.01\"/>"
+  },
+  {
+   "name": "cloud",
+   "use": "Dropbox / nube",
+   "appIcon": "Cloud",
+   "status": "different",
+   "svg": "<path d=\"M7 18a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z\"/>"
+  },
+  {
+   "name": "download",
+   "use": "Descargas",
+   "appIcon": "Download",
+   "status": "stroke-only",
+   "svg": "<path d=\"M12 4v11M7 10l5 5 5-5M5 20h14\"/>"
+  },
+  {
+   "name": "clock",
+   "use": "Historial y recientes",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 8v4l3 2\"/>"
+  },
+  {
+   "name": "info",
+   "use": "Avisos e información",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 11v5M12 8h.01\"/>"
+  },
+  {
+   "name": "chev",
+   "use": "Abrir (filas)",
+   "appIcon": "Chevron",
+   "status": "different",
+   "svg": "<path d=\"M10 6l6 6-6 6\"/>"
+  },
+  {
+   "name": "back",
+   "use": "Volver",
+   "appIcon": "Back",
+   "status": "different",
+   "svg": "<path d=\"M15 6l-6 6 6 6\"/>"
+  },
+  {
+   "name": "palette",
+   "use": "Ajustes: Appearance",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M12 4a8 8 0 1 0 0 16c1.2 0 1.6-.9 1.2-1.8-.5-1 .1-2.2 1.3-2.2H17a3 3 0 0 0 3-3A8 8 0 0 0 12 4z\"/>"
+  },
+  {
+   "name": "wrench",
+   "use": "Ajustes: Advanced",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M14.5 5.5a4 4 0 0 0 4.8 4.8L12 17.6 9.4 20a1.8 1.8 0 0 1-2.6-2.6L9.2 15l7.2-7.3\"/>"
+  },
+  {
+   "name": "check",
+   "use": "Bit-perfect / elegido",
+   "appIcon": "Check",
+   "status": "different",
+   "svg": "<path d=\"M5 12l4.5 4.5L19 7\"/>"
+  },
+  {
+   "name": "more",
+   "use": "Menú ⋮",
+   "appIcon": "More",
+   "status": "different",
+   "svg": "<path d=\"M12 6h.01M12 12h.01M12 18h.01\" stroke-width=\"3\"/>"
+  },
+  {
+   "name": "plus",
+   "use": "Agregar",
+   "appIcon": "Plus",
+   "status": "stroke-only",
+   "svg": "<path d=\"M12 5v14M5 12h14\"/>"
+  },
+  {
+   "name": "x",
+   "use": "Quitar / limpiar",
+   "appIcon": "Close",
+   "status": "different",
+   "svg": "<path d=\"M6 6l12 12M18 6L6 18\"/>"
+  },
+  {
+   "name": "folder",
+   "use": "Carpetas / Storage",
+   "appIcon": "Folder",
+   "status": "different",
+   "svg": "<path d=\"M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z\"/>"
+  },
+  {
+   "name": "phone",
+   "use": "Teléfono",
+   "appIcon": "Phone",
+   "status": "different",
+   "svg": "<rect x=\"7\" y=\"3\" width=\"10\" height=\"18\" rx=\"2\"/><path d=\"M11 18h2\"/>"
+  },
+  {
+   "name": "server",
+   "use": "Servidor",
+   "appIcon": "Server",
+   "status": "different",
+   "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"7\" rx=\"2\"/><rect x=\"4\" y=\"13\" width=\"16\" height=\"7\" rx=\"2\"/><path d=\"M8 7.5h.01M8 16.5h.01\"/>"
+  },
+  {
+   "name": "wave",
+   "use": "Tidal / sonando",
+   "appIcon": "Playing",
+   "status": "different",
+   "svg": "<path d=\"M3 12h2M7 9v6M11 5v14M15 8v8M19 11v2\"/>"
+  },
+  {
+   "name": "drag",
+   "use": "Arrastrar",
+   "appIcon": "Handle",
+   "status": "different",
+   "svg": "<path d=\"M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01\" stroke-width=\"3\"/>"
+  },
+  {
+   "name": "link",
+   "use": "Enlace / importar",
+   "appIcon": "Link",
+   "status": "stroke-only",
+   "svg": "<path d=\"M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1\"/>"
+  },
+  {
+   "name": "refresh",
+   "use": "Actualizar",
+   "appIcon": "Refresh",
+   "status": "different",
+   "svg": "<path d=\"M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.5l2-2.5M20 20v-5h-5\"/>"
+  },
+  {
+   "name": "globe",
+   "use": "Idioma",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16\"/>"
+  },
+  {
+   "name": "play2",
+   "use": "Ajustes: Playback",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M8 5l11 7-11 7z\"/>"
+  },
+  {
+   "name": "lock",
+   "use": "Bloqueada / solo lectura",
+   "appIcon": "Lock",
+   "status": "different",
+   "svg": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"9\" rx=\"2\"/><path d=\"M8 11V8a4 4 0 0 1 8 0v3\"/>"
+  },
+  {
+   "name": "trash",
+   "use": "Borrar",
+   "appIcon": null,
+   "status": "missing",
+   "svg": "<path d=\"M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13\"/>"
+  }
+ ]
+}

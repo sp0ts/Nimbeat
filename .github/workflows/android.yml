@@ -71,6 +71,21 @@ jobs:
             app/build/reports/tests
             app/build/test-results
 
+      - name: Comprobar las claves de Tidal
+        # Solo cuenta cuántas claves llegaron; nunca muestra su valor. Sin las 4, el APK sale sin Tidal (D-132).
+        env:
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+        run: |
+          n=0
+          for v in "$NIMBEAT_TIDAL_DEVICE_CLIENT_ID" "$NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET" "$NIMBEAT_TIDAL_PKCE_CLIENT_ID" "$NIMBEAT_TIDAL_PKCE_CLIENT_SECRET"; do
+            [ -n "$v" ] && n=$((n+1))
+          done
+          echo "Tidal: $n de 4 claves presentes"
+          if [ "$n" -ne 4 ]; then echo "::warning::El APK sale sin Tidal: faltan claves de Tidal en los secretos del repositorio"; fi
+
       - name: Compilar APKs
         # Claves de cliente de Tidal (D-132), opcionales: sin los secretos el APK sale con Tidal desactivado.
         env:
