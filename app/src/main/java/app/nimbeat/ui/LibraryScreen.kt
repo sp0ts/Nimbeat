@@ -230,7 +230,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     ) {
         full { ScreenTitle("Biblioteca", plural(count, "canción", "canciones")) }
         if (known.isNotEmpty()) {
-            full { LibrarySelector(known, count, src, scans, ui.selectorMenu, { ui.selectLibrary(it) }, onSources) }
+            full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
             // Tidal tiene su propia tarjeta (abajo), con lo que entra desde tu cuenta.
             if (!tidalShown) full { LibrarySummary(known.firstOrNull { it.id == src }, if (src == 0L) count else known.first { it.id == src }.files, albums.size, artists.size, known.size) }
         }

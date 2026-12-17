@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -282,7 +285,10 @@ fun SearchScreen(library: Library, actions: SongActions) {
         item { ScreenTitle("Buscar") }
         item {
             Spacer(Modifier.height(14.dp))
-            SearchField(query, { query = it }, when (where) {
+            // Al abrir Buscar sin texto, el campo toma el foco y aparece el teclado (D-162, S-4).
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
+            SearchField(query, { query = it }, focus = focus, placeholder = when (where) {
                 null -> if (tidal.connected) "Buscar en tu biblioteca y en Tidal" else "Canciones, artistas o álbumes"
                 else -> "Buscar en " + when (where) { SourceKind.LOCAL -> "el teléfono"; else -> kindName(where) }
             })
@@ -343,7 +349,7 @@ private fun ScopeChip(text: String, kind: String?, on: Boolean, onClick: () -> U
 
 /** Campo de búsqueda redondeado de la maqueta. */
 @Composable
-fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) {
+fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, focus: FocusRequester? = null) {
     Row(
         Modifier.fillMaxWidth().height(44.dp).background(Nb.surface, RoundedCornerShape(22.dp))
             .border(1.dp, Nb.selected.copy(alpha = 0.7f), RoundedCornerShape(22.dp)).padding(horizontal = 14.dp),
@@ -354,7 +360,8 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) 
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, color = Nb.muted, maxLines = 1)
             BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 14.sp, color = Nb.text),
-                cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder })
+                cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().let { m -> focus?.let { m.focusRequester(it) } ?: m }
+                    .semantics { contentDescription = placeholder })
         }
         if (value.isNotEmpty()) IconTap(LineIcons.Close, "Borrar", { onChange("") }, tint = Nb.muted)
     }

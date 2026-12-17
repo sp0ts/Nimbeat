@@ -1,5 +1,8 @@
 package app.nimbeat.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
@@ -210,6 +213,44 @@ private fun QualityPlaceholder() {
         modifier = Modifier.background(Nb.surface2, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp))
 }
 
+/**
+ * Portada que se desliza (D-161, N-3): a la izquierda, la siguiente canción; a la derecha, la anterior. Sigue al dedo
+ * y vuelve a su lugar si no se pasa el umbral. Con "Quitar animaciones" del sistema cambia sin moverse. Los botones de
+ * anterior y siguiente siguen siendo la alternativa sin gesto.
+ */
+@Composable
+private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val still = remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val dx = remember { androidx.compose.animation.core.Animatable(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val threshold = with(density) { 72.dp.toPx() }
+    androidx.compose.runtime.LaunchedEffect(track.uri) { dx.snapTo(0f) }
+    Box(
+        modifier
+            .graphicsLayer { translationX = if (still) 0f else dx.value; alpha = 1f - (kotlin.math.abs(dx.value) / (size.width * 1.6f)).coerceIn(0f, 0.5f) }
+            .pointerInput(track.uri) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val v = dx.value
+                        scope.launch {
+                            when {
+                                v <= -threshold && player.hasNext -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); player.next() }
+                                v >= threshold -> { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); player.previous() }
+                            }
+                            dx.animateTo(0f, androidx.compose.animation.core.tween(if (still) 0 else 200))
+                        }
+                    },
+                    onDragCancel = { scope.launch { dx.animateTo(0f) } },
+                ) { change, amount -> change.consume(); scope.launch { dx.snapTo(dx.value + amount) } }
+            },
+    ) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 20.dp, px = 900) }
+}
+
 /** El área grande: portada, letras, cola o ecualizador. Los avisos y el volumen van encima. */
 @Composable
 private fun Stage(player: Player, library: Library, track: Player.Track, panel: Panel, volume: Boolean, onOutputs: () -> Unit, onEqualizer: () -> Unit,
@@ -218,7 +259,7 @@ private fun Stage(player: Player, library: Library, track: Player.Track, panel: 
         when (panel) {
             Panel.COVER -> {
                 val side = min(maxWidth, maxHeight) - 8.dp
-                ArtImage(track.artPath, Modifier.size(side).align(Alignment.Center), corner = 20.dp, px = 900)
+                SwipeCover(player, track, Modifier.size(side).align(Alignment.Center))
             }
             Panel.LYRICS -> LyricsPanel(player, library, track, onLyrics)
             Panel.QUEUE -> QueuePanel(player)

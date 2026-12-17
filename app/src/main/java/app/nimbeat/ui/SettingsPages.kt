@@ -294,13 +294,6 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
                     ui.coverColor, ui::changeCoverColor)
             }
         }
-        item {
-            OptionCard("Selector de bibliotecas", "Cómo se eligen las fuentes arriba de la Biblioteca.") {
-                Segmented(listOf("Botones", "Menú desplegable"), if (ui.selectorMenu) 1 else 0, { ui.changeSelectorMenu(it == 1) })
-                OptionNote(if (ui.selectorMenu) "Un menú agrupado por tipo: Nube y En el teléfono. Para cuando hay muchas fuentes."
-                           else "Una fila: Todo, y un botón por fuente.")
-            }
-        }
     }
 }
 
