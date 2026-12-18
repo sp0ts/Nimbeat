@@ -1,10 +1,11 @@
-﻿# F13 · lámina completa (en preparación)
+# F13 · lámina completa (en preparación)
 
 Estado: **incompleta**. No se publica como lámina final hasta tener todas las pantallas en claro y oscuro, y la vista tablet con riel.
 
 Fuentes actuales:
 - `app/build/screens` (capturas de AppScreensTest): 116 PNG, mayoría en un solo tema.
 - `app/build/fidelity` (FidelityShotsTest): 59 PNG; 30 light y 27 dark (faltan parejas en algunas).
+- `app/build/screens`: hay capturas tablet con riel (`tablet-light-rail.png`, `tablet-dark-rail.png` y 30–32 tableta) para incluir en el bloque tablet; faltan las pantallas posteriores a F9/F10/F11/F12 en ambos temas.
 - Etapas 00–12 documentan las vistas aprobadas; F12 sigue parcial y F13 no debe declararse aprobada.
 
 Pendiente antes de la entrega final:
