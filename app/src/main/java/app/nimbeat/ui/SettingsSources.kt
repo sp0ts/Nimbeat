@@ -60,7 +60,7 @@ import app.nimbeat.library.scan.ScanState
 @Composable
 internal fun SubPage(
     title: String, onBack: () -> Unit, step: String? = null, stepColor: androidx.compose.ui.graphics.Color = Nb.accent,
-    subtitle: String? = null, state: androidx.compose.foundation.lazy.LazyListState? = null,
+    subtitle: String? = null, subtitleUnderHeader: Boolean = false, state: androidx.compose.foundation.lazy.LazyListState? = null,
     action: (@Composable () -> Unit)? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     LazyColumn(
@@ -77,7 +77,7 @@ internal fun SubPage(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     action?.invoke()
                 }
-                Text(str(R.string.settings_breadcrumb), fontSize = 13.sp, color = Nb.muted,
+                Text(if (subtitleUnderHeader && subtitle != null) subtitle else str(R.string.settings_breadcrumb), fontSize = 13.sp, color = Nb.muted,
                     modifier = Modifier.padding(start = 8.dp, top = 2.dp))
             }
         }
@@ -90,6 +90,7 @@ internal fun SubPage(
 @Composable
 internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPage) -> Unit) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val duplicated by remember { library.dao.duplicateTrackCount() }.collectAsState(0)
     val scans by library.scans.collectAsState()
     val login by library.dropbox.state.collectAsState()
     val context = LocalContext.current
@@ -121,9 +122,17 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         }
     }
     // "+" fijo en la cabecera (D-163, Y-4): lleva a las formas de agregar, que siguen al final de la lista.
-    SubPage(str(R.string.sources_title), onBack, step = "01",
-        subtitle = str(R.string.sources_subtitle),
+    SubPage(str(R.string.you_sources_title), onBack,
+        subtitle = str(R.string.sources_header_counts, thousands(sources.sumOf { it.files }), thousands(duplicated)),
+        subtitleUnderHeader = true,
         state = list, action = { IconTap(LineIcons.Plus, str(R.string.sources_add), { scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) } }) }) {
+        if (sources.isNotEmpty()) item(key = "cloud") {
+            NbCard(padding = 12.dp, spacing = 2.dp) {
+                app.nimbeat.ui.SourceCloud(sources, Modifier.fillMaxWidth().height(116.dp))
+                Text(str(R.string.sources_overlap_note), fontSize = 12.sp, color = Nb.soft, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+        }
         if (trouble.isNotEmpty()) item { SectionLabel(str(R.string.sources_attention), Modifier.padding(top = 0.dp)) }
         trouble.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) } }
         if (local.isNotEmpty()) item { SectionLabel(str(R.string.sources_on_phone), Modifier.padding(top = 0.dp)) }

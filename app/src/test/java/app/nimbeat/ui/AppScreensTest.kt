@@ -1260,7 +1260,7 @@ class AppScreensTest {
         tap("SFTP")
         seeSome("huella")
         back()
-        see("Fuentes y cuentas")
+        see("Fuentes")
     }
 
     /** D-137: la prueba de la salida directa se abre desde Diagnóstico y, sin el motor nativo (JVM), no se cae. */

@@ -486,7 +486,7 @@ class FidelityShotsTest {
             }
             step("$prefix-12-you-sources") {
                 tap("Sources")
-                waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("Dropbox · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             back()
             step("$prefix-31-playing") {

@@ -720,6 +720,8 @@
     <string name="sources_title">Sources and accounts</string>
     <string name="sources_subtitle">Where your music comes from. Nimbeat reads the tags and builds the library; your files are left untouched.</string>
     <string name="sources_add">Add a source</string>
+    <string name="sources_header_counts">%1$s songs · %2$s in more than one source</string>
+    <string name="sources_overlap_note">Where circles overlap, the same songs live twice. The best copy plays first.</string>
     <string name="sources_attention">Need attention</string>
     <string name="sources_on_phone">On this phone</string>
     <string name="sources_cloud">Cloud and streaming</string>
