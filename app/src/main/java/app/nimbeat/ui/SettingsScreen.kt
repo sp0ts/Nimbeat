@@ -234,7 +234,11 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
                 val icons = listOf(LineIcons.Play, LineIcons.Eq, LineIcons.Library, LineIcons.Download, LineIcons.Lyrics, LineIcons.Palette, LineIcons.Wrench, LineIcons.Info)
                 groups.forEachIndexed { i, (title, sub, page) ->
                     if (i > 0) app.nimbeat.ui.components.GroupDivider()
-                    app.nimbeat.ui.components.ListRow(stringResource(title), secondary = stringResource(sub),
+                    val subline = if (page == SettingsPage.Outputs)
+                        stringResource(R.string.group_sound_outputs_now, player.dspOutputName(),
+                            if (player.dsp.eqActive) app.nimbeat.player.Eq.label(player.dsp.preset.name) else stringResource(R.string.state_off_lower))
+                    else stringResource(sub)
+                    app.nimbeat.ui.components.ListRow(stringResource(title), secondary = subline,
                         leading = { app.nimbeat.ui.components.RowIcon(icons[i]) },
                         trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                         onClick = { open(page) })
@@ -379,7 +383,10 @@ private fun ProfileLine(player: Player, ui: UiSettings) {
     val name = { p: ListenerProfile -> if (p == ListenerProfile.ESSENTIAL) essential else audiophile }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(LineIcons.You, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-        Text(stringResource(R.string.profile_named, name(ui.profile ?: ListenerProfile.AUDIOPHILE)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted, modifier = Modifier.weight(1f))
+        val profile = ui.profile ?: ListenerProfile.AUDIOPHILE
+        val tagline = stringResource(if (profile == ListenerProfile.ESSENTIAL) R.string.profile_essential_hint else R.string.profile_audiophile_hint)
+        Text(stringResource(R.string.profile_named, name(profile)) + " · " + tagline, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = Nb.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         TextAction(stringResource(R.string.change), { open = true }, color = Nb.text)
     }
     if (open) androidx.compose.material3.AlertDialog(

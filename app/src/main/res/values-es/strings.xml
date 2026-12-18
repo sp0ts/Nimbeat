@@ -346,6 +346,9 @@
     <string name="group_appearance_language">Apariencia e idioma</string>
     <string name="group_playback_sub">Sin pausas, ReplayGain, qué copia suena</string>
     <string name="group_sound_outputs_sub">Salidas, ecualizador, crossfeed</string>
+    <string name="group_sound_outputs_now">%1$s · EQ %2$s</string>
+    <string name="profile_audiophile_hint">todas las opciones a la vista</string>
+    <string name="profile_essential_hint">lo justo para que suene</string>
     <string name="group_library_sub">Artistas, duplicados, historial</string>
     <string name="group_storage_sub">Descargas, caché, solo Wi-Fi</string>
     <string name="group_lyrics_sub">Búsqueda, Tidal, tamaño</string>

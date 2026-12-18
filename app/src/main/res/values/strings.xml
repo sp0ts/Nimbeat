@@ -346,6 +346,9 @@
     <string name="group_appearance_language">Appearance &amp; language</string>
     <string name="group_playback_sub">Gapless, ReplayGain, which copy plays</string>
     <string name="group_sound_outputs_sub">Outputs, equalizer, crossfeed</string>
+    <string name="group_sound_outputs_now">%1$s · EQ %2$s</string>
+    <string name="profile_audiophile_hint">every option in view</string>
+    <string name="profile_essential_hint">defaults that just work</string>
     <string name="group_library_sub">Artists, duplicates, history</string>
     <string name="group_storage_sub">Downloads, cache, Wi-Fi only</string>
     <string name="group_lyrics_sub">Search, Tidal, text size</string>

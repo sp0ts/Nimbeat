@@ -53,109 +53,124 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
     var merge by remember { mutableStateOf(library.mergeDuplicates) }
     val regrouping by library.regrouping.collectAsState()
     var clearAsk by remember { mutableStateOf(false) }
-    SubPage(str(R.string.library_title), onBack, step = "02", subtitle = str(R.string.lib_settings_subtitle)) {
+    var dialog by remember { mutableStateOf("") }
+    val keepHistory by library.keepHistory.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val scan = (context as? app.nimbeat.NimbeatApp)?.mqaScan
+    val st = scan?.state?.collectAsState()?.value
+    val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, st?.checked, st?.running) { value = library.analysisCounts() }
+    var on by remember { mutableStateOf(scan?.enabled ?: false) }
+    val mqaInfo = counts?.let { (found, left) -> str(R.string.lib_mqa_found, found) + when {
+        st?.running == true -> str(R.string.lib_mqa_checking, left); left == 0 -> str(R.string.lib_mqa_all_checked)
+        st?.waitingWifi == true -> str(R.string.lib_mqa_waiting_wifi, left); else -> str(R.string.lib_mqa_left, left)
+    } } ?: "…"
+    SubPage(str(R.string.library_title), onBack) {
         item {
-            NbCard(onClick = onSources, color = Nb.bg, padding = 12.dp, modifier = Modifier.border(1.dp, Nb.selected, RoundedCornerShape(14.dp))) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(LineIcons.Cloud, null, tint = Nb.accent, modifier = Modifier.size(18.dp))
-                    Text(str(R.string.lib_settings_per_source), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                }
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.lib_settings_per_source), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = onSources)
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.artists_title), secondary = str(if (ui.artistsPerTrack) R.string.lib_artists_track else R.string.lib_artists_album),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "artists" })
+                app.nimbeat.ui.components.GroupDivider()
+                ArtistImageOptions(library, ui)
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.lib_on_open), secondary = str(if (ui.openLastLibrary) R.string.lib_last_used else R.string.lib_unified),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "open" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.lib_duplicates), secondary = str(if (merge) R.string.lib_merge else R.string.lib_show_all),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "dup" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.lib_history), secondary = str(R.string.lib_history_body),
+                    trailing = { app.nimbeat.ui.components.Toggle(keepHistory, { library.setKeepHistory(it) }, label = str(R.string.history_keep)) },
+                    onClick = { library.setKeepHistory(!keepHistory) })
             }
         }
         item {
-            OptionCard(str(R.string.artists_title), str(R.string.lib_artists_body)) {
-                Segmented(listOf(str(R.string.lib_artists_album), str(R.string.lib_artists_track)), if (ui.artistsPerTrack) 1 else 0, { ui.changeArtistsPerTrack(it == 1) })
-                OptionNote(if (ui.artistsPerTrack) str(R.string.lib_artists_track_note)
-                           else str(R.string.lib_artists_album_note))
-            }
-        }
-        item { ArtistImageOptions(library, ui) }
-        item {
-            OptionCard(str(R.string.lib_on_open), str(R.string.lib_on_open_body)) {
-                Segmented(listOf(str(R.string.lib_unified), str(R.string.lib_last_used)), if (ui.openLastLibrary) 1 else 0, { ui.changeOpenLastLibrary(it == 1) })
-                OptionNote(str(R.string.lib_on_open_note))
+            val clearLabel = if (clearAsk) str(R.string.confirm_delete) else str(R.string.lib_history_clear)
+            Actions {
+                TextAction(clearLabel, { if (clearAsk) { library.clearHistory(); clearAsk = false } else clearAsk = true }, color = Nb.danger)
+                if (clearAsk) TextAction(str(R.string.no), { clearAsk = false })
             }
         }
         item {
-            OptionCard(str(R.string.lib_duplicates), str(R.string.lib_duplicates_body)) {
-                Segmented(listOf(str(R.string.lib_merge), str(R.string.lib_show_all)), if (merge) 0 else 1, {
-                    merge = it == 0
-                    library.mergeDuplicates = merge
-                }, enabled = !regrouping)
-                OptionNote(if (merge) str(R.string.lib_merge_note)
-                           else str(R.string.lib_show_all_note))
-                if (regrouping) Text(str(R.string.lib_regrouping), fontSize = 12.sp, color = Nb.accent)
-            }
-        }
-        item {
-            OptionCard(str(R.string.lib_history), str(R.string.lib_history_body)) {
-                val keepHistory by library.keepHistory.collectAsState()
-                SwitchLine(str(R.string.history_keep), null, keepHistory, { library.setKeepHistory(it) })
-                Actions {
-                    TextAction(if (clearAsk) str(R.string.confirm_delete) else str(R.string.lib_history_clear), { if (clearAsk) { library.clearHistory(); clearAsk = false } else clearAsk = true }, color = Nb.danger)
-                    if (clearAsk) TextAction(str(R.string.no), { clearAsk = false })
-                }
-            }
-        }
-        item {
-            // D-145: MQA se revisa en segundo plano al agregar canciones; solo se marca lo que es MQA.
-            val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-            val scan = (context as? app.nimbeat.NimbeatApp)?.mqaScan
-            val st = scan?.state?.collectAsState()?.value
-            val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, st?.checked, st?.running) { value = library.analysisCounts() }
-            var on by remember { mutableStateOf(scan?.enabled ?: false) }
-            OptionCard("MQA", str(R.string.lib_mqa_body)) {
-                SwitchLine(str(R.string.lib_mqa_switch), null, on, { v -> on = v; scan?.enabled = v }, enabled = scan != null)
-                Text(counts?.let { (found, left) ->
-                    str(R.string.lib_mqa_found, found) + when {
-                        st?.running == true -> str(R.string.lib_mqa_checking, left)
-                        left == 0 -> str(R.string.lib_mqa_all_checked)
-                        st?.waitingWifi == true -> str(R.string.lib_mqa_waiting_wifi, left)
-                        else -> str(R.string.lib_mqa_left, left)
-                    }
-                } ?: "…", fontSize = 13.sp, color = Nb.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AnalysisTag(mqa = true)
-                    Text(str(R.string.lib_mqa_where), fontSize = 12.sp, color = Nb.soft)
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow("MQA", secondary = mqaInfo,
+                    trailing = { app.nimbeat.ui.components.Toggle(on, { v -> on = v; scan?.enabled = v }, enabled = scan != null, label = str(R.string.lib_mqa_switch)) },
+                    onClick = if (scan != null) ({ on = !on; scan.enabled = on }) else null)
+                Text(str(R.string.lib_mqa_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+                Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AnalysisTag(mqa = true); Text(str(R.string.lib_mqa_where), fontSize = 12.sp, color = Nb.soft)
                 }
             }
         }
     }
+    if (dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
+        title = { Text(str(when (dialog) { "artists" -> R.string.artists_title; "open" -> R.string.lib_on_open; "dup" -> R.string.lib_duplicates; else -> R.string.lib_artist_image }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (dialog) {
+                    "artists" -> {
+                        Text(str(R.string.lib_artists_body), fontSize = 12.sp, color = Nb.soft)
+                        Segmented(listOf(str(R.string.lib_artists_album), str(R.string.lib_artists_track)), if (ui.artistsPerTrack) 1 else 0, { ui.changeArtistsPerTrack(it == 1) })
+                        OptionNote(if (ui.artistsPerTrack) str(R.string.lib_artists_track_note) else str(R.string.lib_artists_album_note))
+                    }
+                    "open" -> {
+                        Text(str(R.string.lib_on_open_body), fontSize = 12.sp, color = Nb.soft)
+                        Segmented(listOf(str(R.string.lib_unified), str(R.string.lib_last_used)), if (ui.openLastLibrary) 1 else 0, { ui.changeOpenLastLibrary(it == 1) })
+                        OptionNote(str(R.string.lib_on_open_note))
+                    }
+                    "dup" -> {
+                        Text(str(R.string.lib_duplicates_body), fontSize = 12.sp, color = Nb.soft)
+                        Segmented(listOf(str(R.string.lib_merge), str(R.string.lib_show_all)), if (merge) 0 else 1, { merge = it == 0; library.mergeDuplicates = merge }, enabled = !regrouping)
+                        OptionNote(if (merge) str(R.string.lib_merge_note) else str(R.string.lib_show_all_note))
+                        if (regrouping) Text(str(R.string.lib_regrouping), fontSize = 12.sp, color = Nb.accent)
+                    }
+                    else -> ArtistImageSheet(library, ui)
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { dialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
 }
 
-/** Imagen de los artistas (D-129): respaldo, búsqueda en internet (apagada por defecto) y clave de fanart.tv. */
+/** Imagen de los artistas (D-129): fila compacta y hoja con respaldo, búsqueda y clave. */
 @Composable
 private fun ArtistImageOptions(library: app.nimbeat.library.Library, ui: UiSettings) {
+    var open by remember { mutableStateOf(false) }
+    app.nimbeat.ui.components.ListRow(str(R.string.lib_artist_image), secondary = ui.artistFallback.label,
+        trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { open = true })
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false }, containerColor = Nb.sheet,
+        title = { Text(str(R.string.lib_artist_image), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ArtistImageSheet(library, ui) } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
+}
+
+@Composable
+private fun ArtistImageSheet(library: app.nimbeat.library.Library, ui: UiSettings) {
     val web by library.artistWeb.collectAsState()
     val st by library.artistImages.collectAsState()
-    OptionCard(str(R.string.lib_artist_image), str(R.string.lib_artist_image_body)) {
-        val opts = ArtistFallback.entries
-        Segmented(opts.map { it.label }, ui.artistFallback.ordinal, { ui.changeArtistFallback(opts[it]) })
-        OptionNote(str(R.string.lib_fallback_prefix) + when (ui.artistFallback) {
-            ArtistFallback.LAST -> str(R.string.lib_fallback_last)
-            ArtistFallback.MOSAIC2 -> str(R.string.lib_fallback_mosaic2)
-            ArtistFallback.MOSAIC4 -> str(R.string.lib_fallback_mosaic4)
-        })
-        SwitchLine(str(R.string.lib_search_online),
-            str(R.string.lib_search_online_hint),
-            web, { library.artistWebEnabled = it })
-        if (web) {
-            Text(
-                when {
-                    st.running -> str(R.string.lib_art_running, thousands(st.done), thousands(st.total), thousands(st.found)) +
-                        (if (st.skipped > 0) str(R.string.lib_art_later, thousands(st.skipped)) else "")
-                    st.error != null -> str(R.string.lib_art_stopped, st.error ?: "")
-                    st.total > 0 -> str(R.string.lib_art_done, thousands(st.found), thousands(st.total - st.skipped)) +
-                        (if (st.skipped > 0) str(R.string.lib_art_skipped, thousands(st.skipped)) else "")
-                    else -> str(R.string.lib_art_up_to_date)
-                },
-                fontSize = 12.sp, lineHeight = 17.sp, color = if (st.error != null) Nb.warn else Nb.soft,
-            )
-            FanartKeyField(library)
-            Actions {
-                if (!st.running && (st.error != null || st.skipped > 0)) TextAction(str(R.string.lib_search_missing), { library.refreshArtistImages() })
-                TextAction(str(R.string.lib_search_all_again), { library.refreshArtistImages(again = true) }, enabled = !st.running)
-            }
+    Text(str(R.string.lib_artist_image_body), fontSize = 12.sp, color = Nb.soft)
+    val opts = ArtistFallback.entries
+    Segmented(opts.map { it.label }, ui.artistFallback.ordinal, { ui.changeArtistFallback(opts[it]) })
+    OptionNote(str(R.string.lib_fallback_prefix) + when (ui.artistFallback) {
+        ArtistFallback.LAST -> str(R.string.lib_fallback_last); ArtistFallback.MOSAIC2 -> str(R.string.lib_fallback_mosaic2); ArtistFallback.MOSAIC4 -> str(R.string.lib_fallback_mosaic4)
+    })
+    SwitchLine(str(R.string.lib_search_online), str(R.string.lib_search_online_hint), web, { library.artistWebEnabled = it })
+    if (web) {
+        Text(when {
+            st.running -> str(R.string.lib_art_running, thousands(st.done), thousands(st.total), thousands(st.found)) + (if (st.skipped > 0) str(R.string.lib_art_later, thousands(st.skipped)) else "")
+            st.error != null -> str(R.string.lib_art_stopped, st.error ?: "")
+            st.total > 0 -> str(R.string.lib_art_done, thousands(st.found), thousands(st.total - st.skipped)) + (if (st.skipped > 0) str(R.string.lib_art_skipped, thousands(st.skipped)) else "")
+            else -> str(R.string.lib_art_up_to_date)
+        }, fontSize = 12.sp, lineHeight = 17.sp, color = if (st.error != null) Nb.warn else Nb.soft)
+        FanartKeyField(library)
+        Actions {
+            if (!st.running && (st.error != null || st.skipped > 0)) TextAction(str(R.string.lib_search_missing), { library.refreshArtistImages() })
+            TextAction(str(R.string.lib_search_all_again), { library.refreshArtistImages(again = true) }, enabled = !st.running)
         }
     }
 }
