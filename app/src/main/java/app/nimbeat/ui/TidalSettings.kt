@@ -230,7 +230,7 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
     val web = remember { runCatching { library.tidal.startPkceLogin() }.getOrNull() }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-            SubpageHeader(str(R.string.ts_connect_tidal), onBack, step = "01", stepColor = Nb.tidal)
+            SubpageHeader(str(R.string.ts_connect_tidal), onBack)
         }
         when {
             working -> Busy(str(R.string.ts_connecting))
