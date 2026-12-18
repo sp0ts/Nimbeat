@@ -212,6 +212,12 @@ private fun SoundStep(player: Player) {
             Text(level?.label ?: stringResource(R.string.setup_sound_no_level), fontSize = 14.sp, color = Nb.text)
         }
     }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(6) {
+            Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(
+                level?.let { toneColor(it.tone) } ?: Nb.line))
+        }
+    }
     Text(stringResource(R.string.setup_rg_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
     val modes = listOf(Player.RgMode.OFF, Player.RgMode.ALBUM, Player.RgMode.TRACK)
     Segmented(
