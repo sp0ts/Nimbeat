@@ -310,6 +310,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-230 | **F13 en curso: listas perezosas.** Barrido estático: las pantallas de listas largas (History, Home, Library, Lyrics, Playing, PlaylistScreens, Settings, SettingsSources y TidalScreens) usan LazyColumn/LazyRow/LazyVerticalGrid; History llama historyPage por páginas de 100. Queda pendiente confirmar listados largos construidos fuera de esos archivos. | 
 | D-231 | **F13 en curso: TalkBack parcial.** Inventario estático de 101 usos de contentDescription/onClickLabel; los componentes base reciben etiqueta. Falta revisar pantalla por pantalla y gestos sin botón visible. No se marca la casilla como completa. | 
 | D-232 | **F13 en curso: contraste dinámico de portada.** Se revisa `CoverColor.tintFrom`: fuerza accent/bg ≥ 4.5:1 subiendo la luminosidad y elige onAccent con mayor contraste entre oscuro y blanco. Sigue pendiente el barrido visual de estados/controles en pantalla. | 
+| D-233 | **F13 en curso: Segmented verificado a 44 dp.** El selector segmentado usa altura 44 dp; se suma a los componentes táciles revisados. La casilla sigue parcial por swatches y controles específicos. | 
 
 ## Pendientes
 
