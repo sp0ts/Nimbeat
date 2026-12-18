@@ -1,4 +1,3 @@
-﻿# F10 · Sources
+# F10 · Sources y Tidal
 
-`12-you-sources` (lista GlassGroup con punto, Nombre · cantidad y estado; nube con nombres), `38-addsrc` (hoja con descripciones) y `23-srcpage` (acciones y opciones de la fuente) en claro y oscuro.
-Pendiente: repaso y lámina de Tidal.
+`12-you-sources`, `38-addsrc` y `23-srcpage` en claro y oscuro (lista GlassGroup, nube con nombres, hoja con descripciones y página de fuente). Capturas de la app del repaso de Tidal: `app-45-tidal-ajustes.jpg` y `app-46-tidal-ajustes-calidad.jpg` (modo oscuro; conserva el control de cuenta, calidad y ajustes con cabeceras nuevas).

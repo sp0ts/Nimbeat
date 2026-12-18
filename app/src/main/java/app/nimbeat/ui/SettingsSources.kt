@@ -471,59 +471,64 @@ internal fun StoragePage(library: Library, onBack: () -> Unit) {
     val byQuality by remember { library.dao.offlineByQuality() }.collectAsState(emptyList())
     var quality by remember { mutableStateOf(library.downloadQuality) }
     var convertAsk by remember { mutableStateOf<app.nimbeat.library.DownloadQuality?>(null) }
-    SubPage(str(R.string.storage_title), onBack, step = "03", subtitle = str(R.string.storage_subtitle)) {
+    var storageDialog by remember { mutableStateOf("") }
+    SubPage(str(R.string.storage_title), onBack) {
         item {
-            OptionCard(str(R.string.storage_quality), str(R.string.storage_quality_body)) {
-                val all = app.nimbeat.library.DownloadQuality.entries
-                Segmented(all.map { it.uiLabel }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
-                OptionNote(quality.uiDetail + when (quality) {
-                    app.nimbeat.library.DownloadQuality.MAX -> "."
-                    app.nimbeat.library.DownloadQuality.MID -> str(R.string.storage_mid_note)
-                    app.nimbeat.library.DownloadQuality.LOW -> str(R.string.storage_low_note)
-                })
-                Text(str(R.string.storage_convert_note), fontSize = 12.sp, color = Nb.muted)
+            app.nimbeat.ui.components.GlassGroup {
+                val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
+                app.nimbeat.ui.components.ListRow(str(R.string.storage_quality), secondary = quality.uiLabel, trailing = chev, onClick = { storageDialog = "quality" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.offline), secondary = qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), trailing = chev, onClick = { storageDialog = "offline" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.storage_cache), secondary = str(R.string.storage_used_of, bytes(used), limit / 1024), trailing = chev, onClick = { storageDialog = "cache" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.storage_wifi_only), secondary = str(R.string.later_soon), trailing = { PhaseTag(str(R.string.later_soon)) })
             }
-        }
-        item {
-            OptionCard(str(R.string.offline), str(R.string.storage_offline_body)) {
-                Text(qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
-                // Cuánto hay de cada calidad (lo de antes de la dev40 es el original).
-                val groups = byQuality.groupBy { app.nimbeat.library.DownloadQuality.of(it.quality) }
-                if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
-                    val g = groups[q] ?: return@forEach
-                    Row {
-                        Text(q.uiLabel, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
-                        Text("${g.sumOf { it.files }} · ${bytes(g.sumOf { it.bytes })}", fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
-                    }
-                }
-                val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
-                if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.uiLabel), { convertAsk = quality }) }
-                if (dl.active) {
-                    Text(str(R.string.storage_downloading, dl.current.orEmpty(), dl.queued), color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ThinProgress(null)
-                }
-                if (dl.failed > 0) Text(str(R.string.storage_failed, dl.failed, dl.lastError.orEmpty()), color = Nb.warn, fontSize = 12.sp)
-            }
-        }
-        item {
-            OptionCard(str(R.string.storage_cache), str(R.string.storage_cache_body)) {
-                Row {
-                    Text(str(R.string.used), fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f))
-                    Text(str(R.string.storage_used_of, bytes(used), limit / 1024), fontFamily = Mono, fontSize = 12.sp, color = Nb.text)
-                }
-                ThinProgress(if (limit > 0) used.toFloat() / (limit shl 20) else 0f)
-                Spacer(Modifier.height(4.dp))
-                Text(str(R.string.limit), fontSize = 12.sp, color = Nb.muted)
-                Segmented(CACHE_OPTIONS.map { "${it / 1024} GB" }, CACHE_OPTIONS.indexOf(limit).coerceAtLeast(0), { i ->
-                    limit = CACHE_OPTIONS[i]; library.streamCacheLimitMb = limit; refresh++
-                })
-                Actions { TextAction(str(R.string.storage_clear_cache), { library.clearStreamCache(); refresh++ }) }
-            }
-        }
-        item {
-            OptionCard(str(R.string.storage_wifi_only), str(R.string.storage_wifi_only_body), soon = str(R.string.later_soon)) {}
         }
     }
+    if (storageDialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { storageDialog = "" }, containerColor = Nb.sheet,
+        title = { Text(str(when (storageDialog) { "quality" -> R.string.storage_quality; "offline" -> R.string.offline; else -> R.string.storage_cache }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (storageDialog) {
+                    "quality" -> {
+                        Text(str(R.string.storage_quality_body), fontSize = 12.sp, color = Nb.soft)
+                        val all = app.nimbeat.library.DownloadQuality.entries
+                        Segmented(all.map { it.uiLabel }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
+                        OptionNote(quality.uiDetail + when (quality) {
+                            app.nimbeat.library.DownloadQuality.MAX -> "."
+                            app.nimbeat.library.DownloadQuality.MID -> str(R.string.storage_mid_note)
+                            app.nimbeat.library.DownloadQuality.LOW -> str(R.string.storage_low_note)
+                        })
+                        Text(str(R.string.storage_convert_note), fontSize = 12.sp, color = Nb.muted)
+                    }
+                    "cache" -> {
+                        Text(str(R.string.storage_cache_body), fontSize = 12.sp, color = Nb.soft)
+                        Row { Text(str(R.string.used), fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f)); Text(str(R.string.storage_used_of, bytes(used), limit / 1024), fontFamily = Mono, fontSize = 12.sp, color = Nb.text) }
+                        ThinProgress(if (limit > 0) used.toFloat() / (limit shl 20) else 0f)
+                        Spacer(Modifier.height(4.dp)); Text(str(R.string.limit), fontSize = 12.sp, color = Nb.muted)
+                        Segmented(CACHE_OPTIONS.map { "${it / 1024} GB" }, CACHE_OPTIONS.indexOf(limit).coerceAtLeast(0), { i -> limit = CACHE_OPTIONS[i]; library.streamCacheLimitMb = limit; refresh++ })
+                        Actions { TextAction(str(R.string.storage_clear_cache), { library.clearStreamCache(); refresh++ }) }
+                    }
+                    else -> {
+                        Text(str(R.string.storage_offline_body), fontSize = 12.sp, color = Nb.soft)
+                        Text(qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
+                        val groups = byQuality.groupBy { app.nimbeat.library.DownloadQuality.of(it.quality) }
+                        if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
+                            val g = groups[q] ?: return@forEach
+                            Row { Text(q.uiLabel, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f)); Text("${g.sumOf { it.files }} · ${bytes(g.sumOf { it.bytes })}", fontFamily = Mono, fontSize = 12.sp, color = Nb.text) }
+                        }
+                        val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
+                        if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.uiLabel), { convertAsk = quality; storageDialog = "" }) }
+                        if (dl.active) { Text(str(R.string.storage_downloading, dl.current.orEmpty(), dl.queued), color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); ThinProgress(null) }
+                        if (dl.failed > 0) Text(str(R.string.storage_failed, dl.failed, dl.lastError.orEmpty()), color = Nb.warn, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { storageDialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
     convertAsk?.let { q ->
         val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != q }.sumOf { it.files }
         androidx.compose.material3.AlertDialog(

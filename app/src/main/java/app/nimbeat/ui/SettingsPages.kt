@@ -405,34 +405,48 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
                              onDirectProbe: () -> Unit) {
     var showLog by remember { mutableStateOf(false) }
     var showTidal by remember { mutableStateOf(false) }
-    SubPage(str(R.string.diagnostics_title), onBack, subtitle = str(R.string.diag_subtitle)) {
+    var reportOpen by remember { mutableStateOf(false) }
+    SubPage(str(R.string.diagnostics_title), onBack) {
         item {
-            OptionCard(str(R.string.diag_report), str(R.string.diag_report_body)) {
-                Actions {
-                    TextAction(str(R.string.diag_copy), onCopy)
-                    TextAction(str(R.string.share), onShare)
+            app.nimbeat.ui.components.GlassGroup {
+                val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
+                app.nimbeat.ui.components.ListRow(str(R.string.diag_report), secondary = str(R.string.diag_report_body), trailing = chev,
+                    onClick = { reportOpen = true })
+                player.live?.let { live ->
+                    app.nimbeat.ui.components.GroupDivider()
+                    Text(str(R.string.diag_live), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 8.dp))
+                    MonoBlock(live.line)
                 }
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.diag_direct), secondary = str(R.string.diag_direct_body),
+                    trailing = { TextAction(str(R.string.diag_open_test), onDirectProbe) }, onClick = onDirectProbe)
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.diag_log), secondary = str(R.string.diag_log_body, player.log.size),
+                    trailing = { TextAction(if (showLog) str(R.string.diag_hide_log) else str(R.string.diag_show_log), { showLog = !showLog }) },
+                    onClick = { showLog = !showLog })
             }
         }
-        player.live?.let { live -> item { OptionCard(str(R.string.diag_live), null) { MonoBlock(live.line) } } }
-        item {
-            OptionCard(str(R.string.diag_direct), str(R.string.diag_direct_body), badge = str(R.string.test_caps)) {
-                Actions { TextAction(str(R.string.diag_open_test), onDirectProbe) }
-            }
-        }
-        item {
-            OptionCard(str(R.string.diag_log), str(R.string.diag_log_body, player.log.size)) {
-                Actions { TextAction(if (showLog) str(R.string.diag_hide_log) else str(R.string.diag_show_log), { showLog = !showLog }) }
-                if (showLog) player.log.asReversed().take(40).forEach { MonoBlock(it) }
-            }
-        }
+        if (showLog) item { player.log.asReversed().take(40).forEach { MonoBlock(it) } }
         if (tidalLog.isNotEmpty()) item {
-            OptionCard("Tidal", str(R.string.diag_tidal_body, tidalLog.size)) {
-                Actions { TextAction(if (showTidal) str(R.string.diag_hide_log) else str(R.string.diag_show_log), { showTidal = !showTidal }) }
-                if (showTidal) tidalLog.asReversed().take(40).forEach { MonoBlock(it) }
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow("Tidal", secondary = str(R.string.diag_tidal_body, tidalLog.size),
+                    trailing = { TextAction(if (showTidal) str(R.string.diag_hide_log) else str(R.string.diag_show_log), { showTidal = !showTidal }) },
+                    onClick = { showTidal = !showTidal })
             }
         }
+        if (showTidal) item { tidalLog.asReversed().take(40).forEach { MonoBlock(it) } }
     }
+    if (reportOpen) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { reportOpen = false }, containerColor = Nb.sheet,
+        title = { Text(str(R.string.diag_report), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = { Text(str(R.string.diag_report_body), fontSize = 12.sp, color = Nb.soft) },
+        confirmButton = {
+            Actions {
+                TextAction(str(R.string.diag_copy), { onCopy(); reportOpen = false })
+                TextAction(str(R.string.share), { onShare(); reportOpen = false })
+            }
+        },
+    )
 }
 
 @Composable
@@ -447,27 +461,34 @@ internal fun MonoBlock(text: String) {
 
 @Composable
 internal fun AboutPage(onBack: () -> Unit, onSetup: () -> Unit = {}) {
+    var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
     SubPage(str(R.string.about_title), onBack) {
         item {
-            NbCard {
-                NimbeatLogo(Modifier.size(56.dp))
-                Text("Nimbeat", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(BuildConfig.VERSION_NAME, fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
-                Text(str(R.string.about_body),
-                    fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+            app.nimbeat.ui.components.GlassGroup {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    NimbeatLogo(Modifier.size(44.dp))
+                    Column { Text("Nimbeat", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text); Text(BuildConfig.VERSION_NAME, fontFamily = Mono, fontSize = 12.sp, color = Nb.soft) }
+                }
+                Text(str(R.string.about_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft, modifier = Modifier.padding(bottom = 4.dp))
                 Actions { TextAction(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.setup_run_again), onSetup) }
             }
         }
         item { SectionLabel(str(R.string.about_licenses), Modifier.padding(top = 4.dp)) }
-        licenses().forEach { (name, text) ->
-            item {
-                NbCard(spacing = 2.dp, padding = 14.dp) {
-                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+        item {
+            app.nimbeat.ui.components.GlassGroup {
+                licenses().forEachIndexed { i, (name, text) ->
+                    if (i > 0) app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(name, trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { selected = name to text })
                 }
             }
         }
     }
+    selected?.let { (name, text) -> androidx.compose.material3.AlertDialog(
+        onDismissRequest = { selected = null }, containerColor = Nb.sheet,
+        title = { Text(name, color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = { Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { selected = null }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    ) }
 }
 
 private fun licenses() = listOf(

@@ -71,6 +71,7 @@ sealed interface SettingsPage {
     data object Engine : SettingsPage
     data object Advanced : SettingsPage
     data object Outputs : SettingsPage
+    data object Dac : SettingsPage
     data object Equalizer : SettingsPage
     data object AutoEq : SettingsPage
     data object Appearance : SettingsPage
@@ -98,7 +99,8 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Playback -> PlaybackPage(library, player, back)
         SettingsPage.Engine -> EnginePage(back)
         SettingsPage.Advanced -> AdvancedPage(back, open)
-        SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) })
+        SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) }, onDac = { open(SettingsPage.Dac) })
+        SettingsPage.Dac -> DacPage(player, back)
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
         SettingsPage.AutoEq -> AutoEqPage(player, back)
         SettingsPage.Appearance -> AppearancePage(ui, back)

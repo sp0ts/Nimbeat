@@ -123,7 +123,7 @@ private fun sectionsOf(player: Player): List<OutSection> {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> Unit = {}) {
+internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> Unit = {}, onDac: (() -> Unit)? = null) {
     DisposableEffect(Unit) {
         player.remotes.watch()
         onDispose { player.remotes.unwatch() }
@@ -157,7 +157,12 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
                     local == null -> remoteList(player).firstOrNull { it.id == sel.key }?.let { remotePanel(player, it) }
                     local.kind == Player.LocalKind.USB && local.key == player.deviceKey && local.connected -> {
                         localHeader(player, local)
-                        dacPanel(player) { info = it }
+                        if (onDac != null) item(key = "open-dac") {
+                            app.nimbeat.ui.components.GlassGroup {
+                                app.nimbeat.ui.components.ListRow(player.deviceLabel, secondary = str(R.string.out_dac_page),
+                                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = onDac)
+                            }
+                        } else dacPanel(player) { info = it }
                     }
                     local.kind == Player.LocalKind.USB -> storedDacPanel(player, local) { chosen = null }
                     else -> localHeader(player, local)
@@ -180,6 +185,71 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
             text = { Text(body, lineHeight = 20.sp, color = Nb.soft) },
         )
     }
+}
+
+/** Página propia del DAC conectado: modo, volumen, DSD, reloj y olvidar, en lenguaje Ambient. */
+@Composable
+internal fun DacPage(player: Player, onBack: () -> Unit) {
+    var info by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
+    SubPage(player.deviceLabel, onBack, subtitle = str(R.string.out_dac_page), subtitleUnderHeader = true) {
+        item {
+            app.nimbeat.ui.components.GlassGroup {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(str(R.string.out_mode), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    Text(player.output.hint, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                    Segmented(Player.Output.entries.map { it.short }, player.output.ordinal, { player.selectOutput(Player.Output.entries[it]) }, enabled = !player.busy)
+                    if (player.output == Player.Output.AUTO) OptionNote(
+                        if (player.autoExclusive) player.dacName?.let { str(R.string.out_now_exclusive_named, it) } ?: str(R.string.out_now_exclusive) else str(R.string.out_now_shared))
+                    if (player.output == Player.Output.EXCLUSIVE) OptionNote(
+                        player.dacName?.let { str(R.string.out_exclusive_dac, it) } ?: str(R.string.out_dac_on_play))
+                    Actions { TextAction(str(R.string.what_does_it_mean), { info = player.output.label to explainOutput(player.output) }) }
+                }
+            }
+        }
+        item {
+            app.nimbeat.ui.components.GlassGroup {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(str(R.string.volume), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    if (player.target == null) VolumeSlider(player)
+                    if (player.output == Player.Output.EXCLUSIVE || player.output == Player.Output.AUTO) {
+                        Text(str(R.string.out_in_exclusive), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        Segmented(Player.VolumeMode.entries.map { it.label }, player.volumeMode.ordinal, { player.selectVolumeMode(Player.VolumeMode.entries[it]) }, enabled = !player.busy)
+                        OptionNote(player.volumeMode.hint)
+                        Actions { TextAction(str(R.string.what_does_it_mean), { info = str(R.string.out_exclusive_volume) to explainVolume() }) }
+                    }
+                }
+            }
+        }
+        if (player.output != Player.Output.SYSTEM) item {
+            app.nimbeat.ui.components.GlassGroup {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DSD", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    Text(str(R.string.out_dsd_body), fontSize = 12.sp, color = Nb.soft)
+                    Segmented(Player.DsdPref.entries.map { it.label }, player.dsdPref.ordinal, { player.setDsdPreference(Player.DsdPref.entries[it]) }, enabled = !player.playing)
+                    if (player.playing) OptionNote(str(R.string.out_change_when_stopped))
+                }
+            }
+        }
+        if (exclusiveNow && player.dacClocks.size > 1) item {
+            app.nimbeat.ui.components.GlassGroup {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(str(R.string.out_clock), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                    Text(str(R.string.out_clock_body), fontSize = 12.sp, color = Nb.soft)
+                    val opts = listOf(-1) + player.dacClocks
+                    Segmented(opts.map { if (it < 0) "Auto" else "$it" }, opts.indexOf(player.clockChoice).coerceAtLeast(0), { player.selectClock(opts[it]) }, enabled = !player.busy)
+                }
+            }
+        }
+        item {
+            Actions { TextAction(str(R.string.out_forget), { player.forgetDac(player.deviceKey); onBack() }, color = Nb.danger) }
+        }
+    }
+    info?.let { (title, body) -> AlertDialog(
+        onDismissRequest = { info = null }, containerColor = Nb.surface,
+        confirmButton = { TextButton(onClick = { info = null }) { Text(str(R.string.got_it), color = Nb.accent) } },
+        title = { Text(title, color = Nb.text) }, text = { Text(body, lineHeight = 20.sp, color = Nb.soft) },
+    ) }
 }
 
 /** Los equipos encontrados, más el que suena aunque ya no responda a la búsqueda. */

@@ -164,6 +164,17 @@ private fun FreqAxis() {
     }
 }
 
+@Composable
+private fun EqSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup(modifier = Modifier.padding(vertical = 2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> Unit) {
@@ -187,8 +198,15 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
 
     SubPage(str(R.string.equalizer), onBack, step = "06", subtitle = str(R.string.eq_subtitle, player.dspOutputName())) {
         item {
+            val stateLabel = if (s.eqOn) if (modified) str(R.string.eq_modified, Eq.label(p.name)) else Eq.label(p.name) else str(R.string.eq_off_intact)
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.equalizer), secondary = stateLabel,
+                    trailing = { app.nimbeat.ui.components.Toggle(s.eqOn, { set(s.copy(eqOn = it)) }, label = str(R.string.equalizer)) },
+                    onClick = { set(s.copy(eqOn = !s.eqOn)) })
+            }
+        }
+        item {
             NbCard(spacing = 10.dp) {
-                SwitchLine(str(R.string.equalizer), if (s.eqOn) if (modified) str(R.string.eq_modified, Eq.label(p.name)) else Eq.label(p.name) else str(R.string.eq_off_intact), s.eqOn, { set(s.copy(eqOn = it)) })
                 EqCurve(p, s.eqOn, selected, 190.dp, onSelect = { selected = it }, onChange = { i, b ->
                     set(s.copy(eqOn = true, preset = p.copy(bands = p.bands.toMutableList().also { it[i] = b })))   // tocar la curva lo enciende
                 })
@@ -201,7 +219,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         item {
-            OptionCard(str(R.string.eq_bands), str(if (p.kind.graphic) R.string.eq_bands_graphic else R.string.eq_bands_parametric)) {
+            EqSection(str(R.string.eq_bands), str(if (p.kind.graphic) R.string.eq_bands_graphic else R.string.eq_bands_parametric)) {
                 Segmented(Eq.Kind.entries.map { it.label }, p.kind.ordinal, { k -> selected = null; setPreset(Eq.convert(p, Eq.Kind.entries[k])) })
                 val sel = selected?.let { p.bands.getOrNull(it) }
                 if (sel != null) BandEditor(p, selected!!, sel, { b -> setPreset(p.copy(bands = p.bands.toMutableList().also { it[selected!!] = b })) },
@@ -216,7 +234,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         item {
-            OptionCard(str(R.string.eq_preamp), str(R.string.eq_preamp_body)) {
+            EqSection(str(R.string.eq_preamp), str(R.string.eq_preamp_body)) {
                 Segmented(listOf(str(R.string.eq_automatic), str(R.string.eq_manual)), if (p.autoPreamp) 0 else 1, { setPreset(p.copy(autoPreamp = it == 0, preamp = if (it == 1) p.preampDb else p.preamp)) })
                 if (!p.autoPreamp) {
                     Slider(p.preamp.toFloat(), { setPreset(p.copy(preamp = Math.round(it * 2) / 2.0)) }, valueRange = -20f..6f, colors = sliderColors())
@@ -225,7 +243,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         item {
-            OptionCard(str(R.string.eq_presets), p.source?.let { str(R.string.eq_playing_x, Eq.label(p.name), it) }) {
+            EqSection(str(R.string.eq_presets), p.source?.let { str(R.string.eq_playing_x, Eq.label(p.name), it) }) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     (Eq.BUILT_IN + player.userPresets).forEach { pr ->
                         Chip(Eq.label(pr.name), on = s.base == pr.name) { selected = null; set(s.copy(eqOn = true, preset = pr, base = pr.name)) }
@@ -245,12 +263,12 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         item {
-            OptionCard(str(R.string.crossfeed), str(R.string.eq_crossfeed_body)) {
+            EqSection(str(R.string.crossfeed), str(R.string.eq_crossfeed_body)) {
                 Segmented(Eq.CROSSFEED, s.crossfeed, { set(s.copy(crossfeed = it)) })
             }
         }
         item {
-            OptionCard(str(R.string.balance), str(R.string.eq_balance_body)) {
+            EqSection(str(R.string.balance), str(R.string.eq_balance_body)) {
                 Slider(s.balance.toFloat(), { v -> set(s.copy(balance = (Math.round(v * 20) / 20.0).let { if (abs(it) < 0.025) 0.0 else it })) },
                     valueRange = -1f..1f, colors = sliderColors())
                 Row {
@@ -262,13 +280,13 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
             }
         }
         if (player.dspIsDac()) item {
-            OptionCard("DSD", str(R.string.eq_dsd_body)) {
+            EqSection("DSD", str(R.string.eq_dsd_body)) {
                 Segmented(listOf(str(R.string.eq_dsd_process), str(R.string.eq_dsd_native)), if (s.dsdProcessed) 0 else 1, { set(s.copy(dsdProcessed = it == 0)) })
                 OptionNote(if (s.dsdProcessed) str(R.string.eq_dsd_processed_note) else str(R.string.eq_dsd_native_note))
             }
         }
         item {
-            OptionCard(str(R.string.how_it_works), null) {
+            EqSection(str(R.string.how_it_works), null) {
                 Text(str(R.string.eq_how_body),
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
             }

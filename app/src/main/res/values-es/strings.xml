@@ -413,6 +413,7 @@
     <string name="out_network">En tu red</string>
     <string name="outputs">Salidas</string>
     <string name="out_subtitle">Dónde suena Nimbeat y cómo llega el sonido. Cada DAC recuerda sus ajustes.</string>
+    <string name="out_dac_page">Ajustes del DAC · ruta bit-perfect</string>
     <string name="equalizer">Ecualizador</string>
     <string name="out_eq_body">Cada salida guarda su ecualizador, crossfeed y balance; al cambiar de salida cambian solos.</string>
     <string name="state_active">Activo</string>
