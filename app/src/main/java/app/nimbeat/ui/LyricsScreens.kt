@@ -572,18 +572,25 @@ internal fun LyricsSettingsPage(library: Library, onBack: () -> Unit) {
             }
         }
         item {
-            OptionCard(str(R.string.ly_search_online), str(R.string.ly_search_online_body)) {
-                SwitchLine(str(R.string.ly_search_lrclib), null, online, { online = it; lyrics.online = it })
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.ly_search_lrclib), secondary = str(R.string.ly_search_online_body),
+                    trailing = { app.nimbeat.ui.components.Toggle(online, { online = it; lyrics.online = it }, label = str(R.string.ly_search_lrclib)) },
+                    onClick = { online = !online; lyrics.online = online })
             }
         }
         item {
-            OptionCard(str(R.string.ly_tidal), if (tidalOn) str(R.string.ly_tidal_on) else str(R.string.ly_tidal_off)) {
-                SwitchLine(str(R.string.ly_use_tidal), null, tidal && tidalOn, { tidal = it; lyrics.useTidal = it }, enabled = tidalOn)
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.ly_use_tidal),
+                    secondary = if (tidalOn) str(R.string.ly_tidal_on) else str(R.string.ly_tidal_off),
+                    trailing = { app.nimbeat.ui.components.Toggle(tidal && tidalOn, { tidal = it; lyrics.useTidal = it }, enabled = tidalOn, label = str(R.string.ly_use_tidal)) },
+                    onClick = if (tidalOn) ({ tidal = !tidal; lyrics.useTidal = tidal }) else null)
             }
         }
         item {
-            OptionCard(str(R.string.ly_text_size), null) {
-                Segmented(listOf(str(R.string.size_normal), str(R.string.size_large)), if (large) 1 else 0, { large = it == 1; lyrics.large = large })
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.RadioRow(str(R.string.size_normal), !large, { large = false; lyrics.large = false })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.RadioRow(str(R.string.size_large), large, { large = true; lyrics.large = true })
             }
         }
         item {
