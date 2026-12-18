@@ -78,10 +78,11 @@ sealed interface SettingsPage {
     data object DirectProbe : SettingsPage
     data object About : SettingsPage
     data object Lyrics : SettingsPage
+    data object History : SettingsPage
 }
 
 @Composable
-fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigation, onCopy: () -> Unit, onShare: () -> Unit) {
+fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigation, onCopy: () -> Unit, onShare: () -> Unit, actions: SongActions) {
     val open: (SettingsPage) -> Unit = nav::pushSettings
     val back: () -> Unit = { nav.back() }
     when (val page = nav.settings.last()) {
@@ -110,6 +111,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         }
         SettingsPage.About -> AboutPage(back, onSetup = { ui.openSetup(rerun = true) })
         SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
+        SettingsPage.History -> ListeningHistoryPage(library, actions, back)
     }
 }
 
@@ -198,7 +200,7 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
                     secondary = stringResource(R.string.you_history_detail, pluralStringResource(R.plurals.plays, plays, thousands(plays))),
                     leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Clock) },
                     trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
-                    onClick = { open(SettingsPage.Library) })
+                    onClick = { open(SettingsPage.History) })
             }
         }
         item { Text(stringResource(R.string.settings).uppercase(), style = NbType.overline, color = Nb.muted,

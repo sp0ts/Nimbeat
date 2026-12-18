@@ -98,6 +98,12 @@ data class PlaylistItemRow(
     val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false, val pinInstance: Long? = null,
 )
 
+/** Una reproducción del historial con los datos de la canción y de la fuente que sonó. */
+data class HistoryPlay(
+    val playId: Long, val playedAt: Long, val trackId: Long, val title: String, val artist: String, val album: String,
+    val albumId: Long, val artPath: String?, val durationMs: Long, val sourceId: Long, val sourceKind: String,
+)
+
 @Dao
 interface LibraryDao {
     // ------------------------------------------------------------------ fuentes
@@ -293,6 +299,14 @@ interface LibraryDao {
 
     @Insert fun insertPlay(p: PlayEntity)
     @Query("SELECT COUNT(*) FROM plays WHERE playedAt >= :since") fun playCountSince(since: Long): Flow<Int>
+    /** Historial paginado: una fila por reproducción, de la más reciente a la más vieja. */
+    @Query("""SELECT p.id AS playId, p.playedAt AS playedAt, t.id AS trackId, t.title AS title, t.artist AS artist,
+              t.album AS album, t.albumId AS albumId, a.artPath AS artPath, t.durationMs AS durationMs,
+              s.id AS sourceId, s.kind AS sourceKind
+              FROM plays p JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location
+              JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId JOIN sources s ON s.id = p.sourceId
+              ORDER BY p.playedAt DESC, p.id DESC LIMIT :limit OFFSET :offset""")
+    fun historyPage(limit: Int, offset: Int): Flow<List<HistoryPlay>>
     /** Álbumes escuchados, del más reciente al más antiguo. */
     @Query("""SELECT t.albumId AS albumId, MAX(p.playedAt) AS lastPlayed FROM plays p
               JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location JOIN tracks t ON t.id = i.trackId

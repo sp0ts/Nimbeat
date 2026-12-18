@@ -149,6 +149,15 @@ class Library(
         // dev26 guardaba sesiones de Spotify y Tidal; desde D-131 se importa solo por enlace y no se usan.
         listOf("spotify", "tidal").forEach { s -> listOf("clientId", "refresh", "access", "expires").forEach { credentials.remove("$s.$it") } }
     }
+    /** D-174: si se guarda el historial de escucha. Apagarlo no borra lo ya guardado. */
+    private val _keepHistory = MutableStateFlow(prefs.getBoolean("keepHistory", true))
+    val keepHistory: kotlinx.coroutines.flow.StateFlow<Boolean> = _keepHistory
+
+    fun setKeepHistory(v: Boolean) {
+        if (v == _keepHistory.value) return
+        _keepHistory.value = v
+        prefs.edit().putBoolean("keepHistory", v).apply()
+    }
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
         when (s.kind) {
@@ -531,6 +540,7 @@ class Library(
 
     /** Anota que sonó [p] (desde la biblioteca). Se guardan los últimos 2 años. */
     fun recordPlay(p: Playable) {
+        if (!_keepHistory.value) return
         val c = p.copy ?: return
         scope.launch {
             dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = c.sourceId, location = c.location, playedAt = System.currentTimeMillis()))

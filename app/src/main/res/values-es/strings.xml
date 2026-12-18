@@ -331,6 +331,16 @@
     <string name="you_manage">Gestionar ›</string>
     <string name="you_download_detail">%1$s · escucha sin conexión</string>
     <string name="you_history_detail">%1$s este mes</string>
+    <string name="history_subtitle">Lo que escuchaste hace poco</string>
+    <string name="history_today">Hoy</string>
+    <string name="history_yesterday">Ayer</string>
+    <string name="history_week">Esta semana</string>
+    <string name="history_earlier">Antes</string>
+    <string name="history_empty">Todavía no has escuchado nada</string>
+    <string name="history_off">El historial de escucha está apagado</string>
+    <string name="history_turn_on">Encender</string>
+    <string name="history_footer">El historial queda en este teléfono. Puedes apagarlo o borrarlo en Tú › Biblioteca.</string>
+    <string name="history_keep">Guardar el historial de escucha</string>
     <string name="group_sound_outputs">Sonido y salidas</string>
     <string name="group_appearance_language">Apariencia e idioma</string>
     <string name="group_playback_sub">Sin pausas, ReplayGain, qué copia suena</string>

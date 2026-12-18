@@ -331,6 +331,16 @@
     <string name="you_manage">Manage ›</string>
     <string name="you_download_detail">%1$s · play without internet</string>
     <string name="you_history_detail">%1$s this month</string>
+    <string name="history_subtitle">What you played recently</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_week">This week</string>
+    <string name="history_earlier">Earlier</string>
+    <string name="history_empty">Nothing played yet</string>
+    <string name="history_off">Listening history is off</string>
+    <string name="history_turn_on">Turn on</string>
+    <string name="history_footer">History stays on this phone. Turn it off or clear it in You › Library.</string>
+    <string name="history_keep">Keep listening history</string>
     <string name="group_sound_outputs">Sound &amp; outputs</string>
     <string name="group_appearance_language">Appearance &amp; language</string>
     <string name="group_playback_sub">Gapless, ReplayGain, which copy plays</string>

@@ -89,6 +89,8 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
         }
         item {
             OptionCard(str(R.string.lib_history), str(R.string.lib_history_body)) {
+                val keepHistory by library.keepHistory.collectAsState()
+                SwitchLine(str(R.string.history_keep), null, keepHistory, { library.setKeepHistory(it) })
                 Actions {
                     TextAction(if (clearAsk) str(R.string.confirm_delete) else str(R.string.lib_history_clear), { if (clearAsk) { library.clearHistory(); clearAsk = false } else clearAsk = true }, color = Nb.danger)
                     if (clearAsk) TextAction(str(R.string.no), { clearAsk = false })
@@ -419,4 +421,3 @@ private fun licenses() = listOf(
     str(R.string.lic_androidx_name) to "Apache 2.0.",
     "HiddenApiBypass (LSPosed)" to str(R.string.lic_hiddenapi),
 )
-

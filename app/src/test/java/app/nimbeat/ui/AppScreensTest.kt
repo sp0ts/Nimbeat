@@ -926,6 +926,34 @@ class AppScreensTest {
         assertEquals(164.0, player.positionSeconds(), 2.0)
     }
 
+    /** Historial de escucha (D-174): agrupación por día local, filas con fuente/hora y estado apagado con Turn on. */
+    @Test fun listeningHistoryStatesAndGroups() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val now = System.currentTimeMillis()
+        val ids = runBlocking { library.dao.allTracks().first().sortedBy { it.number }.map { it.id } }
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val a = library.dao.instancesOf(ids[0]).first()
+            val b = library.dao.instancesOf(ids[1]).first()
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = a.sourceId, location = a.location, playedAt = now))
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = b.sourceId, location = b.location, playedAt = now - 86_400_000L))
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = a.sourceId, location = a.location, playedAt = now - 5 * 86_400_000L))
+            val rows = library.dao.historyPage(100, 0).first()
+            assertEquals(listOf(now, now - 86_400_000L, now - 5 * 86_400_000L), rows.map { it.playedAt })
+            assertEquals(listOf(ids[0], ids[1], ids[0]), rows.map { it.trackId })
+        }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        tap("Historial de escucha")
+        see("Lo que escuchaste hace poco")
+        see("HOY"); see("AYER"); see("ESTA SEMANA")
+        compose.runOnUiThread { library.setKeepHistory(false) }
+        see("El historial de escucha está apagado")
+        tap("Encender")
+        see("HOY")
+    }
+
     /** Letras (D-133): LRCLIB simulado, panel sincronizado, desfase, buscar otra, editar, sincronizar, quitar y Ajustes. */
     @Test fun lyricsScreens() {
         val synced = "[00:00.50]Estoy aquí sentado\n[00:04.00]esperando el séptimo día\n[00:08.00]sin novedad\n[00:12.00]y no hay nada más"
