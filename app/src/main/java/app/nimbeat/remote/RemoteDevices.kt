@@ -28,6 +28,8 @@ import java.util.concurrent.TimeUnit
  */
 class RemoteDevices(private val context: Context) {
     val devices = mutableStateListOf<RemoteDevice>()
+    @androidx.annotation.VisibleForTesting
+    internal var keepDevicesForTest = false
     var searching by mutableStateOf(false); private set
     var note by mutableStateOf<String?>(null); private set
 
@@ -43,7 +45,7 @@ class RemoteDevices(private val context: Context) {
     /** La pantalla que muestra equipos se abrió: busca. Cada [watch] lleva su [unwatch]. */
     fun watch() {
         watchers++
-        if (watchers == 1) refresh()
+        if (watchers == 1 && !keepDevicesForTest) refresh()
     }
 
     fun unwatch() {
@@ -86,7 +88,7 @@ class RemoteDevices(private val context: Context) {
 
     private fun syncCast() {
         val now = runCatching { cast.devices() }.getOrDefault(emptyList())
-        devices.removeAll { it.kind == RemoteDevice.Kind.CAST && now.none { n -> n.id == it.id } }
+        if (!keepDevicesForTest) devices.removeAll { it.kind == RemoteDevice.Kind.CAST && now.none { n -> n.id == it.id } }
         now.forEach { n -> if (devices.none { it.id == n.id }) devices += n }
     }
 

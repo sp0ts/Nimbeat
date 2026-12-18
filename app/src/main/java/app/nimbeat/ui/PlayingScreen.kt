@@ -5,7 +5,14 @@ import androidx.compose.ui.res.stringResource
 import app.nimbeat.R
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -61,6 +68,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -497,9 +507,12 @@ private fun BigPlay(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun QueuePanel(player: Player, library: Library) {
     var choosing by remember { mutableStateOf<Player.Track?>(null) }
+    var qualityOpen by remember { mutableStateOf(false) }
+    val sources = rememberSources(library)
     choosing?.let { t -> CopyChooserDialog(library, player, t) { choosing = null } }
+    if (qualityOpen) CopyModeDialog(str(R.string.cr_queue_quality), QUEUE_MODES, player.queueMode, player.queueOrder, sources, playlist = false,
+        onApply = { m, o, now -> qualityOpen = false; player.setQueueMode(m, o, now) }, onDismiss = { qualityOpen = false })
     val pick: (Player.Track) -> Unit = { choosing = it }
-    // Una copia de la cola al dibujar: la lista perezosa no puede leer posiciones que una edición ya quitó.
     val queue = player.queue.toList()
     val current = player.index
     val first = player.firstEditable.coerceAtMost(queue.size)
@@ -508,29 +521,23 @@ private fun QueuePanel(player: Player, library: Library) {
     val rest = entries.drop(first + userAdded.size)
     val locked = entries.subList((current + 1).coerceIn(0, queue.size), first.coerceAtLeast((current + 1).coerceIn(0, queue.size)))
     val restFrom = rest.firstOrNull()?.second?.let { (player.meta[it.uri] ?: it.tags)?.album ?: it.folder }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.panel_queue) + " · " + pluralStringResource(R.plurals.songs, queue.size, thousands(queue.size)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, modifier = Modifier.weight(1f))
-                if (queue.size > first) TextAction(stringResource(R.string.queue_clear_upcoming), { player.clearUpcoming() }, color = Nb.soft)
-            }
-            // D-147: el modo de calidad de esta cola (máxima calidad, ahorrar datos, solo el teléfono…).
-            if (queue.any { it.info != null }) Row(Modifier.padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                QueueModeChip(player, library)
-                val skipped = queue.count { it.blocked }
-                if (skipped > 0) Text(pluralStringResource(R.plurals.skipped, skipped, thousands(skipped)), fontSize = 11.sp, color = Nb.muted,
-                    modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+    val skipped = queue.count { it.blocked }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        item { QueueHeading(str(R.string.np_playing_now)) }
+        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, editable = false, onCopy = pick, onQuality = { qualityOpen = true }) } }
+        if (skipped > 0) item {
+            Text(pluralStringResource(R.plurals.skipped, skipped, thousands(skipped)), fontSize = 11.sp, color = Nb.muted,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp))
         }
-        entries.getOrNull(current)?.let { (i, t) -> item(key = "now${t.key}") { QueueLine(player, i, t, first, queue.lastIndex, label = str(R.string.np_playing_now), editable = false, onCopy = pick) } }
-        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, label = stringResource(R.string.queue_on_the_way), editable = false, onCopy = pick) }
+        items(locked, key = { "lock${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, editable = false, onCopy = pick, onQuality = { qualityOpen = true }) }
         if (userAdded.isNotEmpty()) {
-            item { QueueHeader(stringResource(R.string.queue_added_by_you)) }
-            items(userAdded, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
+            item { QueueHeading(str(R.string.queue_added_by_you), actionLabel = str(R.string.queue_clear_short), onAction = { player.clearUpcoming() }) }
+            items(userAdded, key = { "added${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, editable = true, onCopy = pick, onQuality = { qualityOpen = true }) }
         }
         if (rest.isNotEmpty()) {
-            item { QueueHeader(if (restFrom.isNullOrBlank()) stringResource(R.string.queue_after) else stringResource(R.string.queue_after_from, restFrom)) }
-            items(rest, key = { it.second.key }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, null, editable = true, onCopy = pick) }
+            item { QueueHeading(if (restFrom.isNullOrBlank()) str(R.string.queue_after) else str(R.string.queue_coming_up_from, restFrom), lock = true,
+                actionLabel = if (userAdded.isEmpty()) str(R.string.queue_clear_short) else null, onAction = if (userAdded.isEmpty()) ({ player.clearUpcoming() }) else null) }
+            items(rest, key = { "rest${it.second.key}" }) { (i, t) -> QueueLine(player, i, t, first, queue.lastIndex, editable = true, onCopy = pick, onQuality = { qualityOpen = true }) }
         }
         if (queue.size <= first) item {
             Text(stringResource(R.string.queue_nothing_next), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 12.dp))
@@ -539,43 +546,59 @@ private fun QueuePanel(player: Player, library: Library) {
 }
 
 @Composable
-private fun QueueHeader(text: String) = SectionLabel(text, Modifier.padding(top = 10.dp))
+private fun QueueHeading(text: String, lock: Boolean = false, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text.uppercase(), fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, color = Nb.muted,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (lock) Icon(LineIcons.Lock, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
+        if (actionLabel != null && onAction != null) TextAction(actionLabel, onAction, color = Nb.soft)
+    }
+}
 
 @Composable
-private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last: Int, label: String?, editable: Boolean, onCopy: (Player.Track) -> Unit) {
+private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last: Int, editable: Boolean, onCopy: (Player.Track) -> Unit, onQuality: () -> Unit) {
     val m = player.meta[t.uri] ?: t.tags
     val now = i == player.index
+    val title = m?.title ?: t.name
+    var menu by remember(t.key) { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().alpha(if (t.blocked) .45f else 1f).clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg)
-            .clickable(onClickLabel = stringResource(R.string.play)) { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().alpha(if (t.blocked) .45f else 1f)
+            .clickable(onClickLabel = stringResource(R.string.play)) { if (!now) player.queue.indexOfFirst { it.key == t.key }.takeIf { it >= 0 }?.let(player::playIndex) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ArtImage(t.artPath, Modifier.size(38.dp), corner = 8.dp)
+        if (editable && t.addedByUser) {
+            val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.toPx() }
+            var dragBy by remember(t.key) { mutableStateOf(0f) }
+            Box(Modifier.width(28.dp).height(44.dp).pointerInput(t.key, i, first, last) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, delta ->
+                        change.consume(); dragBy += delta
+                        if (dragBy > threshold && i < last) { player.moveInQueue(t, i + 1); dragBy = 0f }
+                        else if (dragBy < -threshold && i > first) { player.moveInQueue(t, i - 1); dragBy = 0f }
+                    },
+                    onDragEnd = { dragBy = 0f }, onDragCancel = { dragBy = 0f },
+                )
+            }, contentAlignment = Alignment.Center) {
+                Icon(LineIcons.Handle, stringResource(R.string.queue_drag_x, title), tint = Nb.soft, modifier = Modifier.size(20.dp))
+            }
+        } else Spacer(Modifier.width(28.dp))
+        ArtImage(t.artPath, Modifier.size(44.dp), corner = 10.dp)
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(m?.title ?: t.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Nb.text,
-                fontWeight = if (now) FontWeight.Bold else FontWeight.SemiBold)
-            Text(listOfNotNull(label, m?.artist ?: t.folder.takeIf { it.isNotEmpty() }).joinToString(" · "), fontSize = 12.sp,
-                color = if (label != null) Nb.accent else Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // La copia que suena (D-147): se toca para elegir otra, solo para esta vez.
-            t.info?.let { p ->
-                val pinned = t.rule?.pin != null && t.rule.pin == p.copy?.instanceId
-                Row(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.queue_pick_copy, m?.title ?: t.name)) { onCopy(t) }
-                    .padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    p.copy?.let { c -> Box(Modifier.size(6.dp).clip(CircleShape).background(Nb.sourceColor(c.colorIndex, if (c.offline) SourceKind.LOCAL else c.sourceKind))) }
-                    if (pinned) Icon(LineIcons.Lock, "fijada", tint = Nb.soft, modifier = Modifier.size(11.dp))
-                    Text(if (t.blocked) stringResource(R.string.queue_no_phone_copy) else copyLine(p).orEmpty(), fontFamily = Mono, fontSize = 10.sp,
-                        color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(11.dp))
+        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+            Text(title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Nb.text, fontWeight = FontWeight.Bold)
+            Text(m?.artist ?: t.folder.takeIf { it.isNotEmpty() }.orEmpty(), fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (editable) IconTap(LineIcons.Close, stringResource(R.string.queue_remove, title), { player.removeFromQueue(t) }, tint = Nb.soft)
+        Box {
+            IconTap(LineIcons.More, stringResource(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
+            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
+                DropdownMenuItem({ Text(str(R.string.cr_queue_quality), color = Nb.text) }, { menu = false; onQuality() })
+                if (t.info != null) DropdownMenuItem({ Text(str(R.string.queue_pick_copy, title), color = Nb.text) }, { menu = false; onCopy(t) })
+                if (editable) {
+                    DropdownMenuItem({ Text(str(R.string.queue_move_up, title), color = if (i > first) Nb.text else Nb.muted) }, { menu = false; player.moveInQueue(t, i - 1) }, enabled = i > first)
+                    DropdownMenuItem({ Text(str(R.string.queue_move_down, title), color = if (i < last) Nb.text else Nb.muted) }, { menu = false; player.moveInQueue(t, i + 1) }, enabled = i < last)
                 }
             }
-        }
-        if (editable) {
-            IconTap(LineIcons.Up, stringResource(R.string.queue_move_up, m?.title ?: t.name), { player.moveInQueue(t, i - 1) }, tint = if (i > first) Nb.soft else Nb.surface2)
-            IconTap(LineIcons.Down, stringResource(R.string.queue_move_down, m?.title ?: t.name), { player.moveInQueue(t, i + 1) }, tint = if (i < last) Nb.soft else Nb.surface2)
-            IconTap(LineIcons.Close, stringResource(R.string.queue_remove, m?.title ?: t.name), { player.removeFromQueue(t) }, tint = Nb.muted)
-        } else {
-            t.info?.durationMs?.takeIf { it > 0 }?.let { Text(Player.time(it / 1000.0), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, modifier = Modifier.padding(end = 12.dp)) }
         }
     }
 }
@@ -586,37 +609,74 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
 @Composable
 fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
     val track = player.current
+    val path = player.path
+    var meanings by rememberSaveable { mutableStateOf(false) }
+    val steps = (if (track != null) listOf(Player.Stage("Fuente", origin(track))) else emptyList()) + path?.stages.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { SubpageHeader(stringResource(R.string.signal_path), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
-        item { SignalPathCard(player.path, track?.let(::origin)) }
-        item { BitPerfectCard(player) }
-        if (track != null) item {
-            NbCard(spacing = 6.dp) {
-                Text(stringResource(R.string.file), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(origin(track), fontSize = 13.sp, color = Nb.soft)
-                track.info?.copy?.takeIf { it.sourceKind != SourceKind.TIDAL }?.let { c ->
-                    Text(c.path.substringAfterLast('/'), fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
-                    if (c.size > 0) Text("${megabytes(c.size)} · ${c.format}", fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
-                }
-                player.gaplessNext?.let { g ->
-                    if (player.playing) Text(
-                        if (g) stringResource(R.string.gapless_yes) else stringResource(R.string.gapless_no),
-                        color = if (g) Nb.good else Nb.muted, fontSize = 12.sp,
-                    )
+        item { SubpageHeader(documentTitle(), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
+        if (path == null) {
+            item { Text(stringResource(R.string.signal_path_empty), color = Nb.soft, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp)) }
+        } else {
+            val level = path.level
+            val tint = level?.let { toneColor(it.tone) } ?: Nb.muted
+            item {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(LineIcons.Check, null, tint = tint, modifier = Modifier.size(22.dp))
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(level?.label ?: stringResource(R.string.path_no_engine), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tint)
+                        val note = path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good)
+                            else pathSummary(steps.size, level)
+                        if (note.isNotBlank()) Text(note, fontSize = 13.sp, color = tint.copy(alpha = .82f), lineHeight = 18.sp)
+                    }
                 }
             }
-        }
-        item {
-            NbCard(spacing = 4.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.volume), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                    TextAction(stringResource(R.string.outputs_link), onOutputs)
+            item {
+                Column {
+                    steps.forEachIndexed { i, s ->
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                            Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.padding(top = 2.dp).size(26.dp).clip(CircleShape).background(tint.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                                    Text("${i + 1}", fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint)
+                                }
+                                if (i < steps.lastIndex) Box(Modifier.width(2.dp).weight(1f).background(Nb.line))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f).padding(bottom = 18.dp)) {
+                                Text(stepName(s.title), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                                Text(s.detail, fontSize = 14.sp, color = Nb.text, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
+                                val note = stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
+                                if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
+                    }
                 }
-                VolumeSlider(player)
+            }
+            item {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.surface).clickable(onClickLabel = stringResource(R.string.path_meaning_title)) { meanings = !meanings }.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.path_meaning_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+                        Icon(if (meanings) LineIcons.Down else LineIcons.Chevron, null, tint = Nb.soft, modifier = Modifier.size(18.dp))
+                    }
+                    if (meanings) Text(stringResource(R.string.path_meaning_body), fontSize = 13.sp, color = Nb.soft, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun documentTitle(): String = stringResource(R.string.signal_path)
+
+private fun stageExplanation(title: String): Int? = when (title) {
+    "Fuente" -> R.string.path_note_source
+    "Origen" -> R.string.path_note_file
+    "Decodificador" -> R.string.path_note_decode
+    "Motor" -> R.string.path_note_rate
+    "Volumen" -> R.string.path_note_volume
+    "Salida" -> R.string.path_note_output
+    else -> null
 }
 
 /**
@@ -697,6 +757,7 @@ private fun SeekBar(player: Player) {
     var width by remember { mutableStateOf(0) }
     val enabled = player.source != null && !player.busy
     val shown = dragging ?: (position / duration).toFloat().coerceIn(0f, 1f)
+    val seekDescription = stringResource(R.string.seek_description, Player.time(shown * duration), Player.time(duration))
     Column(Modifier.padding(horizontal = 4.dp)) {
         Canvas(Modifier.fillMaxWidth().height(24.dp).onSizeChanged { width = it.width }
             .pointerInput(enabled, width, duration) {
@@ -708,6 +769,30 @@ private fun SeekBar(player: Player) {
                     onDragEnd = { dragging?.let { player.seek(it * duration) }; dragging = null },
                     onDragCancel = { dragging = null },
                 ) { change, amount -> if (enabled && width > 0) { change.consume(); dragging = ((dragging ?: shown) + amount / width).coerceIn(0f, 1f) } }
+            }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        val delta = if (event.key == Key.DirectionLeft) -5.0 else 5.0
+                        dragging = null
+                        player.seek((player.positionSeconds() + delta).coerceIn(0.0, duration))
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(enabled = enabled)
+            .semantics {
+                contentDescription = seekDescription
+                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                setProgress { value ->
+                    if (enabled) {
+                        dragging = null
+                        player.seek(value.coerceIn(0f, 1f) * duration)
+                        true
+                    } else false
+                }
             }
         ) {
             val cy = size.height / 2f

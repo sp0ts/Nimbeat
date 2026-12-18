@@ -703,6 +703,10 @@ class Player(private val context: Context) {
         exclusiveVolume = 0.62f
     }
 
+    /** En pruebas JVM evita cargar el motor nativo cuando la UI llama a [seek]. */
+    @androidx.annotation.VisibleForTesting
+    internal var onSeekForTest: ((Double) -> Unit)? = null
+
     // ---------------------------------------------------------------- cola editable (D-121)
 
     /**
@@ -971,6 +975,7 @@ class Player(private val context: Context) {
             return
         }
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
+        onSeekForTest?.let { it(seconds); return }
         scope.launch {
             ops.withLock {
                 if (playing && engine.seek(i, seconds)) {

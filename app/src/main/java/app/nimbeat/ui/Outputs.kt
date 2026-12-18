@@ -547,10 +547,10 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
             }
             sectionsOf(player).forEach { sec ->
                 val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
-                if (sec.id == "net") SectionLabel(str(R.string.out_network), Modifier.padding(top = 4.dp))
                 items.forEach { i ->
                     val remote = sec.id == "net"
-                    PickerRow(i.icon, i.name, if (remote) i.detail else if (i.live) str(R.string.out_kind_playing_here, sec.title) else sec.title, on = i.live,
+                    val detail = if (!remote && i.live) "${sec.title} · ${player.output.label}" else i.detail
+                    PickerRow(i.icon, i.name, detail, on = i.live,
                         busy = remote && player.connecting?.id == i.key) {
                         if (remote) remoteList(player).firstOrNull { it.id == i.key }?.let(player::selectTarget) else player.selectLocal(i.key)
                         onDismiss()
@@ -562,10 +562,13 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
             if (outName.isNotBlank()) Text(str(R.string.sound_volume_note, outName), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(start = 4.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
             val dsp = player.dsp
-            SwitchLine(str(R.string.equalizer), app.nimbeat.player.Eq.label(dsp.preset.name), dsp.eqOn, { player.updateDsp(dsp.copy(eqOn = it)) })
-            SwitchLine(str(R.string.crossfeed), app.nimbeat.player.Eq.CROSSFEED.getOrElse(dsp.crossfeed) { "" }, dsp.crossfeed > 0,
-                { player.updateDsp(dsp.copy(crossfeed = if (it) 2 else 0)) })
-            if (onEqualizer != null) TextAction(str(R.string.equalizer_link), onEqualizer)
+            app.nimbeat.ui.components.ListRow(str(R.string.equalizer), secondary = app.nimbeat.player.Eq.label(dsp.preset.name),
+                leading = { Icon(LineIcons.Eq, null, tint = Nb.soft, modifier = Modifier.size(20.dp)) },
+                trailing = { app.nimbeat.ui.components.Toggle(dsp.eqOn, { player.updateDsp(dsp.copy(eqOn = it)) }, label = str(R.string.equalizer)) },
+                onClick = onEqualizer)
+            app.nimbeat.ui.components.ListRow(str(R.string.crossfeed), secondary = app.nimbeat.player.Eq.CROSSFEED.getOrElse(dsp.crossfeed) { "" },
+                leading = { Icon(LineIcons.Speaker, null, tint = Nb.soft, modifier = Modifier.size(20.dp)) },
+                trailing = { app.nimbeat.ui.components.Toggle(dsp.crossfeed > 0, { player.updateDsp(dsp.copy(crossfeed = if (it) 2 else 0)) }, label = str(R.string.crossfeed)) })
         }
     }
 }

@@ -32,7 +32,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Hecha (2026-12-17) |
 | F6 | Library y sus páginas | Hecha (2026-12-17) |
-| F7 | Reproduciendo (punto de control 2) | Hecha (2026-12-17), a revisión |
+| F7 | Reproduciendo (punto de control 2) | Hecha (2026-12-17), revisión aplicada |
 | F8 | Search | Pendiente |
 | F9 | You, Ajustes e historial | Pendiente |
 | F10 | Sources (punto de control 3) | Pendiente |
@@ -120,17 +120,18 @@ y abre las opciones de imagen; ya no queda una línea suelta «Change image». L
 `fidelidad/laminas/etapa-06/` (02–08, 37 y 40 en claro y oscuro). Decisiones: D-183, D-184 y D-185. Salvedades:
 la casilla de Me gusta es un mosaico degradado con corazón y los puntos de Songs salen de las copias del álbum.
 
-**Fidelidad · F7 (2026-12-17, punto de control 2).** Reproduciendo ya usa la cabecera con `IconButton44` de bajar, texto
-«Playing from / Canción Animal ›», `OutputChip` Q11 y ⋮; portada a tamaño disponible; título, artista · año; la
-franja `QualityStrip` de seis nodos; subtítulo técnico y bitrate; transporte centrado con `AmbientTransport`.
-Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). La fila
-inferior ya es de tres píldoras de 48 (Lyrics / Up next / Sound) con `PlayerTabs`; la tercera abre por ahora el
-panel EQ anterior. La hoja Sound ya usa tirador, encabezado con todos los ajustes, banner verde de ruta, salidas
-con radio, nota de volumen y toggles de Equalizer/Crossfeed. La portada ya lleva radio 26 y sombra, y el Seek es
-una pista de 6 con pulgar de 14 y tiempo negativo a la derecha. Láminas: `fidelidad/laminas/etapa-07/` (31–35
-claro y oscuro). Decisiones: D-186 a D-190. **Punto de control 2: queda a tu revisión.** Las diferencias
-conocidas están en el README de etapa-07 y en D-190 (filas de Up next, texto del esqueleto de Letras y tarjetas
-extra bajo la ruta). No se avanza a F8 hasta tu aprobación.
+**Fidelidad · F7 (revisión aplicada, 2026-12-17).** Reproduciendo usa cabecera con `IconButton44` de bajar, texto
+que abre el álbum, `OutputChip` Q11 y ⋮; portada con radio 26 y sombra; título, artista · año; `QualityStrip` de
+seis nodos; Seek de pista 6 y pulgar 14 con semántica de barra, `setProgress`, descripción con tiempos y D-pad;
+transporte centrado; píldoras **Lyrics / Up next / Sound**. Ruta de señal es ya una sola vista con aviso verde,
+seis pasos numerados en línea vertical (nombre, dato y explicación) y «What do the levels mean?» desplegable.
+La hoja Sound usa tirador, banner de ruta, salidas con radio —FiiO Q11, WH-1000XM5, Phone speaker y Living room
+sembradas en el fixture—, búsqueda de red dentro de la lista, nota de volumen y toggles F3 con iconos.
+Letras tiene letras sincronizadas propias en el fixture. Up next sigue el prototipo: PLAYING, ADDED BY YOU con
+agarradera y ✕ (arrastre), COMING UP FROM … con candado; calidad, copia y mover arriba/abajo están en el ⋮ de
+cada fila. Se aplicaron además las correcciones menores de F6 (número de pista con columna fija, mosaico 2×2
+para Me gusta, «Albums» en oración). Láminas: `fidelidad/laminas/etapa-07/` (31–35, claro y oscuro).
+Decisiones: D-186 a D-191. **Punto de control 2 de nuevo a tu revisión.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

@@ -336,6 +336,39 @@ class FidelityShotsTest {
 
     /** El reproductor escucha "audífonos desconectados" y "DAC desconectado" (antes se registraban cuando todavía eran null). */
 
+    /** Salidas del prototipo que no existen como hardware en Robolectric. */
+    private fun seedOutputs(player: Player) {
+        val btKey = "bt:fixture:wh1000"
+        if (player.localOutputs.none { it.key == btKey }) {
+            player.localOutputs.add(Player.LocalOutput(btKey, Player.LocalKind.BLUETOOTH, "WH-1000XM5", 11, true))
+        }
+        player.names[btKey] = "WH-1000XM5"
+        if (player.localOutputs.none { it.key == Player.SPEAKER }) {
+            player.localOutputs.add(Player.LocalOutput(Player.SPEAKER, Player.LocalKind.SPEAKER, "Phone speaker", 0, true))
+        }
+        player.names[Player.SPEAKER] = "Phone speaker"
+        player.remotes.keepDevicesForTest = true
+        if (player.remotes.devices.none { it.id == "fixture:living" }) {
+            player.remotes.devices.add(app.nimbeat.remote.RemoteDevice("fixture:living", "Living room",
+                app.nimbeat.remote.RemoteDevice.Kind.CAST, "sends the original file"))
+        }
+    }
+
+    private fun fixtureLyrics() = listOf(
+        "[00:08.00]Se enciende la mañana",
+        "[00:24.00]Un millón de años luz",
+        "[00:41.00]Viajan por la oscuridad",
+        "[01:02.00]La ciudad respira otra vez",
+        "[01:24.00]Cada estrella tiene una voz",
+        "[01:48.00]Y la noche aprende a escuchar",
+        "[02:10.00]El silencio cruza la ventana",
+        "[02:35.00]La distancia se hace canción",
+        "[02:51.00]Y vuelve a casa la luz",
+        "[03:14.00]Sin apuro, sin final",
+        "[03:38.00]Un millón de años luz",
+        "[04:05.00]Seguimos aquí",
+    ).joinToString("\n")
+
     /** Estado de UI de Reproduciendo para F0: FLAC 24/96 por el FiiO Q11 en exclusivo, en 2:41 de 5:18. */
     private fun playingPath() = Player.Path(
         Player.Level.PATH_BIT_PERFECT, null,
@@ -365,7 +398,15 @@ class FidelityShotsTest {
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
         val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
         require(album.size == 10)
-        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        val queued = runBlocking {
+            val db = library.dao.allTracks().first()
+            val addedIds = listOf("Blue in Green", "El amor después del amor").mapNotNull { title -> db.firstOrNull { it.title == title }?.id }
+            val added = library.playablesOf(addedIds).map(::trackOf).map { it.copy(addedByUser = true) }
+            listOf(album[1]) + added + album.drop(2)
+        }
+        player.showPlayingForTest(queued, 0, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
         try {
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
             step("$prefix-01-home") {
@@ -448,7 +489,10 @@ class FidelityShotsTest {
                 waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 900)
             }
-            step("$prefix-32-playing-lyrics") { tap("Lyrics") }
+            step("$prefix-32-playing-lyrics") {
+                tap("Lyrics")
+                waitFor { compose.onAllNodesWithText("La distancia se hace canción", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
             step("$prefix-33-playing-queue") { tap("Up next") }
             step("$prefix-35-path") {
                 tapAction("Open the signal path")
@@ -472,6 +516,7 @@ class FidelityShotsTest {
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
         val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
         player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
         try {
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
             step("$prefix-rail") {

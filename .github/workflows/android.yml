@@ -57,6 +57,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Los jars android-all de Robolectric se descargan de Maven Central fuera de Gradle; si Maven responde 429,
+      # las pruebas ni arrancan. Se guardan entre corridas, ligados a la versión de Compose BOM.
+      - name: Caché de Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+
       - name: Pruebas de la biblioteca y de la interfaz (etiquetas, escaneo, Dropbox, pantallas)
         run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --continue --console=plain
 

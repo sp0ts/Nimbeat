@@ -403,7 +403,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     }
                 }
                 Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
-                    onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState)
+                    onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState,
+                    likedArts = liked.mapNotNull { artByAlbum[it.albumId] }.distinct().take(4))
                 Tab.FOLDERS -> {
                     if (src == 0L) {
                         full {
@@ -788,7 +789,12 @@ private fun SongLineView(
             ArtImage(artPath, Modifier.size(44.dp), corner = 10.dp)
             Spacer(Modifier.width(8.dp))
         }
-        if (number != null) Text(number, color = Nb.muted, fontSize = 13.sp, modifier = Modifier.width(22.dp).padding(top = 2.dp), textAlign = TextAlign.End)
+        if (number != null) {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.TopEnd) {
+                Text(number, color = Nb.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp), textAlign = TextAlign.End)
+            }
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = if (number != null || artPath != null) FontWeight.Bold else FontWeight.Normal,
                 color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1000,7 +1006,7 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
                 onShuffle = { actions.playAlbums(albums.map { it.id }, true) })
         }
         if (albums.isNotEmpty()) {
-            full { SectionLabel(str(R.string.albums_title)) }
+            full { app.nimbeat.ui.components.SectionHeader(str(R.string.albums_title), Modifier.padding(top = 10.dp)) }
             items(albums, key = { "a${it.id}" }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
         }
         if (appears.isNotEmpty()) {

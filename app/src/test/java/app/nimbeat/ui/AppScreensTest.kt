@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.longClick
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.CopyMode
@@ -786,8 +789,9 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         openPlaying()
         tap("Cola")
-        seeSome("Sonando")
-        tapDesc("Calidad: Según ajustes")
+        seeSome("SONANDO")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Calidad de esta cola")
         see("Calidad de esta cola")
         see("Máxima calidad")
         see("Aplicar también a la que suena")
@@ -800,7 +804,8 @@ class AppScreensTest {
         assertEquals(SourceKind.LOCAL, player.queue[1].info?.copy?.sourceKind)
         seeSome("1 se salta")
         shot("66-cola-solo-telefono")
-        tapAction("Elegir otra copia de Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Elegir otra copia de Un Millón de Años Luz")
         see("¿Qué copia suena?")
         seeSome("no puede sonar ahora")
         shot("67-cola-elegir-copia")
@@ -850,12 +855,13 @@ class AppScreensTest {
         compose.onNodeWithContentDescription("Me gusta").assertExists()
         shot("20-reproductor")
         tap("Cola")
-        seeSome("Sonando")
+        seeSome("SONANDO")
         see("DESPUÉS, DE CANCIÓN ANIMAL")
         shot("21-cola")
         // Bajar la segunda: queda tercera (la cola se edita sin motor porque no está sonando)
         scrollTo("Un Millón de Años Luz")   // el selector de calidad de la cola (D-147) deja las filas más abajo
-        compose.onNodeWithContentDescription("Bajar Un Millón de Años Luz").performClick()
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Bajar Un Millón de Años Luz")
         compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
         scrollTo("De Música Ligera")
         compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
@@ -875,10 +881,43 @@ class AppScreensTest {
         // Reproducir en (4a): el selector se abre encima y Atrás lo cierra.
         compose.onAllNodes(hasContentDescription("Sonido", substring = true) and hasClickAction())[0].performClick()
         compose.waitForIdle()
-        see("EN TU RED")
+        see("Todos los ajustes de sonido ›")
         shot("24-reproducir-en")
         back()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("EN TU RED").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Todos los ajustes de sonido ›").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** El Seek nuevo conserva semántica de barra, TalkBack puede moverlo y D-pad lo mueve de a 5 s. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun seekAccessibilityAndDpad() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val tracks = runBlocking {
+            val ids = library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+            library.playablesOf(ids).map(::trackOf)
+        }
+        val source = Player.Source(codec = "flac", dsd = false, sampleRate = 96_000, channels = 2, bits = 24,
+            seconds = 318.0, lossless = true, floatSource = false, bitrate = 4_608_000, dsdMultiple = 0)
+        val path = Player.Path(Player.Level.PATH_BIT_PERFECT, null, listOf(Player.Stage("Origen", "FLAC · 24 bit / 96 kHz · lossless")))
+        player.showPlayingForTest(tracks, 0, 60.0, source, path, "FiiO Q11")
+        player.onSeekForTest = {}
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        openPlaying()
+        val seek = compose.onNode(hasContentDescription("Posición", substring = true))
+        seek.assertExists()
+        val node = seek.fetchSemanticsNode()
+        val range = node.config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(60.0 / 318.0, range.current.toDouble(), 0.01)
+        assertEquals("Posición ${Player.time(60.0)} de ${Player.time(318.0)}", node.config[SemanticsProperties.ContentDescription].single())
+        seek.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.5f) }
+        compose.waitForIdle()
+        assertEquals(159.0, player.positionSeconds(), 2.0)
+        seek.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        seek.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals(164.0, player.positionSeconds(), 2.0)
     }
 
     /** Letras (D-133): LRCLIB simulado, panel sincronizado, desfase, buscar otra, editar, sincronizar, quitar y Ajustes. */

@@ -192,7 +192,7 @@ private fun NoteArt(modifier: Modifier, iconSize: Dp? = null) {
 /** La pestaña Playlists de la Biblioteca: botones, Me gusta destacado y la cuadrícula de playlists. */
 internal fun LazyGridScope.playlistsTab(
     rows: List<PlaylistRow>, arts: Map<Long, List<String>>, liked: Int, likedMs: Long, state: Playlists.ImportState,
-    actions: SongActions, onNew: () -> Unit, onImport: () -> Unit, onClearState: () -> Unit,
+    actions: SongActions, onNew: () -> Unit, onImport: () -> Unit, onClearState: () -> Unit, likedArts: List<String> = emptyList(),
 ) {
     item(span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,7 +202,7 @@ internal fun LazyGridScope.playlistsTab(
     }
     if (state.running || state.result != null || state.error != null || state.existingId != null)
         item(span = { GridItemSpan(maxLineSpan) }) { ImportStatus(state, actions, onClearState) }
-    item(key = "liked") { LikedCard(liked, likedMs) { actions.open(Page.Liked) } }
+    item(key = "liked") { LikedCard(liked, likedMs, likedArts) { actions.open(Page.Liked) } }
     if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
         NbCard(spacing = 6.dp) {
             Text(str(R.string.pl_none_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
@@ -214,12 +214,14 @@ internal fun LazyGridScope.playlistsTab(
 }
 
 @Composable
-private fun LikedCard(count: Int, ms: Long, onClick: () -> Unit) {
+private fun LikedCard(count: Int, ms: Long, arts: List<String>, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.pl_open_liked), onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
-            Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            if (arts.isNotEmpty()) PlaylistCover(null, arts, Modifier.matchParentSize(), corner = 16.dp)
+            else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
+                Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
+            }
         }
         Text(str(R.string.liked), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
         Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), fontSize = 13.sp, color = Nb.muted,
