@@ -449,7 +449,7 @@ class FidelityShotsTest {
                 waitArt(seeded.covers.getValue("animal"), 900)
             }
             step("$prefix-32-playing-lyrics") { tap("Lyrics") }
-            step("$prefix-33-playing-queue") { tap("Queue") }
+            step("$prefix-33-playing-queue") { tap("Up next") }
             step("$prefix-35-path") {
                 tapAction("Open the signal path")
                 waitFor { compose.onAllNodesWithText("Signal path").fetchSemanticsNodes().isNotEmpty() }

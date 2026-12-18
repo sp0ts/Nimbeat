@@ -123,9 +123,10 @@ la casilla de Me gusta es un mosaico degradado con corazón y los puntos de Song
 **Fidelidad · F7 (en curso, 2026-12-17).** Reproduciendo ya usa la cabecera con `IconButton44` de bajar, texto
 «Playing from / Canción Animal ›», `OutputChip` Q11 y ⋮; portada a tamaño disponible; título, artista · año; la
 franja `QualityStrip` de seis nodos; subtítulo técnico y bitrate; transporte centrado con `AmbientTransport`.
-Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). Falta para
-F7: acción de tres píldoras (Lyrics, Up next, Sound), hoja Sound nueva, Seek con pista 6/pulgar 14, estados
-Letras/Cola/Up next, Ruta de señal y menú. Decisión: D-186. **No está cerrada: es punto de control cuando esté.**
+Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). La fila
+inferior ya es de tres píldoras de 48 (Lyrics / Up next / Sound) con `PlayerTabs`; la tercera abre por ahora el
+panel EQ anterior. Falta para F7: hoja Sound nueva, Seek con pista 6/pulgar 14, estados Letras/Cola/Up next, Ruta
+de señal y menú. Decisiones: D-186, D-187. **No está cerrada: es punto de control cuando esté.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

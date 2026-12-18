@@ -410,15 +410,12 @@ private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1
 /** Letras · Cola · Ecualizador y la salida, pegados al menú (D-127). Tocar de nuevo el activo vuelve a la portada. */
 @Composable
 private fun ActionRow(player: Player, panel: Panel, onPanel: (Panel) -> Unit, onPicker: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(Panel.LYRICS, Panel.QUEUE, Panel.EQ).forEach { p ->
-            ActionButton(p.icon, stringResource(p.label), panel == p, Modifier.weight(1f), null) { onPanel(p) }
-        }
-        val (name, icon) = liveOutput(player)
-        val remote = player.target
-        ActionButton(icon, name, false, Modifier.weight(1f), if (remote != null) stringResource(R.string.play_on_named, player.nameOf(remote)) else stringResource(R.string.play_on),
-            accent = true, onClick = onPicker)
-    }
+    PlayerTabs(listOf(stringResource(R.string.panel_lyrics), stringResource(R.string.panel_queue), stringResource(R.string.sound)),
+        selected = when (panel) { Panel.LYRICS -> 0; Panel.QUEUE -> 1; Panel.EQ -> 2; else -> null },
+        onSelect = { i -> when (i) {
+            0 -> onPanel(Panel.LYRICS); 1 -> onPanel(Panel.QUEUE); else -> onPanel(Panel.EQ)
+        } },
+        icons = mapOf(0 to LineIcons.Lyrics, 1 to LineIcons.Queue, 2 to LineIcons.Eq), equalWidth = true)
 }
 
 @Composable

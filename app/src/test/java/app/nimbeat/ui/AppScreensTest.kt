@@ -863,7 +863,7 @@ class AppScreensTest {
         library.lyrics.online = false
         tap("Letras")
         see("Sin letra para esta canción")
-        tap("Ecualizador")
+        tap("Sonido")
         seeSome("Abrir ›")
         shot("22-ecualizador")
         compose.onNodeWithContentDescription("Ruta de señal: sin datos").performClick()
@@ -871,9 +871,9 @@ class AppScreensTest {
         see("Del archivo al oído")
         shot("23-ruta-de-senal")
         back()
-        see("Ecualizador")
+        see("Sonido")
         // Reproducir en (4a): el selector se abre encima y Atrás lo cierra.
-        compose.onNodeWithContentDescription("Reproducir en").performClick()
+        compose.onAllNodes(hasContentDescription("Sonido", substring = true) and hasClickAction())[0].performClick()
         compose.waitForIdle()
         see("EN TU RED")
         shot("24-reproducir-en")

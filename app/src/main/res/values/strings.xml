@@ -285,7 +285,7 @@
     <string name="signal_path_empty">Appears while playing: shows each step from the file to the DAC.</string>
     <string name="panel_cover">Cover</string>
     <string name="panel_lyrics">Lyrics</string>
-    <string name="panel_queue">Queue</string>
+    <string name="panel_queue">Up next</string>
     <string name="panel_eq">Equalizer</string>
     <string name="play_queue_empty">The queue is empty. Your library: %1$s.</string>
     <string name="play_continue_album">Continue the last album · %1$s</string>

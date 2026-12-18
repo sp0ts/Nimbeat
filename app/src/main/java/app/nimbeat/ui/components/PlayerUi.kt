@@ -208,11 +208,13 @@ private fun TransportButton(icon: ImageVector, label: String, onClick: () -> Uni
 /** Fila de píldoras de Reproduciendo (`.prow`): 48 de alto, radio 24, separación 8. */
 @Composable
 fun PlayerTabs(labels: List<String>, selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
-               icons: Map<Int, ImageVector> = emptyMap()) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+               icons: Map<Int, ImageVector> = emptyMap(), equalWidth: Boolean = false) {
+    val outer = if (equalWidth) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    Row(modifier.then(outer), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
-            Row(Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) Nb.primary else Nb.glass)
+            val weight = if (equalWidth) Modifier.weight(1f) else Modifier
+            Row(weight.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) Nb.primary else Nb.glass)
                 .border(1.dp, if (on) Nb.primary else Nb.glassLine, RoundedCornerShape(24.dp))
                 .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
