@@ -145,7 +145,7 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
             }
             return@LazyColumn
         }
-        if (hasRecent) item(key = "recent") { AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions, seeAll = { nav.select(MainTab.LIBRARY) }) }
+            if (hasRecent) item(key = "recent") { AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions, seeAll = { nav.openSettings(SettingsPage.History) }) }
         // "Ver todo" lleva a su vista (D-159, H-4): los álbumes de la biblioteca ordenados por fecha de llegada.
         item(key = "added") { AlbumShelf(stringResource(R.string.home_recently_added), added, nav, actions, seeAll = { LibraryJump.view = LibraryJump.ADDED; nav.openLibrary(Page.Home) }) }
         item(key = "rediscover") { AlbumShelf(stringResource(R.string.home_rediscover), rediscover, nav, actions, seeAll = { nav.select(MainTab.LIBRARY) }) }

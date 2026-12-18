@@ -202,13 +202,7 @@ fun SwitchLine(title: String, help: String?, checked: Boolean, onChange: (Boolea
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
         }
-        Switch(
-            checked = checked, onCheckedChange = null, enabled = on,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Nb.onAccent, checkedTrackColor = Nb.accent,
-                uncheckedThumbColor = Nb.muted, uncheckedTrackColor = Nb.surface2, uncheckedBorderColor = Nb.selected,
-            ),
-        )
+        app.nimbeat.ui.components.Toggle(checked, { onChange(it) }, enabled = on, label = title)
     }
 }
 
