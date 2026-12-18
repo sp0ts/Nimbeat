@@ -6,7 +6,8 @@
     <string name="widget_small_desc">Lo que suena, con controles</string>
     <string name="widget_large_desc">Lo que suena, con portada grande y controles</string>
     <string name="setup_tagline">Toda tu música. Una sola biblioteca.</string>
-    <string name="setup_welcome_body">Tu teléfono, tu nube, tus servidores y Tidal en una sola biblioteca, con sonido bit-perfect cuando tu DAC lo permite.</string>
+    <string name="setup_welcome_body">Nimbeat reúne la música de tu teléfono, la nube, tus servidores y Tidal, y la reproduce tal como fue grabada.</string>
+    <string name="setup_welcome_foot">Tarda unos 2 minutos. Todo se puede cambiar después.</string>
     <string name="setup_language_note">Nimbeat usa el idioma de tu teléfono: inglés o español.</string>
     <string name="setup_start">Empezar</string>
     <string name="setup_later">Lo configuro después</string>
@@ -36,7 +37,10 @@
     <string name="setup_src_server">Tu servidor</string>
     <string name="setup_src_tidal">Tidal</string>
     <string name="setup_sources_return">Al terminar vuelves aquí.</string>
-    <string name="setup_sound_title">Cómo suena</string>
+    <string name="setup_sound_title">¿Dónde escuchas?</string>
+    <string name="setup_sound_dac_connected">%1$s está conectado</string>
+    <string name="setup_sound_dac_body">DAC USB · reproduce hasta 32 bits / 384 kHz y DSD256</string>
+    <string name="setup_usb_auto">Automático</string>
     <string name="setup_sound_body">Nimbeat muestra cada paso del archivo al oído, para que siempre sepas si el sonido llega intacto.</string>
     <string name="setup_sound_output">Suena en</string>
     <string name="setup_sound_no_level">Reproduce algo para ver la ruta.</string>

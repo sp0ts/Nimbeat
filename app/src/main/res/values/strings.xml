@@ -6,7 +6,8 @@
     <string name="widget_small_desc">What\'s playing, with controls</string>
     <string name="widget_large_desc">What\'s playing, with a large cover and controls</string>
     <string name="setup_tagline">All your music. One library.</string>
-    <string name="setup_welcome_body">Your phone, your cloud, your servers and Tidal, merged into one library, played bit-perfect when your DAC allows it.</string>
+    <string name="setup_welcome_body">Nimbeat brings together the music on your phone, in the cloud, on your own servers and on Tidal, and plays it the way it was recorded.</string>
+    <string name="setup_welcome_foot">Takes about 2 minutes. Everything can be changed later.</string>
     <string name="setup_language_note">Nimbeat follows your phone\'s language: English or Spanish.</string>
     <string name="setup_start">Get started</string>
     <string name="setup_later">I\'ll set it up later</string>
@@ -36,7 +37,10 @@
     <string name="setup_src_server">Your server</string>
     <string name="setup_src_tidal">Tidal</string>
     <string name="setup_sources_return">You\'ll come back here when you\'re done.</string>
-    <string name="setup_sound_title">How it sounds</string>
+    <string name="setup_sound_title">Where do you listen?</string>
+    <string name="setup_sound_dac_connected">%1$s is connected</string>
+    <string name="setup_sound_dac_body">USB DAC · plays up to 32-bit / 384 kHz and DSD256</string>
+    <string name="setup_usb_auto">Automatic</string>
     <string name="setup_sound_body">Nimbeat shows every step from the file to your ears, so you always know whether the sound is untouched.</string>
     <string name="setup_sound_output">Playing on</string>
     <string name="setup_sound_no_level">Play something to see the path.</string>

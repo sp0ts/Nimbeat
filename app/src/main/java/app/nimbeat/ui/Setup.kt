@@ -112,18 +112,16 @@ private const val LAST = 5
 private fun ColumnScope.Welcome(ui: UiSettings) {
     Spacer(Modifier.height(32.dp))
     val logo = stringResource(R.string.setup_logo)
-    NimbeatLogo(Modifier.size(112.dp).align(Alignment.CenterHorizontally).semantics { contentDescription = logo })
-    Text("Nimbeat", fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center,
+    NimbeatLogo(Modifier.size(84.dp).align(Alignment.Start).semantics { contentDescription = logo })
+    Text(stringResource(R.string.setup_tagline), fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Start,
         modifier = Modifier.fillMaxWidth().semantics { heading() })
-    Text(stringResource(R.string.setup_tagline), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nb.text, textAlign = TextAlign.Center,
+    SetupLanguageChip()
+    Text(stringResource(R.string.setup_welcome_body), fontSize = 15.sp, lineHeight = 22.sp, color = Nb.muted, textAlign = TextAlign.Start,
         modifier = Modifier.fillMaxWidth())
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SetupLanguageChip() }
-    Text(stringResource(R.string.setup_welcome_body), fontSize = 15.sp, lineHeight = 22.sp, color = Nb.muted, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth())
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(20.dp))
+    app.nimbeat.ui.components.SecondaryButton(stringResource(R.string.setup_later), ui::pauseSetup, modifier = Modifier.fillMaxWidth())
     PrimaryPill(stringResource(R.string.setup_start), Modifier.fillMaxWidth()) { ui.changeSetupStep(1) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextAction(stringResource(R.string.setup_later), ui::pauseSetup, color = Nb.text) }
-    Text(stringResource(R.string.setup_language_note), fontSize = 12.sp, color = Nb.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    Text(stringResource(R.string.setup_welcome_foot), fontSize = 12.sp, color = Nb.muted, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -229,16 +227,18 @@ private fun SourcesStep(library: Library, onAddSources: () -> Unit) {
 
 @Composable
 private fun SoundStep(player: Player) {
-    StepTitle(stringResource(R.string.setup_sound_title), stringResource(R.string.setup_sound_body))
-    val name = player.target?.let(player::nameOf) ?: player.deviceLabel
+    StepTitle(stringResource(R.string.setup_sound_title), null)
+    val connectedDac = player.localOutputs.firstOrNull { it.kind == Player.LocalKind.USB && it.connected }
+    val name = if (connectedDac != null) player.nameOf(connectedDac) else player.target?.let(player::nameOf) ?: player.deviceLabel
     val level = player.path?.level
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Nb.surface.copy(alpha = 0.9f)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(stringResource(R.string.setup_sound_output).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, color = Nb.muted)
-        Text(name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (connectedDac != null) str(R.string.setup_sound_dac_connected, name) else name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+        if (connectedDac != null) Text(str(R.string.setup_sound_dac_body), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.muted)
+        else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(10.dp).background(level?.let { toneColor(it.tone) } ?: Nb.muted, CircleShape))
             Text(level?.label ?: stringResource(R.string.setup_sound_no_level), fontSize = 14.sp, color = Nb.text)
         }
@@ -258,10 +258,10 @@ private fun SoundStep(player: Player) {
     Text(stringResource(if (player.rgMode == Player.RgMode.OFF) R.string.setup_rg_off_note else R.string.setup_rg_on_note),
         fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
     Text(stringResource(R.string.setup_sound_more), fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
-    val dac = player.localOutputs.any { it.kind == Player.LocalKind.USB && it.connected }
-    if (dac) {
+    if (connectedDac != null) {
         Text(str(R.string.setup_usb_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-        Segmented(Player.Output.entries.map { it.short }, player.output.ordinal, { player.selectOutput(Player.Output.entries[it]) }, enabled = !player.busy)
+        val modes = listOf(Player.Output.AUTO, Player.Output.EXCLUSIVE, Player.Output.SHARED)
+        Segmented(listOf(str(R.string.setup_usb_auto)) + modes.drop(1).map { it.short }, modes.indexOf(player.output).coerceAtLeast(0), { player.selectOutput(modes[it]) }, enabled = !player.busy)
         Text(str(R.string.setup_volume_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         Segmented(Player.VolumeMode.entries.map { it.label }, player.volumeMode.ordinal, { player.selectVolumeMode(Player.VolumeMode.entries[it]) }, enabled = !player.busy)
         Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
