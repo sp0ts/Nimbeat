@@ -939,15 +939,17 @@ class AppScreensTest {
             library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = a.sourceId, location = a.location, playedAt = now))
             library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = b.sourceId, location = b.location, playedAt = now - 86_400_000L))
             library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = a.sourceId, location = a.location, playedAt = now - 5 * 86_400_000L))
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = a.sourceId, location = "ya-no-existe", playedAt = now - 10 * 86_400_000L))
             val rows = library.dao.historyPage(100, 0).first()
-            assertEquals(listOf(now, now - 86_400_000L, now - 5 * 86_400_000L), rows.map { it.playedAt })
-            assertEquals(listOf(ids[0], ids[1], ids[0]), rows.map { it.trackId })
+            assertEquals(listOf(now, now - 86_400_000L, now - 5 * 86_400_000L, now - 10 * 86_400_000L), rows.map { it.playedAt })
+            assertEquals(listOf(ids[0], ids[1], ids[0], null), rows.map { it.trackId })
         }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
         tap("Historial de escucha")
         see("Lo que escuchaste hace poco")
         see("HOY"); see("AYER"); see("ESTA SEMANA")
+        see("Ya no está en tu biblioteca")
         compose.runOnUiThread { library.setKeepHistory(false) }
         see("El historial de escucha está apagado")
         tap("Encender")

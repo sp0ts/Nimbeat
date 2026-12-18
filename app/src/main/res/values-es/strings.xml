@@ -341,6 +341,7 @@
     <string name="history_turn_on">Encender</string>
     <string name="history_footer">El historial queda en este teléfono. Puedes apagarlo o borrarlo en Tú › Biblioteca.</string>
     <string name="history_keep">Guardar el historial de escucha</string>
+    <string name="history_missing">Ya no está en tu biblioteca</string>
     <string name="group_sound_outputs">Sonido y salidas</string>
     <string name="group_appearance_language">Apariencia e idioma</string>
     <string name="group_playback_sub">Sin pausas, ReplayGain, qué copia suena</string>

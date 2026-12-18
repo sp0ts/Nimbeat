@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -108,27 +109,32 @@ internal fun ListeningHistoryPage(library: Library, actions: SongActions, onBack
 private fun HistoryRow(p: HistoryPlay, time: DateTimeFormatter, zone: ZoneId, actions: SongActions) {
     var menu by remember(p.playId) { mutableStateOf(false) }
     var confirmInfo by remember(p.playId) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.play_item, p.title)) {
-        actions.play(listOf(p.trackId), 0, false)
-    }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    val track = p.trackId
+    val title = p.title ?: str(R.string.history_missing)
+    Row(Modifier.fillMaxWidth().alpha(if (track == null) 0.5f else 1f)
+        .then(if (track == null) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.play_item, title)) {
+            actions.play(listOf(track), 0, false)
+        }).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         ArtImage(p.artPath, Modifier.size(48.dp), corner = 12.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p.artist, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val artist = p.artist
+            if (artist != null) Text(artist, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         app.nimbeat.ui.components.CopyDots(listOf(kindColor(p.sourceKind)), label = p.sourceKind)
         Spacer(Modifier.width(8.dp))
         Text(time.format(Instant.ofEpochMilli(p.playedAt).atZone(zone)), fontSize = 12.sp, color = Nb.muted, fontFamily = Mono)
-        Box {
-            IconTap(LineIcons.More, stringResource(R.string.more_options_x, p.title), { menu = true }, tint = Nb.muted)
+        if (track != null) Box {
+            val ids = listOf(track)
+            IconTap(LineIcons.More, stringResource(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
             DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(listOf(p.trackId)) })
-                DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(listOf(p.trackId)) })
-                DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(p.trackId)) })
+                DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(ids) })
+                DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(ids) })
+                DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(ids) })
                 DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { menu = false; confirmInfo = true })
             }
         }
     }
-    if (confirmInfo) { actions.info(p.trackId); confirmInfo = false }
+    if (confirmInfo && track != null) { actions.info(track); confirmInfo = false }
 }

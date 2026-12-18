@@ -100,8 +100,8 @@ data class PlaylistItemRow(
 
 /** Una reproducción del historial con los datos de la canción y de la fuente que sonó. */
 data class HistoryPlay(
-    val playId: Long, val playedAt: Long, val trackId: Long, val title: String, val artist: String, val album: String,
-    val albumId: Long, val artPath: String?, val durationMs: Long, val sourceId: Long, val sourceKind: String,
+    val playId: Long, val playedAt: Long, val trackId: Long?, val title: String?, val artist: String?, val album: String?,
+    val albumId: Long?, val artPath: String?, val durationMs: Long?, val sourceId: Long, val sourceKind: String,
 )
 
 @Dao
@@ -303,8 +303,9 @@ interface LibraryDao {
     @Query("""SELECT p.id AS playId, p.playedAt AS playedAt, t.id AS trackId, t.title AS title, t.artist AS artist,
               t.album AS album, t.albumId AS albumId, a.artPath AS artPath, t.durationMs AS durationMs,
               s.id AS sourceId, s.kind AS sourceKind
-              FROM plays p JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location
-              JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId JOIN sources s ON s.id = p.sourceId
+              FROM plays p JOIN sources s ON s.id = p.sourceId
+              LEFT JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location
+              LEFT JOIN tracks t ON t.id = i.trackId LEFT JOIN albums a ON a.id = t.albumId
               ORDER BY p.playedAt DESC, p.id DESC LIMIT :limit OFFSET :offset""")
     fun historyPage(limit: Int, offset: Int): Flow<List<HistoryPlay>>
     /** Álbumes escuchados, del más reciente al más antiguo. */

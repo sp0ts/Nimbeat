@@ -341,6 +341,7 @@
     <string name="history_turn_on">Turn on</string>
     <string name="history_footer">History stays on this phone. Turn it off or clear it in You › Library.</string>
     <string name="history_keep">Keep listening history</string>
+    <string name="history_missing">No longer in your library</string>
     <string name="group_sound_outputs">Sound &amp; outputs</string>
     <string name="group_appearance_language">Appearance &amp; language</string>
     <string name="group_playback_sub">Gapless, ReplayGain, which copy plays</string>
