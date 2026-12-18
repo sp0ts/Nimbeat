@@ -36,8 +36,8 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F8 | Search | Hecha (2026-12-17) |
 | F9 | You, Ajustes e historial | Aprobada tras segunda revisión y CI verde (2026-12-18) |
 | F10 | Sources (punto de control 3) | Hecha y aprobada (2026-12-18) |
-| F11 | Asistente | Cierre funcional (2026-12-18); deuda visual documentada en D-219 |
-| F12 | Pantallas sin prototipo | En curso |
+| F11 | Asistente | En curso (reabierta por revisión de usuario 2026-12-18) |
+| F12 | Pantallas sin prototipo | En pausa hasta cerrar F11 |
 | F13 | Cierre (punto de control 4) | Pendiente |
 
 ## Cómo probar cada etapa

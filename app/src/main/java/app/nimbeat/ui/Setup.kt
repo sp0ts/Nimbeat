@@ -117,12 +117,43 @@ private fun ColumnScope.Welcome(ui: UiSettings) {
         modifier = Modifier.fillMaxWidth().semantics { heading() })
     Text(stringResource(R.string.setup_tagline), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nb.text, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth())
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { SetupLanguageChip() }
     Text(stringResource(R.string.setup_welcome_body), fontSize = 15.sp, lineHeight = 22.sp, color = Nb.muted, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(16.dp))
     PrimaryPill(stringResource(R.string.setup_start), Modifier.fillMaxWidth()) { ui.changeSetupStep(1) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextAction(stringResource(R.string.setup_later), ui::pauseSetup, color = Nb.text) }
     Text(stringResource(R.string.setup_language_note), fontSize = 12.sp, color = Nb.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+private fun SetupLanguageChip() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val open = remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (android.os.Build.VERSION.SDK_INT < 33) {
+        app.nimbeat.ui.components.Chip(str(R.string.language_title), selected = false, onClick = {})
+        return
+    }
+    val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) }
+    val tags = listOf("", "en", "es")
+    val current = remember { androidx.compose.runtime.mutableStateOf(lm.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()) }
+    val names = listOf(str(R.string.language_system), "English", "Español")
+    val label = names[tags.indexOf(current.value).coerceAtLeast(0)]
+    app.nimbeat.ui.components.Chip(label, selected = false, onClick = { open.value = true })
+    if (open.value) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open.value = false }, containerColor = Nb.sheet,
+        title = { Text(str(R.string.language_title), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                names.forEachIndexed { i, name -> app.nimbeat.ui.components.RadioRow(name, tags[i] == current.value, {
+                    current.value = tags[i]
+                    lm.applicationLocales = if (tags[i].isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tags[i])
+                    open.value = false
+                }) }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { open.value = false }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
 }
 
 @Composable
@@ -227,6 +258,15 @@ private fun SoundStep(player: Player) {
     Text(stringResource(if (player.rgMode == Player.RgMode.OFF) R.string.setup_rg_off_note else R.string.setup_rg_on_note),
         fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
     Text(stringResource(R.string.setup_sound_more), fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
+    val dac = player.localOutputs.any { it.kind == Player.LocalKind.USB && it.connected }
+    if (dac) {
+        Text(str(R.string.setup_usb_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+        Segmented(Player.Output.entries.map { it.short }, player.output.ordinal, { player.selectOutput(Player.Output.entries[it]) }, enabled = !player.busy)
+        Text(str(R.string.setup_volume_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+        Segmented(Player.VolumeMode.entries.map { it.label }, player.volumeMode.ordinal, { player.selectVolumeMode(Player.VolumeMode.entries[it]) }, enabled = !player.busy)
+        Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+        Segmented(Player.DsdPref.entries.map { it.label }, player.dsdPref.ordinal, { player.setDsdPreference(Player.DsdPref.entries[it]) }, enabled = !player.playing)
+    }
 }
 
 @Composable

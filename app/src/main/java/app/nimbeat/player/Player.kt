@@ -50,6 +50,7 @@ import app.nimbeat.remote.RemoteState
 import app.nimbeat.remote.RemoteStatus
 import app.nimbeat.remote.Renderer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2706,6 +2707,12 @@ class Player(private val context: Context) {
                 server.stop()
             }
         }
+    }
+
+    /** Las pruebas de interfaz cancelan el trabajo de fondo al terminar, para no tocar recursos ya cerrados. */
+    @androidx.annotation.VisibleForTesting
+    internal fun cancelBackgroundWorkForTest() {
+        scope.cancel()
     }
 
     // ---------------------------------------------------------------- informe

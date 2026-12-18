@@ -47,6 +47,8 @@
     <string name="setup_rg_off_note">Off keeps the path bit-perfect.</string>
     <string name="setup_rg_on_note">Even volume between songs. Nimbeat processes the signal, so it is no longer bit-perfect.</string>
     <string name="setup_sound_more">Outputs, DAC modes, DSD and the equalizer are in You › Sound.</string>
+    <string name="setup_usb_mode">USB mode</string>
+    <string name="setup_volume_mode">Volume</string>
     <string name="setup_look_title">Make it yours</string>
     <string name="setup_theme">Theme</string>
     <string name="setup_theme_system">System</string>

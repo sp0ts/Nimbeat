@@ -1081,26 +1081,43 @@ class AppScreensTest {
         val library = Library(compose.activity, "clave", MemoryCredentials())
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity)
+        fun snapBoth(name: String) {
+            ui.changeThemeMode(ThemeMode.LIGHT); compose.waitForIdle(); shot("$name-light")
+            ui.changeThemeMode(ThemeMode.DARK); compose.waitForIdle(); shot("$name-dark")
+            ui.changeThemeMode(ThemeMode.LIGHT); compose.waitForIdle()
+        }
+        compose.runOnUiThread { player.localOutputs += Player.LocalOutput("usb:qa", Player.LocalKind.USB, "FiiO Q11", 9, true) }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         see("All your music. One library.")
         shot("80-asistente-bienvenida")
+        snapBoth("w0")
         tap("Get started")
         see("How do you like to listen?")
+        snapBoth("w1")
         tap("Audiophile")
         shot("81-asistente-perfil")
         tap("Continue")
         see("Where is your music?")
         shot("82-asistente-fuentes")
+        snapBoth("w2")
         tap("Continue")
         see("How it sounds")
         shot("83-asistente-sonido")
+        snapBoth("w3")
+        tap("Skip")
+        see("Finish setting up")
+        shot("w-resume")
+        tap("Continue")
+        see("How it sounds")
         tap("Continue")
         see("Make it yours")
         tap("Light")
         shot("84-asistente-apariencia-claro")
+        snapBoth("w4")
         tap("Continue")
         see("You're all set")
         shot("85-asistente-resumen")
+        snapBoth("w5")
         tap("Start listening")
         assertEquals(true, ui.setupDone)
         // E9: el menú y el minirreproductor también en inglés.
@@ -1322,29 +1339,31 @@ class AppScreensTest {
         val current = app.nimbeat.player.BtCodecs.Config(B.LDAC, m(96_000), 0x2, 0x2, 1003L)
         player.bt.testStatus = { app.nimbeat.player.BtCodecs.Status(current, listOf(sbc, aac, ldac), listOf(sbc, aac, ldac)) }
         val ui = UiSettings(compose.activity).apply { finishSetup() }
-        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        compose.runOnUiThread {
-            player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
-        }
-        tab("Tú")
-        val salidas = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        scrollToNodeOrFail(salidas)
-        compose.onAllNodes(salidas)[0].performClick()
-        compose.waitForIdle()
-        tap("Sony WH-1000XM4")
-        scrollTo("Códec Bluetooth")
-        see("Ahora: LDAC adaptativo · 24 bit / 96 kHz")
-        tap("Fijo")
-        compose.waitForIdle()
-        assertEquals(app.nimbeat.player.BtProfile.Mode.FIXED, player.btProfileOf("bt:00:11:22:33:44:55").mode)
-        scrollTo("Calidad LDAC")
-        see("Frecuencia")
-        scrollTo("Aplicar ahora")
-        tap("990")
-        compose.waitForIdle()
-        assertEquals(1000L, player.btProfileOf("bt:00:11:22:33:44:55").ldac)
-        scrollTo("Aplicar ahora")
-        shot("48-bt-codec")
+        try {
+                compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            compose.runOnUiThread {
+                player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
+            }
+            tab("Tú")
+            val salidas = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+            scrollToNodeOrFail(salidas)
+            compose.onAllNodes(salidas)[0].performClick()
+            compose.waitForIdle()
+            tap("Sony WH-1000XM4")
+            scrollTo("Códec Bluetooth")
+            see("Ahora: LDAC adaptativo · 24 bit / 96 kHz")
+            tap("Fijo")
+            compose.waitForIdle()
+            assertEquals(app.nimbeat.player.BtProfile.Mode.FIXED, player.btProfileOf("bt:00:11:22:33:44:55").mode)
+            scrollTo("Calidad LDAC")
+            see("Frecuencia")
+            scrollTo("Aplicar ahora")
+            tap("990")
+            compose.waitForIdle()
+            assertEquals(1000L, player.btProfileOf("bt:00:11:22:33:44:55").ldac)
+            scrollTo("Aplicar ahora")
+            shot("48-bt-codec")
+        } finally { player.cancelBackgroundWorkForTest() }
     }
 
     @Test fun quadDacCard() {

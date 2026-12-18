@@ -1,8 +1,17 @@
-# Láminas F11 · Asistente (parcial)
+# Láminas F11 · Asistente de primer inicio
 
-- [app-80-asistente-bienvenida.jpg](app-80-asistente-bienvenida.jpg)
-- [app-81-asistente-perfil.jpg](app-81-asistente-perfil.jpg)
-- [app-82-asistente-fuentes.jpg](app-82-asistente-fuentes.jpg)
-- [app-83-asistente-sonido.jpg](app-83-asistente-sonido.jpg)
-- [app-84-asistente-apariencia-claro.jpg](app-84-asistente-apariencia-claro.jpg)
-- [app-85-asistente-resumen.jpg](app-85-asistente-resumen.jpg)
+Izquierda: prototipo. Derecha: app en el mismo estado. w0–w5 en claro y oscuro. La referencia oscura del prototipo no está en el repo, se usa la referencia clara a la izquierda. w-resume es la tarjeta de retomar tras Saltar en Sonido.
+
+- [dark-w0.jpg](dark-w0.jpg)
+- [dark-w1.jpg](dark-w1.jpg)
+- [dark-w2.jpg](dark-w2.jpg)
+- [dark-w3.jpg](dark-w3.jpg)
+- [dark-w4.jpg](dark-w4.jpg)
+- [dark-w5.jpg](dark-w5.jpg)
+- [light-w0.jpg](light-w0.jpg)
+- [light-w1.jpg](light-w1.jpg)
+- [light-w2.jpg](light-w2.jpg)
+- [light-w3.jpg](light-w3.jpg)
+- [light-w4.jpg](light-w4.jpg)
+- [light-w5.jpg](light-w5.jpg)
+- [w-resume.jpg](w-resume.jpg)

@@ -47,6 +47,8 @@
     <string name="setup_rg_off_note">Apagado mantiene la ruta bit-perfect.</string>
     <string name="setup_rg_on_note">Volumen parejo entre canciones. Nimbeat procesa la señal, así que deja de ser bit-perfect.</string>
     <string name="setup_sound_more">Salidas, modos del DAC, DSD y el ecualizador están en Tú › Sonido.</string>
+    <string name="setup_usb_mode">Modo USB</string>
+    <string name="setup_volume_mode">Volumen</string>
     <string name="setup_look_title">A tu gusto</string>
     <string name="setup_theme">Tema</string>
     <string name="setup_theme_system">Sistema</string>
