@@ -71,13 +71,16 @@ fun SetupWizard(library: Library, player: Player, ui: UiSettings, onAddSources: 
     AmbientBackground(Modifier.fillMaxSize().testTag("setup")) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (step in 1 until LAST) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.setup_step_of, step, LAST - 1), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.weight(1f))
+                val name = stringResource(when (step) { 1 -> R.string.setup_profile; 2 -> R.string.setup_sources; 3 -> R.string.setup_sound; else -> R.string.setup_look })
+                Text(stringResource(R.string.setup_step_of_named, step, LAST - 1, name), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.weight(1f))
                 TextAction(stringResource(R.string.setup_skip), ui::pauseSetup, color = Nb.text)
             }
-            if (step in 1 until LAST) LinearProgressIndicator(
-                progress = { step / (LAST - 1).toFloat() }, color = Nb.text, trackColor = Nb.line,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
-            )
+            if (step in 1 until LAST) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(LAST - 1) { i ->
+                    Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (i < step) Nb.text else Nb.line))
+                }
+            }
             AnimatedContent(step, Modifier.weight(1f), transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }, label = "step") { s ->
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
@@ -138,10 +141,20 @@ private fun ProfileStep(player: Player, ui: UiSettings) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(stringResource(if (p == ListenerProfile.AUDIOPHILE) R.string.setup_audiophile else R.string.setup_essential),
-                fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            Text(stringResource(if (p == ListenerProfile.AUDIOPHILE) R.string.setup_audiophile_body else R.string.setup_essential_body),
-                fontSize = 14.sp, lineHeight = 20.sp, color = Nb.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(22.dp).border(2.dp, if (on) Nb.text else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
+                    if (on) Box(Modifier.size(11.dp).background(Nb.text, CircleShape))
+                }
+                Text(stringResource(if (p == ListenerProfile.AUDIOPHILE) R.string.setup_audiophile else R.string.setup_essential),
+                    fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            }
+            val body = stringResource(if (p == ListenerProfile.AUDIOPHILE) R.string.setup_audiophile_body else R.string.setup_essential_body)
+            body.split(". ").map { it.trimEnd('.') }.filter { it.isNotBlank() }.forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("•", fontSize = 14.sp, color = Nb.muted)
+                    Text(line, fontSize = 14.sp, lineHeight = 20.sp, color = Nb.muted)
+                }
+            }
             if (p == suggested) Text(stringResource(if (dac) R.string.setup_suggested_dac else R.string.setup_suggested),
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.good)
         }
@@ -234,18 +247,23 @@ private fun Summary(library: Library, player: Player, ui: UiSettings) {
         else -> R.string.setup_rg_album
     }
     val theme = when (ui.themeMode) { ThemeMode.SYSTEM -> R.string.setup_theme_system; ThemeMode.LIGHT -> R.string.setup_theme_light; ThemeMode.DARK -> R.string.setup_theme_dark }
-    SummaryRow(stringResource(R.string.setup_profile),
-        stringResource(if (ui.profile == ListenerProfile.ESSENTIAL) R.string.setup_essential else R.string.setup_audiophile)) { ui.changeSetupStep(1) }
-    SummaryRow(stringResource(R.string.setup_sources),
-        if (sources.isEmpty()) stringResource(R.string.setup_sources_none) else stringResource(R.string.setup_sources_count, sources.size)) { ui.changeSetupStep(2) }
-    SummaryRow(stringResource(R.string.setup_sound), "ReplayGain: " + stringResource(rg)) { ui.changeSetupStep(3) }
-    SummaryRow(stringResource(R.string.setup_look), stringResource(theme) + " · " + Nb.palette.name) { ui.changeSetupStep(4) }
+    app.nimbeat.ui.components.GlassGroup {
+        SummaryRow(stringResource(R.string.setup_profile),
+            stringResource(if (ui.profile == ListenerProfile.ESSENTIAL) R.string.setup_essential else R.string.setup_audiophile)) { ui.changeSetupStep(1) }
+        app.nimbeat.ui.components.GroupDivider()
+        SummaryRow(stringResource(R.string.setup_sources),
+            if (sources.isEmpty()) stringResource(R.string.setup_sources_none) else stringResource(R.string.setup_sources_count, sources.size)) { ui.changeSetupStep(2) }
+        app.nimbeat.ui.components.GroupDivider()
+        SummaryRow(stringResource(R.string.setup_sound), "ReplayGain: " + stringResource(rg)) { ui.changeSetupStep(3) }
+        app.nimbeat.ui.components.GroupDivider()
+        SummaryRow(stringResource(R.string.setup_look), stringResource(theme) + " · " + Nb.palette.name) { ui.changeSetupStep(4) }
+    }
 }
 
 @Composable
 private fun SummaryRow(title: String, value: String, onChange: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.surface.copy(alpha = 0.9f)).padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
