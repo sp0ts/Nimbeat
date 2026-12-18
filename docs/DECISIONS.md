@@ -324,6 +324,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-244 | **F12 en curso: cabeceras de servidor y carpeta de red.** Conectar/reconectar servidor y añadir carpeta de red quitan el paso numérico 01 y usan SubPage con vuelta + título + subtítulo, conservando formularios y flujo de conexión. | 
 | D-245 | **F12 en curso: formularios de servidor y red en GlassGroup.** SettingsServers pasa sus OptionCard a SvcSection (GlassGroup con título, ayuda y contenido) para servidor, Plex y carpeta de red. Se conservan campos, avisos y acciones; serverAndNetworkPages verde. | 
 | D-246 | **F12 en curso: exportaciones M3U en GlassGroup.** Las dos tarjetas de importar playlist (archivo y Dropbox) pasan a M3uSection sobre GlassGroup conservando selector, búsqueda Dropbox, errores y acciones. Compila. | 
+| D-247 | **F12 en curso: código de inicio de sesión Tidal en GlassGroup.** La tarjeta del código de dispositivo pasa a TidalCodeSection sobre GlassGroup conservando código, enlace, copiar, reintentar, error y progreso. Compila. | 
 
 ## Pendientes
 

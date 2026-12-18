@@ -55,6 +55,17 @@ import java.util.Locale
 /** La cuenta de Tidal: sincronización, qué entra, me gusta en las dos direcciones, calidad y quitar. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
+private fun TidalCodeSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
+@Composable
 internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: () -> Unit) {
     val tidal = library.tidal
     val s by tidal.state.collectAsState()
@@ -322,7 +333,7 @@ private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> U
         }
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OptionCard(str(R.string.ts_connect_code), str(R.string.ts_code_body)) {
+        TidalCodeSection(str(R.string.ts_connect_code), str(R.string.ts_code_body)) {
             val l = login
             when {
                 error != null -> {
