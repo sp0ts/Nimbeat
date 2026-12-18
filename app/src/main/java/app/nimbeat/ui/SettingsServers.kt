@@ -101,7 +101,7 @@ internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?
             }
         }
     }
-    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.srv_connect_server), onBack, step = "01", stepColor = Nb.server,
+    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.srv_connect_server), onBack,
         subtitle = str(R.string.srv_connect_body)) {
         if (existing == null) item {
             Segmented(listOf("Navidrome / Subsonic", "Jellyfin", "Plex"), SERVER_KINDS.indexOf(kind), { kind = SERVER_KINDS[it]; result = null },
@@ -276,7 +276,7 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
         }
     }
     val reset = { base = null; listing = null; rel = ""; error = null }
-    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.net_folder), onBack, step = "01", stepColor = Nb.network,
+    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.net_folder), onBack,
         subtitle = str(R.string.net_folder_body)) {
         if (existing == null) item {
             Segmented(listOf("SMB", "SFTP", "FTP", "WebDAV"), NET_KINDS.indexOf(kind), { kind = NET_KINDS[it]; reset() }, enabled = busy == null)

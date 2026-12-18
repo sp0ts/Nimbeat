@@ -321,6 +321,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-241 | **F12/F13: calidad de descarga anunciada como radio.** `QualityRow` de DownloadUi añade role RadioButton y semantics selected, conservando tamaño, texto y selección. Compila. | 
 | D-242 | **CI estabilizada antes del punto de control 4.** En el commit único 99b9b46: `sources-list` testTag + esperas y `performScrollToNode` en tidalScreens (sin swipe); `ArtistWebTest.sendsUserAgent…` inyecta las cuatro bases al MockWebServer; workflow `setup-gradle` con `cache-read-only: false`. Revisados los demás scrollToNode (listas cortas de ajustes). CI push y PR verdes. | 
 | D-243 | **F12 en curso: cabecera de inicio de sesión Tidal.** TidalLoginPage deja de mostrar el círculo numérico 01 y usa la cabecera limpia de vuelta + título; el resto de la página WebView/código conserva su flujo. Sin lámina nueva todavía. | 
+| D-244 | **F12 en curso: cabeceras de servidor y carpeta de red.** Conectar/reconectar servidor y añadir carpeta de red quitan el paso numérico 01 y usan SubPage con vuelta + título + subtítulo, conservando formularios y flujo de conexión. | 
 
 ## Pendientes
 
