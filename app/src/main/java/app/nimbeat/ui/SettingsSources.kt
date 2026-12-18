@@ -87,12 +87,15 @@ internal fun SubPage(
 
 // ---------------------------------------------------------------- 01 Fuentes y cuentas
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPage) -> Unit) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val totalSongs by remember { library.dao.trackCount() }.collectAsState(0)
     val duplicated by remember { library.dao.duplicateTrackCount() }.collectAsState(0)
     val scans by library.scans.collectAsState()
     val login by library.dropbox.state.collectAsState()
+    var addOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) library.addLocalFolder(uri)
@@ -123,9 +126,9 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
     }
     // "+" fijo en la cabecera (D-163, Y-4): lleva a las formas de agregar, que siguen al final de la lista.
     SubPage(str(R.string.you_sources_title), onBack,
-        subtitle = str(R.string.sources_header_counts, thousands(sources.sumOf { it.files }), thousands(duplicated)),
+        subtitle = str(R.string.sources_header_counts, thousands(totalSongs), thousands(duplicated)),
         subtitleUnderHeader = true,
-        state = list, action = { IconTap(LineIcons.Plus, str(R.string.sources_add), { scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) } }) }) {
+        state = list, action = { app.nimbeat.ui.components.IconButton44(LineIcons.Plus, str(R.string.sources_add), { addOpen = true }) }) {
         if (sources.isNotEmpty()) item(key = "cloud") {
             NbCard(padding = 12.dp, spacing = 2.dp) {
                 app.nimbeat.ui.SourceCloud(sources, Modifier.fillMaxWidth().height(116.dp))
@@ -161,21 +164,39 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                 DropboxConnector.State.Idle -> Unit
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                AddButton(str(R.string.sources_add_folder), { picker.launch(null) })
-                AddButton(str(R.string.play_start_dropbox), connectDropbox)
-                if (tidal.available && !tidal.connected) AddButton(str(R.string.sources_connect_tidal), { open(SettingsPage.TidalLogin) })
-                AddButton(str(R.string.sources_connect_server), { open(SettingsPage.ConnectServer()) })
-                AddButton(str(R.string.sources_add_network), { open(SettingsPage.AddNetwork()) })
-                if (login is DropboxConnector.State.Failed) Actions { TextAction(str(R.string.dismiss_notice), { library.dropbox.reset() }) }
-                if (sources.size > 1) Actions { TextAction(str(R.string.sources_refresh_all), { library.scanAll() }) }
-                Text(str(R.string.sources_kinds_note),
-                    fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+    if (addOpen) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { addOpen = false }, containerColor = Nb.sheet) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(str(R.string.sources_add), style = NbType.cardTitle, color = Nb.text)
+            TextAction(str(R.string.cancel), { addOpen = false })
+            Text(str(R.string.sources_kinds_note), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(bottom = 6.dp))
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_folder), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) },
+                trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                onClick = { addOpen = false; picker.launch(null) })
+            app.nimbeat.ui.components.GroupDivider()
+            app.nimbeat.ui.components.ListRow(str(R.string.play_start_dropbox), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
+                trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                onClick = { addOpen = false; connectDropbox() })
+            app.nimbeat.ui.components.GroupDivider()
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_server), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Server) },
+                trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                onClick = { addOpen = false; open(SettingsPage.ConnectServer()) })
+            app.nimbeat.ui.components.GroupDivider()
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_network), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Folder) },
+                trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                onClick = { addOpen = false; open(SettingsPage.AddNetwork()) })
+            if (tidal.available && !tidal.connected) {
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_tidal), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Tidal) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { addOpen = false; open(SettingsPage.TidalLogin) })
             }
+            if (login is DropboxConnector.State.Failed) TextAction(str(R.string.dismiss_notice), { library.dropbox.reset() })
+            if (sources.size > 1) TextAction(str(R.string.sources_refresh_all), { library.scanAll() })
         }
     }
 }
+
 
 private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.phase) {
     ScanState.Phase.LISTING -> str(R.string.scan_listing, scan.done)

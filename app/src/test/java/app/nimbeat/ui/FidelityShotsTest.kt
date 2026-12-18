@@ -488,6 +488,11 @@ class FidelityShotsTest {
                 tap("Sources")
                 waitFor { compose.onAllNodesWithText("Dropbox · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
+            step("$prefix-38-addsrc") {
+                tapDesc("Add a source")
+                waitFor { compose.onAllNodesWithText("Add a source").fetchSemanticsNodes().isNotEmpty() }
+            }
+            tap("Cancel")
             back()
             step("$prefix-31-playing") {
                 tab("Home"); openPlaying()
