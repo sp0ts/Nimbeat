@@ -1,6 +1,6 @@
 # Láminas F12 · Pantallas sin prototipo (parcial)
 
-Capturas de la app actuales; falta pareja clara/oscura para todas y varias pantallas.
+Capturas actualizadas tras la migración F3; falta pareja clara/oscuro para todas y capturas de AutoEQ, login Tidal y licencias.
 
 - [04e-importar.jpg](04e-importar.jpg)
 - [04h-playlist-enlace.jpg](04h-playlist-enlace.jpg)

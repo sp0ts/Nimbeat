@@ -326,6 +326,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-246 | **F12 en curso: exportaciones M3U en GlassGroup.** Las dos tarjetas de importar playlist (archivo y Dropbox) pasan a M3uSection sobre GlassGroup conservando selector, búsqueda Dropbox, errores y acciones. Compila. | 
 | D-247 | **F12 en curso: código de inicio de sesión Tidal en GlassGroup.** La tarjeta del código de dispositivo pasa a TidalCodeSection sobre GlassGroup conservando código, enlace, copiar, reintentar, error y progreso. Compila. | 
 | D-248 | **F12: migración a F3 completada, capturas pendientes de aprobación.** Se revisan las OptionCard restantes: las de pantallas F12 (PlaylistScreens, SettingsServers, TidalSettings) ya pasaron a GlassGroup; las restantes son de pantallas ya aprobadas o Appearance. Se actualiza el plan: F12 pendiente de capturas y aprobación del usuario, no se avanza a F13 como cerrada. F13 sigue con lámina final e inventario I-xx pendientes. | 
+| D-249 | **F12: capturas parciales regeneradas.** AppScreensTest completa con NIMBEAT_SHOTS=1 pasa (suite de pantallas) y actualiza las 15 JPG de etapa-12. El índice sigue marcado parcial: faltan AutoEQ, login Tidal y licencias, y parejas claro/oscuro. No se declara F12 aprobada. | 
 
 ## Pendientes
 
