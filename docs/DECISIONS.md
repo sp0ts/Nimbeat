@@ -277,6 +277,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-198 | **F9 en curso: historial con copias desaparecidas.** `LibraryDao.historyPage` pasa a LEFT JOIN desde plays (fuente sí obligatoria) y `HistoryPlay` admite campos de canción nulos. La fila sin track se atenúa al 50 %, dice «Ya no está en tu biblioteca» y no reproduce ni abre el ⋮; las válidas siguen igual. La prueba inserta una reproducción huérfana y comprueba null en `trackId`, la fila y su texto. | 
 | D-199 | **F9 en curso: primeras láminas.** Se agrega `fidelidad/laminas/etapa-09/` con 11-you y 12-you-sources en claro y oscuro (4 láminas lado a lado). El README las marca como parciales: faltan las capturas de Listening history y del interior de ajustes/Equalizer/DAC que se harán al cerrar F9. | 
 | D-200 | **F9 en curso: Appearance & language con filas compactas.** La página de Apariencia reemplaza las tarjetas grandes de Tema y Teñir con la portada por un GlassGroup de RadioRow (Sistema/Claro/Oscuro) y una ListRow con Toggle F3; la paleta queda bajo su rótulo y con los mismos swatches; Idioma conserva LanguageOption. Prueba `appPagesRender` verde. Las demás páginas interiores siguen pendientes. | 
+| D-201 | **F9 en curso: buscador enlaza al historial.** El índice separa Listening history (abre SettingsPage.History, palabras historial/reciente/listening) de Clear history (sigue abriendo Library para borrar). Las palabras clave anteriores se conservan. | 
 
 ## Pendientes
 
