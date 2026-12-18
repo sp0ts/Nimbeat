@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
@@ -756,7 +757,10 @@ class AppScreensTest {
             scrollTop()
             tap("Fuentes")
             val tidalRow = hasText("Tidal · ", substring = true) and hasClickAction()
-            scrollToNodeOrFail(tidalRow)
+            compose.waitUntil(15000) { idleMain(); compose.onAllNodes(hasTestTag("sources-list")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("sources-list").performScrollToNode(tidalRow)
+            compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tidalRow)[0].performClick()
             compose.waitForIdle()
             see("Cuenta conectada")

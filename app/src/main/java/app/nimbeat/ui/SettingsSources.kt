@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,10 +65,10 @@ import app.nimbeat.library.scan.ScanState
 internal fun SubPage(
     title: String, onBack: () -> Unit, step: String? = null, stepColor: androidx.compose.ui.graphics.Color = Nb.accent,
     subtitle: String? = null, subtitleUnderHeader: Boolean = false, state: androidx.compose.foundation.lazy.LazyListState? = null,
-    action: (@Composable () -> Unit)? = null, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    action: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     LazyColumn(
-        Modifier.fillMaxSize(), state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
+        modifier.fillMaxSize(), state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -111,6 +112,7 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
     val ordered = remember(sources) { sources.sortedByDescending { it.files } }
     SubPage(str(R.string.you_sources_title), onBack,
         subtitle = str(R.string.sources_header_counts, thousands(totalSongs), thousands(duplicated)), subtitleUnderHeader = true,
+        modifier = Modifier.testTag("sources-list"),
         action = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 app.nimbeat.ui.components.IconButton44(LineIcons.Refresh, str(R.string.refresh), { library.scanAll() }, enabled = sources.isNotEmpty())

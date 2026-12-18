@@ -56,6 +56,8 @@ jobs:
           engine/src/test/cpp/run.sh
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       # Los jars android-all de Robolectric se descargan de Maven Central fuera de Gradle; si Maven responde 429,
       # las pruebas ni arrancan. Se guardan entre corridas, ligados a la versión de Compose BOM.
