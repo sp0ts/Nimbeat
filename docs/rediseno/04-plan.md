@@ -33,7 +33,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F5 | Home | Hecha (2026-12-17) |
 | F6 | Library y sus páginas | Hecha (2026-12-17) |
 | F7 | Reproduciendo (punto de control 2) | Hecha y aprobada (2026-12-17) |
-| F8 | Search | Pendiente |
+| F8 | Search | Hecha (2026-12-17) |
 | F9 | You, Ajustes e historial | Pendiente |
 | F10 | Sources (punto de control 3) | Pendiente |
 | F11 | Asistente | Pendiente |
@@ -132,6 +132,15 @@ agarradera y ✕ (arrastre), COMING UP FROM … con candado; calidad, copia y mo
 cada fila. Se aplicaron además las correcciones menores de F6 (número de pista con columna fija, mosaico 2×2
 para Me gusta, «Albums» en oración). Láminas: `fidelidad/laminas/etapa-07/` (31–35, claro y oscuro).
 Decisiones: D-186 a D-192. **F7 aprobada tras la revisión; se avanza a F8.**
+
+**Fidelidad · F8 (2026-12-17).** Search usa `SearchField` de vidrio 48, chips con punto y nombre de la fuente
+(All + las fuentes que existen, filtran), vacío con Recent persistente en `UiSettings` y ayuda; Recent se toca para
+buscar. La tarjeta top-result es más grande (portada/avatar 104, título 22 ExtraBold, botón play 56 con su
+misma acción de antes; para artista usa las canciones de los resultados) y los grupos van con `SectionHeader` en
+oración: Albums con filas de portada 48, año/calidad y punto de fuente; Songs con filas de portada 48, puntos
+de fuente, ⋮, y «See all songs (N)». Search de álbumes también encuentra por artista (`a.artist LIKE`), y el
+resultado de artista se elige si el nombre coincide. El fixture siembra las búsquedas recientes del prototipo.
+Láminas: `fidelidad/laminas/etapa-08/` (09 y 10, claro y oscuro). Decisión: D-193.
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

@@ -396,6 +396,10 @@ class FidelityShotsTest {
         val library = seeded.library
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        ui.clearSearchHistory()
+        ui.rememberSearch("fito")
+        ui.rememberSearch("kind of blue")
+        ui.rememberSearch("cerati")
         val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
         require(album.size == 10)
         val queued = runBlocking {
@@ -469,6 +473,7 @@ class FidelityShotsTest {
                 compose.onNode(hasSetTextAction()).performTextInput("cerati")
                 compose.mainClock.advanceTimeBy(600); compose.waitForIdle()
                 waitFor { compose.onAllNodesWithText("Gustavo Cerati", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("bocanada"), 300)
             }
             step("$prefix-11-you") {

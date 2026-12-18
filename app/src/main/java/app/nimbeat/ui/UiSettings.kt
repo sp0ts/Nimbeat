@@ -42,6 +42,28 @@ class UiSettings(context: Context) {
 
     init { Nb.palette = Palettes.byId(paletteId); Nb.mode = themeMode }
 
+    /** Búsquedas recientes, de la más nueva a la más vieja: consulta y cuándo se hizo. */
+    var recentSearches by mutableStateOf(
+        prefs.getString("recentSearches", "").orEmpty().lines().mapNotNull { line ->
+            val at = line.indexOf('\t').takeIf { it > 0 } ?: return@mapNotNull null
+            line.substring(at + 1) to line.substring(0, at).toLongOrNull().let { it ?: return@mapNotNull null }
+        }
+    )
+        private set
+
+    fun rememberSearch(raw: String) {
+        val q = raw.trim().replace(Regex("\\s+"), " ")
+        if (q.length < 2) return
+        val next = (listOf(q to System.currentTimeMillis()) + recentSearches.filter { it.first != q }).take(12)
+        recentSearches = next
+        prefs.edit().putString("recentSearches", next.joinToString("\n") { "${it.second}\t${it.first}" }).apply()
+    }
+
+    fun clearSearchHistory() {
+        recentSearches = emptyList()
+        prefs.edit().remove("recentSearches").apply()
+    }
+
     /** Perfil elegido en el asistente (D-154); null si nunca se eligió. */
     var profile by mutableStateOf(prefs.getString("profile", null)?.let { runCatching { ListenerProfile.valueOf(it) }.getOrNull() })
         private set

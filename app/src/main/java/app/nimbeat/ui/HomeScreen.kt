@@ -309,12 +309,12 @@ internal fun OutputChip(player: Player, onClick: () -> Unit) {
  * eliges dónde buscar y, en "Todo" o "Tidal", se suman los resultados del catálogo de Tidal.
  */
 @Composable
-fun SearchScreen(library: Library, actions: SongActions) {
+fun SearchScreen(library: Library, actions: SongActions, ui: UiSettings) {
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf<String?>(null) }   // null = todo; si no, un tipo de fuente
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val tidal by library.tidal.state.collectAsState()
-    val kinds = remember(sources) { ALL_KINDS.filter { k -> sources.any { it.kind == k } } }
+    val kinds = remember(sources) { sources.map { it.kind }.distinct() }
     val where = scope?.takeIf { it in kinds }
     val blank = Library.ftsQuery(query).isBlank()
     val songs by remember(query, where) { if (blank) flowOf(emptyList()) else library.search(query, where) }.collectAsState(emptyList())
@@ -331,6 +331,8 @@ fun SearchScreen(library: Library, actions: SongActions) {
         else -> stringResource(R.string.search_in, kindName(where))
     }
     val catalogLabel = stringResource(R.string.search_tidal_catalog)
+    val albumBySearch = remember(albums) { albums.associateBy { it.id } }
+    LaunchedEffect(query) { if (!blank) { kotlinx.coroutines.delay(700); ui.rememberSearch(query) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle(stringResource(R.string.tab_search)) }
         item {
@@ -338,20 +340,37 @@ fun SearchScreen(library: Library, actions: SongActions) {
             // Al abrir Buscar sin texto, el campo toma el foco y aparece el teclado (D-162, S-4).
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
-            SearchField(query, { query = it }, focus = focus, placeholder = when (where) {
+            app.nimbeat.ui.components.SearchField(query, { query = it }, placeholder = when (where) {
                 null -> stringResource(if (tidal.connected) R.string.search_hint_tidal else R.string.search_hint)
                 SourceKind.LOCAL -> stringResource(R.string.search_hint_phone)
                 else -> stringResource(R.string.search_hint_in, kindName(where))
-            })
+            }, focusRequester = focus)
         }
         if (kinds.size > 1) item {
-            Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScopeChip(stringResource(R.string.search_scope_all), null, where == null) { scope = null }
-                kinds.forEach { k -> ScopeChip(kindName(k), k, where == k) { scope = k } }
+            app.nimbeat.ui.components.SourceChips(Modifier.padding(top = 10.dp)) {
+                app.nimbeat.ui.components.Chip(stringResource(R.string.search_scope_all), selected = where == null, onClick = { scope = null })
+                kinds.forEach { k ->
+                    val label = sources.firstOrNull { it.kind == k }?.let { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name.ifBlank { kindName(k) } }
+                        ?: kindName(k)
+                    app.nimbeat.ui.components.Chip(label, selected = where == k, dotColor = kindColor(k), onClick = { scope = k })
+                }
             }
         }
         if (blank) {
-            item { Text(stringResource(R.string.search_tip), fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 14.dp)) }
+            if (ui.recentSearches.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.search_recent), Modifier.padding(top = 14.dp, bottom = 4.dp)) }
+                items(ui.recentSearches, key = { "recent-${it.first}" }) { (text, _) ->
+                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.search_x, text)) { query = text }
+                        .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Nb.glass), contentAlignment = Alignment.Center) {
+                            Icon(LineIcons.Clock, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(text, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            item { Text(stringResource(R.string.search_tip), fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 16.dp)) }
             return@LazyColumn
         }
         val mine = songs.isNotEmpty() || artists.isNotEmpty() || albums.isNotEmpty()
@@ -371,24 +390,26 @@ fun SearchScreen(library: Library, actions: SongActions) {
         val shownArtists = artists.filter { top !is Top.Artist || it.id != top.a.id }
         val shownAlbums = albums.filter { top !is Top.Album || it.id != top.a.id }
         val shownSongs = songs.filter { top !is Top.Song || it.id != top.t.id }
-        // 3 por sección y "Ver todo (N)" (D-162, S-3); se abre en el lugar y vuelve a cerrarse.
         if (shownArtists.isNotEmpty()) {
-            item { SectionLabel(stringResource(R.string.search_section_artists, label)) }
+            item { SectionHeader(stringResource(R.string.artists_title), Modifier.padding(top = 12.dp, bottom = 4.dp),
+                actionLabel = if (shownArtists.size > 3) (if (allArtists) stringResource(R.string.see_less) else stringResource(R.string.see_all_n, shownArtists.size)) else null,
+                onAction = if (shownArtists.size > 3) ({ allArtists = !allArtists }) else null) }
             items(if (allArtists) shownArtists else shownArtists.take(3), key = { "ar${it.id}" }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
-            if (shownArtists.size > 3) item { SeeAllToggle(allArtists, shownArtists.size) { allArtists = !allArtists } }
         }
-        if (shownAlbums.isNotEmpty()) item {
-            SectionLabel(stringResource(R.string.search_section_albums, label))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(shownAlbums, key = { "al${it.id}" }) { a -> Box(Modifier.width(132.dp)) { AlbumTile(a) { actions.open(Page.Album(a.id)) } } }
-            }
+        if (shownAlbums.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.albums_title), Modifier.padding(top = 12.dp, bottom = 4.dp)) }
+            items(shownAlbums, key = { "al${it.id}" }) { a -> SearchAlbumResult(a) { actions.open(Page.Album(a.id)) } }
         }
         if (shownSongs.isNotEmpty()) {
-            item { SectionLabel(label + " · " + pluralStringResource(R.plurals.songs, shownSongs.size, thousands(shownSongs.size))) }
+            item { SectionHeader(stringResource(R.string.songs_title), Modifier.padding(top = 12.dp, bottom = 2.dp),
+                actionLabel = if (shownSongs.size > 3) (if (allSongs) stringResource(R.string.see_less) else stringResource(R.string.see_all_songs_n, shownSongs.size)) else null,
+                onAction = if (shownSongs.size > 3) ({ allSongs = !allSongs }) else null) }
             itemsIndexed(if (allSongs) shownSongs else shownSongs.take(3), key = { _, t -> "t${t.id}" }) { _, t ->
-                TrackLine(t, actions) { actions.play(songs.map { it.id }, songs.indexOf(t), false) }
+                SongLine(searchSongRow(t, albumBySearch[t.albumId]), showAlbum = false, actions = actions, artPath = albumBySearch[t.albumId]?.artPath,
+                    copyColors = searchKinds(albumBySearch[t.albumId]?.kinds), lookup = true) {
+                    actions.play(songs.map { it.id }, songs.indexOf(t), false)
+                }
             }
-            if (shownSongs.size > 3) item { SeeAllToggle(allSongs, shownSongs.size) { allSongs = !allSongs } }
         }
         if (catalogOn) tidalSearchResults(library, catalog, actions, catalogLabel)
     }
@@ -407,13 +428,41 @@ private fun bestMatch(query: String, artists: List<app.nimbeat.library.db.Artist
     artists.firstOrNull { starts(it.name) }?.let { return Top.Artist(it) }
     albums.firstOrNull { starts(it.title) }?.let { return Top.Album(it) }
     songs.firstOrNull { starts(it.title) }?.let { return Top.Song(it) }
+    artists.firstOrNull { app.nimbeat.library.Names.key(it.name).contains(q) }?.let { return Top.Artist(it) }
     return albums.firstOrNull()?.let(Top::Album) ?: songs.firstOrNull()?.let(Top::Song) ?: artists.firstOrNull()?.let(Top::Artist)
+}
+
+private fun searchKinds(kinds: String?): List<androidx.compose.ui.graphics.Color> =
+    ALL_KINDS.filter { it in kinds.orEmpty().split(',') }.map(::kindColor)
+
+private fun searchSongRow(t: app.nimbeat.library.db.TrackEntity, a: app.nimbeat.library.db.AlbumRow?) =
+    app.nimbeat.library.db.SongRow(t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs,
+        a?.rate ?: 0, a?.bits ?: 0, a?.dsd ?: false, true, a?.addedAt ?: 0, a?.formats, a?.kbps ?: 0, cloud = a?.inCloud ?: false)
+
+@Composable
+private fun SearchAlbumResult(a: app.nimbeat.library.db.AlbumRow, onClick: () -> Unit) {
+    val q = qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val sub = listOfNotNull(a.artist.takeIf { it.isNotBlank() }, a.year.takeIf { it > 0 }?.toString(), q?.detail?.replace(",", "."))
+        .joinToString(" · ")
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.open_x, a.title), onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ArtImage(a.artPath, Modifier.size(48.dp), corner = 12.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val colors = searchKinds(a.kinds)
+        if (colors.isNotEmpty()) app.nimbeat.ui.components.CopyDots(colors, label = stringResource(R.string.search_sources))
+    }
 }
 
 @Composable
 private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbeat.library.db.TrackEntity>, albums: List<app.nimbeat.library.db.AlbumRow>) {
     val (title, sub) = when (top) {
-        is Top.Artist -> top.a.name to stringResource(R.string.search_kind_artist) + " · " + pluralStringResource(R.plurals.songs, top.a.tracks, thousands(top.a.tracks))
+        is Top.Artist -> top.a.name to stringResource(R.string.search_kind_artist) + " · " +
+            pluralStringResource(R.plurals.albums, top.a.albums, thousands(top.a.albums)) + " · " +
+            pluralStringResource(R.plurals.songs, top.a.tracks, thousands(top.a.tracks))
         is Top.Album -> top.a.title to stringResource(R.string.search_kind_album) + " · " + top.a.artist
         is Top.Song -> top.t.title to stringResource(R.string.search_kind_song) + " · " + top.t.artist
     }
@@ -424,30 +473,27 @@ private fun TopResultCard(top: Top, actions: SongActions, songs: List<app.nimbea
             is Top.Song -> actions.open(Page.Album(top.t.albumId))
         }
     }
-    NbCard(onClick = open, padding = 12.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    NbCard(onClick = open, padding = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (top) {
-                is Top.Artist -> ArtistAvatar(top.a, 64.dp)
-                is Top.Album -> ArtImage(top.a.artPath, Modifier.size(64.dp), corner = 12.dp)
-                is Top.Song -> ArtImage(albums.firstOrNull { it.id == top.t.albumId }?.artPath, Modifier.size(64.dp), corner = 12.dp)
+                is Top.Artist -> ArtistAvatar(top.a, 104.dp)
+                is Top.Album -> ArtImage(top.a.artPath, Modifier.size(104.dp), corner = 12.dp)
+                is Top.Song -> ArtImage(albums.firstOrNull { it.id == top.t.albumId }?.artPath, Modifier.size(104.dp), corner = 12.dp)
             }
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(sub, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 12.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            // El artista no tiene una acción de "reproducir todo" en la app: se abre (no se inventa una función).
-            if (top !is Top.Artist) {
-                val label = stringResource(R.string.play_item, title)
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Nb.accent)
-                    .clickable(onClickLabel = label) {
-                        when (top) {
-                            is Top.Album -> actions.playAlbums(listOf(top.a.id), false)
-                            is Top.Song -> actions.play(songs.map { it.id }, songs.indexOf(top.t).coerceAtLeast(0), false)
-                            else -> Unit
-                        }
-                    }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                    Icon(TransportIcons.Play, null, tint = Nb.onAccent, modifier = Modifier.size(24.dp))
-                }
+            val label = stringResource(R.string.play_item, title)
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Nb.primary)
+                .clickable(onClickLabel = label) {
+                    when (top) {
+                        is Top.Album -> actions.playAlbums(listOf(top.a.id), false)
+                        is Top.Song -> actions.play(songs.map { it.id }, songs.indexOf(top.t).coerceAtLeast(0), false)
+                        is Top.Artist -> actions.play(songs.map { it.id }, 0, false)
+                    }
+                }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Icon(TransportIcons.Play, null, tint = Nb.onPrimary, modifier = Modifier.size(26.dp))
             }
         }
     }

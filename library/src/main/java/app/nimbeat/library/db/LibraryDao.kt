@@ -253,7 +253,7 @@ interface LibraryDao {
               AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
               GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
     fun searchArtistsIn(pattern: String, kind: String): Flow<List<ArtistRow>>
-    @Query("$ALBUM_SELECT WHERE a.`key` LIKE :pattern GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
+    @Query("$ALBUM_SELECT WHERE (a.`key` LIKE :pattern OR a.artist LIKE :pattern) GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
     fun searchAlbums(pattern: String): Flow<List<AlbumRow>>
 
     // ------------------------------------------------------------------ carpetas (pestaña Carpetas)

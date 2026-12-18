@@ -749,7 +749,7 @@ private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.
 /** Una canción de una lista, con su menú: a continuación, a la cola, ir al álbum. */
 @Composable
 internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false,
-                      artPath: String? = null, copyColors: List<Color> = emptyList(), onClick: () -> Unit) {
+                      artPath: String? = null, copyColors: List<Color> = emptyList(), lookup: Boolean = false, onClick: () -> Unit) {
     val q = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     val sub = if (artPath != null) listOf(s.artist, listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" "))
         .filter { it.isNotBlank() }.joinToString(" · ") else if (showAlbum) "${s.artist} · ${s.album}" else s.artist
@@ -759,7 +759,7 @@ internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, numb
         quality = q,
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
         actions = actions, onClick = onClick, mqa = s.mqa, cloud = s.cloud, offline = s.offline,
-        artPath = artPath, copyColors = copyColors,
+        artPath = artPath, copyColors = copyColors, lookup = lookup,
     )
 }
 

@@ -329,7 +329,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) } }
                 }
-                MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions) }
+            MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions, ui) }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare)
             }
         }
