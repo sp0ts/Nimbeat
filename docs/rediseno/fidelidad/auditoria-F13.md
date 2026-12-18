@@ -25,7 +25,7 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 - [ ] Descripciones TalkBack — pendiente; ya hay labels en IconButton44/IconTap, falta barrido completo.
 - [x] Reducir movimiento respetado — barrido: no hay `rememberInfiniteTransition`, `infiniteRepeatable`, `Animatable` infinita ni animaciones propias del logo. Las transiciones usan `tween`/`animate*AsState` de Compose, que respetan el `MotionDurationScale` del sistema (con animaciones a 0 se resuelven sin transición). Los arrastres de cola solo animan 200 ms al soltar.
 - [x] Animaciones 150–300 ms — revisadas: FastScroller 150/250, Library 150, tema 300, Playing 200, asistente 220/150. Corregido el desplazamiento de letras que usaba 450 ms → 300 ms (LyricsScreens.kt).
-- [ ] Listas largas virtualizadas — pendiente comprobar casos restantes.
+- [ ] Listas largas virtualizadas — **parcial**: barrido de `LazyColumn`/`LazyRow`/`LazyVerticalGrid`: History, Home, Library, Lyrics, Playing, PlaylistScreens, Settings, SettingsSources y TidalScreens usan listas perezosas. History pagina de 100 en 100. Pendiente confirmar cualquier listado largo construido con Column/forEach fuera de esos archivos.
 - [x] Sin desenfoque en listas — barrido: única llamada a `nbGlass`/`hazeEffect` fuera de Theme es el minirreproductor de RootScreen (overlay, no una fila de lista). Haze solo se activa en Android 12+; Android 9–11 usa vidrio sin blur.
 - [ ] Lámina completa claro/oscuro y tablet con riel — pendiente.
 - [ ] Inventario I-xx contra app final — pendiente.

@@ -307,6 +307,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-227 | **F13 en curso: Chip a 44 dp.** La auditoría táctil encuentra `Chip` con mínimo 40 dp; se corrige a 44 dp en el componente F3. Toggle mide 48×48 y RadioRow 52 dp. Queda pendiente el resto de controles y TalkBack/movimiento. | 
 | D-228 | **F13 en curso: reducir movimiento revisado.** Barrido de animaciones: no hay transiciones infinitas ni animaciones propias del logo; `tween`/`animate*AsState` de Compose respetan el MotionDurationScale del sistema. Se marca esa casilla en auditoria-F13.md; siguen pendientes táctiles, TalkBack, listas, inventario y lámina. | 
 | D-229 | **F13 en curso: base del inventario I-xx.** Se crea `docs/rediseno/fidelidad/inventario-F13.md` con la tabla heredada de 01-auditoria.md (I-01 a I-85) para contrastar cada fila con la pantalla final. Estado explícito: pendiente de verificación pantalla por pantalla; no se firma 85/85 todavía. | 
+| D-230 | **F13 en curso: listas perezosas.** Barrido estático: las pantallas de listas largas (History, Home, Library, Lyrics, Playing, PlaylistScreens, Settings, SettingsSources y TidalScreens) usan LazyColumn/LazyRow/LazyVerticalGrid; History llama historyPage por páginas de 100. Queda pendiente confirmar listados largos construidos fuera de esos archivos. | 
 
 ## Pendientes
 
