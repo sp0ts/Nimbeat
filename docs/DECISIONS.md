@@ -318,6 +318,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-238 | **F13: auditoría de contraste cerrada.** Se completan las mediciones de tokens claro/oscuro (texto ≥4,5:1, controles ≥3:1), el ajuste dinámico de color de portada `tintFrom` (accent/bg ≥4,5:1 y onAccent máximo) y la revisión estática de sellos de calidad. Se marca completa en auditoria-F13.md. | 
 | D-239 | **F13 en preparación: lámina final aún incompleta.** Se crea `laminas/etapa-13/README.md` con la hoja de ruta: 116 PNG de AppScreens y 59 de Fidelity (30 claro/27 oscuro), faltan parejas y capturas F12, hoja completa claro/oscuro y tablet con riel. No se publica como lámina final ni se presenta punto de control 4. | 
 | D-240 | **F12 en curso: DirectProbe con GlassGroup.** La página Diagnóstico › Salida directa reemplaza OptionCard por DpSection (GlassGroup + columna) conservando estado, información, Quad DAC, velocidades, intentos, adb y resultados. Prueba directProbePage verde. Sin láminas nuevas todavía. | 
+| D-241 | **F12/F13: calidad de descarga anunciada como radio.** `QualityRow` de DownloadUi añade role RadioButton y semantics selected, conservando tamaño, texto y selección. Compila. | 
 
 ## Pendientes
 
