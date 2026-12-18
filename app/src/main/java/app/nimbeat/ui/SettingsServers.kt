@@ -77,6 +77,17 @@ private fun serverHelp(kind: String) = when (kind) {
 
 /** Ajustes › Fuentes › Conectar un servidor: Navidrome/Subsonic, Jellyfin o Plex. Con [sourceId], vuelve a iniciar sesión. */
 @Composable
+private fun SvcSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
+@Composable
 internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?, onBack: () -> Unit, onDone: () -> Unit) {
     val existing = existingSource(library, sourceId)
     var kind by rememberSaveable { mutableStateOf(kind0 ?: SourceKind.SUBSONIC) }
@@ -113,7 +124,7 @@ internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?
             return@SubPage
         }
         item {
-            OptionCard(str(R.string.srv_server), null) {
+            SvcSection(str(R.string.srv_server), null) {
                 NbTextField(url, { url = it.trim(); result = null }, str(R.string.srv_address_x, serverHint(kind)), mono = true, leading = LineIcons.Server)
                 NbTextField(user, { user = it; result = null }, str(R.string.srv_user))
                 NbTextField(password, { password = it; result = null }, str(R.string.srv_password), password = true)
@@ -172,7 +183,7 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
         error?.let { Banner(it) }
         val list = servers
         when {
-            list != null -> OptionCard(str(R.string.srv_pick), if (list.isEmpty()) str(R.string.srv_plex_none) else str(R.string.srv_plex_order)) {
+            list != null -> SvcSection(str(R.string.srv_pick), if (list.isEmpty()) str(R.string.srv_plex_none) else str(R.string.srv_plex_order)) {
                 list.forEach { s ->
                     Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) {
                         busy = str(R.string.srv_connecting_x, s.name); error = null
@@ -200,7 +211,7 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
                     }
                 }
             }
-            pin != null -> OptionCard(str(R.string.srv_plex_confirm), str(R.string.srv_plex_opened)) {
+            pin != null -> SvcSection(str(R.string.srv_plex_confirm), str(R.string.srv_plex_opened)) {
                 Text(pin!!.code, fontFamily = Mono, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                 Actions {
                     TextAction(str(R.string.srv_open_again), { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pin!!.authUrl))) } }, color = Nb.soft)
@@ -283,7 +294,7 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
         }
         item { Text(netHelp(kind), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp)) }
         item {
-            OptionCard(str(R.string.net_where), null) {
+            SvcSection(str(R.string.net_where), null) {
                 NbTextField(address, { address = it; reset() }, netHint(kind), mono = true, leading = LineIcons.Network)
                 NbTextField(user, { user = it; reset() }, if (kind == SourceKind.SMB) str(R.string.net_user_domain) else str(R.string.srv_user))
                 NbTextField(password, { password = it; reset() }, str(R.string.srv_password), password = true)
@@ -305,7 +316,7 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
         val b = base
         if (l != null && b != null) {
             item {
-                OptionCard(str(R.string.net_music_folder), str(R.string.net_music_folder_body)) {
+                SvcSection(str(R.string.net_music_folder), str(R.string.net_music_folder_body)) {
                     Text(b.child(rel).toString(), fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 2)
                     if (l.second > 0) Text(qty(R.plurals.net_songs_here, l.second, l.second), fontSize = 12.sp, color = Nb.muted)
                     if (rel.isNotEmpty()) Text(str(R.string.net_up), color = Nb.accent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
