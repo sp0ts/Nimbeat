@@ -369,18 +369,15 @@ internal fun AutoEqPage(player: Player, onBack: () -> Unit) {
         item { SearchField(query, { query = it }, str(R.string.eq_autoeq_hint)) }
         status?.let { item { Text(it, fontSize = 13.sp, color = Nb.soft, modifier = Modifier.padding(4.dp)) } }
         items(results, key = { it.path }) { e ->
-            NbCard(onClick = {
-                if (loading != null) return@NbCard
-                loading = e.path
-                scope.launch {
-                    runCatching { auto.load(e) }
-                        .onSuccess { player.addPreset(it); onBack() }
-                        .onFailure { status = str(R.string.eq_fix_failed, e.name, it.message ?: str(R.string.no_connection_lower)) }
-                    loading = null
-                }
-            }, padding = 14.dp, spacing = 2.dp) {
-                Text(e.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                Text(if (loading == e.path) str(R.string.loading) else str(R.string.eq_measured_by, e.source), fontSize = 12.sp, color = Nb.soft)
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(e.name,
+                    secondary = if (loading == e.path) str(R.string.loading) else str(R.string.eq_measured_by, e.source),
+                    trailing = { Text("›", fontSize = 18.sp, color = Nb.muted) },
+                    onClick = { if (loading == null) { loading = e.path; scope.launch {
+                        runCatching { auto.load(e) }.onSuccess { player.addPreset(it); onBack() }
+                            .onFailure { status = str(R.string.eq_fix_failed, e.name, it.message ?: str(R.string.no_connection_lower)) }
+                        loading = null
+                    } } })
             }
         }
     }
