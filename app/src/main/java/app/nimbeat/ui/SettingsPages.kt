@@ -286,20 +286,20 @@ internal fun PlaybackPage(library: app.nimbeat.library.Library, player: Player, 
 
 @Composable
 internal fun EnginePage(onBack: () -> Unit) {
-    SubPage(str(R.string.engine_title), onBack, step = "05", stepColor = Nb.good,
-        subtitle = str(R.string.engine_subtitle)) {
+    SubPage(str(R.string.engine_title), onBack) {
         item {
-            OptionCard(str(R.string.engine_resample), str(R.string.engine_resample_body), badge = str(R.string.automatic)) {}
-        }
-        item {
-            OptionCard(str(R.string.engine_dsd_pcm), str(R.string.engine_dsd_pcm_body), badge = str(R.string.automatic)) {}
-        }
-        item {
-            OptionCard(str(R.string.engine_digital_volume), str(R.string.engine_digital_volume_body), badge = str(R.string.automatic)) {}
-        }
-        item {
-            OptionCard(str(R.string.engine_filter), str(R.string.engine_filter_body), soon = str(R.string.phase_5)) {
-                Segmented(listOf(str(R.string.engine_very_high), str(R.string.engine_linear), str(R.string.engine_minimum)), 0, {})
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.engine_resample), secondary = str(R.string.engine_resample_body),
+                    trailing = { Text(str(R.string.automatic), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.engine_dsd_pcm), secondary = str(R.string.engine_dsd_pcm_body),
+                    trailing = { Text(str(R.string.automatic), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.engine_digital_volume), secondary = str(R.string.engine_digital_volume_body),
+                    trailing = { Text(str(R.string.automatic), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.engine_filter), secondary = str(R.string.engine_filter_body),
+                    trailing = { PhaseTag(str(R.string.phase_5)) })
             }
         }
     }
