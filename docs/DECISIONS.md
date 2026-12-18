@@ -312,6 +312,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-232 | **F13 en curso: contraste dinámico de portada.** Se revisa `CoverColor.tintFrom`: fuerza accent/bg ≥ 4.5:1 subiendo la luminosidad y elige onAccent con mayor contraste entre oscuro y blanco. Sigue pendiente el barrido visual de estados/controles en pantalla. | 
 | D-233 | **F13 en curso: Segmented verificado a 44 dp.** El selector segmentado usa altura 44 dp; se suma a los componentes táciles revisados. La casilla sigue parcial por swatches y controles específicos. | 
 | D-234 | **F13: auditoría de áreas táctiles cerrada.** Swatches de Apariencia y asistente miden 48 dp; Segmented 44, RadioRow 52, Toggle 48×48, IconTap/IconButton44 44×44, TextAction min44, ListRow min56. Se corrigió el único hallazgo: Chip 40→44. Casilla marcada completa en auditoria-F13.md. | 
+| D-235 | **F13 en curso: roles de TalkBack comprobados.** Se confirma que TextAction ya declara Role.Button y Toggle/RadioRow declaran Switch/RadioButton. Se deja registro en la auditoría; sigue pendiente el barrido de gestos sin botón visible. Sin cambios de código. | 
 
 ## Pendientes
 
