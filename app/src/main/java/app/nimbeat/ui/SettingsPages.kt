@@ -303,23 +303,31 @@ private fun LanguageOption() {
 internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
     SubPage(str(R.string.appearance_title), onBack) {
         item {
-            OptionCard(str(R.string.theme), str(R.string.theme_body)) {
-                Segmented(listOf(str(R.string.system), str(R.string.light), str(R.string.dark)), ui.themeMode.ordinal, { ui.changeThemeMode(ThemeMode.entries[it]) })
+            Text(str(R.string.theme), style = NbType.overline, color = Nb.muted, modifier = Modifier.padding(bottom = 4.dp))
+            app.nimbeat.ui.components.GlassGroup {
+                val labels = listOf(str(R.string.system), str(R.string.light), str(R.string.dark))
+                ThemeMode.entries.forEachIndexed { i, mode ->
+                    if (i > 0) app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.RadioRow(labels[i], ui.themeMode == mode, { ui.changeThemeMode(mode) })
+                }
             }
         }
         item {
-            OptionCard(str(R.string.idle_color), str(R.string.idle_color_body)) {
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.cover_color_switch), secondary = str(R.string.cover_color_hint),
+                    trailing = { app.nimbeat.ui.components.Toggle(ui.coverColor, ui::changeCoverColor, label = str(R.string.cover_color_switch)) },
+                    onClick = { ui.changeCoverColor(!ui.coverColor) })
+            }
+        }
+        item {
+            Text(str(R.string.idle_color), style = NbType.overline, color = Nb.muted)
+            Text(str(R.string.idle_color_body), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Palettes.all.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { p -> PaletteSwatch(p, p.id == ui.paletteId, Modifier.weight(1f)) { ui.setPalette(p) } }
                     }
                 }
-            }
-        }
-        item {
-            OptionCard(str(R.string.cover_color), str(R.string.cover_color_body)) {
-                SwitchLine(str(R.string.cover_color_switch), str(R.string.cover_color_hint),
-                    ui.coverColor, ui::changeCoverColor)
             }
         }
         item { LanguageOption() }
