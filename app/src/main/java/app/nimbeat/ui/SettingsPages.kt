@@ -194,58 +194,93 @@ private fun pauseLabels() = mapOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 
 
 @Composable
 internal fun PlaybackPage(library: app.nimbeat.library.Library, player: Player, onBack: () -> Unit) {
-    SubPage(str(R.string.playback_title), onBack, step = "04") {
+    var dialog by remember { mutableStateOf("") }
+    var quality by remember { mutableStateOf(library.preferQuality) }
+    val modeText = when (player.rgMode) {
+        Player.RgMode.OFF -> str(R.string.state_off_lower)
+        Player.RgMode.TRACK -> str(R.string.pb_rg_track)
+        Player.RgMode.ALBUM -> str(R.string.pb_rg_album)
+        Player.RgMode.AUTO -> str(if (player.albumInOrder()) R.string.pb_rg_auto_album else R.string.pb_rg_auto_track)
+    }
+    val untagged = listOf(0.0, -3.0, -6.0, -9.0)
+    val untaggedLabel = { v: Double -> if (v == 0.0) "0 dB" else "−${(-v).toInt()} dB" }
+    val longLabel = { v: Int -> pauseLabels().getValue(v) }
+    val copyLabel = { if (quality) str(R.string.pb_copy_best) else str(R.string.pb_copy_phone) }
+    SubPage(str(R.string.playback_title), onBack) {
         item {
-            OptionCard(str(R.string.gapless), str(R.string.pb_gapless_body), badge = str(R.string.always)) {}
-        }
-        item {
-            val opts = Player.LONG_PAUSE_OPTIONS
-            OptionCard(str(R.string.pb_long_pause), str(R.string.pb_long_pause_body)) {
-                Segmented(opts.map { pauseLabels().getValue(it) }, opts.indexOf(player.longPauseMinutes).coerceAtLeast(0), { player.setLongPause(opts[it]) })
-                if (player.longPauseMinutes == 0) OptionNote(str(R.string.pb_long_pause_never))
-            }
-        }
-        item {
-            OptionCard(str(R.string.pb_other_apps), null) {
-                SwitchLine(str(R.string.pb_pause_other), str(R.string.pb_pause_other_hint),
-                    player.pauseOnOtherApp, player::changePauseOnOtherApp)
-                SwitchLine(str(R.string.pb_resume_call), str(R.string.pb_resume_call_hint),
-                    player.resumeAfterInterruption, player::changeResumeAfterInterruption)
-                SwitchLine(str(R.string.pb_pause_unplug), str(R.string.pb_pause_unplug_hint),
-                    player.pauseOnDisconnect, player::changePauseOnDisconnect)
-            }
-        }
-        item {
-            var quality by remember { mutableStateOf(library.preferQuality) }
-            OptionCard(str(R.string.pb_copy), str(R.string.pb_copy_body)) {
-                Segmented(listOf(str(R.string.pb_copy_phone), str(R.string.pb_copy_best)), if (quality) 1 else 0, { quality = it == 1; library.preferQuality = quality })
-                OptionNote(if (quality) str(R.string.pb_copy_best_note)
-                           else str(R.string.pb_copy_phone_note))
-            }
-        }
-        item {
-            OptionCard(str(R.string.replaygain), str(R.string.pb_rg_body)) {
-                val modes = Player.RgMode.entries
-                Segmented(modes.map { it.label }, player.rgMode.ordinal, { player.changeReplayGain(mode = modes[it]) })
-                OptionNote(when (player.rgMode) {
-                    Player.RgMode.OFF -> str(R.string.pb_rg_off)
-                    Player.RgMode.TRACK -> str(R.string.pb_rg_track)
-                    Player.RgMode.ALBUM -> str(R.string.pb_rg_album)
-                    Player.RgMode.AUTO -> str(if (player.albumInOrder()) R.string.pb_rg_auto_album else R.string.pb_rg_auto_track)
-                })
-                if (player.rgMode != Player.RgMode.OFF) {
-                    Text(str(R.string.pb_rg_untagged), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    val opts = listOf(0.0, -3.0, -6.0, -9.0)
-                    Segmented(opts.map { if (it == 0.0) "0 dB" else "−${(-it).toInt()} dB" }, opts.indexOf(player.rgUntaggedDb).coerceAtLeast(0),
-                        { player.changeReplayGain(untaggedDb = opts[it]) })
-                    SwitchLine(str(R.string.pb_rg_avoid_clip), str(R.string.pb_rg_avoid_clip_hint),
-                        player.rgPreventClip, { player.changeReplayGain(preventClip = it) })
-                    OptionNote(str(R.string.pb_rg_note))
-                }
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.gapless), secondary = str(R.string.pb_gapless_body),
+                    trailing = { app.nimbeat.ui.components.Toggle(true, {}, label = str(R.string.gapless)) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_copy), secondary = copyLabel(),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "copy" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.replaygain), secondary = modeText,
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "rg" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_rg_untagged), secondary = untaggedLabel(player.rgUntaggedDb),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "untagged" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_rg_avoid_clip), secondary = str(R.string.pb_rg_avoid_clip_hint),
+                    trailing = { app.nimbeat.ui.components.Toggle(player.rgPreventClip, { player.changeReplayGain(preventClip = it) }, enabled = player.rgMode != Player.RgMode.OFF, label = str(R.string.pb_rg_avoid_clip)) },
+                    onClick = if (player.rgMode != Player.RgMode.OFF) ({ player.changeReplayGain(preventClip = !player.rgPreventClip) }) else null)
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_other_apps),
+                    secondary = if (player.pauseOnOtherApp) str(R.string.pb_pause_other) else str(R.string.pb_keep_playing),
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "other" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_resume_call),
+                    trailing = { app.nimbeat.ui.components.Toggle(player.resumeAfterInterruption, player::changeResumeAfterInterruption, label = str(R.string.pb_resume_call)) },
+                    onClick = { player.changeResumeAfterInterruption(!player.resumeAfterInterruption) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_pause_unplug),
+                    trailing = { app.nimbeat.ui.components.Toggle(player.pauseOnDisconnect, player::changePauseOnDisconnect, label = str(R.string.pb_pause_unplug)) },
+                    onClick = { player.changePauseOnDisconnect(!player.pauseOnDisconnect) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.pb_long_pause), secondary = str(R.string.pb_long_pause_body),
+                    trailing = { Text(longLabel(player.longPauseMinutes), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text) },
+                    onClick = { dialog = "long" })
             }
         }
     }
+    if (dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
+        title = { Text(str(when (dialog) { "copy" -> R.string.pb_copy; "rg" -> R.string.replaygain; "untagged" -> R.string.pb_rg_untagged; "other" -> R.string.pb_other_apps; else -> R.string.pb_long_pause }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when (dialog) {
+                    "copy" -> {
+                        Text(str(R.string.pb_copy_body), fontSize = 12.sp, color = Nb.soft)
+                        app.nimbeat.ui.components.RadioRow(str(R.string.pb_copy_phone), !quality, { quality = false; library.preferQuality = false; dialog = "" })
+                        app.nimbeat.ui.components.RadioRow(str(R.string.pb_copy_best), quality, { quality = true; library.preferQuality = true; dialog = "" })
+                        OptionNote(if (quality) str(R.string.pb_copy_best_note) else str(R.string.pb_copy_phone_note))
+                    }
+                    "rg" -> {
+                        Text(str(R.string.pb_rg_body), fontSize = 12.sp, color = Nb.soft)
+                        Player.RgMode.entries.forEach { mode -> app.nimbeat.ui.components.RadioRow(mode.label, player.rgMode == mode, { player.changeReplayGain(mode = mode); dialog = "" }) }
+                        OptionNote(modeText)
+                    }
+                    "untagged" -> {
+                        Text(str(R.string.pb_rg_untagged), fontSize = 13.sp, color = Nb.soft)
+                        untagged.forEach { v -> app.nimbeat.ui.components.RadioRow(untaggedLabel(v), player.rgUntaggedDb == v, { player.changeReplayGain(untaggedDb = v); dialog = "" }) }
+                    }
+                    "other" -> {
+                        app.nimbeat.ui.components.RadioRow(str(R.string.pb_pause_other), player.pauseOnOtherApp, { player.changePauseOnOtherApp(true); dialog = "" })
+                        app.nimbeat.ui.components.RadioRow(str(R.string.pb_keep_playing), !player.pauseOnOtherApp, { player.changePauseOnOtherApp(false); dialog = "" })
+                        OptionNote(str(R.string.pb_pause_other_hint))
+                    }
+                    else -> {
+                        Text(str(R.string.pb_long_pause_body), fontSize = 12.sp, color = Nb.soft)
+                        Player.LONG_PAUSE_OPTIONS.forEach { v -> app.nimbeat.ui.components.RadioRow(longLabel(v), player.longPauseMinutes == v, { player.setLongPause(v); dialog = "" }) }
+                        if (player.longPauseMinutes == 0) OptionNote(str(R.string.pb_long_pause_never))
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { dialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
 }
+
 
 // ---------------------------------------------------------------- 05 Motor
 

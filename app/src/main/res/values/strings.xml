@@ -626,6 +626,7 @@
     <string name="pb_long_pause_never">The output stays open while the app is paused. In Exclusive the phone stays awake.</string>
     <string name="pb_other_apps">Other apps and calls</string>
     <string name="pb_pause_other">Pause when another app starts playing</string>
+    <string name="pb_keep_playing">Keep playing</string>
     <string name="pb_pause_other_hint">If off, Nimbeat keeps playing along with the other app.</string>
     <string name="pb_resume_call">Resume after a call</string>
     <string name="pb_resume_call_hint">Also after the assistant or a short video.</string>

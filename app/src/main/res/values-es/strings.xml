@@ -626,6 +626,7 @@
     <string name="pb_long_pause_never">La salida queda abierta mientras la app esté en pausa. En Exclusivo el teléfono sigue despierto.</string>
     <string name="pb_other_apps">Otras apps y llamadas</string>
     <string name="pb_pause_other">Pausar si otra app empieza a sonar</string>
+    <string name="pb_keep_playing">Seguir reproduciendo</string>
     <string name="pb_pause_other_hint">Si se apaga, Nimbeat sigue sonando junto con la otra app.</string>
     <string name="pb_resume_call">Retomar tras una llamada</string>
     <string name="pb_resume_call_hint">También tras el asistente o un video corto.</string>

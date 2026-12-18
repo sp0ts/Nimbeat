@@ -550,6 +550,7 @@ class AppScreensTest {
         scrollToNodeOrFail(rep)
         compose.onAllNodes(rep)[0].performClick()
         compose.waitForIdle()
+        tap("ReplayGain")
         scrollTo("Automático")
         tap("Automático")
         org.junit.Assert.assertEquals(app.nimbeat.player.Player.RgMode.AUTO, player.rgMode)
