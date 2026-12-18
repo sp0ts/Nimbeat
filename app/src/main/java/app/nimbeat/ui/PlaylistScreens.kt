@@ -163,6 +163,17 @@ internal fun groupArts(list: List<PlaylistArt>): Map<Long, List<String>> =
 
 /** Imagen propia, mosaico de 2×2 portadas, una portada sola o la nota de Nimbeat si no hay ninguna. */
 @Composable
+private fun M3uSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
+@Composable
 internal fun PlaylistCover(image: String?, arts: List<String>, modifier: Modifier, corner: Dp = 12.dp, px: Int = 300) {
     val shape = RoundedCornerShape(corner)
     Box(modifier.clip(shape).background(Nb.surface2)) {
@@ -1106,12 +1117,12 @@ internal fun ImportPage(library: Library, initial: String, actions: SongActions,
         }
         item { SectionLabel(str(R.string.pl_file), Modifier.padding(top = 0.dp)) }
         item {
-            OptionCard(str(R.string.pl_m3u), str(R.string.pl_m3u_body)) {
+            M3uSection(str(R.string.pl_m3u), str(R.string.pl_m3u_body)) {
                 Actions { TextAction(str(R.string.pick_file), { picker.launch(arrayOf("*/*")) }, enabled = !state.running) }
             }
         }
         if (sources.any { it.kind == SourceKind.DROPBOX }) item {
-            OptionCard(str(R.string.pl_m3u_dropbox), str(R.string.pl_m3u_dropbox_body)) {
+            M3uSection(str(R.string.pl_m3u_dropbox), str(R.string.pl_m3u_dropbox_body)) {
                 val files = dropboxFiles
                 when {
                     dropboxBusy -> Text(str(R.string.searching), fontSize = 13.sp, color = Nb.soft)
