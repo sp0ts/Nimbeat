@@ -314,6 +314,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-234 | **F13: auditoría de áreas táctiles cerrada.** Swatches de Apariencia y asistente miden 48 dp; Segmented 44, RadioRow 52, Toggle 48×48, IconTap/IconButton44 44×44, TextAction min44, ListRow min56. Se corrigió el único hallazgo: Chip 40→44. Casilla marcada completa en auditoria-F13.md. | 
 | D-235 | **F13 en curso: roles de TalkBack comprobados.** Se confirma que TextAction ya declara Role.Button y Toggle/RadioRow declaran Switch/RadioButton. Se deja registro en la auditoría; sigue pendiente el barrido de gestos sin botón visible. Sin cambios de código. | 
 | D-236 | **F13: corrección táctil del handle de cola y TalkBack de gestos.** El handle de arrastre en QueuePanel medía 28×44; pasa a 44×44 y el Spacer de filas no editables a 44 para no mover el diseño. Se comprueba que tanto ese handle (queue_drag_x) como el de PlaylistScreens (move_x) tienen contentDescription y caja de 44. Se corrige el checklist táctil y se deja TalkBack de gestos verificado. | 
+| D-237 | **F13: listas virtualizadas.** Revisados los usos de LazyColumn/LazyRow/LazyVerticalGrid en los archivos con listados largos; los listados de opciones cortos usan Column. Se marca completa la casilla de listas largas virtualizadas en auditoria-F13.md. | 
 
 ## Pendientes
 
