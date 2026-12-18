@@ -1,4 +1,4 @@
-﻿# Auditoría F13 (preliminar)
+# Auditoría F13 (preliminar)
 
 > Estado: **en curso**, no cierre. Falta completar la revisión de todas las pantallas, las áreas táctiles y TalkBack, y la verificación en APK. No debe interpretarse como aprobación.
 
@@ -23,9 +23,9 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 - [ ] Contraste texto/control en todas las pantallas y clear/dark — medición de tokens hecha; falta pantalla por pantalla.
 - [ ] Áreas táctiles ≥ 44 dp — pendiente de barrido y correcciones.
 - [ ] Descripciones TalkBack — pendiente; ya hay labels en IconButton44/IconTap, falta barrido completo.
-- [ ] Reducir movimiento respetado — pendiente de revisar animaciones y el logo.
-- [ ] Animaciones 150–300 ms — pendiente.
+- [ ] Reducir movimiento respetado — Compose usa MotionDurationScale del sistema para `tween`; pendiente revisar casos con `infiniteTransition`/logo y gestos propios.
+- [x] Animaciones 150–300 ms — revisadas: FastScroller 150/250, Library 150, tema 300, Playing 200, asistente 220/150. Corregido el desplazamiento de letras que usaba 450 ms → 300 ms (LyricsScreens.kt).
 - [ ] Listas largas virtualizadas — pendiente comprobar casos restantes.
-- [ ] Sin desenfoque en listas — pendiente de barrido.
+- [x] Sin desenfoque en listas — barrido: única llamada a `nbGlass`/`hazeEffect` fuera de Theme es el minirreproductor de RootScreen (overlay, no una fila de lista). Haze solo se activa en Android 12+; Android 9–11 usa vidrio sin blur.
 - [ ] Lámina completa claro/oscuro y tablet con riel — pendiente.
 - [ ] Inventario I-xx contra app final — pendiente.

@@ -260,7 +260,7 @@ internal suspend fun LazyListState.centerOn(index: Int) {
     if (find() == null) animateScrollToItem(index)
     val item = find() ?: return
     val mid = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-    animateScrollBy((item.offset + item.size / 2 - mid).toFloat(), tween(450))
+            animateScrollBy((item.offset + item.size / 2 - mid).toFloat(), tween(300))
 }
 
 /** Las líneas se desvanecen arriba y abajo en vez de cortarse en seco. */
