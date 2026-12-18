@@ -21,7 +21,7 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 ## Checklist
 
 - [ ] Contraste texto/control en todas las pantallas y clear/dark — medición de tokens hecha; falta pantalla por pantalla.
-- [ ] Áreas táctiles ≥ 44 dp — pendiente de barrido y correcciones.
+- [ ] Áreas táctiles ≥ 44 dp — **parcial**: revisados los componentes base: `IconTap` 44×44, `IconButton44` 44×44, `TextAction` `heightIn(min=44.dp)`, `ListRow` `heightIn(min=56.dp)` y `Toggle` dentro de fila 56 dp. Pendiente barrido de chips, swatches, selects y controles específicos de pantalla.
 - [ ] Descripciones TalkBack — pendiente; ya hay labels en IconButton44/IconTap, falta barrido completo.
 - [ ] Reducir movimiento respetado — Compose usa MotionDurationScale del sistema para `tween`; pendiente revisar casos con `infiniteTransition`/logo y gestos propios.
 - [x] Animaciones 150–300 ms — revisadas: FastScroller 150/250, Library 150, tema 300, Playing 200, asistente 220/150. Corregido el desplazamiento de letras que usaba 450 ms → 300 ms (LyricsScreens.kt).
