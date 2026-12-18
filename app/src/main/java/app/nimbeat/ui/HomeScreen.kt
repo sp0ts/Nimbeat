@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
@@ -261,6 +262,18 @@ internal fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifie
                 draw(p.first, p.second, 1.11f * kotlin.math.sqrt(s.files.toFloat()), Nb.sourceColor(s))
             }
         }
+        val names = sorted.take(if (sorted.size > 5) 4 else sorted.size).map { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name }
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = 11.dp.toPx()
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            color = if (Nb.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+        }
+        names.forEachIndexed { i, name ->
+            val p = spots[i]
+            drawContext.canvas.nativeCanvas.drawText(name, p.first * sx, p.second * sy - (paint.ascent() + paint.descent()) / 2f, paint)
+        }
+        if (sorted.size > 5) drawContext.canvas.nativeCanvas.drawText("+${sorted.size - 4}", 222f * sx, 108f * sy - (paint.ascent() + paint.descent()) / 2f, paint)
     }
 }
 

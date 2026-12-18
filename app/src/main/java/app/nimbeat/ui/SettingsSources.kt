@@ -12,6 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -105,30 +108,15 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         Unit
     }
-    // Problemas primero (D-163, Y-1): una fuente con error o que pide reconectar sube a su propia sección.
-    val trouble = sources.filter { s -> needsReconnect(s, scans[s.id]) || (scans[s.id]?.running != true &&
-        (scans[s.id]?.phase == ScanState.Phase.ERROR || (scans[s.id] == null && s.lastError != null))) }
-    val rest = sources - trouble.toSet()
-    val local = rest.filter { it.kind == SourceKind.LOCAL }
-    val own = rest.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
-    val cloud = rest.filter { it.kind != SourceKind.LOCAL && it !in own }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val tidal by library.tidal.state.collectAsState()
-    val optionsOf = { s: SourceRow -> if (s.kind == SourceKind.TIDAL) SettingsPage.Tidal else SettingsPage.Source(s.id) }
-    val reconnect = { s: SourceRow ->
-        when (s.kind) {
-            SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
-            in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
-            in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))
-            else -> connectDropbox()
-        }
-    }
-    // "+" fijo en la cabecera (D-163, Y-4): lleva a las formas de agregar, que siguen al final de la lista.
+    val ordered = remember(sources) { sources.sortedByDescending { it.files } }
     SubPage(str(R.string.you_sources_title), onBack,
-        subtitle = str(R.string.sources_header_counts, thousands(totalSongs), thousands(duplicated)),
-        subtitleUnderHeader = true,
-        state = list, action = { app.nimbeat.ui.components.IconButton44(LineIcons.Plus, str(R.string.sources_add), { addOpen = true }) }) {
+        subtitle = str(R.string.sources_header_counts, thousands(totalSongs), thousands(duplicated)), subtitleUnderHeader = true,
+        action = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                app.nimbeat.ui.components.IconButton44(LineIcons.Refresh, str(R.string.refresh), { library.scanAll() }, enabled = sources.isNotEmpty())
+                app.nimbeat.ui.components.IconButton44(LineIcons.Plus, str(R.string.sources_add), { addOpen = true })
+            }
+        }) {
         if (sources.isNotEmpty()) item(key = "cloud") {
             NbCard(padding = 12.dp, spacing = 2.dp) {
                 app.nimbeat.ui.SourceCloud(sources, Modifier.fillMaxWidth().height(116.dp))
@@ -136,14 +124,13 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             }
         }
-        if (trouble.isNotEmpty()) item { SectionLabel(str(R.string.sources_attention), Modifier.padding(top = 0.dp)) }
-        trouble.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) } }
-        if (local.isNotEmpty()) item { SectionLabel(str(R.string.sources_on_phone), Modifier.padding(top = 0.dp)) }
-        local.forEach { s -> item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = connectDropbox) } }
-        if (cloud.isNotEmpty()) item { SectionLabel(str(R.string.sources_cloud), Modifier.padding(top = 0.dp)) }
-        (cloud + own).forEachIndexed { i, s ->
-            if (i == cloud.size) item { SectionLabel(str(R.string.sources_servers), Modifier.padding(top = 0.dp)) }
-            item(key = s.id) { SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) }, onReconnect = { reconnect(s) }) }
+        item(key = "source-list") {
+            app.nimbeat.ui.components.GlassGroup {
+                ordered.forEachIndexed { i, s ->
+                    if (i > 0) app.nimbeat.ui.components.GroupDivider()
+                    SourceListRow(s, scans[s.id], onClick = { open(if (s.kind == SourceKind.TIDAL) SettingsPage.Tidal else SettingsPage.Source(s.id)) })
+                }
+            }
         }
         item {
             when (val l = login) {
@@ -163,40 +150,78 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                 is DropboxConnector.State.Choose -> DropboxFolderDialog(library, l.account)
                 DropboxConnector.State.Idle -> Unit
             }
+            if (login is DropboxConnector.State.Failed) Actions { TextAction(str(R.string.dismiss_notice), { library.dropbox.reset() }) }
         }
     }
     if (addOpen) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { addOpen = false }, containerColor = Nb.sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(str(R.string.sources_add), style = NbType.cardTitle, color = Nb.text)
-            TextAction(str(R.string.cancel), { addOpen = false })
-            Text(str(R.string.sources_kinds_note), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(bottom = 6.dp))
-            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_folder), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) },
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(str(R.string.sources_add), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
+                app.nimbeat.ui.components.IconButton44(LineIcons.Close, str(R.string.close), { addOpen = false }, plain = true)
+            }
+            Text(str(R.string.sources_overlap_note), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(bottom = 6.dp))
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_folder), secondary = str(R.string.sources_add_phone_short),
+                leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) },
                 trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                 onClick = { addOpen = false; picker.launch(null) })
             app.nimbeat.ui.components.GroupDivider()
-            app.nimbeat.ui.components.ListRow(str(R.string.play_start_dropbox), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
+            app.nimbeat.ui.components.ListRow(str(R.string.play_start_dropbox), secondary = str(R.string.sources_add_dropbox_short),
+                leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
                 trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                 onClick = { addOpen = false; connectDropbox() })
             app.nimbeat.ui.components.GroupDivider()
-            app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_server), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Server) },
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_server), secondary = str(R.string.sources_add_server_short),
+                leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Server) },
                 trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                 onClick = { addOpen = false; open(SettingsPage.ConnectServer()) })
             app.nimbeat.ui.components.GroupDivider()
-            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_network), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Folder) },
+            app.nimbeat.ui.components.ListRow(str(R.string.sources_add_network), secondary = str(R.string.sources_add_network_short),
+                leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Folder) },
                 trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                 onClick = { addOpen = false; open(SettingsPage.AddNetwork()) })
-            if (tidal.available && !tidal.connected) {
+            if (tidalAvailable(library)) {
                 app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_tidal), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Tidal) },
+                app.nimbeat.ui.components.ListRow(str(R.string.sources_connect_tidal), secondary = str(R.string.sources_add_tidal_short),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Tidal) },
                     trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
                     onClick = { addOpen = false; open(SettingsPage.TidalLogin) })
             }
-            if (login is DropboxConnector.State.Failed) TextAction(str(R.string.dismiss_notice), { library.dropbox.reset() })
-            if (sources.size > 1) TextAction(str(R.string.sources_refresh_all), { library.scanAll() })
         }
     }
 }
 
+@Composable
+private fun SourceListRow(s: SourceRow, scan: ScanState?, onClick: () -> Unit) {
+    val bad = needsReconnect(s, scan) || scan?.phase == ScanState.Phase.ERROR || (scan == null && s.lastError != null)
+    val busy = scan?.running == true || scan?.phase == ScanState.Phase.LISTING || scan?.phase == ScanState.Phase.READING
+    val color = when { bad -> Nb.danger; busy -> Nb.warn; else -> Nb.good }
+    val status = when {
+        busy || scan?.phase == ScanState.Phase.DONE || bad -> scanStatus(s, scan).ifBlank { s.lastError.orEmpty() }
+        else -> str(R.string.sources_status_ready)
+    }.lineSequence().firstOrNull().orEmpty()
+    val name = when (s.kind) {
+        SourceKind.DROPBOX -> if (s.name.equals("Dropbox", ignoreCase = true)) "Dropbox" else "Dropbox · ${s.label ?: s.name}"
+        SourceKind.TIDAL -> "Tidal"
+        else -> s.label ?: s.name.ifBlank { kindName(s.kind) }
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = name, onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.sourceColor(s)))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("$name · ${thousands(s.files)}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+                Text(status, fontSize = 12.5.sp, color = if (bad) Nb.warn else Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
+    }
+}
+
+private fun tidalAvailable(library: Library): Boolean {
+    // Tidal solo se ofrece si está compilado con credenciales y aún no hay sesión.
+    return library.tidal.state.value.available && !library.tidal.state.value.connected
+}
 
 private fun scanStatus(s: SourceRow, scan: ScanState?): String = when (scan?.phase) {
     ScanState.Phase.LISTING -> str(R.string.scan_listing, scan.done)
@@ -272,74 +297,117 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
     val regrouping by library.regrouping.collectAsState()
     val sample by remember(id) { library.dao.sampleInstance(id) }.collectAsState(null)
     var confirm by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
+    var name by remember(id) { mutableStateOf("") }
     val s = sources?.firstOrNull { it.id == id }
-    if (sources != null && s == null) {   // se quitó: vuelve a la lista
+    if (sources != null && s == null) {
         androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
         return
     }
-    SubPage(when { s == null -> ""; s.kind == SourceKind.LOCAL -> str(R.string.folder); s.kind in SourceKind.NETWORK -> str(R.string.network_folder); else -> kindName(s.kind) },
-        onBack, step = "01", stepColor = s?.let { Nb.sourceColor(it) } ?: Nb.accent) {
+    val title = when { s == null -> ""; s.kind == SourceKind.LOCAL -> str(R.string.folder); s.kind in SourceKind.NETWORK -> str(R.string.network_folder); else -> kindName(s.kind) }
+    val kindSub = when (s?.kind) {
+        SourceKind.LOCAL -> str(R.string.sources_kind_phone)
+        SourceKind.DROPBOX -> str(R.string.sources_kind_cloud)
+        in SourceKind.SERVERS -> str(R.string.sources_kind_server)
+        in SourceKind.NETWORK -> str(R.string.sources_kind_network)
+        else -> ""
+    }
+    SubPage(title, onBack, subtitle = kindSub, subtitleUnderHeader = true) {
         if (s == null) return@SubPage
         val scan = scans[s.id]
         item {
-            NbCard(spacing = 6.dp) {
-                SourceHeading(s)
-                ScanLines(s, scan)
-                Actions {
-                    if (scan?.running == true) TextAction(str(R.string.cancel), { library.cancel(s.id) }) else TextAction(str(R.string.refresh), { library.scan(s.id) })
-                    if (s.kind in SourceKind.SERVERS) TextAction(str(R.string.sources_change_login), { open(SettingsPage.ConnectServer(s.id)) }, color = Nb.soft)
-                    if (s.kind in SourceKind.NETWORK) TextAction(str(R.string.sources_change_login), { open(SettingsPage.AddNetwork(s.id)) }, color = Nb.soft)
+            val bad = needsReconnect(s, scan) || scan?.phase == ScanState.Phase.ERROR || (scan == null && s.lastError != null)
+            val busy = scan?.running == true || scan?.phase == ScanState.Phase.LISTING || scan?.phase == ScanState.Phase.READING
+            val status = if (busy || scan?.phase == ScanState.Phase.DONE || bad) scanStatus(s, scan).ifBlank { s.lastError.orEmpty() } else str(R.string.sources_status_ready)
+            val color = when { bad -> Nb.danger; busy -> Nb.warn; else -> Nb.good }
+            app.nimbeat.ui.components.GlassGroup {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(Nb.sourceColor(s)))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(qty(if (hasNoFolders(s.kind)) R.plurals.songs else R.plurals.files, s.files, thousands(s.files)), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+                            Text(status.lineSequence().firstOrNull().orEmpty(), fontSize = 12.sp, color = Nb.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
-        if (s.kind in SourceKind.SERVERS) item {
-            Text(str(R.string.sources_server_note),
-                fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+        item {
+            app.nimbeat.ui.components.SecondaryButton(
+                if (scan?.running == true) str(R.string.cancel) else str(R.string.source_update_now),
+                { if (scan?.running == true) library.cancel(s.id) else library.scan(s.id) },
+                modifier = Modifier.fillMaxWidth())
         }
-        if (s.kind !in SourceKind.SERVERS) item {
-            Text(str(R.string.sources_options_note),
-                fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-        }
-        item(key = "name" + s.id) {
-            var name by remember(s.id) { mutableStateOf(s.label.orEmpty()) }
-            OptionCard(str(R.string.name), str(R.string.sources_name_body)) {
-                NbTextField(name, { name = it.take(40) }, libraryName(s.copy(label = null)))
-                Actions {
-                    TextAction(str(R.string.save), { library.setLabel(s.id, name.trim().ifEmpty { null }) }, enabled = name.trim() != s.label.orEmpty())
-                    if (s.label != null) TextAction(str(R.string.restore_original), { name = ""; library.setLabel(s.id, null) }, color = Nb.muted)
+        item {
+            app.nimbeat.ui.components.GlassGroup {
+                val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
+                app.nimbeat.ui.components.ListRow(str(R.string.name), secondary = s.label ?: libraryName(s), trailing = chev, onClick = { name = s.label.orEmpty(); dialog = "name" })
+                if (s.kind !in SourceKind.SERVERS) {
+                    app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(str(R.string.sources_organize), secondary = str(if (s.organizeBy == Organize.FOLDERS) R.string.folders else R.string.tags), trailing = chev, onClick = { dialog = "organize" })
+                    app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(str(R.string.cover), secondary = str(if (s.coverFrom == Cover.EMBEDDED) R.string.sources_cover_embedded else R.string.sources_cover_folder), trailing = chev, onClick = { dialog = "cover" })
+                }
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.source_location), secondary = s.root.ifEmpty { "/" })
+                if (s.kind in SourceKind.SERVERS) {
+                    app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(str(R.string.sources_change_login), trailing = chev, onClick = { open(SettingsPage.ConnectServer(s.id)) })
+                }
+                if (s.kind in SourceKind.NETWORK) {
+                    app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(str(R.string.sources_change_login), trailing = chev, onClick = { open(SettingsPage.AddNetwork(s.id)) })
                 }
             }
         }
-        if (s.kind !in SourceKind.SERVERS) item {
-            val byFolders = s.organizeBy == Organize.FOLDERS
-            OptionCard(str(R.string.sources_organize), str(R.string.sources_organize_body)) {
-                Segmented(listOf(str(R.string.tags), str(R.string.folders)), if (byFolders) 1 else 0,
-                    { library.setOrganizeBy(s.id, if (it == 1) Organize.FOLDERS else Organize.TAGS) }, enabled = !regrouping)
-                OptionNote(if (byFolders) str(R.string.sources_by_folders_note)
-                           else str(R.string.sources_by_tags_note))
-                sample?.let { i -> OrganizeExample(i, byFolders) }
-            }
-        }
-        if (s.kind !in SourceKind.SERVERS) item {
-            val embedded = s.coverFrom == Cover.EMBEDDED
-            OptionCard(str(R.string.cover), str(R.string.sources_cover_body)) {
-                Segmented(listOf(str(R.string.sources_cover_folder), str(R.string.sources_cover_embedded)), if (embedded) 1 else 0,
-                    { library.setCoverFrom(s.id, if (it == 1) Cover.EMBEDDED else Cover.FOLDER) }, enabled = scan?.running != true)
-                OptionNote(if (embedded) str(R.string.sources_cover_embedded_note)
-                           else str(R.string.sources_cover_folder_note))
-            }
-        }
+        if (s.kind in SourceKind.SERVERS) item { Text(str(R.string.sources_server_note), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp)) }
         item {
             Column(Modifier.padding(top = 6.dp)) {
                 Actions {
                     TextAction(if (confirm) str(R.string.confirm_remove) else str(R.string.sources_remove), { if (confirm) library.remove(s.id) else confirm = true }, color = Nb.danger)
                     if (confirm) TextAction(str(R.string.no), { confirm = false })
                 }
-                Text(str(R.string.sources_remove_note),
-                    fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                Text(str(R.string.sources_remove_note), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
     }
+    if (s != null && dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
+        title = { Text(str(when (dialog) { "name" -> R.string.name; "organize" -> R.string.sources_organize; else -> R.string.cover }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (dialog) {
+                    "name" -> {
+                        Text(str(R.string.sources_name_body), fontSize = 12.sp, color = Nb.soft)
+                        NbTextField(name, { name = it.take(40) }, libraryName(s.copy(label = null)))
+                        Actions {
+                            TextAction(str(R.string.save), { library.setLabel(s.id, name.trim().ifEmpty { null }); dialog = "" }, enabled = name.trim() != s.label.orEmpty())
+                            if (s.label != null) TextAction(str(R.string.restore_original), { name = ""; library.setLabel(s.id, null) }, color = Nb.muted)
+                        }
+                    }
+                    "organize" -> {
+                        Text(str(R.string.sources_organize_body), fontSize = 12.sp, color = Nb.soft)
+                        val byFolders = s.organizeBy == Organize.FOLDERS
+                        Segmented(listOf(str(R.string.tags), str(R.string.folders)), if (byFolders) 1 else 0,
+                            { library.setOrganizeBy(s.id, if (it == 1) Organize.FOLDERS else Organize.TAGS) }, enabled = !regrouping)
+                        OptionNote(if (byFolders) str(R.string.sources_by_folders_note) else str(R.string.sources_by_tags_note))
+                        sample?.let { i -> OrganizeExample(i, byFolders) }
+                        Text(str(R.string.sources_options_note), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
+                    }
+                    else -> {
+                        Text(str(R.string.sources_cover_body), fontSize = 12.sp, color = Nb.soft)
+                        val embedded = s.coverFrom == Cover.EMBEDDED
+                        Segmented(listOf(str(R.string.sources_cover_folder), str(R.string.sources_cover_embedded)), if (embedded) 1 else 0,
+                            { library.setCoverFrom(s.id, if (it == 1) Cover.EMBEDDED else Cover.FOLDER) }, enabled = scans[s.id]?.running != true)
+                        OptionNote(if (embedded) str(R.string.sources_cover_embedded_note) else str(R.string.sources_cover_folder_note))
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { dialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
 }
 
 /** Elegir la carpeta de música dentro de Dropbox, navegando desde la raíz. */

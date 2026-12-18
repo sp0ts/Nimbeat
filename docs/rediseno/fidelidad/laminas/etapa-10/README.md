@@ -1,4 +1,4 @@
 ﻿# F10 · Sources
 
-Láminas actuales: `12-you-sources` (nube, 4.318 canciones únicas, lista) y `38-addsrc` (hoja Agregar fuente), en claro y oscuro.
-Pendiente de F10: página de fuente (23) y repaso de Tidal.
+`12-you-sources` (lista GlassGroup con punto, Nombre · cantidad y estado; nube con nombres), `38-addsrc` (hoja con descripciones) y `23-srcpage` (acciones y opciones de la fuente) en claro y oscuro.
+Pendiente: repaso y lámina de Tidal.
