@@ -23,7 +23,7 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 - [ ] Contraste texto/control en todas las pantallas y clear/dark — medición de tokens hecha; falta pantalla por pantalla.
 - [ ] Áreas táctiles ≥ 44 dp — **parcial**: revisados los componentes base: `IconTap` 44×44, `IconButton44` 44×44, `TextAction` `heightIn(min=44.dp)`, `ListRow` `heightIn(min=56.dp)`, `Toggle` 48×48 y `RadioRow` 52 dp. **Corregido:** `Chip` tenía `heightIn(min=40.dp)` → 44 dp. Pendiente barrido de swatches, segmentados y controles específicos de pantalla.
 - [ ] Descripciones TalkBack — pendiente; ya hay labels en IconButton44/IconTap, falta barrido completo.
-- [ ] Reducir movimiento respetado — Compose usa MotionDurationScale del sistema para `tween`; pendiente revisar casos con `infiniteTransition`/logo y gestos propios.
+- [x] Reducir movimiento respetado — barrido: no hay `rememberInfiniteTransition`, `infiniteRepeatable`, `Animatable` infinita ni animaciones propias del logo. Las transiciones usan `tween`/`animate*AsState` de Compose, que respetan el `MotionDurationScale` del sistema (con animaciones a 0 se resuelven sin transición). Los arrastres de cola solo animan 200 ms al soltar.
 - [x] Animaciones 150–300 ms — revisadas: FastScroller 150/250, Library 150, tema 300, Playing 200, asistente 220/150. Corregido el desplazamiento de letras que usaba 450 ms → 300 ms (LyricsScreens.kt).
 - [ ] Listas largas virtualizadas — pendiente comprobar casos restantes.
 - [x] Sin desenfoque en listas — barrido: única llamada a `nbGlass`/`hazeEffect` fuera de Theme es el minirreproductor de RootScreen (overlay, no una fila de lista). Haze solo se activa en Android 12+; Android 9–11 usa vidrio sin blur.

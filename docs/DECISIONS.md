@@ -305,6 +305,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-225 | **F13 en curso: duraciones y blur.** Barrido de animaciones: todas las `tween` quedan entre 150 y 300 ms; se corrige el desplazamiento de letras de 450 → 300 ms. Se verifica que `nbGlass`/Haze no se usa en filas de listas, solo en el minirreproductor overlay; Haze solo en Android 12+. Se marca el checklist correspondiente en auditoria-F13.md; el resto (táctil, TalkBack, reduce motion, listas, lámina, inventario) sigue pendiente. | 
 | D-226 | **F13 en curso: área táctil de componentes base.** Auditoría estática parcial: IconTap/IconButton44 miden 44×44 dp, TextAction tiene heightIn min44, ListRow min56 y Toggle va dentro de fila de 56. Pendiente el barrido de chips, swatches, segmentados y controles específicos de pantalla. No es cierre de F13. | 
 | D-227 | **F13 en curso: Chip a 44 dp.** La auditoría táctil encuentra `Chip` con mínimo 40 dp; se corrige a 44 dp en el componente F3. Toggle mide 48×48 y RadioRow 52 dp. Queda pendiente el resto de controles y TalkBack/movimiento. | 
+| D-228 | **F13 en curso: reducir movimiento revisado.** Barrido de animaciones: no hay transiciones infinitas ni animaciones propias del logo; `tween`/`animate*AsState` de Compose respetan el MotionDurationScale del sistema. Se marca esa casilla en auditoria-F13.md; siguen pendientes táctiles, TalkBack, listas, inventario y lámina. | 
 
 ## Pendientes
 
