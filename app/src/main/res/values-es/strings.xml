@@ -1180,6 +1180,7 @@
     <string name="td_syncing">Sincronizando con tu cuenta…</string>
     <string name="td_not_synced">Todavía sin sincronizar</string>
     <string name="settings">Ajustes</string>
+    <string name="settings_breadcrumb">Tú › Ajustes</string>
     <string name="td_in_library">En tu biblioteca</string>
     <string name="td_catalog">Catálogo de Tidal</string>
     <string name="td_add_note">Lo que agregues con + queda en tu biblioteca y como favorito en tu cuenta de Tidal.</string>

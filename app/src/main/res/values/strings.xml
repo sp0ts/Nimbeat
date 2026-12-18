@@ -1180,6 +1180,7 @@
     <string name="td_syncing">Syncing with your account…</string>
     <string name="td_not_synced">Not synced yet</string>
     <string name="settings">Settings</string>
+    <string name="settings_breadcrumb">You › Settings</string>
     <string name="td_in_library">In your library</string>
     <string name="td_catalog">Tidal catalog</string>
     <string name="td_add_note">What you add with + stays in your library and as a favorite in your Tidal account.</string>

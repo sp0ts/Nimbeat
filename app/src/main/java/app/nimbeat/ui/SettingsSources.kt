@@ -68,7 +68,19 @@ internal fun SubPage(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { Column(Modifier.padding(start = 0.dp)) { SubpageHeader(title, onBack, step, stepColor, subtitle, action) } }
+        item {
+            Column(Modifier.padding(start = 0.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    app.nimbeat.ui.components.IconButton44(LineIcons.Back, str(R.string.back), onBack)
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, color = Nb.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    action?.invoke()
+                }
+                Text(str(R.string.settings_breadcrumb), fontSize = 13.sp, color = Nb.muted,
+                    modifier = Modifier.padding(start = 8.dp, top = 2.dp))
+            }
+        }
         content()
     }
 }
