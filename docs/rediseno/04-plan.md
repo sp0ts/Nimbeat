@@ -37,8 +37,8 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F9 | You, Ajustes e historial | Aprobada tras segunda revisión y CI verde (2026-12-18) |
 | F10 | Sources (punto de control 3) | Hecha y aprobada (2026-12-18) |
 | F11 | Asistente | Hecha (2026-12-18), láminas claras/oscuras y estado guardado |
-| F12 | Pantallas sin prototipo | En curso |
-| F13 | Cierre (punto de control 4) | Pendiente |
+| F12 | Pantallas sin prototipo | Migración a componentes F3 hecha; capturas pendientes de aprobación del usuario |
+| F13 | Cierre (punto de control 4) | Auditoría en curso; faltan lámina final completa e inventario I-xx |
 
 ## Cómo probar cada etapa
 
