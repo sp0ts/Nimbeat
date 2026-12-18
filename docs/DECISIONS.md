@@ -319,6 +319,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-239 | **F13 en preparación: lámina final aún incompleta.** Se crea `laminas/etapa-13/README.md` con la hoja de ruta: 116 PNG de AppScreens y 59 de Fidelity (30 claro/27 oscuro), faltan parejas y capturas F12, hoja completa claro/oscuro y tablet con riel. No se publica como lámina final ni se presenta punto de control 4. | 
 | D-240 | **F12 en curso: DirectProbe con GlassGroup.** La página Diagnóstico › Salida directa reemplaza OptionCard por DpSection (GlassGroup + columna) conservando estado, información, Quad DAC, velocidades, intentos, adb y resultados. Prueba directProbePage verde. Sin láminas nuevas todavía. | 
 | D-241 | **F12/F13: calidad de descarga anunciada como radio.** `QualityRow` de DownloadUi añade role RadioButton y semantics selected, conservando tamaño, texto y selección. Compila. | 
+| D-242 | **CI estabilizada antes del punto de control 4.** En el commit único 99b9b46: `sources-list` testTag + esperas y `performScrollToNode` en tidalScreens (sin swipe); `ArtistWebTest.sendsUserAgent…` inyecta las cuatro bases al MockWebServer; workflow `setup-gradle` con `cache-read-only: false`. Revisados los demás scrollToNode (listas cortas de ajustes). CI push y PR verdes. | 
 
 ## Pendientes
 
