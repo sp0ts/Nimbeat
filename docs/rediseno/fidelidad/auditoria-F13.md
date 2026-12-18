@@ -1,0 +1,31 @@
+﻿# Auditoría F13 (preliminar)
+
+> Estado: **en curso**, no cierre. Falta completar la revisión de todas las pantallas, las áreas táctiles y TalkBack, y la verificación en APK. No debe interpretarse como aprobación.
+
+## Contraste WCAG 2.2 AA · tokens principales (calculado sRGB)
+
+| Par | Claro | Oscuro |
+|---|---:|---:|
+| ink / bg | 16,54:1 | 16,70:1 |
+| ink / surface | 17,68:1 | 15,14:1 |
+| soft / bg | 9,52:1 | 12,47:1 |
+| muted / bg | 6,64:1 | 10,10:1 |
+| muted / surface | 7,10:1 | 9,15:1 |
+| good / surface | 6,67:1 | 10,43:1 |
+| warn / surface | 7,92:1 | 10,44:1 |
+| danger / surface | 7,43:1 | 8,69:1 |
+| onInk / ink | 18,11:1 | 16,70:1 |
+
+Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos. **Pendiente:** estados disabled (exentos), texto sobre la malla con portadas reales, chips/lineas sobre glass con alfa, y controles de 3:1 en todos los iconos y bordes.
+
+## Checklist
+
+- [ ] Contraste texto/control en todas las pantallas y clear/dark — medición de tokens hecha; falta pantalla por pantalla.
+- [ ] Áreas táctiles ≥ 44 dp — pendiente de barrido y correcciones.
+- [ ] Descripciones TalkBack — pendiente; ya hay labels en IconButton44/IconTap, falta barrido completo.
+- [ ] Reducir movimiento respetado — pendiente de revisar animaciones y el logo.
+- [ ] Animaciones 150–300 ms — pendiente.
+- [ ] Listas largas virtualizadas — pendiente comprobar casos restantes.
+- [ ] Sin desenfoque en listas — pendiente de barrido.
+- [ ] Lámina completa claro/oscuro y tablet con riel — pendiente.
+- [ ] Inventario I-xx contra app final — pendiente.
