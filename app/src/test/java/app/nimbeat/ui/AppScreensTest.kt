@@ -484,13 +484,13 @@ class AppScreensTest {
 
         // Ajustes: tablero, cadena y cada submenú
         tab("Tú")
-        see("Sonando en".uppercase())
-        see("Del archivo al oído".uppercase())
+        see("Fuentes")
+        see("Reproducción")
         shot("07-ajustes")
-        scrollTo("La app".uppercase())
+        scrollTo("Apariencia e idioma")
         shot("08-ajustes-abajo")
-        scrollToNodeOrFail(hasText("Fuentes y cuentas"))
-        tap("Fuentes y cuentas")
+        scrollToNodeOrFail(hasText("Fuentes"))
+        tap("Fuentes")
         see("Dropbox · Música")
         see("/Musica/Libreria")
         scrollTo("Conectar Dropbox")
@@ -505,7 +505,7 @@ class AppScreensTest {
 
         val pages = listOf(
             "Biblioteca" to "Artistas", "Almacenamiento" to "Caché de lo escuchado", "Reproducción" to "Pausa larga",
-            "Motor" to "Remuestreo", "Salidas" to "Buscar de nuevo",
+            "Avanzado" to "Motor", "Sonido y salidas" to "Buscar de nuevo",
         )
         pages.forEachIndexed { i, (page, inside) ->
             val node = hasText(page) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
@@ -518,10 +518,12 @@ class AppScreensTest {
         }
 
         // Ecualizador (fase 5, D-126): preset, bandas, crossfeed; y ReplayGain en Reproducción.
-        val eqNode = hasText("Ecualizador") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        scrollToNodeOrFail(eqNode)
-        compose.onAllNodes(eqNode)[0].performClick()
+        val soundNode = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        scrollToNodeOrFail(soundNode)
+        compose.onAllNodes(soundNode)[0].performClick()
         compose.waitForIdle()
+        scrollTo("Ecualizador")
+        tap("Abrir ecualizador")
         scrollTo("Presets")
         scrollTo("Más graves")
         tap("Más graves")
@@ -543,6 +545,7 @@ class AppScreensTest {
         scrollTo("Quitar banda")
         shot("14c-ecualizador-parametrico")
         back()
+        back()
         val rep = hasText("Reproducción") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         scrollToNodeOrFail(rep)
         compose.onAllNodes(rep)[0].performClick()
@@ -563,7 +566,7 @@ class AppScreensTest {
                 .setType(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build(), true)
         }
         idleMain()
-        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        val salidas = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
@@ -584,8 +587,8 @@ class AppScreensTest {
         tap("Bluetooth".uppercase())
         back()
 
-        scrollTo("Apariencia")
-        tap("Apariencia")
+        scrollTo("Apariencia e idioma")
+        tap("Apariencia e idioma")
         see("Tema")
         see("Color de reposo")
         tap("Forest")
@@ -595,10 +598,13 @@ class AppScreensTest {
         see("Español")
         tap("Nocturne")
         back()
+        scrollTo("Avanzado")
+        tap("Avanzado")
         scrollTo("Diagnóstico")
         tap("Diagnóstico")
         see("Copiar informe")
         shot("17-diagnostico")
+        back()
         back()
         scrollTo("Acerca de")
         tap("Acerca de")
@@ -738,7 +744,7 @@ class AppScreensTest {
 
             tab("Tú")
             scrollTop()
-            tap("Fuentes y cuentas")
+            tap("Fuentes")
             scrollTo("Tidal")
             tap("Opciones")
             see("Cuenta conectada")
@@ -1205,7 +1211,7 @@ class AppScreensTest {
         val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
-        tap("Fuentes y cuentas")
+        tap("Fuentes")
         scrollTo("Conectar un servidor")
         shot("40-fuentes")
         tap("Conectar un servidor")
@@ -1233,6 +1239,8 @@ class AppScreensTest {
         val ui = UiSettings(compose.activity).apply { finishSetup() }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
+        scrollTo("Avanzado")
+        tap("Avanzado")
         scrollTo("Diagnóstico")
         tap("Diagnóstico")
         scrollTo("Salida directa del teléfono")
@@ -1265,7 +1273,7 @@ class AppScreensTest {
             player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
         }
         tab("Tú")
-        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        val salidas = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
@@ -1299,7 +1307,7 @@ class AppScreensTest {
         }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         tab("Tú")
-        val salidas = hasText("Salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+        val salidas = hasText("Sonido y salidas") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
         scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()

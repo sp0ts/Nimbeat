@@ -69,6 +69,7 @@ sealed interface SettingsPage {
     data object Storage : SettingsPage
     data object Playback : SettingsPage
     data object Engine : SettingsPage
+    data object Advanced : SettingsPage
     data object Outputs : SettingsPage
     data object Equalizer : SettingsPage
     data object AutoEq : SettingsPage
@@ -95,6 +96,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(library, player, back)
         SettingsPage.Engine -> EnginePage(back)
+        SettingsPage.Advanced -> AdvancedPage(back, open)
         SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) })
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
         SettingsPage.AutoEq -> AutoEqPage(player, back)
@@ -167,80 +169,100 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
     val cacheUsed by produceState(0L) { value = library.streamCacheUsed() }
-    val cacheLimit = library.streamCacheLimitMb shl 20
-
+    val monthStart = remember { System.currentTimeMillis() - 30L * 24 * 3600 * 1000 }
+    val plays by remember(monthStart) { library.dao.playCountSince(monthStart) }.collectAsState(0)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
         item { ScreenTitle(stringResource(R.string.tab_you)) }
-        // El perfil del asistente, visible y cambiable sin repetirlo (D-163, Y-3).
-        item { ProfileLine(player, ui) }
-        item { Spacer(Modifier.height(14.dp)); SearchField(query, { query = it }, stringResource(R.string.you_search_hint)) }
-        if (q.isNotBlank()) {
-            item { SectionLabel(stringResource(if (hits.isEmpty()) R.string.no_results else R.string.results)) }
-            items(hits, key = { it.title }) { e ->
-                NbCard(onClick = { open(e.page) }, padding = 14.dp, spacing = 2.dp, modifier = Modifier.padding(bottom = 8.dp)) {
-                    Text(e.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    Text(e.where, fontSize = 12.sp, color = Nb.soft)
+        item { ProfileLine(player, ui); Spacer(Modifier.height(8.dp)) }
+        item {
+            NbCard(onClick = { open(SettingsPage.Sources) }, padding = 14.dp, spacing = 4.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (sources.isNotEmpty()) SourceCloud(sources, Modifier.width(76.dp).height(40.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.you_sources_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        Text(stringResource(R.string.you_connected_songs, sources.size, thousands(count)), fontSize = 13.sp, color = Nb.soft)
+                        Text(stringResource(R.string.you_manage), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Nb.text)
+                    }
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(stringResource(R.string.you_downloaded),
+                    secondary = stringResource(R.string.you_download_detail,
+                        pluralStringResource(R.plurals.songs, usage.files, thousands(usage.files))),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Download) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { open(SettingsPage.Storage) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(stringResource(R.string.lib_history),
+                    secondary = stringResource(R.string.you_history_detail, pluralStringResource(R.plurals.plays, plays, thousands(plays))),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Clock) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { open(SettingsPage.Library) })
+            }
+        }
+        item { Text(stringResource(R.string.settings).uppercase(), style = NbType.overline, color = Nb.muted,
+            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)) }
+        item {
+            app.nimbeat.ui.components.SearchField(query, { query = it },
+                placeholder = stringResource(R.string.you_search_hint), clearLabel = stringResource(R.string.delete))
+        }
+        if (q.isNotBlank()) {
+            item { Text(stringResource(if (hits.isEmpty()) R.string.no_results else R.string.results).uppercase(), style = NbType.overline, color = Nb.muted,
+                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp)) }
+            items(hits, key = { it.title }) { e ->
+                app.nimbeat.ui.components.ListRow(e.title, secondary = e.where, onClick = { open(e.page) })
             }
             return@LazyColumn
         }
         item {
-            Spacer(Modifier.height(14.dp))
-            OutputTile(player) { open(SettingsPage.Outputs) }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile(stringResource(R.string.tab_library), Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Sources) }) {
-                    Text(thousands(count), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text(pluralStringResource(R.plurals.songs_word, count) + " · " + pluralStringResource(R.plurals.sources, sources.size, sources.size), fontSize = 12.sp, color = Nb.soft)
-                }
-                // "Música descargada" arriba (D-163, Y-2); la caché y los límites quedan en 03 Almacenamiento.
-                Tile(stringResource(R.string.you_downloaded), Modifier.weight(1f).fillMaxHeight(), onClick = { open(SettingsPage.Storage) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(if (cacheLimit > 0) cacheUsed.toFloat() / cacheLimit else 0f)
-                        Column {
-                            Text(thousands(usage.files), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                            Text(stringResource(R.string.you_offline_bytes, bytes(usage.bytes)), fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+            app.nimbeat.ui.components.GlassGroup {
+                val groups = listOf(
+                    Triple(R.string.node_playback, R.string.group_playback_sub, SettingsPage.Playback),
+                    Triple(R.string.group_sound_outputs, R.string.group_sound_outputs_sub, SettingsPage.Outputs),
+                    Triple(R.string.tab_library, R.string.group_library_sub, SettingsPage.Library),
+                    Triple(R.string.node_storage, R.string.group_storage_sub, SettingsPage.Storage),
+                    Triple(R.string.panel_lyrics, R.string.group_lyrics_sub, SettingsPage.Lyrics),
+                    Triple(R.string.group_appearance_language, R.string.group_appearance_sub, SettingsPage.Appearance),
+                    Triple(R.string.advanced, R.string.group_advanced_sub, SettingsPage.Advanced),
+                    Triple(R.string.about, R.string.group_about_sub, SettingsPage.About),
+                )
+                val icons = listOf(LineIcons.Play, LineIcons.Eq, LineIcons.Library, LineIcons.Download, LineIcons.Lyrics, LineIcons.Palette, LineIcons.Wrench, LineIcons.Info)
+                groups.forEachIndexed { i, (title, sub, page) ->
+                    if (i > 0) app.nimbeat.ui.components.GroupDivider()
+                    app.nimbeat.ui.components.ListRow(stringResource(title), secondary = stringResource(sub),
+                        leading = { app.nimbeat.ui.components.RowIcon(icons[i]) },
+                        trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                        onClick = { open(page) })
                 }
             }
         }
-        item { SectionLabel(stringResource(R.string.you_chain)) }
+    }
+}
+
+/** Advanced: las herramientas de motor y diagnóstico que antes eran nodos 05 y mosaicos de "La app". */
+@Composable
+private fun AdvancedPage(onBack: () -> Unit, open: (SettingsPage) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+        item { SubpageHeader(stringResource(R.string.advanced), onBack, subtitle = stringResource(R.string.group_advanced_sub)) }
         item {
-            val exclusive = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
-            val addHint = stringResource(R.string.node_sources_hint)
-            val nodes = listOf(
-                Node("01", stringResource(R.string.node_sources), sources.map { kindName(it.kind) }.distinct().joinToString().ifEmpty { addHint }, SettingsPage.Sources),
-                Node("02", stringResource(R.string.tab_library), stringResource(R.string.node_library_hint), SettingsPage.Library),
-                Node("03", stringResource(R.string.node_storage), stringResource(R.string.node_storage_hint, bytes(usage.bytes), bytes(cacheUsed), library.streamCacheLimitMb / 1024), SettingsPage.Storage),
-                Node("04", stringResource(R.string.node_playback), stringResource(R.string.node_playback_hint), SettingsPage.Playback),
-                Node("05", stringResource(R.string.node_engine), stringResource(R.string.node_engine_hint), SettingsPage.Engine, Nb.good),
-                Node("06", stringResource(R.string.panel_eq), eqSummary(player), SettingsPage.Equalizer, if (player.dsp.active) Nb.accent else Nb.good),
-                Node("07", stringResource(R.string.node_outputs), player.target?.let { stringResource(R.string.search_in, player.nameOf(it)) } ?: (player.deviceLabel + if (player.deviceKey != Player.PHONE) " · ${player.output.label}" else ""), SettingsPage.Outputs, Nb.good),
-            )
-            Column { nodes.forEachIndexed { i, n -> ChainNode(n, last = i == nodes.lastIndex, greenLine = i >= 4) { n.page?.let(open) } } }
-        }
-        item { SectionLabel(stringResource(R.string.you_the_app)) }
-        item {
-            val apps = listOf(
-                AppItem(stringResource(R.string.appearance), Nb.palette.name, SettingsPage.Appearance),
-                AppItem(stringResource(R.string.diagnostics), stringResource(R.string.diagnostics_hint), SettingsPage.Diagnostics),
-                AppItem(stringResource(R.string.settings_backup), stringResource(R.string.settings_backup_hint), null),
-                AppItem(stringResource(R.string.about), stringResource(R.string.about_hint, BuildConfig.VERSION_NAME), SettingsPage.About),
-                AppItem(stringResource(R.string.panel_lyrics), lyricsSummary(library), SettingsPage.Lyrics),
-                AppItem("Android Auto", stringResource(R.string.android_auto_hint), null),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                apps.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { a ->
-                            Tile(null, Modifier.weight(1f).alpha(if (a.page == null) 0.6f else 1f), onClick = a.page?.let { p -> { open(p) } }, padding = 12.dp) {
-                                Text(a.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                                Text(a.detail, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+            Spacer(Modifier.height(12.dp))
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(stringResource(R.string.node_engine), secondary = stringResource(R.string.node_engine_hint),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Wrench) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { open(SettingsPage.Engine) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(stringResource(R.string.diagnostics), secondary = stringResource(R.string.diagnostics_hint),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Info) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { open(SettingsPage.Diagnostics) })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(stringResource(R.string.idx_direct_out),
+                    leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
+                    onClick = { open(SettingsPage.DirectProbe) })
             }
         }
     }
@@ -352,8 +374,9 @@ private fun ProfileLine(player: Player, ui: UiSettings) {
     val audiophile = stringResource(R.string.setup_audiophile)
     val essential = stringResource(R.string.setup_essential)
     val name = { p: ListenerProfile -> if (p == ListenerProfile.ESSENTIAL) essential else audiophile }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.profile_named, name(ui.profile ?: ListenerProfile.AUDIOPHILE)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(LineIcons.You, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+        Text(stringResource(R.string.profile_named, name(ui.profile ?: ListenerProfile.AUDIOPHILE)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Nb.muted, modifier = Modifier.weight(1f))
         TextAction(stringResource(R.string.change), { open = true }, color = Nb.text)
     }
     if (open) androidx.compose.material3.AlertDialog(

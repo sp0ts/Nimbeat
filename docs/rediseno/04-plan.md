@@ -34,7 +34,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F6 | Library y sus páginas | Hecha (2026-12-17) |
 | F7 | Reproduciendo (punto de control 2) | Hecha y aprobada (2026-12-17) |
 | F8 | Search | Hecha (2026-12-17) |
-| F9 | You, Ajustes e historial | Pendiente |
+| F9 | You, Ajustes e historial | En curso (2026-12-18) |
 | F10 | Sources (punto de control 3) | Pendiente |
 | F11 | Asistente | Pendiente |
 | F12 | Pantallas sin prototipo | Pendiente |

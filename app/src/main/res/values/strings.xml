@@ -326,6 +326,25 @@
     </plurals>
     <!-- Tú (E9) -->
     <string name="you_search_hint">Find a setting (e.g. DSD, cache, clock)</string>
+    <string name="you_sources_title">Sources</string>
+    <string name="you_connected_songs">%1$d connected · %2$s songs</string>
+    <string name="you_manage">Manage ›</string>
+    <string name="you_download_detail">%1$s · play without internet</string>
+    <string name="you_history_detail">%1$s this month</string>
+    <string name="group_sound_outputs">Sound &amp; outputs</string>
+    <string name="group_appearance_language">Appearance &amp; language</string>
+    <string name="group_playback_sub">Gapless, ReplayGain, which copy plays</string>
+    <string name="group_sound_outputs_sub">Outputs, equalizer, crossfeed</string>
+    <string name="group_library_sub">Artists, duplicates, history</string>
+    <string name="group_storage_sub">Downloads, cache, Wi-Fi only</string>
+    <string name="group_lyrics_sub">Search, Tidal, text size</string>
+    <string name="group_appearance_sub">Theme, palette, language</string>
+    <string name="group_advanced_sub">Engine, diagnostics, direct output</string>
+    <string name="group_about_sub">Version and licenses</string>
+    <plurals name="plays">
+        <item quantity="one">%1$s play</item>
+        <item quantity="other">%1$s plays</item>
+    </plurals>
     <string name="no_results">No results</string>
     <string name="results">Results</string>
     <string name="you_downloaded">Downloaded music</string>

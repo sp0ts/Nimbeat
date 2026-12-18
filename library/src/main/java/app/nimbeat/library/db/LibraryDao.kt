@@ -292,6 +292,7 @@ interface LibraryDao {
     // ------------------------------------------------------------------ historial (fase 3d)
 
     @Insert fun insertPlay(p: PlayEntity)
+    @Query("SELECT COUNT(*) FROM plays WHERE playedAt >= :since") fun playCountSince(since: Long): Flow<Int>
     /** Álbumes escuchados, del más reciente al más antiguo. */
     @Query("""SELECT t.albumId AS albumId, MAX(p.playedAt) AS lastPlayed FROM plays p
               JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location JOIN tracks t ON t.id = i.trackId

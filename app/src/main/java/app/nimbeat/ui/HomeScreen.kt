@@ -234,7 +234,7 @@ private fun SourceCloudCard(sources: List<app.nimbeat.library.db.SourceRow>, tot
 
 /** Los círculos de la nube: el más grande al centro y los demás alrededor; las fuentes muy chicas se juntan en "otras". */
 @Composable
-private fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
+internal fun SourceCloud(sorted: List<app.nimbeat.library.db.SourceRow>, modifier: Modifier) {
     androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = str(R.string.sources_colon) + sorted.joinToString { it.label ?: it.name } }) {
         // Geometría del prototipo en un viewBox 300×152: Dropbox (130,66), NAS (170,104), Phone (186,58), Tidal (92,102),
         // Jellyfin (222,108). Radio = 1,11 × √canciones; con más de cinco todo lo demás se agrupa en el quinto círculo.

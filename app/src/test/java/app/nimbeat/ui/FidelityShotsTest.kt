@@ -479,13 +479,13 @@ class FidelityShotsTest {
             step("$prefix-11-you") {
                 tab("You")
                 waitFor {
-                    compose.onAllNodesWithText("Sources and accounts").fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("4,318").fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("5 sources", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("5 connected", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
             }
             step("$prefix-12-you-sources") {
-                tapAction("Sources and accounts")
+                tap("Sources")
                 waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             back()
