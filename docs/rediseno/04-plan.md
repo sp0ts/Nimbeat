@@ -126,9 +126,9 @@ franja `QualityStrip` de seis nodos; subtítulo técnico y bitrate; transporte c
 Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). La fila
 inferior ya es de tres píldoras de 48 (Lyrics / Up next / Sound) con `PlayerTabs`; la tercera abre por ahora el
 panel EQ anterior. La hoja Sound ya usa tirador, encabezado con todos los ajustes, banner verde de ruta, salidas
-con radio, nota de volumen y toggles de Equalizer/Crossfeed. Falta para F7: Seek con pista 6/pulgar 14, estados
-Letras/Cola/Up next, Ruta de señal y menú. Decisiones: D-186 a D-188. **No está cerrada: es punto de control
-cuando esté.**
+con radio, nota de volumen y toggles de Equalizer/Crossfeed. La portada ya lleva radio 26 y sombra, y el Seek es
+una pista de 6 con pulgar de 14 y tiempo negativo a la derecha. Falta para F7: estados Letras/Cola/Up next, Ruta
+de señal y menú. Decisiones: D-186 a D-189. **No está cerrada: es punto de control cuando esté.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

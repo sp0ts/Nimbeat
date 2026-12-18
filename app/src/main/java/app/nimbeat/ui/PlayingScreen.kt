@@ -4,9 +4,15 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.nimbeat.R
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.selected
@@ -52,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -276,6 +283,7 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
     Box(
         modifier
             .graphicsLayer { translationX = if (still) 0f else dx.value; alpha = 1f - (kotlin.math.abs(dx.value) / (size.width * 1.6f)).coerceIn(0f, 0.5f) }
+            .shadow(18.dp, RoundedCornerShape(26.dp), clip = false)
             .pointerInput(track.uri) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -291,7 +299,7 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
                     onDragCancel = { scope.launch { dx.animateTo(0f) } },
                 ) { change, amount -> change.consume(); scope.launch { dx.snapTo(dx.value + amount) } }
             },
-    ) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 20.dp, px = 900) }
+    ) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 26.dp, px = 900) }
 }
 
 /** El área grande: portada, letras, cola o ecualizador. Los avisos y el volumen van encima. */
@@ -686,19 +694,31 @@ private fun SeekBar(player: Player) {
         ?: player.current?.info?.durationMs?.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0).coerceAtLeast(0.001)
     val position = player.positionSeconds()
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var width by remember { mutableStateOf(0) }
+    val enabled = player.source != null && !player.busy
     val shown = dragging ?: (position / duration).toFloat().coerceIn(0f, 1f)
     Column(Modifier.padding(horizontal = 4.dp)) {
-        Slider(
-            value = shown,
-            onValueChange = { dragging = it },
-            onValueChangeFinished = { dragging?.let { player.seek(it * duration) }; dragging = null },
-            enabled = player.source != null && !player.busy,
-            colors = sliderColors(),
-            modifier = Modifier.height(32.dp),
-        )
+        Canvas(Modifier.fillMaxWidth().height(24.dp).onSizeChanged { width = it.width }
+            .pointerInput(enabled, width, duration) {
+                detectTapGestures { p -> if (enabled && width > 0) player.seek((p.x / width).coerceIn(0f, 1f) * duration) }
+            }
+            .pointerInput(enabled, width, duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { p -> if (enabled && width > 0) dragging = (p.x / width).coerceIn(0f, 1f) },
+                    onDragEnd = { dragging?.let { player.seek(it * duration) }; dragging = null },
+                    onDragCancel = { dragging = null },
+                ) { change, amount -> if (enabled && width > 0) { change.consume(); dragging = ((dragging ?: shown) + amount / width).coerceIn(0f, 1f) } }
+            }
+        ) {
+            val cy = size.height / 2f
+            val r = 3.dp.toPx()
+            drawRoundRect(color = Nb.line, topLeft = Offset(0f, cy - r), size = Size(size.width, r * 2), cornerRadius = CornerRadius(r))
+            drawRoundRect(color = Nb.primary, topLeft = Offset(0f, cy - r), size = Size(size.width * shown, r * 2), cornerRadius = CornerRadius(r))
+            drawCircle(color = Nb.primary, radius = 7.dp.toPx(), center = Offset((size.width * shown).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(Player.time(shown * duration), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
-            Text(Player.time(duration), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
+            Text(Player.time(shown * duration), fontFamily = Mono, fontSize = 13.sp, color = Nb.soft)
+            Text("-" + Player.time((duration - shown * duration).coerceAtLeast(0.0)), fontFamily = Mono, fontSize = 13.sp, color = Nb.soft)
         }
     }
 }
