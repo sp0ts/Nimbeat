@@ -63,12 +63,12 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
     val mqaInfo = counts?.let { (found, left) -> str(R.string.lib_mqa_found, found) + when {
         st?.running == true -> str(R.string.lib_mqa_checking, left); left == 0 -> str(R.string.lib_mqa_all_checked)
         st?.waitingWifi == true -> str(R.string.lib_mqa_waiting_wifi, left); else -> str(R.string.lib_mqa_left, left)
-    } } ?: "…"
+    } } ?: str(R.string.lib_mqa_loading)
     SubPage(str(R.string.library_title), onBack) {
         item {
             app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(str(R.string.lib_settings_per_source), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
-                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = onSources)
+                app.nimbeat.ui.components.ListRow(str(R.string.you_sources_title), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) },
+                    trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "sources" })
                 app.nimbeat.ui.components.GroupDivider()
                 app.nimbeat.ui.components.ListRow(str(R.string.artists_title), secondary = str(if (ui.artistsPerTrack) R.string.lib_artists_track else R.string.lib_artists_album),
                     trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }, onClick = { dialog = "artists" })
@@ -107,10 +107,14 @@ internal fun LibrarySettingsPage(library: app.nimbeat.library.Library, ui: UiSet
     }
     if (dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
         onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
-        title = { Text(str(when (dialog) { "artists" -> R.string.artists_title; "open" -> R.string.lib_on_open; "dup" -> R.string.lib_duplicates; else -> R.string.lib_artist_image }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        title = { Text(str(when (dialog) { "sources" -> R.string.you_sources_title; "artists" -> R.string.artists_title; "open" -> R.string.lib_on_open; "dup" -> R.string.lib_duplicates; else -> R.string.lib_artist_image }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (dialog) {
+                    "sources" -> {
+                        Text(str(R.string.lib_settings_per_source), fontSize = 12.sp, color = Nb.soft)
+                        Actions { TextAction(str(R.string.you_manage), { dialog = ""; onSources() }) }
+                    }
                     "artists" -> {
                         Text(str(R.string.lib_artists_body), fontSize = 12.sp, color = Nb.soft)
                         Segmented(listOf(str(R.string.lib_artists_album), str(R.string.lib_artists_track)), if (ui.artistsPerTrack) 1 else 0, { ui.changeArtistsPerTrack(it == 1) })
@@ -444,6 +448,7 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
             Actions {
                 TextAction(str(R.string.diag_copy), { onCopy(); reportOpen = false })
                 TextAction(str(R.string.share), { onShare(); reportOpen = false })
+                TextAction(str(R.string.close), { reportOpen = false })
             }
         },
     )

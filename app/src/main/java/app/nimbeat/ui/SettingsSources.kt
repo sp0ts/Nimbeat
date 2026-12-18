@@ -159,7 +159,7 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                 Text(str(R.string.sources_add), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
                 app.nimbeat.ui.components.IconButton44(LineIcons.Close, str(R.string.close), { addOpen = false }, plain = true)
             }
-            Text(str(R.string.sources_overlap_note), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(bottom = 6.dp))
+            Text(str(R.string.sources_add_intro), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(bottom = 6.dp))
             app.nimbeat.ui.components.ListRow(str(R.string.sources_add_folder), secondary = str(R.string.sources_add_phone_short),
                 leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) },
                 trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) },
@@ -191,14 +191,29 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
 }
 
 @Composable
-private fun SourceListRow(s: SourceRow, scan: ScanState?, onClick: () -> Unit) {
+private fun sourceState(s: SourceRow, scan: ScanState?): Pair<String, androidx.compose.ui.graphics.Color> {
     val bad = needsReconnect(s, scan) || scan?.phase == ScanState.Phase.ERROR || (scan == null && s.lastError != null)
-    val busy = scan?.running == true || scan?.phase == ScanState.Phase.LISTING || scan?.phase == ScanState.Phase.READING
-    val color = when { bad -> Nb.danger; busy -> Nb.warn; else -> Nb.good }
-    val status = when {
-        busy || scan?.phase == ScanState.Phase.DONE || bad -> scanStatus(s, scan).ifBlank { s.lastError.orEmpty() }
-        else -> str(R.string.sources_status_ready)
-    }.lineSequence().firstOrNull().orEmpty()
+    if (bad) return (scan?.detail ?: s.lastError ?: str(R.string.sources_status_error)).lineSequence().firstOrNull().orEmpty() to Nb.danger
+    if (scan?.running == true || scan?.phase == ScanState.Phase.LISTING || scan?.phase == ScanState.Phase.READING) return scanStatus(s, scan) to Nb.warn
+    if (s.kind in SourceKind.SERVERS) return str(R.string.sources_status_server) to Nb.good
+    if (s.lastScanAt <= 0L) return str(R.string.sources_status_watching) to Nb.good
+    val ageMin = ((System.currentTimeMillis() - s.lastScanAt) / 60_000L).coerceAtLeast(0)
+    val zone = java.time.ZoneId.systemDefault()
+    val date = java.time.Instant.ofEpochMilli(s.lastScanAt).atZone(zone)
+    val now = java.time.LocalDate.now(zone)
+    val text = when {
+        ageMin < 1 -> str(R.string.sources_status_synced_now)
+        ageMin < 60 -> str(R.string.sources_status_synced_minutes, ageMin)
+        date.toLocalDate() == now -> str(R.string.sources_status_updated_today, date.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")))
+        else -> str(R.string.sources_status_updated, date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM")))
+    }
+    return text to Nb.good
+}
+
+@Composable
+private fun SourceListRow(s: SourceRow, scan: ScanState?, onClick: () -> Unit) {
+    val (status, color) = sourceState(s, scan)
+    val bad = color == Nb.danger
     val name = when (s.kind) {
         SourceKind.DROPBOX -> if (s.name.equals("Dropbox", ignoreCase = true)) "Dropbox" else "Dropbox · ${s.label ?: s.name}"
         SourceKind.TIDAL -> "Tidal"
@@ -316,16 +331,14 @@ internal fun SourcePage(library: Library, id: Long, onBack: () -> Unit, open: (S
         if (s == null) return@SubPage
         val scan = scans[s.id]
         item {
-            val bad = needsReconnect(s, scan) || scan?.phase == ScanState.Phase.ERROR || (scan == null && s.lastError != null)
-            val busy = scan?.running == true || scan?.phase == ScanState.Phase.LISTING || scan?.phase == ScanState.Phase.READING
-            val status = if (busy || scan?.phase == ScanState.Phase.DONE || bad) scanStatus(s, scan).ifBlank { s.lastError.orEmpty() } else str(R.string.sources_status_ready)
-            val color = when { bad -> Nb.danger; busy -> Nb.warn; else -> Nb.good }
+            val (status, color) = sourceState(s, scan)
+            val bad = color == Nb.danger
             app.nimbeat.ui.components.GlassGroup {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(Nb.sourceColor(s)))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(qty(if (hasNoFolders(s.kind)) R.plurals.songs else R.plurals.files, s.files, thousands(s.files)), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                        Text(qty(R.plurals.songs, s.files, thousands(s.files)), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(6.dp).clip(CircleShape).background(color))
                             Text(status.lineSequence().firstOrNull().orEmpty(), fontSize = 12.sp, color = Nb.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -124,7 +124,7 @@ private fun HistoryRow(p: HistoryPlay, time: DateTimeFormatter, zone: ZoneId, ac
         }
         app.nimbeat.ui.components.CopyDots(listOf(kindColor(p.sourceKind)), label = p.sourceKind)
         Spacer(Modifier.width(8.dp))
-        Text(time.format(Instant.ofEpochMilli(p.playedAt).atZone(zone)), fontSize = 12.sp, color = Nb.muted, fontFamily = Mono)
+        Text(time.format(Instant.ofEpochMilli(p.playedAt).atZone(zone)), fontSize = 12.sp, color = Nb.muted)
         if (track != null) Box {
             val ids = listOf(track)
             IconTap(LineIcons.More, stringResource(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
