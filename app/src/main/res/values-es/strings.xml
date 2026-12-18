@@ -1261,6 +1261,10 @@
     <string name="step_file_mqa">Archivo · MQA</string>
     <string name="step_decoding">Decodificación</string>
     <string name="step_rate">Frecuencia</string>
+    <string name="step_processing">Procesamiento</string>
+    <string name="path_nothing_applied">Nada aplicado</string>
+    <string name="path_applied_x">Aplicado: %1$s</string>
+    <string name="path_off_x">%1$s están apagados</string>
     <string name="step_process">Proceso · %1$s</string>
     <string name="step_out_android">Salida · Android</string>
     <string name="step_out_bt">Salida · Bluetooth</string>

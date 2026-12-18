@@ -1261,6 +1261,10 @@
     <string name="step_file_mqa">File · MQA</string>
     <string name="step_decoding">Decoding</string>
     <string name="step_rate">Rate</string>
+    <string name="step_processing">Processing</string>
+    <string name="path_nothing_applied">Nothing applied</string>
+    <string name="path_applied_x">Applied: %1$s</string>
+    <string name="path_off_x">%1$s are off</string>
     <string name="step_process">Processing · %1$s</string>
     <string name="step_out_android">Output · Android</string>
     <string name="step_out_bt">Output · Bluetooth</string>

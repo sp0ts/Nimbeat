@@ -32,7 +32,7 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F4 | Barra, riel y minirreproductor (punto de control 1) | Hecha (2026-12-17) · espera aprobación |
 | F5 | Home | Hecha (2026-12-17) |
 | F6 | Library y sus páginas | Hecha (2026-12-17) |
-| F7 | Reproduciendo (punto de control 2) | Hecha (2026-12-17), revisión aplicada |
+| F7 | Reproduciendo (punto de control 2) | Hecha y aprobada (2026-12-17) |
 | F8 | Search | Pendiente |
 | F9 | You, Ajustes e historial | Pendiente |
 | F10 | Sources (punto de control 3) | Pendiente |
@@ -131,7 +131,7 @@ Letras tiene letras sincronizadas propias en el fixture. Up next sigue el protot
 agarradera y ✕ (arrastre), COMING UP FROM … con candado; calidad, copia y mover arriba/abajo están en el ⋮ de
 cada fila. Se aplicaron además las correcciones menores de F6 (número de pista con columna fija, mosaico 2×2
 para Me gusta, «Albums» en oración). Láminas: `fidelidad/laminas/etapa-07/` (31–35, claro y oscuro).
-Decisiones: D-186 a D-191. **Punto de control 2 de nuevo a tu revisión.**
+Decisiones: D-186 a D-192. **F7 aprobada tras la revisión; se avanza a F8.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 

@@ -548,7 +548,7 @@ private fun QueuePanel(player: Player, library: Library) {
 @Composable
 private fun QueueHeading(text: String, lock: Boolean = false, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text.uppercase(), fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp, color = Nb.muted,
+        Text(text.uppercase(), style = NbType.overline, color = Nb.muted,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (lock) Icon(LineIcons.Lock, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
         if (actionLabel != null && onAction != null) TextAction(actionLabel, onAction, color = Nb.soft)
@@ -620,8 +620,11 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
         } else {
             val level = path.level
             val tint = level?.let { toneColor(it.tone) } ?: Nb.muted
+            val good = level?.tone == Player.Tone.GOOD
+            val bannerBg = if (good) Nb.okBg else tint.copy(alpha = .12f)
+            val stepBg = if (good) Nb.okBg else tint.copy(alpha = .14f)
             item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 14.dp),
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bannerBg).padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(LineIcons.Check, null, tint = tint, modifier = Modifier.size(22.dp))
                     Column(Modifier.padding(start = 12.dp)) {
@@ -637,7 +640,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
                     steps.forEachIndexed { i, s ->
                         Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
                             Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.padding(top = 2.dp).size(26.dp).clip(CircleShape).background(tint.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                                Box(Modifier.padding(top = 2.dp).size(26.dp).clip(CircleShape).background(stepBg), contentAlignment = Alignment.Center) {
                                     Text("${i + 1}", fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint)
                                 }
                                 if (i < steps.lastIndex) Box(Modifier.width(2.dp).weight(1f).background(Nb.line))
@@ -645,8 +648,9 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f).padding(bottom = 18.dp)) {
                                 Text(stepName(s.title), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                                Text(s.detail, fontSize = 14.sp, color = Nb.text, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
-                                val note = stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
+                                val processing = s.title == "Motor"
+                                Text(if (processing) processingMain(player) else s.detail, fontSize = 14.sp, color = Nb.text, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
+                                val note = if (processing) processingNote(player, s.detail) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
                                 if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                         }
@@ -673,10 +677,31 @@ private fun stageExplanation(title: String): Int? = when (title) {
     "Fuente" -> R.string.path_note_source
     "Origen" -> R.string.path_note_file
     "Decodificador" -> R.string.path_note_decode
-    "Motor" -> R.string.path_note_rate
     "Volumen" -> R.string.path_note_volume
     "Salida" -> R.string.path_note_output
     else -> null
+}
+
+@Composable
+private fun processingMain(player: Player): String {
+    val d = player.dsp
+    val active = buildList {
+        if (d.eqActive) add(str(R.string.equalizer))
+        if (d.crossfeed > 0) add(str(R.string.crossfeed))
+        if (player.rgMode != Player.RgMode.OFF) add(str(R.string.replaygain))
+    }
+    return if (active.isEmpty()) str(R.string.path_nothing_applied) else str(R.string.path_applied_x, active.joinToString(", "))
+}
+
+@Composable
+private fun processingNote(player: Player, rate: String): String {
+    val d = player.dsp
+    val off = buildList {
+        if (!d.eqActive) add(str(R.string.equalizer))
+        if (d.crossfeed == 0) add(str(R.string.crossfeed))
+        if (player.rgMode == Player.RgMode.OFF) add(str(R.string.replaygain))
+    }
+    return listOfNotNull(if (off.isEmpty()) null else str(R.string.path_off_x, off.joinToString(", ")), rate).joinToString(" · ")
 }
 
 /**
@@ -867,7 +892,7 @@ internal fun stepName(title: String) = when (title) {
     "Origen" -> str(R.string.step_file)
     "MQA" -> str(R.string.step_file_mqa)
     "Decodificador" -> str(R.string.step_decoding)
-    "Motor" -> str(R.string.step_rate)
+    "Motor" -> str(R.string.step_processing)
     "ReplayGain", "Ecualizador", "Crossfeed", "Balance" -> str(R.string.step_process, stageTitle(title))
     "Android" -> str(R.string.step_out_android)
     "Bluetooth" -> str(R.string.step_out_bt)

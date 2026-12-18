@@ -110,7 +110,7 @@ private fun sectionsOf(player: Player): List<OutSection> {
     }
     return listOf(
         OutSection("usb", str(R.string.out_usb_dac), local(Player.LocalKind.USB, LineIcons.Dac)),
-        OutSection("bt", "Bluetooth", local(Player.LocalKind.BLUETOOTH, LineIcons.Volume)),
+        OutSection("bt", "Bluetooth", local(Player.LocalKind.BLUETOOTH, LineIcons.Bluetooth)),
         OutSection("wired", str(R.string.out_wired), local(Player.LocalKind.WIRED, LineIcons.Volume)),
         OutSection("speaker", str(R.string.out_speaker), local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
         OutSection("net", str(R.string.out_network), net),
@@ -589,9 +589,9 @@ private fun PickerRow(icon: ImageVector, name: String, detail: String, on: Boole
         }
         when {
             busy -> CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
-            on -> Box(Modifier.size(20.dp).border(2.dp, Nb.accent, CircleShape).padding(5.dp).background(Nb.accent, CircleShape)
-                .semantics { contentDescription = str(R.string.selected) })
-            else -> Box(Modifier.size(20.dp).border(1.5.dp, Nb.line, CircleShape))
+            else -> Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) Nb.ink else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
+                if (on) Box(Modifier.size(11.dp).background(Nb.ink, CircleShape).semantics { contentDescription = str(R.string.selected) })
+            }
         }
     }
 }
