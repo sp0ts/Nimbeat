@@ -456,7 +456,6 @@ class FidelityShotsTest {
             }
             back()
             step("$prefix-34-sound-sheet") {
-                tap("Up next")
                 compose.onAllNodes(hasContentDescription("Sound", substring = true) and hasClickAction())[0]
                     .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 compose.waitForIdle()

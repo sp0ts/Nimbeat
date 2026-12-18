@@ -427,6 +427,9 @@
     <string name="save">Guardar</string>
     <string name="close">Cerrar</string>
     <string name="sound">Sonido</string>
+    <string name="sound_all_settings">Todos los ajustes de sonido ›</string>
+    <string name="sound_path_link">Ruta ›</string>
+    <string name="sound_volume_note">El volumen se controla en el mando de %1$s</string>
     <string name="signal_path_link">Ruta de señal ›</string>
     <string name="equalizer_link">Ecualizador ›</string>
     <string name="output_settings_link">Ajustes de salidas ›</string>

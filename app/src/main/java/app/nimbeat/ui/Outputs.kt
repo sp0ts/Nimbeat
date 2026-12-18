@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -519,34 +520,34 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(Nb.surface)
+            Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Nb.sheet)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding().heightIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .navigationBarsPadding().heightIn(max = 650.dp).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 2.dp).width(36.dp).height(4.dp).background(Nb.line, RoundedCornerShape(2.dp)))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(str(R.string.sound), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
-                IconTap(LineIcons.Close, str(R.string.close), onDismiss, tint = Nb.soft)
+                TextAction(str(R.string.sound_all_settings), onSettings, color = Nb.soft)
             }
-            // Hoja de Sonido (D-153): cómo llega la música ahora, a un toque desde cualquier pantalla.
-            player.path?.level?.let { level ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(10.dp).background(toneColor(level.tone), CircleShape))
-                    Column(Modifier.weight(1f)) {
-                        Text(level.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                        player.path?.note?.let { Text(it, fontSize = 12.sp, color = Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            val level = player.path?.level
+            if (level != null) {
+                val tint = toneColor(level.tone)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = .12f))
+                    .clickable(enabled = onSignalPath != null) { onSignalPath?.invoke() }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(LineIcons.Check, null, tint = tint, modifier = Modifier.size(20.dp))
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(level.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = tint)
+                        val steps = player.path?.stages?.size?.let { it + 1 }
+                        if (steps != null) Text(pathSummary(steps, level), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
                     }
+                    if (onSignalPath != null) Text(str(R.string.sound_path_link), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = tint)
                 }
             }
-            if (onSignalPath != null || onEqualizer != null) Actions {
-                onSignalPath?.let { TextAction(str(R.string.signal_path_link), it) }
-                onEqualizer?.let { TextAction(str(R.string.equalizer_link), it) }
-            }
-            SectionLabel(str(R.string.play_on))
             sectionsOf(player).forEach { sec ->
                 val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
-                if (sec.id == "net") SectionLabel(str(R.string.out_network), Modifier.padding(top = 0.dp))
-                else if (items.isEmpty()) return@forEach
+                if (sec.id == "net") SectionLabel(str(R.string.out_network), Modifier.padding(top = 4.dp))
                 items.forEach { i ->
                     val remote = sec.id == "net"
                     PickerRow(i.icon, i.name, if (remote) i.detail else if (i.live) str(R.string.out_kind_playing_here, sec.title) else sec.title, on = i.live,
@@ -557,28 +558,37 @@ internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () 
                 }
             }
             NetworkLine(player)
-            Actions { TextAction(str(R.string.output_settings_link), onSettings) }
+            val outName = liveOutput(player).first
+            if (outName.isNotBlank()) Text(str(R.string.sound_volume_note, outName), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(start = 4.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
+            val dsp = player.dsp
+            SwitchLine(str(R.string.equalizer), app.nimbeat.player.Eq.label(dsp.preset.name), dsp.eqOn, { player.updateDsp(dsp.copy(eqOn = it)) })
+            SwitchLine(str(R.string.crossfeed), app.nimbeat.player.Eq.CROSSFEED.getOrElse(dsp.crossfeed) { "" }, dsp.crossfeed > 0,
+                { player.updateDsp(dsp.copy(crossfeed = if (it) 2 else 0)) })
+            if (onEqualizer != null) TextAction(str(R.string.equalizer_link), onEqualizer)
         }
     }
 }
 
 @Composable
 private fun PickerRow(icon: ImageVector, name: String, detail: String, on: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (on) Nb.surface2 else Color.Transparent, shape)
+        Modifier.fillMaxWidth().clip(shape)
             .clickable(role = Role.RadioButton, onClickLabel = str(R.string.play_on_x, name), onClick = onClick).semantics { selected = on }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, null, tint = if (on) Nb.accent else Nb.soft, modifier = Modifier.size(24.dp))
+        Icon(icon, null, tint = if (on) Nb.text else Nb.soft, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         when {
             busy -> CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
-            on -> Icon(LineIcons.Check, str(R.string.selected), tint = Nb.accent, modifier = Modifier.size(20.dp))
+            on -> Box(Modifier.size(20.dp).border(2.dp, Nb.accent, CircleShape).padding(5.dp).background(Nb.accent, CircleShape)
+                .semantics { contentDescription = str(R.string.selected) })
+            else -> Box(Modifier.size(20.dp).border(1.5.dp, Nb.line, CircleShape))
         }
     }
 }

@@ -125,8 +125,10 @@ la casilla de Me gusta es un mosaico degradado con corazón y los puntos de Song
 franja `QualityStrip` de seis nodos; subtítulo técnico y bitrate; transporte centrado con `AmbientTransport`.
 Se conservan las hojas/paneles existentes mientras se migran (SoundSheet, Letras/Cola, Ruta y menú). La fila
 inferior ya es de tres píldoras de 48 (Lyrics / Up next / Sound) con `PlayerTabs`; la tercera abre por ahora el
-panel EQ anterior. Falta para F7: hoja Sound nueva, Seek con pista 6/pulgar 14, estados Letras/Cola/Up next, Ruta
-de señal y menú. Decisiones: D-186, D-187. **No está cerrada: es punto de control cuando esté.**
+panel EQ anterior. La hoja Sound ya usa tirador, encabezado con todos los ajustes, banner verde de ruta, salidas
+con radio, nota de volumen y toggles de Equalizer/Crossfeed. Falta para F7: Seek con pista 6/pulgar 14, estados
+Letras/Cola/Up next, Ruta de señal y menú. Decisiones: D-186 a D-188. **No está cerrada: es punto de control
+cuando esté.**
 
 Estado al 2026-12-17 (rama `claude/epic-johnson-uzsbpr`). Nada de esto se probó todavía en un dispositivo.
 
