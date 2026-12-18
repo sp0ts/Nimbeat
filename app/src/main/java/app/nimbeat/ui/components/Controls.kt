@@ -137,7 +137,7 @@ fun Chip(
         else -> Modifier.border(1.dp, Nb.glassLine, shape)
     }
     Row(
-        modifier.heightIn(min = 40.dp).clip(shape).background(bg, shape).then(border)
+        modifier.heightIn(min = 44.dp).clip(shape).background(bg, shape).then(border)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }.padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
