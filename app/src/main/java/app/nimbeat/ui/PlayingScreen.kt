@@ -569,7 +569,7 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
         if (editable && t.addedByUser) {
             val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.toPx() }
             var dragBy by remember(t.key) { mutableStateOf(0f) }
-            Box(Modifier.width(28.dp).height(44.dp).pointerInput(t.key, i, first, last) {
+            Box(Modifier.width(44.dp).height(44.dp).pointerInput(t.key, i, first, last) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, delta ->
                         change.consume(); dragBy += delta
@@ -581,7 +581,7 @@ private fun QueueLine(player: Player, i: Int, t: Player.Track, first: Int, last:
             }, contentAlignment = Alignment.Center) {
                 Icon(LineIcons.Handle, stringResource(R.string.queue_drag_x, title), tint = Nb.soft, modifier = Modifier.size(20.dp))
             }
-        } else Spacer(Modifier.width(28.dp))
+        } else Spacer(Modifier.width(44.dp))
         ArtImage(t.artPath, Modifier.size(44.dp), corner = 10.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
