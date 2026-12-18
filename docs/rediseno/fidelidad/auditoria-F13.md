@@ -20,7 +20,7 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 
 ## Checklist
 
-- [ ] Contraste texto/control en todas las pantallas y clear/dark — medición de tokens hecha; falta pantalla por pantalla.
+- [ ] Contraste texto/control en todas las pantallas y clear/dark — **parcial**: medición de tokens hecha; `CoverColor.tintFrom` eleva la luminosidad HSL hasta que accent/bg ≥ 4,5:1 y elige el `onAccent` de mayor contraste entre oscuro y blanco. Falta comprobar el resto de estados y controles de 3:1 pantalla por pantalla.
 - [ ] Áreas táctiles ≥ 44 dp — **parcial**: revisados los componentes base: `IconTap` 44×44, `IconButton44` 44×44, `TextAction` `heightIn(min=44.dp)`, `ListRow` `heightIn(min=56.dp)`, `Toggle` 48×48 y `RadioRow` 52 dp. **Corregido:** `Chip` tenía `heightIn(min=40.dp)` → 44 dp. Pendiente barrido de swatches, segmentados y controles específicos de pantalla.
 - [ ] Descripciones TalkBack — **parcial**: hay 101 usos de `contentDescription`/`onClickLabel` en la UI; los componentes base IconButton44, IconTap, Chip, PlayerUi y ListRow reciben etiqueta. Pendiente barrido pantalla por pantalla, especialmente gestos sin botón visible.
 - [x] Reducir movimiento respetado — barrido: no hay `rememberInfiniteTransition`, `infiniteRepeatable`, `Animatable` infinita ni animaciones propias del logo. Las transiciones usan `tween`/`animate*AsState` de Compose, que respetan el `MotionDurationScale` del sistema (con animaciones a 0 se resuelven sin transición). Los arrastres de cola solo animan 200 ms al soltar.
