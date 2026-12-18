@@ -29,6 +29,12 @@
     <string name="setup_sources_none">No sources yet.</string>
     <string name="setup_sources_add">Add music</string>
     <string name="setup_sources_add_more">Add another source</string>
+    <string name="setup_add">Add</string>
+    <string name="setup_src_phone">On this phone</string>
+    <string name="setup_src_dropbox">Dropbox</string>
+    <string name="setup_src_network">Network folder</string>
+    <string name="setup_src_server">Your server</string>
+    <string name="setup_src_tidal">Tidal</string>
     <string name="setup_sources_return">You\'ll come back here when you\'re done.</string>
     <string name="setup_sound_title">How it sounds</string>
     <string name="setup_sound_body">Nimbeat shows every step from the file to your ears, so you always know whether the sound is untouched.</string>

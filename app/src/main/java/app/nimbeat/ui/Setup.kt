@@ -172,20 +172,27 @@ private fun choose(p: ListenerProfile, player: Player, ui: UiSettings) {
 @Composable
 private fun SourcesStep(library: Library, onAddSources: () -> Unit) {
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val tidal by library.tidal.state.collectAsState()
     StepTitle(stringResource(R.string.setup_sources_title), stringResource(R.string.setup_sources_body))
-    Text(stringResource(R.string.setup_sources_kinds), fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
-    if (sources.isEmpty()) Text(stringResource(R.string.setup_sources_none), fontSize = 14.sp, color = Nb.text)
-    sources.forEach { s ->
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.surface.copy(alpha = 0.9f)).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(Modifier.size(10.dp).background(if (s.lastError == null) Nb.good else Nb.danger, CircleShape))
-            Text(s.label ?: s.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-            Text("${s.files}", fontFamily = Mono, fontSize = 12.sp, color = Nb.muted)
+    Box(Modifier.fillMaxWidth().height(124.dp), contentAlignment = Alignment.Center) {
+        if (sources.isEmpty()) NimbeatLogo(Modifier.size(120.dp).padding(12.dp), color = Nb.muted, mood = Nb.mood.copy(alpha = 0.5f))
+        else SourceCloud(sources, Modifier.fillMaxWidth().height(116.dp))
+    }
+    app.nimbeat.ui.components.GlassGroup {
+        val add = str(R.string.setup_add)
+        val chev: @Composable () -> Unit = { Text(add, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.accent) }
+        app.nimbeat.ui.components.ListRow(str(R.string.setup_src_phone), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Phone) }, trailing = chev, onClick = onAddSources)
+        app.nimbeat.ui.components.GroupDivider()
+        app.nimbeat.ui.components.ListRow(str(R.string.setup_src_dropbox), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Cloud) }, trailing = chev, onClick = onAddSources)
+        app.nimbeat.ui.components.GroupDivider()
+        app.nimbeat.ui.components.ListRow(str(R.string.setup_src_network), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Folder) }, trailing = chev, onClick = onAddSources)
+        app.nimbeat.ui.components.GroupDivider()
+        app.nimbeat.ui.components.ListRow(str(R.string.setup_src_server), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Server) }, trailing = chev, onClick = onAddSources)
+        if (tidal.available) {
+            app.nimbeat.ui.components.GroupDivider()
+            app.nimbeat.ui.components.ListRow(str(R.string.setup_src_tidal), leading = { app.nimbeat.ui.components.RowIcon(LineIcons.Tidal) }, trailing = chev, onClick = onAddSources)
         }
     }
-    AddButton(stringResource(if (sources.isEmpty()) R.string.setup_sources_add else R.string.setup_sources_add_more), onAddSources)
     Text(stringResource(R.string.setup_sources_return), fontSize = 12.sp, color = Nb.muted)
 }
 
@@ -220,19 +227,27 @@ private fun SoundStep(player: Player) {
 private fun LookStep(ui: UiSettings) {
     StepTitle(stringResource(R.string.setup_look_title), null)
     Text(stringResource(R.string.setup_theme), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-    Segmented(listOf(stringResource(R.string.setup_theme_system), stringResource(R.string.setup_theme_light), stringResource(R.string.setup_theme_dark)),
-        ui.themeMode.ordinal, { ui.changeThemeMode(ThemeMode.entries[it]) })
+    app.nimbeat.ui.components.GlassGroup {
+        val labels = listOf(stringResource(R.string.setup_theme_system), stringResource(R.string.setup_theme_light), stringResource(R.string.setup_theme_dark))
+        ThemeMode.entries.forEachIndexed { i, mode ->
+            if (i > 0) app.nimbeat.ui.components.GroupDivider()
+            app.nimbeat.ui.components.RadioRow(labels[i], ui.themeMode == mode, { ui.changeThemeMode(mode) })
+        }
+    }
     SwitchLine(stringResource(R.string.setup_cover_color), stringResource(R.string.setup_cover_color_body), ui.coverColor, ui::changeCoverColor)
     Text(stringResource(R.string.setup_resting), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
     Text(stringResource(R.string.setup_resting_body), fontSize = 13.sp, color = Nb.muted)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Palettes.all.forEach { p ->
             val on = p.id == ui.paletteId
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).border(if (on) 3.dp else 1.dp, if (on) Nb.text else Nb.line, CircleShape)
-                    .clickable(role = Role.RadioButton, onClickLabel = p.name) { ui.setPalette(p) }
-                    .semantics { selected = on; contentDescription = p.name }.padding(6.dp).background(p.accent, CircleShape),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).border(if (on) 3.dp else 1.dp, if (on) Nb.text else Nb.line, CircleShape)
+                        .clickable(role = Role.RadioButton, onClickLabel = p.name) { ui.setPalette(p) }
+                        .semantics { selected = on; contentDescription = p.name }.padding(6.dp).background(p.accent, CircleShape),
+                )
+                Text(p.name, fontSize = 10.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) Nb.text else Nb.muted)
+            }
         }
     }
 }
