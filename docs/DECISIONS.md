@@ -330,6 +330,7 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-250 | **F13: hojas candidatas para revisión.** Se generan `candidate-light.jpg` y `candidate-dark.jpg` (27 capturas Fidelity por tema, con nombre) y `candidate-tablet.jpg` (5 vistas de tableta con riel). Quedan marcadas como candidatas, no como lámina final: faltan pantallas posteriores y aprobación. | 
 | D-251 | **F11: segunda corrección visual completa.** Aplicados los seis puntos de la revisión del usuario: w2 fuentes vacías y Tidal; w3 controles DAC/DSD/Loudness; w0 logo de color + globo en chip; w4 idioma y paletas como tarjetas; w5 resumen con subtítulos y salida «FiiO Q11 · Exclusive / Bit-perfect path». Regeneradas láminas etapa-11 y actualizado D-221 con logros y diferencias menores reales. No se declara aprobada F11 aisladamente. |
 | D-252 | **F13: inventario I-xx verificado documentalmente.** Se contrastaron las 85 entradas con la app final y las pantallas de etapas 00–12; la suite de pantallas (101 pruebas, 9 omisiones) y biblioteca pasan en CI. Sin funciones eliminadas. Queda pendiente la lámina final y la entrega del APK. |
+| D-253 | **F13: hojas finales publicadas.** Se publican `final-light.jpg`, `final-dark.jpg` y `final-tablet.jpg` en etapa-13 a partir de las candidatas (27 capturas por tema y 5 de tableta). Quedan presentadas para el punto de control 4; F12 sigue sin capturas completas y la aprobación es del usuario. |
 
 ## Pendientes
 
@@ -349,4 +350,5 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
   - [x] Robustez: desconectar en compartido detiene la reproducción; desconectar en exclusivo avisa "DAC desconectado" y se reconecta bien. El archivo mono o multicanal se resuelve en la fase 1 (el motor duplicará mono a estéreo).
   - [x] Robustez: desconectar en USB directo (la app se detiene sin cerrarse) y permiso negado, bien.
   - [ ] Quad DAC en el G7 (fase 0b, pospuesta).
+
 
