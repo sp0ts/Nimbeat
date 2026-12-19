@@ -1,0 +1,613 @@
+package app.nimbeat.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import app.nimbeat.library.ArtStore
+import app.nimbeat.library.CopyMode
+import app.nimbeat.library.Library
+import app.nimbeat.library.playlists.Candidate
+import app.nimbeat.library.MemoryCredentials
+import app.nimbeat.library.db.SourceEntity
+import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.scan.LibrarySource
+import app.nimbeat.library.scan.Listing
+import app.nimbeat.library.scan.Scanner
+import app.nimbeat.library.scan.SourceFile
+import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.player.Player
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+
+/**
+ * Capturas para comparar la app con el prototipo aprobado (docs/rediseno/05-fidelidad.md). Recorre las pantallas en
+ * claro y oscuro al tamaño del prototipo (390 × 800 dp) y deja una PNG por paso en app/build/fidelity/, con el mismo
+ * nombre que la referencia en docs/rediseno/fidelidad/referencias/. Solo corre con NIMBEAT_SHOTS=1.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+// Las pantallas se prueban en español (D-152: inglés por defecto); el asistente, en inglés.
+@Config(qualifiers = "en-w390dp-h800dp-xxhdpi", application = android.app.Application::class)
+class FidelityShotsTest {
+    /** Solo corre con NIMBEAT_SHOTS=1 (herramienta de fidelidad, ver docs/rediseno/05-fidelidad.md); en la CI se salta. */
+    @org.junit.Before fun onlyWhenAsked() = org.junit.Assume.assumeTrue(System.getenv("NIMBEAT_SHOTS") == "1")
+
+    /*
+     * Con el despachador por defecto de las pruebas (sin confinar), una corrutina de la UI que vuelve de
+     * withContext(IO) sigue en un hilo de fondo: compone o mide a la vez que el hilo principal y la CI fallaba a veces
+     * ("performMeasureAndLayout called during measure layout", diálogos creados fuera del hilo principal). Con
+     * StandardTestDispatcher vuelve al hilo principal, como en el teléfono. Por eso los desplazamientos van de a un
+     * paso y esperando (ver [scrollToNode]).
+     */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(effectContext = kotlinx.coroutines.test.StandardTestDispatcher())
+
+    private class Fake(val files: Map<String, ByteArray>) : LibrarySource {
+        override val concurrency = 1
+        override suspend fun list(onFound: (Int) -> Unit) =
+            Listing(files.map { (p, d) -> SourceFile("id:$p", "content://x/$p", p, d.size.toLong(), "1") }, emptyList())
+        override suspend fun <T> open(file: SourceFile, block: suspend (RangeReader) -> T): T {
+            val d = files.getValue(file.path)
+            return block(RangeReader(d.size.toLong()) { o, l -> d.copyOfRange(o.toInt(), (o + l).toInt()) })
+        }
+        override suspend fun image(file: SourceFile, max: Int): ByteArray? = null
+    }
+
+    private fun flac(vararg fields: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).apply {
+            writeBytes("fLaC"); write(0); write(0); write(0); write(34)
+            writeShort(4096); writeShort(4096); write(ByteArray(6))
+            writeLong((44100L shl 44) or (1L shl 41) or (15L shl 36) or (44100L * 215)); write(ByteArray(16))
+            val c = ByteArrayOutputStream()
+            DataOutputStream(c).apply {
+                fun le32(v: Int) { write(v and 0xFF); write(v shr 8 and 0xFF); write(v shr 16 and 0xFF); write(v shr 24 and 0xFF) }
+                le32(0); le32(fields.size); fields.forEach { val b = it.toByteArray(); le32(b.size); write(b) }
+            }
+            val cm = c.toByteArray()
+            write(0x84); write(cm.size shr 16); write(cm.size shr 8 and 0xFF); write(cm.size and 0xFF); write(cm); write(ByteArray(64))
+        }
+        return out.toByteArray()
+    }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        view.draw(canvas)
+        // Diálogos y menús van en otra ventana: se pintan encima, en su lugar de la pantalla (con el velo si es un diálogo).
+        val global = Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null)
+        @Suppress("UNCHECKED_CAST")
+        val windows = (global.javaClass.getDeclaredField("mViews").apply { isAccessible = true }.get(global) as List<android.view.View>)
+            .filter { it !== view && it.isShown && it.width > 0 }
+        if (windows.isNotEmpty()) {
+            val origin = IntArray(2).also(view::getLocationOnScreen)
+            if (compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isNotEmpty()) canvas.drawColor(0x99000000.toInt())
+            windows.forEach { w ->
+                val at = IntArray(2).also(w::getLocationOnScreen)
+                canvas.save(); canvas.translate((at[0] - origin[0]).toFloat(), (at[1] - origin[1]).toFloat()); w.draw(canvas); canvas.restore()
+            }
+        }
+        val dir = File(System.getProperty("user.dir"), "build/fidelity").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /**
+     * Room responde en otro hilo: se espera a que el texto aparezca (hasta 15 s) y que se vea. Bajo Robolectric, una
+     * consulta de Room que se suscribe a la vez que otras a veces no entrega su primer resultado (pasa desde la dev24 en
+     * la CI, con los datos ya en la base): con [retry] se sale y se vuelve a la pantalla una vez, como haría una persona.
+     */
+    private fun see(text: String, retry: (() -> Unit)? = null) {
+        if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
+        // El mini muestra título y artista: el mismo texto puede estar en la pantalla y en el mini.
+        val nodes = compose.onAllNodesWithText(text)
+        if ((0 until nodes.fetchSemanticsNodes().size).none { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) {
+            throw AssertionError("No se ve \"$text\"")
+        }
+    }
+
+    private fun waitText(text: String): Boolean {
+        val until = System.currentTimeMillis() + 15000
+        while (compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty()) {
+            if (System.currentTimeMillis() > until) return false
+            compose.mainClock.advanceTimeBy(50)   // como en scrollTo: deja correr lo que espera un cuadro
+            Thread.sleep(20)
+        }
+        return true
+    }
+
+    private val verticalList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+
+    /**
+     * Lleva lo que cumple [target] a la mitad de arriba de la lista vertical de la pantalla, arrastrando con el dedo y
+     * esperando entre pasos: primero hacia abajo y, al llegar al final, hacia arriba. No abajo, porque ahí lo tapan el
+     * minirreproductor y el menú; tampoco al borde de arriba, para que se vea el título de su tarjeta. performScrollToNode y performScrollTo de Compose no esperan entre pasos y, con
+     * StandardTestDispatcher, el desplazamiento queda en cola y no terminan nunca.
+     */
+    private fun scrollToNode(target: SemanticsMatcher): Boolean {
+        var down = true
+        repeat(120) {
+            compose.waitForIdle()
+            val list = compose.onAllNodes(verticalList).fetchSemanticsNodes().firstOrNull()
+            // Solo cuenta lo que se ve: la lista compone por adelantado filas que todavía no están en la pantalla.
+            val matches = compose.onAllNodes(target)
+            val found = matches.fetchSemanticsNodes().indices
+                .firstOrNull { runCatching { matches[it].isDisplayed() }.getOrDefault(false) }?.let { matches[it].fetchSemanticsNode() }
+            if (list == null) return found != null
+            val view = list.boundsInRoot
+            val range = list.config[SemanticsProperties.VerticalScrollAxisRange]
+            val before = range.value()
+            val dy = if (found != null) {
+                val top = found.boundsInRoot.top
+                // Ya está en la mitad de arriba (o fuera de la lista, como un encabezado fijo): listo.
+                if (top >= view.top && found.boundsInRoot.bottom <= view.top + view.height * 0.6f) return true
+                (top - (view.top + view.height * 0.35f)).coerceIn(-view.height * 0.5f, view.height * 0.5f)
+            } else if (down) view.height * 0.5f else -view.height * 0.5f
+            drag(dy)
+            if (range.value() == before) {
+                if (found != null) return true   // no se puede mover más: queda donde está
+                if (down) down = false else return false
+            }
+        }
+        return false
+    }
+
+    /** Arrastra la lista vertical [dy] px hacia arriba (positivo) o hacia abajo, sin inercia. */
+    private fun drag(dy: Float) {
+        compose.onAllNodes(verticalList)[0].performTouchInput {
+            // El arrastre empieza a mover la lista recién pasado el umbral táctil: se suma para que se mueva dy.
+            val d = dy + Math.signum(dy) * viewConfiguration.touchSlop
+            val from = androidx.compose.ui.geometry.Offset(centerX, centerY + d / 2)
+            val to = androidx.compose.ui.geometry.Offset(centerX, centerY - d / 2)
+            // Se deja el dedo quieto antes de soltar: sin inercia, así el toque siguiente no la frena.
+            down(from)
+            for (k in 1..10) moveTo(from + (to - from) * (k / 10f), delayMillis = 16)
+            advanceEventTime(200)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+    }
+
+    /** Como [scrollToNode], y falla si no llega. */
+    private fun scrollToNodeOrFail(target: SemanticsMatcher) {
+        if (!scrollToNode(target)) throw AssertionError("No llego a $target")
+    }
+
+    /**
+     * Espera (hasta [ms]) a que se cumpla [done], dejando correr entre medio lo que la interfaz tiene pendiente (con
+     * StandardTestDispatcher las corrutinas de la UI avanzan solo así).
+     */
+    private fun waitFor(ms: Long = 15000, done: () -> Boolean) {
+        val until = System.currentTimeMillis() + ms
+        while (true) {
+            compose.waitForIdle()
+            if (done()) return
+            if (System.currentTimeMillis() > until) throw AssertionError("No se cumplió en $ms ms")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
+    }
+
+    /** Vuelve al principio de la lista de la pantalla. */
+    private fun scrollTop() {
+        compose.onAllNodes(hasScrollToNodeAction())[0].performScrollToIndex(0)
+        compose.waitForIdle()
+    }
+
+    /** Las portadas se decodifican fuera del hilo principal (ArtImage): espera la clave que se va a dibujar. */
+    private fun waitArt(path: String, px: Int = 300) {
+        val key = "$path@$px"
+        waitFor { artCache.get(key) != null }
+        repeat(3) {
+            compose.mainClock.advanceTimeBy(80)
+            Thread.sleep(30)
+            compose.waitForIdle()
+        }
+    }
+
+    /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
+    private fun scrollTo(text: String, retry: (() -> Unit)? = null) {
+        var retryLeft = retry
+        var until = System.currentTimeMillis() + 15000
+        while (!scrollToNode(hasText(text))) {
+            if (System.currentTimeMillis() > until) {
+                val r = retryLeft ?: throw AssertionError("No llego a \"$text\"")
+                retryLeft = null; r(); until = System.currentTimeMillis() + 15000
+            }
+            compose.mainClock.advanceTimeBy(50)   // el reloj de Compose en la prueba: deja correr lo que espera un cuadro
+            Thread.sleep(20)
+        }
+        see(text)
+    }
+
+    private fun tab(label: String) {
+        // Reproduciendo cubre el menú (D-153): se cierra como lo haría una persona.
+        if (compose.onAllNodes(hasTestTag("menu")).fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodes(hasContentDescription("Close Now playing")).fetchSemanticsNodes().isNotEmpty()) tapDesc("Close Now playing")
+        compose.onNode((hasText(label) or hasContentDescription(label)) and hasClickAction() and hasAnyAncestor(hasTestTag("menu"))).performClick()
+        compose.waitForIdle()
+    }
+
+    /** Reproduciendo es una capa que se abre desde el minirreproductor (D-153). */
+    private fun openPlaying() {
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().isNotEmpty() }
+        // Se toca la portada o el título (a la izquierda); el chip de salida a la derecha abre la hoja de Sonido.
+        // En CI lento el primer toque puede caer mientras el mini reproductor aún se acomoda: se reintenta.
+        compose.waitUntil(15000) {
+            val open = compose.onAllNodes(hasContentDescription("Close Now playing")).fetchSemanticsNodes().isNotEmpty()
+            if (!open) compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().firstOrNull()?.let {
+                compose.onNodeWithTag("miniplayer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.2f, centerY)) }
+            }
+            open
+        }
+        compose.waitForIdle()
+    }
+
+    private fun tapDesc(label: String) {
+        compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasContentDescription(label) and hasClickAction())[0].performClick()
+        compose.waitForIdle()
+    }
+
+    /**
+     * Mantener presionado hasta que aparezca [until]. El diálogo lee los datos en otro hilo: se deja correr el hilo
+     * principal. Bajo Robolectric la pulsación larga a veces no se registra: se repite una vez.
+     */
+    private fun longPress(text: String, until: String) {
+        repeat(2) {
+            compose.onAllNodes(hasText(text) and hasClickAction())[0].performTouchInput { longClick() }
+            val end = System.currentTimeMillis() + 10000
+            while (System.currentTimeMillis() < end) {
+                idleMain(); compose.waitForIdle()
+                if (compose.onAllNodesWithText(until).fetchSemanticsNodes().isNotEmpty()) return
+                Thread.sleep(50)
+            }
+        }
+        throw AssertionError("No aparece \"$until\" al mantener presionado \"$text\"")
+    }
+
+    /** Toca lo que tiene esa etiqueta de acción (para los que no tienen texto ni descripción propios). */
+    private fun tapAction(label: String) {
+        val m = SemanticsMatcher("se toca para \"$label\"") {
+            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == label
+        }
+        compose.waitUntil(15000) { compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(m)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun tap(text: String) {
+        compose.waitUntil(15000) { compose.onAllNodes(hasText(text) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // El primero que se ve: la lista puede tener precargado (fuera de la pantalla) otro nodo con el mismo texto.
+        val all = compose.onAllNodes(hasText(text) and hasClickAction())
+        val n = all.fetchSemanticsNodes().size
+        // La acción de la semántica y no un toque inyectado: si la página aún se está desplazando o animando
+        // (al volver de otra), el toque caía en la posición vieja y la navegación no ocurría.
+        val node = (0 until n).firstOrNull { all[it].isDisplayed() }?.let { all[it] } ?: all[0]
+        node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /** "Atrás" del sistema (el botón Volver puede haber quedado fuera de la pantalla tras desplazar). */
+    private fun back() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
+
+    private fun idleMain() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    private fun seeSome(text: String) =
+        compose.waitUntil(15000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** El reproductor escucha "audífonos desconectados" y "DAC desconectado" (antes se registraban cuando todavía eran null). */
+
+    /** Salidas del prototipo que no existen como hardware en Robolectric. */
+    private fun seedOutputs(player: Player) {
+        val btKey = "bt:fixture:wh1000"
+        if (player.localOutputs.none { it.key == btKey }) {
+            player.localOutputs.add(Player.LocalOutput(btKey, Player.LocalKind.BLUETOOTH, "WH-1000XM5", 11, true))
+        }
+        player.names[btKey] = "WH-1000XM5"
+        if (player.localOutputs.none { it.key == Player.SPEAKER }) {
+            player.localOutputs.add(Player.LocalOutput(Player.SPEAKER, Player.LocalKind.SPEAKER, "Phone speaker", 0, true))
+        }
+        player.names[Player.SPEAKER] = "Phone speaker"
+        player.remotes.keepDevicesForTest = true
+        if (player.remotes.devices.none { it.id == "fixture:living" }) {
+            player.remotes.devices.add(app.nimbeat.remote.RemoteDevice("fixture:living", "Living room",
+                app.nimbeat.remote.RemoteDevice.Kind.CAST, "sends the original file"))
+        }
+    }
+
+    private fun fixtureLyrics() = listOf(
+        "[00:08.00]Se enciende la mañana",
+        "[00:24.00]Un millón de años luz",
+        "[00:41.00]Viajan por la oscuridad",
+        "[01:02.00]La ciudad respira otra vez",
+        "[01:24.00]Cada estrella tiene una voz",
+        "[01:48.00]Y la noche aprende a escuchar",
+        "[02:10.00]El silencio cruza la ventana",
+        "[02:35.00]La distancia se hace canción",
+        "[02:51.00]Y vuelve a casa la luz",
+        "[03:14.00]Sin apuro, sin final",
+        "[03:38.00]Un millón de años luz",
+        "[04:05.00]Seguimos aquí",
+    ).joinToString("\n")
+
+    /** Estado de UI de Reproduciendo para F0: FLAC 24/96 por el FiiO Q11 en exclusivo, en 2:41 de 5:18. */
+    private fun playingPath() = Player.Path(
+        Player.Level.PATH_BIT_PERFECT, null,
+        listOf(
+            Player.Stage("Origen", "FLAC · 24 bit / 96 kHz · lossless"),
+            Player.Stage("Decodificador", "FFmpeg · bit-exact"),
+            Player.Stage("Motor", "PCM 24 bit / 96 kHz"),
+            Player.Stage("Volumen", "DAC volume"),
+            Player.Stage("Salida", "FiiO Q11 · USB exclusive · 96 kHz"),
+        ),
+    )
+
+    private fun playingSource() = Player.Source(
+        codec = "flac", dsd = false, sampleRate = 96_000, channels = 2, bits = 24, seconds = 318.0,
+        lossless = true, floatSource = false, bitrate = 4_608_000, dsdMultiple = 0,
+    )
+
+    private fun step(name: String, block: () -> Unit) {
+        try { block(); shot(name) } catch (e: Throwable) { println("FIDELITY FAIL $name: ${e.message?.take(160)}"); runCatching { shot(name + "-fallo") } }
+    }
+
+    private fun capture(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        ui.clearSearchHistory()
+        ui.rememberSearch("fito")
+        ui.rememberSearch("kind of blue")
+        ui.rememberSearch("cerati")
+        val aeqDir = File(compose.activity.cacheDir, "autoeq").apply { mkdirs() }
+        File(aeqDir, "autoeq_index.md").writeText(listOf(
+            "- [Sennheiser HD 600](./oratory1990/over-ear/Sennheiser%20HD%20600) by oratory1990 on Innerfidelity",
+            "- [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990 on Innerfidelity",
+            "- [Sennheiser HD 560S](./oratory1990/over-ear/Sennheiser%20HD%20560S) by oratory1990 on Innerfidelity",
+        ).joinToString("\n"))
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        require(album.size == 10)
+        val queued = runBlocking {
+            val db = library.dao.allTracks().first()
+            val addedIds = listOf("Blue in Green", "El amor después del amor").mapNotNull { title -> db.firstOrNull { it.title == title }?.id }
+            val added = library.playablesOf(addedIds).map(::trackOf).map { it.copy(addedByUser = true) }
+            listOf(album[1]) + added + album.drop(2)
+        }
+        player.showPlayingForTest(queued, 0, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            step("$prefix-01-home") {
+                waitFor {
+                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Canción Animal", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                waitArt(seeded.covers.getValue("animal"), 300)
+            }
+            step("$prefix-02-library-albums") {
+                tab("Library")
+                waitFor {
+                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty()
+                }
+                waitArt(seeded.covers.getValue("clics"), 300)
+                waitArt(seeded.covers.getValue("ram"), 300)
+            }
+            step("$prefix-37-filter") {
+                tapDesc("Filter and sort")
+                waitFor { compose.onAllNodesWithText("Available offline only").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            step("$prefix-03-library-artists") {
+                tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("clics"), 200)
+                waitArt(seeded.covers.getValue("ram"), 200)
+            }
+            step("$prefix-04-library-songs") {
+                tap("Songs"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-05-library-playlists") {
+                tap("Playlists"); waitFor { compose.onAllNodesWithText("84 songs").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-06-library-folders") {
+                tap("Folders"); waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-07-album") {
+                tap("Albums"); waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
+                tap("Clics Modernos")
+                waitFor {
+                    compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("Plays from Jellyfin", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            step("$prefix-40-copies") {
+                tapDesc("Which copy plays")
+                waitFor { compose.onAllNodesWithText("Change the order in You › Playback").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            back()
+            step("$prefix-08-artist") {
+                tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
+                tap("Charly García"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("clics"), 600)
+            }
+            back()
+            step("$prefix-09-search") { tab("Search") }
+            step("$prefix-10-search-results") {
+                compose.onNode(hasSetTextAction()).performTextInput("cerati")
+                compose.mainClock.advanceTimeBy(600); compose.waitForIdle()
+                waitFor { compose.onAllNodesWithText("Gustavo Cerati", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("bocanada"), 300)
+            }
+            step("$prefix-11-you") {
+                tab("You")
+                waitFor {
+                    compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                        compose.onAllNodesWithText("5 connected", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            step("$prefix-12-you-sources") {
+                tap("Sources")
+                waitFor { compose.onAllNodesWithText("Dropbox · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-38-addsrc") {
+                tapDesc("Add a source")
+                waitFor { compose.onAllNodesWithText("Add a source").fetchSemanticsNodes().isNotEmpty() }
+            }
+            tapDesc("Close")
+            step("$prefix-23-srcpage") {
+                compose.onAllNodesWithText("Dropbox · ", substring = true)[0].performClick()
+                compose.waitForIdle()
+                waitFor { compose.onAllNodesWithText("Update now").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            back()
+            step("$prefix-31-playing") {
+                tab("Home"); openPlaying()
+                waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 900)
+            }
+            step("$prefix-32-playing-lyrics") {
+                tap("Lyrics")
+                waitFor { compose.onAllNodesWithText("La distancia se hace canción", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-33-playing-queue") { tap("Up next") }
+            step("$prefix-35-path") {
+                tapAction("Open the signal path")
+                waitFor { compose.onAllNodesWithText("Signal path").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            step("$prefix-34-sound-sheet") {
+                compose.onAllNodes(hasContentDescription("Sound", substring = true) and hasClickAction())[0]
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                compose.waitForIdle()
+            }
+            back()
+            tab("You")
+            waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            step("$prefix-50-autoeq") {
+                compose.onNode(hasSetTextAction()).performTextReplacement("AutoEQ")
+                compose.waitForIdle()
+                val hit = hasText("AutoEQ") and hasClickAction() and !hasSetTextAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("Search AutoEQ")
+                tap("Search AutoEQ")
+                waitFor { compose.onAllNodesWithText("AutoEQ").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-50b-autoeq-results") {
+                compose.onNode(hasSetTextAction()).performTextInput("Sennheiser")
+                compose.mainClock.advanceTimeBy(400); compose.waitForIdle()
+                waitFor { compose.onAllNodesWithText("Sennheiser HD 600").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            back()
+            step("$prefix-51-licenses") {
+                waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasSetTextAction()).performTextReplacement("licenses")
+                compose.waitForIdle()
+                val hit = hasText("Version and licenses") and hasClickAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("THIRD-PARTY LICENSES")
+            }
+            back()
+            step("$prefix-52-tidal-login") {
+                waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasSetTextAction()).performTextReplacement("Tidal")
+                compose.waitForIdle()
+                val hit = hasText("Tidal") and hasClickAction() and !hasSetTextAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("Connect Tidal")
+                tap("Connect Tidal")
+                waitFor { compose.onAllNodesWithText("Sign in to Tidal", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText("Couldn't open the sign-in page", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText("Connect Tidal").fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
+    private fun captureTablet(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            step("$prefix-rail") {
+                waitFor { compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 300)
+            }
+            step("$prefix-library") {
+                tab("Library")
+                waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-playing") {
+                openPlaying()
+                waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-you") {
+                tab("You")
+                waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
+    @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
+}

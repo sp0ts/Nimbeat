@@ -20,8 +20,8 @@ class UiSettings(context: Context) {
     var artistsPerTrack by mutableStateOf(prefs.getBoolean("artistsPerTrack", false))
         private set
 
-    /** Color según la portada que suena (D-103): apagado por defecto. */
-    var coverColor by mutableStateOf(prefs.getBoolean("coverColor", false))
+    /** Color según la portada que suena (D-103): en Ambient tiñe el fondo y viene encendido (D-150). */
+    var coverColor by mutableStateOf(prefs.getBoolean("coverColor", true))
         private set
 
     /** Al abrir la app: true = la última biblioteca usada, false = la unificada (D-106, por defecto). */
@@ -36,7 +36,92 @@ class UiSettings(context: Context) {
     var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
         private set
 
-    init { Nb.palette = Palettes.byId(paletteId) }
+    /** Tema (D-151): Sistema por defecto. */
+    var themeMode by mutableStateOf(ThemeMode.entries.getOrElse(prefs.getInt("themeMode", 0)) { ThemeMode.SYSTEM })
+        private set
+
+    init { Nb.palette = Palettes.byId(paletteId); Nb.mode = themeMode }
+
+    /** Búsquedas recientes, de la más nueva a la más vieja: consulta y cuándo se hizo. */
+    var recentSearches by mutableStateOf(
+        prefs.getString("recentSearches", "").orEmpty().lines().mapNotNull { line ->
+            val at = line.indexOf('\t').takeIf { it > 0 } ?: return@mapNotNull null
+            line.substring(at + 1) to line.substring(0, at).toLongOrNull().let { it ?: return@mapNotNull null }
+        }
+    )
+        private set
+
+    fun rememberSearch(raw: String) {
+        val q = raw.trim().replace(Regex("\\s+"), " ")
+        if (q.length < 2) return
+        val next = (listOf(q to System.currentTimeMillis()) + recentSearches.filter { it.first != q }).take(12)
+        recentSearches = next
+        prefs.edit().putString("recentSearches", next.joinToString("\n") { "${it.second}\t${it.first}" }).apply()
+    }
+
+    fun clearSearchHistory() {
+        recentSearches = emptyList()
+        prefs.edit().remove("recentSearches").apply()
+    }
+
+    /** Perfil elegido en el asistente (D-154); null si nunca se eligió. */
+    var profile by mutableStateOf(prefs.getString("profile", null)?.let { runCatching { ListenerProfile.valueOf(it) }.getOrNull() })
+        private set
+
+    /** El asistente de primer inicio ya se terminó o se descartó (D-154). */
+    var setupDone by mutableStateOf(prefs.getBoolean("setupDone", false))
+        private set
+
+    /** Paso guardado del asistente: se retoma desde aquí (D-154). */
+    var setupStep by mutableStateOf(prefs.getInt("setupStep", 0))
+        private set
+
+    /** El asistente está en pantalla (no se guarda: al abrir la app se decide de nuevo). */
+    var setupOpen by mutableStateOf(false)
+        private set
+
+    /** Se abrió desde Tú › Acerca de para repetirlo: termina en "Guardar cambios". */
+    var setupRerun by mutableStateOf(false)
+        private set
+
+    fun changeProfile(v: ListenerProfile) {
+        profile = v
+        prefs.edit().putString("profile", v.name).apply()
+    }
+
+    fun openSetup(rerun: Boolean = false) {
+        setupRerun = rerun
+        if (rerun) changeSetupStep(1)
+        setupOpen = true
+    }
+
+    /** Ocultarlo un momento para agregar fuentes; Inicio ofrece seguir. */
+    fun hideSetup() { setupOpen = false }
+
+    fun changeSetupStep(step: Int) {
+        setupStep = step
+        prefs.edit().putInt("setupStep", step).apply()
+    }
+
+    /** Cerrar sin terminar: Inicio muestra "Termina de configurar" (salvo al repetirlo desde Ajustes). */
+    fun pauseSetup() {
+        setupOpen = false
+        if (setupRerun) finishSetup()
+    }
+
+    fun finishSetup() {
+        setupOpen = false
+        setupRerun = false
+        setupDone = true
+        prefs.edit().putBoolean("setupDone", true).putInt("setupStep", 0).apply()
+        setupStep = 0
+    }
+
+    fun changeThemeMode(v: ThemeMode) {
+        themeMode = v
+        Nb.mode = v
+        prefs.edit().putInt("themeMode", v.ordinal).apply()
+    }
 
     fun changeCoverColor(v: Boolean) {
         coverColor = v
@@ -79,3 +164,6 @@ class UiSettings(context: Context) {
         prefs.edit().putBoolean("artistsPerTrack", v).apply()
     }
 }
+
+/** Perfil de quien escucha (D-154): solo cambia los valores de partida, nunca quita opciones. */
+enum class ListenerProfile { AUDIOPHILE, ESSENTIAL }

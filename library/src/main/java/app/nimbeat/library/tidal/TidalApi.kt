@@ -1,5 +1,7 @@
 package app.nimbeat.library.tidal
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.Credentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,13 +44,13 @@ class TidalApi(
     /** La sesión activa, o null si no hay cuenta conectada. */
     val session: StateFlow<TidalSession?> = _session
 
-    private fun requireSession(): TidalSession = _session.value ?: throw TidalException("No hay una cuenta de Tidal conectada")
+    private fun requireSession(): TidalSession = _session.value ?: throw TidalException(tr("No hay una cuenta de Tidal conectada", "No Tidal account is connected"))
 
     // ------------------------------------------------------------------ login con código (hasta calidad CD)
 
     suspend fun startDeviceLogin(): DeviceLogin = io {
         val (code, body) = postForm(authBase + "device_authorization", mapOf("client_id" to keys.deviceClientId, "scope" to SCOPE))
-        if (code !in 200..299) throw TidalException("Tidal no inició el login con código ($code)", code)
+        if (code !in 200..299) throw TidalException(tr("Tidal no inició el login con código ($code)", "Tidal didn't start the code sign-in ($code)"), code)
         val json = JSONObject(body)
         val complete = json.optString("verificationUriComplete").ifEmpty { json.optString("verificationUri") }
         DeviceLogin(
@@ -77,7 +79,7 @@ class TidalApi(
             delay(login.intervalSec * 1000L)
             remaining -= login.intervalSec
         }
-        throw TidalException("El código caducó. Vuelve a intentarlo.")
+        throw TidalException(tr("El código caducó. Vuelve a intentarlo.", "The code expired. Try again."))
     }
 
     // ------------------------------------------------------------------ login web (PKCE, Hi-Res)
@@ -104,7 +106,7 @@ class TidalApi(
     /** [redirectUrl]: la dirección a la que Tidal vuelve tras el login (trae `code`). */
     suspend fun finishPkceLogin(login: PkceLogin, redirectUrl: String): TidalSession {
         val code = runCatching { redirectUrl.trim().toHttpUrl().queryParameter("code") }.getOrNull()
-            ?: throw TidalException("La dirección no trae el código de Tidal")
+            ?: throw TidalException(tr("La dirección no trae el código de Tidal", "The address has no Tidal code"))
         val (status, body) = io {
             postForm(authBase + "token", mapOf(
                 "code" to code, "client_id" to keys.pkceClientId, "grant_type" to "authorization_code",
@@ -112,7 +114,7 @@ class TidalApi(
                 "client_unique_key" to login.uniqueKey,
             ), showBody = false)
         }
-        if (status !in 200..299) throw TidalException("Tidal rechazó el inicio de sesión ($status)", status)
+        if (status !in 200..299) throw TidalException(tr("Tidal rechazó el inicio de sesión ($status)", "Tidal rejected the sign-in ($status)"), status)
         return finishLogin(JSONObject(body), pkce = true)
     }
 
@@ -122,7 +124,7 @@ class TidalApi(
         val info = http.newCall(Request.Builder().url(apiBase + "sessions").header("Authorization", "$type $access").header("User-Agent", USER_AGENT)
             .header("x-tidal-client-version", CLIENT_VERSION).build()).execute().use { r ->
             log.add("GET sessions → ${r.code}")
-            if (!r.isSuccessful) throw TidalException("No se pudo leer la cuenta de Tidal (${r.code})", r.code)
+            if (!r.isSuccessful) throw TidalException(tr("No se pudo leer la cuenta de Tidal (${r.code})", "Couldn't read the Tidal account (${r.code})"), r.code)
             JSONObject(r.body?.string().orEmpty())
         }
         val s = TidalSession(
@@ -239,7 +241,7 @@ class TidalApi(
     suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val (code, body) = authed { s -> request("GET", path, params, s) }
         if (code !in 200..299) throw TidalException(errorText(path, code, body), code)
-        return runCatching { JSONObject(body) }.getOrElse { throw TidalException("Tidal respondió algo ilegible en $path") }
+        return runCatching { JSONObject(body) }.getOrElse { throw TidalException(tr("Tidal respondió algo ilegible en $path", "Tidal sent an unreadable answer for $path")) }
     }
 
     private suspend fun send(method: String, path: String, form: Map<String, String>) {
@@ -279,7 +281,7 @@ class TidalApi(
             }
         } catch (e: IOException) {
             log.add("$method $path → sin conexión (${e.message ?: e.javaClass.simpleName})")
-            throw TidalException("Sin conexión con Tidal", 0, offline = true)
+            throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
         }
     }
 
@@ -295,15 +297,15 @@ class TidalApi(
                     "client_secret" to if (s.pkce) keys.pkceClientSecret else keys.deviceClientSecret,
                 ), showBody = false)
             } catch (e: IOException) {
-                throw TidalException("Sin conexión con Tidal", 0, offline = true)
+                throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
             }
         }
         if (code !in 200..299) {
             if (code == 400 || code == 401) {
                 setSession(null)
-                throw TidalException("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", code, expired = true)
+                throw TidalException(tr("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", "The Tidal session expired. Connect the account again."), code, expired = true)
             }
-            throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code)
+            throw TidalException(tr("No se pudo renovar la sesión de Tidal ($code)", "Couldn't renew the Tidal session ($code)"), code)
         }
         val json = JSONObject(body)
         setSession(s.copy(
@@ -329,8 +331,8 @@ class TidalApi(
     private fun errorText(path: String, code: Int, body: String): String {
         val msg = runCatching { JSONObject(body).optString("userMessage") }.getOrNull()?.takeIf { it.isNotBlank() }
         return when (code) {
-            404 -> "Tidal no encontró lo pedido"
-            429 -> "Tidal pide esperar un momento (demasiados pedidos)"
+            404 -> tr("Tidal no encontró lo pedido", "Tidal didn't find what was asked for")
+            429 -> tr("Tidal pide esperar un momento (demasiados pedidos)", "Tidal asks to wait a moment (too many requests)")
             else -> "Tidal respondió $code" + (msg?.let { ": $it" } ?: " en ${path.substringBefore('/')}")
         }
     }

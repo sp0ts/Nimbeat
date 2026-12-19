@@ -1,5 +1,7 @@
 package app.nimbeat.library.server
 
+import app.nimbeat.library.tr
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -43,17 +45,17 @@ class SubsonicApi(
 
     private suspend fun get(method: String, vararg params: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val o = http.call(Request.Builder().url(url(method, params.toList())).build()).jsonOrThrow("Subsonic")
-        val r = o.optJSONObject("subsonic-response") ?: throw ServerException("No parece un servidor Subsonic o Navidrome")
+        val r = o.optJSONObject("subsonic-response") ?: throw ServerException(tr("No parece un servidor Subsonic o Navidrome", "This doesn't look like a Subsonic or Navidrome server"))
         if (r.str("status") != "failed") return@withContext r
         val e = r.optJSONObject("error") ?: JSONObject()
         val code = e.optInt("code")
         val msg = e.str("message")
         when {
             code == 41 && !plainAuth -> { plainAuth = true; get(method, *params) }
-            code == 40 || code == 41 || code == 44 -> throw ServerAuthException("Usuario o clave no válidos")
-            code == 50 -> throw ServerException("La cuenta no tiene permiso: $msg", 403)
-            code == 70 -> throw ServerException("No encontrado: $msg", 404)
-            else -> throw ServerException("El servidor dijo: $msg (código $code)")
+            code == 40 || code == 41 || code == 44 -> throw ServerAuthException(tr("Usuario o clave no válidos", "Invalid user or password"))
+            code == 50 -> throw ServerException(tr("La cuenta no tiene permiso: $msg", "The account has no permission: $msg"), 403)
+            code == 70 -> throw ServerException(tr("No encontrado: $msg", "Not found: $msg"), 404)
+            else -> throw ServerException(tr("El servidor dijo: $msg (código $code)", "The server said: $msg (code $code)"))
         }
     }
 

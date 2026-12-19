@@ -1,5 +1,8 @@
 package app.nimbeat.player
 
+import app.nimbeat.ui.str
+import app.nimbeat.R
+import androidx.annotation.StringRes
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
@@ -94,7 +97,7 @@ class BtCodecs(private val context: Context) {
      */
     @RequiresApi(33)
     fun authorize(address: String, launch: (IntentSender) -> Unit, done: (Boolean, String?) -> Unit) {
-        val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return done(false, "Este teléfono no permite asociar dispositivos")
+        val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return done(false, str(R.string.bt_no_companion))
         val request = AssociationRequest.Builder()
             .addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(address.uppercase(Locale.ROOT)).build())
             .setSingleDevice(true).build()
@@ -119,11 +122,11 @@ class BtCodecs(private val context: Context) {
 
     /** Por qué no se pudo leer (para el informe y la pantalla). */
     suspend fun statusError(address: String): String? {
-        if (!hasPermission()) return "falta el permiso de dispositivos cercanos"
-        val a2dp = a2dp() ?: return "Android no dio acceso al Bluetooth"
-        val device = device(address) ?: return "la dirección del audífono no es válida"
+        if (!hasPermission()) return str(R.string.bt_no_nearby)
+        val a2dp = a2dp() ?: return str(R.string.bt_no_access)
+        val device = device(address) ?: return str(R.string.bt_bad_address)
         return try {
-            if (parseStatus(call(a2dp, "getCodecStatus", device)) == null) "el audífono no está conectado por A2DP" else null
+            if (parseStatus(call(a2dp, "getCodecStatus", device)) == null) str(R.string.bt_not_a2dp) else null
         } catch (e: Throwable) {
             describe(e)
         }
@@ -131,10 +134,10 @@ class BtCodecs(private val context: Context) {
 
     /** Pide el códec [want] (una sola frecuencia y una sola profundidad) y espera hasta 3 s a que quede. */
     suspend fun apply(address: String, want: Config): Result {
-        if (!hasPermission()) return Result.Refused("falta el permiso de dispositivos cercanos")
-        if (needsAuthorization && !isAuthorized(address)) return Result.Refused("falta autorizar estos audífonos")
-        val a2dp = a2dp() ?: return Result.Refused("Android no dio acceso al Bluetooth")
-        val device = device(address) ?: return Result.Refused("la dirección del audífono no es válida")
+        if (!hasPermission()) return Result.Refused(str(R.string.bt_no_nearby))
+        if (needsAuthorization && !isAuthorized(address)) return Result.Refused(str(R.string.bt_not_authorized))
+        val a2dp = a2dp() ?: return Result.Refused(str(R.string.bt_no_access))
+        val device = device(address) ?: return Result.Refused(str(R.string.bt_bad_address))
         try {
             call(a2dp, "setCodecConfigPreference", device, build(want))
         } catch (e: Throwable) {
@@ -224,8 +227,8 @@ class BtCodecs(private val context: Context) {
     private fun get(o: Any, name: String): Any? = runCatching { o.javaClass.getMethod(name).invoke(o) }.getOrNull()
 
     private fun describe(e: Throwable): String = when (e) {
-        is SecurityException -> "Android no lo permite (" + (e.message?.take(120) ?: "permiso") + ")"
-        is NoSuchMethodException -> "este Android no tiene la función (${e.message})"
+        is SecurityException -> str(R.string.bt_not_allowed, e.message?.take(120) ?: str(R.string.bt_permission))
+        is NoSuchMethodException -> str(R.string.bt_no_function, e.message.orEmpty())
         else -> e.javaClass.simpleName + (e.message?.let { ": ${it.take(120)}" } ?: "")
     }
 
@@ -241,7 +244,7 @@ class BtCodecs(private val context: Context) {
         const val CHANNEL_STEREO = 0x2
 
         /** Calidad de LDAC (codecSpecific1), como en Opciones de desarrollador. */
-        val LDAC_QUALITY = listOf(1000L to "990 kbps", 1001L to "660 kbps", 1002L to "330 kbps", 1003L to "adaptativo")
+        val LDAC_QUALITY = listOf(1000L to "990 kbps", 1001L to "660 kbps", 1002L to "330 kbps", 1003L to str(R.string.bt_adaptive))
 
         val RATES = listOf(0x1 to 44_100, 0x2 to 48_000, 0x4 to 88_200, 0x8 to 96_000, 0x10 to 176_400, 0x20 to 192_000, 0x100 to 32_000, 0x80 to 24_000, 0x40 to 16_000)
         val BITS = listOf(0x1 to 16, 0x2 to 24, 0x4 to 32)
@@ -251,7 +254,7 @@ class BtCodecs(private val context: Context) {
 
         fun codecName(type: Int) = when (type) {
             SBC -> "SBC"; AAC -> "AAC"; APTX -> "aptX"; APTX_HD -> "aptX HD"; LDAC -> "LDAC"; LC3 -> "LC3"; OPUS -> "Opus"
-            else -> "Códec $type"
+            else -> str(R.string.pl_codec_x, type.toString())
         }
 
         fun ldacName(specific1: Long) = LDAC_QUALITY.firstOrNull { it.first == specific1 }?.second
@@ -259,7 +262,7 @@ class BtCodecs(private val context: Context) {
         /** La profundidad para un códec: 24 si la admite; si no, 32; si no, 16. */
         fun bestBits(cap: Config): Int = cap.bitList.let { l -> if (24 in l) 24 else if (32 in l) 32 else l.firstOrNull() ?: 16 }
 
-        private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else String.format(Locale.ROOT, "%.1f kHz", hz / 1000.0).replace('.', ',')
+        private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000} kHz" else String.format(app.nimbeat.ui.UiText.locale, "%.1f kHz", hz / 1000.0)
 
         /** Para que la reflexión llegue a las funciones no públicas de Bluetooth en Android 9 en adelante. */
         private var exempted = false
@@ -282,10 +285,13 @@ data class BtProfile(
     /** LDAC: calidad (codecSpecific1); 0 = la que tenga. */
     val ldac: Long = 0,
 ) {
-    enum class Mode(val label: String, val hint: String) {
-        SYSTEM("Android", "Nimbeat no toca el códec: queda el que elijan Android y los audífonos."),
-        FIXED("Fijo", "Al conectar estos audífonos (y al reproducir), Nimbeat pone el códec, la frecuencia y los bits elegidos."),
-        FOLLOW("Según la canción", "En cada canción, Nimbeat pone en el códec la frecuencia del archivo (o la más cercana que admita) y la mayor profundidad. Al cambiar de frecuencia hay un corte breve."),
+    enum class Mode(@StringRes private val labelId: Int, @StringRes private val hintId: Int) {
+        SYSTEM(R.string.bt_mode_system, R.string.bt_mode_system_hint),
+        FIXED(R.string.bt_mode_fixed, R.string.bt_mode_fixed_hint),
+        FOLLOW(R.string.bt_mode_follow, R.string.bt_mode_follow_hint);
+
+        val label: String get() = str(labelId)
+        val hint: String get() = str(hintId)
     }
 
     fun json(): String = JSONObject().put("mode", mode.name).put("codec", codec ?: -1).put("rate", rate).put("bits", bits).put("ldac", ldac).toString()

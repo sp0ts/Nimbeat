@@ -14,7 +14,7 @@ import kotlin.math.abs
 
 /** Fase 5 (D-126): la curva, la preamplificación automática, presets y la importación de AutoEQ / Equalizer APO. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "es")
 class EqTest {
     @Test fun peakResponseMatchesItsGain() {
         val b = Eq.Band(Eq.Type.PEAK, 1000.0, 6.0, 1.41)

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbeat home prototype</title>
+<meta name="claude:search" content="Interactive prototype of the Home screen of Nimbeat, a hi-res music player for Android that merges cloud, phone, server and Tidal libraries. Shows a greeting with the live status of your sources, a cloud of overlapping circles for each music source, and shelves of album covers, in light and dark.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="stage">
+<div class="dwrap"><div class="device" id="dev"><div class="app" id="app"><div class="sbar" aria-hidden="true"><span>21:47</span><span>Q11 · 84%</span></div><main class="scr" id="scr" aria-live="polite"></main><div id="mini"></div><nav class="nav" id="nav" aria-label="Main"></nav><div id="player"></div><div id="sheet"></div><div id="snack"></div></div></div></div>
+<aside class="panel" lang="es">
+<div><p class="small">Nimbeat · Fase 3 · dirección Ambient, navegación C + D</p><h1>Prototipo 1 · Inicio</h1></div>
+<div class="ctl">
+<label>Estado</label><div class="seg"><button data-ctl="demo:ok" aria-pressed="false">Éxito</button><button data-ctl="demo:loading" aria-pressed="false">Cargando</button><button data-ctl="demo:empty" aria-pressed="false">Vacío</button><button data-ctl="demo:error" aria-pressed="false">Error</button></div>
+<label>Tema</label><div class="seg"><button data-ctl="th:light" aria-pressed="false">Claro</button><button data-ctl="th:dark" aria-pressed="false">Oscuro</button></div>
+<label>Tamaño</label><div class="seg"><button data-ctl="sz:phone" aria-pressed="false">Teléfono</button><button data-ctl="sz:wide" aria-pressed="false">Tableta</button></div>
+<label>Cola</label><div class="seg"><button data-ctl="q:restored" aria-pressed="false">Restaurada</button><button data-ctl="q:none" aria-pressed="false">Sin cola</button></div>
+<label>Fuentes</label><div class="seg"><button data-ctl="ns:5" aria-pressed="false">5</button><button data-ctl="ns:8" aria-pressed="false">8</button></div>
+</div>
+<section><h2>Probá esto</h2><ul><li>Cambiá Cola a “Sin cola”: desaparece el mini y aparece la tarjeta para retomar.</li><li>Cambiá Fuentes a 8: la leyenda muestra 4 y “+4 more”, y la nube agrega “Others”.</li><li>Tocá “See all” en cada estante.</li><li>Probá Cargando y Error: mirá la línea de estado bajo el saludo.</li></ul></section>
+<section><h2>Qué cambió</h2><ul><li>Fase 5 · H-1: la tarjeta “Pick up where you left off” aparece solo cuando no hay una cola restaurada. Si la hay, el minirreproductor ya la muestra.</li><li>Fase 5 · H-2: el saludo es más chico y debajo va el estado real de tus fuentes: al día, actualizando o sin conexión.</li><li>Fase 5 · H-3: con más de 5 fuentes la leyenda muestra las 4 más grandes y “+N more”, y la nube junta las chicas en “Others”.</li><li>Fase 5 · H-4: cada “See all” lleva a su vista: el historial, los álbumes por fecha de agregado o lo que no sonó en 6 meses.</li><li>La nube de fuentes reemplaza las tres fichas de números.</li><li>El fondo toma el color de lo que suena (Ambient).</li></ul></section>
+<section><h2>Por qué</h2><ul><li>Dos elementos mostraban lo mismo y a veces no coincidían (H-1).</li><li>“Good evening” no le decía nada útil a quien abre la app (P-20).</li><li>La fusión de bibliotecas era invisible (P-02). Ahora es lo primero que ves y escala a muchas fuentes.</li></ul></section>
+<section><h2>Funciones del inventario que cubre</h2><div class="cov"><span>I-06 saludo y estado</span><span>I-07 lo que suena (en el mini o en la tarjeta)</span><span>I-08 tus bibliotecas y progreso</span><span>I-09 estantes con reproducir</span><span>I-10 estado vacío</span><span>I-19 sin conexión</span><span>I-21 copias repetidas</span><span>I-02 minirreproductor</span><span>Historial de escucha</span></div></section>
+<p class="small">La app está en inglés, el idioma principal. Los discos, las fuentes y los números son datos de ejemplo. Las letras se muestran ocultas en el prototipo.</p>
+</aside>
+</div>
+<script>window.NB_CFG={start:"home"};</script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

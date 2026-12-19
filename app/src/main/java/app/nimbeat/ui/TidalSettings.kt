@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -51,6 +53,18 @@ import java.util.Locale
 // Ajustes › Fuentes y cuentas › Tidal y su inicio de sesión (D-132, ronda 3 de la maqueta de Tidal).
 
 /** La cuenta de Tidal: sincronización, qué entra, me gusta en las dos direcciones, calidad y quitar. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TidalCodeSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: () -> Unit) {
     val tidal = library.tidal
@@ -61,107 +75,125 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
     var mobile by remember { mutableStateOf(tidal.mobileQuality) }
     var preferTidal by remember { mutableStateOf(tidal.preferTidal) }
     var confirm by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
     val qualities = listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
-    SubPage("Tidal", onBack, step = "01", stepColor = Nb.tidal,
-        subtitle = "Tu cuenta de Tidal como una fuente más: lo que tiene me gusta o sigues entra a la biblioteca y suena por el motor de Nimbeat.") {
+    val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
+    SubPage("Tidal", onBack, subtitle = str(R.string.ts_intro), subtitleUnderHeader = true) {
         if (!s.available) {
-            item { Banner("Este APK se compiló sin las claves de cliente de Tidal, así que Tidal no está disponible.") }
+            item { Banner(str(R.string.ts_no_keys)) }
             return@SubPage
         }
         if (!s.connected) {
             item {
-                OptionCard("Conectar tu cuenta", "Inicias sesión en la página de Tidal: Nimbeat nunca ve tu contraseña. Necesitas una suscripción activa.") {
-                    AddButton("Conectar Tidal", onLogin)
+                app.nimbeat.ui.components.GlassGroup {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(str(R.string.ts_connect_account), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+                        Text(str(R.string.ts_connect_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                        AddButton(str(R.string.ts_connect_tidal), onLogin)
+                    }
                 }
             }
-            item {
-                Text("Tidal usa su API no oficial (la de sus apps). Puede cambiar sin aviso y entonces hay que actualizar Nimbeat.",
-                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
-            }
+            item { Text(str(R.string.ts_unofficial), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp)) }
             return@SubPage
         }
         item {
-            NbCard(spacing = 6.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(LineIcons.Tidal, null, tint = Nb.tidal, modifier = Modifier.size(22.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Cuenta conectada", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                        Text(if (s.hiRes) "inicio de sesión web · hasta Hi-Res" else "conectada con un código · hasta calidad CD",
-                            fontSize = 12.sp, color = Nb.muted)
+            app.nimbeat.ui.components.GlassGroup {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(LineIcons.Tidal, null, tint = Nb.tidal, modifier = Modifier.size(22.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(str(R.string.ts_connected), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                            Text(if (s.hiRes) str(R.string.ts_web_login) else str(R.string.ts_code_login), fontSize = 12.sp, color = Nb.muted)
+                        }
+                    }
+                    Text(syncLabel(s) + if (!s.syncing) str(R.string.ts_sync_every) else "", fontSize = 13.sp, color = if (s.error != null) Nb.warn else Nb.soft)
+                    s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
+                    if (s.syncing) ThinProgress(null, color = Nb.tidal)
+                    Actions {
+                        TextAction(str(R.string.ts_sync_now), { tidal.syncNow() }, enabled = !s.syncing)
+                        if (!s.hiRes) TextAction(str(R.string.ts_upgrade_hires), onLogin)
+                        TextAction(str(R.string.ts_sign_out), { tidal.logout() }, color = Nb.soft)
                     }
                 }
-                Text(syncLabel(s) + if (!s.syncing) " · cada 15 min y al abrir la app" else "", fontSize = 13.sp,
-                    color = if (s.error != null) Nb.warn else Nb.soft)
-                s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
-                if (s.syncing) ThinProgress(null, color = Nb.tidal)
-                Actions {
-                    TextAction("Sincronizar ahora", { tidal.syncNow() }, enabled = !s.syncing)
-                    if (!s.hiRes) TextAction("Pasar a Hi-Res", onLogin)
-                    TextAction("Cerrar sesión", { tidal.logout() }, color = Nb.soft)
-                }
             }
         }
         item {
-            OptionCard("Qué entra a tu biblioteca",
-                "Siempre entra lo que tiene me gusta o sigues en Tidal. Para sacar algo, quítale el me gusta: también se quita en Tidal.") {
-                CountLine("Canciones con me gusta", s.tracks)
-                CountLine("Álbumes con me gusta", s.albums)
-                CountLine("Artistas que sigues", s.artists)
-                CountLine("Tus playlists de Tidal", s.playlists)
-                Text("Tus playlists de Tidal se ven en Biblioteca › Playlists y se actualizan solas; para editar una, usa Duplicar para editar.",
-                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+            app.nimbeat.ui.components.GlassGroup {
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_what_enters), secondary = str(R.string.ts_what_enters_body), trailing = chev, onClick = { dialog = "enters" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_on_follow), secondary = str(if (followAlbums) R.string.ts_also_albums else R.string.ts_artist_only), trailing = chev, onClick = { dialog = "follow" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_two_way), secondary = str(R.string.ts_two_way_body), trailing = chev, onClick = { dialog = "two-way" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_quality_wifi), secondary = TidalQuality.label(wifi), trailing = chev, onClick = { dialog = "wifi" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_quality_mobile), secondary = TidalQuality.label(mobile), trailing = chev, onClick = { dialog = "mobile" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_if_owned), secondary = str(if (preferTidal) R.string.ts_prefer_tidal else R.string.ts_prefer_mine), trailing = chev, onClick = { dialog = "owned" })
+                app.nimbeat.ui.components.GroupDivider()
+                app.nimbeat.ui.components.ListRow(str(R.string.ts_offline), secondary = str(R.string.ts_offline_body), trailing = chev, onClick = { dialog = "offline" })
             }
         }
         item {
-            OptionCard("Al seguir un artista", null) {
-                Segmented(listOf("Solo el artista", "También sus álbumes"), if (followAlbums) 1 else 0, {
-                    followAlbums = it == 1; tidal.followAlbums = followAlbums
-                })
-                OptionNote(if (followAlbums) "Entra toda su discografía de Tidal, y cada álbum nuevo que saque."
-                    else "El artista aparece en tu biblioteca y sus lanzamientos nuevos te llegan en el catálogo. Sus álbumes los agregas tú.")
-            }
-        }
-        item {
-            OptionCard("Me gusta en las dos direcciones",
-                "Un me gusta o un seguir que pones en Nimbeat se escribe en tu cuenta de Tidal al instante. Lo que haces en la app o la web de Tidal llega aquí en la siguiente sincronización.") {
-                if (changes.isEmpty()) Text("Todavía no hay cambios.", fontSize = 13.sp, color = Nb.soft)
-                changes.take(12).forEach { c -> ChangeLine(c) }
-                Text("→ de Nimbeat a Tidal · ← de Tidal a Nimbeat. Sin conexión, los cambios esperan y se envían después.",
-                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
-            }
-        }
-        item {
-            OptionCard("Calidad con Wi-Fi", "La más alta que tenga la canción, hasta este límite." + if (!s.hiRes) " Con la cuenta conectada por código, el máximo es calidad CD." else "") {
-                Segmented(qualities.map(TidalQuality::label), qualities.indexOf(wifi).coerceAtLeast(0), { wifi = qualities[it]; tidal.wifiQuality = wifi })
-            }
-        }
-        item {
-            OptionCard("Calidad con datos móviles", "Hi-Res gasta unos 70 MB por canción; calidad CD, unos 30 MB.") {
-                Segmented(qualities.map(TidalQuality::label), qualities.indexOf(mobile).coerceAtLeast(0), { mobile = qualities[it]; tidal.mobileQuality = mobile })
-            }
-        }
-        item {
-            OptionCard("Si la canción también está en tu biblioteca", null) {
-                Segmented(listOf("Preferir mi copia", "Preferir Tidal"), if (preferTidal) 1 else 0, { preferTidal = it == 1; tidal.preferTidal = preferTidal })
-                OptionNote(if (preferTidal) "Suena desde Tidal aunque la tengas, salvo que no haya conexión: entonces suena tu copia."
-                    else "Orden de D-53: descargada, luego la de mayor calidad, luego la fuente más rápida. Tidal queda de respaldo.")
-            }
-        }
-        item {
-            OptionCard("Sin conexión", "Las canciones de Tidal no se descargan. En playlists y en la cola se saltan cuando no hay internet, y se ven atenuadas. Lo escuchado queda un tiempo en la caché de streaming.") {}
-        }
-        item {
-            OptionCard("Quitar Tidal", "Sale de tu biblioteca lo que solo estaba en Tidal. Tus playlists lo conservan como no disponible y tus me gusta siguen en tu cuenta de Tidal.") {
-                Actions {
-                    if (!confirm) TextAction("Quitar Tidal", { confirm = true }, color = Nb.danger)
-                    else {
-                        TextAction("¿Seguro? Quitar", { s.sourceId?.let(library::remove); confirm = false; onBack() }, color = Nb.danger)
-                        TextAction("Cancelar", { confirm = false })
-                    }
-                }
+            Actions {
+                TextAction(str(R.string.ts_remove), { dialog = "remove" }, color = Nb.danger)
             }
         }
     }
+    if (dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
+        title = { Text(str(when (dialog) { "enters" -> R.string.ts_what_enters; "follow" -> R.string.ts_on_follow; "two-way" -> R.string.ts_two_way; "wifi" -> R.string.ts_quality_wifi; "mobile" -> R.string.ts_quality_mobile; "owned" -> R.string.ts_if_owned; "offline" -> R.string.ts_offline; else -> R.string.ts_remove }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (dialog) {
+                    "enters" -> {
+                        Text(str(R.string.ts_what_enters_body), fontSize = 12.sp, color = Nb.soft)
+                        CountLine(str(R.string.ts_liked_songs), s.tracks)
+                        CountLine(str(R.string.ts_liked_albums), s.albums)
+                        CountLine(str(R.string.ts_followed_artists), s.artists)
+                        CountLine(str(R.string.ts_your_playlists), s.playlists)
+                        Text(str(R.string.ts_playlists_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+                    }
+                    "follow" -> {
+                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_artist_only), !followAlbums, { followAlbums = false; tidal.followAlbums = false; dialog = "" })
+                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_also_albums), followAlbums, { followAlbums = true; tidal.followAlbums = true; dialog = "" })
+                        OptionNote(if (followAlbums) str(R.string.ts_follow_albums_body) else str(R.string.ts_follow_artist_body))
+                    }
+                    "two-way" -> {
+                        Text(str(R.string.ts_two_way_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                        if (changes.isEmpty()) Text(str(R.string.ts_no_changes), fontSize = 13.sp, color = Nb.soft)
+                        changes.take(12).forEach { c -> ChangeLine(c) }
+                        Text(str(R.string.ts_changes_legend), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+                    }
+                    "wifi" -> {
+                        Text(str(R.string.ts_quality_wifi_body) + if (!s.hiRes) str(R.string.ts_quality_code_max) else "", fontSize = 12.sp, color = Nb.soft)
+                        Segmented(qualities.map(TidalQuality::label), qualities.indexOf(wifi).coerceAtLeast(0), { wifi = qualities[it]; tidal.wifiQuality = wifi })
+                    }
+                    "mobile" -> {
+                        Text(str(R.string.ts_quality_mobile_body), fontSize = 12.sp, color = Nb.soft)
+                        Segmented(qualities.map(TidalQuality::label), qualities.indexOf(mobile).coerceAtLeast(0), { mobile = qualities[it]; tidal.mobileQuality = mobile })
+                    }
+                    "owned" -> {
+                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_prefer_mine), !preferTidal, { preferTidal = false; tidal.preferTidal = false; dialog = "" })
+                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_prefer_tidal), preferTidal, { preferTidal = true; tidal.preferTidal = true; dialog = "" })
+                        OptionNote(if (preferTidal) str(R.string.ts_prefer_tidal_body) else str(R.string.ts_prefer_mine_body))
+                    }
+                    "offline" -> Text(str(R.string.ts_offline_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+                    else -> {
+                        Text(str(R.string.ts_remove_body), fontSize = 12.sp, color = Nb.soft)
+                        Actions {
+                            if (!confirm) TextAction(str(R.string.ts_remove), { confirm = true }, color = Nb.danger)
+                            else {
+                                TextAction(str(R.string.ts_confirm_remove), { s.sourceId?.let(library::remove); confirm = false; dialog = ""; onBack() }, color = Nb.danger)
+                                TextAction(str(R.string.cancel), { confirm = false }, color = Nb.muted)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { dialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
+    )
 }
 
 @Composable
@@ -172,13 +204,13 @@ private fun CountLine(label: String, n: Int) {
     }
 }
 
-private val changeTime = SimpleDateFormat("d MMM HH:mm", Locale("es"))
+private val changeTime get() = SimpleDateFormat("d MMM HH:mm", app.nimbeat.ui.UiText.locale)
 
 @Composable
 private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {
     val verb = when (c.kind) {
-        "artists" -> if (c.on) "Seguir" else "Dejar de seguir"
-        else -> if (c.on) "Me gusta" else "Quitaste me gusta"
+        "artists" -> if (c.on) str(R.string.follow) else str(R.string.unfollow)
+        else -> if (c.on) str(R.string.liked) else str(R.string.ts_unliked)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (c.outbound) "→" else "←", fontFamily = Mono, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -186,8 +218,8 @@ private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {
         Column(Modifier.weight(1f)) {
             Text("$verb · ${c.title}", fontSize = 13.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(changeTime.format(Date(c.at)) + when {
-                c.pending -> " · esperando conexión"
-                c.error != null -> " · Tidal no lo aceptó: ${c.error}"
+                c.pending -> str(R.string.ts_dot_waiting)
+                c.error != null -> str(R.string.ts_dot_rejected, c.error.orEmpty())
                 else -> ""
             }, fontSize = 11.sp, color = if (c.error != null) Nb.warn else Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -209,18 +241,18 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
     val web = remember { runCatching { library.tidal.startPkceLogin() }.getOrNull() }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-            SubpageHeader("Conectar Tidal", onBack, step = "01", stepColor = Nb.tidal)
+            SubpageHeader(str(R.string.ts_connect_tidal), onBack)
         }
         when {
-            working -> Busy("Conectando con tu cuenta de Tidal…")
+            working -> Busy(str(R.string.ts_connecting))
             useCode -> DeviceCodeLogin(library, onDone) { useCode = false }
-            web == null -> Box(Modifier.padding(16.dp)) { Banner("Tidal no está disponible en este APK.") }
+            web == null -> Box(Modifier.padding(16.dp)) { Banner(str(R.string.ts_not_in_apk)) }
             else -> {
                 error?.let { Box(Modifier.padding(horizontal = 16.dp)) { Banner(it) } }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Inicia sesión en la página de Tidal. Nimbeat no ve tu contraseña.", fontSize = 12.sp, color = Nb.muted,
-                        modifier = Modifier.weight(1f).padding(start = 12.dp))
-                    TextAction("¿No carga? Conectar con un código", { useCode = true }, color = Nb.soft)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(str(R.string.ts_sign_in_page), fontSize = 12.sp, color = Nb.muted,
+                        modifier = Modifier.padding(start = 12.dp))
+                    TextAction(str(R.string.ts_not_loading), { useCode = true }, color = Nb.soft)
                 }
                 LoginWebView(web) { redirect ->
                     working = true
@@ -232,7 +264,7 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
                             throw e
                         } catch (e: Exception) {
                             working = false
-                            error = "No se pudo conectar: " + tidalError(e)
+                            error = str(R.string.ts_connect_failed, tidalError(e))
                         }
                     }
                 }
@@ -301,12 +333,12 @@ private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> U
         }
     }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OptionCard("Conectar con un código", "Abre el enlace en cualquier navegador (también en el PC), inicia sesión y confirma este código. Con este método la calidad máxima es calidad CD.") {
+        TidalCodeSection(str(R.string.ts_connect_code), str(R.string.ts_code_body)) {
             val l = login
             when {
                 error != null -> {
                     Banner(error.orEmpty())
-                    Actions { TextAction("Pedir otro código", { attempt++ }) }
+                    Actions { TextAction(str(R.string.ts_new_code), { attempt++ }) }
                 }
                 l == null -> ThinProgress(null, color = Nb.tidal)
                 else -> {
@@ -314,17 +346,17 @@ private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> U
                     Text(l.url, fontFamily = Mono, fontSize = 13.sp, color = Nb.accent)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = Nb.tidal, strokeWidth = 2.dp)
-                        Text("Esperando la confirmación…", fontSize = 13.sp, color = Nb.soft)
+                        Text(str(R.string.ts_waiting), fontSize = 13.sp, color = Nb.soft)
                     }
                     Actions {
-                        TextAction("Abrir enlace", {
+                        TextAction(str(R.string.ts_open_link), {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (l.url.startsWith("http")) l.url else "https://${l.url}"))) }
                         })
-                        TextAction("Copiar código", { clipboard.setText(AnnotatedString(l.userCode)) })
+                        TextAction(str(R.string.ts_copy_code), { clipboard.setText(AnnotatedString(l.userCode)) })
                     }
                 }
             }
         }
-        Actions { TextAction("Volver al inicio de sesión web", onWeb, color = Nb.soft) }
+        Actions { TextAction(str(R.string.ts_back_web), onWeb, color = Nb.soft) }
     }
 }
