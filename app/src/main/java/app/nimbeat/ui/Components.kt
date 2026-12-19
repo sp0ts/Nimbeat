@@ -171,19 +171,20 @@ fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = Font
 
 /** Control segmentado en forma de píldora, como en la maqueta. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier,
+    selectedBackground: Color = Nb.selected, selectedForeground: Color = Nb.text) {
     val on = enabled && LocalEnabled.current
     val shape = RoundedCornerShape(22.dp)
     Row(modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
-                Modifier.weight(1f).height(44.dp).background(if (sel) Nb.selected else Color.Transparent)
+                Modifier.weight(1f).height(44.dp).background(if (sel) selectedBackground else Color.Transparent)
                     .clickable(enabled = on && !sel) { onSelect(i) }
                     .semantics { this.selected = sel; role = Role.Tab },
                 contentAlignment = Alignment.Center,
             ) {
-                FitText(label, 12.sp, if (sel) Nb.text else Nb.soft.copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
+                FitText(label, 12.sp, if (sel) selectedForeground else Nb.soft.copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
         }

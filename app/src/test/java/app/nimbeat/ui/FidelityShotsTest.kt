@@ -520,6 +520,47 @@ class FidelityShotsTest {
                     .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 compose.waitForIdle()
             }
+            back()
+            tab("You")
+            waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            step("$prefix-50-autoeq") {
+                compose.onNode(hasSetTextAction()).performTextReplacement("AutoEQ")
+                compose.waitForIdle()
+                val hit = hasText("AutoEQ") and hasClickAction() and !hasSetTextAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("Search AutoEQ")
+                tap("Search AutoEQ")
+                waitFor { compose.onAllNodesWithText("AutoEQ").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            back()
+            step("$prefix-51-licenses") {
+                waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasSetTextAction()).performTextReplacement("licenses")
+                compose.waitForIdle()
+                val hit = hasText("Version and licenses") and hasClickAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("THIRD-PARTY LICENSES")
+            }
+            back()
+            step("$prefix-52-tidal-login") {
+                waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(hasSetTextAction()).performTextReplacement("Tidal")
+                compose.waitForIdle()
+                val hit = hasText("Tidal") and hasClickAction() and !hasSetTextAction()
+                waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performClick()
+                compose.waitForIdle()
+                scrollTo("Connect Tidal")
+                tap("Connect Tidal")
+                waitFor { compose.onAllNodesWithText("Sign in to Tidal", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText("Couldn't open the sign-in page", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText("Connect Tidal").fetchSemanticsNodes().isNotEmpty() }
+            }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 

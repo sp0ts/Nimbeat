@@ -10,8 +10,8 @@ Fuentes actuales:
 
 ## Hojas finales
 
-- `final-light.jpg`: 27 capturas de `FidelityShotsTest` en tema claro, en grilla con nombre.
-- `final-dark.jpg`: las 27 equivalentes oscuras.
+- `final-light.jpg`: 30 capturas de `FidelityShotsTest` en tema claro, en grilla con nombre.
+- `final-dark.jpg`: las 30 equivalentes oscuras.
 - `final-tablet.jpg`: cinco vistas de tableta (riel claro/oscuro y 30–32).
 
 Las hojas `candidate-*` se conservan como borrador. Estas hojas no sustituyen la aprobación del usuario.

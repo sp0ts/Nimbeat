@@ -268,8 +268,11 @@ private fun SoundStep(player: Player) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            repeat(6) { Box(Modifier.size(6.dp).background(level?.let { toneColor(it.tone) } ?: Nb.muted, CircleShape)) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                repeat(6) { Box(Modifier.size(7.dp).background(level?.let { toneColor(it.tone) } ?: Nb.ink, CircleShape)) }
+            }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(str(R.string.setup_path_bitperfect), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = pathColor)
@@ -279,19 +282,19 @@ private fun SoundStep(player: Player) {
     if (connectedDac != null) {
         Text(str(R.string.setup_usb_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val modes = listOf(Player.Output.AUTO, Player.Output.EXCLUSIVE, Player.Output.SHARED)
-        Segmented(listOf(str(R.string.setup_usb_auto)) + modes.drop(1).map { it.short }, modes.indexOf(player.output).coerceAtLeast(0), { player.selectOutput(modes[it]) }, enabled = !player.busy)
+        Segmented(listOf(str(R.string.setup_usb_auto)) + modes.drop(1).map { it.short }, modes.indexOf(player.output).coerceAtLeast(0), { player.selectOutput(modes[it]) }, enabled = !player.busy, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
         Text(str(R.string.setup_volume_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val vmodes = listOf(Player.VolumeMode.DAC, Player.VolumeMode.SOFTWARE)
-        Segmented(listOf(str(R.string.setup_volume_on_dac), str(R.string.volmode_software)), if (player.volumeMode == Player.VolumeMode.DAC) 0 else 1, { player.selectVolumeMode(vmodes[it]) }, enabled = !player.busy)
+        Segmented(listOf(str(R.string.setup_volume_on_dac), str(R.string.volmode_software)), if (player.volumeMode == Player.VolumeMode.DAC) 0 else 1, { player.selectVolumeMode(vmodes[it]) }, enabled = !player.busy, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
         Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val dsdModes = listOf(Player.DsdPref.NATIVE, Player.DsdPref.DOP, Player.DsdPref.AUTO)
-        Segmented(listOf(str(R.string.dsd_native), str(R.string.dsd_dop), "PCM"), dsdModes.indexOf(player.dsdPref).coerceAtLeast(0), { player.setDsdPreference(dsdModes[it]) }, enabled = !player.playing)
+        Segmented(listOf(str(R.string.dsd_native), str(R.string.dsd_dop), "PCM"), dsdModes.indexOf(player.dsdPref).coerceAtLeast(0), { player.setDsdPreference(dsdModes[it]) }, enabled = !player.playing, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
     }
     Text(str(R.string.setup_loudness), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
     val rgModes = listOf(Player.RgMode.OFF, Player.RgMode.ALBUM, Player.RgMode.TRACK)
     Segmented(
         listOf(stringResource(R.string.setup_rg_off), stringResource(R.string.setup_rg_album), stringResource(R.string.setup_rg_track)),
-        rgModes.indexOf(player.rgMode).coerceAtLeast(0), { player.changeReplayGain(rgModes[it]) },
+        rgModes.indexOf(player.rgMode).coerceAtLeast(0), { player.changeReplayGain(rgModes[it]) }, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent,
     )
     Text(stringResource(if (player.rgMode == Player.RgMode.OFF) R.string.setup_rg_off_note else R.string.setup_rg_on_note),
         fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)

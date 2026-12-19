@@ -1,7 +1,19 @@
-# Láminas F12 · Pantallas sin prototipo (parcial)
+# Láminas F12 · Pantallas sin prototipo
 
-Capturas actualizadas tras la migración F3; falta pareja clara/oscuro para todas y capturas de AutoEQ, login Tidal y licencias.
+Sin prototipo: quedan **pendientes de aprobación del usuario**.
 
+## Pares claro/oscuro
+
+- ![dark-50-autoeq.jpg](dark-50-autoeq.jpg)
+- ![dark-51-licenses.jpg](dark-51-licenses.jpg)
+- ![dark-52-tidal-login.jpg](dark-52-tidal-login.jpg)
+- ![light-50-autoeq.jpg](light-50-autoeq.jpg)
+- ![light-51-licenses.jpg](light-51-licenses.jpg)
+- ![light-52-tidal-login.jpg](light-52-tidal-login.jpg)
+
+## Capturas de pantallas restantes (un tema)
+
+- [04d-playlist.jpg](04d-playlist.jpg)
 - [04e-importar.jpg](04e-importar.jpg)
 - [04h-playlist-enlace.jpg](04h-playlist-enlace.jpg)
 - [41-conectar-servidor.jpg](41-conectar-servidor.jpg)
@@ -9,7 +21,6 @@ Capturas actualizadas tras la migración F3; falta pareja clara/oscuro para toda
 - [44-diagnostico.jpg](44-diagnostico.jpg)
 - [45-salida-directa.jpg](45-salida-directa.jpg)
 - [46-salida-directa-intentos.jpg](46-salida-directa-intentos.jpg)
-- [04d-playlist.jpg](04d-playlist.jpg)
 - [62-informacion-cancion.jpg](62-informacion-cancion.jpg)
 - [68-playlist-regla.jpg](68-playlist-regla.jpg)
 - [69-playlist-fijada.jpg](69-playlist-fijada.jpg)

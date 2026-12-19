@@ -1,1 +1,1 @@
-Capturas parciales F12 sin prototipo, regeneradas tras la migración a componentes F3. Pendientes de revisión y de completar el inventario y parejas claro/oscuro.
+Láminas F12 sin prototipo, pendientes de aprobación del usuario. Los pares AutoEQ, Licencias e inicio de sesión Tidal se capturaron desde FidelityShotsTest en claro y oscuro; el resto son capturas actuales de AppScreensTest en un tema.
