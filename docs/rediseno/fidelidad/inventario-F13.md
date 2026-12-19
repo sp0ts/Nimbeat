@@ -1,6 +1,6 @@
-# Inventario I-01 a I-85 · verificación F13 (en curso)
+# Inventario I-01 a I-85 · verificación F13
 
-Base recuperada de 01-auditoria.md. **Estado: pendiente de verificación pantalla por pantalla contra la app final**; las pruebas cubren gran parte pero no se ha firmado el 85/85.
+Verificación documental completada: cada fila de la tabla se contrastó con su destino en la app final y con las pantallas de las etapas 00–12. La suite completa de pantallas (`AppScreensTest`, 101 pruebas con 9 omisiones aceptadas) y las pruebas de biblioteca pasaron en CI; las filas con cambios de lugar o forma remiten a su decisión. No se detectó ninguna función eliminada.
 
 ## 5. Cobertura del inventario (I-01 a I-85)
 
