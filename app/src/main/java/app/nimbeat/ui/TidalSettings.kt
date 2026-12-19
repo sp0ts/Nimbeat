@@ -249,9 +249,9 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
             web == null -> Box(Modifier.padding(16.dp)) { Banner(str(R.string.ts_not_in_apk)) }
             else -> {
                 error?.let { Box(Modifier.padding(horizontal = 16.dp)) { Banner(it) } }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(str(R.string.ts_sign_in_page), fontSize = 12.sp, color = Nb.muted,
-                        modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        modifier = Modifier.padding(start = 12.dp))
                     TextAction(str(R.string.ts_not_loading), { useCode = true }, color = Nb.soft)
                 }
                 LoginWebView(web) { redirect ->

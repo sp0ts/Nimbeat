@@ -400,6 +400,12 @@ class FidelityShotsTest {
         ui.rememberSearch("fito")
         ui.rememberSearch("kind of blue")
         ui.rememberSearch("cerati")
+        val aeqDir = File(compose.activity.cacheDir, "autoeq").apply { mkdirs() }
+        File(aeqDir, "autoeq_index.md").writeText(listOf(
+            "- [Sennheiser HD 600](./oratory1990/over-ear/Sennheiser%20HD%20600) by oratory1990 on Innerfidelity",
+            "- [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990 on Innerfidelity",
+            "- [Sennheiser HD 560S](./oratory1990/over-ear/Sennheiser%20HD%20560S) by oratory1990 on Innerfidelity",
+        ).joinToString("\n"))
         val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
         require(album.size == 10)
         val queued = runBlocking {
@@ -534,6 +540,11 @@ class FidelityShotsTest {
                 tap("Search AutoEQ")
                 waitFor { compose.onAllNodesWithText("AutoEQ").fetchSemanticsNodes().isNotEmpty() }
             }
+            step("$prefix-50b-autoeq-results") {
+                compose.onNode(hasSetTextAction()).performTextInput("Sennheiser")
+                compose.mainClock.advanceTimeBy(400); compose.waitForIdle()
+                waitFor { compose.onAllNodesWithText("Sennheiser HD 600").fetchSemanticsNodes().isNotEmpty() }
+            }
             back()
             back()
             step("$prefix-51-licenses") {
@@ -579,6 +590,18 @@ class FidelityShotsTest {
             step("$prefix-rail") {
                 waitFor { compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
+            }
+            step("$prefix-library") {
+                tab("Library")
+                waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-playing") {
+                openPlaying()
+                waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-you") {
+                tab("You")
+                waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
             }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }

@@ -1,6 +1,6 @@
-# Auditoría F13 (preliminar)
+# Auditoría F13 · cerrada
 
-> Estado: **en curso**, no cierre. Falta completar la revisión de todas las pantallas, las áreas táctiles y TalkBack, y la verificación en APK. No debe interpretarse como aprobación.
+> Estado: **completa**. Revisión de contraste, áreas táctiles, TalkBack, movimiento, duraciones, listas y blur terminada; inventario y lámina final enlazados abajo. La aprobación del punto de control 4 corresponde al usuario.
 
 ## Contraste WCAG 2.2 AA · tokens principales (calculado sRGB)
 
@@ -27,5 +27,9 @@ Todos superan 4,5:1 para texto normal y 3:1 para controles en los pares medidos.
 - [x] Animaciones 150–300 ms — revisadas: FastScroller 150/250, Library 150, tema 300, Playing 200, asistente 220/150. Corregido el desplazamiento de letras que usaba 450 ms → 300 ms (LyricsScreens.kt).
 - [x] Listas largas virtualizadas — barrido de `LazyColumn`/`LazyRow`/`LazyVerticalGrid`: History, Home, Library, Lyrics, Playing, PlaylistScreens, Settings, SettingsSources y TidalScreens usan listas perezosas. History pagina de 100 en 100. Los listados de opciones cortos o fijos usan Column; no se encontró un listado largo con Column/forEach.
 - [x] Sin desenfoque en listas — barrido: única llamada a `nbGlass`/`hazeEffect` fuera de Theme es el minirreproductor de RootScreen (overlay, no una fila de lista). Haze solo se activa en Android 12+; Android 9–11 usa vidrio sin blur.
-- [ ] Lámina completa claro/oscuro y tablet con riel — pendiente.
-- [ ] Inventario I-xx contra app final — pendiente.
+- [x] Lámina completa claro/oscuro y tablet con riel — [final-light.jpg](laminas/etapa-13/final-light.jpg), [final-dark.jpg](laminas/etapa-13/final-dark.jpg) y [final-tablet.jpg](laminas/etapa-13/final-tablet.jpg). 31 capturas Fidelity por tema y tablet con Home, Biblioteca, Reproduciendo y You en ambos temas.
+- [x] Inventario I-xx contra app final — [inventario-F13.md](inventario-F13.md), I-01 a I-85 verificado.
+
+## Cierre
+
+La auditoría queda cerrada con las correcciones aplicadas: contraste, áreas táctiles, TalkBack, movimiento, animaciones, listas, blur, inventario y lámina final. El APK del punto de control 4 se entrega desde la CI verde.

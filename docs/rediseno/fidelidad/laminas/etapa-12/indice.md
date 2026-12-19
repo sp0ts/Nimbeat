@@ -1,17 +1,19 @@
 # Láminas F12 · Pantallas sin prototipo
 
-Sin prototipo: quedan **pendientes de aprobación del usuario**.
+Sin prototipo: **pendientes de aprobación del usuario**.
 
 ## Pares claro/oscuro
 
 - ![dark-50-autoeq.jpg](dark-50-autoeq.jpg)
+- ![dark-50b-autoeq-results.jpg](dark-50b-autoeq-results.jpg)
 - ![dark-51-licenses.jpg](dark-51-licenses.jpg)
 - ![dark-52-tidal-login.jpg](dark-52-tidal-login.jpg)
 - ![light-50-autoeq.jpg](light-50-autoeq.jpg)
+- ![light-50b-autoeq-results.jpg](light-50b-autoeq-results.jpg)
 - ![light-51-licenses.jpg](light-51-licenses.jpg)
 - ![light-52-tidal-login.jpg](light-52-tidal-login.jpg)
 
-## Capturas de pantallas restantes (un tema)
+## Capturas restantes (un tema)
 
 - [04d-playlist.jpg](04d-playlist.jpg)
 - [04e-importar.jpg](04e-importar.jpg)
