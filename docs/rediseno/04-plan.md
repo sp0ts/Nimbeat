@@ -36,9 +36,9 @@ entrega en [`05-fidelidad.md`](05-fidelidad.md); material en [`fidelidad/`](fide
 | F8 | Search | Hecha (2026-12-17) |
 | F9 | You, Ajustes e historial | Aprobada tras segunda revisión y CI verde (2026-12-18) |
 | F10 | Sources (punto de control 3) | Hecha y aprobada (2026-12-18) |
-| F11 | Asistente | Lista para punto de control 4 |
-| F12 | Pantallas sin prototipo | Capturas listas; pendiente de aprobación del usuario en punto de control 4 |
-| F13 | Cierre (punto de control 4) | Lista para presentación: auditoría, inventario y lámina final |
+| F11 | Asistente | **Aprobada** (punto de control 4, 2026-12-18) |
+| F12 | Pantallas sin prototipo | **Aprobada** por el usuario (punto de control 4, 2026-12-18), incluidas las pantallas sin prototipo de etapa-12 |
+| F13 | Cierre (punto de control 4) | **Aprobada** (punto de control 4, 2026-12-18); auditoría, inventario, láminas finales y APK entregados |
 
 ## Cómo probar cada etapa
 
