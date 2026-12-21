@@ -33,6 +33,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
+        android:localeConfig="@xml/locales_config"
         android:usesCleartextTraffic="true">
         <!-- Los equipos DLNA de la casa solo hablan HTTP (sin cifrar) y por dirección IP (D-124). -->
         <meta-data

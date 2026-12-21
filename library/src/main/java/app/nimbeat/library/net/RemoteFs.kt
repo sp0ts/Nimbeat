@@ -1,5 +1,7 @@
 package app.nimbeat.library.net
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.db.SourceKind
 import java.io.Closeable
 import java.io.IOException
@@ -79,7 +81,7 @@ data class NetAddress(val kind: String, val scheme: String, val host: String, va
             var scheme = t.substringBefore("://").lowercase()
             if (scheme == "dav" || scheme == "webdav") scheme = "http"
             if (scheme == "davs") scheme = "https"
-            val kind = kindOf(scheme) ?: throw IOException("Tipo de dirección no admitido: $scheme")
+            val kind = kindOf(scheme) ?: throw IOException(tr("Tipo de dirección no admitido: $scheme", "Unsupported address type: $scheme"))
             val rest = t.substringAfter("://")
             val authority = rest.substringBefore('/')
             val rawPath = rest.substringAfter('/', "")
@@ -89,7 +91,7 @@ data class NetAddress(val kind: String, val scheme: String, val host: String, va
             } else if (hostPort.count { it == ':' } == 1) {
                 hostPort.substringBefore(':') to hostPort.substringAfter(':').toIntOrNull()
             } else hostPort to null
-            if (host.isBlank()) throw IOException("Falta el nombre o la IP del servidor")
+            if (host.isBlank()) throw IOException(tr("Falta el nombre o la IP del servidor", "The server name or IP is missing"))
             val path = runCatching { URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8") }.getOrDefault(rawPath).trim('/')
             if (kind == SourceKind.SMB && path.isEmpty()) throw IOException("Falta la carpeta compartida: smb://$host/Carpeta")
             return NetAddress(kind, scheme, host, port ?: defaultPort(scheme), path)

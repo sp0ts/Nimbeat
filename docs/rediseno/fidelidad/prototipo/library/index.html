@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbeat library prototype</title>
+<meta name="claude:search" content="Interactive prototype of the Library screen of Nimbeat, a music player that merges several sources into one library. Source chips with song counts filter the library; tabs switch between albums, artists, songs, playlists and folders; album, artist and playlist pages open from the grid.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="stage">
+<div class="dwrap"><div class="device" id="dev"><div class="app" id="app"><div class="sbar" aria-hidden="true"><span>21:47</span><span>Q11 · 84%</span></div><main class="scr" id="scr" aria-live="polite"></main><div id="mini"></div><nav class="nav" id="nav" aria-label="Main"></nav><div id="player"></div><div id="sheet"></div><div id="snack"></div></div></div></div>
+<aside class="panel" lang="es">
+<div><p class="small">Nimbeat · Fase 3 · dirección Ambient, navegación C + D</p><h1>Prototipo 2 · Biblioteca</h1></div>
+<div class="ctl">
+<label>Estado</label><div class="seg"><button data-ctl="demo:ok" aria-pressed="false">Éxito</button><button data-ctl="demo:loading" aria-pressed="false">Cargando</button><button data-ctl="demo:empty" aria-pressed="false">Vacío</button><button data-ctl="demo:error" aria-pressed="false">Error</button></div>
+<label>Tema</label><div class="seg"><button data-ctl="th:light" aria-pressed="false">Claro</button><button data-ctl="th:dark" aria-pressed="false">Oscuro</button></div>
+<label>Tamaño</label><div class="seg"><button data-ctl="sz:phone" aria-pressed="false">Teléfono</button><button data-ctl="sz:wide" aria-pressed="false">Tableta</button></div>
+
+</div>
+<section><h2>Probá esto</h2><ul><li>Desplazá la lista: el título se achica y los filtros quedan fijos.</li><li>Abrí Songs y arrastrá la barra fina del borde derecho.</li><li>Abrí Filtrar y ordená por Year: cerrá la hoja y quitá el chip “by Year”.</li><li>Abrí “Canción Animal” y tocá “Plays from Dropbox · 2 copies”.</li><li>Tocá el filtro Tidal: aparece la pestaña Catalogue.</li></ul></section>
+<section><h2>Qué cambió</h2><ul><li>Fase 5 · L-1: al desplazarte, el título se achica y los filtros y las pestañas quedan fijos arriba. “Catalogue” es una pestaña que aparece solo con el filtro Tidal. Folders pasa al final.</li><li>Fase 5 · L-2: si hay filtros u orden activos, el botón de filtros lleva un punto y debajo de las pestañas aparecen como chips que se quitan con un toque.</li><li>Fase 5 · L-3: en Songs y Artists, al arrastrar la barra lateral aparece una burbuja con la letra.</li><li>Fase 5 · L-4: el álbum dice de qué fuente suena y cuántas copias hay; al tocarlo se ven las copias. La calidad de una canción aparece solo si difiere del álbum.</li><li>Fase 5 · L-5: la playlist importada avisa “36 of 40 · 4 not found”.</li><li>Una sola fila de filtros por fuente con su cantidad reemplaza el selector de bibliotecas.</li></ul></section>
+<section><h2>Por qué</h2><ul><li>Había hasta 4 filas de controles antes de la música (P-03).</li><li>Un filtro activo e invisible hace creer que faltan discos.</li><li>Con miles de canciones, desplazarse hasta la “S” era lento.</li><li>Con 2 copias no se sabía cuál iba a sonar (P-02).</li></ul></section>
+<section><h2>Funciones del inventario que cubre</h2><div class="cov"><span>I-11 selector de biblioteca (ahora filtros)</span><span>I-12 resumen</span><span>I-13 pestañas</span><span>I-14 filtros de calidad y offline</span><span>I-15 orden</span><span>I-16 artistas</span><span>I-17 reproducir todo y aleatorio</span><span>I-18 carpetas</span><span>I-19 estados</span><span>I-21 copias</span><span>I-22 álbum</span><span>I-23 artista e imagen</span><span>I-25 sellos</span><span>I-26 menú ⋮</span><span>I-27 información y copias</span><span>I-29 a I-35 playlists</span><span>I-36 a I-38 Tidal</span></div></section>
+<p class="small">La app está en inglés, el idioma principal. Los discos, las fuentes y los números son datos de ejemplo. Las letras se muestran ocultas en el prototipo.</p>
+</aside>
+</div>
+<script>window.NB_CFG={start:"lib"};</script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,5 +1,7 @@
 package app.nimbeat.library.playlists
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.db.PlaylistOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -96,9 +98,9 @@ object PlaylistLinks {
     /** Spotify, reproductor para insertar: JSON de Next.js con `entity.name` y `entity.trackList` (≤ 100). */
     fun parseSpotify(html: String): Page {
         val json = scriptJson(html, Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL))
-            ?: throw LinkException("Spotify cambió su página: no se encontró la lista")
+            ?: throw LinkException(tr("Spotify cambió su página: no se encontró la lista", "Spotify changed its page: the list wasn't found"))
         val entity = json.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
-            ?.optJSONObject("data")?.optJSONObject("entity") ?: throw LinkException("La playlist de Spotify no existe o es privada")
+            ?.optJSONObject("data")?.optJSONObject("entity") ?: throw LinkException(tr("La playlist de Spotify no existe o es privada", "The Spotify playlist doesn't exist or is private"))
         val list = entity.optJSONArray("trackList") ?: JSONArray()
         val items = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { t ->
             val title = t.optString("title").trim()
@@ -148,7 +150,7 @@ object PlaylistLinks {
     /** Apple Music: JSON `serialized-server-data` con cada canción (título, artista, álbum, duración). */
     fun parseApple(html: String): Page {
         val json = scriptJson(html, Regex("""<script type="application/json" id="serialized-server-data">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL))
-            ?: throw LinkException("Apple Music cambió su página: no se encontró la lista")
+            ?: throw LinkException(tr("Apple Music cambió su página: no se encontró la lista", "Apple Music changed its page: the list wasn't found"))
         val seen = HashSet<String>()
         val items = ArrayList<Candidate>()
         fun walk(o: Any?) {
@@ -198,7 +200,7 @@ object PlaylistLinks {
             val dur = Regex("""<time slot="duration">([^<]*)</time>""").find(body)?.groupValues?.get(1)?.let(::clock) ?: 0
             Candidate(title = title, artist = artist, album = albums[id].orEmpty(), durationMs = dur)
         }.toList()
-        if (items.isEmpty() && !html.contains("<list-item")) throw LinkException("Tidal cambió su página o la playlist es privada")
+        if (items.isEmpty() && !html.contains("<list-item")) throw LinkException(tr("Tidal cambió su página o la playlist es privada", "Tidal changed its page or the playlist is private"))
         val name = Regex("""<h1 class="media-album"[^>]*>(.*?)</h1>""", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)
             ?.let { stripTags(it) }.orEmpty()
         return Page(name, items)
@@ -243,7 +245,7 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
             val final = get(PlaylistLinks.firstUrl(text)!!).first
             PlaylistLinks.detect(final)?.let { return@withContext it }
         }
-        throw PlaylistLinks.LinkException("No es un enlace de playlist de Spotify, Apple Music o Tidal")
+        throw PlaylistLinks.LinkException(tr("No es un enlace de playlist de Spotify, Apple Music o Tidal", "Not a Spotify, Apple Music or Tidal playlist link"))
     }
 
     open suspend fun read(link: PlaylistLinks.Link): PlaylistLinks.Page = withContext(Dispatchers.IO) {
@@ -253,7 +255,7 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
             app.nimbeat.library.db.PlaylistOrigin.APPLE -> PlaylistLinks.parseApple(html)
             else -> PlaylistLinks.parseTidal(html)
         }
-        if (page.items.isEmpty()) throw PlaylistLinks.LinkException("La playlist está vacía, es privada o ${PlaylistLinks.label(link.origin)} cambió su página")
+        if (page.items.isEmpty()) throw PlaylistLinks.LinkException(tr("La playlist está vacía, es privada o ${PlaylistLinks.label(link.origin)} cambió su página", "The playlist is empty or private, or ${PlaylistLinks.label(link.origin)} changed its page"))
         page
     }
 
@@ -325,8 +327,8 @@ open class LinkReader(private val http: OkHttpClient, private val userAgent: Str
             .header("Accept-Language", "es,en;q=0.8")
             .build()
         http.newCall(req).execute().use { r ->
-            if (r.code == 404) throw PlaylistLinks.LinkException("La playlist no existe o es privada")
-            if (!r.isSuccessful) throw IOException("El servicio respondió HTTP ${r.code}")
+            if (r.code == 404) throw PlaylistLinks.LinkException(tr("La playlist no existe o es privada", "The playlist doesn't exist or is private"))
+            if (!r.isSuccessful) throw IOException(tr("El servicio respondió HTTP ${r.code}", "The service answered HTTP ${r.code}"))
             return r.request.url.toString() to (r.body?.string() ?: "")
         }
     }

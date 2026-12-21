@@ -1,5 +1,7 @@
 package app.nimbeat.library.net
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.scan.LibrarySource
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.HostKey
@@ -54,19 +56,19 @@ class SftpFs(
             val m = e.message.orEmpty()
             throw when {
                 m.contains("HostKey", true) || m.contains("host key", true) ->
-                    NetAuthException("La huella del servidor SFTP cambió. Si reinstalaste el servidor, quita la carpeta y agrégala de nuevo.", e)
-                m.contains("Auth", true) -> NetAuthException("Usuario o clave no válidos", e)
-                else -> IOException("No se pudo conectar por SFTP: $m", e)
+                    NetAuthException(tr("La huella del servidor SFTP cambió. Si reinstalaste el servidor, quita la carpeta y agrégala de nuevo.", "The SFTP server fingerprint changed. If you reinstalled the server, remove the folder and add it again."), e)
+                m.contains("Auth", true) -> NetAuthException(tr("Usuario o clave no válidos", "Invalid user or password"), e)
+                else -> IOException(tr("No se pudo conectar por SFTP: $m", "Couldn't connect over SFTP: $m"), e)
             }
         }
     }
 
     private inline fun <T> borrow(block: (ChannelSftp) -> T): T {
-        if (closed) throw IOException("Conexión cerrada")
+        if (closed) throw IOException(tr("Conexión cerrada", "Connection closed"))
         val ch = idle.pollFirst()?.takeIf { it.isConnected } ?: try {
             (session().openChannel("sftp") as ChannelSftp).apply { connect(15_000) }
         } catch (e: JSchException) {
-            throw IOException("No se pudo abrir SFTP: ${e.message}", e)
+            throw IOException(tr("No se pudo abrir SFTP: ${e.message}", "Couldn't open SFTP: ${e.message}"), e)
         }
         var ok = false
         try {

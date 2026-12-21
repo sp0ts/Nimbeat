@@ -1,5 +1,8 @@
 package app.nimbeat.remote
 
+import app.nimbeat.R
+import app.nimbeat.ui.str
+
 import android.content.Context
 import android.net.Uri
 import androidx.mediarouter.media.MediaRouteSelector
@@ -75,7 +78,7 @@ class CastLink(private val context: Context) {
             }
             true
         } catch (e: Exception) {
-            unavailable = "Chromecast no está disponible en este teléfono (${e.message ?: "sin Google Play Services"})"
+            unavailable = str(R.string.rm_cast_no_play, e.message ?: "Google Play Services")
             false
         }
     }
@@ -99,11 +102,11 @@ class CastLink(private val context: Context) {
 
     /** Se conecta al Chromecast (selecciona la ruta y espera la sesión). */
     suspend fun connect(dev: RemoteDevice): CastRenderer {
-        val ctx = castContext ?: throw RemoteException(unavailable ?: "Chromecast no está listo")
+        val ctx = castContext ?: throw RemoteException(unavailable ?: str(R.string.rm_cast_not_ready))
         val route = router.routes.firstOrNull { r ->
             val cd = CastDevice.getFromBundle(r.extras)
             "cast:" + (cd?.deviceId ?: r.id) == dev.id
-        } ?: throw RemoteException("El Chromecast ya no aparece en la red")
+        } ?: throw RemoteException(str(R.string.rm_cast_gone))
         val sm = ctx.sessionManager
         sm.currentCastSession?.takeIf { it.isConnected && it.castDevice?.deviceId == CastDevice.getFromBundle(route.extras)?.deviceId }
             ?.let { return CastRenderer(dev, it, this) }
@@ -113,12 +116,12 @@ class CastLink(private val context: Context) {
                     fun done(s: CastSession?, error: String?) {
                         sm.removeSessionManagerListener(this, CastSession::class.java)
                         if (!c.isActive) return
-                        if (s != null) c.resume(s) else c.resumeWithException(RemoteException(error ?: "No se pudo conectar"))
+                        if (s != null) c.resume(s) else c.resumeWithException(RemoteException(error ?: str(R.string.srv_cant_connect)))
                     }
                     override fun onSessionStarted(s: CastSession, id: String) = done(s, null)
                     override fun onSessionResumed(s: CastSession, wasSuspended: Boolean) = done(s, null)
-                    override fun onSessionStartFailed(s: CastSession, error: Int) = done(null, "El Chromecast no aceptó la conexión (código $error)")
-                    override fun onSessionResumeFailed(s: CastSession, error: Int) = done(null, "El Chromecast no aceptó la conexión (código $error)")
+                    override fun onSessionStartFailed(s: CastSession, error: Int) = done(null, str(R.string.rm_cast_refused, error))
+                    override fun onSessionResumeFailed(s: CastSession, error: Int) = done(null, str(R.string.rm_cast_refused, error))
                     override fun onSessionEnded(s: CastSession, error: Int) {}
                     override fun onSessionEnding(s: CastSession) {}
                     override fun onSessionStarting(s: CastSession) {}
@@ -147,21 +150,21 @@ class CastRenderer(override val device: RemoteDevice, private val session: CastS
     override val caps: Formats.Caps = Formats.CAST
     override val supportsNext = true
     override val hasVolume = true
-    private val rmc: RemoteMediaClient get() = session.remoteMediaClient ?: throw RemoteException("Se perdió la conexión con el Chromecast")
+    private val rmc: RemoteMediaClient get() = session.remoteMediaClient ?: throw RemoteException(str(R.string.rm_cast_lost))
 
     override suspend fun load(item: RemoteItem, at: Double) {
         val queue = MediaQueueData.Builder().setItems(listOf(queueItem(item))).setStartIndex(0)
             .setRepeatMode(MediaStatus.REPEAT_MODE_REPEAT_OFF).build()
         val req = MediaLoadRequestData.Builder().setQueueData(queue).setAutoplay(true).setCurrentTime((at * 1000).toLong()).build()
-        rmc.load(req).await("cargar la canción")
+        rmc.load(req).await(str(R.string.rm_load_song))
     }
 
     override suspend fun setNext(item: RemoteItem?) {
         val c = rmc
         val st = c.mediaStatus ?: return
         val after = st.queueItems.dropWhile { it.itemId != st.currentItemId }.drop(1).map { it.itemId }
-        if (after.isNotEmpty()) c.queueRemoveItems(after.toIntArray(), null).await("cambiar la siguiente")
-        if (item != null) c.queueAppendItem(queueItem(item), null).await("agregar la siguiente")
+        if (after.isNotEmpty()) c.queueRemoveItems(after.toIntArray(), null).await(str(R.string.rm_change_next))
+        if (item != null) c.queueAppendItem(queueItem(item), null).await(str(R.string.rm_add_next))
     }
 
     override suspend fun play() { rmc.play().await("reproducir") }
@@ -174,7 +177,7 @@ class CastRenderer(override val device: RemoteDevice, private val session: CastS
     override suspend fun setVolume(v: Float) { session.volume = v.coerceIn(0f, 1f).toDouble() }
 
     override suspend fun status(): RemoteStatus {
-        if (!session.isConnected) return RemoteStatus(RemoteState.ERROR, 0.0, 0.0, null, error = "Se perdió la conexión con el Chromecast")
+        if (!session.isConnected) return RemoteStatus(RemoteState.ERROR, 0.0, 0.0, null, error = str(R.string.rm_cast_lost))
         val c = rmc
         val st = c.mediaStatus
         val state = when (st?.playerState) {
@@ -191,7 +194,7 @@ class CastRenderer(override val device: RemoteDevice, private val session: CastS
         return RemoteStatus(
             state, c.approximateStreamPosition / 1000.0, c.streamDuration.coerceAtLeast(0) / 1000.0,
             c.mediaInfo?.contentUrl ?: c.mediaInfo?.contentId, session.volume.toFloat(),
-            if (state == RemoteState.ERROR) "El Chromecast no pudo reproducir la canción" else null,
+            if (state == RemoteState.ERROR) str(R.string.rm_cast_play_failed) else null,
         )
     }
 
@@ -215,7 +218,7 @@ class CastRenderer(override val device: RemoteDevice, private val session: CastS
     private suspend fun <R : Result> PendingResult<R>.await(what: String): R = suspendCancellableCoroutine { c ->
         setResultCallback { r ->
             if (r.status.isSuccess) c.resume(r)
-            else c.resumeWithException(RemoteException("El Chromecast no pudo $what" + (r.status.statusMessage?.let { " ($it)" } ?: "")))
+            else c.resumeWithException(RemoteException(str(R.string.rm_cast_couldnt, what) + (r.status.statusMessage?.let { " ($it)" } ?: "")))
         }
     }
 }

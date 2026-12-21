@@ -1,5 +1,7 @@
 package app.nimbeat.library.dropbox
 
+import app.nimbeat.library.tr
+
 import android.net.Uri
 import android.util.AtomicFile
 import app.nimbeat.library.scan.LibrarySource
@@ -39,13 +41,13 @@ class DropboxSource(
         } catch (_: DropboxCursorResetException) {
             full(onFound)
         } catch (e: DropboxPathNotFoundException) {
-            throw Scanner.SourceFailure("La carpeta ${root.ifEmpty { "/" }} ya no existe en Dropbox", e)
+            throw Scanner.SourceFailure(tr("La carpeta ${root.ifEmpty { "/" }} ya no existe en Dropbox", "The folder ${root.ifEmpty { "/" }} no longer exists in Dropbox"), e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: DropboxAuthException) {
             throw Scanner.SourceFailure(RECONNECT, e)
         } catch (e: IOException) {
-            throw Scanner.SourceFailure("No se pudo listar Dropbox: ${e.message}", e)
+            throw Scanner.SourceFailure(tr("No se pudo listar Dropbox: ${e.message}", "Couldn't list Dropbox: ${e.message}"), e)
         }
         save(state)
         val audio = ArrayList<SourceFile>()
@@ -128,9 +130,9 @@ class DropboxSource(
     } catch (e: DropboxAuthException) {
         throw Scanner.SourceFailure(RECONNECT, e)
     } catch (e: DropboxApiException) {
-        if (e.status == 409) throw e else throw Scanner.SourceFailure("Dropbox respondió ${e.status}: ${e.summary}", e)
+        if (e.status == 409) throw e else throw Scanner.SourceFailure(tr("Dropbox respondió ${e.status}: ${e.summary}", "Dropbox answered ${e.status}: ${e.summary}"), e)
     } catch (e: IOException) {
-        throw Scanner.SourceFailure("Se cortó la conexión con Dropbox: ${e.message}", e)
+        throw Scanner.SourceFailure(tr("Se cortó la conexión con Dropbox: ${e.message}", "The connection to Dropbox dropped: ${e.message}"), e)
     }
 
     // ------------------------------------------------------------ listado guardado

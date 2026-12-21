@@ -32,7 +32,7 @@ import java.io.FileNotFoundException
 
 /** Android Auto (D-136): el árbol que ve el auto, la cola que arma cada toque o pedido por voz y las portadas. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = android.app.Application::class)
+@Config(qualifiers = "es", application = android.app.Application::class)
 class AutoBrowserTest {
     private val context = ApplicationProvider.getApplicationContext<android.app.Application>()
 
@@ -84,11 +84,12 @@ class AutoBrowserTest {
     @Test fun browseTreeAndQueues(): Unit = runBlocking(Dispatchers.IO) {   // como en la sesión: fuera del hilo principal
         val library = library()
         val auto = AutoBrowser(library)
-        // Cuatro pestañas, como pide Android Auto.
-        assertEquals(listOf("recent", "playlists", "albums", "artists"), auto.children("root").map { it.mediaId })
+        // Cuatro pestañas, como pide Android Auto (D-164): Artistas va dentro de Álbumes.
+        assertEquals(listOf("recent", "liked", "playlists", "albums"), auto.children("root").map { it.mediaId })
         assertTrue(auto.children("recent").isEmpty())
 
-        val albums = auto.children("albums")
+        val albums = auto.children("albums").filter { it.mediaId.startsWith("album:") }
+        assertEquals("artists", auto.children("albums").first().mediaId)
         assertEquals(listOf("Canción Animal", "Clics Modernos"), albums.map { it.mediaMetadata.title.toString() }.sorted())
         val animal = albums.first { it.mediaMetadata.title.toString() == "Canción Animal" }
         assertTrue(animal.mediaMetadata.isBrowsable == true && animal.mediaMetadata.isPlayable == true)
@@ -110,12 +111,12 @@ class AutoBrowserTest {
         assertEquals(listOf("Charly García", "Soda Stereo"), artists.map { it.mediaMetadata.title.toString() })
         assertEquals(listOf("Clics Modernos"), auto.children(artists[0].mediaId).map { it.mediaMetadata.title.toString() })
 
-        // Playlists: Me gusta aparece solo si hay, y una playlist propia suena en su orden.
+        // Playlists: Me gusta es su propia pestaña; una playlist propia suena en su orden.
         assertTrue(auto.children("playlists").isEmpty())
         val pl = library.playlists.create("Ruta", listOf(trackIds[2], trackIds[0]))
         library.dao.like(trackIds[1], 1)
         val lists = auto.children("playlists")
-        assertEquals(listOf("liked", "playlist:$pl"), lists.map { it.mediaId })
+        assertEquals(listOf("playlist:$pl"), lists.map { it.mediaId })
         assertEquals(listOf(trackIds[2], trackIds[0]) to 0, auto.queueFor(listOf("playlist:$pl"), 0, null))
         assertEquals(listOf(trackIds[1]) to 0, auto.queueFor(listOf("liked"), 0, null))
         val inPlaylist = auto.children("playlist:$pl")

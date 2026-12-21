@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbeat now playing prototype</title>
+<meta name="claude:search" content="Interactive prototype of the Now Playing screen of Nimbeat, a hi-res music player. Large cover tinted by the album colours, a six-step signal path strip, transport controls, lyrics and queue panels, and a sound sheet with outputs, equalizer and a Make it bit-perfect button.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="stage">
+<div class="dwrap"><div class="device" id="dev"><div class="app" id="app"><div class="sbar" aria-hidden="true"><span>21:47</span><span>Q11 · 84%</span></div><main class="scr" id="scr" aria-live="polite"></main><div id="mini"></div><nav class="nav" id="nav" aria-label="Main"></nav><div id="player"></div><div id="sheet"></div><div id="snack"></div></div></div></div>
+<aside class="panel" lang="es">
+<div><p class="small">Nimbeat · Fase 3 · dirección Ambient, navegación C + D</p><h1>Prototipo 3 · Reproduciendo</h1></div>
+<div class="ctl">
+<label>Estado</label><div class="seg"><button data-ctl="demo:ok" aria-pressed="false">Éxito</button><button data-ctl="demo:loading" aria-pressed="false">Cargando</button><button data-ctl="demo:empty" aria-pressed="false">Vacío</button><button data-ctl="demo:error" aria-pressed="false">Error</button></div>
+<label>Tema</label><div class="seg"><button data-ctl="th:light" aria-pressed="false">Claro</button><button data-ctl="th:dark" aria-pressed="false">Oscuro</button></div>
+<label>Tamaño</label><div class="seg"><button data-ctl="sz:phone" aria-pressed="false">Teléfono</button><button data-ctl="sz:wide" aria-pressed="false">Tableta</button></div>
+
+</div>
+<section><h2>Probá esto</h2><ul><li>Abrí Sound, encendé el ecualizador y mirá la franja: “Processing: EQ”. Después “Make it bit-perfect” y Undo.</li><li>Elegí WH-1000XM5: la franja dice “Output: re-encoded to LDAC”.</li><li>Arrastrá la portada a la izquierda para pasar a la siguiente canción.</li><li>Tocá ⋮ arriba a la derecha, o “Playing from …” para ir al álbum.</li></ul></section>
+<section><h2>Qué cambió</h2><ul><li>Fase 5 · N-1: la franja nombra el paso que cambió (“Processing: EQ”, “Output: re-encoded to LDAC”) y marca su punto con un anillo de color.</li><li>Fase 5 · N-2: botón ⋮ arriba con el menú de la canción, y “Playing from …” es un enlace al álbum.</li><li>Fase 5 · N-3: deslizá la portada a la izquierda o la derecha para cambiar de canción (sin animación con “reducir movimiento”).</li><li>Reproduciendo deja de ser pestaña: sube desde el minirreproductor y baja con la flecha.</li><li>Abajo, Lyrics, Up next y Sound. El chip de salida abre la hoja de sonido con “Make it bit-perfect” y Deshacer.</li><li>El fondo toma los colores de la portada; N-4 fija que el texto nunca baje de 4.5:1 de contraste.</li></ul></section>
+<section><h2>Por qué</h2><ul><li>Había unas 13 filas de información más la barra (P-10). Ahora: portada, título y controles primero; lo técnico en una línea.</li><li>Cambiar de DAC tenía 4 caminos con 4 nombres (P-04). Ahora es uno solo: el chip de salida.</li><li>R-08 y R-09 aprobados: los 6 pasos y el botón bit-perfect.</li></ul></section>
+<section><h2>Funciones del inventario que cubre</h2><div class="cov"><span>I-42 cabecera y salida</span><span>I-43 panel portada/letras/cola</span><span>I-44 título, Me gusta, artista y álbum</span><span>I-45 franja y sellos</span><span>I-46 transporte y repetir</span><span>I-47 fila inferior</span><span>I-49 nada sonando</span><span>I-50 cola</span><span>I-52 y I-53 letras</span><span>I-55 ruta de señal</span><span>I-56 niveles de calidad</span><span>I-58 reproducir en</span><span>I-64 a I-67 ecualizador y DSP (rápido)</span></div></section>
+<p class="small">La app está en inglés, el idioma principal. Los discos, las fuentes y los números son datos de ejemplo. Las letras se muestran ocultas en el prototipo.</p>
+</aside>
+</div>
+<script>window.NB_CFG={start:"player"};</script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

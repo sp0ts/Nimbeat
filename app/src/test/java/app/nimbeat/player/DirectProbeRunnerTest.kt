@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
  * rápida), no con una pista sin banderas: en el G7 esa también puede recibir la salida directa (dev33 marcaba amarillo).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "es")
 class DirectProbeRunnerTest {
     private val runner = DirectProbeRunner(RuntimeEnvironment.getApplication())
     private val d24 = runner.attempts.first { it.key == "d24" }

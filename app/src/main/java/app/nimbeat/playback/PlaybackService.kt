@@ -10,6 +10,11 @@ import androidx.media3.session.MediaSession
 import app.nimbeat.ui.trackOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import androidx.media3.session.CommandButton
 import app.nimbeat.MainActivity
 import app.nimbeat.NimbeatApp
 import app.nimbeat.R
@@ -22,10 +27,14 @@ import app.nimbeat.R
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
+    private val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+    /** El Me gusta de la canción que suena, para el botón de la notificación (D-164). */
+    @Volatile private var liked = false
     private var callback: AutoLibraryCallback? = null
     private val app get() = application as NimbeatApp
     private val nimbeat get() = app.player
 
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun onCreate() {
         super.onCreate()
         val open = PendingIntent.getActivity(
@@ -38,7 +47,13 @@ class PlaybackService : MediaLibraryService() {
         )
         val player = SessionPlayer(nimbeat)
         val library = app.library
-        val cb = AutoLibraryCallback(AutoBrowser(library)) { ids, start ->
+        // Me gusta en la notificación (D-164): un botón de corazón que marca o desmarca la canción que suena.
+        val like = androidx.media3.session.SessionCommand(LIKE, android.os.Bundle.EMPTY)
+        val toggleLike = {
+            nimbeat.current?.info?.trackId?.let { id -> library.setLiked(id, !liked) }
+            Unit
+        }
+        val cb = AutoLibraryCallback(AutoBrowser(library), custom = mapOf(like to toggleLike)) { ids, start ->
             val tracks = library.playablesOf(ids).map(::trackOf)
             withContext(Dispatchers.Main) {
                 if (tracks.isNotEmpty()) {
@@ -49,7 +64,21 @@ class PlaybackService : MediaLibraryService() {
         }
         callback = cb
         session = MediaLibrarySession.Builder(this, player, cb).setId("nimbeat").setSessionActivity(open).build()
+        main.launch {
+            androidx.compose.runtime.snapshotFlow { nimbeat.current?.info?.trackId }
+                .flatMapLatest { id -> if (id == null) flowOf(null) else library.dao.likedFlow(id) }
+                .collect { on ->
+                    liked = on == true
+                    val icon = if (on == true) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+                    val buttons = if (on == null) emptyList() else listOf(
+                        CommandButton.Builder(icon).setDisplayName(getString(if (on) R.string.notification_unlike else R.string.notification_like))
+                            .setSessionCommand(like).build())
+                    session?.setMediaButtonPreferences(buttons)
+                }
+        }
     }
+
+    private companion object { const val LIKE = "app.nimbeat.LIKE" }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
@@ -62,6 +91,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        main.cancel()
         session?.let { s ->
             s.player.release()
             s.release()

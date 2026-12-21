@@ -1,5 +1,7 @@
 package app.nimbeat.library.dropbox
 
+import app.nimbeat.library.tr
+
 import android.content.Context
 import android.net.Uri
 import app.nimbeat.library.Credentials
@@ -47,15 +49,15 @@ class DropboxConnector(context: Context, appKey: String, private val credentials
         pending.edit().clear().apply()
         val code = uri.getQueryParameter("code")
         when {
-            uri.getQueryParameter("error") != null -> { _state.value = State.Failed("Se canceló el acceso a Dropbox"); return }
+            uri.getQueryParameter("error") != null -> { _state.value = State.Failed(tr("Se canceló el acceso a Dropbox", "Dropbox access was cancelled")); return }
             verifier == null || code == null || uri.getQueryParameter("state") != expected -> {
-                _state.value = State.Failed("El login de Dropbox no coincide con el que se pidió: vuelve a intentarlo"); return
+                _state.value = State.Failed(tr("El login de Dropbox no coincide con el que se pidió: vuelve a intentarlo", "The Dropbox sign-in doesn't match the one requested: try again")); return
             }
         }
         _state.value = State.Working
         try {
             val token = auth.exchangeCode(code!!, verifier!!)
-            val refresh = token.refreshToken ?: throw DropboxAuthException("Dropbox no devolvió el refresh token")
+            val refresh = token.refreshToken ?: throw DropboxAuthException(tr("Dropbox no devolvió el refresh token", "Dropbox didn't return the refresh token"))
             credentials.put(key(token.accountId), refresh)
             val client = client(token.accountId)
             client.prime(token)
@@ -64,7 +66,7 @@ class DropboxConnector(context: Context, appKey: String, private val credentials
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _state.value = State.Failed("No se pudo conectar Dropbox: ${e.message ?: e.javaClass.simpleName}")
+            _state.value = State.Failed(tr("No se pudo conectar Dropbox: ${e.message ?: e.javaClass.simpleName}", "Couldn't connect Dropbox: ${e.message ?: e.javaClass.simpleName}"))
         }
     }
 

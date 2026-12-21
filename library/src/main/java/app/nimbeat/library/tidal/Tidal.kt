@@ -1,5 +1,7 @@
 package app.nimbeat.library.tidal
 
+import app.nimbeat.library.tr
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -272,14 +274,14 @@ class Tidal internal constructor(
         val sid = ensureSource(session)
         val progress = { text: String, done: Int, total: Int -> report(sid, ScanState(ScanState.Phase.READING, done, total, text)) }
         _state.update { it.copy(syncing = true, error = null, sourceId = sid) }
-        report(sid, ScanState(ScanState.Phase.LISTING, detail = "Tidal: enviando cambios"))
+        report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: enviando cambios", "Tidal: sending changes")))
         try {
             pushPending()
-            report(sid, ScanState(ScanState.Phase.LISTING, detail = "Tidal: leyendo tus favoritos"))
+            report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus favoritos", "Tidal: reading your favorites")))
             val favTracks = api.favoriteTracks()
             val favAlbums = api.favoriteAlbums()
             val favArtists = api.favoriteArtists()
-            report(sid, ScanState(ScanState.Phase.LISTING, detail = "Tidal: leyendo tus playlists"))
+            report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus playlists", "Tidal: reading your playlists")))
             val lists = api.playlists()
 
             // Lo enviado hace poco que Tidal todavía no muestra (tarda unos segundos en reflejarse).
@@ -321,7 +323,7 @@ class Tidal internal constructor(
             kept.filter { it.kind == KEPT_ALBUM }.forEach { albums.putIfAbsent(it.ref, null) }
             recent.filter { it.on && it.kind == ALBUMS }.forEach { c -> c.ref.toLongOrNull()?.let { albums.putIfAbsent(it, null) } }
             if (followAlbums) favArtists.filter { it.id in artistIds }.forEachIndexed { n, a ->
-                progress("Tidal: álbumes de ${a.name}", n, favArtists.size)
+                progress(tr("Tidal: álbumes de ${a.name}", "Tidal: albums by ${a.name}"), n, favArtists.size)
                 artistAlbumIds(a.id).forEach { albums.putIfAbsent(it, null) }
             }
             var n = 0
@@ -334,7 +336,7 @@ class Tidal internal constructor(
             }
 
             currentCoroutineContext().ensureActive()
-            progress("Tidal: ordenando la biblioteca", 0, desired.size)
+            progress(tr("Tidal: ordenando la biblioteca", "Tidal: sorting the library"), 0, desired.size)
             apply(sid, desired, keep, removeOthers = true)
 
             // Me gusta: lo marcado en Tidal es Me gusta en Nimbeat; lo desmarcado allá se desmarca acá.
@@ -375,12 +377,12 @@ class Tidal internal constructor(
                 "Tidal: ${desired.size} canciones · ${trackIds.size} me gusta · ${albumIds.size} álbumes · ${lists.size} playlists"))
             afterSync()
         } catch (e: CancellationException) {
-            report(sid, ScanState(ScanState.Phase.CANCELLED, detail = "Tidal: sincronización detenida"))
+            report(sid, ScanState(ScanState.Phase.CANCELLED, detail = tr("Tidal: sincronización detenida", "Tidal: sync stopped")))
             throw e
         } catch (e: Exception) {
             val text = when {
-                e is TidalException && e.expired -> "La sesión de Tidal caducó. Vuelve a conectar la cuenta."
-                e is TidalException && e.offline -> "Sin conexión: Tidal se sincroniza cuando vuelva."
+                e is TidalException && e.expired -> tr("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", "The Tidal session expired. Connect the account again.")
+                e is TidalException && e.offline -> tr("Sin conexión: Tidal se sincroniza cuando vuelva.", "Offline: Tidal will sync when the connection is back.")
                 else -> e.message ?: e.javaClass.simpleName
             }
             log.add("Sincronización: $text")
@@ -456,7 +458,7 @@ class Tidal internal constructor(
         if (knownUpdate == p.lastUpdated) readTracks(cache)?.takeIf { it.size >= p.tracks }?.let { return it }
         val tracks = requireApi().playlistTracks(p.uuid)
         // numberOfTracks solo cuenta canciones. La API ya excluyó los videos de la lista.
-        if (tracks.size < p.tracks) throw TidalException("Tidal devolvió la playlist ${p.title} incompleta")
+        if (tracks.size < p.tracks) throw TidalException(tr("Tidal devolvió la playlist ${p.title} incompleta", "Tidal returned an incomplete playlist: ${p.title}"))
         writeTracks(cache, tracks)
         return tracks
     }
@@ -466,7 +468,7 @@ class Tidal internal constructor(
         val cache = File(dir, "albums/$id.json")
         readTracks(cache)?.takeIf { it.size >= expected }?.let { return it }
         val tracks = requireApi().albumTracks(id)
-        if (tracks.size < expected) throw TidalException("Tidal devolvió el álbum $id incompleto")
+        if (tracks.size < expected) throw TidalException(tr("Tidal devolvió el álbum $id incompleto", "Tidal returned album $id incomplete"))
         writeTracks(cache, tracks)
         return tracks
     }
@@ -673,7 +675,7 @@ class Tidal internal constructor(
             val plain = o.optString("lyrics").takeIf { it.isNotBlank() && it != "null" }
             if (lrc == null && plain == null) null else lrc to plain
         } catch (e: TidalException) {
-            if (e.offline) throw app.nimbeat.library.lyrics.LyricsOffline("Sin conexión con Tidal")
+            if (e.offline) throw app.nimbeat.library.lyrics.LyricsOffline(tr("Sin conexión con Tidal", "No connection to Tidal"))
             null
         }
     }
@@ -756,12 +758,12 @@ class Tidal internal constructor(
      * ("FLAC 24/96"). Si ya se escuchó entera en esa calidad, se copia de la caché sin volver a la red.
      */
     suspend fun download(trackId: Long, quality: String, target: (String) -> File): Pair<File, String> = withContext(Dispatchers.IO) {
-        val api = api ?: throw IOException("Tidal no está disponible")
+        val api = api ?: throw IOException(tr("Tidal no está disponible", "Tidal isn't available"))
         for (ext in listOf("mp4", "flac", "m4a")) streamCache.complete(cacheKey(trackId, quality), ext)?.let { c ->
             val f = target(ext)
             val tmp = File(f.path + ".part")
             c.copyTo(tmp, overwrite = true)
-            if (!tmp.renameTo(f)) throw IOException("No se pudo guardar ${f.name}")
+            if (!tmp.renameTo(f)) throw IOException(tr("No se pudo guardar ${f.name}", "Couldn't save ${f.name}"))
             return@withContext f to ""
         }
         val stream = api.playback(trackId, quality)
@@ -782,10 +784,10 @@ class Tidal internal constructor(
                             offset += n
                         }
                     }
-                    if (offset == before) throw IOException("La descarga de Tidal se cortó")
+                    if (offset == before) throw IOException(tr("La descarga de Tidal se cortó", "The Tidal download was cut"))
                 }
             }
-            if (!tmp.renameTo(f)) throw IOException("No se pudo guardar ${f.name}")
+            if (!tmp.renameTo(f)) throw IOException(tr("No se pudo guardar ${f.name}", "Couldn't save ${f.name}"))
         } catch (e: Exception) {
             tmp.delete()
             throw e
@@ -857,7 +859,7 @@ class Tidal internal constructor(
     private fun download(url: String): ByteArray =
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-            r.body?.bytes() ?: throw IOException("sin contenido")
+            r.body?.bytes() ?: throw IOException(tr("sin contenido", "empty answer"))
         }
 
     companion object {

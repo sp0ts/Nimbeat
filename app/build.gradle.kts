@@ -86,6 +86,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    // D-176: desenfoque real del fondo solo en barra, mini y hojas. En Android 9–11 se usa vidrio más opaco sin blur.
+    implementation(libs.haze)
     // Chromecast (fase 4c, D-124): el framework de Cast de Google (no es de código abierto; necesita Google Play Services).
     implementation(libs.play.services.cast.framework)
     implementation(libs.androidx.mediarouter)

@@ -1,5 +1,7 @@
 package app.nimbeat
 
+import app.nimbeat.R
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -70,8 +72,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         internal fun notification(context: Context, st: DownloadState): android.app.Notification {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Descargas", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Progreso de las descargas para escuchar sin conexión."
+                nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.dlw_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = context.getString(R.string.dlw_channel_desc)
                 })
             }
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
@@ -80,14 +82,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val total = st.queued + st.done
             return NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(if (st.queued == 1) "Descargando 1 canción" else "Descargando ${st.queued} canciones")
-                .setContentText(st.current.ifEmpty { "Para escuchar sin conexión" })
+                .setContentTitle(context.resources.getQuantityString(R.plurals.dlw_downloading, st.queued, st.queued))
+                .setContentText(st.current.ifEmpty { context.getString(R.string.dlw_offline) })
                 .setProgress(total.coerceAtLeast(1), st.done, total == 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setContentIntent(open)
-                .addAction(0, "Detener", stop)
+                .addAction(0, context.getString(R.string.dp_stop), stop)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
         }

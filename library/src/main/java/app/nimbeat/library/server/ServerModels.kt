@@ -1,5 +1,7 @@
 package app.nimbeat.library.server
 
+import app.nimbeat.library.tr
+
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -87,22 +89,22 @@ interface ServerApi {
 internal fun OkHttpClient.call(req: Request): Response = newCall(req).execute()
 
 internal fun Response.jsonOrThrow(what: String): JSONObject = use { r ->
-    if (r.code == 401 || r.code == 403) throw ServerAuthException("$what: usuario o clave no válidos (HTTP ${r.code})")
-    if (!r.isSuccessful) throw ServerException("$what: el servidor respondió HTTP ${r.code}", r.code)
+    if (r.code == 401 || r.code == 403) throw ServerAuthException(tr("$what: usuario o clave no válidos (HTTP ${r.code})", "$what: invalid user or password (HTTP ${r.code})"))
+    if (!r.isSuccessful) throw ServerException(tr("$what: el servidor respondió HTTP ${r.code}", "$what: the server answered HTTP ${r.code}"), r.code)
     val text = r.body?.string().orEmpty()
-    try { JSONObject(text) } catch (e: Exception) { throw ServerException("$what: respuesta que no se entiende (¿es la dirección correcta?)") }
+    try { JSONObject(text) } catch (e: Exception) { throw ServerException(tr("$what: respuesta que no se entiende (¿es la dirección correcta?)", "$what: unreadable answer (is the address right?)")) }
 }
 
 /** Lee el cuerpo de una descarga con Range: 206 desde [offset], o 200 completo (y se salta lo que sobra). */
 internal fun Response.consumeFrom(offset: Long, consume: (InputStream) -> Unit) = use { r ->
-    if (r.code == 401 || r.code == 403) throw ServerAuthException("El servidor no deja leer el archivo (HTTP ${r.code})")
+    if (r.code == 401 || r.code == 403) throw ServerAuthException(tr("El servidor no deja leer el archivo (HTTP ${r.code})", "The server won't let us read the file (HTTP ${r.code})"))
     if (r.code == 416) return@use
-    if (!r.isSuccessful) throw ServerException("El servidor respondió HTTP ${r.code} al pedir el archivo", r.code)
+    if (!r.isSuccessful) throw ServerException(tr("El servidor respondió HTTP ${r.code} al pedir el archivo", "The server answered HTTP ${r.code} when asked for the file"), r.code)
     val type = r.header("Content-Type").orEmpty()
     if (type.contains("json") || type.contains("xml") || type.startsWith("text/")) {
-        throw ServerException("El servidor no entregó el archivo: " + r.body?.string().orEmpty().take(200))
+        throw ServerException(tr("El servidor no entregó el archivo: ", "The server didn't send the file: ") + r.body?.string().orEmpty().take(200))
     }
-    val input = r.body?.byteStream() ?: throw IOException("sin contenido")
+    val input = r.body?.byteStream() ?: throw IOException(tr("sin contenido", "empty answer"))
     if (offset > 0 && r.code == 200) {
         var skip = offset
         while (skip > 0) {

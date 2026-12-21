@@ -1,5 +1,7 @@
 package app.nimbeat.library.tidal
 
+import app.nimbeat.library.tr
+
 import app.nimbeat.library.Credentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,14 +47,14 @@ class TidalApi(
     /** La sesión activa, o null si no hay cuenta conectada. */
     val session: StateFlow<TidalSession?> = _session
 
-    private fun requireSession(): TidalSession = _session.value ?: throw TidalException("No hay una cuenta de Tidal conectada")
+    private fun requireSession(): TidalSession = _session.value ?: throw TidalException(tr("No hay una cuenta de Tidal conectada", "No Tidal account is connected"))
 
     // ------------------------------------------------------------------ login con código (hasta calidad CD)
 
     suspend fun startDeviceLogin(): DeviceLogin = io {
         keys.requireDevice()
         val (code, body) = postForm(authBase + "device_authorization", mapOf("client_id" to keys.deviceClientId, "scope" to SCOPE))
-        if (code !in 200..299) throw TidalException("Tidal no inició el login con código ($code)", code)
+        if (code !in 200..299) throw TidalException(tr("Tidal no inició el login con código ($code)", "Tidal didn't start the code sign-in ($code)"), code)
         val json = JSONObject(body)
         val complete = json.optString("verificationUriComplete").ifEmpty { json.optString("verificationUri") }
         DeviceLogin(
@@ -79,13 +81,13 @@ class TidalApi(
             if (code in 200..299) return finishLogin(JSONObject(body), pkce = false)
             val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
             if (error == "expired_token") break
-            if (error == "access_denied") throw TidalException("Se canceló el acceso de Tidal con código", code)
-            if (error == "invalid_client" || error == "invalid_grant") throw TidalException("Tidal rechazó el acceso con código ($code)", code)
+            if (error == "access_denied") throw TidalException(tr("Se canceló el acceso de Tidal con código", "Tidal code access was cancelled"), code)
+            if (error == "invalid_client" || error == "invalid_grant") throw TidalException(tr("Tidal rechazó el acceso con código ($code)", "Tidal rejected the code access ($code)"), code)
             if (error == "slow_down") interval += 5
             delay(minOf(interval, remaining) * 1000L)
             remaining -= interval
         }
-        throw TidalException("El código caducó. Vuelve a intentarlo.")
+        throw TidalException(tr("El código caducó. Vuelve a intentarlo.", "The code expired. Try again."))
     }
 
     // ------------------------------------------------------------------ login web (PKCE, Hi-Res)
@@ -113,11 +115,11 @@ class TidalApi(
     /** [redirectUrl]: la dirección a la que Tidal vuelve tras el login (trae `code`). */
     suspend fun finishPkceLogin(login: PkceLogin, redirectUrl: String): TidalSession {
         keys.requirePkce()
-        if (!isPkceRedirect(redirectUrl)) throw TidalException("La dirección de retorno de Tidal no es válida")
+        if (!isPkceRedirect(redirectUrl)) throw TidalException(tr("La dirección de retorno de Tidal no es válida", "Tidal's return address isn't valid"))
         val redirect = redirectUrl.toHttpUrl()
-        if ("error" in redirect.queryParameterNames) throw TidalException("No se autorizó el acceso web de Tidal")
+        if ("error" in redirect.queryParameterNames) throw TidalException(tr("No se autorizó el acceso web de Tidal", "Tidal web access wasn't authorized"))
         val code = redirect.queryParameterValues("code").singleOrNull()?.takeIf { it.isNotBlank() }
-            ?: throw TidalException("La dirección no trae un código de Tidal válido")
+            ?: throw TidalException(tr("La dirección no trae un código de Tidal válido", "The address has no valid Tidal code"))
         val (status, body) = io {
             postForm(authBase + "token", mapOf(
                 "code" to code, "client_id" to keys.pkceClientId, "grant_type" to "authorization_code",
@@ -125,7 +127,7 @@ class TidalApi(
                 "client_unique_key" to login.uniqueKey,
             ))
         }
-        if (status !in 200..299) throw TidalException("Tidal rechazó el inicio de sesión ($status)", status)
+        if (status !in 200..299) throw TidalException(tr("Tidal rechazó el inicio de sesión ($status)", "Tidal rejected the sign-in ($status)"), status)
         return finishLogin(JSONObject(body), pkce = true)
     }
 
@@ -135,7 +137,7 @@ class TidalApi(
         val info = http.newCall(Request.Builder().url(apiBase + "sessions").header("Authorization", "$type $access").header("User-Agent", USER_AGENT)
             .header("x-tidal-client-version", CLIENT_VERSION).build()).execute().use { r ->
             log.add("GET sessions → ${r.code}")
-            if (!r.isSuccessful) throw TidalException("No se pudo leer la cuenta de Tidal (${r.code})", r.code)
+            if (!r.isSuccessful) throw TidalException(tr("No se pudo leer la cuenta de Tidal (${r.code})", "Couldn't read the Tidal account (${r.code})"), r.code)
             JSONObject(r.body?.string().orEmpty())
         }
         val s = TidalSession(
@@ -158,7 +160,7 @@ class TidalApi(
     @Synchronized
     private fun setSession(s: TidalSession?, renewing: TidalSession? = null) {
         // Una renovación tardía no debe restaurar una sesión cerrada ni sustituir otra cuenta.
-        if (renewing != null && _session.value !== renewing) throw TidalException("La sesión de Tidal cambió")
+        if (renewing != null && _session.value !== renewing) throw TidalException(tr("La sesión de Tidal cambió", "The Tidal session changed"))
         if (s == null) credentials.remove(SESSION) else credentials.put(SESSION, s.toJson())
         _session.value = s
     }
@@ -166,7 +168,7 @@ class TidalApi(
     // ------------------------------------------------------------------ biblioteca del usuario
 
     private inline fun <T : Any> List<JSONObject>.mapComplete(parse: (JSONObject) -> T?): List<T> =
-        map { parse(it) ?: throw TidalException("Tidal devolvió una lista incompleta") }
+        map { parse(it) ?: throw TidalException(tr("Tidal devolvió una lista incompleta", "Tidal returned an incomplete list")) }
 
     suspend fun favoriteTracks(): List<TTrack> = pages("users/${requireSession().userId}/favorites/tracks", ORDER).mapComplete { TTrack.from(it.optJSONObject("item")) }
     suspend fun favoriteAlbums(): List<TAlbum> = pages("users/${requireSession().userId}/favorites/albums", ORDER).mapComplete { TAlbum.from(it.optJSONObject("item")) }
@@ -249,22 +251,22 @@ class TidalApi(
         while (true) {
             val offset = out.size
             val json = get(path, params + mapOf("limit" to "$PAGE", "offset" to offset.toString()))
-            val array = json.optJSONArray("items") ?: throw TidalException("Tidal no devolvió la lista de $path")
+            val array = json.optJSONArray("items") ?: throw TidalException(tr("Tidal no devolvió la lista de $path", "Tidal didn't return the list for $path"))
             val items = array.objects()
             val total = json.optInt("totalNumberOfItems", -1).takeIf { it >= 0 }
             out += items
             val page = array.toString()
             if (array.length() != items.size || (expected != null && total != null && expected != total) ||
                 page == previousPage || json.optInt("offset", offset) != offset) {
-                throw TidalException("Tidal devolvió una lista incompleta en $path")
+                throw TidalException(tr("Tidal devolvió una lista incompleta en $path", "Tidal returned an incomplete list for $path"))
             }
             previousPage = page
             expected = total ?: expected
-            if (expected != null && out.size > expected) throw TidalException("Tidal devolvió una lista incoherente en $path")
+            if (expected != null && out.size > expected) throw TidalException(tr("Tidal devolvió una lista incoherente en $path", "Tidal returned an inconsistent list for $path"))
             if (max != null && out.size >= max) return out.take(max)
             if ((expected == null && items.size < PAGE) || out.size == expected) return out
             if (items.isEmpty() || (expected == null && out.size >= 10_000)) {
-                throw TidalException("Tidal devolvió una lista incompleta en $path")
+                throw TidalException(tr("Tidal devolvió una lista incompleta en $path", "Tidal returned an incomplete list for $path"))
             }
         }
     }
@@ -272,7 +274,7 @@ class TidalApi(
     suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val (code, body) = authed { s -> request("GET", path, params, s) }
         if (code !in 200..299) throw TidalException(errorText(path, code, body), code)
-        return runCatching { JSONObject(body) }.getOrElse { throw TidalException("Tidal respondió algo ilegible en $path") }
+        return runCatching { JSONObject(body) }.getOrElse { throw TidalException(tr("Tidal respondió algo ilegible en $path", "Tidal sent an unreadable answer for $path")) }
     }
 
     private suspend fun send(method: String, path: String, form: Map<String, String>) {
@@ -312,7 +314,7 @@ class TidalApi(
             }
         } catch (e: IOException) {
             log.add("$method $path → sin conexión (${e.message ?: e.javaClass.simpleName})")
-            throw TidalException("Sin conexión con Tidal", 0, offline = true)
+            throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
         }
     }
 
@@ -328,15 +330,15 @@ class TidalApi(
                     "client_secret" to if (s.pkce) keys.pkceClientSecret else keys.deviceClientSecret,
                 ))
             } catch (e: IOException) {
-                throw TidalException("Sin conexión con Tidal", 0, offline = true)
+                throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
             }
         }
         if (code !in 200..299) {
             if (code == 400 || code == 401) {
                 setSession(null, renewing = s)
-                throw TidalException("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", code, expired = true)
+                throw TidalException(tr("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", "The Tidal session expired. Connect the account again."), code, expired = true)
             }
-            throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code)
+            throw TidalException(tr("No se pudo renovar la sesión de Tidal ($code)", "Couldn't renew the Tidal session ($code)"), code)
         }
         val json = JSONObject(body)
         setSession(s.copy(
@@ -361,8 +363,8 @@ class TidalApi(
     private fun errorText(path: String, code: Int, body: String): String {
         val msg = runCatching { JSONObject(body).optString("userMessage") }.getOrNull()?.takeIf { it.isNotBlank() }
         return when (code) {
-            404 -> "Tidal no encontró lo pedido"
-            429 -> "Tidal pide esperar un momento (demasiados pedidos)"
+            404 -> tr("Tidal no encontró lo pedido", "Tidal didn't find what was asked for")
+            429 -> tr("Tidal pide esperar un momento (demasiados pedidos)", "Tidal asks to wait a moment (too many requests)")
             else -> "Tidal respondió $code" + (msg?.let { ": $it" } ?: " en ${path.substringBefore('/')}")
         }
     }
@@ -394,11 +396,11 @@ data class TidalKeys(val deviceClientId: String, val deviceClientSecret: String,
     val available: Boolean get() = deviceAvailable || pkceAvailable
 
     internal fun requireDevice() {
-        if (!deviceAvailable) throw TidalException("Este APK no tiene configurado el acceso de Tidal con código")
+        if (!deviceAvailable) throw TidalException(tr("Este APK no tiene configurado el acceso de Tidal con código", "This APK doesn't have Tidal code access configured"))
     }
 
     internal fun requirePkce() {
-        if (!pkceAvailable) throw TidalException("Este APK no tiene configurado el acceso web de Tidal")
+        if (!pkceAvailable) throw TidalException(tr("Este APK no tiene configurado el acceso web de Tidal", "This APK doesn't have Tidal web access configured"))
     }
 
     override fun toString() = "TidalKeys(deviceAvailable=$deviceAvailable, pkceAvailable=$pkceAvailable)"

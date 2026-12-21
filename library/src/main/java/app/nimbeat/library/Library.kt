@@ -46,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ data class CopyDetails(
     val instance: InstanceEntity, val sourceName: String, val sourceKind: String, val offline: Boolean, val analysis: AnalysisEntity?,
     /** D-148: en qué calidad quedó la descarga ("Intermedia · FLAC 16/48"); vacío si no está descargada. */
     val offlineNote: String = "",
+    /** Color estable de la fuente (D-175). */
+    val colorIndex: Int = -1,
 )
 
 /** Cómo se describe una descarga: la calidad y, si se convirtió, el formato en que quedó. */
@@ -96,6 +99,8 @@ data class CopyInfo(
     val instanceId: Long = 0, val rev: String = "",
     /** D-148: si suena la descarga, su calidad y formato ("Bajo espacio · Opus 160"); vacío si no. */
     val offlineNote: String = "",
+    /** Color estable de la fuente (D-175). */
+    val colorIndex: Int = -1,
 )
 
 /**
@@ -144,6 +149,15 @@ class Library(
         // dev26 guardaba sesiones de Spotify y Tidal; desde D-131 se importa solo por enlace y no se usan.
         listOf("spotify", "tidal").forEach { s -> listOf("clientId", "refresh", "access", "expires").forEach { credentials.remove("$s.$it") } }
     }
+    /** D-174: si se guarda el historial de escucha. Apagarlo no borra lo ya guardado. */
+    private val _keepHistory = MutableStateFlow(prefs.getBoolean("keepHistory", true))
+    val keepHistory: kotlinx.coroutines.flow.StateFlow<Boolean> = _keepHistory
+
+    fun setKeepHistory(v: Boolean) {
+        if (v == _keepHistory.value) return
+        _keepHistory.value = v
+        prefs.edit().putBoolean("keepHistory", v).apply()
+    }
     /** Descargas para escuchar sin conexión (D-47). */
     val downloads = Downloads(dao, File(context.filesDir, "offline"), streamCache, scope) { s ->
         when (s.kind) {
@@ -159,6 +173,12 @@ class Library(
         scope.launch {
             File(context.cacheDir, "remote").deleteRecursively()   // la caché provisional de la 2b
             runCatching { downloads.cleanup() }
+        }
+        // D-175: cada fuente recibe un color estable. Al arrancar completa las migradas y también las fuentes nuevas.
+        scope.launch {
+            dao.sourceRows().collect { rows ->
+                if (rows.any { it.colorIndex !in 0 until SourceColors.COUNT }) runCatching { SourceColors.ensure(dao) }
+            }
         }
     }
 
@@ -315,7 +335,7 @@ class Library(
                 try {
                     work(s, report)
                 } catch (e: CancellationException) {
-                    report(ScanState(ScanState.Phase.CANCELLED, detail = "Cancelado: lo leído queda guardado"))
+                    report(ScanState(ScanState.Phase.CANCELLED, detail = tr("Cancelado: lo leído queda guardado", "Cancelled: what was read stays saved")))
                     throw e
                 } catch (e: Exception) {
                     val text = e.message ?: e.javaClass.simpleName
@@ -431,7 +451,7 @@ class Library(
                 } catch (e: Exception) {
                     // Sin red o un servicio caído: lo que falta se busca la próxima vez.
                     _artistImages.update {
-                        it.copy(running = false, error = if (e is ArtistWeb.Busy) "MusicBrainz está saturado" else e.message ?: e.javaClass.simpleName)
+                        it.copy(running = false, error = if (e is ArtistWeb.Busy) tr("MusicBrainz está saturado", "MusicBrainz is overloaded") else e.message ?: e.javaClass.simpleName)
                     }
                 }
             }
@@ -520,6 +540,7 @@ class Library(
 
     /** Anota que sonó [p] (desde la biblioteca). Se guardan los últimos 2 años. */
     fun recordPlay(p: Playable) {
+        if (!_keepHistory.value) return
         val c = p.copy ?: return
         scope.launch {
             dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = c.sourceId, location = c.location, playedAt = System.currentTimeMillis()))
@@ -662,6 +683,8 @@ class Library(
         val blocked: Boolean = false,
         /** D-148: la calidad de la descarga, si está descargada. */
         val offlineNote: String = "",
+        /** Color estable de la fuente (D-175). */
+        val colorIndex: Int = -1,
     )
 
     /** Cómo se ve una canción en una playlist: imagen (portada, si no la foto del artista) y sus copias. */
@@ -685,7 +708,8 @@ class Library(
                 val s = sources.getValue(i.sourceId)
                 TrackCopy(i.sourceId, s.label ?: when (s.kind) { SourceKind.DROPBOX -> "Dropbox"; SourceKind.TIDAL -> "Tidal"; SourceKind.LOCAL -> "Teléfono"; else -> s.name.substringBefore(" · ") }, s.kind != SourceKind.LOCAL,
                     i.format, i.sampleRate, i.bitDepth, i.bitrateKbps, i.id in offline, i === best, s.kind,
-                    instanceId = i.id, pinned = i.id == policy.pin, blocked = i !in ok, offlineNote = offlineNote(offline[i.id]))
+                    instanceId = i.id, pinned = i.id == policy.pin, blocked = i !in ok, offlineNote = offlineNote(offline[i.id]),
+                    colorIndex = s.colorIndex)
             }
             val cover = dao.artOf(t.albumId)
             val photo = if (cover == null) dao.mainArtistKey(t.id)?.let(dao::artistImage)?.let { im ->
@@ -746,7 +770,7 @@ class Library(
         val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
-            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]))
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex)
         }
         val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
         SongDetails(t, copies, lyrics)
@@ -778,7 +802,7 @@ class Library(
             ?: q?.let { Uri.parse(best.uri).buildUpon().appendQueryParameter("q", it).build().toString() } ?: best.uri
         val copy = CopyInfo(
             best.sourceId, best.location, s.name, s.kind, best.path, best.format, best.sampleRate, best.bitDepth,
-            best.channels, best.bitrateKbps, best.size, t.year, o != null, best.id, best.rev, offlineNote(o),
+            best.channels, best.bitrateKbps, best.size, t.year, o != null, best.id, best.rev, offlineNote(o), s.colorIndex,
         )
         return Playable(t.id, uri, t.title, t.artist, t.album, dao.artOf(t.albumId), t.durationMs, best.folder, copy)
     }
@@ -961,7 +985,7 @@ class Library(
             DropboxSource(s.id, s.root, dropbox.client(s.account), dropboxListing(s.id))
         }
         in SourceKind.NETWORK -> network.source(s)
-        else -> error("Fuente ${s.kind} todavía no disponible")
+        else -> error(tr("Fuente ${s.kind} todavía no disponible", "Source ${s.kind} isn't available yet"))
     }
 
     private fun folderName(tree: Uri): String =

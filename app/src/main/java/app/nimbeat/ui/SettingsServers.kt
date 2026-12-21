@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.R
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -52,13 +54,13 @@ private val NET_KINDS = listOf(SourceKind.SMB, SourceKind.SFTP, SourceKind.FTP, 
 
 /** Un motivo de falla que se entiende: sin nombres de clases de Java. */
 internal fun connectError(e: Throwable): String = when (e) {
-    is ServerAuthException, is NetAuthException -> e.message ?: "Usuario o clave no válidos"
-    is java.net.UnknownHostException -> "No se encontró el servidor. Revisa la dirección."
-    is java.net.ConnectException, is java.net.NoRouteToHostException -> "El servidor no responde. ¿Está encendido y en la misma red?"
-    is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "El servidor tardó demasiado en responder."
-    is javax.net.ssl.SSLException -> "No se pudo establecer la conexión segura (certificado HTTPS)."
-    is ServerException -> e.message ?: "El servidor respondió con un error"
-    else -> e.message?.takeIf { it.isNotBlank() } ?: "No se pudo conectar"
+    is ServerAuthException, is NetAuthException -> e.message ?: str(R.string.srv_bad_login)
+    is java.net.UnknownHostException -> str(R.string.srv_not_found)
+    is java.net.ConnectException, is java.net.NoRouteToHostException -> str(R.string.srv_no_answer)
+    is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> str(R.string.srv_timeout)
+    is javax.net.ssl.SSLException -> str(R.string.srv_ssl)
+    is ServerException -> e.message ?: str(R.string.srv_error)
+    else -> e.message?.takeIf { it.isNotBlank() } ?: str(R.string.srv_cant_connect)
 }
 
 private fun serverHint(kind: String) = when (kind) {
@@ -68,12 +70,23 @@ private fun serverHint(kind: String) = when (kind) {
 }
 
 private fun serverHelp(kind: String) = when (kind) {
-    SourceKind.SUBSONIC -> "Navidrome, Airsonic, Gonic, Ampache o cualquier servidor compatible con Subsonic. La dirección es la misma que abres en el navegador."
-    SourceKind.JELLYFIN -> "La dirección de tu Jellyfin (la que abres en el navegador) y tu usuario."
-    else -> "Inicias sesión en la página de Plex con tu cuenta; Nimbeat no ve tu contraseña. Después eliges el servidor."
+    SourceKind.SUBSONIC -> str(R.string.srv_help_subsonic)
+    SourceKind.JELLYFIN -> str(R.string.srv_help_jellyfin)
+    else -> str(R.string.srv_help_plex)
 }
 
 /** Ajustes › Fuentes › Conectar un servidor: Navidrome/Subsonic, Jellyfin o Plex. Con [sourceId], vuelve a iniciar sesión. */
+@Composable
+private fun SvcSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    app.nimbeat.ui.components.GlassGroup {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
+            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
+            content()
+        }
+    }
+}
+
 @Composable
 internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?, onBack: () -> Unit, onDone: () -> Unit) {
     val existing = existingSource(library, sourceId)
@@ -99,8 +112,8 @@ internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?
             }
         }
     }
-    SubPage(if (existing != null) "Volver a conectar" else "Conectar un servidor", onBack, step = "01", stepColor = Nb.server,
-        subtitle = "Tu propio servidor de música, en casa o en internet. La música se escucha por streaming y se puede descargar.") {
+    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.srv_connect_server), onBack,
+        subtitle = str(R.string.srv_connect_body)) {
         if (existing == null) item {
             Segmented(listOf("Navidrome / Subsonic", "Jellyfin", "Plex"), SERVER_KINDS.indexOf(kind), { kind = SERVER_KINDS[it]; result = null },
                 enabled = busy == null)
@@ -111,22 +124,22 @@ internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?
             return@SubPage
         }
         item {
-            OptionCard("Servidor", null) {
-                NbTextField(url, { url = it.trim(); result = null }, "Dirección · " + serverHint(kind), mono = true, leading = LineIcons.Server)
-                NbTextField(user, { user = it; result = null }, "Usuario")
-                NbTextField(password, { password = it; result = null }, "Clave", password = true)
+            SvcSection(str(R.string.srv_server), null) {
+                NbTextField(url, { url = it.trim(); result = null }, str(R.string.srv_address_x, serverHint(kind)), mono = true, leading = LineIcons.Server)
+                NbTextField(user, { user = it; result = null }, str(R.string.srv_user))
+                NbTextField(password, { password = it; result = null }, str(R.string.srv_password), password = true)
                 if (url.startsWith("http://", true) && !looksLocal(url))
-                    Text("Esta dirección no va cifrada (http). Si el servidor está en internet, conviene usar https.", fontSize = 12.sp, color = Nb.warn)
+                    Text(str(R.string.srv_http_warn), fontSize = 12.sp, color = Nb.warn)
             }
         }
         item {
             val ready = busy == null && url.isNotBlank() && user.isNotBlank()
             Actions {
-                TextAction("Probar", {
-                    run("Probando…") { library.servers.test(kind, url, user, password).let { i -> "Funciona: ${i.product} ${i.version}".trim() + " · " + i.name } }
+                TextAction(str(R.string.srv_test), {
+                    run(str(R.string.srv_testing)) { library.servers.test(kind, url, user, password).let { i -> str(R.string.srv_works, "${i.product} ${i.version}".trim()) + " · " + i.name } }
                 }, enabled = ready, color = Nb.soft)
-                TextAction("Conectar", {
-                    run("Conectando…") { library.connectServer(kind, url, user, password); onDone(); null }
+                TextAction(str(R.string.srv_connect), {
+                    run(str(R.string.srv_connecting)) { library.connectServer(kind, url, user, password); onDone(); null }
                 }, enabled = ready)
             }
         }
@@ -157,11 +170,11 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
                 got
             }
             token = t
-            busy = "Buscando tus servidores…"
+            busy = str(R.string.srv_finding)
             servers = library.servers.plexAuth.servers(t)
             busy = null
         } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException) { error = "Se acabó el tiempo para confirmar en Plex."; pin = null } else throw e
+            if (e is kotlinx.coroutines.TimeoutCancellationException) { error = str(R.string.srv_plex_timeout); pin = null } else throw e
         } catch (e: Exception) {
             error = connectError(e); busy = null
         }
@@ -170,13 +183,13 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
         error?.let { Banner(it) }
         val list = servers
         when {
-            list != null -> OptionCard("Elige el servidor", if (list.isEmpty()) "Tu cuenta de Plex no tiene servidores." else "Se prueba primero la dirección de la casa y luego la de internet.") {
+            list != null -> SvcSection(str(R.string.srv_pick), if (list.isEmpty()) str(R.string.srv_plex_none) else str(R.string.srv_plex_order)) {
                 list.forEach { s ->
                     Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) {
-                        busy = "Conectando con ${s.name}…"; error = null
+                        busy = str(R.string.srv_connecting_x, s.name); error = null
                         scope.launch {
                             try {
-                                val uri = library.servers.plexAuth.reachable(s) ?: throw java.io.IOException("${s.name} no responde en ninguna de sus direcciones.")
+                                val uri = library.servers.plexAuth.reachable(s) ?: throw java.io.IOException(str(R.string.srv_no_address, s.name))
                                 library.connectPlex(s, uri, s.id)
                                 onDone()
                             } catch (e: CancellationException) {
@@ -191,22 +204,22 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
                         Icon(LineIcons.Server, null, tint = Nb.server, modifier = Modifier.size(20.dp))
                         Column(Modifier.weight(1f)) {
                             Text(s.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(s.connections.count { it.local }.let { l -> if (l > 0) "En la casa y por internet" else "Por internet" },
+                            Text(s.connections.count { it.local }.let { l -> if (l > 0) str(R.string.srv_home_and_net) else str(R.string.srv_over_net) },
                                 fontSize = 12.sp, color = Nb.muted)
                         }
                         Text("›", color = Nb.muted, fontSize = 18.sp)
                     }
                 }
             }
-            pin != null -> OptionCard("Confirma en Plex", "Se abrió la página de Plex. Inicia sesión y acepta; esta pantalla sigue sola.") {
+            pin != null -> SvcSection(str(R.string.srv_plex_confirm), str(R.string.srv_plex_opened)) {
                 Text(pin!!.code, fontFamily = Mono, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nb.text)
                 Actions {
-                    TextAction("Abrir de nuevo", { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pin!!.authUrl))) } }, color = Nb.soft)
-                    TextAction("Cancelar", { pin = null }, color = Nb.muted)
+                    TextAction(str(R.string.srv_open_again), { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pin!!.authUrl))) } }, color = Nb.soft)
+                    TextAction(str(R.string.cancel), { pin = null }, color = Nb.muted)
                 }
             }
-            else -> AddButton("Iniciar sesión en Plex", {
-                busy = "Abriendo Plex…"; error = null
+            else -> AddButton(str(R.string.srv_plex_sign_in), {
+                busy = str(R.string.srv_opening_plex); error = null
                 scope.launch {
                     try {
                         val p = library.servers.plexAuth.startPin()
@@ -234,10 +247,10 @@ private fun netHint(kind: String) = when (kind) {
 }
 
 private fun netHelp(kind: String) = when (kind) {
-    SourceKind.SMB -> "Carpeta compartida de Windows, macOS o un NAS (Synology, QNAP…). La dirección lleva el equipo y la carpeta compartida. Para entrar como invitado, deja el usuario vacío."
-    SourceKind.SFTP -> "Por SSH, en un NAS, un PC con Linux o un servidor. La primera vez se recuerda la huella del servidor; si cambia, Nimbeat no envía la clave."
-    SourceKind.FTP -> "FTP o FTPS (ftps://). Sin usuario entra como anónimo."
-    else -> "Nextcloud, ownCloud, un NAS u otro servidor WebDAV. Usa https si el servidor está en internet."
+    SourceKind.SMB -> str(R.string.net_help_smb)
+    SourceKind.SFTP -> str(R.string.net_help_sftp)
+    SourceKind.FTP -> str(R.string.net_help_ftp)
+    else -> str(R.string.net_help_webdav)
 }
 
 /** Ajustes › Fuentes › Agregar carpeta de red: SMB, SFTP, FTP o WebDAV. Con [sourceId], vuelve a pedir la clave. */
@@ -258,7 +271,7 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
     var hostKey by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun browse(b: NetAddress, path: String) {
-        busy = "Leyendo la carpeta…"; error = null
+        busy = str(R.string.net_reading); error = null
         scope.launch {
             try {
                 val (l, key) = library.network.browse(if (path.isEmpty()) b else b.child(path), user, password)
@@ -274,24 +287,24 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
         }
     }
     val reset = { base = null; listing = null; rel = ""; error = null }
-    SubPage(if (existing != null) "Volver a conectar" else "Carpeta de red", onBack, step = "01", stepColor = Nb.network,
-        subtitle = "Música en un NAS o un PC de la casa. Se lee como una carpeta más: etiquetas, portadas y letras.") {
+    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.net_folder), onBack,
+        subtitle = str(R.string.net_folder_body)) {
         if (existing == null) item {
             Segmented(listOf("SMB", "SFTP", "FTP", "WebDAV"), NET_KINDS.indexOf(kind), { kind = NET_KINDS[it]; reset() }, enabled = busy == null)
         }
         item { Text(netHelp(kind), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp)) }
         item {
-            OptionCard("Dónde está", null) {
+            SvcSection(str(R.string.net_where), null) {
                 NbTextField(address, { address = it; reset() }, netHint(kind), mono = true, leading = LineIcons.Network)
-                NbTextField(user, { user = it; reset() }, if (kind == SourceKind.SMB) "Usuario (o DOMINIO\\usuario)" else "Usuario")
-                NbTextField(password, { password = it; reset() }, "Clave", password = true)
+                NbTextField(user, { user = it; reset() }, if (kind == SourceKind.SMB) str(R.string.net_user_domain) else str(R.string.srv_user))
+                NbTextField(password, { password = it; reset() }, str(R.string.srv_password), password = true)
                 if (address.trim().startsWith("http://", true) && !looksLocal(address))
-                    Text("Esta dirección no va cifrada (http). Si el servidor está en internet, conviene usar https.", fontSize = 12.sp, color = Nb.warn)
+                    Text(str(R.string.srv_http_warn), fontSize = 12.sp, color = Nb.warn)
             }
         }
         if (listing == null) item {
             Actions {
-                TextAction("Probar y elegir carpeta", {
+                TextAction(str(R.string.net_test_pick), {
                     val parsed = runCatching { NetAddress.parse(address, kind) }
                     parsed.onSuccess { a -> if (existing == null) kind = a.kind; browse(a, "") }
                         .onFailure { error = it.message }
@@ -303,10 +316,10 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
         val b = base
         if (l != null && b != null) {
             item {
-                OptionCard("Carpeta de música", "Elige la carpeta donde está tu música; se leen también sus subcarpetas.") {
+                SvcSection(str(R.string.net_music_folder), str(R.string.net_music_folder_body)) {
                     Text(b.child(rel).toString(), fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 2)
-                    if (l.second > 0) Text("${l.second} canciones directamente aquí (más las de las subcarpetas)", fontSize = 12.sp, color = Nb.muted)
-                    if (rel.isNotEmpty()) Text("↑ Subir", color = Nb.accent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
+                    if (l.second > 0) Text(qty(R.plurals.net_songs_here, l.second, l.second), fontSize = 12.sp, color = Nb.muted)
+                    if (rel.isNotEmpty()) Text(str(R.string.net_up), color = Nb.accent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
                         .clickable(enabled = busy == null) { browse(b, rel.substringBeforeLast('/', "")) }.padding(vertical = 8.dp))
                     l.first.forEach { f ->
                         Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) { browse(b, if (rel.isEmpty()) f.name else "$rel/${f.name}") }.padding(vertical = 8.dp),
@@ -315,11 +328,11 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
                             Text(f.name, color = Nb.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (l.first.isEmpty()) Text("Sin subcarpetas", color = Nb.muted, fontSize = 13.sp)
-                    hostKey?.let { Text("Huella del servidor: $it", fontFamily = Mono, fontSize = 10.sp, color = Nb.muted, maxLines = 2) }
+                    if (l.first.isEmpty()) Text(str(R.string.net_no_subfolders), color = Nb.muted, fontSize = 13.sp)
+                    hostKey?.let { Text(str(R.string.net_fingerprint, it), fontFamily = Mono, fontSize = 10.sp, color = Nb.muted, maxLines = 2) }
                     Actions {
-                        TextAction("Usar esta carpeta", {
-                            busy = "Guardando…"
+                        TextAction(str(R.string.net_use_folder), {
+                            busy = str(R.string.saving)
                             scope.launch {
                                 try {
                                     library.addNetworkFolder(if (rel.isEmpty()) b else b.child(rel), user, password, hostKey)

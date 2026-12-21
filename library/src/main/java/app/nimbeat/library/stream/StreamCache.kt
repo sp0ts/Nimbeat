@@ -1,5 +1,7 @@
 package app.nimbeat.library.stream
 
+import app.nimbeat.library.tr
+
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
@@ -59,7 +61,7 @@ class StreamCache(private val context: Context, private val dir: File, var maxBy
             }
         } catch (e: Exception) {
             release(name)
-            throw if (e is IOException) e else IOException(e.message ?: "no se pudo abrir", e)
+            throw if (e is IOException) e else IOException(e.message ?: tr("no se pudo abrir", "couldn't open"), e)
         }
     }
 
@@ -93,7 +95,7 @@ class StreamCache(private val context: Context, private val dir: File, var maxBy
         while (c < stream.size) { stream.read(c, 1, ByteArray(1)); c += RemoteStream.CHUNK }
         val target = File(dir, name)
         repeat(100) { if (target.exists()) return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY); Thread.sleep(50) }
-        throw IOException("la canción no quedó en la caché")
+        throw IOException(tr("la canción no quedó en la caché", "the song didn't make it into the cache"))
     }
 
     private fun proxy(name: String, stream: RemoteStream, size: Long): ParcelFileDescriptor {
@@ -115,7 +117,7 @@ class StreamCache(private val context: Context, private val dir: File, var maxBy
             }, Handler(thread.looper))
         } catch (e: Exception) {
             thread.quitSafely()
-            throw IOException("Android no dio un descriptor para el streaming: ${e.message}", e)
+            throw IOException(tr("Android no dio un descriptor para el streaming: ${e.message}", "Android gave no descriptor for streaming: ${e.message}"), e)
         }
     }
 
