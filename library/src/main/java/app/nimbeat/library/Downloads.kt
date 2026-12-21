@@ -145,17 +145,7 @@ class Downloads(
      * Pone en la cola las canciones que todavía no se pueden escuchar sin conexión, en [quality]. Con [replace], las que
      * ya están descargadas en otra calidad se vuelven a hacer en esta ("Convertir lo descargado").
      */
-    fun enqueue(tracks: List<TrackEntity>, quality: DownloadQuality? = null, replace: Boolean = false) = scope.launch { enqueueNow(tracks, quality, replace) }
-
-    /**
-     * Como [enqueue], con los ids de las canciones. Lee las canciones en el alcance de las descargas y no en el de la
-     * pantalla: el diálogo que lo pide se cierra en el mismo toque, y con él se cancelaría su alcance.
-     */
-    fun enqueueIds(ids: List<Long>, quality: DownloadQuality? = null, replace: Boolean = false) = scope.launch {
-        enqueueNow(ids.chunked(900).flatMap { dao.tracks(it) }, quality, replace)
-    }
-
-    private suspend fun enqueueNow(tracks: List<TrackEntity>, quality: DownloadQuality?, replace: Boolean) {
+    fun enqueue(tracks: List<TrackEntity>, quality: DownloadQuality? = null, replace: Boolean = false) = scope.launch {
         val q = quality ?: defaultQuality()
         val sources = dao.sources().associateBy { it.id }
         for (t in tracks) {
@@ -252,7 +242,7 @@ class Downloads(
         if (reuse) {
             original = File(existing!!.path)
         } else if (isTidal) {
-            val get = tidal() ?: throw IOException(tr("Tidal no está conectado", "Tidal isn't connected"))
+            val get = tidal() ?: throw IOException("Tidal no está conectado")
             val tq = tidalQualityFor(q)
             val (file, how) = tidalLock.withLock { get(inst, tq) { ext -> if (convertTo != null) named(ext, ".src") else named(ext) } }
             original = file
@@ -266,7 +256,7 @@ class Downloads(
             if (cached != null) {
                 val tmp = File(target.path + ".part")
                 cached.copyTo(tmp, overwrite = true)
-                if (!tmp.renameTo(target)) error(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}"))
+                if (!tmp.renameTo(target)) error("No se pudo guardar ${target.name}")
             } else {
                 get(inst, target)
             }
@@ -283,7 +273,7 @@ class Downloads(
             val tmp = File(out.path + ".part")
             try {
                 format = conv.convert(original, tmp, convertTo, tagsOf(inst))
-                if (!tmp.renameTo(out)) throw IOException(tr("No se pudo guardar ${out.name}", "Couldn't save ${out.name}"))
+                if (!tmp.renameTo(out)) throw IOException("No se pudo guardar ${out.name}")
             } catch (e: Exception) {
                 tmp.delete()
                 if (!reuse) original.delete()

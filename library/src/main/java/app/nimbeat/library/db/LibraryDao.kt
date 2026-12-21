@@ -78,8 +78,6 @@ data class OfflineQualityUsage(val quality: String, val files: Int, val bytes: L
 data class SourceRow(
     val id: Long, val kind: String, val name: String, val root: String, val lastScanAt: Long, val lastError: String?, val files: Int,
     val organizeBy: String, val coverFrom: String, val label: String? = null, val account: String = "",
-    /** Posición en la paleta de colores de fuente (D-175). */
-    val colorIndex: Int = -1,
 )
 
 /** Una playlist para la lista (fase 6): cuántas canciones tiene, cuántas faltan emparejar y una portada. */
@@ -98,12 +96,6 @@ data class PlaylistItemRow(
     val matchedBy: String, val trackId: Long?, val userAdded: Boolean = false, val pinInstance: Long? = null,
 )
 
-/** Una reproducción del historial con los datos de la canción y de la fuente que sonó. */
-data class HistoryPlay(
-    val playId: Long, val playedAt: Long, val trackId: Long?, val title: String?, val artist: String?, val album: String?,
-    val albumId: Long?, val artPath: String?, val durationMs: Long?, val sourceId: Long, val sourceKind: String,
-)
-
 @Dao
 interface LibraryDao {
     // ------------------------------------------------------------------ fuentes
@@ -116,8 +108,7 @@ interface LibraryDao {
     @Query("UPDATE sources SET organizeBy = :organizeBy WHERE id = :id") fun setOrganizeBy(id: Long, organizeBy: String)
     @Query("UPDATE sources SET coverFrom = :coverFrom WHERE id = :id") fun setCoverFrom(id: Long, coverFrom: String)
     @Query("UPDATE sources SET label = :label WHERE id = :id") fun setSourceLabel(id: Long, label: String?)
-    @Query("UPDATE sources SET colorIndex = :colorIndex WHERE id = :id") fun setSourceColor(id: Long, colorIndex: Int)
-    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account, s.colorIndex
+    @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account
               FROM sources s LEFT JOIN instances i ON i.sourceId = s.id GROUP BY s.id ORDER BY s.id""")
     fun sourceRows(): Flow<List<SourceRow>>
 
@@ -244,9 +235,6 @@ interface LibraryDao {
     fun searchIn(query: String, kind: String): Flow<List<TrackEntity>>
 
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
-    /** Canciones que existen en más de una fuente (o con más de una copia); se cuenta una vez cada una. */
-    @Query("SELECT COUNT(*) FROM (SELECT trackId FROM instances WHERE trackId IS NOT NULL GROUP BY trackId HAVING COUNT(*) > 1)")
-    fun duplicateTrackCount(): Flow<Int>
 
     /** Búsqueda agrupada: artistas y álbumes por su clave normalizada (sin tildes ni mayúsculas). */
     @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
@@ -259,7 +247,7 @@ interface LibraryDao {
               AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
               GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
     fun searchArtistsIn(pattern: String, kind: String): Flow<List<ArtistRow>>
-    @Query("$ALBUM_SELECT WHERE (a.`key` LIKE :pattern OR a.artist LIKE :pattern) GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
+    @Query("$ALBUM_SELECT WHERE a.`key` LIKE :pattern GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
     fun searchAlbums(pattern: String): Flow<List<AlbumRow>>
 
     // ------------------------------------------------------------------ carpetas (pestaña Carpetas)
@@ -298,16 +286,6 @@ interface LibraryDao {
     // ------------------------------------------------------------------ historial (fase 3d)
 
     @Insert fun insertPlay(p: PlayEntity)
-    @Query("SELECT COUNT(*) FROM plays WHERE playedAt >= :since") fun playCountSince(since: Long): Flow<Int>
-    /** Historial paginado: una fila por reproducción, de la más reciente a la más vieja. */
-    @Query("""SELECT p.id AS playId, p.playedAt AS playedAt, t.id AS trackId, t.title AS title, t.artist AS artist,
-              t.album AS album, t.albumId AS albumId, a.artPath AS artPath, t.durationMs AS durationMs,
-              s.id AS sourceId, s.kind AS sourceKind
-              FROM plays p JOIN sources s ON s.id = p.sourceId
-              LEFT JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location
-              LEFT JOIN tracks t ON t.id = i.trackId LEFT JOIN albums a ON a.id = t.albumId
-              ORDER BY p.playedAt DESC, p.id DESC LIMIT :limit OFFSET :offset""")
-    fun historyPage(limit: Int, offset: Int): Flow<List<HistoryPlay>>
     /** Álbumes escuchados, del más reciente al más antiguo. */
     @Query("""SELECT t.albumId AS albumId, MAX(p.playedAt) AS lastPlayed FROM plays p
               JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location JOIN tracks t ON t.id = i.trackId

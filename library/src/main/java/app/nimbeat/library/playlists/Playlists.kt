@@ -1,7 +1,5 @@
 package app.nimbeat.library.playlists
 
-import app.nimbeat.library.tr
-
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -246,7 +244,7 @@ class Playlists(
             _state.value = ImportState(running = true, name = label)
             try {
                 val lists = block()
-                if (lists.isEmpty()) { _state.value = ImportState(error = tr("No se encontraron canciones en $label.", "No songs found in $label.")); return@launch }
+                if (lists.isEmpty()) { _state.value = ImportState(error = "No se encontraron canciones en $label."); return@launch }
                 var total = 0; var matched = 0; var last: Long? = null
                 lists.forEach { (p, origin) ->
                     _state.value = ImportState(running = true, name = p.name, total = p.items.size)
@@ -255,7 +253,7 @@ class Playlists(
                 }
                 val what = if (lists.size == 1) "\"${lists[0].first.name}\"" else "${lists.size} playlists"
                 _state.value = ImportState(name = what, matched = matched, imported = total,
-                    result = tr("$matched de $total encontradas", "$matched of $total found"), playlistId = last.takeIf { lists.size == 1 })
+                    result = "$matched de $total encontradas", playlistId = last.takeIf { lists.size == 1 })
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.value = ImportState(error = e.message ?: e.javaClass.simpleName)
@@ -270,7 +268,7 @@ class Playlists(
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         } ?: uri.lastPathSegment.orEmpty()
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(tr("No se pudo leer el archivo", "Couldn't read the file"))
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("No se pudo leer el archivo")
         PlaylistFiles.parse(name, decode(bytes)).map { it.copy(ref = "") to origin(name) }
     }
 
@@ -290,13 +288,13 @@ class Playlists(
     fun importLink(text: String) {
         if (job?.isActive == true) return
         job = scope.launch {
-            _state.value = ImportState(running = true, name = tr("Leyendo el enlace…", "Reading the link…"), origin = PlaylistLinks.detect(text)?.origin.orEmpty())
+            _state.value = ImportState(running = true, name = "Leyendo el enlace…", origin = PlaylistLinks.detect(text)?.origin.orEmpty())
             try {
                 val link = reader.resolve(text)
                 dao.playlistByOrigin(link.origin, link.canonical)?.let { e ->
                     _state.value = ImportState(name = e.name, origin = link.origin, existingId = e.id); return@launch
                 }
-                _state.value = ImportState(running = true, name = tr("Leyendo el enlace…", "Reading the link…"), origin = link.origin)
+                _state.value = ImportState(running = true, name = "Leyendo el enlace…", origin = link.origin)
                 val page = reader.read(link)
                 val total = page.items.size
                 _state.value = ImportState(running = true, name = page.name, origin = link.origin, total = total)
@@ -313,7 +311,7 @@ class Playlists(
                         dao.insertPlaylistItems(items)
                         _state.value = ImportState(name = page.name, origin = link.origin, matched = matched, imported = total,
                             remoteTotal = if (page.total != null) page.total.takeIf { it > total } else if (link.origin == PlaylistOrigin.SPOTIFY && total >= SPOTIFY_PAGE) -1 else null,
-                            result = tr("$matched de $total encontradas", "$matched of $total found"), playlistId = id)
+                            result = "$matched de $total encontradas", playlistId = id)
                         id
                     }
                 }
@@ -341,8 +339,8 @@ class Playlists(
 
     /** Lee el enlace otra vez y compara con lo guardado; no cambia nada hasta [applyUpdate]. */
     suspend fun previewUpdate(id: Long): UpdatePreview = withContext(Dispatchers.IO) {
-        val p = dao.playlist(id) ?: throw PlaylistLinks.LinkException(tr("La playlist ya no existe", "The playlist no longer exists"))
-        val link = PlaylistLinks.detect(p.originRef) ?: throw PlaylistLinks.LinkException(tr("Esta playlist no viene de un enlace", "This playlist doesn't come from a link"))
+        val p = dao.playlist(id) ?: throw PlaylistLinks.LinkException("La playlist ya no existe")
+        val link = PlaylistLinks.detect(p.originRef) ?: throw PlaylistLinks.LinkException("Esta playlist no viene de un enlace")
         val page = reader.read(link)
         diff(p, dao.playlistItemEntities(id), page, link.origin)
     }

@@ -1,12 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#100E16</color>
-    <!-- Widgets con la paleta Ambient (D-164, O-2); values-night tiene la oscura. -->
-    <color name="widget_bg">#F2F7F4F3</color>
-    <color name="widget_stroke">#1F1B1418</color>
-    <color name="widget_surface">#EFE9EA</color>
-    <color name="widget_ink">#1B1418</color>
-    <color name="widget_on_ink">#FFFFFF</color>
-    <color name="widget_soft">#473D43</color>
-    <color name="widget_muted">#5E5459</color>
 </resources>

@@ -26,7 +26,7 @@ import java.io.File
 /** Sellos de calidad (D-128): niveles bien elegidos y las portadas con la etiqueta y la franja. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class QualityBadgesTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -1,7 +1,5 @@
 package app.nimbeat.library.net
 
-import app.nimbeat.library.tr
-
 import app.nimbeat.library.scan.LibrarySource
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
@@ -33,10 +31,10 @@ class FtpFs(private val address: NetAddress, private val user: String, private v
         c.setDataTimeout(Duration.ofSeconds(30))
         try {
             c.connect(address.host, address.port)
-            if (!FTPReply.isPositiveCompletion(c.replyCode)) throw IOException(tr("El servidor FTP rechazó la conexión: ${c.replyString.trim()}", "The FTP server refused the connection: ${c.replyString.trim()}"))
+            if (!FTPReply.isPositiveCompletion(c.replyCode)) throw IOException("El servidor FTP rechazó la conexión: ${c.replyString.trim()}")
             if (c is FTPSClient) { c.execPBSZ(0); c.execPROT("P") }
             if (!c.login(user.ifEmpty { "anonymous" }, if (user.isEmpty()) "nimbeat@" else password)) {
-                throw NetAuthException(tr("Usuario o clave no válidos (${c.replyString.trim()})", "Invalid user or password (${c.replyString.trim()})"))
+                throw NetAuthException("Usuario o clave no válidos (${c.replyString.trim()})")
             }
             c.enterLocalPassiveMode()
             c.setFileType(FTP.BINARY_FILE_TYPE)
@@ -50,7 +48,7 @@ class FtpFs(private val address: NetAddress, private val user: String, private v
     }
 
     private inline fun <T> borrow(block: (FTPClient) -> T): T {
-        if (closed) throw IOException(tr("Conexión cerrada", "Connection closed"))
+        if (closed) throw IOException("Conexión cerrada")
         val c = idle.pollFirst()?.takeIf { it.isConnected } ?: connect()
         var ok = false
         try {
@@ -65,7 +63,7 @@ class FtpFs(private val address: NetAddress, private val user: String, private v
     private fun listDir(c: FTPClient, rel: String): Array<FTPFile> {
         val files = if (mlsd == true) c.mlistDir(abs(rel)) else c.listFiles(abs(rel))
         if (files == null || (files.isEmpty() && !FTPReply.isPositiveCompletion(c.replyCode))) {
-            throw IOException(tr("No se pudo listar /$rel: ${c.replyString.trim()}", "Couldn't list /$rel: ${c.replyString.trim()}"))
+            throw IOException("No se pudo listar /$rel: ${c.replyString.trim()}")
         }
         return files
     }
@@ -100,7 +98,7 @@ class FtpFs(private val address: NetAddress, private val user: String, private v
 
     override fun stream(path: String, offset: Long, consume: (InputStream) -> Unit) = borrow { c ->
         c.restartOffset = offset
-        val input = c.retrieveFileStream(abs(path)) ?: throw IOException(tr("No se pudo abrir /$path: ${c.replyString.trim()}", "Couldn't open /$path: ${c.replyString.trim()}"))
+        val input = c.retrieveFileStream(abs(path)) ?: throw IOException("No se pudo abrir /$path: ${c.replyString.trim()}")
         try {
             consume(input)
         } finally {

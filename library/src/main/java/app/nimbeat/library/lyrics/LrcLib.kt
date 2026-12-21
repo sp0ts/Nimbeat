@@ -1,7 +1,5 @@
 package app.nimbeat.library.lyrics
 
-import app.nimbeat.library.tr
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -77,12 +75,12 @@ class LrcLib(private val http: OkHttpClient, private val userAgent: String, priv
                 when {
                     r.code == 404 -> null
                     r.isSuccessful -> r.body?.string()
-                    else -> throw IOException(tr("LRCLIB respondió HTTP ${r.code}", "LRCLIB answered HTTP ${r.code}"))
+                    else -> throw IOException("LRCLIB respondió HTTP ${r.code}")
                 }
             }
         } catch (e: IOException) {
             if (e.message?.startsWith("LRCLIB") == true) throw e
-            throw LyricsOffline(tr("Sin conexión con LRCLIB", "No connection to LRCLIB"))
+            throw LyricsOffline("Sin conexión con LRCLIB")
         }
     }
 

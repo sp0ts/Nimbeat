@@ -1,8 +1,5 @@
 package app.nimbeat.remote
 
-import app.nimbeat.R
-import app.nimbeat.ui.str
-
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -28,8 +25,6 @@ import java.util.concurrent.TimeUnit
  */
 class RemoteDevices(private val context: Context) {
     val devices = mutableStateListOf<RemoteDevice>()
-    @androidx.annotation.VisibleForTesting
-    internal var keepDevicesForTest = false
     var searching by mutableStateOf(false); private set
     var note by mutableStateOf<String?>(null); private set
 
@@ -45,7 +40,7 @@ class RemoteDevices(private val context: Context) {
     /** La pantalla que muestra equipos se abrió: busca. Cada [watch] lleva su [unwatch]. */
     fun watch() {
         watchers++
-        if (watchers == 1 && !keepDevicesForTest) refresh()
+        if (watchers == 1) refresh()
     }
 
     fun unwatch() {
@@ -63,14 +58,14 @@ class RemoteDevices(private val context: Context) {
                 syncCast()
                 val local = localAddress(context)
                 if (local == null) {
-                    note = str(R.string.rm_connect_wifi)
+                    note = "Conéctate a una red Wi-Fi para ver los equipos de tu casa."
                 } else withMulticast {
                     Ssdp.search(local) { location, _ -> scope.launch { addDlna(location) } }
                 }
                 delay(1500)   // los Chromecast pueden tardar un poco más que DLNA en aparecer
                 syncCast()
             } catch (e: Exception) {
-                note = str(R.string.rm_search_failed, e.message.orEmpty())
+                note = "No se pudo buscar en la red: ${e.message}"
             } finally {
                 searching = false
             }
@@ -88,16 +83,16 @@ class RemoteDevices(private val context: Context) {
 
     private fun syncCast() {
         val now = runCatching { cast.devices() }.getOrDefault(emptyList())
-        if (!keepDevicesForTest) devices.removeAll { it.kind == RemoteDevice.Kind.CAST && now.none { n -> n.id == it.id } }
+        devices.removeAll { it.kind == RemoteDevice.Kind.CAST && now.none { n -> n.id == it.id } }
         now.forEach { n -> if (devices.none { it.id == n.id }) devices += n }
     }
 
     suspend fun connect(dev: RemoteDevice): Renderer = when (dev.kind) {
         RemoteDevice.Kind.CAST -> {
-            if (!cast.init()) throw RemoteException(cast.unavailable ?: str(R.string.rm_cast_unavailable))
+            if (!cast.init()) throw RemoteException(cast.unavailable ?: "Chromecast no disponible")
             cast.connect(dev)
         }
-        RemoteDevice.Kind.DLNA -> DlnaRenderer.connect(http, dlna[dev.id] ?: throw RemoteException(str(R.string.rm_gone)))
+        RemoteDevice.Kind.DLNA -> DlnaRenderer.connect(http, dlna[dev.id] ?: throw RemoteException("El equipo ya no aparece en la red"))
     }
 
     private inline fun <T> withMulticast(block: () -> T): T {

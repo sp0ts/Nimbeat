@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,11 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -41,52 +37,52 @@ import app.nimbeat.library.scan.ScanState
 
 /**
  * Selector de bibliotecas (D-127): la unificada con su icono propio y, al lado, cada fuente con su cantidad
- * y el progreso del escaneo; al final, str(R.string.lt_add). Lo usan Inicio y Biblioteca.
+ * y el progreso del escaneo; al final, "Agregar". Lo usan Inicio y Biblioteca.
  */
 @Composable
 internal fun LibraryTiles(
     sources: List<SourceRow>, total: Int, selected: Long?, scans: Map<Long, ScanState>,
     onSelect: (Long) -> Unit, onAdd: () -> Unit,
 ) {
-    // F6: pastillas del prototipo — vidrio con punto de color y cantidad; la elegida va en tinta. «Agregar» ya no vive
-    // aquí: queda en Sources y en el estado vacío (el parámetro onAdd se conserva por la firma existente).
-    app.nimbeat.ui.components.SourceChips {
-        app.nimbeat.ui.components.Chip(str(R.string.lt_all), selected = selected == 0L, count = thousands(total), onClick = { onSelect(0) })
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LibraryTile(LineIcons.Unified, Nb.accent, "Unificada", "Todas", plural(total, "canción", "canciones"), selected == 0L, null) { onSelect(0) }
         sources.forEach { s ->
-            val scan = scans[s.id]?.takeIf { it.running }
-            val count = when {
-                scan == null -> thousands(s.files)
-                scan.total > 0 -> "${scan.done * 100 / scan.total} %"
-                else -> "…"
-            }
-            app.nimbeat.ui.components.Chip(s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) }, selected = selected == s.id, count = count,
-                dotColor = Nb.sourceColor(s), onClick = { onSelect(s.id) })
+            LibraryTile(
+                kindIcon(s.kind), kindColor(s.kind), tileTitle(s), tileFolder(s),
+                if (s.kind == SourceKind.TIDAL) plural(s.files, "canción", "canciones") else plural(s.files, "archivo", "archivos"),
+                selected == s.id, scans[s.id]?.takeIf { it.running },
+            ) { onSelect(s.id) }
         }
+        LibraryTile(LineIcons.Plus, Nb.muted, "Agregar", "Fuente", "", false, null, dashed = true, onClick = onAdd)
     }
 }
 
 @Composable
-private fun SourceChip(
-    icon: ImageVector, tint: Color, name: String, count: String?, description: String, on: Boolean, scan: ScanState?,
+private fun LibraryTile(
+    icon: ImageVector, tint: Color, name: String, folder: String, sub: String, on: Boolean, scan: ScanState?,
     dashed: Boolean = false, onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        Modifier.height(44.dp).clip(shape)
+    Column(
+        Modifier.width(112.dp).clip(RoundedCornerShape(16.dp))
             .background(if (on) Nb.selected else if (dashed) Color.Transparent else Nb.surface)
-            .border(1.dp, if (on) tint.copy(alpha = .6f) else Nb.line, shape)
-            .clickable(role = Role.Tab, onClickLabel = description, onClick = onClick)
-            .semantics { selected = on }
-            .padding(start = 12.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .then(if (dashed || on) Modifier.border(1.dp, if (on) tint.copy(alpha = .6f) else Nb.line, RoundedCornerShape(16.dp)) else Modifier)
+            .clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp))
-        when {
-            // Escaneando: el avance en la misma pastilla.
-            scan != null -> Text(if (scan.total > 0) "${scan.done * 100 / scan.total} %" else "…", fontSize = 12.sp, fontFamily = Mono, color = tint, maxLines = 1)
-            count != null -> Text(count, fontSize = 12.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(folder, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+        if (scan != null) {
+            val f = if (scan.total > 0) scan.done.toFloat() / scan.total else 0f
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Nb.surface2)) {
+                Box(Modifier.fillMaxWidth(f.coerceIn(0.04f, 1f)).height(4.dp).background(tint))
+            }
+            Text(if (scan.total > 0) "${thousands(scan.done)} de ${thousands(scan.total)}" else "Buscando…", fontSize = 11.sp, color = Nb.soft, maxLines = 1)
+        } else {
+            Text(sub, fontSize = 11.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -94,8 +90,8 @@ private fun SourceChip(
 /** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono", "Tidal") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
 private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: kindName(s.kind)
 private fun tileFolder(s: SourceRow) = when (s.kind) {
-    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { str(R.string.lt_all_dropbox) }
-    SourceKind.TIDAL -> str(R.string.lt_your_account)
+    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { "Todo Dropbox" }
+    SourceKind.TIDAL -> "Tu cuenta"
     in SourceKind.SERVERS -> s.name
     in SourceKind.NETWORK -> s.name.substringBefore(" · ")
     else -> s.name
@@ -120,8 +116,8 @@ internal fun libraryName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: 
 }
 
 /** Filtro por calidad de la Biblioteca (D-127). */
-internal enum class QualityFilter(@androidx.annotation.StringRes val label: Int) {
-    ALL(app.nimbeat.R.string.search_scope_all), HIRES(app.nimbeat.R.string.quality_hires), DSD(app.nimbeat.R.string.quality_dsd), CD(app.nimbeat.R.string.quality_cd);
+internal enum class QualityFilter(val label: String) {
+    ALL("Todo"), HIRES("Hi-Res"), DSD("DSD"), CD("Calidad CD");
     fun accepts(rate: Int, bits: Int, dsd: Boolean) = when (this) {
         ALL -> true
         HIRES -> hiRes(rate, bits, dsd)
@@ -133,8 +129,8 @@ internal enum class QualityFilter(@androidx.annotation.StringRes val label: Int)
 @Composable
 internal fun QualityFilters(quality: QualityFilter, offline: Boolean, onQuality: (QualityFilter) -> Unit, onOffline: () -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QualityFilter.entries.forEach { q -> Chip(androidx.compose.ui.res.stringResource(q.label), quality == q) { onQuality(q) } }
-        Chip(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.lib_offline_title), offline, onOffline)
+        QualityFilter.entries.forEach { q -> Chip(q.label, quality == q) { onQuality(q) } }
+        Chip("Sin conexión", offline, onOffline)
     }
 }
 
@@ -142,9 +138,7 @@ internal fun QualityFilters(quality: QualityFilter, offline: Boolean, onQuality:
 private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     Text(
         label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft, maxLines = 1,
-        // 44 dp de alto para tocar (E11): la pastilla visible queda igual y el resto es margen transparente.
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }
-            .padding(vertical = 7.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
+            .clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }

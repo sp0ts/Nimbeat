@@ -25,8 +25,6 @@ data class SourceEntity(
     @ColumnInfo(defaultValue = Cover.FOLDER) val coverFrom: String = Cover.FOLDER,
     /** Nombre que le puso el usuario a esta biblioteca (fase 6); null: el automático. */
     val label: String? = null,
-    /** Color de la fuente en la paleta de 8 (D-175). −1: todavía sin asignar; se resuelve al arrancar. */
-    @ColumnInfo(defaultValue = "-1") val colorIndex: Int = -1,
 )
 
 object SourceKind {

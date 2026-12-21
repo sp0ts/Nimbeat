@@ -441,20 +441,16 @@ static void testReplaceNext() {
     CHECK(!e.clearNext(1));
     printf("  Cola editable: la siguiente se reemplaza antes de leerla (a → c sin corte) y se rechaza después\n");
 
-    // Quitar la siguiente: la pista 1 es más larga que el anillo para que el hilo decodificador no pueda alcanzar
-    // el EOF (y encadenar la siguiente) antes de clearNext(1); sin esta pista larga la prueba dependía del timing.
-    const size_t longTotal = 300000;
-    auto longRef = refSignal(longTotal, 2, 24, 96000);
-    std::string longA = makeFlac("clear_a", longRef, 96000, 24);
+    // Quitar la siguiente: al terminar la pista 1 no queda nada en cola.
     Engine e2;
-    fd = open(longA.c_str(), O_RDONLY);
+    fd = open(a.c_str(), O_RDONLY);
     e2.openFile(fd, 1);
     close(fd);
     CHECK(e2.prepare(DsdMode::DoP, err));
     CHECK(e2.setNext(decoderFor(c), 2).find("\"gapless\":true") != std::string::npos);
     CHECK(e2.clearNext(1));
-    auto w = drain(e2, longTotal + 10);
-    CHECK(sameWire(w, longRef, 24, 0, "Siguiente quitada"));
+    auto w = drain(e2, total + 10);
+    CHECK(sameWire(w, slice(ref, 0, cut), 24, 0, "Siguiente quitada"));
     CHECK(e2.finished());
     CHECK(stats(e2).find("\"hasNext\":false") != std::string::npos);
     printf("  Cola editable: quitar la siguiente termina en el límite exacto de la pista 1\n");

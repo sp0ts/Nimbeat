@@ -1,1 +1,0 @@
-Láminas F12 sin prototipo, pendientes de aprobación del usuario. Los pares AutoEQ, Licencias e inicio de sesión Tidal se capturaron desde FidelityShotsTest en claro y oscuro; el resto son capturas actuales de AppScreensTest en un tema.

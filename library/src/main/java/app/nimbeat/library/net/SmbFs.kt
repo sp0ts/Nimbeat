@@ -1,7 +1,5 @@
 package app.nimbeat.library.net
 
-import app.nimbeat.library.tr
-
 import app.nimbeat.library.scan.LibrarySource
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
@@ -49,14 +47,14 @@ class SmbFs(private val address: NetAddress, user: String, private val password:
             val c = client.connect(address.host, address.port)
             val auth = if (name.isEmpty()) AuthenticationContext.guest() else AuthenticationContext(name, password.toCharArray(), domain)
             val s = c.authenticate(auth)
-            val d = s.connectShare(address.share) as? DiskShare ?: throw IOException(tr("${address.share} no es una carpeta compartida de archivos", "${address.share} isn't a shared file folder"))
+            val d = s.connectShare(address.share) as? DiskShare ?: throw IOException("${address.share} no es una carpeta compartida de archivos")
             connection = c; session = s; share = d
             return d
         } catch (e: SMBApiException) {
             throw when (e.status) {
                 NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED, NtStatus.STATUS_ACCOUNT_DISABLED, NtStatus.STATUS_PASSWORD_EXPIRED ->
-                    NetAuthException(tr("Usuario o clave no válidos", "Invalid user or password"), e)
-                NtStatus.STATUS_BAD_NETWORK_NAME -> IOException(tr("No existe la carpeta compartida \"${address.share}\" en ${address.host}", "There is no shared folder \"${address.share}\" on ${address.host}"), e)
+                    NetAuthException("Usuario o clave no válidos", e)
+                NtStatus.STATUS_BAD_NETWORK_NAME -> IOException("No existe la carpeta compartida \"${address.share}\" en ${address.host}", e)
                 else -> IOException("SMB: ${e.status}", e)
             }
         }
@@ -69,7 +67,7 @@ class SmbFs(private val address: NetAddress, user: String, private val password:
         throw if (e.status == NtStatus.STATUS_ACCESS_DENIED) NetAuthException("Sin permiso: ${e.message}", e) else IOException(e.message, e)
     } catch (e: com.hierynomus.smbj.common.SMBRuntimeException) {
         synchronized(this) { share = null }
-        try { block(share()) } catch (e2: com.hierynomus.smbj.common.SMBRuntimeException) { throw IOException(tr("Se cortó la conexión SMB: ${e2.message}", "The SMB connection dropped: ${e2.message}"), e2) }
+        try { block(share()) } catch (e2: com.hierynomus.smbj.common.SMBRuntimeException) { throw IOException("Se cortó la conexión SMB: ${e2.message}", e2) }
     }
 
     private data class Entry(val name: String, val dir: Boolean, val size: Long, val modified: Long)

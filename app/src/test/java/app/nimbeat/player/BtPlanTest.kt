@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 
 /** D-139: qué códec Bluetooth se pide según el perfil de los audífonos. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "es")
+@Config(sdk = [35])
 class BtPlanTest {
     private fun mask(vararg hz: Int) = hz.fold(0) { m, r -> m or BtCodecs.rateMask(r) }
     private fun bits(vararg b: Int) = b.fold(0) { m, x -> m or BtCodecs.bitsMask(x) }

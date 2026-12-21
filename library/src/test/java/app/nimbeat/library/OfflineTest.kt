@@ -76,20 +76,20 @@ class OfflineTest {
                 "A/B/02.flac" to ("r1" to flac("TITLE=Dos", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=2")),
             )
             Scanner(db, ArtStore(context)).scan(id, Fake(files)) {}
-            val fetched = java.util.concurrent.atomic.AtomicInteger()
+            var fetched = 0
             val downloads = Downloads(dao, dir, StreamCache(context, File(context.cacheDir, "s-test"), 1L shl 30), scope) { s ->
-                if (s.kind == SourceKind.DROPBOX) { inst, target -> fetched.incrementAndGet(); target.writeBytes(ByteArray(1000) { 1 }) } else null
+                if (s.kind == SourceKind.DROPBOX) { inst, target -> fetched++; target.writeBytes(ByteArray(1000) { 1 }) } else null
             }
             val album = dao.albums().first().single()
             val tracks = dao.albumTracks(album.id).first()
             downloads.enqueue(tracks).join()
             withTimeout(20_000) { while (dao.offlineTrackIds().first().size < 2) delay(20) }
-            assertEquals(2, fetched.get())
+            assertEquals(2, fetched)
             assertEquals(2, dao.offlineUsage().first().files)
             // otra vez: ya están, no se baja nada
             downloads.enqueue(tracks).join()
             delay(200)
-            assertEquals(2, fetched.get())
+            assertEquals(2, fetched)
 
             // Al reproducir se usa la descarga (un archivo del teléfono), no la nube.
             val library = Library(context, "clave", MemoryCredentials())
@@ -137,11 +137,10 @@ class OfflineTest {
             // La app se cierra del todo antes de volver a abrirla (antes, la carrera dependía de la máquina).
             first.coroutineContext.job.cancelAndJoin()
             // Al volver a abrir: sigue con las 4.
-            // Contador atómico: las descargas corren en paralelo en varios hilos de IO, y un `Int` con `++` pierde cuentas.
-            val fetched = java.util.concurrent.atomic.AtomicInteger()
-            val again = Downloads(dao, dir, cache, second) { s -> if (s.kind == SourceKind.DROPBOX) { _, t -> fetched.incrementAndGet(); t.writeBytes(ByteArray(10)) } else null }
+            var fetched = 0
+            val again = Downloads(dao, dir, cache, second) { s -> if (s.kind == SourceKind.DROPBOX) { _, t -> fetched++; t.writeBytes(ByteArray(10)) } else null }
             withTimeout(20_000) { while (dao.offlineTrackIds().first().size < 4) delay(20) }
-            assertEquals(4, fetched.get())
+            assertEquals(4, fetched)
             withTimeout(20_000) { while (again.state.value.active) delay(20) }
             // Detener: lo que esperaba no se baja.
             run {
@@ -194,10 +193,10 @@ class OfflineTest {
             val files = (1..2).associate { n -> "A/B/0$n.flac" to ("r1" to flac("TITLE=T$n", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=$n")) }
             Scanner(db, ArtStore(context)).scan(id, Fake(files)) {}
             val tracks = dao.albumTracks(dao.albums().first().single().id).first()
-            val fetched = java.util.concurrent.atomic.AtomicInteger()
+            var fetched = 0
             val converted = mutableListOf<Pair<DownloadQuality, Map<String, String>>>()
             val downloads = Downloads(dao, dir, StreamCache(context, File(context.cacheDir, "s-qual"), 1L shl 30), scope) { s ->
-                if (s.kind == SourceKind.DROPBOX) { _, t -> fetched.incrementAndGet(); t.writeBytes(ByteArray(10_000) { 1 }) } else null
+                if (s.kind == SourceKind.DROPBOX) { _, t -> fetched++; t.writeBytes(ByteArray(10_000) { 1 }) } else null
             }
             downloads.converter = { AudioConverter { input, output, q, tags ->
                 assertTrue(input.exists())
@@ -219,7 +218,7 @@ class OfflineTest {
             downloads.enqueue(tracks, DownloadQuality.LOW).join()
             withTimeout(20_000) { while (dao.offlineTrackIds().first().size < 2 || downloads.state.value.active) delay(20) }
             var offline = dao.allOffline()
-            assertEquals(2, fetched.get())
+            assertEquals(2, fetched)
             assertTrue(offline.all { it.quality == "low" && it.format == "Opus 160" && it.path.endsWith(".opus") && File(it.path).length() == 1_000L })
             assertEquals("T1", converted.first { it.second["TRACKNUMBER"] == "1" }.second["TITLE"])
             assertEquals(2, dir.listFiles()!!.size)   // sin restos del original
@@ -229,7 +228,7 @@ class OfflineTest {
             downloads.convertAll(DownloadQuality.MAX).join()
             withTimeout(20_000) { while (dao.allOffline().any { it.quality != "max" } || downloads.state.value.active) delay(20) }
             offline = dao.allOffline()
-            assertEquals(4, fetched.get())
+            assertEquals(4, fetched)
             assertTrue(offline.all { it.path.endsWith(".flac") && File(it.path).length() == 10_000L })
             assertEquals(2, dir.listFiles()!!.size)
 
@@ -237,13 +236,13 @@ class OfflineTest {
             val before = converted.size
             downloads.convertAll(DownloadQuality.MID).join()
             withTimeout(20_000) { while (dao.allOffline().any { it.quality != "mid" } || downloads.state.value.active) delay(20) }
-            assertEquals(4, fetched.get())
+            assertEquals(4, fetched)
             assertEquals(before, converted.size)
             assertTrue(dao.allOffline().all { File(it.path).length() == 10_000L })
             // Y a Bajo espacio: se convierte lo que ya está, sin red.
             downloads.convertAll(DownloadQuality.LOW).join()
             withTimeout(20_000) { while (dao.allOffline().any { it.quality != "low" } || downloads.state.value.active) delay(20) }
-            assertEquals(4, fetched.get())
+            assertEquals(4, fetched)
             assertEquals(before + 2, converted.size)
             assertTrue(dao.allOffline().all { it.format == "Opus 160" && File(it.path).length() == 1_000L })
             assertEquals(2, dir.listFiles()!!.size)

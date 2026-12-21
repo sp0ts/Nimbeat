@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +47,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.nimbeat.library.SourceColors
 
 // Componentes del sistema de diseño (D-121). Medidas y colores salen de la maqueta aprobada.
 
@@ -72,17 +69,12 @@ fun StepBadge(step: String, color: Color = Nb.accent, size: Dp = 30.dp) {
 
 /** Cabecera de un submenú: volver, número del paso (si lo tiene) y título. */
 @Composable
-fun SubpageHeader(
-    title: String, onBack: () -> Unit, step: String? = null, stepColor: Color = Nb.accent, subtitle: String? = null,
-    action: (@Composable () -> Unit)? = null,
-) {
+fun SubpageHeader(title: String, onBack: () -> Unit, step: String? = null, stepColor: Color = Nb.accent, subtitle: String? = null) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp)) {
-            IconTap(LineIcons.Back, str(R.string.back), onBack)
+            IconTap(LineIcons.Back, "Volver", onBack)
             if (step != null) { StepBadge(step, stepColor); Spacer(Modifier.width(10.dp)) }
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            if (action != null) { Spacer(Modifier.weight(1f)); action() }
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Nb.soft, lineHeight = 19.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp, end = 4.dp))
     }
@@ -165,26 +157,25 @@ fun OptionNote(text: String) {
 /** Texto de una línea que se achica (hasta [min]) en vez de cortarse: menú, segmentados, nombres de paletas. */
 @Composable
 fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = FontWeight.Bold, min: TextUnit = 8.sp, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = TextStyle(fontFamily = UiFont, fontWeight = weight, color = color), maxLines = 1, softWrap = false,
+    BasicText(text, modifier, style = TextStyle(fontFamily = Manrope, fontWeight = weight, color = color), maxLines = 1, softWrap = false,
         autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max, stepSize = 0.25.sp))
 }
 
 /** Control segmentado en forma de píldora, como en la maqueta. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier,
-    selectedBackground: Color = Nb.selected, selectedForeground: Color = Nb.text) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val on = enabled && LocalEnabled.current
-    val shape = RoundedCornerShape(22.dp)
-    Row(modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(modifier.fillMaxWidth().height(36.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
-                Modifier.weight(1f).height(44.dp).background(if (sel) selectedBackground else Color.Transparent)
+                Modifier.weight(1f).height(36.dp).background(if (sel) Nb.selected else Color.Transparent)
                     .clickable(enabled = on && !sel) { onSelect(i) }
                     .semantics { this.selected = sel; role = Role.Tab },
                 contentAlignment = Alignment.Center,
             ) {
-                FitText(label, 12.sp, if (sel) selectedForeground else Nb.soft.copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
+                FitText(label, 12.sp, if (sel) Nb.text else Nb.soft.copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -203,7 +194,13 @@ fun SwitchLine(title: String, help: String?, checked: Boolean, onChange: (Boolea
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
             if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
         }
-        app.nimbeat.ui.components.Toggle(checked, { onChange(it) }, enabled = on, label = title)
+        Switch(
+            checked = checked, onCheckedChange = null, enabled = on,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Nb.onAccent, checkedTrackColor = Nb.accent,
+                uncheckedThumbColor = Nb.muted, uncheckedTrackColor = Nb.surface2, uncheckedBorderColor = Nb.selected,
+            ),
+        )
     }
 }
 
@@ -213,9 +210,9 @@ fun SwitchLine(title: String, help: String?, checked: Boolean, onChange: (Boolea
 fun TextAction(text: String, onClick: () -> Unit, color: Color = Nb.accent, enabled: Boolean = true, onLongClick: (() -> Unit)? = null) {
     val on = enabled && LocalEnabled.current
     Box(
-        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
             .then(if (onLongClick == null) Modifier.clickable(enabled = on, role = Role.Button, onClick = onClick)
-                else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = str(R.string.more_ways_to_play), onLongClick = onLongClick, onClick = onClick))
+                else Modifier.combinedClickable(enabled = on, role = Role.Button, onLongClickLabel = "Más formas de reproducir", onLongClick = onLongClick, onClick = onClick))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) color else color.copy(alpha = 0.4f)) }
@@ -296,8 +293,14 @@ fun KindDot(kind: String, size: Dp = 8.dp) {
     Box(Modifier.size(size).background(kindColor(kind), CircleShape))
 }
 
-/** Color preferido de un tipo cuando no hay una fuente concreta; con fuente, usar siempre `Nb.sourceColor(source)`. */
-fun kindColor(kind: String): Color = Nb.sourceColor(SourceColors.preferred(kind) ?: 0)
+/** Color de cada tipo de fuente: verde teléfono, azul Dropbox, blanco Tidal. */
+fun kindColor(kind: String): Color = when (kind) {
+    app.nimbeat.library.db.SourceKind.LOCAL -> Nb.phone
+    app.nimbeat.library.db.SourceKind.TIDAL -> Nb.tidal
+    in app.nimbeat.library.db.SourceKind.SERVERS -> Nb.server
+    in app.nimbeat.library.db.SourceKind.NETWORK -> Nb.network
+    else -> Nb.cloud
+}
 
 /** Sigla de cada tipo de fuente (ronda 3 de Tidal): TE, DB, TD. */
 fun kindMark(kind: String): String = when (kind) {
@@ -315,7 +318,7 @@ fun kindMark(kind: String): String = when (kind) {
 
 /** Nombre corto de cada tipo de fuente. */
 fun kindName(kind: String): String = when (kind) {
-    app.nimbeat.library.db.SourceKind.LOCAL -> str(R.string.np_phone)
+    app.nimbeat.library.db.SourceKind.LOCAL -> "Teléfono"
     app.nimbeat.library.db.SourceKind.TIDAL -> "Tidal"
     app.nimbeat.library.db.SourceKind.SUBSONIC -> "Subsonic"
     app.nimbeat.library.db.SourceKind.JELLYFIN -> "Jellyfin"

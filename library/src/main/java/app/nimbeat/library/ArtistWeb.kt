@@ -97,7 +97,7 @@ open class ArtistWeb(
             ?.optJSONObject("url")?.optString("resource")?.substringAfterLast('/')?.takeIf { it.startsWith("Q") }
     }
 
-    private suspend fun mb(path: String): JSONObject = mbOrNull(path) ?: throw IOException(tr("Sin respuesta de MusicBrainz", "No answer from MusicBrainz"))
+    private suspend fun mb(path: String): JSONObject = mbOrNull(path) ?: throw IOException("Sin respuesta de MusicBrainz")
 
     /** Una consulta a MusicBrainz respetando su ritmo; null si no existe. Ante 503/429 espera y reintenta. */
     private suspend fun mbOrNull(path: String): JSONObject? = gate.withLock {

@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +26,7 @@ import app.nimbeat.library.Library
 import app.nimbeat.library.db.ArtistRow
 
 /** Respaldo cuando no hay imagen elegida ni de internet (D-129): el último álbum o un mosaico de 2 o 4. */
-enum class ArtistFallback(@androidx.annotation.StringRes private val labelId: Int, val count: Int) {
-    LAST(R.string.af_last_album, 1), MOSAIC2(R.string.af_mosaic2, 2), MOSAIC4(R.string.af_mosaic4, 4);
-
-    val label: String get() = str(labelId)
-}
+enum class ArtistFallback(val label: String, val count: Int) { LAST("Último álbum", 1), MOSAIC2("Mosaico de 2", 2), MOSAIC4("Mosaico de 4", 4) }
 
 /** Lo que hace falta para dibujar la imagen de cualquier artista: portadas por artista, internet activo y el respaldo. */
 class ArtistArt(val covers: Map<Long, List<String>>, val web: Boolean, val fallback: ArtistFallback)

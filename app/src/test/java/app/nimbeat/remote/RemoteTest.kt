@@ -16,20 +16,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** Fase 4 (D-124): servidor local, qué se le manda a cada equipo, la conversión a WAV/L16 y DLNA. */
-@RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "es", application = android.app.Application::class)
 class RemoteTest {
-    // Los motivos de conversión salen de los recursos (en español, como los lee la prueba).
-    @org.junit.Before fun res() { app.nimbeat.ui.UiText.res = org.robolectric.RuntimeEnvironment.getApplication().resources }
-
     private val http = OkHttpClient()
     private var server: MediaServer? = null
     private var mock: MockWebServer? = null

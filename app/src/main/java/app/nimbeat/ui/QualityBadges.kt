@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +88,7 @@ private fun Quality.Tier.fill(): Brush = when (this) {
     Quality.Tier.LOSSY -> SolidColor(Color(0xFF2A2535))
 }
 
-private fun Quality.spoken() = listOf(if (tier == Quality.Tier.LOSSY) str(R.string.qb_lossy) else tier.label.lowercase(Locale.ROOT).replace("hi-res", "Hi-Res"), format, detail)
+private fun Quality.spoken() = listOf(if (tier == Quality.Tier.LOSSY) "Con pérdida" else tier.label.lowercase(Locale.ROOT).replace("hi-res", "Hi-Res"), format, detail)
     .filter { it.isNotEmpty() }.joinToString(" ")
 
 /** La etiqueta del nivel (sello A): HI-RES, DSD o CD. Con pérdida muestra el formato apagado. */

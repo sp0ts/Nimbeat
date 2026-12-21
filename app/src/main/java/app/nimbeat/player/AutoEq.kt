@@ -43,7 +43,7 @@ class AutoEq(private val cacheDir: File) {
     suspend fun load(e: Entry): Eq.Preset = withContext(Dispatchers.IO) {
         val folder = e.path.substringAfterLast('/')
         val text = get("$BASE/${e.path}/$folder%20ParametricEQ.txt")
-        Eq.parse(text, e.name, "AutoEQ · ${e.source}") ?: throw IllegalStateException(app.nimbeat.ui.str(app.nimbeat.R.string.aeq_no_filters))
+        Eq.parse(text, e.name, "AutoEQ · ${e.source}") ?: throw IllegalStateException("el archivo de AutoEQ no trae filtros")
     }
 
     private fun get(url: String): String {
@@ -52,7 +52,7 @@ class AutoEq(private val cacheDir: File) {
         c.readTimeout = 30000
         c.setRequestProperty("User-Agent", "Nimbeat")
         try {
-            if (c.responseCode != 200) throw java.io.IOException(app.nimbeat.ui.str(app.nimbeat.R.string.aeq_http, c.responseCode))
+            if (c.responseCode != 200) throw java.io.IOException("AutoEQ respondió ${c.responseCode}")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
             c.disconnect()

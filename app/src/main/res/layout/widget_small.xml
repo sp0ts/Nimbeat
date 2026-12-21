@@ -8,9 +8,9 @@
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp"
         android:orientation="vertical">
         <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nada sonando"
-            android:textColor="@color/widget_ink" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            android:textColor="#ECE8F4" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/w_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Toca para abrir Nimbeat"
-            android:textColor="@color/widget_soft" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+            android:textColor="#A9A1B9" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
     </LinearLayout>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <ImageButton android:id="@+id/w_prev" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent"

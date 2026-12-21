@@ -1,7 +1,5 @@
 package app.nimbeat.library.server
 
-import app.nimbeat.library.tr
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -48,10 +46,10 @@ class JellyfinApi(
         val r = http.call(Request.Builder().url(url("Users/AuthenticateByName")).header("Authorization", auth(null)).post(body).build())
         val o = r.jsonOrThrow("Jellyfin")
         val u = o.optJSONObject("User") ?: JSONObject()
-        JellyfinSession(o.str("AccessToken").ifEmpty { throw ServerAuthException(tr("Jellyfin no entregó la sesión", "Jellyfin didn't return a session")) }, u.str("Id"), u.str("Name").ifEmpty { user })
+        JellyfinSession(o.str("AccessToken").ifEmpty { throw ServerAuthException("Jellyfin no entregó la sesión") }, u.str("Id"), u.str("Name").ifEmpty { user })
     }
 
-    private fun userId() = session?.userId ?: throw ServerAuthException(tr("Falta iniciar sesión en Jellyfin", "Sign in to Jellyfin first"))
+    private fun userId() = session?.userId ?: throw ServerAuthException("Falta iniciar sesión en Jellyfin")
 
     override suspend fun info(): ServerInfo {
         val o = get("System/Info/Public")

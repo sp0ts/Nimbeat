@@ -1,8 +1,5 @@
 package app.nimbeat.remote
 
-import app.nimbeat.R
-import app.nimbeat.ui.str
-
 /**
  * Qué se le manda a un equipo de la red (D-124): el archivo original si lo acepta, o una conversión a PCM hecha por el
  * motor de Nimbeat (WAV, o L16 si el equipo solo acepta eso). Convertir un archivo sin pérdida a la misma frecuencia y
@@ -93,9 +90,9 @@ object Formats {
         if (forceConvert == null && original != null && !tooHigh) return Plan.Original(original.second)
         val reason = when {
             forceConvert != null -> forceConvert
-            s.dsd && original == null -> str(R.string.rm_no_dsd)
-            tooHigh -> str(R.string.rm_up_to, caps.maxBits, khz(caps.maxRate))
-            else -> str(R.string.rm_no_codec, s.codec)
+            s.dsd && original == null -> "el equipo no acepta DSD"
+            tooHigh -> "el equipo acepta hasta ${caps.maxBits} bit / ${khz(caps.maxRate)}"
+            else -> "el equipo no acepta ${s.codec}"
         }
         val rates = (if (caps === CAST) CAST_RATES else ALL_RATES).filter { it <= caps.maxRate }.toIntArray()
         return when {

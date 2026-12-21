@@ -117,8 +117,7 @@ class ArtistWebTest {
     }
 
     @Test fun sendsUserAgentAndRespectsRateLimit() = runBlocking {
-        val base = server.url("/").toString().trimEnd('/')
-        val slow = ArtistWeb(OkHttpClient(), "Nimbeat/test", base, base, base, base, mbInterval = 300)
+        val slow = ArtistWeb(OkHttpClient(), "Nimbeat/test", server.url("/").toString().trimEnd('/'), mbInterval = 300)
         val t0 = System.currentTimeMillis()
         slow.find("Nirvana", listOf("Lithium"), "k")   // búsqueda + 2 verificaciones = 3 consultas a MusicBrainz
         assertTrue(System.currentTimeMillis() - t0 >= 600)

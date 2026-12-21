@@ -1,7 +1,5 @@
 package app.nimbeat.library.stream
 
-import app.nimbeat.library.tr
-
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -79,7 +77,7 @@ class RemoteStream(
                 failure = null
                 restart(c)
             }
-            if (left <= 0) throw failure ?: IOException(tr("la nube no respondió a tiempo", "the cloud didn't answer in time"))
+            if (left <= 0) throw failure ?: IOException("la nube no respondió a tiempo")
             left = arrived.awaitNanos(left)
             // La descarga deja [failure] solo cuando se rinde en la generación actual, y avisa
             // antes de terminar: si aquí aún se ve activa, esperar de nuevo nos dejaba colgados
@@ -130,7 +128,7 @@ class RemoteStream(
         var chunkEnd = minOf(size, pos + CHUNK)
         while (pos < size) {
             val n = input.read(buf, 0, minOf(buf.size.toLong(), chunkEnd - pos).toInt())
-            if (n < 0) throw IOException(tr("la nube cortó el archivo en $pos de $size", "the cloud cut the file at $pos of $size"))
+            if (n < 0) throw IOException("la nube cortó el archivo en $pos de $size")
             if (lock.withLock { my != generation || closed }) return chunk
             val bb = ByteBuffer.wrap(buf, 0, n)
             var at = pos

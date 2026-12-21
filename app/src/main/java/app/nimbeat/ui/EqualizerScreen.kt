@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.net.Uri
@@ -90,7 +88,7 @@ internal fun EqCurve(
     val grid = Nb.selected.copy(alpha = 0.6f)
     fun handleY(b: Eq.Band) = if (b.type.hasGain) b.gain else 0.0
     Canvas(
-        modifier.fillMaxWidth().height(height).semantics { contentDescription = str(R.string.eq_curve) }
+        modifier.fillMaxWidth().height(height).semantics { contentDescription = "Curva del ecualizador" }
             .then(if (onChange == null) Modifier else Modifier
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
@@ -164,17 +162,6 @@ private fun FreqAxis() {
     }
 }
 
-@Composable
-private fun EqSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    app.nimbeat.ui.components.GlassGroup(modifier = Modifier.padding(vertical = 2.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            content()
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> Unit) {
@@ -187,138 +174,134 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
         if (uri == null) return@rememberLauncherForActivityResult
         val name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull() ?: str(R.string.eq_imported)
+        }.getOrNull() ?: "Importado"
         val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } }.getOrNull()
-        val preset = text?.let { Eq.parse(it, cleanName(name), str(R.string.eq_file_x, name)) }
-        if (preset != null) { player.addPreset(preset); selected = null } else player.notify(str(R.string.eq_no_filters, name))
+        val preset = text?.let { Eq.parse(it, cleanName(name), "Archivo: $name") }
+        if (preset != null) { player.addPreset(preset); selected = null } else player.notify("\"$name\" no tiene filtros que Nimbeat entienda (ParametricEQ.txt de AutoEQ o Equalizer APO).")
     }
     fun set(n: Eq.Settings) = player.updateDsp(n)
     fun setPreset(n: Eq.Preset) = set(s.copy(preset = n))
     val modified = (Eq.BUILT_IN + player.userPresets).firstOrNull { it.name == s.base }?.let { it != p } ?: false
 
-    SubPage(str(R.string.equalizer), onBack, step = "06", subtitle = str(R.string.eq_subtitle, player.dspOutputName())) {
-        item {
-            val stateLabel = if (s.eqOn) if (modified) str(R.string.eq_modified, Eq.label(p.name)) else Eq.label(p.name) else str(R.string.eq_off_intact)
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(str(R.string.equalizer), secondary = stateLabel,
-                    trailing = { app.nimbeat.ui.components.Toggle(s.eqOn, { set(s.copy(eqOn = it)) }, label = str(R.string.equalizer)) },
-                    onClick = { set(s.copy(eqOn = !s.eqOn)) })
-            }
-        }
+    SubPage("Ecualizador", onBack, step = "06", subtitle = "De ${player.dspOutputName()}. Cada salida guarda el suyo: al cambiar de salida cambia solo.") {
         item {
             NbCard(spacing = 10.dp) {
+                SwitchLine("Ecualizador", if (s.eqOn) "${p.name}${if (modified) " (modificado)" else ""}" else "Apagado: la señal pasa intacta", s.eqOn, { set(s.copy(eqOn = it)) })
                 EqCurve(p, s.eqOn, selected, 190.dp, onSelect = { selected = it }, onChange = { i, b ->
                     set(s.copy(eqOn = true, preset = p.copy(bands = p.bands.toMutableList().also { it[i] = b })))   // tocar la curva lo enciende
                 })
                 FreqAxis()
                 Row {
-                    Text(str(if (p.autoPreamp) R.string.eq_preamp_auto_x else R.string.eq_preamp_x, Eq.db(p.preampDb)), fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
-                    Text(if (s.active) str(R.string.eq_processed) else "Bit-perfect", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (s.active) Nb.accent else Nb.good)
+                    Text("Preamplificación ${Eq.db(p.preampDb)}${if (p.autoPreamp) " (automática)" else ""}", fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f))
+                    Text(if (s.active) "Procesado" else "Bit-perfect", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (s.active) Nb.accent else Nb.good)
                 }
-                if (player.clips > 0 && s.active) OptionNote(qty(R.plurals.eq_clipped, player.clips.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), player.clips))
+                if (player.clips > 0 && s.active) OptionNote("Saturó ${player.clips} muestras: baja la preamplificación o algunas bandas.")
             }
         }
         item {
-            EqSection(str(R.string.eq_bands), str(if (p.kind.graphic) R.string.eq_bands_graphic else R.string.eq_bands_parametric)) {
+            OptionCard("Bandas", if (p.kind.graphic) "Arrastra los puntos de la curva o elige una banda para ajustarla fino." else
+                "Paramétrico: arrastra un punto en frecuencia y ganancia, o elige una banda para cambiar su tipo y su Q.") {
                 Segmented(Eq.Kind.entries.map { it.label }, p.kind.ordinal, { k -> selected = null; setPreset(Eq.convert(p, Eq.Kind.entries[k])) })
                 val sel = selected?.let { p.bands.getOrNull(it) }
                 if (sel != null) BandEditor(p, selected!!, sel, { b -> setPreset(p.copy(bands = p.bands.toMutableList().also { it[selected!!] = b })) },
                     onRemove = { setPreset(p.copy(bands = p.bands.toMutableList().also { it.removeAt(selected!!) })); selected = null })
                 if (!p.kind.graphic) Actions {
-                    if (p.bands.size < 32) TextAction(str(R.string.eq_add_band), {
+                    if (p.bands.size < 32) TextAction("Agregar banda", {
                         setPreset(p.copy(bands = p.bands + Eq.Band(Eq.Type.PEAK, 1000.0, 0.0, 1.0)))
                         selected = p.bands.size
                     })
-                    TextAction(str(R.string.eq_all_zero), { setPreset(p.copy(bands = p.bands.map { if (it.type.hasGain) it.copy(gain = 0.0) else it })) }, color = Nb.soft)
-                } else Actions { TextAction(str(R.string.eq_all_zero), { setPreset(p.copy(bands = p.bands.map { it.copy(gain = 0.0) })) }, color = Nb.soft) }
+                    TextAction("Todo a 0 dB", { setPreset(p.copy(bands = p.bands.map { if (it.type.hasGain) it.copy(gain = 0.0) else it })) }, color = Nb.soft)
+                } else Actions { TextAction("Todo a 0 dB", { setPreset(p.copy(bands = p.bands.map { it.copy(gain = 0.0) })) }, color = Nb.soft) }
             }
         }
         item {
-            EqSection(str(R.string.eq_preamp), str(R.string.eq_preamp_body)) {
-                Segmented(listOf(str(R.string.eq_automatic), str(R.string.eq_manual)), if (p.autoPreamp) 0 else 1, { setPreset(p.copy(autoPreamp = it == 0, preamp = if (it == 1) p.preampDb else p.preamp)) })
+            OptionCard("Preamplificación", "Automática: baja lo justo para que la curva nunca pase de 0 dB y no sature (D-62).") {
+                Segmented(listOf("Automática", "Manual"), if (p.autoPreamp) 0 else 1, { setPreset(p.copy(autoPreamp = it == 0, preamp = if (it == 1) p.preampDb else p.preamp)) })
                 if (!p.autoPreamp) {
                     Slider(p.preamp.toFloat(), { setPreset(p.copy(preamp = Math.round(it * 2) / 2.0)) }, valueRange = -20f..6f, colors = sliderColors())
-                    Text(str(R.string.eq_manual_x, Eq.db(p.preamp), Eq.db(Eq.autoPreamp(p.bands))), fontSize = 12.sp, color = Nb.soft)
+                    Text("Manual: ${Eq.db(p.preamp)}. La automática sería ${Eq.db(Eq.autoPreamp(p.bands))}.", fontSize = 12.sp, color = Nb.soft)
                 }
             }
         }
         item {
-            EqSection(str(R.string.eq_presets), p.source?.let { str(R.string.eq_playing_x, Eq.label(p.name), it) }) {
+            OptionCard("Presets", p.source?.let { "Sonando: ${p.name} · $it" }) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     (Eq.BUILT_IN + player.userPresets).forEach { pr ->
-                        Chip(Eq.label(pr.name), on = s.base == pr.name) { selected = null; set(s.copy(eqOn = true, preset = pr, base = pr.name)) }
+                        Chip(pr.name, on = s.base == pr.name) { selected = null; set(s.copy(eqOn = true, preset = pr, base = pr.name)) }
                     }
                 }
                 if (naming) NameField(if (player.userPresets.any { it.name == s.base }) s.base else "", { player.savePreset(it); naming = false }, { naming = false })
                 Actions {
-                    TextAction(str(R.string.eq_save_as), { naming = true })
-                    if (player.userPresets.any { it.name == s.base }) TextAction(str(R.string.delete), { player.deletePreset(s.base) }, color = Nb.warn)
+                    TextAction("Guardar como…", { naming = true })
+                    if (player.userPresets.any { it.name == s.base }) TextAction("Borrar", { player.deletePreset(s.base) }, color = Nb.warn)
                 }
                 Actions {
-                    TextAction(str(R.string.eq_search_autoeq), onAutoEq)
-                    TextAction(str(R.string.eq_import_file), { importer.launch(arrayOf("text/*", "application/octet-stream")) })
+                    TextAction("Buscar en AutoEQ", onAutoEq)
+                    TextAction("Importar archivo", { importer.launch(arrayOf("text/*", "application/octet-stream")) })
                 }
-                Text(str(R.string.eq_autoeq_note),
+                Text("AutoEQ corrige la respuesta de miles de audífonos. Importar acepta ParametricEQ.txt de AutoEQ y configuraciones de Equalizer APO.",
                     fontSize = 11.sp, lineHeight = 15.sp, color = Nb.muted)
             }
         }
         item {
-            EqSection(str(R.string.crossfeed), str(R.string.eq_crossfeed_body)) {
+            OptionCard("Crossfeed", "Para audífonos: mezcla un poco de cada canal en el otro, como al escuchar parlantes. Cansa menos con grabaciones muy separadas.") {
                 Segmented(Eq.CROSSFEED, s.crossfeed, { set(s.copy(crossfeed = it)) })
             }
         }
         item {
-            EqSection(str(R.string.balance), str(R.string.eq_balance_body)) {
+            OptionCard("Balance", "Baja un canal para compensar una diferencia entre oídos o audífonos.") {
                 Slider(s.balance.toFloat(), { v -> set(s.copy(balance = (Math.round(v * 20) / 20.0).let { if (abs(it) < 0.025) 0.0 else it })) },
                     valueRange = -1f..1f, colors = sliderColors())
                 Row {
-                    Text(str(R.string.left), fontSize = 11.sp, color = Nb.muted, modifier = Modifier.weight(1f))
+                    Text("Izquierda", fontSize = 11.sp, color = Nb.muted, modifier = Modifier.weight(1f))
                     Text(Player.balanceText(s.balance), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    Text(str(R.string.right), fontSize = 11.sp, color = Nb.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    Text("Derecha", fontSize = 11.sp, color = Nb.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
-                if (s.balance != 0.0) Actions { TextAction(str(R.string.center), { set(s.copy(balance = 0.0)) }) }
+                if (s.balance != 0.0) Actions { TextAction("Centrar", { set(s.copy(balance = 0.0)) }) }
             }
         }
         if (player.dspIsDac()) item {
-            EqSection("DSD", str(R.string.eq_dsd_body)) {
-                Segmented(listOf(str(R.string.eq_dsd_process), str(R.string.eq_dsd_native)), if (s.dsdProcessed) 0 else 1, { set(s.copy(dsdProcessed = it == 0)) })
-                OptionNote(if (s.dsdProcessed) str(R.string.eq_dsd_processed_note) else str(R.string.eq_dsd_native_note))
+            OptionCard("DSD", "El DSD nativo y el DoP no se pueden ecualizar: hay que convertirlos a PCM. Con todo apagado, el DSD siempre va nativo.") {
+                Segmented(listOf("Procesar (a PCM)", "Nativo sin procesar"), if (s.dsdProcessed) 0 else 1, { set(s.copy(dsdProcessed = it == 0)) })
+                OptionNote(if (s.dsdProcessed) "Con algo activo, el DSD se convierte a PCM y se ecualiza." else "El DSD sigue nativo o DoP y sin ecualizar; el PCM sí se ecualiza.")
             }
         }
         item {
-            EqSection(str(R.string.how_it_works), null) {
-                Text(str(R.string.eq_how_body),
+            OptionCard("Cómo funciona", null) {
+                Text("Filtros en doble precisión antes del volumen y del dither. Los cambios suenan al instante, con un fundido de 20 ms. " +
+                    "Encendido no es bit-perfect (la ruta de señal lo dice); apagado o en plano, la señal pasa intacta. " +
+                    "En un equipo de la red, encenderlo o apagarlo se aplica desde la próxima canción.",
                     fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft)
             }
         }
     }
 }
 
-private fun cleanName(file: String) = file.substringBeforeLast('.').removeSuffix(" ParametricEQ").removeSuffix(" GraphicEQ").ifBlank { str(R.string.eq_imported) }
+private fun cleanName(file: String) = file.substringBeforeLast('.').removeSuffix(" ParametricEQ").removeSuffix(" GraphicEQ").ifBlank { "Importado" }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BandEditor(p: Eq.Preset, i: Int, b: Eq.Band, onChange: (Eq.Band) -> Unit, onRemove: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Nb.bg.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row {
-            Text(str(R.string.eq_band_x, i + 1, Eq.hz(b.freq)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
+            Text("Banda ${i + 1} · ${Eq.hz(b.freq)}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
             Text(if (b.type.hasGain) Eq.db(b.gain) else b.type.label, fontFamily = Mono, fontSize = 12.sp, color = Nb.accent)
         }
         if (!p.kind.graphic) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Eq.Type.entries.forEach { t -> Chip(t.label, small = true, on = t == b.type) { onChange(b.copy(type = t)) } }
         }
         if (b.type.hasGain) {
-            Text(str(R.string.eq_gain), fontSize = 11.sp, color = Nb.muted)
+            Text("Ganancia", fontSize = 11.sp, color = Nb.muted)
             Slider(b.gain.toFloat(), { onChange(b.copy(gain = Math.round(it * (if (p.kind.graphic) 2 else 10)) / (if (p.kind.graphic) 2.0 else 10.0))) },
                 valueRange = -15f..15f, colors = sliderColors())
         }
         if (!p.kind.graphic) {
-            Text(str(R.string.out_rate), fontSize = 11.sp, color = Nb.muted)
+            Text("Frecuencia", fontSize = 11.sp, color = Nb.muted)
             Slider(xOf(b.freq).toFloat(), { onChange(b.copy(freq = Math.round(fOf(it.toDouble())).toDouble())) }, colors = sliderColors())
             Text("Q ${String.format(java.util.Locale.US, "%.2f", b.q).replace('.', ',')}", fontSize = 11.sp, color = Nb.muted)
             val qx = ((ln(b.q) - ln(0.1)) / (ln(10.0) - ln(0.1))).toFloat()
             Slider(qx.coerceIn(0f, 1f), { onChange(b.copy(q = Math.round(0.1 * 100.0.pow(it.toDouble()) * 100) / 100.0)) }, colors = sliderColors())
-            Actions { TextAction(str(R.string.eq_remove_band), onRemove, color = Nb.warn) }
+            Actions { TextAction("Quitar banda", onRemove, color = Nb.warn) }
         }
     }
 }
@@ -337,13 +320,13 @@ private fun Chip(text: String, on: Boolean, small: Boolean = false, onClick: () 
 private fun NameField(initial: String, onDone: (String) -> Unit, onCancel: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
     Box(Modifier.fillMaxWidth().background(Nb.bg, RoundedCornerShape(12.dp)).border(1.dp, Nb.selected, RoundedCornerShape(12.dp)).padding(12.dp)) {
-        if (text.isEmpty()) Text(str(R.string.eq_preset_name), fontSize = 14.sp, color = Nb.muted)
-        BasicTextField(text, { text = it.take(40) }, singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 15.sp, color = Nb.text),
-            cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = str(R.string.eq_preset_name) })
+        if (text.isEmpty()) Text("Nombre del preset", fontSize = 14.sp, color = Nb.muted)
+        BasicTextField(text, { text = it.take(40) }, singleLine = true, textStyle = TextStyle(fontFamily = Manrope, fontSize = 15.sp, color = Nb.text),
+            cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nombre del preset" })
     }
     Actions {
-        TextAction(str(R.string.save), { onDone(text) })
-        TextAction(str(R.string.cancel), onCancel, color = Nb.soft)
+        TextAction("Guardar", { onDone(text) })
+        TextAction("Cancelar", onCancel, color = Nb.soft)
     }
 }
 
@@ -360,24 +343,27 @@ internal fun AutoEqPage(player: Player, onBack: () -> Unit) {
     LaunchedEffect(query) {
         if (query.trim().length < 2) { results = emptyList(); status = null; return@LaunchedEffect }
         kotlinx.coroutines.delay(250)
-        status = str(R.string.searching)
+        status = "Buscando…"
         runCatching { auto.search(query) }
-            .onSuccess { results = it; status = if (it.isEmpty()) str(R.string.eq_no_results, query) else null }
-            .onFailure { status = str(R.string.eq_index_failed, it.message ?: str(R.string.no_connection_lower)) }
+            .onSuccess { results = it; status = if (it.isEmpty()) "Sin resultados para \"$query\"." else null }
+            .onFailure { status = "No se pudo bajar el índice de AutoEQ: ${it.message ?: "sin conexión"}" }
     }
-    SubPage("AutoEQ", onBack, subtitle = str(R.string.eq_autoeq_subtitle)) {
-        item { SearchField(query, { query = it }, str(R.string.eq_autoeq_hint)) }
+    SubPage("AutoEQ", onBack, subtitle = "Correcciones medidas para miles de audífonos (proyecto AutoEQ, github.com/jaakkopasanen/AutoEq). La primera búsqueda baja el índice, unos 850 KB.") {
+        item { SearchField(query, { query = it }, "Modelo de tus audífonos (ej. HD 600, FH3)") }
         status?.let { item { Text(it, fontSize = 13.sp, color = Nb.soft, modifier = Modifier.padding(4.dp)) } }
         items(results, key = { it.path }) { e ->
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(e.name,
-                    secondary = if (loading == e.path) str(R.string.loading) else str(R.string.eq_measured_by, e.source),
-                    trailing = { Text("›", fontSize = 18.sp, color = Nb.muted) },
-                    onClick = { if (loading == null) { loading = e.path; scope.launch {
-                        runCatching { auto.load(e) }.onSuccess { player.addPreset(it); onBack() }
-                            .onFailure { status = str(R.string.eq_fix_failed, e.name, it.message ?: str(R.string.no_connection_lower)) }
-                        loading = null
-                    } } })
+            NbCard(onClick = {
+                if (loading != null) return@NbCard
+                loading = e.path
+                scope.launch {
+                    runCatching { auto.load(e) }
+                        .onSuccess { player.addPreset(it); onBack() }
+                        .onFailure { status = "No se pudo bajar la corrección de ${e.name}: ${it.message ?: "sin conexión"}" }
+                    loading = null
+                }
+            }, padding = 14.dp, spacing = 2.dp) {
+                Text(e.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+                Text(if (loading == e.path) "Cargando…" else "Medido por ${e.source}", fontSize = 12.sp, color = Nb.soft)
             }
         }
     }
@@ -389,21 +375,21 @@ internal fun AutoEqPage(player: Player, onBack: () -> Unit) {
 internal fun EqQuickPanel(player: Player, onOpen: () -> Unit) {
     val s = player.dsp
     val extra = listOfNotNull(
-        str(R.string.eq_crossfeed_x, Eq.CROSSFEED[s.crossfeed].lowercase()).takeIf { s.crossfeed > 0 },
-        str(R.string.eq_balance_x, Player.balanceText(s.balance).lowercase()).takeIf { s.balance != 0.0 },
+        "Crossfeed ${Eq.CROSSFEED[s.crossfeed].lowercase()}".takeIf { s.crossfeed > 0 },
+        "Balance: ${Player.balanceText(s.balance).lowercase()}".takeIf { s.balance != 0.0 },
     )
     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = androidx.compose.ui.Alignment.Center) {
         NbCard(spacing = 8.dp) {
-            SwitchLine(str(R.string.eq_on_output, player.dspOutputName()), if (s.eqOn) Eq.label(s.preset.name) else str(R.string.state_off), s.eqOn, { player.updateDsp(s.copy(eqOn = it)) })
+            SwitchLine("Ecualizador · ${player.dspOutputName()}", if (s.eqOn) s.preset.name else "Apagado", s.eqOn, { player.updateDsp(s.copy(eqOn = it)) })
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(extra.joinToString(" · ").ifEmpty { if (s.active) str(R.string.eq_processed_not_bp) else "Bit-perfect" },
+                Text(extra.joinToString(" · ").ifEmpty { if (s.active) "Procesado: no es bit-perfect" else "Bit-perfect" },
                     fontSize = 12.sp, color = if (s.active) Nb.soft else Nb.good, modifier = Modifier.weight(1f))
-                TextAction(str(R.string.open_link), onOpen)
+                TextAction("Abrir ›", onOpen)
             }
             EqCurve(s.preset, s.eqOn, null, 90.dp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (Eq.BUILT_IN + player.userPresets).forEach { pr ->
-                    Chip(Eq.label(pr.name), small = true, on = s.base == pr.name) { player.updateDsp(s.copy(eqOn = true, preset = pr, base = pr.name)) }
+                    Chip(pr.name, small = true, on = s.base == pr.name) { player.updateDsp(s.copy(eqOn = true, preset = pr, base = pr.name)) }
                 }
             }
         }

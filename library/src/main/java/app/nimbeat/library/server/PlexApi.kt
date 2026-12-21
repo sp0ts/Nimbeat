@@ -1,7 +1,5 @@
 package app.nimbeat.library.server
 
-import app.nimbeat.library.tr
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -45,8 +43,8 @@ class PlexAuth(private val http: OkHttpClient, private val clientId: String, pri
     /** Los servidores de la cuenta (propios y compartidos). */
     suspend fun servers(userToken: String): List<PlexServer> = withContext(Dispatchers.IO) {
         val r = http.call(request("api/v2/resources?includeHttps=1&includeRelay=1").header("X-Plex-Token", userToken).build())
-        val text = r.use { if (it.code == 401) throw ServerAuthException(tr("Plex rechazó la sesión", "Plex rejected the session")); it.body?.string().orEmpty() }
-        val arr = runCatching { org.json.JSONArray(text) }.getOrElse { throw ServerException(tr("Plex respondió algo que no se entiende", "Plex sent an unreadable answer")) }
+        val text = r.use { if (it.code == 401) throw ServerAuthException("Plex rechazó la sesión"); it.body?.string().orEmpty() }
+        val arr = runCatching { org.json.JSONArray(text) }.getOrElse { throw ServerException("Plex respondió algo que no se entiende") }
         arr.objects().filter { it.str("provides").split(',').contains("server") }.map { s ->
             PlexServer(s.str("name"), s.str("clientIdentifier"), s.str("accessToken").ifEmpty { userToken },
                 s.arr("connections").objects().map { c -> PlexConnection(c.str("uri"), c.optBoolean("local"), c.optBoolean("relay")) })
@@ -169,7 +167,7 @@ class PlexApi(
     private suspend fun part(trackId: String): String {
         parts[trackId]?.let { return it }
         container("library/metadata/$trackId").arr("Metadata").objects().firstOrNull()?.let { track(it) }   // guarda la ruta en [parts]
-        return parts[trackId] ?: throw ServerException(tr("La canción ya no está en el servidor de Plex", "The song is no longer on the Plex server"), 404)
+        return parts[trackId] ?: throw ServerException("La canción ya no está en el servidor de Plex", 404)
     }
 
     override suspend fun fetchFrom(trackId: String, offset: Long, consume: (InputStream) -> Unit) {

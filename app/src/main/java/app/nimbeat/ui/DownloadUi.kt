@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import app.nimbeat.R
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 /** Lo que ocupa cada calidad, en una línea corta: "Opus 160 kbps". */
 internal fun qualityShort(q: DownloadQuality): String = when (q) {
-    DownloadQuality.MAX -> str(R.string.dl_original)
+    DownloadQuality.MAX -> "El original"
     DownloadQuality.MID -> "FLAC 16 bits"
     DownloadQuality.LOW -> "Opus 160 kbps"
 }
@@ -53,15 +48,14 @@ internal fun qualityShort(q: DownloadQuality): String = when (q) {
 @Composable
 internal fun QualityRow(q: DownloadQuality, selected: Boolean, size: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) Nb.accent.copy(alpha = .12f) else Nb.surface)
-        .clickable(role = Role.RadioButton, onClickLabel = q.uiLabel, onClick = onClick)
-        .semantics { this.selected = selected }.padding(horizontal = 10.dp, vertical = 9.dp),
+        .clickable(onClickLabel = q.label, onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(18.dp).clip(CircleShape).border(2.dp, if (selected) Nb.accent else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
             if (selected) Box(Modifier.size(8.dp).clip(CircleShape).background(Nb.accent))
         }
         Column(Modifier.weight(1f)) {
-            Text(q.uiLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(q.uiDetail, fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
+            Text(q.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
+            Text(q.detail, fontSize = 12.sp, lineHeight = 16.sp, color = Nb.soft)
         }
         if (size != null) Text(size, fontFamily = Mono, fontSize = 12.sp, color = if (selected) Nb.text else Nb.muted)
     }
@@ -93,35 +87,35 @@ internal fun DownloadDialog(
                 }
                 Spacer(Modifier.height(6.dp))
                 when {
-                    e == null -> Text(str(R.string.dl_calculating), fontSize = 12.sp, color = Nb.muted)
+                    e == null -> Text("Calculando…", fontSize = 12.sp, color = Nb.muted)
                     else -> {
                         Text(buildString {
-                            append(if (e.tracks == 0) str(R.string.dl_nothing_left) else qty(R.plurals.dl_songs_to_get, e.tracks, thousands(e.tracks)))
-                            if (e.already > 0) append(str(R.string.dl_already_x, e.already))
+                            append(if (e.tracks == 0) "No queda nada por bajar." else plural(e.tracks, "canción por bajar", "canciones por bajar"))
+                            if (e.already > 0) append(" · ${e.already} ya están en el teléfono")
                         }, fontSize = 12.sp, color = Nb.soft)
-                        if (e.tracks > 0) Text(str(R.string.dl_size_approx), fontSize = 11.sp, color = Nb.muted)
+                        if (e.tracks > 0) Text("El tamaño es aproximado: el exacto se sabe al convertir.", fontSize = 11.sp, color = Nb.muted)
                     }
                 }
                 if (e != null && e.otherQuality > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(onClickLabel = str(R.string.dl_convert_too)) { replace = !replace }
+                    .clickable(onClickLabel = "Pasar también las descargadas a esta calidad") { replace = !replace }
                     .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).border(2.dp, if (replace) Nb.accent else Nb.muted, RoundedCornerShape(5.dp))
                         .background(if (replace) Nb.accent else Nb.surface), contentAlignment = Alignment.Center) {
                         if (replace) Icon(LineIcons.Check, null, tint = Nb.onAccent, modifier = Modifier.size(14.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(str(R.string.dl_convert_x, qty(R.plurals.dl_downloaded_ones, e.otherQuality, thousands(e.otherQuality)), chosen.uiLabel), fontSize = 13.sp,
+                        Text("Pasar también ${plural(e.otherQuality, "la descargada", "las descargadas")} a ${chosen.label}", fontSize = 13.sp,
                             fontWeight = FontWeight.Bold, color = Nb.text)
-                        Text(str(R.string.dl_other_quality), fontSize = 12.sp, color = Nb.soft)
+                        Text("Están en otra calidad. Mientras se rehacen, se sigue escuchando la que hay.", fontSize = 12.sp, color = Nb.soft)
                     }
                 }
             }
         },
         confirmButton = {
-            TextAction(str(R.string.download), { onDownload(chosen, replace) },
+            TextAction("Descargar", { onDownload(chosen, replace) },
                 enabled = e != null && (e.tracks > 0 || (replace && e.otherQuality > 0)))
         },
-        dismissButton = { TextAction(str(R.string.cancel), onDismiss, color = Nb.muted) },
+        dismissButton = { TextAction("Cancelar", onDismiss, color = Nb.muted) },
     )
 }
 
@@ -132,10 +126,13 @@ internal fun DownloadDialogHost(
     onClose: () -> Unit, remember: (DownloadQuality) -> Unit = {},
 ) {
     if (trackIds == null) return
+    val scope = rememberCoroutineScope()
     DownloadDialog(library, title, trackIds, initial, onDownload = { q, replace ->
-        // En el alcance de las descargas: este diálogo se cierra ahora y su alcance se cancelaría antes de leer la base.
-        library.downloads.enqueueIds(trackIds, q, replace)
         onClose()
         remember(q)
+        scope.launch {
+            val tracks = withContext(Dispatchers.IO) { trackIds.chunked(900).flatMap { library.dao.tracks(it) } }
+            library.downloads.enqueue(tracks, q, replace)
+        }
     }, onDismiss = onClose)
 }

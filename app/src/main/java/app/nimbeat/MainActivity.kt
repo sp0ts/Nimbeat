@@ -1,7 +1,5 @@
 package app.nimbeat
 
-import app.nimbeat.R
-
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -19,7 +17,6 @@ import androidx.media3.session.SessionToken
 import app.nimbeat.playback.PlaybackService
 import app.nimbeat.player.Player
 import app.nimbeat.ui.NimbeatTheme
-import app.nimbeat.ui.Nb
 import app.nimbeat.ui.RootScreen
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -35,18 +32,8 @@ class MainActivity : ComponentActivity() {
         // Conectarse a la sesión crea el servicio: así, al reproducir, Media3 lo pasa a primer plano (D-16).
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         val app = application as NimbeatApp
-        val ui = app.ui   // antes del tema: carga la paleta y el tema guardados
-        Nb.systemDark = isNightMode(resources.configuration)
+        val ui = app.ui   // antes del tema: carga la paleta guardada
         setContent {
-            // Íconos de la barra de estado legibles en el tema elegido (D-151), aunque no sea el del sistema.
-            val dark = Nb.dark
-            androidx.compose.runtime.LaunchedEffect(dark) {
-                val t = android.graphics.Color.TRANSPARENT
-                enableEdgeToEdge(
-                    statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t),
-                    navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(t) else androidx.activity.SystemBarStyle.light(t, t),
-                )
-            }
             NimbeatTheme {
                 RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport)
             }
@@ -70,15 +57,6 @@ class MainActivity : ComponentActivity() {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41)   // sin respuesta que esperar
             }
         }
-    }
-
-    private fun isNightMode(c: android.content.res.Configuration) =
-        (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-
-    /** La actividad no se recrea al cambiar el modo oscuro del sistema (manifest): el tema Sistema lo sigue aquí. */
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        Nb.systemDark = isNightMode(newConfig)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -119,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyReport() {
-        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.report_title), report()))
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Informe Nimbeat", report()))
     }
 
     /**
@@ -137,8 +115,8 @@ class MainActivity : ComponentActivity() {
 
     private fun shareReport() {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.report_title))
+            .putExtra(Intent.EXTRA_SUBJECT, "Informe Nimbeat")
             .putExtra(Intent.EXTRA_TEXT, report())
-        startActivity(Intent.createChooser(send, getString(R.string.report_share)))
+        startActivity(Intent.createChooser(send, "Compartir informe"))
     }
 }

@@ -22,7 +22,7 @@ import java.io.File
 /** Widgets (D-142) y el texto del análisis (D-140). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "es-w360dp-h760dp-xxhdpi", application = android.app.Application::class)
+@Config(qualifiers = "w360dp-h760dp-xxhdpi", application = android.app.Application::class)
 class WidgetsTest {
     private val context get() = ApplicationProvider.getApplicationContext<android.app.Application>()
 

@@ -1,7 +1,5 @@
 package app.nimbeat.library.net
 
-import app.nimbeat.library.tr
-
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import app.nimbeat.library.Credentials
@@ -41,7 +39,7 @@ class Network internal constructor(
             SourceKind.SFTP -> SftpFs(address, user, password, hostKey, onHostKey)
             SourceKind.FTP -> FtpFs(address, user, password)
             SourceKind.WEBDAV -> WebDavFs(http, address, user, password)
-            else -> throw IOException(tr("Tipo no admitido: ${address.kind}", "Unsupported type: ${address.kind}"))
+            else -> throw IOException("Tipo no admitido: ${address.kind}")
         }
 
     /** Prueba la dirección: las subcarpetas y las canciones que hay en ella. Devuelve también la huella SFTP vista. */
@@ -103,7 +101,7 @@ class Network internal constructor(
         val tmp = File(target.path + ".part")
         tmp.parentFile?.mkdirs()
         tmp.outputStream().use { out -> retrying(s) { fs -> fs.stream(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
-        if (!tmp.renameTo(target)) throw IOException(tr("No se pudo guardar la descarga", "Couldn't save the download"))
+        if (!tmp.renameTo(target)) throw IOException("No se pudo guardar la descarga")
     }
 
     /** Un archivo pequeño entero (la letra .lrc junto a la canción), o null. */
@@ -143,9 +141,9 @@ private class NetworkSource(private val s: SourceEntity, private val net: Networ
         } catch (e: CancellationException) {
             throw e
         } catch (e: NetAuthException) {
-            throw Scanner.SourceFailure(e.message ?: tr("Usuario o clave no válidos", "Invalid user or password"), e)
+            throw Scanner.SourceFailure(e.message ?: "Usuario o clave no válidos", e)
         } catch (e: IOException) {
-            throw Scanner.SourceFailure(tr("No se pudo listar ${s.name}: ${e.message}", "Couldn't list ${s.name}: ${e.message}"), e)
+            throw Scanner.SourceFailure("No se pudo listar ${s.name}: ${e.message}", e)
         }
         onFound(audio.size)
         Listing(audio, images)
@@ -165,7 +163,7 @@ private class NetworkSource(private val s: SourceEntity, private val net: Networ
         } catch (e: NetAuthException) {
             throw Scanner.SourceFailure(e.message ?: "Sin permiso", e)
         } catch (e: IOException) {
-            throw Scanner.SourceFailure(tr("Se cortó la conexión con ${s.name}: ${e.message}", "The connection to ${s.name} dropped: ${e.message}"), e)
+            throw Scanner.SourceFailure("Se cortó la conexión con ${s.name}: ${e.message}", e)
         }
     }
 }

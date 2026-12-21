@@ -1,7 +1,5 @@
 package app.nimbeat.library.net
 
-import app.nimbeat.library.tr
-
 import app.nimbeat.library.scan.LibrarySource
 import okhttp3.Credentials as BasicAuth
 import okhttp3.HttpUrl
@@ -43,14 +41,14 @@ class WebDavFs(http: OkHttpClient, private val address: NetAddress, user: String
         val url = urlOf(rel).let { if (rel.isEmpty()) root else it.newBuilder().addPathSegment("").build() }
         val body = PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaType())
         val text = http.newCall(request(url).method("PROPFIND", body).header("Depth", "1").build()).execute().use { r ->
-            if (r.code == 401 || r.code == 403) throw NetAuthException(tr("Usuario o clave no válidos (HTTP ${r.code})", "Invalid user or password (HTTP ${r.code})"))
-            if (r.code == 404) throw IOException(tr("La carpeta /$rel no existe en el servidor", "The folder /$rel doesn't exist on the server"))
-            if (r.code != 207 && !r.isSuccessful) throw IOException(tr("El servidor respondió HTTP ${r.code}", "The server answered HTTP ${r.code}"))
+            if (r.code == 401 || r.code == 403) throw NetAuthException("Usuario o clave no válidos (HTTP ${r.code})")
+            if (r.code == 404) throw IOException("La carpeta /$rel no existe en el servidor")
+            if (r.code != 207 && !r.isSuccessful) throw IOException("El servidor respondió HTTP ${r.code}")
             r.body?.string().orEmpty()
         }
         val doc = runCatching {
             DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(text.byteInputStream())
-        }.getOrElse { throw IOException(tr("Respuesta que no es WebDAV (¿es la dirección correcta?)", "Not a WebDAV answer (is the address right?)")) }
+        }.getOrElse { throw IOException("Respuesta que no es WebDAV (¿es la dirección correcta?)") }
         val base = URLDecoder.decode(root.encodedPath, "UTF-8").trimEnd('/')
         val responses = doc.getElementsByTagNameNS(DAV, "response")
         val out = ArrayList<Entry>()
@@ -90,9 +88,9 @@ class WebDavFs(http: OkHttpClient, private val address: NetAddress, user: String
 
     override fun read(path: String, offset: Long, length: Int): ByteArray =
         http.newCall(request(urlOf(path)).header("Range", "bytes=$offset-${offset + length - 1}").build()).execute().use { r ->
-            if (r.code == 401 || r.code == 403) throw NetAuthException(tr("Sin permiso para leer $path (HTTP ${r.code})", "No permission to read $path (HTTP ${r.code})"))
+            if (r.code == 401 || r.code == 403) throw NetAuthException("Sin permiso para leer $path (HTTP ${r.code})")
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} al leer $path")
-            val input = r.body?.byteStream() ?: throw IOException(tr("sin contenido", "empty answer"))
+            val input = r.body?.byteStream() ?: throw IOException("sin contenido")
             if (r.code == 200 && offset > 0) input.skipFully(offset)
             input.readUpTo(length)
         }
@@ -100,9 +98,9 @@ class WebDavFs(http: OkHttpClient, private val address: NetAddress, user: String
     override fun stream(path: String, offset: Long, consume: (InputStream) -> Unit) {
         http.newCall(request(urlOf(path)).apply { if (offset > 0) header("Range", "bytes=$offset-") }.build()).execute().use { r ->
             if (r.code == 416) return
-            if (r.code == 401 || r.code == 403) throw NetAuthException(tr("Sin permiso para leer $path (HTTP ${r.code})", "No permission to read $path (HTTP ${r.code})"))
+            if (r.code == 401 || r.code == 403) throw NetAuthException("Sin permiso para leer $path (HTTP ${r.code})")
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} al leer $path")
-            val input = r.body?.byteStream() ?: throw IOException(tr("sin contenido", "empty answer"))
+            val input = r.body?.byteStream() ?: throw IOException("sin contenido")
             if (r.code == 200 && offset > 0) input.skipFully(offset)
             consume(input)
         }
