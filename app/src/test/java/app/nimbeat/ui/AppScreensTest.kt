@@ -1293,10 +1293,8 @@ class AppScreensTest {
         tab("Tú")
         tap("Fuentes")
         tapDesc("Agregar una fuente")
-        // La hoja no es una lista perezosa (scrollTo no la mueve) y la fila de Tidal queda bajo el borde: se pulsa por semántica.
-        compose.onNode(hasText("Sin configurar en este APK") and hasClickAction())
-            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        compose.waitForIdle()
+        scrollTo("Sin configurar en este APK")
+        tap("Sin configurar en este APK")
         seeSome("Este APK no tiene ningún método de acceso a Tidal configurado")
         assertEquals(0, compose.onAllNodesWithText("Conectar Tidal").fetchSemanticsNodes().size)
     }
