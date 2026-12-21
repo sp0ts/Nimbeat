@@ -423,7 +423,7 @@ private fun CatalogHeader(library: Library, image: String?, kicker: String, titl
 internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: SongActions, back: () -> Unit) {
     val loaded = rememberLoad(page.id) { library.tidal.album(page.id) to library.tidal.albumTracks(page.id) }
     val notice = rememberNotice()
-    val (album, tracks) = loaded.value ?: (null to emptyList())
+    val (album, tracks) = loaded.value ?: (null to emptyList<TTrack>())
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
             CatalogHeader(library, album?.coverUrl, str(R.string.td_catalog_album), album?.title ?: page.title,
