@@ -28,8 +28,15 @@ shape "DEVICE_CLIENT_ID" "$DID"; shape "DEVICE_CLIENT_SECRET" "$DSE"
 shape "PKCE_CLIENT_ID" "$PID";   shape "PKCE_CLIENT_SECRET" "$PSE"
 [ -n "$DID" ] && [ "$DID" = "$PID" ] && echo "  Los dos ID de cliente son iguales"
 
+client() { # id, secreto -> estado, error y si Tidal conoce el cliente (la descripción trae el ID: no se muestra)
+  local st; st=$(post token "grant_type=client_credentials" "client_id=$1" "client_secret=$2")
+  local known=""
+  jq -e '.error_description // "" | test("Client with token .* not found")' "$BODY" >/dev/null 2>&1 && known="· Tidal NO conoce este ID"
+  echo "$st $(summary) $known"
+}
+
 echo "Control (cliente inventado):"
-s=$(post token "grant_type=refresh_token" "refresh_token=x" "client_id=no-existe" "client_secret=x"); echo "  token: $s $(summary)"
+echo "  $(client no-existe x)"
 
 echo "Acceso con código (DEVICE):"
 s=$(post device_authorization "client_id=$DID" "scope=$SCOPE"); echo "  pedir código: $s $(summary)"
@@ -41,5 +48,4 @@ if [ "$s" = 200 ]; then
 fi
 
 echo "Acceso web (PKCE):"
-s=$(post token "grant_type=refresh_token" "refresh_token=x" "client_id=$PID" "client_secret=$PSE")
-echo "  ID y secreto: $s $(summary)   (invalid_client = rechazados; compara con el control)"
+echo "  ID y secreto: $(client "$PID" "$PSE")   (200 = correctos; si no, compara con el control)"
