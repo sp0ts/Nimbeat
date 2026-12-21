@@ -1,0 +1,21 @@
+name: Comprobar claves de Tidal
+
+on:
+  push:
+    paths:
+      - .github/workflows/tidal-check.yml
+      - .github/scripts/check-tidal-keys.sh
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar las claves contra auth.tidal.com
+        env:
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+        run: .github/scripts/check-tidal-keys.sh
