@@ -38,7 +38,8 @@ class TidalApi(
     private val loginBase: String = "https://login.tidal.com/",
 ) {
     private val refreshLock = Mutex()
-    private val _session = MutableStateFlow(credentials.get(SESSION)?.let(TidalSession::fromJson))
+    private val _session = MutableStateFlow(credentials.get(SESSION)?.let(TidalSession::fromJson)
+        ?.takeIf { if (it.pkce) keys.pkceAvailable else keys.deviceAvailable })
     /** La sesión activa, o null si no hay cuenta conectada. */
     val session: StateFlow<TidalSession?> = _session
 
@@ -47,6 +48,7 @@ class TidalApi(
     // ------------------------------------------------------------------ login con código (hasta calidad CD)
 
     suspend fun startDeviceLogin(): DeviceLogin = io {
+        keys.requireDevice()
         val (code, body) = postForm(authBase + "device_authorization", mapOf("client_id" to keys.deviceClientId, "scope" to SCOPE))
         if (code !in 200..299) throw TidalException("Tidal no inició el login con código ($code)", code)
         val json = JSONObject(body)
@@ -62,6 +64,7 @@ class TidalApi(
 
     /** Espera a que el usuario confirme el código en el enlace. Lanza error si caduca. */
     suspend fun awaitDeviceLogin(login: DeviceLogin): TidalSession {
+        keys.requireDevice()
         var remaining = login.expiresInSec
         while (remaining > 0) {
             val (code, body) = io {
@@ -83,6 +86,7 @@ class TidalApi(
     // ------------------------------------------------------------------ login web (PKCE, Hi-Res)
 
     fun startPkceLogin(): PkceLogin {
+        keys.requirePkce()
         val random = SecureRandom()
         val verifier = b64url(ByteArray(32).also(random::nextBytes))
         val challenge = b64url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
@@ -103,6 +107,7 @@ class TidalApi(
 
     /** [redirectUrl]: la dirección a la que Tidal vuelve tras el login (trae `code`). */
     suspend fun finishPkceLogin(login: PkceLogin, redirectUrl: String): TidalSession {
+        keys.requirePkce()
         val code = runCatching { redirectUrl.trim().toHttpUrl().queryParameter("code") }.getOrNull()
             ?: throw TidalException("La dirección no trae el código de Tidal")
         val (status, body) = io {
@@ -110,7 +115,7 @@ class TidalApi(
                 "code" to code, "client_id" to keys.pkceClientId, "grant_type" to "authorization_code",
                 "redirect_uri" to PKCE_REDIRECT, "scope" to SCOPE, "code_verifier" to login.verifier,
                 "client_unique_key" to login.uniqueKey,
-            ), showBody = false)
+            ))
         }
         if (status !in 200..299) throw TidalException("Tidal rechazó el inicio de sesión ($status)", status)
         return finishLogin(JSONObject(body), pkce = true)
@@ -293,7 +298,7 @@ class TidalApi(
                     "grant_type" to "refresh_token", "refresh_token" to s.refreshToken,
                     "client_id" to if (s.pkce) keys.pkceClientId else keys.deviceClientId,
                     "client_secret" to if (s.pkce) keys.pkceClientSecret else keys.deviceClientSecret,
-                ), showBody = false)
+                ))
             } catch (e: IOException) {
                 throw TidalException("Sin conexión con Tidal", 0, offline = true)
             }
@@ -316,12 +321,11 @@ class TidalApi(
         log.add("Sesión renovada")
     }
 
-    private fun postForm(url: String, fields: Map<String, String>, showBody: Boolean = true, quiet: Boolean = false): Pair<Int, String> {
+    private fun postForm(url: String, fields: Map<String, String>, quiet: Boolean = false): Pair<Int, String> {
         val form = FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()
         return http.newCall(Request.Builder().url(url).post(form).header("User-Agent", USER_AGENT).build()).execute().use { r ->
             val body = r.body?.string().orEmpty()
-            if (!quiet) log.add("POST ${url.substringAfter("//").substringBefore('?')} → ${r.code}" +
-                if (!r.isSuccessful && showBody) " ${body.take(200)}" else "")
+            if (!quiet) log.add("POST ${url.substringAfter("//").substringBefore('?')} → ${r.code}")
             r.code to body
         }
     }
@@ -353,7 +357,19 @@ class TidalApi(
 
 /** Claves de cliente (D-132): fuera del repositorio, se inyectan al compilar. Sin ellas, Tidal está desactivado. */
 data class TidalKeys(val deviceClientId: String, val deviceClientSecret: String, val pkceClientId: String, val pkceClientSecret: String) {
-    val available: Boolean get() = listOf(deviceClientId, deviceClientSecret, pkceClientId, pkceClientSecret).all { it.isNotBlank() }
+    val deviceAvailable: Boolean get() = deviceClientId.isNotBlank() && deviceClientSecret.isNotBlank()
+    val pkceAvailable: Boolean get() = pkceClientId.isNotBlank() && pkceClientSecret.isNotBlank()
+    val available: Boolean get() = deviceAvailable || pkceAvailable
+
+    internal fun requireDevice() {
+        if (!deviceAvailable) throw TidalException("Este APK no tiene configurado el acceso de Tidal con código")
+    }
+
+    internal fun requirePkce() {
+        if (!pkceAvailable) throw TidalException("Este APK no tiene configurado el acceso web de Tidal")
+    }
+
+    override fun toString() = "TidalKeys(deviceAvailable=$deviceAvailable, pkceAvailable=$pkceAvailable)"
 }
 
 /** Un error de Tidal con su código HTTP (0 si no hubo respuesta). */

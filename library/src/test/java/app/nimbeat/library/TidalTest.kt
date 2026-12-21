@@ -9,9 +9,13 @@ import app.nimbeat.library.scan.Listing
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.library.tidal.DeviceLogin
+import app.nimbeat.library.tidal.PkceLogin
 import app.nimbeat.library.tidal.TAlbum
 import app.nimbeat.library.tidal.TStream
 import app.nimbeat.library.tidal.TTrack
+import app.nimbeat.library.tidal.TidalApi
+import app.nimbeat.library.tidal.TidalException
 import app.nimbeat.library.tidal.TidalKeys
 import app.nimbeat.library.tidal.TidalMedia
 import app.nimbeat.library.tidal.TidalQuality
@@ -102,6 +106,32 @@ class TidalTest {
     }
 
     @After fun tearDown() = server.shutdown()
+
+    @Test fun loginMethodsRequireTheirOwnCompletePair() {
+        val pairs = listOf("" to "", "id" to " ", "\t" to "secret", "id" to "secret")
+        for (device in pairs) for (web in pairs) {
+            val keys = TidalKeys(device.first, device.second, web.first, web.second)
+            assertEquals(device == pairs.last(), keys.deviceAvailable)
+            assertEquals(web == pairs.last(), keys.pkceAvailable)
+            assertEquals(device == pairs.last() || web == pairs.last(), keys.available)
+            assertFalse(keys.toString().contains("secret"))
+        }
+    }
+
+    @Test fun unavailableMethodsMakeNoRequests() = runBlocking {
+        val http = OkHttpClient()
+        fun api(keys: TidalKeys) = TidalApi(http, keys, MemoryCredentials(),
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val webOnly = api(TidalKeys("dev", "", "web", "secret"))
+        val deviceOnly = api(TidalKeys("dev", "secret", "web", " "))
+        assertTrue(runCatching { webOnly.startDeviceLogin() }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching { webOnly.awaitDeviceLogin(DeviceLogin("d", "u", "", 30, 1)) }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching { deviceOnly.startPkceLogin() }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching {
+            deviceOnly.finishPkceLogin(PkceLogin("", "verifier", "key"), TidalApi.PKCE_REDIRECT + "?code=abc")
+        }.exceptionOrNull() is TidalException)
+        assertEquals(0, server.requestCount)
+    }
 
     @Test fun loginSyncAndLikesBothWays() = runBlocking(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()

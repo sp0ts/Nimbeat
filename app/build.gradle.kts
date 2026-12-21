@@ -11,13 +11,20 @@ val localProps = Properties().apply { rootProject.file("local.properties").takeI
 val dropboxAppKey = localProps.getProperty("nimbeat.dropboxAppKey") ?: providers.gradleProperty("nimbeat.dropboxAppKey").get()
 // Tidal (D-132): claves de cliente fuera del repositorio. local.properties en el PC, o variables de entorno
 // (secretos de GitHub Actions). Sin ellas la app compila igual, con Tidal desactivado.
-fun tidalKey(name: String, env: String): String = localProps.getProperty("nimbeat.tidal.$name") ?: System.getenv(env) ?: ""
+fun tidalKey(name: String, env: String): String =
+    (localProps.getProperty("nimbeat.tidal.$name")?.takeIf { it.isNotBlank() } ?: System.getenv(env)).orEmpty().trim()
 val tidalKeys = mapOf(
     "TIDAL_DEVICE_CLIENT_ID" to tidalKey("deviceClientId", "NIMBEAT_TIDAL_DEVICE_CLIENT_ID"),
     "TIDAL_DEVICE_CLIENT_SECRET" to tidalKey("deviceClientSecret", "NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET"),
     "TIDAL_PKCE_CLIENT_ID" to tidalKey("pkceClientId", "NIMBEAT_TIDAL_PKCE_CLIENT_ID"),
     "TIDAL_PKCE_CLIENT_SECRET" to tidalKey("pkceClientSecret", "NIMBEAT_TIDAL_PKCE_CLIENT_SECRET"),
 )
+
+fun tidalMethod(method: String): String =
+    if (tidalKeys.getValue("TIDAL_${method}_CLIENT_ID").isNotBlank() &&
+        tidalKeys.getValue("TIDAL_${method}_CLIENT_SECRET").isNotBlank()) "configurado" else "sin configurar"
+
+logger.lifecycle("Tidal · código: ${tidalMethod("DEVICE")} · acceso web: ${tidalMethod("PKCE")}")
 
 android {
     namespace = "app.nimbeat"
