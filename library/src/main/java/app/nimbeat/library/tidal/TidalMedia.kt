@@ -1,7 +1,6 @@
 package app.nimbeat.library.tidal
 
 import app.nimbeat.library.tr
-
 import app.nimbeat.library.stream.RangeFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
