@@ -99,7 +99,7 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
                 SourceCard(library, s, scans[s.id], onOptions = { open(optionsOf(s)) },
                     onReconnect = {
                         when (s.kind) {
-                            SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
+                            SourceKind.TIDAL -> open(if (tidal.available) SettingsPage.TidalLogin else SettingsPage.Tidal)
                             in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
                             in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))
                             else -> connectDropbox()
@@ -130,7 +130,8 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 AddButton("Agregar carpeta del teléfono", { picker.launch(null) })
                 AddButton("Conectar Dropbox", connectDropbox)
-                if (tidal.available && !tidal.connected) AddButton("Conectar Tidal", { open(SettingsPage.TidalLogin) })
+                if (!tidal.available) TextAction("Tidal · sin configurar", { open(SettingsPage.Tidal) }, color = Nb.soft)
+                else if (!tidal.connected) AddButton("Conectar Tidal", { open(SettingsPage.TidalLogin) })
                 AddButton("Conectar un servidor", { open(SettingsPage.ConnectServer()) })
                 AddButton("Agregar carpeta de red", { open(SettingsPage.AddNetwork()) })
                 if (login is DropboxConnector.State.Failed) Actions { TextAction("Cerrar el aviso", { library.dropbox.reset() }) }

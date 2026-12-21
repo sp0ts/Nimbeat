@@ -20,6 +20,8 @@ import app.nimbeat.library.tidal.TidalKeys
 import app.nimbeat.library.tidal.TidalMedia
 import app.nimbeat.library.tidal.TidalQuality
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -131,6 +133,74 @@ class TidalTest {
             deviceOnly.finishPkceLogin(PkceLogin("", "verifier", "key"), TidalApi.PKCE_REDIRECT + "?code=abc")
         }.exceptionOrNull() is TidalException)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test fun pkceChecksExactReturnBeforeExchangingCode() = runBlocking {
+        val api = TidalApi(OkHttpClient(), TidalKeys("", "", "web", "secret"), MemoryCredentials(),
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val login = api.startPkceLogin()
+        val url = TidalApi.PKCE_REDIRECT
+        for (invalid in listOf(
+            url.replace("https:", "http:"), url.replace(".com", ".com.invalid"), url.replace(".com", ".com:444"),
+            url.replace("tidal.com", "user@tidal.com"), url + "more", url + "/", url + "/../auth",
+        )) {
+            assertFalse(TidalApi.isPkceRedirect("$invalid?code=abc"))
+            assertTrue(runCatching { api.finishPkceLogin(login, "$invalid?code=abc") }.exceptionOrNull() is TidalException)
+        }
+        for (query in listOf("code=", "code=a&code=b", "error=access_denied", "error=access_denied&code=a", "code=a#fragment")) {
+            assertTrue(runCatching { api.finishPkceLogin(login, "$url?$query") }.exceptionOrNull() is TidalException)
+        }
+        assertEquals(0, server.requestCount)
+        assertNull(api.session.value)
+        assertTrue(api.finishPkceLogin(login, "$url?code=abc").pkce)
+        val form = requests.first().body.readUtf8()
+        assertTrue(form.contains("code_verifier=" + login.verifier))
+        assertTrue(form.contains("client_id=web"))
+    }
+
+    @Test fun restoreAndRefreshUseOnlyTheOriginalLoginMethod() = runBlocking {
+        val http = OkHttpClient()
+        val device = TidalKeys("dev", "devsecret", "", "")
+        val web = TidalKeys("", "", "web", "websecret")
+        for (keys in listOf(device, web)) {
+            val credentials = MemoryCredentials()
+            fun api(config: TidalKeys) = TidalApi(http, config, credentials,
+                apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+            val login = api(keys)
+            val session = if (keys.pkceAvailable) login.finishPkceLogin(login.startPkceLogin(), TidalApi.PKCE_REDIRECT + "?code=x")
+                else login.awaitDeviceLogin(login.startDeviceLogin())
+            credentials.put(TidalApi.SESSION, session.copy(expiresAt = 0, refreshToken = "old").toJson())
+            assertNull(api(if (keys.pkceAvailable) device else web).session.value)
+            val restored = api(keys)
+            requests.clear()
+            restored.favoriteTracks()
+            val refresh = requests.first().body.readUtf8()
+            assertTrue(refresh.contains("grant_type=refresh_token"))
+            assertTrue(refresh.contains("refresh_token=old"))
+            assertTrue(refresh.contains("client_id=" + if (keys.pkceAvailable) "web" else "dev"))
+            assertTrue(refresh.contains("client_secret=" + if (keys.pkceAvailable) "websecret" else "devsecret"))
+            assertEquals("ref", api(keys).session.value?.refreshToken)
+            restored.logout()
+            assertNull(api(keys).session.value)
+            assertNull(credentials.get(TidalApi.SESSION))
+        }
+    }
+
+    @Test fun cancellingPendingDeviceLoginDoesNotSaveSession() = runBlocking {
+        val credentials = MemoryCredentials()
+        val api = TidalApi(OkHttpClient(), TidalKeys("dev", "secret", "", ""), credentials,
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val login = api.startDeviceLogin()
+        server.takeRequest(5, TimeUnit.SECONDS)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = ok("""{"error":"authorization_pending"}""").setResponseCode(400)
+        }
+        val pending = launch(Dispatchers.IO) { api.awaitDeviceLogin(login) }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        pending.cancelAndJoin()
+        assertTrue(pending.isCancelled)
+        assertNull(credentials.get(TidalApi.SESSION))
+        assertNull(api.session.value)
     }
 
     @Test fun loginSyncAndLikesBothWays() = runBlocking(Dispatchers.IO) {

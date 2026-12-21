@@ -65,7 +65,7 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
     SubPage("Tidal", onBack, step = "01", stepColor = Nb.tidal,
         subtitle = "Tu cuenta de Tidal como una fuente más: lo que tiene me gusta o sigues entra a la biblioteca y suena por el motor de Nimbeat.") {
         if (!s.available) {
-            item { Banner("Este APK se compiló sin las claves de cliente de Tidal, así que Tidal no está disponible.") }
+            item { Banner("Este APK no tiene ningún método de acceso a Tidal configurado. Instala una versión con acceso web o con código.") }
             return@SubPage
         }
         if (!s.connected) {
@@ -96,7 +96,7 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
                 if (s.syncing) ThinProgress(null, color = Nb.tidal)
                 Actions {
                     TextAction("Sincronizar ahora", { tidal.syncNow() }, enabled = !s.syncing)
-                    if (!s.hiRes) TextAction("Pasar a Hi-Res", onLogin)
+                    if (!s.hiRes && tidal.pkceAvailable) TextAction("Pasar a Hi-Res", onLogin)
                     TextAction("Cerrar sesión", { tidal.logout() }, color = Nb.soft)
                 }
             }
@@ -202,11 +202,12 @@ private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {
  */
 @Composable
 internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> Unit) {
-    var useCode by remember { mutableStateOf(false) }
+    val tidal = library.tidal
+    var useCode by remember(tidal) { mutableStateOf(!tidal.pkceAvailable && tidal.deviceAvailable) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val web = remember { runCatching { library.tidal.startPkceLogin() }.getOrNull() }
+    val web = remember(tidal, useCode) { if (!useCode && tidal.pkceAvailable) tidal.startPkceLogin() else null }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
             SubpageHeader("Conectar Tidal", onBack, step = "01", stepColor = Nb.tidal)
@@ -220,7 +221,7 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Inicia sesión en la página de Tidal. Nimbeat no ve tu contraseña.", fontSize = 12.sp, color = Nb.muted,
                         modifier = Modifier.weight(1f).padding(start = 12.dp))
-                    TextAction("¿No carga? Conectar con un código", { useCode = true }, color = Nb.soft)
+                    if (tidal.deviceAvailable) TextAction("¿No carga? Conectar con un código", { useCode = true }, color = Nb.soft)
                 }
                 LoginWebView(web) { redirect ->
                     working = true
@@ -263,11 +264,12 @@ private fun LoginWebView(login: PkceLogin, onRedirect: (String) -> Unit) {
                 settings.domStorageEnabled = true
                 webViewClient = object : WebViewClient() {
                     private fun check(target: String): Boolean {
-                        if (!target.startsWith(TidalApi.PKCE_REDIRECT)) return false
+                        if (!TidalApi.isPkceRedirect(target)) return false
                         if (!done) { done = true; onRedirect(target) }
                         return true
                     }
-                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = check(request.url.toString())
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                        request.isForMainFrame && check(request.url.toString())
                     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                         if (check(url)) view.stopLoading() else super.onPageStarted(view, url, favicon)
                     }
@@ -325,6 +327,6 @@ private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> U
                 }
             }
         }
-        Actions { TextAction("Volver al inicio de sesión web", onWeb, color = Nb.soft) }
+        if (library.tidal.pkceAvailable) Actions { TextAction("Volver al inicio de sesión web", onWeb, color = Nb.soft) }
     }
 }

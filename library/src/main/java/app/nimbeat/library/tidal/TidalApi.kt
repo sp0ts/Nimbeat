@@ -2,7 +2,9 @@ package app.nimbeat.library.tidal
 
 import app.nimbeat.library.Credentials
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -66,6 +68,7 @@ class TidalApi(
     suspend fun awaitDeviceLogin(login: DeviceLogin): TidalSession {
         keys.requireDevice()
         var remaining = login.expiresInSec
+        var interval = login.intervalSec
         while (remaining > 0) {
             val (code, body) = io {
                 postForm(authBase + "token", mapOf(
@@ -76,9 +79,11 @@ class TidalApi(
             if (code in 200..299) return finishLogin(JSONObject(body), pkce = false)
             val error = runCatching { JSONObject(body).optString("error") }.getOrDefault("")
             if (error == "expired_token") break
-            if (error != "authorization_pending") log.add("Login con código: HTTP $code $error")
-            delay(login.intervalSec * 1000L)
-            remaining -= login.intervalSec
+            if (error == "access_denied") throw TidalException("Se canceló el acceso de Tidal con código", code)
+            if (error == "invalid_client" || error == "invalid_grant") throw TidalException("Tidal rechazó el acceso con código ($code)", code)
+            if (error == "slow_down") interval += 5
+            delay(minOf(interval, remaining) * 1000L)
+            remaining -= interval
         }
         throw TidalException("El código caducó. Vuelve a intentarlo.")
     }
@@ -108,8 +113,11 @@ class TidalApi(
     /** [redirectUrl]: la dirección a la que Tidal vuelve tras el login (trae `code`). */
     suspend fun finishPkceLogin(login: PkceLogin, redirectUrl: String): TidalSession {
         keys.requirePkce()
-        val code = runCatching { redirectUrl.trim().toHttpUrl().queryParameter("code") }.getOrNull()
-            ?: throw TidalException("La dirección no trae el código de Tidal")
+        if (!isPkceRedirect(redirectUrl)) throw TidalException("La dirección de retorno de Tidal no es válida")
+        val redirect = redirectUrl.toHttpUrl()
+        if ("error" in redirect.queryParameterNames) throw TidalException("No se autorizó el acceso web de Tidal")
+        val code = redirect.queryParameterValues("code").singleOrNull()?.takeIf { it.isNotBlank() }
+            ?: throw TidalException("La dirección no trae un código de Tidal válido")
         val (status, body) = io {
             postForm(authBase + "token", mapOf(
                 "code" to code, "client_id" to keys.pkceClientId, "grant_type" to "authorization_code",
@@ -121,7 +129,7 @@ class TidalApi(
         return finishLogin(JSONObject(body), pkce = true)
     }
 
-    private suspend fun finishLogin(token: JSONObject, pkce: Boolean): TidalSession = io {
+    private suspend fun finishLogin(token: JSONObject, pkce: Boolean): TidalSession = withContext(Dispatchers.IO) {
         val access = token.getString("access_token")
         val type = token.optString("token_type", "Bearer")
         val info = http.newCall(Request.Builder().url(apiBase + "sessions").header("Authorization", "$type $access").header("User-Agent", USER_AGENT)
@@ -136,8 +144,9 @@ class TidalApi(
             userId = info.getLong("userId"), countryCode = info.getString("countryCode"), sessionId = info.optString("sessionId"),
             pkce = pkce,
         )
-        log.add("Conectado · país ${s.countryCode} · login ${if (pkce) "web (Hi-Res)" else "con código (hasta CD)"}")
+        currentCoroutineContext().ensureActive()
         setSession(s)
+        log.add("Conectado · país ${s.countryCode} · login ${if (pkce) "web (Hi-Res)" else "con código (hasta CD)"}")
         s
     }
 
@@ -146,9 +155,12 @@ class TidalApi(
         log.add("Sesión cerrada")
     }
 
-    private fun setSession(s: TidalSession?) {
-        _session.value = s
+    @Synchronized
+    private fun setSession(s: TidalSession?, renewing: TidalSession? = null) {
+        // Una renovación tardía no debe restaurar una sesión cerrada ni sustituir otra cuenta.
+        if (renewing != null && _session.value !== renewing) throw TidalException("La sesión de Tidal cambió")
         if (s == null) credentials.remove(SESSION) else credentials.put(SESSION, s.toJson())
+        _session.value = s
     }
 
     // ------------------------------------------------------------------ biblioteca del usuario
@@ -305,7 +317,7 @@ class TidalApi(
         }
         if (code !in 200..299) {
             if (code == 400 || code == 401) {
-                setSession(null)
+                setSession(null, renewing = s)
                 throw TidalException("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", code, expired = true)
             }
             throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code)
@@ -317,7 +329,7 @@ class TidalApi(
             expiresAt = System.currentTimeMillis() + json.optLong("expires_in", 3600) * 1000,
             // Tidal puede rotar el refresh token: si viene uno nuevo, el viejo deja de valer.
             refreshToken = json.optString("refresh_token").ifEmpty { s.refreshToken },
-        ))
+        ), renewing = s)
         log.add("Sesión renovada")
     }
 
@@ -346,6 +358,10 @@ class TidalApi(
     companion object {
         const val SESSION = "tidal.session"
         const val PKCE_REDIRECT = "https://tidal.com/android/login/auth"
+        // Comparamos el destino literal antes de interpretar la consulta, sin normalizar la ruta.
+        fun isPkceRedirect(target: String): Boolean =
+            target.substringBefore('?') == PKCE_REDIRECT && '#' !in target
+
         const val CLIENT_VERSION = "2025.7.16"
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
         private const val SCOPE = "r_usr w_usr w_sub"

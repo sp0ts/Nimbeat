@@ -971,6 +971,19 @@ class AppScreensTest {
         tap("Cancelar")
     }
 
+    @Test fun tidalWithoutClientKeysShowsSetupHint() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Ajustes")
+        tap("Fuentes y cuentas")
+        scrollTo("Tidal · sin configurar")
+        tap("Tidal · sin configurar")
+        seeSome("Este APK no tiene ningún método de acceso a Tidal configurado")
+        assertEquals(0, compose.onAllNodesWithText("Conectar Tidal").fetchSemanticsNodes().size)
+    }
+
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */
     @Test fun serverAndNetworkPages() {
         val library = sampleLibrary()

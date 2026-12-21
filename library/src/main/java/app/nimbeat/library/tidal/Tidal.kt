@@ -46,7 +46,7 @@ import java.security.MessageDigest
 
 /** Lo que muestra la tarjeta de Tidal en Ajustes y Biblioteca. */
 data class TidalState(
-    /** El APK trae las claves de cliente (si no, Tidal no aparece). */
+    /** El APK incluye al menos un método de acceso completo. */
     val available: Boolean = false,
     val connected: Boolean = false,
     /** Login web: el único que da Hi-Res. */
@@ -80,7 +80,7 @@ class Tidal internal constructor(
     private val db: LibraryDatabase,
     private val http: OkHttpClient,
     keys: TidalKeys,
-    credentials: app.nimbeat.library.Credentials,
+    private val credentials: app.nimbeat.library.Credentials,
     private val art: ArtStore,
     private val playlists: Playlists,
     private val streamCache: StreamCache,
@@ -99,6 +99,9 @@ class Tidal internal constructor(
     private val imageDir = File(context.cacheDir, "tidal-img").apply { mkdirs() }
     private val log = TidalLog()
 
+    val deviceAvailable = keys.deviceAvailable
+    val pkceAvailable = keys.pkceAvailable
+
     /** Null si el APK no trae las claves de cliente. */
     val api: TidalApi? = if (!keys.available) null else TidalApi(http, keys, credentials, log,
         apiBase = apiBase ?: "https://api.tidal.com/v1/", authBase = authBase ?: "https://auth.tidal.com/v1/oauth2/")
@@ -106,7 +109,7 @@ class Tidal internal constructor(
     /** Pedidos a Tidal (sin tokens), para Ajustes › Diagnóstico. */
     val diagnostics: StateFlow<List<String>> = log.lines
 
-    private val _state = MutableStateFlow(TidalState())
+    private val _state = MutableStateFlow(TidalState(available = keys.available))
     val state: StateFlow<TidalState> = _state
     private val _favorites = MutableStateFlow(TidalFavorites())
     val favorites: StateFlow<TidalFavorites> = _favorites
@@ -194,7 +197,7 @@ class Tidal internal constructor(
     /** Cierra la sesión; la biblioteca de Tidal queda (sin sonar) hasta volver a conectar o quitar Tidal. */
     fun logout() {
         job?.cancel()
-        api?.logout()
+        api?.logout() ?: credentials.remove(TidalApi.SESSION)
         refreshState()
         onSignedOut()
     }
@@ -218,7 +221,7 @@ class Tidal internal constructor(
             dir.deleteRecursively(); dir.mkdirs()
             imageDir.deleteRecursively(); imageDir.mkdirs()
             prefs.edit().remove(LAST_SYNC).remove(COUNTS).apply()
-            api?.logout()
+            api?.logout() ?: credentials.remove(TidalApi.SESSION)
             _favorites.value = TidalFavorites()
         }
         refreshState()
