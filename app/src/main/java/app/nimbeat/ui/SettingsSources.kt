@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import app.nimbeat.R
 
 import androidx.compose.runtime.rememberCoroutineScope
@@ -156,7 +158,8 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
         }
     }
     if (addOpen) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { addOpen = false }, containerColor = Nb.sheet) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(str(R.string.sources_add), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
                 app.nimbeat.ui.components.IconButton44(LineIcons.Close, str(R.string.close), { addOpen = false }, plain = true)
