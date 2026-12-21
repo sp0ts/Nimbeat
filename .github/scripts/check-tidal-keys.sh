@@ -45,7 +45,20 @@ if [ "$s" = 200 ]; then
   s=$(post token "client_id=$DID" "client_secret=$DSE" "device_code=$code" \
     "grant_type=urn:ietf:params:oauth:grant-type:device_code" "scope=$SCOPE")
   echo "  ID y secreto: $s $(summary)   (authorization_pending = correctos)"
+  s=$(post token "client_id=$DID" "client_secret=incorrecto" "device_code=$code" \
+    "grant_type=urn:ietf:params:oauth:grant-type:device_code" "scope=$SCOPE")
+  echo "  control, secreto incorrecto: $s $(summary)"
 fi
 
 echo "Acceso web (PKCE):"
 echo "  ID y secreto: $(client "$PID" "$PSE")   (200 = correctos; si no, compara con el control)"
+
+echo "Calibración:"
+echo "  par con código en la misma prueba del web: $(client "$DID" "$DSE")"
+# Tidal responde distinto a un ID que no existe que a uno que existe pero no admite códigos.
+for par in "inventado:no-existe" "web:$PID"; do
+  s=$(post device_authorization "client_id=${par#*:}" "scope=$SCOPE")
+  known=""
+  jq -e '.error_description // "" | test("Client with token .* not found")' "$BODY" >/dev/null 2>&1 && known="· Tidal NO conoce este ID"
+  echo "  pedir código con el ID $par" | sed 's/:.*//' | tr -d '\n'; echo ": $s $(summary) $known"
+done
