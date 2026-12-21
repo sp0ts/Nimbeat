@@ -165,27 +165,30 @@ class TidalApi(
 
     // ------------------------------------------------------------------ biblioteca del usuario
 
-    suspend fun favoriteTracks(): List<TTrack> = pages("users/${requireSession().userId}/favorites/tracks", ORDER).mapNotNull { TTrack.from(it.optJSONObject("item")) }
-    suspend fun favoriteAlbums(): List<TAlbum> = pages("users/${requireSession().userId}/favorites/albums", ORDER).mapNotNull { TAlbum.from(it.optJSONObject("item")) }
-    suspend fun favoriteArtists(): List<TArtist> = pages("users/${requireSession().userId}/favorites/artists", ORDER).mapNotNull { TArtist.from(it.optJSONObject("item")) }
+    private inline fun <T : Any> List<JSONObject>.mapComplete(parse: (JSONObject) -> T?): List<T> =
+        map { parse(it) ?: throw TidalException("Tidal devolvió una lista incompleta") }
+
+    suspend fun favoriteTracks(): List<TTrack> = pages("users/${requireSession().userId}/favorites/tracks", ORDER).mapComplete { TTrack.from(it.optJSONObject("item")) }
+    suspend fun favoriteAlbums(): List<TAlbum> = pages("users/${requireSession().userId}/favorites/albums", ORDER).mapComplete { TAlbum.from(it.optJSONObject("item")) }
+    suspend fun favoriteArtists(): List<TArtist> = pages("users/${requireSession().userId}/favorites/artists", ORDER).mapComplete { TArtist.from(it.optJSONObject("item")) }
 
     /** Las playlists propias y las que el usuario marcó como favoritas, sin repetir. */
     suspend fun playlists(): List<TPlaylist> {
         val uid = requireSession().userId
-        val own = pages("users/$uid/playlists", emptyMap()).mapNotNull { TPlaylist.from(it) }
-        val liked = pages("users/$uid/favorites/playlists", ORDER).mapNotNull { TPlaylist.from(it.optJSONObject("item")) }
+        val own = pages("users/$uid/playlists", emptyMap()).mapComplete { TPlaylist.from(it) }
+        val liked = pages("users/$uid/favorites/playlists", ORDER).mapComplete { TPlaylist.from(it.optJSONObject("item")) }
         return (own + liked).distinctBy { it.uuid }
     }
 
     suspend fun playlistTracks(uuid: String): List<TTrack> =
-        pages("playlists/$uuid/items", emptyMap()).filter { it.optString("type", "track") == "track" }.mapNotNull { TTrack.from(it.optJSONObject("item")) }
+        pages("playlists/$uuid/items", emptyMap()).filter { it.optString("type", "track") == "track" }.mapComplete { TTrack.from(it.optJSONObject("item")) }
 
     // ------------------------------------------------------------------ catálogo
 
     suspend fun album(id: Long): TAlbum = TAlbum.from(get("albums/$id")) ?: throw TidalException("Álbum $id ilegible")
-    suspend fun albumTracks(id: Long): List<TTrack> = pages("albums/$id/tracks", emptyMap()).mapNotNull { TTrack.from(it) }
+    suspend fun albumTracks(id: Long): List<TTrack> = pages("albums/$id/tracks", emptyMap()).mapComplete { TTrack.from(it) }
     suspend fun artist(id: Long): TArtist = TArtist.from(get("artists/$id")) ?: throw TidalException("Artista $id ilegible")
-    suspend fun artistAlbums(id: Long, max: Int = 200): List<TAlbum> = pages("artists/$id/albums", emptyMap(), max).mapNotNull { TAlbum.from(it) }
+    suspend fun artistAlbums(id: Long, max: Int = 200): List<TAlbum> = pages("artists/$id/albums", emptyMap(), max).mapComplete { TAlbum.from(it) }
     suspend fun artistTopTracks(id: Long): List<TTrack> = get("artists/$id/toptracks", mapOf("limit" to "20")).optJSONArray("items").objects().mapNotNull { TTrack.from(it) }
 
     suspend fun search(query: String, limit: Int = 20): TSearch {
@@ -238,19 +241,32 @@ class TidalApi(
 
     // ------------------------------------------------------------------ HTTP
 
-    /** Todas las páginas de una lista (`items`), hasta [max]. */
-    private suspend fun pages(path: String, params: Map<String, String>, max: Int = 10_000): List<JSONObject> {
+    /** Una lista usada para decidir bajas debe estar completa. Solo las consultas de catálogo admiten un límite. */
+    private suspend fun pages(path: String, params: Map<String, String>, max: Int? = null): List<JSONObject> {
         val out = ArrayList<JSONObject>()
-        var offset = 0
-        while (offset < max) {
-            val json = get(path, params + mapOf("limit" to "$PAGE", "offset" to "$offset"))
-            val items = json.optJSONArray("items").objects()
+        var expected: Int? = null
+        var previousPage: String? = null
+        while (true) {
+            val offset = out.size
+            val json = get(path, params + mapOf("limit" to "$PAGE", "offset" to offset.toString()))
+            val array = json.optJSONArray("items") ?: throw TidalException("Tidal no devolvió la lista de $path")
+            val items = array.objects()
+            val total = json.optInt("totalNumberOfItems", -1).takeIf { it >= 0 }
             out += items
-            val total = json.optInt("totalNumberOfItems", -1)
-            offset += PAGE
-            if (items.size < PAGE || (total >= 0 && offset >= total)) break
+            val page = array.toString()
+            if (array.length() != items.size || (expected != null && total != null && expected != total) ||
+                page == previousPage || json.optInt("offset", offset) != offset) {
+                throw TidalException("Tidal devolvió una lista incompleta en $path")
+            }
+            previousPage = page
+            expected = total ?: expected
+            if (expected != null && out.size > expected) throw TidalException("Tidal devolvió una lista incoherente en $path")
+            if (max != null && out.size >= max) return out.take(max)
+            if ((expected == null && items.size < PAGE) || out.size == expected) return out
+            if (items.isEmpty() || (expected == null && out.size >= 10_000)) {
+                throw TidalException("Tidal devolvió una lista incompleta en $path")
+            }
         }
-        return out
     }
 
     suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {

@@ -27,6 +27,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -325,11 +327,13 @@ class Tidal internal constructor(
             var n = 0
             for ((id, album) in albums) {
                 progress("Tidal: álbumes", n++, albums.size)
-                val tracks = runCatching { albumTracks(id) }.getOrElse { if (it is TidalException && it.offline) throw it else emptyList() }
+                // Un error al leer un álbum no confirma que se hayan eliminado sus canciones.
+                val tracks = albumTracks(id, album?.tracks ?: 0)
                 val artist = album?.artist ?: tracks.firstOrNull()?.albumArtist.orEmpty()
                 tracks.forEach { t -> desired[t.id] = t to artist.ifBlank { t.albumArtist } }
             }
 
+            currentCoroutineContext().ensureActive()
             progress("Tidal: ordenando la biblioteca", 0, desired.size)
             apply(sid, desired, keep, removeOthers = true)
 
@@ -399,7 +403,9 @@ class Tidal internal constructor(
         val folders = HashSet<String>()
         val covers = HashMap<String, String>()
         val librarian = Librarian(dao, mergeDuplicates)
+        val syncContext = currentCoroutineContext()
         db.runInTransaction {
+            syncContext.ensureActive()
             if (removeOthers) {
                 val gone = existing.keys - desired.keys.map { it.toString() }.toSet() - keep
                 gone.forEach { existing[it]?.folder?.let(folders::add) }
@@ -424,6 +430,7 @@ class Tidal internal constructor(
             }
             folders.forEach { librarian.attachFolder(dao.folderInstances(sid, it)) }
             librarian.cleanup()
+            syncContext.ensureActive()
         }
         // Portadas de los álbumes nuevos.
         val missing = folders.filter { covers[it] != null && dao.folderHasArt(sid, it) == 0 }
@@ -446,17 +453,20 @@ class Tidal internal constructor(
 
     private suspend fun playlistTracks(p: TPlaylist, knownUpdate: String?): List<TTrack> {
         val cache = File(dir, "playlists/${p.uuid}.json")
-        if (knownUpdate == p.lastUpdated && cache.exists()) readTracks(cache)?.let { return it }
+        if (knownUpdate == p.lastUpdated) readTracks(cache)?.takeIf { it.size >= p.tracks }?.let { return it }
         val tracks = requireApi().playlistTracks(p.uuid)
+        // numberOfTracks solo cuenta canciones. La API ya excluyó los videos de la lista.
+        if (tracks.size < p.tracks) throw TidalException("Tidal devolvió la playlist ${p.title} incompleta")
         writeTracks(cache, tracks)
         return tracks
     }
 
     /** Las pistas de un álbum (no cambian: se guardan). */
-    suspend fun albumTracks(id: Long): List<TTrack> {
+    suspend fun albumTracks(id: Long, expected: Int = 0): List<TTrack> {
         val cache = File(dir, "albums/$id.json")
-        readTracks(cache)?.let { return it }
+        readTracks(cache)?.takeIf { it.size >= expected }?.let { return it }
         val tracks = requireApi().albumTracks(id)
+        if (tracks.size < expected) throw TidalException("Tidal devolvió el álbum $id incompleto")
         writeTracks(cache, tracks)
         return tracks
     }
@@ -836,7 +846,7 @@ class Tidal internal constructor(
     }
 
     private fun readTracks(f: File): List<TTrack>? = if (!f.exists()) null else runCatching {
-        JSONArray(f.readText()).let { a -> (0 until a.length()).mapNotNull { TTrack.from(a.optJSONObject(it)) } }
+        JSONArray(f.readText()).let { a -> (0 until a.length()).map { TTrack.from(a.optJSONObject(it)) ?: return null } }
     }.getOrNull()
 
     private fun writeTracks(f: File, tracks: List<TTrack>) {

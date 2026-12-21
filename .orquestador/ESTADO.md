@@ -20,3 +20,7 @@ En el APK de Actions, comprobar Ajustes → Fuentes y cuentas → Conectar Tidal
 | Apoyo JVM | GPT | 1 | Sin datos |
 
 Total de la fase, seis invocaciones GPT y ninguna de Claude. Sin métricas de consumo de la CLI. Registros locales en logs/compile, logs/config, logs/pairs2, logs/jvm2 y logs/robo.
+
+## Fase 2 · Biblioteca y audio
+Fase 1 publicada en 4996e4a. F2-T1 incluye TidalApi.kt para validar la paginación antes de retirar pistas.
+Aprobado por revisión GPT tras una corrección de playlists incompletas en caché y red. Compilación Kotlin correcta. 16 pruebas de paginación y 6 pruebas de API en JVM aislada. Pendiente integración Android.

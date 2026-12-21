@@ -25,7 +25,7 @@ Coordinación GPT
 
 | Tarea | Archivos permitidos | Criterio |
 |---|---|---|
-| F2-T1 Sincronización | Library.kt, Tidal.kt, TidalTest.kt | Repetir sync de favoritos, álbumes, artistas y playlists. Una canción con copia local y remota se agrupa sin perder las fuentes. Propagar cancelación y aplazar bajas ante 429 o 500. Un fallo parcial no elimina pistas válidas. Una baja confirmada retira solo la copia correspondiente. |
+| F2-T1 Sincronización | Library.kt, TidalApi.kt, Tidal.kt, TidalTest.kt | Repetir sync de favoritos, álbumes, artistas y playlists. Una canción con copia local y remota se agrupa sin perder las fuentes. Propagar cancelación y aplazar bajas ante 429 o 500. Un fallo parcial no elimina pistas válidas. Una baja confirmada retira solo la copia correspondiente. |
 | F2-T2 Audio | TidalApi.kt, Tidal.kt, TidalMedia.kt, library/src/main/java/app/nimbeat/library/CopyRules.kt, TidalTest.kt, AppScreensTest.kt | Usar FULL y el motor existente. Verificar formatos soportados, URL vencida, avance, cola y elección de copia. Mantener diseño y filtros. |
 
 Repetir la sincronización, cortar red y recuperar. Escuchar una pista exclusiva de TIDAL hasta el final y saltar a otra local. Verificar con suscripción activa y comparar pantallas con festive.
