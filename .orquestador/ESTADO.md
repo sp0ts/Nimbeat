@@ -24,3 +24,19 @@ Total de la fase, seis invocaciones GPT y ninguna de Claude. Sin métricas de co
 ## Fase 2 · Biblioteca y audio
 Fase 1 publicada en 4996e4a. F2-T1 incluye TidalApi.kt para validar la paginación antes de retirar pistas.
 Aprobado por revisión GPT tras una corrección de playlists incompletas en caché y red. Compilación Kotlin correcta. 16 pruebas de paginación y 6 pruebas de API en JVM aislada. Pendiente integración Android.
+
+## Cierre F2 · Validación en Android
+
+- F2-T1 aprobado en 675abaa tras una corrección. Las lecturas parciales, los errores 429 y 500 y la cancelación no se interpretan como bajas confirmadas. Se conservan la agrupación y la selección de copias.
+- F2-T2 aprobado sin correcciones. Renovación de URL DASH desde la posición correcta. Se comprueba FULL por ambos accesos, avance, cambio de formato y orden de cola mixta.
+- Gradle compiló la biblioteca y sus pruebas Kotlin. Pasaron 12 pruebas de TidalTest extraídas a JVM y 16 de paginación en un arnés temporal. Se comparó con FFmpeg la salida DASH con el FLAC de referencia. La regresión de caducidad se reprodujo antes y pasó después.
+- En el entorno local continúan el error 403 del runtime de Robolectric y el bloqueo de licencia NDK. La verificación completa de Android se delega en GitHub Actions. Los registros locales están en logs/f2fix, logs/f2pagination, logs/f2audio, logs/f2dash y logs/f2tests.
+- En dispositivo, sincronizar dos veces, comprobar una pista con dos fuentes y reproducir una pista exclusiva de TIDAL seguida de una local. Avanzar y verificar la reproducción hasta el final. Falta validar con cuenta real y la fase 3 de Dropbox.
+
+| Actividad | Modelo | Invocaciones | Tiempo, esfuerzo y tokens |
+|---|---|---|---|
+| Coordinación | GPT | 1 | Sin datos |
+| F2-T1 ejecución, pruebas y revisión | GPT | 6 | Sin datos |
+| F2-T2 ejecución, pruebas y revisión | GPT | 3 | Sin datos |
+
+Diez invocaciones de subagentes GPT. Ninguna de Claude. Pausa al cierre de fase.

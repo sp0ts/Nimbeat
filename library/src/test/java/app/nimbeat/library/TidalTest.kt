@@ -108,6 +108,13 @@ class TidalTest {
                         .put(JSONObject().put("type", "video"))).toString())
                     path.endsWith("/playlists/p1/items") -> ok(page(playlistTracks.map { JSONObject().put("type", "track").put("item", tracks.getValue(it)) }))
                     path.endsWith("/albums/100/tracks") -> ok(page(listOf(tracks.getValue(31), tracks.getValue(32)))).setResponseCode(albumStatus)
+                    path.endsWith("/tracks/31/playbackinfopostpaywall") -> {
+                        val quality = request.requestUrl!!.queryParameter("audioquality")
+                        val dash = quality == TidalQuality.HI_RES
+                        val body = if (dash) fixture("out.mpd") else """{"urls":["https://example.test/song.flac"],"codecs":"flac"}""".toByteArray()
+                        ok(JSONObject().put("audioQuality", quality).put("manifestMimeType", if (dash) "application/dash+xml" else "application/vnd.tidal.bts")
+                            .put("manifest", java.util.Base64.getEncoder().encodeToString(body)).toString())
+                    }
                     path.endsWith("/albums/200/tracks") -> ok(page(listOf(tracks.getValue(51))))
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -276,7 +283,9 @@ class TidalTest {
             val profugos = library.dao.trackOf(sid, "2")!!
             assertEquals(2, library.dao.instancesOf(profugos).size)
             assertEquals("content://x/a.flac", library.playablesOf(listOf(profugos)).single().uri)
-            assertTrue(library.playablesOf(listOf(persiana)).single().uri.startsWith("tidal://$sid/1"))
+            val mixed = library.playablesOf(listOf(persiana, profugos))
+            assertTrue(mixed.first().uri.startsWith("tidal://$sid/1"))
+            assertEquals("content://x/a.flac", mixed[1].uri)
 
             // D-147: reglas de copia. Prófugos está en el teléfono (FLAC 16/44,1) y en Tidal (calidad CD).
             library.onlineCheck = { true }   // Robolectric no informa red
@@ -485,6 +494,26 @@ class TidalTest {
         }
     }
 
+    @Test fun playbackRequestsFullTrackForBothMethods() = runBlocking {
+        for (web in listOf(false, true)) {
+            val api = TidalApi(OkHttpClient(), TidalKeys("dev", "secret", "web", "secret"), MemoryCredentials(),
+                apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+            if (web) api.finishPkceLogin(api.startPkceLogin(), TidalApi.PKCE_REDIRECT + "?code=x")
+            else api.awaitDeviceLogin(api.startDeviceLogin())
+            val stream = api.playback(31, TidalQuality.HI_RES)
+            val request = requests.last()
+            assertEquals("Bearer tok", request.getHeader("Authorization"))
+            val url = request.requestUrl!!
+            assertEquals("/v1/tracks/31/playbackinfopostpaywall", url.encodedPath)
+            assertEquals("FULL", url.queryParameter("assetpresentation"))
+            assertEquals("STREAM", url.queryParameter("playbackmode"))
+            val quality = if (web) TidalQuality.HI_RES else TidalQuality.LOSSLESS
+            assertEquals(quality, url.queryParameter("audioquality"))
+            assertEquals(quality, stream.quality)
+            assertTrue(stream.lossless)
+        }
+    }
+
     // ------------------------------------------------------------------ Hi-Res por DASH
 
     private fun fixture(name: String) = javaClass.classLoader!!.getResourceAsStream("tidal-dash/$name")!!.readBytes()
@@ -557,6 +586,59 @@ class TidalTest {
 
     @Test fun dashWithSegmentIndex() = checkDash(stripIndex = false)
     @Test fun dashWithoutSegmentIndex() = checkDash(stripIndex = true)
+
+    @Test fun dashRenewsOnlyAtExpiredSegmentIncludingAfterSeek() = runBlocking(Dispatchers.IO) {
+        val mpd = serveDash(false)
+        val files = server.dispatcher
+        val first = TStream.Dash(mpd, "flac", 24, 96_000, TidalQuality.HI_RES)
+        val fresh = first.copy(mpd = mpd.replace(".mp4", ".mp4?fresh=1"))
+        val http = OkHttpClient()
+        val expected = readAll(TidalMedia.prepare(http, first) { error("no caduca") }, 0)
+        val second = fixture("init.mp4").size + fixture("seg-1.mp4").size
+        for (offset in listOf(0, second - 127, second + 127)) {
+            server.dispatcher = files
+            var renewals = 0
+            val media = TidalMedia.prepare(http, first) { renewals++; fresh }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.encodedPath == "/seg-2.mp4" && url.queryParameter("fresh") == null)
+                        return MockResponse().setResponseCode(410)
+                    return files.dispatch(request)
+                }
+            }
+            var consumers = 0
+            val result = ByteArrayOutputStream()
+            media.fetcher.fetch(offset.toLong()) { input -> consumers++; input.copyTo(result) }
+            assertEquals(1, renewals)
+            assertEquals(1, consumers)
+            assertArrayEquals(expected.copyOfRange(offset, expected.size), result.toByteArray())
+        }
+    }
+
+    @Test fun dashRejectsIncompatibleOrRepeatedRenewals() = runBlocking(Dispatchers.IO) {
+        val mpd = serveDash(false)
+        val files = server.dispatcher
+        val first = TStream.Dash(mpd, "flac", 24, 96_000, TidalQuality.HI_RES)
+        val http = OkHttpClient()
+        val fresh = first.copy(mpd = mpd.replace(".mp4", ".mp4?fresh=1"))
+        for (next in listOf(first, fresh.copy(sampleRate = 44_100), fresh.copy(mpd = fresh.mpd.replace("98304", "98305")))) {
+            server.dispatcher = files
+            var renewals = 0
+            val media = TidalMedia.prepare(http, first) { renewals++; next }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/seg-2.mp4") return MockResponse().setResponseCode(403)
+                    return files.dispatch(request)
+                }
+            }
+            val result = ByteArrayOutputStream()
+            val error = runCatching { media.fetcher.fetch(0) { it.copyTo(result) } }.exceptionOrNull()
+            assertTrue(error is java.io.IOException)
+            assertEquals(1, renewals)
+            assertEquals(fixture("init.mp4").size + fixture("seg-1.mp4").size, result.size())
+        }
+    }
 
     @Test fun directStreamRefreshesExpiredUrl() = runBlocking(Dispatchers.IO) {
         val data = ByteArray(300_000) { (it % 251).toByte() }

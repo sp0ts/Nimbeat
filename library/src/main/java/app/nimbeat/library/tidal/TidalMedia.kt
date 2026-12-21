@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -13,6 +15,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Una pista de Tidal como un archivo para el motor (D-132): un tamaño conocido y un [RangeFetcher] que lo lee desde
@@ -43,7 +46,11 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                     try {
                         get(http, url, offset, null, consume)
                     } catch (e: Expired) {
-                        url = (refresh() as? TStream.Direct)?.url ?: throw IOException("Tidal ya no entrega esta pista")
+                        val again = refresh() as? TStream.Direct ?: throw IOException("Tidal ya no entrega esta pista")
+                        if (again.copy(url = first.url) != first || probe(http, again.url, 1).first != size) {
+                            throw IOException("Tidal cambió el formato de la pista")
+                        }
+                        url = again.url
                         get(http, url, offset, null, consume)
                     }
                 }
@@ -51,7 +58,8 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
         }
 
         private suspend fun dash(http: OkHttpClient, first: TStream.Dash, refresh: suspend () -> TStream): TidalMedia {
-            var mpd = Mpd.parse(first.mpd)
+            val mpd = Mpd.parse(first.mpd)
+            val segments = AtomicReference(mpd.segments)
             val init = withContext(Dispatchers.IO) { whole(http, mpd.initUrl) }
             val gate = Semaphore(8)
             val probes = coroutineScope {
@@ -69,14 +77,20 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
             val ext = if (first.codec.contains("flac", true)) "mp4" else "m4a"
             return TidalMedia(starts.last(), ext) { offset, consume ->
                 withContext(Dispatchers.IO) {
-                    val chain = SegmentChain(http, head, starts, offset) { i -> mpd.segments[i] }
-                    try {
-                        chain.feed(consume)
-                    } catch (e: Expired) {
-                        val again = refresh() as? TStream.Dash ?: throw IOException("Tidal ya no entrega esta pista")
-                        mpd = Mpd.parse(again.mpd)
-                        SegmentChain(http, head, starts, offset) { i -> mpd.segments[i] }.feed(consume)
+                    val parent = coroutineContext.job
+                    // InputStream.read es síncrono. Renovar en este hilo de E/S sin volver a iniciar el consumidor.
+                    val chain = SegmentChain(http, head, starts, offset, segments.get()) {
+                        val again = runBlocking(parent) { refresh() } as? TStream.Dash
+                            ?: throw IOException("Tidal ya no entrega esta pista")
+                        val next = Mpd.parse(again.mpd)
+                        if (again.copy(mpd = first.mpd) != first || next.timescale != mpd.timescale ||
+                            next.start != mpd.start || next.durations != mpd.durations ||
+                            !whole(http, next.initUrl).contentEquals(init)) {
+                            throw IOException("Tidal cambió el formato de la pista")
+                        }
+                        next.segments.also(segments::set)
                     }
+                    chain.feed(consume)
                 }
             }
         }
@@ -169,7 +183,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
     /** Lee el archivo virtual desde [offset]: la cabecera en memoria y después cada segmento a medida que se consume. */
     private class SegmentChain(
         private val http: OkHttpClient, private val head: ByteArray, private val starts: LongArray, offset: Long,
-        private val urlOf: (Int) -> String,
+        private var segments: List<String>, private var renew: (() -> List<String>)?,
     ) : InputStream() {
         private var pos = offset
         private var current: InputStream? = null
@@ -193,7 +207,16 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                 return n
             }
             val i = segmentAt(pos)
-            if (i != segment || current == null) openSegment(i)
+            if (i != segment || current == null) {
+                try {
+                    openSegment(i)
+                } catch (e: Expired) {
+                    val retry = renew ?: throw e
+                    renew = null
+                    segments = retry()
+                    openSegment(i)
+                }
+            }
             val n = current!!.read(b, off, minOf(len.toLong(), starts[i + 1] - pos).toInt())
             if (n < 0) throw IOException("Tidal cortó el segmento ${i + 1}")
             pos += n
@@ -210,13 +233,20 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
         private fun openSegment(i: Int) {
             closeSegment()
             val within = pos - starts[i]
-            val req = Request.Builder().url(urlOf(i)).apply { if (within > 0) header("Range", "bytes=$within-") }.build()
+            val req = Request.Builder().url(segments[i]).apply { if (within > 0) header("Range", "bytes=$within-") }.build()
             val r = http.newCall(req).execute()
             if (r.code == 403 || r.code == 410) { r.close(); throw Expired() }
             if (!r.isSuccessful) { r.close(); throw IOException("Tidal respondió ${r.code} al leer el segmento ${i + 1}") }
+            response = r
+            val size = starts[i + 1] - starts[i]
+            val length = r.body!!.contentLength()
+            val expected = if (r.code == 206) size - within else size
+            if ((length >= 0 && length != expected) ||
+                (r.code == 206 && r.header("Content-Range") != "bytes $within-${size - 1}/$size")) {
+                throw IOException("Tidal cambió el segmento ${i + 1}")
+            }
             val input = r.body!!.byteStream()
             if (within > 0 && r.code != 206) input.skipFully(within)
-            response = r
             current = input
             segment = i
         }
