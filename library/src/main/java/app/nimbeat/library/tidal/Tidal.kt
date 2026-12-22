@@ -327,13 +327,13 @@ class Tidal internal constructor(
         try {
             accountWrites.withLock { pushPending(session.userId) }
             report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus favoritos", "Tidal: reading your favorites")))
-            val favTracks = parts.list("canciones con me gusta", "Canción", api::favoriteTracks)
-            val favAlbums = parts.list("álbumes con me gusta", "Álbum", api::favoriteAlbums)
-            val favArtists = parts.list("artistas que sigues", "Artista", api::favoriteArtists)
+            val favTracks = parts.list(tr("canciones con me gusta", "liked songs"), tr("Canción", "Song"), api::favoriteTracks)
+            val favAlbums = parts.list(tr("álbumes con me gusta", "liked albums"), tr("Álbum", "Album"), api::favoriteAlbums)
+            val favArtists = parts.list(tr("artistas que sigues", "artists you follow"), tr("Artista", "Artist"), api::favoriteArtists)
             report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus playlists", "Tidal: reading your playlists")))
             val lists = parts.playlists()
             if (listOf(favTracks, favAlbums, favArtists, lists).all { !it.complete && it.isEmpty() }) {
-                throw TidalException("Tidal: ${parts.warning() ?: "no se pudo leer la biblioteca"}")
+                throw TidalException("Tidal: ${parts.warning() ?: tr("no se pudo leer la biblioteca", "couldn't read the library")}")
             }
 
             // Lo que no se pudo leer entero: se conserva lo que ya había de esa parte y el resto se sincroniza igual.
@@ -366,7 +366,7 @@ class Tidal internal constructor(
             lists.forEachIndexed { n, p ->
                 progress("Tidal: playlist ${p.title}", n, lists.size)
                 val old = snap?.playlists?.get(p.uuid)
-                val read = parts.read(p.title, kind = "Playlist", itemKind = "Canción") { playlistTracks(p, old) }
+                val read = parts.read(p.title, kind = "Playlist", itemKind = tr("Canción", "Song")) { playlistTracks(p, old) }
                 listTracks[p.uuid] = if (read?.complete == true) read else withCached(read, playlistCache(p.uuid))
                 if (read?.complete != true) removeOthers = false
                 when {
@@ -401,8 +401,9 @@ class Tidal internal constructor(
                 val names = favArtists.associate { it.id to it.name }
                 artistIds.forEachIndexed { n, id ->
                     val name = names[id].orEmpty()
-                    progress("Tidal: álbumes de ${name.ifBlank { "un artista seguido" }}", n, artistIds.size)
-                    val read = parts.read(name, kind = "Artista", itemKind = "Álbum") { followedAlbums(id) }
+                    val shown = name.ifBlank { tr("un artista seguido", "an artist you follow") }
+                    progress(tr("Tidal: álbumes de $shown", "Tidal: albums by $shown"), n, artistIds.size)
+                    val read = parts.read(name, kind = tr("Artista", "Artist"), itemKind = tr("Álbum", "Album")) { followedAlbums(id) }
                     // Sin saber qué álbumes son suyos no se puede decidir qué sobra.
                     if (read?.complete != true) removeOthers = false
                     val known = read ?: cachedArtistAlbums(id).orEmpty().map { it to null }
@@ -411,9 +412,9 @@ class Tidal internal constructor(
             }
             var n = 0
             for ((id, album) in albums) {
-                progress("Tidal: álbumes", n++, albums.size)
+                progress(tr("Tidal: álbumes", "Tidal: albums"), n++, albums.size)
                 val name = album?.title ?: before["album:$id"]?.firstOrNull()?.album.orEmpty()
-                val read = parts.read(name, kind = "Álbum", itemKind = "Canción") { albumTracks(id, album?.tracks ?: 0) }
+                val read = parts.read(name, kind = tr("Álbum", "Album"), itemKind = tr("Canción", "Song")) { albumTracks(id, album?.tracks ?: 0) }
                 // Un álbum que no se leyó entero no confirma que se hayan eliminado sus canciones.
                 if (read?.complete != true) before["album:$id"].orEmpty().forEach { keep += it.location }
                 val tracks = if (read?.complete == true) read else withCached(read, albumCache(id))
@@ -470,7 +471,8 @@ class Tidal internal constructor(
             prefs.edit().putString(COUNTS, listOf(trackIds.size, albumIds.size, artistIds.size, playlistCount).joinToString(","))
                 .apply { if (warning == null) putLong(LAST_SYNC, now) }.apply()
             dao.source(sid)?.let { dao.updateSource(it.copy(lastScanAt = if (warning == null) now else it.lastScanAt, lastError = null)) }
-            val summary = "Tidal: ${desired.size} canciones · ${trackIds.size} me gusta · ${albumIds.size} álbumes · $playlistCount playlists"
+            val summary = tr("Tidal: ${desired.size} canciones · ${trackIds.size} me gusta · ${albumIds.size} álbumes · $playlistCount playlists",
+                "Tidal: ${desired.size} songs · ${trackIds.size} liked · ${albumIds.size} albums · $playlistCount playlists")
             report(sid, ScanState(ScanState.Phase.DONE, desired.size, desired.size,
                 if (warning == null) summary else "$summary · $warning"))
             afterSync()
@@ -481,8 +483,8 @@ class Tidal internal constructor(
             val text = when {
                 e is TidalException && e.expired -> tr("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", "The Tidal session expired. Connect the account again.")
                 e is TidalException && e.offline -> tr("Sin conexión: Tidal se sincroniza cuando vuelva.", "Offline: Tidal will sync when the connection is back.")
-                e is TidalException && e.code == 429 -> "Tidal pide esperar un momento (HTTP 429)."
-                e is TidalException && e.code > 0 -> "No se pudo sincronizar Tidal (HTTP ${e.code})."
+                e is TidalException && e.code == 429 -> tr("Tidal pide esperar un momento (HTTP 429).", "Tidal asks to wait a moment (HTTP 429).")
+                e is TidalException && e.code > 0 -> tr("No se pudo sincronizar Tidal (HTTP ${e.code}).", "Couldn't sync Tidal (HTTP ${e.code}).")
                 else -> e.message ?: e.javaClass.simpleName
             }
             log.add("Sincronización: $text")
@@ -501,12 +503,12 @@ class Tidal internal constructor(
         private var limited = false
 
         private fun describe(issue: TidalSyncIssue): String {
-            val kind = if (issue.kind == "Categoría") "" else "${issue.kind.lowercase()} "
+            val kind = if (issue.kind == tr("Categoría", "Category")) "" else "${issue.kind.lowercase()} "
             return "$kind${issue.name} (${issue.reason})"
         }
 
         private fun skip(name: String, kind: String, reason: String, diagnose: Boolean = true) {
-            val issue = TidalSyncIssue(kind, name.ifBlank { "Sin nombre en Tidal" }, reason)
+            val issue = TidalSyncIssue(kind, name.ifBlank { tr("Sin nombre en Tidal", "No name on Tidal") }, reason)
             skipped += issue
             if (diagnose) log.add("Sincronización: ${describe(issue)}")
         }
@@ -514,24 +516,24 @@ class Tidal internal constructor(
         fun issues(): List<TidalSyncIssue> = skipped.toList()
 
         fun warning(): String? = skipped.takeIf { it.isNotEmpty() }
-            ?.joinToString(", ", prefix = "${skipped.size} sin leer completo. ", limit = 3, transform = ::describe)
+            ?.joinToString(", ", prefix = tr("${skipped.size} sin leer completo. ", "${skipped.size} not fully read. "), limit = 3, transform = ::describe)
 
         fun requireCurrentAccount() {
-            if (api.session.value?.userId != userId) throw TidalException("La sesión de Tidal cambió durante la sincronización")
+            if (api.session.value?.userId != userId) throw TidalException(tr("La sesión de Tidal cambió durante la sincronización", "The Tidal session changed during the sync"))
         }
 
         suspend fun <T> list(name: String, itemKind: String, block: suspend () -> TList<T>): TList<T> =
-            read(name, kind = "Categoría", itemKind = itemKind, block = block) ?: TList(emptyList(), complete = false, counted = false)
+            read(name, kind = tr("Categoría", "Category"), itemKind = itemKind, block = block) ?: TList(emptyList(), complete = false, counted = false)
 
         suspend fun playlists(): TList<TPlaylist> {
-            val ownName = "playlists propias"
-            val favoritesName = "playlists favoritas"
+            val ownName = tr("playlists propias", "your own playlists")
+            val favoritesName = tr("playlists favoritas", "favorite playlists")
             val previousIssues = skipped.size
             val own = list(ownName, "Playlist", api::ownPlaylists)
             val favorites = list(favoritesName, "Playlist", api::favoritePlaylists)
             val individualIssues = skipped.size
             val combined = if ((previousIssues until individualIssues).any { skipped[it].reason == "HTTP 404" }) {
-                list("listado conjunto de playlists", "Playlist", api::playlistsAndFavorites)
+                list(tr("listado conjunto de playlists", "combined playlist listing"), "Playlist", api::playlistsAndFavorites)
             } else null
             if (combined?.complete == true) {
                 skipped.subList(previousIssues, individualIssues).clear()
@@ -546,23 +548,23 @@ class Tidal internal constructor(
         suspend fun <T> read(name: String, kind: String, itemKind: String, block: suspend () -> TList<T>): TList<T>? {
             requireCurrentAccount()
             if (limited) {
-                skip(name, kind, "pendiente tras el límite de Tidal (HTTP 429)", diagnose = false)
+                skip(name, kind, tr("pendiente tras el límite de Tidal (HTTP 429)", "pending after Tidal's limit (HTTP 429)"), diagnose = false)
                 return null
             }
             return try {
                 val read = block()
                 requireCurrentAccount()
-                if (!read.complete) skip(name, kind, "lista incompleta")
-                read.unreadNames.forEach { skip(it, itemKind, "datos incompletos de Tidal") }
+                if (!read.complete) skip(name, kind, tr("lista incompleta", "incomplete list"))
+                read.unreadNames.forEach { skip(it, itemKind, tr("datos incompletos de Tidal", "incomplete data from Tidal")) }
                 val unavailable = read.filterIsInstance<TTrack>().filterNot { it.streamable }
-                unavailable.forEach { skip(it.title, itemKind, "Tidal indica que no está disponible") }
+                unavailable.forEach { skip(it.title, itemKind, tr("Tidal indica que no está disponible", "Tidal says it isn't available")) }
                 if (unavailable.isEmpty()) read else TList(read, complete = false, counted = read.counted)
             } catch (e: TidalException) {
                 val reason = when {
-                    e.offline -> "sin conexión"
-                    e.expired -> "sesión caducada"
+                    e.offline -> tr("sin conexión", "offline")
+                    e.expired -> tr("sesión caducada", "session expired")
                     e.code > 0 -> "HTTP ${e.code}"
-                    else -> "lista incompleta"
+                    else -> tr("lista incompleta", "incomplete list")
                 }
                 skip(name, kind, reason)
                 if (e.stopsSync || api.session.value?.userId != userId) throw e
@@ -639,7 +641,7 @@ class Tidal internal constructor(
     }
 
     /**
-     * Todos los artistas de cada álbum (D-200). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
+     * Todos los artistas de cada álbum (D-257). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
      * álbum una vez y se guarda. El que no se pueda leer queda para la próxima vez.
      */
     private suspend fun albumArtists(ids: List<Long>): Map<Long, String> {
@@ -888,7 +890,7 @@ class Tidal internal constructor(
     private suspend fun pushPending(userId: Long) {
         val api = api ?: return
         if (api.session.value?.userId != userId || tidalSource()?.account != userId.toString()) {
-            throw TidalException("La sesión de Tidal cambió durante la sincronización")
+            throw TidalException(tr("La sesión de Tidal cambió durante la sincronización", "The Tidal session changed during the sync"))
         }
         for (c in withContext(Dispatchers.IO) { dao.pendingTidalChanges() }) {
             try {
