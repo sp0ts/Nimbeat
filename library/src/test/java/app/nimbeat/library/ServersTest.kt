@@ -223,7 +223,8 @@ class ServersTest {
         val inst = library.dao.sourceInstances(id).sortedBy { it.number }
         assertEquals(THREE.joinToString("; "), inst.single { it.location == "s1" }.albumArtist)
         assertEquals(listOf("Prófugos", "Persiana Americana", "Final Caja Negra"), inst.map { it.title })
-        assertTrue(inst.all { it.format == "FLAC" && it.albumArtist == "Soda Stereo" && it.folder == "album:al1" })
+        assertTrue(inst.all { it.format == "FLAC" && it.folder == "album:al1" })
+        assertTrue(inst.filter { it.location != "s1" }.all { it.albumArtist == "Soda Stereo" })
         assertEquals(96000, inst[0].sampleRate); assertEquals(24, inst[0].bitDepth)
         assertEquals("Soda Stereo; Andrea Álvarez", inst[2].artist)
         assertEquals("ARF018600001", inst[0].isrc)
