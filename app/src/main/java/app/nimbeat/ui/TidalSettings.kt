@@ -61,6 +61,7 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
     var mobile by remember { mutableStateOf(tidal.mobileQuality) }
     var preferTidal by remember { mutableStateOf(tidal.preferTidal) }
     var confirm by remember { mutableStateOf(false) }
+    var showSyncIssues by remember { mutableStateOf(false) }
     val qualities = listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
     SubPage("Tidal", onBack, step = "01", stepColor = Nb.tidal,
         subtitle = "Tu cuenta de Tidal como una fuente más: lo que tiene me gusta o sigues entra a la biblioteca y suena por el motor de Nimbeat.") {
@@ -90,14 +91,29 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
                             fontSize = 12.sp, color = Nb.muted)
                     }
                 }
-                Text(syncLabel(s) + if (!s.syncing) " · cada 15 min y al abrir la app" else "", fontSize = 13.sp,
-                    color = if (s.error != null) Nb.warn else Nb.soft)
+                val syncStatus = if (!s.syncing && s.syncIssues.isNotEmpty()) "Sincronización incompleta" else syncLabel(s)
+                Text(syncStatus + if (!s.syncing) " · cada 15 min y al abrir la app" else "", fontSize = 13.sp,
+                    color = if (s.error != null || s.syncIssues.isNotEmpty()) Nb.warn else Nb.soft)
                 s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
                 if (s.syncing) ThinProgress(null, color = Nb.tidal)
                 Actions {
                     TextAction("Sincronizar ahora", { tidal.syncNow() }, enabled = !s.syncing)
                     if (!s.hiRes && tidal.pkceAvailable) TextAction("Pasar a Hi-Res", onLogin)
                     TextAction("Cerrar sesión", { tidal.logout() }, color = Nb.soft)
+                }
+            }
+        }
+        if (s.syncIssues.isNotEmpty()) {
+            item {
+                OptionCard("Elementos no sincronizados (${s.syncIssues.size})", null) {
+                    TextAction(if (showSyncIssues) "Ocultar lista" else "Mostrar lista", { showSyncIssues = !showSyncIssues })
+                }
+            }
+            if (showSyncIssues) items(s.syncIssues.size) { index ->
+                val issue = s.syncIssues[index]
+                NbCard(spacing = 4.dp, padding = 12.dp) {
+                    Text(issue.name, fontSize = 14.sp, color = Nb.text)
+                    Text("${issue.kind} · ${issue.reason}", fontSize = 12.sp, color = Nb.warn)
                 }
             }
         }

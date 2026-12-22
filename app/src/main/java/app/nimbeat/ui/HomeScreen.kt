@@ -133,7 +133,7 @@ private fun AlbumShelf(title: String, list: List<app.nimbeat.library.db.AlbumRow
                 Column(Modifier.width(132.dp).clickable(onClickLabel = "Abrir ${a.title}") { nav.openLibrary(Page.Album(a.id)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
                         ArtImage(a.artPath, Modifier.matchParentSize())
-                        CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps), compact = true)
+                        CoverBadges(albumQuality(a), compact = true)
                         Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(34.dp).clip(CircleShape).background(Nb.accent)
                             .clickable(onClickLabel = "Reproducir ${a.title}") { actions.playAlbums(listOf(a.id), false) }
                             .semantics { contentDescription = "Reproducir ${a.title}" },

@@ -26,6 +26,7 @@ import app.nimbeat.library.SongDetails
 import app.nimbeat.library.db.LyricsSource
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.tidal.TTrack
+import app.nimbeat.library.tidal.TidalQuality
 import app.nimbeat.player.Player
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -106,14 +107,25 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
             modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Nb.accent).padding(horizontal = 6.dp, vertical = 2.dp))
         c.analysis?.takeIf { it.mqa >= 2 }?.let { a -> AnalysisTag(mqa = true, studio = a.mqaStudio) }
     }
-    qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
-        Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
+    if (c.sourceKind == SourceKind.TIDAL) {
+        val audio = c.tidalQuality?.actual
+        InfoRow("Calidad solicitada", c.tidalQuality?.requested?.let(TidalQuality::label))
+        InfoRow("Formato recibido", audio?.codec)
+        InfoRow("Frecuencia", audio?.sampleRate?.takeIf { it > 0 }?.let(::rate))
+        InfoRow("Bits", audio?.bitDepth?.takeIf { it > 0 }?.let { "$it bit" })
+        InfoRow("Tasa media", audio?.averageKbps?.takeIf { it > 0 }?.let {
+            if (audio.estimatedAverage) "≈$it kbps" else "$it kbps"
+        })
+    } else {
+        qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
+            Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
+        }
+        InfoRow("Formato", listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
+        InfoRow("Frecuencia", i.sampleRate.takeIf { it > 0 }?.let(::rate))
+        InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
+        InfoRow("Tasa de bits", i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
+        InfoRow("Tamaño", i.size.takeIf { it > 0 }?.let(::bytes))
     }
-    InfoRow("Formato", listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
-    InfoRow("Frecuencia", i.sampleRate.takeIf { it > 0 }?.let(::rate))
-    InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
-    InfoRow("Tasa de bits", i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
-    InfoRow("Tamaño", i.size.takeIf { it > 0 }?.let(::bytes))
     c.analysis?.takeIf { it.mqa >= 2 }?.let { a ->
         InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) " · original ${rate(a.mqaRate)}" else ""))
     }

@@ -169,13 +169,17 @@ class TidalApi(
     suspend fun favoriteAlbums(): TList<TAlbum> = list("users/${requireSession().userId}/favorites/albums", ORDER) { TAlbum.from(it.optJSONObject("item")) }
     suspend fun favoriteArtists(): TList<TArtist> = list("users/${requireSession().userId}/favorites/artists", ORDER) { TArtist.from(it.optJSONObject("item")) }
 
-    /** Las playlists propias y las que el usuario marcó como favoritas, sin repetir. */
-    suspend fun playlists(): TList<TPlaylist> {
-        val uid = requireSession().userId
-        val own = list("users/$uid/playlists") { TPlaylist.from(it) }
-        val liked = list("users/$uid/favorites/playlists", ORDER) { TPlaylist.from(it.optJSONObject("item")) }
-        return TList((own + liked).distinctBy { it.uuid }, own.complete && liked.complete, own.counted && liked.counted)
-    }
+    internal suspend fun ownPlaylists(): TList<TPlaylist> =
+        list("users/${requireSession().userId}/playlists") { TPlaylist.from(it) }
+
+    internal suspend fun favoritePlaylists(): TList<TPlaylist> =
+        list("users/${requireSession().userId}/favorites/playlists", ORDER) { TPlaylist.from(it.optJSONObject("item")) }
+
+    /** Respuesta y límite del listado conjunto, según python-tidal. */
+    internal suspend fun playlistsAndFavorites(): TList<TPlaylist> =
+        list("users/${requireSession().userId}/playlistsAndFavoritePlaylists", pageSize = 50) {
+            TPlaylist.from(it.optJSONObject("playlist"))
+        }
 
     suspend fun playlistTracks(uuid: String): TList<TTrack> =
         list("playlists/$uuid/items", only = ::isTrack) { TTrack.from(it.optJSONObject("item")) }
@@ -183,7 +187,21 @@ class TidalApi(
     // ------------------------------------------------------------------ catálogo
 
     suspend fun album(id: Long): TAlbum = TAlbum.from(get("albums/$id")) ?: throw TidalException("Álbum $id ilegible")
-    suspend fun albumTracks(id: Long): TList<TTrack> = list("albums/$id/tracks") { TTrack.from(it) }
+    suspend fun albumTracks(id: Long): TList<TTrack> {
+        val userId = requireSession().userId
+        return try {
+            list("albums/$id/tracks") { TTrack.from(it) }
+        } catch (e: TidalException) {
+            if (e.code != 404 || e.stopsSync || session.value?.userId != userId) throw e
+            // El listado de elementos admite pistas y videos, y puede envolver cada pista en "item".
+            val tracks = list("albums/$id/items", only = ::isTrack) {
+                val track = TTrack.from(if (it.has("item")) it.optJSONObject("item") else it)
+                if (track?.albumId == 0L) track.copy(albumId = id) else track
+            }
+            // El total de elementos incluye videos. No equivale al número de pistas del álbum.
+            TList(tracks, tracks.complete, counted = false, unreadNames = tracks.unreadNames)
+        }
+    }
     suspend fun artist(id: Long): TArtist = TArtist.from(get("artists/$id")) ?: throw TidalException("Artista $id ilegible")
     suspend fun artistAlbums(id: Long, max: Int = 200): TList<TAlbum> = list("artists/$id/albums", max = max) { TAlbum.from(it) }
     suspend fun artistTopTracks(id: Long): List<TTrack> = get("artists/$id/toptracks", mapOf("limit" to "20")).optJSONArray("items").objects().mapNotNull { TTrack.from(it) }
@@ -238,24 +256,25 @@ class TidalApi(
 
     // ------------------------------------------------------------------ HTTP
 
-    private fun isTrack(o: JSONObject) = o.optString("type", "track") == "track"
+    private fun isTrack(o: JSONObject) = o.optString("type", "track").equals("track", ignoreCase = true)
 
     /**
      * Lee una lista por páginas. Lo que falte o no se entienda no la invalida: devuelve lo leído y lo marca como
      * incompleto ([TList.complete]), porque Tidal cuenta en sus totales canciones que ya no entrega.
      */
     private suspend fun <T : Any> list(
-        path: String, params: Map<String, String> = emptyMap(), max: Int? = null,
+        path: String, params: Map<String, String> = emptyMap(), max: Int? = null, pageSize: Int = PAGE,
         only: (JSONObject) -> Boolean = { true }, parse: (JSONObject) -> T?,
     ): TList<T> {
         val out = ArrayList<T>()
+        val unreadNames = ArrayList<String>()
         var intact = true
         var total: Int? = null
         var offset = 0
         var seen = 0
         var previousPage: String? = null
         while (true) {
-            val json = get(path, params + mapOf("limit" to "$PAGE", "offset" to "$offset"))
+            val json = get(path, params + mapOf("limit" to "$pageSize", "offset" to "$offset"))
             val array = json.optJSONArray("items") ?: throw TidalException("Tidal no devolvió la lista de $path")
             val count = json.optInt("totalNumberOfItems", -1).takeIf { it >= 0 }
             if (count != null && total != null && count != total) intact = false   // la lista cambió mientras se leía
@@ -269,16 +288,23 @@ class TidalApi(
                 val o = array.optJSONObject(i)
                 if (o != null && !only(o)) continue
                 val item = o?.let(parse)
-                if (item == null) intact = false else out += item
+                if (item == null) {
+                    intact = false
+                    val unread = o?.optJSONObject("item") ?: o?.optJSONObject("playlist") ?: o
+                    val name = unread?.optString("title")?.takeIf { it.isNotBlank() } ?: unread?.optString("name")
+                    if (!name.isNullOrBlank()) unreadNames += name
+                } else out += item
             }
             seen += array.length()
-            if (max != null && out.size >= max) return TList(out.take(max), complete = true, counted = total != null)
+            if (max != null && out.size >= max) {
+                return TList(out.take(max), complete = intact, counted = total != null, unreadNames = unreadNames)
+            }
             // Una página puede traer menos de lo que abarca: se avanza por el límite que aplicó Tidal, si lo dice.
-            offset += maxOf(array.length(), json.optInt("limit", 0).coerceAtMost(PAGE))
-            if (total?.let { offset >= it } ?: (array.length() < PAGE)) break
+            offset += maxOf(array.length(), json.optInt("limit", 0).coerceAtMost(pageSize))
+            if (total?.let { offset >= it } ?: (array.length() < pageSize)) break
             if (total == null && offset >= 10_000) { intact = false; break }
         }
-        return TList(out, intact && seen >= (total ?: 0), counted = total != null)
+        return TList(out, intact && seen >= (total ?: 0), counted = total != null, unreadNames = unreadNames)
     }
 
     suspend fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
@@ -303,6 +329,7 @@ class TidalApi(
     }
 
     private fun request(method: String, path: String, params: Map<String, String>, s: TidalSession, form: Map<String, String>? = null): Pair<Int, String> {
+        val diagnosticPath = ACCOUNT_PATH.replaceFirst(path, "users/<cuenta>")
         val url = (apiBase + path).toHttpUrl().newBuilder().apply {
             params.forEach { (k, v) -> addQueryParameter(k, v) }
             addQueryParameter("countryCode", s.countryCode)
@@ -319,11 +346,11 @@ class TidalApi(
         return try {
             http.newCall(builder.build()).execute().use { r ->
                 val body = r.body?.string().orEmpty()
-                log.add("$method $path → ${r.code}")
+                log.add("$method $diagnosticPath → ${r.code}")
                 r.code to body
             }
         } catch (e: IOException) {
-            log.add("$method $path → sin conexión (${e.message ?: e.javaClass.simpleName})")
+            log.add("$method $diagnosticPath → sin conexión")
             throw TidalException("Sin conexión con Tidal", 0, offline = true)
         }
     }
@@ -348,7 +375,7 @@ class TidalApi(
                 setSession(null, renewing = s)
                 throw TidalException("La sesión de Tidal caducó. Vuelve a conectar la cuenta.", code, expired = true)
             }
-            throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code)
+            throw TidalException("No se pudo renovar la sesión de Tidal ($code)", code, authFailure = true)
         }
         val json = JSONObject(body)
         setSession(s.copy(
@@ -394,6 +421,7 @@ class TidalApi(
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
         private const val SCOPE = "r_usr w_usr w_sub"
         private const val PAGE = 100
+        private val ACCOUNT_PATH = Regex("^users/[^/]+")
         private val ORDER = mapOf("order" to "DATE", "orderDirection" to "DESC")
         private val FAVORITE_FIELD = mapOf("tracks" to "trackIds", "albums" to "albumIds", "artists" to "artistIds", "playlists" to "uuids")
     }
@@ -420,10 +448,15 @@ data class TidalKeys(val deviceClientId: String, val deviceClientSecret: String,
  * Una lista leída de Tidal. Si no está [complete], lo que falta no confirma ninguna baja. [counted]: Tidal dijo cuántos
  * elementos tiene; si no, solo se sabe que no hay más páginas.
  */
-class TList<T>(items: List<T>, val complete: Boolean, val counted: Boolean) : List<T> by items
+class TList<T>(items: List<T>, val complete: Boolean, val counted: Boolean, internal val unreadNames: List<String> = emptyList()) : List<T> by items
 
 /** Un error de Tidal con su código HTTP (0 si no hubo respuesta). */
-class TidalException(message: String, val code: Int = 0, val offline: Boolean = false, val expired: Boolean = false) : IOException(message)
+class TidalException(
+    message: String, val code: Int = 0, val offline: Boolean = false, val expired: Boolean = false,
+    private val authFailure: Boolean = false,
+) : IOException(message) {
+    internal val stopsSync: Boolean get() = offline || expired || authFailure || code == 401 || code == 403
+}
 
 /** La sesión guardada (cifrada). [pkce] = login web, el único con Hi-Res. */
 data class TidalSession(

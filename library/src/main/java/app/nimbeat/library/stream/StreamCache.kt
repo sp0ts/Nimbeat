@@ -35,9 +35,9 @@ class StreamCache(private val context: Context, private val dir: File, var maxBy
 
     fun nameOf(key: String, ext: String) = sha1(key) + "." + ext.filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" }
 
-    /** La copia entera, si ya está en la caché (y la marca como recién usada). */
-    fun complete(key: String, ext: String): File? =
-        File(dir, nameOf(key, ext)).takeIf { it.exists() }?.also { it.setLastModified(System.currentTimeMillis()) }
+    /** La copia entera, si ya está en la caché. Las consultas de metadatos no actualizan su fecha de uso. */
+    fun complete(key: String, ext: String, touch: Boolean = true): File? =
+        File(dir, nameOf(key, ext)).takeIf { it.exists() }?.also { if (touch) it.setLastModified(System.currentTimeMillis()) }
 
     /**
      * Un descriptor para el motor: el archivo entero si está en la caché; si no, uno que se llena mientras se lee.

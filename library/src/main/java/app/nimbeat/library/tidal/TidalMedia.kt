@@ -27,21 +27,31 @@ import java.util.concurrent.atomic.AtomicReference
  *   agrega uno global después del inicio para que el seek salte directo en vez de recorrer todos los fragmentos.
  *   Los dos casos se comprobaron con FFmpeg: la salida es idéntica bit a bit a la del FLAC original, también tras seeks.
  */
-class TidalMedia private constructor(val size: Long, val ext: String, val fetcher: RangeFetcher) {
+class TidalMedia private constructor(
+    val size: Long, val ext: String, internal val audioFormat: TidalAudioFormat, val fetcher: RangeFetcher,
+) {
 
     companion object {
         /** [refresh]: vuelve a pedir la pista a Tidal (las direcciones firmadas caducan). */
-        suspend fun prepare(http: OkHttpClient, stream: TStream, refresh: suspend () -> TStream): TidalMedia = when (stream) {
-            is TStream.Direct -> direct(http, stream, refresh)
+        suspend fun prepare(http: OkHttpClient, stream: TStream, durationMs: Long = 0, refresh: suspend () -> TStream): TidalMedia = when (stream) {
+            is TStream.Direct -> direct(http, stream, durationMs, refresh)
             is TStream.Dash -> dash(http, stream, refresh)
             is TStream.Encrypted -> throw IOException("Tidal entregó esta pista cifrada: Nimbeat no puede reproducirla")
         }
 
-        private suspend fun direct(http: OkHttpClient, first: TStream.Direct, refresh: suspend () -> TStream): TidalMedia {
+        private suspend fun direct(http: OkHttpClient, first: TStream.Direct, durationMs: Long, refresh: suspend () -> TStream): TidalMedia {
             var url = first.url
-            val size = withContext(Dispatchers.IO) { probe(http, url, 1).first }
-            val ext = if (first.codec.contains("flac", true)) "flac" else "m4a"
-            return TidalMedia(size, ext) { offset, consume ->
+            val (size, head) = withContext(Dispatchers.IO) { probe(http, url, 42) }
+            val flac = flacStreamInfo(head)
+            val rate = flac?.first?.takeIf { it > 0 } ?: first.sampleRate
+            val codec = if (flac != null) "FLAC" else first.audioCodec
+            val ext = if (codec == "FLAC") "flac" else "m4a"
+            val bits = if (codec in setOf("FLAC", "ALAC")) flac?.second ?: first.bitDepth else 0
+            val seconds = if (flac != null && flac.first > 0) flac.third.toDouble() / flac.first else 0.0
+            val estimated = seconds <= 0 && durationMs > 0 && codec.isNotEmpty()
+            val average = TidalAudioFormat.averageKbps(size, if (estimated) durationMs / 1000.0 else seconds)
+            val format = TidalAudioFormat(first.quality, codec, rate, bits, average, estimated)
+            return TidalMedia(size, ext, format) { offset, consume ->
                 withContext(Dispatchers.IO) {
                     try {
                         get(http, url, offset, null, consume)
@@ -75,7 +85,13 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                 sizes.forEachIndexed { i, n -> s[i + 1] = s[i] + n }
             }
             val ext = if (first.codec.contains("flac", true)) "mp4" else "m4a"
-            return TidalMedia(starts.last(), ext) { offset, consume ->
+            val size = starts.last()
+            val seconds = if (mpd.timescale > 0) mpd.durations.sum().toDouble() / mpd.timescale else 0.0
+            val rate = first.sampleRate.takeIf { it > 0 }
+                ?: Regex("audioSamplingRate=\"(\\d+)\"").find(first.mpd)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val bits = if (first.lossless) first.bitDepth else 0
+            val format = TidalAudioFormat(first.quality, first.audioCodec, rate, bits, TidalAudioFormat.averageKbps(size, seconds))
+            return TidalMedia(size, ext, format) { offset, consume ->
                 withContext(Dispatchers.IO) {
                     val parent = coroutineContext.job
                     // InputStream.read es síncrono. Renovar en este hilo de E/S sin volver a iniciar el consumidor.

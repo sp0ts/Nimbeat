@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -134,6 +135,8 @@ class SongActions(
 )
 
 private enum class Tab(val label: String) { ALBUMS("Álbumes"), ARTISTS("Artistas"), SONGS("Canciones"), FOLDERS("Carpetas"), PLAYLISTS("Playlists") }
+
+internal val LocalTidalLibrary = compositionLocalOf<Library?> { null }
 
 private enum class AlbumSort(val label: String) { ARTIST("Artista"), TITLE("Título"), YEAR("Año"), ADDED("Agregados recientemente") }
 private enum class SongSort(val label: String) { TITLE("Título"), ARTIST("Artista"), ALBUM("Álbum"), ADDED("Agregadas recientemente") }
@@ -507,7 +510,7 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
             ArtImage(a.artPath, Modifier.matchParentSize())
-            CoverBadges(qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps))
+            CoverBadges(albumQuality(a))
         }
         Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(a.artist + (if (a.year > 0) " · ${a.year}" else ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -518,6 +521,14 @@ internal fun AlbumTile(a: AlbumRow, onClick: () -> Unit) {
                 Text("↓", color = Nb.accent, fontSize = 12.sp, modifier = Modifier.semantics { contentDescription = "Descargado" })
         }
     }
+}
+
+@Composable
+internal fun albumQuality(a: AlbumRow): Quality? {
+    if (a.kinds != SourceKind.TIDAL) return qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val library = LocalTidalLibrary.current ?: return null
+    val audio by remember(library, a.id) { library.tidalAlbumAudio(a.id) }.collectAsState(null)
+    return audio?.badge(cover = true)
 }
 
 @Composable
@@ -548,10 +559,15 @@ private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.
 /** Una canción de una lista, con su menú: a continuación, a la cola, ir al álbum. */
 @Composable
 internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false, onClick: () -> Unit) {
+    val library = LocalTidalLibrary.current
+    val quality = if (s.tidalOnly && library != null) {
+        val audio by remember(library, s.id) { library.tidalSongAudio(s.id) }.collectAsState(null)
+        audio?.badge()
+    } else if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     SongLineView(
         id = s.id, title = s.title, sub = if (showAlbum) "${s.artist} · ${s.album}" else s.artist,
         number = if (number) (if (s.number > 0) "${s.number}" else "·") else null,
-        quality = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps),
+        quality = quality,
         available = s.available, durationMs = s.durationMs, albumId = s.albumId.takeIf { showAlbum },
         actions = actions, onClick = onClick, mqa = s.mqa, cloud = s.cloud, offline = s.offline,
     )
@@ -632,7 +648,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth(0.66f).aspectRatio(1f).clip(RoundedCornerShape(16.dp))) {
                     ArtImage(a.artPath, Modifier.matchParentSize(), corner = 16.dp)
-                    row?.let { r -> CoverBadges(qualityOf(r.rate, r.bits, r.dsd, r.formats, r.kbps)) }
+                    row?.let { r -> CoverBadges(albumQuality(r)) }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(a.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
