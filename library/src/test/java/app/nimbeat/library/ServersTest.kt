@@ -43,7 +43,7 @@ class ServersTest {
     private val requests = ConcurrentLinkedQueue<RecordedRequest>()
     private val http = OkHttpClient()
     /** El "archivo original" que entregan los tres servidores. */
-    private val audio = ByteArray(300_000) { (it * 7 % 251).toByte() }
+    private var audio = ByteArray(300_000) { (it * 7 % 251).toByte() }
     @Volatile private var subsonicDownloadAllowed = true
     @Volatile private var subsonicNeedsPlain = false
 
@@ -68,7 +68,8 @@ class ServersTest {
         .put("samplingRate", 96000).put("bitDepth", 24).put("channelCount", 2).put("isrc", JSONArray().put("ARF01860000$n")).apply(extra)
 
     private fun jfItem(id: String, title: String, n: Int) = JSONObject().put("Id", id).put("Name", title).put("Album", "Doble Vida")
-        .put("AlbumId", "jal").put("AlbumArtist", "Soda Stereo").put("Artists", JSONArray().put("Soda Stereo")).put("IndexNumber", n)
+        .put("AlbumId", "jal").put("AlbumArtist", "Soda Stereo")
+        .put("AlbumArtists", JSONArray(THREE.map { JSONObject().put("Name", it) })).put("Artists", JSONArray().put("Soda Stereo")).put("IndexNumber", n)
         .put("ParentIndexNumber", 1).put("ProductionYear", 1988).put("RunTimeTicks", 2_000_000_000L)
         .put("ProviderIds", JSONObject().put("MusicBrainzTrack", "mb-$id"))
         .put("MediaSources", JSONArray().put(JSONObject().put("Path", "/data/musica/Soda Stereo/Doble Vida/0$n $title.flac").put("Size", audio.size)
@@ -107,7 +108,10 @@ class ServersTest {
                     }
                     path == "/rest/search3" -> sub {
                         val songs = if ((url.queryParameter("songOffset") ?: "0") == "0") listOf(
-                            song("s1", "Prófugos", 1, listOf("Soda Stereo")),
+                            song("s1", "Prófugos", 1, listOf("Soda Stereo")) {
+                                put("displayAlbumArtist", "Soda Stereo • Invitados")
+                                put("albumArtists", JSONArray(THREE.map { JSONObject().put("name", it) }))
+                            },
                             song("s2", "Persiana Americana", 3, listOf("Soda Stereo")),
                             song("s3", "Final Caja Negra", 8, listOf("Soda Stereo", "Andrea Álvarez")) { remove("samplingRate"); remove("bitDepth") },
                         ) else emptyList()
@@ -186,6 +190,8 @@ class ServersTest {
 
     @After fun tearDown() = server.shutdown()
 
+    private val THREE get() = listOf("Soda Stereo", "Andrea Álvarez", "Gustavo Cerati")
+
     private fun newLibrary() = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials())
 
     private suspend fun awaitScan(library: Library, id: Long): ScanState = withTimeout(20_000) {
@@ -215,6 +221,7 @@ class ServersTest {
         assertNotNull(ping.queryParameter("t")); assertNotNull(ping.queryParameter("s"))
 
         val inst = library.dao.sourceInstances(id).sortedBy { it.number }
+        assertEquals(THREE.joinToString("; "), inst.single { it.location == "s1" }.albumArtist)
         assertEquals(listOf("Prófugos", "Persiana Americana", "Final Caja Negra"), inst.map { it.title })
         assertTrue(inst.all { it.format == "FLAC" && it.albumArtist == "Soda Stereo" && it.folder == "album:al1" })
         assertEquals(96000, inst[0].sampleRate); assertEquals(24, inst[0].bitDepth)
@@ -256,6 +263,20 @@ class ServersTest {
         assertEquals("enc:" + "clé".toByteArray().joinToString("") { "%02x".format(it) }, last.queryParameter("p"))
     }
 
+    @Test fun plexTakesEveryAlbumArtistFromTheFileTags() = runBlocking(Dispatchers.IO) {
+        audio = flac(*THREE.map { "ALBUMARTIST=$it" }.toTypedArray()).copyOf(300_000)
+        val library = newLibrary()
+        val uri = server.url("/").toString().trimEnd('/')
+        pinApproved = true
+        val auth = PlexAuth(http, library.servers.clientId, server.url("/").toString())
+        val plexServer = auth.servers(auth.checkPin(auth.startPin())!!).single()
+        val id = library.connectPlex(plexServer, uri, "ana")
+        assertEquals(ScanState.Phase.DONE, awaitScan(library, id).phase)
+        assertEquals(listOf(THREE.joinToString("; ")), library.dao.sourceInstances(id).map { it.albumArtist }.distinct())
+        // Una sola canción leída por álbum.
+        assertEquals(1, requests.count { it.requestUrl!!.encodedPath.startsWith("/library/parts/") })
+    }
+
     @Test fun normalizesWhatPeopleType() {
         assertEquals("http://musica.casa:4533/", SubsonicApi.normalizeUrl("musica.casa:4533/app/").toString())
         assertEquals("https://jf.casa/", JellyfinApi.normalizeUrl("https://jf.casa/web/#/home.html").toString())
@@ -275,6 +296,7 @@ class ServersTest {
         assertEquals(44100, inst[0].sampleRate); assertEquals(16, inst[0].bitDepth); assertEquals(1000, inst[0].bitrateKbps)
         assertEquals(200_000L, inst[0].durationMs)
         assertEquals("mb-j1", inst[0].mbRecording)
+        assertEquals(THREE.joinToString("; "), inst[0].albumArtist)   // no solo "AlbumArtist" (D-170)
         assertEquals(1988, inst[0].year)
         val p = library.dao.playlistsByOrigin(PlaylistOrigin.SERVER_SYNC).single()
         assertEquals("Nocturna", p.name)

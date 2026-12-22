@@ -25,7 +25,7 @@ data class TAlbum(
     /** Fecha de publicación (AAAA-MM-DD) o vacío. */
     val released: String = "", val type: String = "ALBUM",
 ) {
-    val artist: String get() = artists.firstOrNull().orEmpty()
+    val artist: String get() = artists.joinToString("; ")
     val coverUrl: String? get() = cover?.let { image(it, 640) }
     /** Hi-Res según lo que anuncia Tidal para el álbum. */
     val hiRes: Boolean get() = "HIRES_LOSSLESS" in tags || quality == "HI_RES_LOSSLESS" || quality == "HI_RES"
@@ -50,7 +50,7 @@ data class TTrack(
     val cover: String?, val number: Int, val disc: Int, val durationSec: Int, val isrc: String?, val quality: String,
     val tags: List<String>, val year: Int?, val streamable: Boolean,
 ) {
-    val artist: String get() = artists.firstOrNull().orEmpty()
+    val artist: String get() = artists.joinToString("; ")
     val coverUrl: String? get() = cover?.let { image(it, 640) }
     val hiRes: Boolean get() = "HIRES_LOSSLESS" in tags || quality == "HI_RES_LOSSLESS" || quality == "HI_RES"
     val lossy: Boolean get() = quality == "HIGH" || quality == "LOW"
@@ -77,7 +77,8 @@ data class TTrack(
             return TTrack(
                 id = id, title = title, artists = artists,
                 albumId = album?.optLong("id") ?: 0, album = album?.optString("title").orEmpty(),
-                albumArtist = album?.optJSONObject("artist")?.optString("name") ?: o.optJSONObject("artist")?.optString("name") ?: artists.firstOrNull().orEmpty(),
+                albumArtist = album?.let(::artistNames)?.takeIf { it.isNotEmpty() }?.joinToString("; ")
+                    ?: o.optJSONObject("artist")?.optString("name") ?: artists.firstOrNull().orEmpty(),
                 cover = album?.str("cover"), number = o.optInt("trackNumber"), disc = o.optInt("volumeNumber", 1),
                 durationSec = o.optInt("duration"), isrc = o.str("isrc"), quality = o.optString("audioQuality", "LOSSLESS"),
                 tags = mediaTags(o), year = o.str("streamStartDate")?.take(4)?.toIntOrNull(),

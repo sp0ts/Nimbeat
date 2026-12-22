@@ -17,6 +17,8 @@ import app.nimbeat.library.playlists.Playlists
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.stream.StreamCache
+import app.nimbeat.library.tags.AudioTagReader
+import app.nimbeat.library.tags.RangeReader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -152,12 +154,76 @@ class Servers internal constructor(
             if (t.sampleRate == 0 && old != null && old.sampleRate > 0 && old.rev == revOf(t)) t.copy(sampleRate = old.sampleRate, bitDepth = old.bitDepth) else t
         }
         report(ScanState(ScanState.Phase.READING, done = 0, total = known.size))
-        val tracks = runCatching { api.completeFormats(known) }.getOrDefault(known)
+        val completed = runCatching { api.completeFormats(known) }.getOrDefault(known)
+        // Plex da un solo nombre como artista del álbum: los demás están en las etiquetas del archivo (D-170).
+        val tracks = if (api is PlexApi) albumArtistsFromFiles(s, api, completed, existing) else completed
         val changed = apply(s, tracks, existing) { done -> report(ScanState(ScanState.Phase.READING, done = done, total = tracks.size)) }
         val lists = runCatching { mirrorPlaylists(s, api) }.getOrElse { if (it is CancellationException) throw it; 0 }
         dao.updateSource(s.copy(lastScanAt = System.currentTimeMillis(), lastError = null))
         report(ScanState(ScanState.Phase.DONE, total = changed,
             detail = "${tracks.size} canciones" + if (lists > 0) " · $lists playlists" else ""))
+    }
+
+    /**
+     * Lee las etiquetas de una canción por álbum, por trozos, y usa su artista del álbum en todas. Lo leído se guarda
+     * hasta que cambie ese archivo. Si no se puede leer, se conserva lo que ya había.
+     */
+    private suspend fun albumArtistsFromFiles(
+        s: SourceEntity, api: ServerApi, tracks: List<ServerTrack>, existing: Map<String, InstanceEntity>,
+    ): List<ServerTrack> {
+        val cacheFile = File(dir, "${s.id}-album-artists.json")
+        val cache = runCatching { JSONObject(cacheFile.readText()) }.getOrElse { JSONObject() }
+        val albums = tracks.filter { it.albumId.isNotEmpty() }.groupBy { it.albumId }
+        val next = JSONObject()
+        val gate = Semaphore(4)
+        val found = coroutineScope {
+            albums.map { (albumId, list) ->
+                async(Dispatchers.IO) {
+                    val sample = list.minBy { it.id }
+                    val key = "$albumId|${sample.id}|${revOf(sample)}"
+                    val names = if (cache.has(key)) cache.getString(key) else gate.withPermit { fileAlbumArtist(api, sample) }
+                    Triple(albumId, key, names)
+                }
+            }.awaitAll()
+        }
+        val byAlbum = HashMap<String, String>()
+        for ((albumId, key, names) in found) {
+            if (names == null) continue
+            next.put(key, names)
+            byAlbum[albumId] = names
+        }
+        dir.mkdirs()
+        File(cacheFile.path + ".tmp").apply { writeText(next.toString()); renameTo(cacheFile) }
+        return tracks.map { t ->
+            val names = byAlbum[t.albumId]
+            when {
+                names == null -> existing[t.id]?.albumArtist?.takeIf { it.isNotBlank() }?.let { t.copy(albumArtist = it) } ?: t
+                names.isEmpty() -> t
+                else -> t.copy(albumArtist = names)
+            }
+        }
+    }
+
+    /** El artista del álbum según el archivo; "" si no lo dice y null si no se pudo leer. */
+    private suspend fun fileAlbumArtist(api: ServerApi, t: ServerTrack): String? = try {
+        val size = if (t.size > 0) t.size else api.size(t.id)
+        val reader = RangeReader(size) { offset, length ->
+            val bytes = ByteArray(length)
+            var read = 0
+            api.fetchFrom(t.id, offset) { input ->
+                while (read < length) {
+                    val n = input.read(bytes, read, length - read)
+                    if (n < 0) break
+                    read += n
+                }
+            }
+            if (read == length) bytes else bytes.copyOf(read)
+        }
+        AudioTagReader.read(reader, false)?.tags?.albumArtist.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** Escribe las canciones en la biblioteca (como Tidal): agrega, actualiza y quita; arma álbumes y baja portadas. */
