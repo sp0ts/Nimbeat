@@ -1,0 +1,65 @@
+# Rehacer la interfaz Ambient: plan y estado
+
+Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprobó el usuario el 2026-12-22.
+
+## Reglas
+
+- La interfaz que venía en `main` **no está aprobada** (D-258). Tampoco lo están las láminas, `auditoria-F13.md`, `inventario-F13.md` ni las frases «aprobado» de los briefs.
+- **Manda el prototipo** (D-259): `fidelidad/prototipo/` (HTML, CSS y JS) y `fidelidad/referencias/`. `05-fidelidad.md` vale en lo que no lo contradiga.
+- No se quita ninguna función del inventario ni se inventa otra. No se cambia el motor de audio.
+- Un paso a la vez: se compila en GitHub, se entrega el APK con qué probar y **se espera la aprobación del usuario**. El CI en verde no es una aprobación.
+- Todo va en la rama `claude/ambient-fidelidad` y el [PR 8](https://github.com/sp0ts/Nimbeat/pull/8), que no se fusiona sin que el usuario lo pida. El [PR 7](https://github.com/sp0ts/Nimbeat/pull/7) no se fusiona nunca: deshace la mezcla de `main`.
+- Guía de archivos y funciones por pantalla: `docs/rediseno/revision/` en la rama `claude/epic-johnson-uzsbpr`.
+
+## Pasos
+
+| Paso | Qué incluye | Estado |
+|---|---|---|
+| 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
+| 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | **Siguiente** |
+| 2 | Library: 5 pestañas y filtro | |
+| 3 | Álbum, artista, copias y menú de canción | |
+| 4 | Reproduciendo, cola y letras | |
+| 5 | Hoja Sound y ruta de señal | |
+| 6 | Search | |
+| 7 | You, perfil e historial | |
+| 8 | Ajustes: 8 grupos | |
+| 9 | Ecualizador y página del DAC | |
+| 10 | Sources y Tidal | |
+| 11 | Playlists e importación | |
+| 12 | Asistente | |
+| 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
+| 14 | Tableta y revisión final | |
+
+En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`, pero hoy el CI lo salta: en el paso 1 hay que agregar un paso al flujo `Android` que lo ejecute y suba la carpeta. El desenfoque no sale en esas capturas; se revisa en el S24.
+
+## Paso 1: diferencias encontradas en la base
+
+Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/home/app.css` y `app.js`.
+
+- **Fondo** (`Theme.kt`, `EllipticalGradient`): mantiene el color pleno hasta el 70 %. En el prototipo es pleno en 0 % y transparente en 70 %; por eso la app se ve más saturada.
+- **Colores del fondo** (`CoverColor.kt`, `meshFrom`): saca las tres manchas de la portada. El prototipo (`mood`, `app.js:303`) usa dos de la portada y una tercera fija (`#DCE6F0` claro, `#1E2436` oscuro); sin portada usa la paleta, y Graphite oscuro es negro.
+- **Reproduciendo** usa el mismo `AmbientBackground`; el prototipo le da un fondo propio (`.player`, `app.css:154`). Se corrige en el paso 4.
+- **Vidrio** (`nbGlass`): usa siempre `Nb.glass`. En oscuro, la barra y el minirreproductor llevan `rgba(40,28,36,.9)`; `barDark` ya existe y no se usa.
+- **Tipografía** (`NbType`): copia la especificación, no el CSS. El prototipo usa `h2.t` 28 (-0,8, línea 1,1), saludo de Inicio 20, páginas con volver 22, título de álbum y playlist 24, artista 28, `h3.t` 17, «Your library» 16, filas 14,5, secundario 12,5, título de portada 14, `.glab` 12,5 y `.status` 13,5. `FidelityTokensTest.typographyScaleMatchesPrototype` comprueba los valores equivocados: hay que corregirla con los del CSS.
+- **Barra y minirreproductor** (`RootScreen.kt`): están apilados en una columna con el contenido. En el prototipo flotan encima: barra a 12 de los lados y 14 de abajo; mini a 12 y 84; el contenido lleva relleno `6 18 176` (110 sin mini) y pasa por debajo. Afecta el relleno inferior de todas las pantallas y el riel de tableta.
+- **Cabeceras** (`SettingsSources.kt`, `SubPage`): el subtítulo va debajo del botón volver. En el prototipo (`hdr()`) va botón de 44, columna con título 22 y subtítulo, y acción a la derecha; alto mínimo 52.
+- **Controles:** `RadioRow` lleva el círculo a la izquierda (va a la derecha); `Segmented` es el cuadrado antiguo; `nbShadow` usa la elevación de Compose; `CoverTile` usa 15/13 en vez de 14/12,5.
+- **Tarjetas antiguas:** quedan `NbCard` y `OptionCard` en varias pantallas. Se reemplazan al rehacer cada una.
+
+## Diferencias anotadas para otros pasos
+
+- **2:** filas altas; «Liked songs» sin mosaico; círculos del filtro a la izquierda.
+- **3:** portada del álbum grande y sin espacio entre número y título; artista grande y «ALBUMS» en mayúsculas.
+- **4:** portada mucho mayor que 290, tiempos en monoespaciada, corazón de color, ⋮ y × de más en la cola, letras sin tiempo por línea. `QualityStrip` se compone distinto.
+- **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
+- **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
+- **7:** falta «every option in view».
+- **8:** «Sound & outputs» sin cuadrícula de salidas; «Advanced» partido en subpáginas.
+- **9:** el ecualizador conserva las tarjetas antiguas.
+- **10:** «+» sin relleno primario. En el S24, con una fuente de 4.264 canciones y otra de 150, el círculo grande se sale de la tarjeta y los nombres se enciman.
+- **12:** «Back» y «Continue» en vez de un solo botón con la flecha arriba; nube sólida en vez de punteada.
+
+## Pendiente de decidir
+
+- **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
