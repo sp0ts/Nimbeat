@@ -114,7 +114,9 @@ class SubsonicApi(
             id = id, title = s.str("title"),
             artist = if (artists.isNotEmpty()) artists.joinToString("; ") else s.str("artist"),
             album = s.str("album"), albumId = s.str("albumId").ifEmpty { s.str("parent") },
-            albumArtist = s.str("displayAlbumArtist").ifEmpty { albumArtists.joinToString("; ") }.ifEmpty { album?.str("artist").orEmpty() },
+            // La lista antes que el texto para mostrar, que puede juntarlos con signos que no se separan (D-170).
+            albumArtist = albumArtists.ifEmpty { album?.arr("artists")?.objects()?.map { it.str("name") }?.filter { it.isNotBlank() }.orEmpty() }
+                .joinToString("; ").ifEmpty { s.str("displayAlbumArtist") }.ifEmpty { album?.str("artist").orEmpty() },
             number = s.optInt("track"), disc = s.optInt("discNumber"), year = s.optInt("year").takeIf { it > 0 } ?: album?.optInt("year") ?: 0,
             genre = s.str("genre"), durationMs = s.optLong("duration") * 1000L, size = s.optLong("size"),
             ext = s.str("suffix").ifEmpty { path.substringAfterLast('.', "") }.lowercase(),

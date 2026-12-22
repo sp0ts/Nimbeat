@@ -417,7 +417,7 @@ class Tidal internal constructor(
                 // Un álbum que no se leyó entero no confirma que se hayan eliminado sus canciones.
                 if (read?.complete != true) before["album:$id"].orEmpty().forEach { keep += it.location }
                 val tracks = if (read?.complete == true) read else withCached(read, albumCache(id))
-                val artist = album?.artist ?: tracks.firstOrNull()?.albumArtist.orEmpty()
+                val artist = album?.let(::rememberArtists) ?: tracks.firstOrNull()?.albumArtist.orEmpty()
                 tracks.forEach { t -> desired[t.id] = t to artist.ifBlank { t.albumArtist } }
             }
 
@@ -585,6 +585,7 @@ class Tidal internal constructor(
      */
     private suspend fun apply(sid: Long, desired: Map<Long, Pair<TTrack, String>>, keep: Set<String>, removeOthers: Boolean) {
         val existing = dao.sourceInstances(sid).associateBy { it.location }
+        val albumArtists = albumArtists(desired.values.map { it.first.albumId })
         val now = System.currentTimeMillis()
         val folders = HashSet<String>()
         val covers = HashMap<String, String>()
@@ -598,7 +599,10 @@ class Tidal internal constructor(
                 gone.chunked(500).forEach { dao.deleteInstances(sid, it) }
             }
             for ((id, pair) in desired) {
-                val (t, albumArtist) = pair
+                val (t, listed) = pair
+                // Sin la ficha del álbum no se cambia lo que ya había: lo listado puede traer un solo artista.
+                val albumArtist = albumArtists[t.albumId]
+                    ?: existing[id.toString()]?.albumArtist?.takeIf { it.isNotBlank() } ?: listed
                 val fresh = instanceOf(sid, t, albumArtist, now)
                 t.coverUrl?.let { covers.putIfAbsent(fresh.folder, it) }
                 val old = existing[fresh.location]
@@ -633,6 +637,40 @@ class Tidal internal constructor(
             }.awaitAll()
         }
     }
+
+    /**
+     * Todos los artistas de cada álbum (D-170). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
+     * álbum una vez y se guarda. El que no se pueda leer queda para la próxima vez.
+     */
+    private suspend fun albumArtists(ids: List<Long>): Map<Long, String> {
+        val out = HashMap<Long, String>()
+        var reachable = true
+        for (id in ids.filter { it > 0 }.distinct()) {
+            currentCoroutineContext().ensureActive()
+            val saved = albumArtistsCache(id).takeIf { it.exists() }?.readText()
+            if (saved != null) { out[id] = saved; continue }
+            if (!reachable) continue
+            try {
+                rememberArtists(requireApi().album(id))?.let { out[id] = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TidalException) {
+                // Sin red, sin sesión o con demasiadas peticiones no se insiste con los demás.
+                if (e.offline || e.expired || e.code == 429) reachable = false
+            } catch (e: Exception) {
+                log.add("Artistas del álbum $id: ${e.javaClass.simpleName}")
+            }
+        }
+        return out
+    }
+
+    private fun rememberArtists(album: TAlbum): String? {
+        val artists = album.artist.takeIf { it.isNotBlank() } ?: return null
+        albumArtistsCache(album.id).apply { parentFile?.mkdirs(); writeText(artists) }
+        return artists
+    }
+
+    private fun albumArtistsCache(id: Long) = File(dir, "album-artists/$id.txt")
 
     private fun signature(i: InstanceEntity) =
         listOf(i.rev, i.title, i.artist, i.album, i.albumArtist, i.number, i.disc, i.durationMs, i.isrc, i.year, i.folder, i.path).joinToString("\u0001")
@@ -756,6 +794,7 @@ class Tidal internal constructor(
         val source = tidalSource() ?: return@launch
         val userId = source.account.toLongOrNull() ?: return@launch
         val sid = source.id
+        rememberArtists(a)
         if (on) runCatching { albumTracks(a.id) }.getOrNull()?.let { tracks ->
             apply(sid, tracks.associate { it.id to (it to a.artist.ifBlank { it.albumArtist }) }, emptySet(), removeOthers = false)
         }
@@ -802,6 +841,7 @@ class Tidal internal constructor(
     /** Agrega un álbum entero del catálogo a la biblioteca sin me gusta (D-143). */
     suspend fun keepAlbum(album: TAlbum, tracks: List<TTrack>? = null): Int = withContext(Dispatchers.IO) {
         val sid = sourceId() ?: return@withContext 0
+        rememberArtists(album)
         val list = (tracks ?: albumTracks(album.id)).filter { it.streamable }
         dao.putTidalKept(TidalKeptEntity(KEPT_ALBUM, album.id, "", System.currentTimeMillis()))
         apply(sid, list.associate { it.id to (it to album.artist.ifBlank { it.albumArtist }) }, emptySet(), removeOthers = false)

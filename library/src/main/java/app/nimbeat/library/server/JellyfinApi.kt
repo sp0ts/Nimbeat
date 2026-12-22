@@ -84,10 +84,13 @@ class JellyfinApi(
         val ids = o.optJSONObject("ProviderIds") ?: JSONObject()
         val albumId = o.str("AlbumId").ifEmpty { o.str("ParentId") }
         val artists = o.arr("Artists").let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
+        // Todos los artistas del álbum (D-170): "AlbumArtist" es solo el primero de la lista.
+        val albumArtist = o.arr("AlbumArtists").objects().map { it.str("Name") }.filter { it.isNotBlank() }
+            .joinToString("; ").ifEmpty { o.str("AlbumArtist") }
         return ServerTrack(
             id = id, title = o.str("Name"),
             artist = if (artists.isNotEmpty()) artists.joinToString("; ") else o.str("AlbumArtist"),
-            album = o.str("Album"), albumId = albumId, albumArtist = o.str("AlbumArtist"),
+            album = o.str("Album"), albumId = albumId, albumArtist = albumArtist,
             number = o.optInt("IndexNumber"), disc = o.optInt("ParentIndexNumber"), year = o.optInt("ProductionYear"),
             genre = o.arr("Genres").optString(0, ""),
             durationMs = o.optLong("RunTimeTicks") / 10_000L, size = source?.optLong("Size") ?: 0L,

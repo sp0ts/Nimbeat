@@ -67,6 +67,7 @@ class TidalTest {
     @Volatile private var collectionStatuses = emptyMap<String, Int>()
     @Volatile private var combinedPlaylists: List<JSONObject>? = null
     @Volatile private var includeSecondAlbum = false
+    @Volatile private var signosArtists = emptyList<String>()
     @Volatile private var unavailableFavoriteTracks = emptySet<Long>()
     @Volatile private var unreadFavoriteTitles = emptyList<String>()
     /** Lo que anuncian las fichas y los totales de más: canciones que Tidal cuenta y ya no entrega. */
@@ -128,6 +129,8 @@ class TidalTest {
                         add(favoriteAlbum(100, "Doble Vida", 2 + missingInAlbum))
                         if (includeSecondAlbum) add(favoriteAlbum(300, "Sueño Stereo", 1))
                     }))
+                    path.endsWith("/v1/albums/10") && signosArtists.isNotEmpty() -> ok(JSONObject().put("id", 10).put("title", "Signos")
+                        .put("artists", JSONArray(signosArtists.map { JSONObject().put("name", it) })).toString())
                     path.endsWith("/favorites/artists") -> ok(page(listOf(JSONObject().put("item", JSONObject().put("id", 15).put("name", "Soda Stereo")))))
                     path.endsWith("/favorites/playlists") -> ok(page(emptyList()))
                     path.endsWith("/users/7/playlists") -> ok(page(listOf(playlist("p1").put("title", "Viaje"))))
@@ -313,6 +316,23 @@ class TidalTest {
         }
         assertEquals(10_001L, api.albumTracks(100).last().id)
         assertEquals(60, api.artistAlbums(15, 60).size)
+    }
+
+    @Test fun looseTracksTakeEveryArtistFromTheirAlbum() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            signosArtists = listOf("Soda Stereo", "Andrea Álvarez", "Gustavo Cerati")
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            tidal.sync()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            assertEquals(signosArtists.joinToString("; "), library.dao.instance(sid, "1")!!.albumArtist)
+            // La ficha se lee una sola vez.
+            assertEquals(1, requests.count { it.requestUrl!!.encodedPath.endsWith("/v1/albums/10") })
+        } finally { library.db.close() }
     }
 
     @Test fun loginSyncAndLikesBothWays() = runBlocking(Dispatchers.IO) {
