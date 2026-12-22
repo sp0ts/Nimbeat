@@ -1211,6 +1211,10 @@
     <string name="ts_copy_code">Copiar código</string>
     <string name="ts_back_web">Volver al inicio de sesión web</string>
     <string name="ts_sync_every">\u0020· cada 15 min y al abrir la app</string>
+    <string name="ts_sync_incomplete">Sincronización incompleta</string>
+    <string name="ts_not_synced">Elementos no sincronizados (%1$d)</string>
+    <string name="ts_show_list">Mostrar lista</string>
+    <string name="ts_hide_list">Ocultar lista</string>
     <string name="ts_quality_wifi_body">La más alta que tenga la canción, hasta este límite.</string>
     <string name="ts_quality_code_max">\u0020Con la cuenta conectada por código, el máximo es calidad CD.</string>
     <string name="ts_dot_waiting">\u0020· esperando conexión</string>
@@ -1422,6 +1426,9 @@
     <string name="info_lyrics">Letra</string>
     <string name="info_format">Formato</string>
     <string name="info_bitrate">Tasa de bits</string>
+    <string name="info_average_bitrate">Tasa media</string>
+    <string name="info_requested_quality">Calidad solicitada</string>
+    <string name="info_received_format">Formato recibido</string>
     <string name="info_size">Tamaño</string>
     <string name="info_path">Ruta</string>
     <string name="info_tidal_streaming">Streaming de Tidal</string>

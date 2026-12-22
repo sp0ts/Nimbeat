@@ -272,6 +272,12 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             if (ids.isNotEmpty()) actions.play(ids, 0, true)
         }
     }
+    val tidalInfoId = infoFor?.takeIf { d -> d.copies.any { it.tidalQuality != null } }?.track?.id
+    LaunchedEffect(tidalInfoId) {
+        if (tidalInfoId != null) library.songDetailsChanges(tidalInfoId).collect { details ->
+            if (infoFor?.track?.id == tidalInfoId) infoFor = details
+        }
+    }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
     LaunchedEffect(Unit) {
         val (ids, i, at) = player.savedSession() ?: return@LaunchedEffect
@@ -306,7 +312,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         SetupWizard(library, player, ui, onAddSources = { ui.hideSetup(); nav.openSettings(SettingsPage.Sources) })
         return
     }
-    CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui)) {
+    CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui), LocalTidalLibrary provides library) {
     AmbientBackground(Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.

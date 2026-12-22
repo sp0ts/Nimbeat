@@ -28,6 +28,7 @@ import app.nimbeat.library.SongDetails
 import app.nimbeat.library.db.LyricsSource
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.tidal.TTrack
+import app.nimbeat.library.tidal.TidalQuality
 import app.nimbeat.player.Player
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,14 +109,25 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
             modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Nb.accent).padding(horizontal = 6.dp, vertical = 2.dp))
         c.analysis?.takeIf { it.mqa >= 2 }?.let { a -> AnalysisTag(mqa = true, studio = a.mqaStudio) }
     }
-    qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
-        Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
+    if (c.sourceKind == SourceKind.TIDAL) {
+        val audio = c.tidalQuality?.actual
+        InfoRow(str(R.string.info_requested_quality), c.tidalQuality?.requested?.let(TidalQuality::label))
+        InfoRow(str(R.string.info_received_format), audio?.codec)
+        InfoRow(str(R.string.step_rate), audio?.sampleRate?.takeIf { it > 0 }?.let(::rate))
+        InfoRow("Bits", audio?.bitDepth?.takeIf { it > 0 }?.let { "$it bit" })
+        InfoRow(str(R.string.info_average_bitrate), audio?.averageKbps?.takeIf { it > 0 }?.let {
+            if (audio.estimatedAverage) "≈$it kbps" else "$it kbps"
+        })
+    } else {
+        qualityOf(i.sampleRate, i.bitDepth, i.format in listOf("DSF", "DFF"), i.format, i.bitrateKbps)?.let { q ->
+            Row(Modifier.padding(vertical = 2.dp)) { SongQuality(q) }
+        }
+        InfoRow(str(R.string.info_format), listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
+        InfoRow(str(R.string.step_rate), i.sampleRate.takeIf { it > 0 }?.let(::rate))
+        InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
+        InfoRow(str(R.string.info_bitrate), i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
+        InfoRow(str(R.string.info_size), i.size.takeIf { it > 0 }?.let(::bytes))
     }
-    InfoRow(str(R.string.info_format), listOfNotNull(i.format.ifBlank { null }, channels(i.channels)).joinToString(" · "))
-    InfoRow(str(R.string.step_rate), i.sampleRate.takeIf { it > 0 }?.let(::rate))
-    InfoRow("Bits", i.bitDepth.takeIf { it > 0 }?.let { if (i.format in listOf("DSF", "DFF")) "1 (DSD)" else "$it bit" })
-    InfoRow(str(R.string.info_bitrate), i.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" })
-    InfoRow(str(R.string.info_size), i.size.takeIf { it > 0 }?.let(::bytes))
     c.analysis?.takeIf { it.mqa >= 2 }?.let { a ->
         InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) str(R.string.info_mqa_original, rate(a.mqaRate)) else ""))
     }

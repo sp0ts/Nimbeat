@@ -17,6 +17,7 @@ import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.db.OfflineEntity
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.TidalQualityRef
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.library.dropbox.DropboxAccount
 import app.nimbeat.library.dropbox.DropboxConnector
@@ -34,6 +35,8 @@ import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.AudioTagReader
 import app.nimbeat.library.tidal.Tidal
 import app.nimbeat.library.tidal.TidalKeys
+import app.nimbeat.library.tidal.TidalAudioFormat
+import app.nimbeat.library.tidal.TidalStreamQuality
 import app.nimbeat.library.net.NetAddress
 import app.nimbeat.library.net.Network
 import app.nimbeat.library.server.PlexServer
@@ -47,6 +50,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -81,6 +88,7 @@ data class CopyDetails(
     val offlineNote: String = "",
     /** Color estable de la fuente (D-175). */
     val colorIndex: Int = -1,
+    val tidalQuality: TidalStreamQuality? = null,
 )
 
 /** Cómo se describe una descarga: la calidad y, si se convirtió, el formato en que quedó. */
@@ -770,11 +778,24 @@ class Library(
         val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
-            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex)
+            val quality = if (s.kind == SourceKind.TIDAL) tidal.audioFor(TidalQualityRef(i.sourceId, i.location, i.rev)) else null
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex, quality)
         }
         val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
         SongDetails(t, copies, lyrics)
     }
+
+    fun songDetailsChanges(trackId: Long): Flow<SongDetails?> = tidal.audioQualityChanges.map { songDetails(trackId) }
+
+    fun tidalSongAudio(trackId: Long) = tidalAudio(dao.tidalFormatsOfTrack(trackId))
+    fun tidalAlbumAudio(albumId: Long) = tidalAudio(dao.tidalFormatsOfAlbum(albumId))
+
+    private fun tidalAudio(refs: Flow<List<TidalQualityRef>>): Flow<TidalAudioFormat?> =
+        combine(refs.distinctUntilChanged(), tidal.audioQualityChanges) { copies, (quality) ->
+            copies.asSequence().mapNotNull { tidal.audioFor(it, quality).actual }.filter { it.codec.isNotEmpty() }
+                .maxWithOrNull(compareBy<TidalAudioFormat> { app.nimbeat.library.tidal.TidalQuality.rank(it.quality) }
+                    .thenBy { it.bitDepth }.thenBy { it.sampleRate })
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>, policyOf: (TrackEntity) -> CopyPolicy = { CopyPolicy() }): List<Playable> = withContext(Dispatchers.IO) {
         val sources = dao.sources().associateBy { it.id }

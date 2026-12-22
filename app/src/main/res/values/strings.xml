@@ -1211,6 +1211,10 @@
     <string name="ts_copy_code">Copy code</string>
     <string name="ts_back_web">Back to web sign-in</string>
     <string name="ts_sync_every">\u0020· every 15 min and when the app opens</string>
+    <string name="ts_sync_incomplete">Sync incomplete</string>
+    <string name="ts_not_synced">Items not synced (%1$d)</string>
+    <string name="ts_show_list">Show list</string>
+    <string name="ts_hide_list">Hide list</string>
     <string name="ts_quality_wifi_body">The highest the song has, up to this limit.</string>
     <string name="ts_quality_code_max">\u0020With the account connected by code, the maximum is CD quality.</string>
     <string name="ts_dot_waiting">\u0020· waiting for connection</string>
@@ -1422,6 +1426,9 @@
     <string name="info_lyrics">Lyrics</string>
     <string name="info_format">Format</string>
     <string name="info_bitrate">Bit rate</string>
+    <string name="info_average_bitrate">Average bit rate</string>
+    <string name="info_requested_quality">Requested quality</string>
+    <string name="info_received_format">Received format</string>
     <string name="info_size">Size</string>
     <string name="info_path">Path</string>
     <string name="info_tidal_streaming">Tidal streaming</string>

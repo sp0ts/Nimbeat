@@ -76,6 +76,7 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
     var preferTidal by remember { mutableStateOf(tidal.preferTidal) }
     var confirm by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
+    var showSyncIssues by remember { mutableStateOf(false) }
     val qualities = listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
     val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
     SubPage("Tidal", onBack, subtitle = str(R.string.ts_intro), subtitleUnderHeader = true) {
@@ -106,7 +107,9 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
                             Text(if (s.hiRes) str(R.string.ts_web_login) else str(R.string.ts_code_login), fontSize = 12.sp, color = Nb.muted)
                         }
                     }
-                    Text(syncLabel(s) + if (!s.syncing) str(R.string.ts_sync_every) else "", fontSize = 13.sp, color = if (s.error != null) Nb.warn else Nb.soft)
+                    val syncStatus = if (!s.syncing && s.syncIssues.isNotEmpty()) str(R.string.ts_sync_incomplete) else syncLabel(s)
+                    Text(syncStatus + if (!s.syncing) str(R.string.ts_sync_every) else "", fontSize = 13.sp,
+                        color = if (s.error != null || s.syncIssues.isNotEmpty()) Nb.warn else Nb.soft)
                     s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
                     if (s.syncing) ThinProgress(null, color = Nb.tidal)
                     Actions {
@@ -114,6 +117,20 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
                         if (!s.hiRes && tidal.pkceAvailable) TextAction(str(R.string.ts_upgrade_hires), onLogin)
                         TextAction(str(R.string.ts_sign_out), { tidal.logout() }, color = Nb.soft)
                     }
+                }
+            }
+        }
+        if (s.syncIssues.isNotEmpty()) {
+            item {
+                OptionCard(str(R.string.ts_not_synced, s.syncIssues.size), null) {
+                    TextAction(str(if (showSyncIssues) R.string.ts_hide_list else R.string.ts_show_list), { showSyncIssues = !showSyncIssues })
+                }
+            }
+            if (showSyncIssues) items(s.syncIssues.size) { index ->
+                val issue = s.syncIssues[index]
+                NbCard(spacing = 4.dp, padding = 12.dp) {
+                    Text(issue.name, fontSize = 14.sp, color = Nb.text)
+                    Text("${issue.kind} · ${issue.reason}", fontSize = 12.sp, color = Nb.warn)
                 }
             }
         }

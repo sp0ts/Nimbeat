@@ -40,3 +40,10 @@ Aprobado por revisión GPT tras una corrección de playlists incompletas en cach
 | F2-T2 ejecución, pruebas y revisión | GPT | 3 | Sin datos |
 
 Diez invocaciones de subagentes GPT. Ninguna de Claude. Pausa al cierre de fase.
+
+## Fase 2.1 · Sincronización y calidad de TIDAL
+Base 638dc81 de festive. Autorizado publicar solo en claude/festive-bardeen-b65fh0 para generar el APK de GitHub Actions. No modificar main ni fusionar el PR.
+- F2.1-T1 permite continuar tras un elemento ausente, recuperar un álbum por items y ver la lista en Ajustes. Aísla datos por cuenta y recupera el corazón si la canción vuelve a estar disponible.
+- F2.1-T2 separa las mediciones por variante y revisión. Las tasas estimadas se marcan con ≈. La caché temporal de audio anterior se repuebla al reproducir. Sin migración de Room.
+- Revisión independiente aprobada tras corregir el aislamiento de cuenta, los favoritos recuperados y la caché sin metadatos. La primera ejecución de corrección de tidal_21 se interrumpió por límite de uso y se reanudó con el mismo agente. Ver revisiones/F2.1-modelos.md. Consumo de tokens por tarea no disponible.
+- Compilaron app, biblioteca y pruebas Kotlin en una comprobación local sin CMake. Pasaron 16 pruebas JVM aisladas y cinco casos de lectura simulada del álbum 196559653. La integración Android y el APK se verifican en Actions. Falta comprobar la cuenta real en el dispositivo.

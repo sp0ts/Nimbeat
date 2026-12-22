@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -172,6 +173,8 @@ internal object LibraryJump {
     const val ADDED = "added"
     var view by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
+
+internal val LocalTidalLibrary = compositionLocalOf<Library?> { null }
 
 private enum class Tab(@androidx.annotation.StringRes val label: Int) { ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), PLAYLISTS(R.string.lib_playlists), FOLDERS(R.string.lib_folders) }
 
@@ -702,7 +705,7 @@ internal fun rememberOnline(): Boolean {
 
 @Composable
 internal fun AlbumTile(a: AlbumRow, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val quality = qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val quality = albumQuality(a)
     val kindList = ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }
     val colors = kindList.map { kindColor(it) }
     val subtitle = a.artist + (quality?.detail?.takeIf { it.isNotBlank() }?.replace(",", ".")?.let { " · $it" } ?: "")
@@ -718,6 +721,14 @@ internal fun AlbumTile(a: AlbumRow, modifier: Modifier = Modifier, onClick: () -
                 }
             })
     }
+}
+
+@Composable
+internal fun albumQuality(a: AlbumRow): Quality? {
+    if (a.kinds != SourceKind.TIDAL) return qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val library = LocalTidalLibrary.current ?: return null
+    val audio by remember(library, a.id) { library.tidalAlbumAudio(a.id) }.collectAsState(null)
+    return audio?.badge(cover = true)
 }
 
 @Composable
@@ -750,7 +761,12 @@ private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.
 @Composable
 internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, number: Boolean = false,
                       artPath: String? = null, copyColors: List<Color> = emptyList(), lookup: Boolean = false, onClick: () -> Unit) {
-    val q = qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
+    val library = LocalTidalLibrary.current
+    val q = if (s.tidalOnly && library != null) {
+        val audio by remember(library, s.id) { library.tidalSongAudio(s.id) }.collectAsState(null)
+        // Con portada el formato va aparte: aquí solo la calidad, para no repetirlo.
+        audio?.badge(cover = artPath != null)
+    } else if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     val sub = if (artPath != null) listOf(s.artist, listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" "))
         .filter { it.isNotBlank() }.joinToString(" · ") else if (showAlbum) "${s.artist} · ${s.album}" else s.artist
     SongLineView(

@@ -454,7 +454,7 @@ private fun searchSongRow(t: app.nimbeat.library.db.TrackEntity, a: app.nimbeat.
 
 @Composable
 private fun SearchAlbumResult(a: app.nimbeat.library.db.AlbumRow, onClick: () -> Unit) {
-    val q = qualityOf(a.rate, a.bits, a.dsd, a.formats, a.kbps)
+    val q = albumQuality(a)
     val sub = listOfNotNull(a.artist.takeIf { it.isNotBlank() }, a.year.takeIf { it > 0 }?.toString(), q?.detail?.replace(",", "."))
         .joinToString(" · ")
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.open_x, a.title), onClick = onClick).padding(vertical = 6.dp),

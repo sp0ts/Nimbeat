@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
+import app.nimbeat.library.tidal.TidalAudioFormat
 import java.util.Locale
 
 /**
@@ -40,7 +41,7 @@ import java.util.Locale
  * (más de 16 bits o más de 48 kHz); si un álbum mezcla calidades, cuenta la más alta.
  */
 internal data class Quality(val tier: Tier, val format: String, val detail: String) {
-    enum class Tier(val label: String) { HIRES("HI-RES"), DSD("DSD"), CD("CD"), LOSSY("") }
+    enum class Tier(val label: String) { HIRES("HI-RES"), DSD("DSD"), CD("CD"), LOSSY(""), UNCLASSIFIED("") }
 }
 
 /** Orden para elegir el formato que se muestra cuando hay copias en varios. */
@@ -61,6 +62,21 @@ internal fun qualityOf(rate: Int, bits: Int, dsd: Boolean, formats: String?, kbp
     }
 }
 
+internal fun TidalAudioFormat.badge(cover: Boolean = false): Quality {
+    val tier = when {
+        codec !in Library.LOSSLESS -> Quality.Tier.LOSSY
+        hiRes(sampleRate, bitDepth, false) -> Quality.Tier.HIRES
+        bitDepth > 0 && sampleRate > 0 -> Quality.Tier.CD
+        else -> Quality.Tier.UNCLASSIFIED
+    }
+    val detail = listOfNotNull(
+        codec.takeIf { !cover && tier.label.isNotEmpty() },
+        if (sampleRate > 0) qualityLabel(sampleRate, bitDepth, false) else bitDepth.takeIf { it > 0 }?.let { "$it bit" },
+        averageKbps.takeIf { it > 0 && !cover }?.let { if (estimatedAverage) "≈$it kbps" else "$it kbps" },
+    ).joinToString(" · ")
+    return Quality(tier, codec, detail)
+}
+
 private val GoldTop = Color(0xFFF6DD92)
 private val GoldBottom = Color(0xFFC9963A)
 private val Dsd = Color(0xFFB9A3E8)
@@ -73,21 +89,21 @@ internal fun Quality.Tier.color(): Color = when (this) {
     Quality.Tier.HIRES -> Color(0xFFE8C26A)
     Quality.Tier.DSD -> Dsd
     Quality.Tier.CD -> Color(0xFFD5DBE4)
-    Quality.Tier.LOSSY -> Lossy
+    Quality.Tier.LOSSY, Quality.Tier.UNCLASSIFIED -> Lossy
 }
 
 private fun Quality.Tier.icon(): ImageVector? = when (this) {
     Quality.Tier.HIRES -> LineIcons.HiRes
     Quality.Tier.DSD -> LineIcons.DsdBars
     Quality.Tier.CD -> LineIcons.Disc
-    Quality.Tier.LOSSY -> null
+    Quality.Tier.LOSSY, Quality.Tier.UNCLASSIFIED -> null
 }
 
 private fun Quality.Tier.fill(): Brush = when (this) {
     Quality.Tier.HIRES -> Brush.linearGradient(listOf(GoldTop, GoldBottom))
     Quality.Tier.DSD -> SolidColor(Dsd)
     Quality.Tier.CD -> SolidColor(Silver.copy(alpha = .94f))
-    Quality.Tier.LOSSY -> SolidColor(Color(0xFF2A2535))
+    Quality.Tier.LOSSY, Quality.Tier.UNCLASSIFIED -> SolidColor(Color(0xFF2A2535))
 }
 
 private fun Quality.spoken() = listOf(if (tier == Quality.Tier.LOSSY) str(R.string.qb_lossy) else tier.label.lowercase(Locale.ROOT).replace("hi-res", "Hi-Res"), format, detail)
@@ -97,12 +113,12 @@ private fun Quality.spoken() = listOf(if (tier == Quality.Tier.LOSSY) str(R.stri
 @Composable
 internal fun QualityTag(q: Quality, height: Dp = 20.dp) {
     val icon = q.tier.icon()
-    val label = if (q.tier == Quality.Tier.LOSSY) q.format else q.tier.label
+    val label = q.tier.label.ifEmpty { q.format }
     Row(
         Modifier.height(height).clip(RoundedCornerShape(6.dp)).background(q.tier.fill()).padding(start = 5.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        val ink = if (q.tier == Quality.Tier.LOSSY) Color(0xFFB7AEC7) else Ink
+        val ink = if (q.tier.label.isEmpty()) Color(0xFFB7AEC7) else Ink
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(height * .6f)) }
         val size = (height.value * .46f).sp
         Text(label, fontSize = size, lineHeight = size, fontWeight = FontWeight.ExtraBold, letterSpacing = .5.sp, color = ink, maxLines = 1,
@@ -118,7 +134,7 @@ internal fun QualityTag(q: Quality, height: Dp = 20.dp) {
 internal fun BoxScope.CoverBadges(q: Quality?, compact: Boolean = false) {
     q ?: return
     Box(Modifier.matchParentSize().semantics { contentDescription = q.spoken() })
-    if (q.tier != Quality.Tier.LOSSY) {
+    if (q.tier.label.isNotEmpty()) {
         Box(Modifier.align(Alignment.TopStart).padding(if (compact) 6.dp else 8.dp).shadow(3.dp, RoundedCornerShape(6.dp))) {
             QualityTag(q, if (compact) 18.dp else 22.dp)
         }
@@ -157,6 +173,6 @@ internal fun SongQuality(q: Quality, mqa: Boolean = false) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         QualityTag(q, 18.dp)
         AnalysisTag(mqa, 18.dp)
-        if (q.tier != Quality.Tier.LOSSY || q.detail.isNotEmpty()) Text(q.detail, fontFamily = Mono, fontSize = 10.sp, color = Nb.soft, maxLines = 1)
+        if (q.detail.isNotEmpty()) Text(q.detail, fontFamily = Mono, fontSize = 10.sp, color = Nb.soft, maxLines = 1)
     }
 }

@@ -29,8 +29,10 @@ data class SongRow(
     /** D-140: el análisis encontró MQA en alguna copia. */
     val mqa: Boolean = false,
     /** Tiene copia en una nube propia (se puede descargar; Tidal no) y si alguna ya está descargada (D-144). */
-    val cloud: Boolean = false, val offline: Boolean = false,
+    val cloud: Boolean = false, val offline: Boolean = false, val tidalOnly: Boolean = false,
 )
+
+data class TidalQualityRef(val sourceId: Long, val location: String, val rev: String)
 
 /** Una copia por revisar si es MQA (D-145). */
 data class MqaCandidate(val id: Long, val uri: String, val rev: String, val size: Long, val bitrateKbps: Int, val kind: String)
@@ -40,20 +42,27 @@ data class SourceFolder(val sourceId: Long, val folder: String)
 data class FolderArt(val sourceId: Long, val folder: String, val artPath: String)
 data class AlbumPlay(val albumId: Long, val lastPlayed: Long)
 
+// En una fila mixta, los datos del archivo propio no se combinan con los anuncios del catálogo de Tidal.
+private const val COPY_QUALITY = """
+    COALESCE(MAX(CASE WHEN s.kind != 'TIDAL' THEN i.sampleRate END), MAX(i.sampleRate)) AS rate,
+    COALESCE(MAX(CASE WHEN s.kind != 'TIDAL' THEN i.bitDepth END), MAX(i.bitDepth)) AS bits,
+    MAX(i.format IN ('DSF', 'DFF')) AS dsd,
+    COALESCE(GROUP_CONCAT(DISTINCT CASE WHEN s.kind != 'TIDAL' THEN i.format END), GROUP_CONCAT(DISTINCT i.format)) AS formats,
+    COALESCE(MAX(CASE WHEN s.kind != 'TIDAL' THEN i.bitrateKbps END), MAX(i.bitrateKbps)) AS kbps"""
+
 /** Columnas de [AlbumRow]: álbum + canciones + copias (+ descargas vigentes). Termina en el FROM: falta WHERE/GROUP BY. */
 const val ALBUM_SELECT = """SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id) AS tracks,
-    MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
-    GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
+    $COPY_QUALITY,
     MAX(s.kind = 'LOCAL') AS onPhone, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS inCloud, MAX(s.kind = 'TIDAL') AS inTidal, GROUP_CONCAT(DISTINCT s.kind) AS kinds, MIN(i.scannedAt) AS addedAt,
     COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END) AS offlineTracks
     FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev"""
 
 const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs,
-    MAX(i.sampleRate) AS rate, MAX(i.bitDepth) AS bits, MAX(i.format IN ('DSF', 'DFF')) AS dsd,
-    GROUP_CONCAT(DISTINCT i.format) AS formats, MAX(i.bitrateKbps) AS kbps,
+    $COPY_QUALITY,
     MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL) AS available, MIN(i.scannedAt) AS addedAt,
-    MAX(COALESCE(an.mqa, 0) >= 2) AS mqa, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS cloud, MAX(o.instanceId IS NOT NULL) AS offline
+    MAX(COALESCE(an.mqa, 0) >= 2) AS mqa, MAX(s.kind NOT IN ('LOCAL', 'TIDAL')) AS cloud, MAX(o.instanceId IS NOT NULL) AS offline,
+    MIN(s.kind = 'TIDAL') AS tidalOnly
     FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
     LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
     LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev"""
@@ -449,8 +458,13 @@ interface LibraryDao {
     /** La pista de Tidal de una canción, si tiene copia en Tidal. */
     @Query("SELECT i.location FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = :trackId AND s.kind = 'TIDAL' LIMIT 1")
     fun tidalLocationOf(trackId: Long): String?
-    @Query("UPDATE instances SET sampleRate = :rate, bitDepth = :bits WHERE sourceId = :sourceId AND location = :location")
-    fun setTidalFormat(sourceId: Long, location: String, rate: Int, bits: Int)
+    @Query("""SELECT i.sourceId, i.location, i.rev FROM instances i JOIN sources s ON s.id = i.sourceId
+        WHERE i.trackId = :trackId AND s.kind = 'TIDAL'""")
+    fun tidalFormatsOfTrack(trackId: Long): Flow<List<TidalQualityRef>>
+
+    @Query("""SELECT i.sourceId, i.location, i.rev FROM tracks t JOIN instances i ON i.trackId = t.id
+        JOIN sources s ON s.id = i.sourceId WHERE t.albumId = :albumId AND s.kind = 'TIDAL'""")
+    fun tidalFormatsOfAlbum(albumId: Long): Flow<List<TidalQualityRef>>
 
     // ------------------------------------------------------------------ letras (D-133)
 
