@@ -297,7 +297,7 @@ class ServersTest {
         assertEquals(44100, inst[0].sampleRate); assertEquals(16, inst[0].bitDepth); assertEquals(1000, inst[0].bitrateKbps)
         assertEquals(200_000L, inst[0].durationMs)
         assertEquals("mb-j1", inst[0].mbRecording)
-        assertEquals(THREE.joinToString("; "), inst[0].albumArtist)   // no solo "AlbumArtist" (D-170)
+        assertEquals(THREE.joinToString("; "), inst[0].albumArtist)   // no solo "AlbumArtist" (D-200)
         assertEquals(1988, inst[0].year)
         val p = library.dao.playlistsByOrigin(PlaylistOrigin.SERVER_SYNC).single()
         assertEquals("Nocturna", p.name)
