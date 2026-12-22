@@ -651,12 +651,17 @@ class FidelityShotsTest {
             step("$prefix-01-home-idle") {
                 compose.runOnUiThread { shown = Player(compose.activity) }
                 waitFor { compose.onAllNodesWithText("track 2 of 10", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 300)
             }
             step("$prefix-01-home-error") {
                 compose.runOnUiThread { shown = player }
                 val nas = seeded.sources.getValue("nas")
                 Thread { dao.updateSource(dao.source(nas)!!.copy(lastError = "Can't reach nas.local. Check that it is on and on the same network.")) }.apply { start(); join() }
                 waitFor { compose.onAllNodesWithText("4 of 5 sources up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                // El estado llega antes que los álbumes: sin esto, a veces salía el esqueleto de carga.
+                waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 300)
             }
             step("$prefix-01-home-empty") {
                 compose.runOnUiThread { shown = Player(compose.activity) }
