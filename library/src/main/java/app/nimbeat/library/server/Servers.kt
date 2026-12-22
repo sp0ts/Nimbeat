@@ -157,7 +157,7 @@ class Servers internal constructor(
         }
         report(ScanState(ScanState.Phase.READING, done = 0, total = known.size))
         val completed = runCatching { api.completeFormats(known) }.getOrDefault(known)
-        // Plex da un solo nombre como artista del álbum: los demás están en las etiquetas del archivo (D-170).
+        // Plex da un solo nombre como artista del álbum: los demás están en las etiquetas del archivo (D-200).
         val tracks = if (api is PlexApi) albumArtistsFromFiles(s, api, completed, existing) else completed
         val changed = apply(s, tracks, existing) { done -> report(ScanState(ScanState.Phase.READING, done = done, total = tracks.size)) }
         val lists = runCatching { mirrorPlaylists(s, api) }.getOrElse { if (it is CancellationException) throw it; 0 }

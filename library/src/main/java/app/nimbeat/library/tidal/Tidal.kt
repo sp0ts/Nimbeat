@@ -639,7 +639,7 @@ class Tidal internal constructor(
     }
 
     /**
-     * Todos los artistas de cada álbum (D-170). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
+     * Todos los artistas de cada álbum (D-200). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
      * álbum una vez y se guarda. El que no se pueda leer queda para la próxima vez.
      */
     private suspend fun albumArtists(ids: List<Long>): Map<Long, String> {
