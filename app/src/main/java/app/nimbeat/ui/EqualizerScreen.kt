@@ -196,7 +196,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
     fun setPreset(n: Eq.Preset) = set(s.copy(preset = n))
     val modified = (Eq.BUILT_IN + player.userPresets).firstOrNull { it.name == s.base }?.let { it != p } ?: false
 
-    SubPage(str(R.string.equalizer), onBack, step = "06", subtitle = str(R.string.eq_subtitle, player.dspOutputName())) {
+    SubPage(str(R.string.equalizer), onBack, subtitle = str(R.string.eq_subtitle, player.dspOutputName())) {
         item {
             val stateLabel = if (s.eqOn) if (modified) str(R.string.eq_modified, Eq.label(p.name)) else Eq.label(p.name) else str(R.string.eq_off_intact)
             app.nimbeat.ui.components.GlassGroup {

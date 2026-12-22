@@ -57,36 +57,28 @@ import app.nimbeat.library.db.OfflineUsage
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.SourceRow
 import app.nimbeat.library.dropbox.DropboxAccount
+import androidx.compose.ui.layout.layout
 import app.nimbeat.library.dropbox.DropboxConnector
 import app.nimbeat.library.dropbox.DropboxFolderListing
 import app.nimbeat.library.dropbox.DropboxSource
 import app.nimbeat.library.scan.ScanState
 
-/** Cuerpo de un submenú con su cabecera y el relleno de la maqueta. */
+/** Cuerpo de una página de Ajustes: su cabecera y los bloques separados 14. */
 @Composable
 internal fun SubPage(
-    title: String, onBack: () -> Unit, step: String? = null, stepColor: androidx.compose.ui.graphics.Color = Nb.accent,
-    subtitle: String? = null, subtitleUnderHeader: Boolean = false, state: androidx.compose.foundation.lazy.LazyListState? = null,
+    title: String, onBack: () -> Unit, subtitle: String? = null, subtitleUnderHeader: Boolean = false,
+    state: androidx.compose.foundation.lazy.LazyListState? = null,
     action: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     LazyColumn(
         modifier.fillMaxSize(), state = state ?: androidx.compose.foundation.lazy.rememberLazyListState(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
-            Column(Modifier.padding(start = 0.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    app.nimbeat.ui.components.IconButton44(LineIcons.Back, str(R.string.back), onBack)
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, color = Nb.text,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    action?.invoke()
-                }
-                Text(if (subtitleUnderHeader && subtitle != null) subtitle else str(R.string.settings_breadcrumb), fontSize = 13.sp, color = Nb.muted,
-                    modifier = Modifier.padding(start = 8.dp, top = 2.dp))
-            }
-        }
+        // En `.scr` el primer bloque va pegado a la cabecera: se descuenta la separación de la lista.
+        item(key = "header") { Box(Modifier.layout { measurable, constraints ->
+            val header = measurable.measure(constraints)
+            layout(header.width, header.height - 14.dp.roundToPx()) { header.place(0, 0) }
+        }) { SubpageHeader(title, onBack, if (subtitleUnderHeader && subtitle != null) subtitle else str(R.string.settings_breadcrumb), action) } }
         content()
     }
 }

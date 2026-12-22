@@ -424,7 +424,7 @@ internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: So
     val loaded = rememberLoad(page.id) { library.tidal.album(page.id) to library.tidal.albumTracks(page.id) }
     val notice = rememberNotice()
     val (album, tracks) = loaded.value ?: (null to emptyList<TTrack>())
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
         item {
             CatalogHeader(library, album?.coverUrl, str(R.string.td_catalog_album), album?.title ?: page.title,
                 album?.let { a -> listOfNotNull(a.artist, a.year?.toString(), qty(R.plurals.songs, a.tracks, thousands(a.tracks)), minutes(a.durationSec)).joinToString(" · ") }.orEmpty(),
@@ -493,7 +493,7 @@ internal fun TidalArtistPage(library: Library, page: Page.TidalArtist, actions: 
     val (artist, top, albums) = loaded.value ?: Triple(null, emptyList(), emptyList())
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val full = { key: String, content: @Composable () -> Unit -> item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() } }
@@ -542,7 +542,7 @@ internal fun FollowButton(library: Library, a: TArtist, compact: Boolean = false
 internal fun TidalMixPage(library: Library, page: Page.TidalMix, actions: SongActions, back: () -> Unit) {
     val loaded = rememberLoad(page.id) { library.tidal.mixTracks(page.id) }
     val tracks = loaded.value.orEmpty()
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconTap(LineIcons.Back, str(R.string.back), back)

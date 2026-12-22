@@ -358,7 +358,7 @@ internal fun LyricsSearchPage(library: Library, page: LyricsPage.Search, onBack:
         error = null
         results = runCatching { library.lyrics.search(query) }.getOrElse { error = str(R.string.ly_search_failed); emptyList() }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { SubpageHeader(str(R.string.ly_search_title), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")) }
         item { SearchField(query, { query = it }, str(R.string.ly_artist_title)) }
@@ -434,7 +434,7 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
         }
     }
     val r = page.request
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubpageHeader(str(R.string.ly_edit), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · "))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(str(R.string.paste), null, { clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it } }, filled = false, modifier = Modifier.weight(1f))
@@ -482,7 +482,7 @@ internal fun LyricsSyncPage(player: Player, library: Library, page: LyricsPage.S
     val list = rememberLazyListState()
     val next = marks.size
     LaunchedEffect(next) { if (lines.isNotEmpty()) list.centerOn(next.coerceAtMost(lines.lastIndex)) }
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SubpageHeader(str(R.string.ly_sync_by_hand), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · "))
         if (!sameSong) Banner(str(R.string.ly_other_song, r.title))
         NbCard(padding = 12.dp, spacing = 4.dp, color = Nb.surface2) {
@@ -552,7 +552,7 @@ internal fun LyricsSettingsPage(library: Library, onBack: () -> Unit) {
     val tidalOn = library.tidal.state.collectAsState().value.connected
     var confirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SubpageHeader(str(R.string.panel_lyrics), onBack, subtitle = str(R.string.ly_where)) }
         item {

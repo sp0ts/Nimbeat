@@ -367,7 +367,7 @@ class AppScreensTest {
 
         // Inicio y Biblioteca
         see("Tu biblioteca")
-        see("Fuentes ›")
+        see("Fuentes")
         scrollTo("Agregados recientemente")
         scrollTo("Para redescubrir")
         shot("00-inicio")

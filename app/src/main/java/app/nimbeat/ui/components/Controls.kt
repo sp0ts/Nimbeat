@@ -1,5 +1,18 @@
 package app.nimbeat.ui.components
 
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.R
+import app.nimbeat.ui.nbShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -52,15 +64,10 @@ import androidx.compose.ui.unit.sp
 import app.nimbeat.ui.ArtImage
 import app.nimbeat.ui.LineIcons
 import app.nimbeat.ui.Nb
-import app.nimbeat.ui.NbShadow
 import app.nimbeat.ui.NbShadows
 import app.nimbeat.ui.NbType
 import app.nimbeat.ui.TransportIcons
 import app.nimbeat.ui.UiFont
-
-@Composable
-internal fun Modifier.nbShadow(spec: NbShadow, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    shadow(elevation = spec.blur, shape = shape, clip = false, ambientColor = spec.color, spotColor = spec.color)
 
 private val ButtonShape = RoundedCornerShape(22.dp)
 
@@ -75,9 +82,10 @@ private fun ButtonSurface(
     val surface = if (filled) Modifier.background(Nb.primary, shape)
     else Modifier.background(Nb.glass, shape).border(1.dp, Nb.line, shape)
     val fg = if (filled) Nb.onPrimary else Nb.ink
+    // El borde del secundario ocupa 1 dp, como en CSS.
     val surfaceModifier = modifier.heightIn(min = h).clip(shape).then(surface)
         .clickable(enabled = enabled, role = role, onClick = onClick)
-        .padding(horizontal = if (small) 14.dp else 18.dp)
+        .padding(horizontal = (if (small) 14.dp else 18.dp) + (if (filled) 0.dp else 1.dp))
     Row(
         surfaceModifier,
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
@@ -108,11 +116,15 @@ fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 
 /** Enlace de texto (`.lnk`): 13,5 Bold, altura táctil 44. */
 @Composable
-fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Nb.ink, enabled: Boolean = true) {
-    Box(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center) {
-        Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Bold), color = if (enabled) color else Nb.muted, maxLines = 1)
+fun TextLink(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Nb.ink, enabled: Boolean = true,
+    trailing: ImageVector? = null,
+) {
+    val fg = if (enabled) color else Nb.muted
+    Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Text(text, style = NbType.chip, color = fg, maxLines = 1)
+        if (trailing != null) Icon(trailing, null, tint = fg, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -137,9 +149,9 @@ fun Chip(
         else -> Modifier.border(1.dp, Nb.glassLine, shape)
     }
     Row(
-        modifier.heightIn(min = 44.dp).clip(shape).background(bg, shape).then(border)
+        modifier.heightIn(min = 40.dp).clip(shape).background(bg, shape).then(border)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { this.selected = selected }.padding(horizontal = 13.dp),
+            .semantics { this.selected = selected }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (dotColor != null) Box(Modifier.size(9.dp).background(dotColor, CircleShape))
@@ -160,7 +172,7 @@ fun SourceChips(modifier: Modifier = Modifier, content: @Composable RowScope.() 
 @Composable
 fun SegmentedPill(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(24.dp)
-    Row(modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).horizontalScroll(rememberScrollState())
+    Row(modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp).horizontalScroll(rememberScrollState())
         .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         options.forEachIndexed { i, label ->
             val on = i == selected
@@ -181,7 +193,7 @@ fun SearchField(
 ) {
     val shape = RoundedCornerShape(24.dp)
     Row(modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
-        .padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        .padding(start = 15.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(LineIcons.Search, null, tint = Nb.muted, modifier = Modifier.size(20.dp))
         BasicTextField(value, onValueChange, modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 16.sp, lineHeight = 22.sp, color = Nb.ink),
@@ -214,7 +226,32 @@ fun CopyDots(colors: List<Color>, modifier: Modifier = Modifier, label: String? 
     }
 }
 
-/** Portada de álbum (`.alb`/`.cv`): radio 16 con sombra, insignia abajo-izquierda y play blanco de 44 opcional. */
+/** Botón de reproducir sobre una portada (`.pbtn`): 44, blanco al 92 %, con sombra. */
+@Composable
+private fun CoverPlayButton(title: String, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    Box(modifier.padding(8.dp).size(44.dp).nbShadow(NbShadows.play, CircleShape).clip(CircleShape)
+        .background(Color.White.copy(alpha = .92f)).clickable(role = Role.Button, onClick = onPlay),
+        contentAlignment = Alignment.Center) {
+        Icon(TransportIcons.Play, stringResource(R.string.play_item, title), tint = Color(0xFF1B1418), modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Álbum de un estante de Inicio (`.shelf > *`): portada de 120 sin sombra, con su botón de reproducir. */
+@Composable
+fun ShelfTile(artPath: String?, title: String, subtitle: String, onClick: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.width(120.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.size(120.dp)) {
+            ArtImage(artPath, Modifier.matchParentSize(), corner = 16.dp)
+            CoverPlayButton(title, onPlay, Modifier.align(Alignment.BottomEnd))
+        }
+        Column(Modifier.heightIn(min = 44.dp).padding(top = 4.dp)) {
+            Text(title, style = NbType.shelfTitle, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = NbType.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Portada de álbum en cuadrícula (`.alb`): radio 16 con sombra, insignia abajo-izquierda, título 14 y detalle 12,5. */
 @Composable
 fun CoverTile(
     artPath: String?, title: String, modifier: Modifier = Modifier, subtitle: String? = null, coverSize: Dp = 120.dp,
@@ -222,33 +259,40 @@ fun CoverTile(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.width(coverSize).then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick) else Modifier),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier.width(coverSize).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Box(Modifier.size(coverSize).nbShadow(NbShadows.tile, shape).clip(shape)) {
             ArtImage(artPath, Modifier.matchParentSize(), corner = 16.dp)
             if (badge != null) QualityBadge(badge, Modifier.align(Alignment.BottomStart).padding(8.dp))
-            if (showPlay) Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp).clip(CircleShape)
-                .background(Color.White.copy(alpha = .92f)).clickable(role = Role.Button, onClick = onPlay ?: {}),
-                contentAlignment = Alignment.Center) {
-                Icon(TransportIcons.Play, "Play $title", tint = Color(0xFF1B1418), modifier = Modifier.size(18.dp))
-            }
+            if (showPlay) CoverPlayButton(title, onPlay ?: {}, Modifier.align(Alignment.BottomEnd))
         }
-        Text(title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = NbType.coverTitle, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp))
+        if (subtitle != null) Text(subtitle, style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         footer?.invoke()
     }
 }
 
 enum class StatusTone { Ok, Warn, Scan, Bad }
 
-/** Línea de estado (`.status`): punto de 8 y texto de 13,5 SemiBold. */
+/** Línea de estado (`.status`): punto de 8 y texto de 13,5 SemiBold. Mientras se actualiza, el punto late (1,4 s). */
 @Composable
 fun StatusLine(text: String, modifier: Modifier = Modifier, tone: StatusTone = StatusTone.Ok) {
     val dot = when (tone) { StatusTone.Ok -> Nb.good; StatusTone.Warn -> Nb.warn; StatusTone.Scan -> Nb.ink; StatusTone.Bad -> Nb.danger }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.size(8.dp).background(dot, CircleShape))
-        Text(text, color = Nb.muted, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.size(8.dp).then(if (tone == StatusTone.Scan) Modifier.pulse() else Modifier).background(dot, CircleShape))
+        Text(text, style = NbType.status, color = Nb.muted)
     }
+}
+
+/** `nbpulse`: la opacidad baja a 0,25 y vuelve. Se queda quieto con «reducir movimiento». */
+@Composable
+private fun Modifier.pulse(): Modifier {
+    val context = LocalContext.current
+    if (remember(context) { reduceMotion(context) }) return this
+    val alpha by rememberInfiniteTransition(label = "status-pulse").animateFloat(1f, 0.25f,
+        infiniteRepeatable(tween(700, easing = EaseInOut), RepeatMode.Reverse), label = "status-pulse-alpha")
+    return graphicsLayer { this.alpha = alpha }
 }
 
 enum class PillTone { Ok, Warn, Bad, Neutral }
@@ -258,6 +302,6 @@ enum class PillTone { Ok, Warn, Bad, Neutral }
 fun Pill(text: String, modifier: Modifier = Modifier, tone: PillTone = PillTone.Ok) {
     val fg = when (tone) { PillTone.Ok -> Nb.good; PillTone.Warn -> Nb.warn; PillTone.Bad -> Nb.danger; PillTone.Neutral -> Nb.muted }
     val bg = when (tone) { PillTone.Ok -> Nb.okBg; PillTone.Warn -> Nb.warnBg; PillTone.Bad -> Nb.badBg; PillTone.Neutral -> Nb.chip }
-    Text(text, color = fg, style = NbType.badge.copy(fontWeight = FontWeight.ExtraBold), maxLines = 1,
+    Text(text, color = fg, style = NbType.pill, maxLines = 1,
         modifier = modifier.background(bg, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
 }

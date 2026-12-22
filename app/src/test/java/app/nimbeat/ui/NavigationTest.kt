@@ -103,4 +103,20 @@ class NavigationTest {
         assertFalse(nav.outputPicker)
         assertEquals(before, nav.where())
     }
+
+    /** «See all» de Inicio: Atrás desde un álbum vuelve al estante y luego a Inicio; tocar Inicio lo cierra. */
+    @Test fun homeShelfIsPartOfHistory() {
+        val nav = Navigation()
+        nav.openShelf(HomeShelf.REDISCOVER)
+        nav.openLibrary(Page.Album(7))
+        assertEquals(MainTab.LIBRARY, nav.tab)
+        nav.back()
+        assertEquals(MainTab.HOME, nav.tab)
+        assertEquals(HomeShelf.REDISCOVER, nav.homeShelf)
+        nav.back()
+        assertEquals(null, nav.homeShelf)
+        nav.openShelf(HomeShelf.ADDED)
+        nav.select(MainTab.HOME)
+        assertEquals(null, nav.homeShelf)
+    }
 }

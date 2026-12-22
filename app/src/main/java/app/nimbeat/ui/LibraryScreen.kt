@@ -312,7 +312,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Adaptive(150.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp),
+            contentPadding = screenPadding(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
@@ -324,8 +324,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.tab_library), style = NbType.screenTitle, color = Nb.text,
-                            modifier = Modifier.semantics { heading() })
-                        Text(subtitle, style = NbType.secondary, color = Nb.muted)
+                            modifier = Modifier.semantics { heading() }.cssLineBox(NbType.screenTitle))
+                        Text(subtitle, style = NbType.sub.tabular())
                     }
                     IconButton44(LineIcons.Filter, stringResource(if (filterActive) R.string.lib_filters_on else R.string.lib_filter_sort),
                         { showFilters = true }, badge = filterActive)
@@ -473,7 +473,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                 Segmented(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] })
             }
         }
-        FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd))
+        FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd).padding(bottom = anchoredBottomSpace()))
         if (showFilters) {
             BackHandler { showFilters = false }
             Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showFilters = false }))
@@ -871,7 +871,7 @@ private fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack: 
     LaunchedEffect(showCopies) { RootModal.open = showCopies }
     DisposableEffect(Unit) { onDispose { RootModal.open = false } }
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = screenPadding(), modifier = Modifier.fillMaxSize()) {
         item { IconButton44(LineIcons.Back, str(R.string.back), onBack) }
         if (a == null) return@LazyColumn
         item {
@@ -1008,7 +1008,7 @@ private fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, a
     val loose = songs.filter { it.albumId !in own }
     val row by remember(page.id) { library.dao.artistRow(page.id) }.collectAsState(null)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        columns = GridCells.Adaptive(150.dp), contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -1101,7 +1101,7 @@ private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions
     val tracks by remember(page) { library.dao.folderTracks(page.sourceId, page.path) }.collectAsState(emptyList())
     val children = remember(folders, page.path) { childFolders(folders, page.path) }
     val ids = tracks.map { it.id }
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = screenPadding(), modifier = Modifier.fillMaxSize()) {
         item { SubpageHeader(page.title.ifEmpty { "/" }, onBack, subtitle = page.path.ifEmpty { null }) }
         items(children.size) { i ->
             val (path, files) = children[i]

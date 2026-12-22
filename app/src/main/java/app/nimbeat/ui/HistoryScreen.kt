@@ -62,7 +62,7 @@ internal fun ListeningHistoryPage(library: Library, actions: SongActions, onBack
         str(R.string.history_week) to { d: LocalDate -> ChronoUnit.DAYS.between(d, today) in 2..6 },
         str(R.string.history_earlier) to { d: LocalDate -> ChronoUnit.DAYS.between(d, today) > 6 },
     )
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item { SubpageHeader(stringResource(R.string.lib_history), onBack, subtitle = stringResource(R.string.history_subtitle)) }
         if (!enabled) {

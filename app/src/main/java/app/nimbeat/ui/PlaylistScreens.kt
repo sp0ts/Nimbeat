@@ -375,7 +375,7 @@ internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBa
     var downloadAsk by remember { mutableStateOf(false) }
     val duplicate = { uiScope.launch { actions.open(Page.PlaylistEdit(pl.duplicate(id))) }; Unit }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
         item(key = "header") {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Nb.surface, Nb.bg))).padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -717,7 +717,7 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
         onBack()
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(extraBottom = 64.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTap(LineIcons.Back, str(R.string.back), save)
@@ -801,7 +801,7 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
             }
         }
         undo?.let { u ->
-            Row(Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp))
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp)).background(Nb.surface2).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(str(R.string.pl_removed_x, u.title), fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -847,7 +847,7 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
     val total = (chosen + albumPicks.values.flatten()).distinct().filter { it !in inList }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(extraBottom = 64.dp)) {
             item { SubpageHeader(str(R.string.pl_add_songs), onBack, subtitle = playlist?.name?.let { str(R.string.pl_to_x, it) }) }
             item {
                 Column(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -877,7 +877,7 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
         }
         PillButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size))), LineIcons.Plus, {
             pl.add(id, total); onBack()
-        }, enabled = total.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().height(48.dp))
+        }, enabled = total.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().height(48.dp))
     }
 }
 
@@ -914,7 +914,7 @@ private fun PickRow(title: String, sub: String, on: Boolean, already: Boolean, a
 internal fun LikedPage(library: Library, actions: SongActions, onBack: () -> Unit) {
     val songs by remember { library.dao.likedSongs(0) }.collectAsState(emptyList())
     val ids = songs.map { it.id }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth()) { IconTap(LineIcons.Back, str(R.string.back), onBack) }
@@ -1069,7 +1069,7 @@ internal fun ImportPage(library: Library, initial: String, actions: SongActions,
     var dropboxBusy by remember { mutableStateOf(false) }
     var dropboxError by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { SubpageHeader(str(R.string.pl_import_title), onBack, subtitle = str(R.string.pl_import_subtitle)) }
         item {
@@ -1185,7 +1185,7 @@ internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) 
     val service = originName(playlist?.origin.orEmpty())
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(extraBottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { SubpageHeader(str(R.string.refresh), onBack, subtitle = listOfNotNull(playlist?.name, str(R.string.pl_from_lower, service)).joinToString(" · ")) }
             val r = result
@@ -1254,7 +1254,7 @@ internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) 
                     if (u.added.isEmpty() && removeIds.isEmpty()) pl.markRefreshed(id).join() else pl.applyUpdate(u, removeIds)
                     applying = false; onBack()
                 }
-            }, enabled = !applying, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().height(48.dp))
+            }, enabled = !applying, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().height(48.dp))
         }
     }
 }

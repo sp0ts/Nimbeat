@@ -260,8 +260,9 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val web = remember(tidal, useCode) { if (!useCode && tidal.pkceAvailable) tidal.startPkceLogin() else null }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+    // La página web termina donde empieza el minirreproductor: sus botones quedarían debajo.
+    Column(Modifier.fillMaxSize().padding(bottom = anchoredBottomSpace())) {
+        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
             SubpageHeader(str(R.string.ts_connect_tidal), onBack)
         }
         when {

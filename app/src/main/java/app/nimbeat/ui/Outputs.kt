@@ -133,7 +133,7 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val current = chosen ?: player.target?.id ?: player.localKey
     val sections = sectionsOf(player)
-    SubPage(str(R.string.outputs), onBack, step = "07", stepColor = Nb.good, subtitle = str(R.string.out_subtitle)) {
+    SubPage(str(R.string.outputs), onBack, subtitle = str(R.string.out_subtitle)) {
         sections.forEach { sec ->
             if (sec.items.isEmpty() && sec.id != "net") return@forEach
             val folded = sec.id in player.foldedKinds

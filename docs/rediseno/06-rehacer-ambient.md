@@ -16,7 +16,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | Paso | Qué incluye | Estado |
 |---|---|---|
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
-| 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | **Siguiente** |
+| 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Hecho en la dev43; **falta que el usuario lo pruebe y apruebe** |
 | 2 | Library: 5 pestañas y filtro | |
 | 3 | Álbum, artista, copias y menú de canción | |
 | 4 | Reproduciendo, cola y letras | |
@@ -31,9 +31,11 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
 | 14 | Tableta y revisión final | |
 
-En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`, pero hoy el CI lo salta: en el paso 1 hay que agregar un paso al flujo `Android` que lo ejecute y suba la carpeta. El desenfoque no sale en esas capturas; se revisa en el S24.
+En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`; el flujo `Android` las saca en cada corrida y las sube como `capturas-fidelidad` (si una no se puede sacar, la corrida falla). El desenfoque no sale en esas capturas; se revisa en el S24.
 
 ## Paso 1: diferencias encontradas en la base
+
+Resueltas en la dev43 (D-262 a D-264), salvo «Reproduciendo» (paso 4) y las tarjetas antiguas, que se reemplazan al rehacer cada pantalla.
 
 Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/home/app.css` y `app.js`.
 
@@ -59,6 +61,14 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **9:** el ecualizador conserva las tarjetas antiguas.
 - **10:** «+» sin relleno primario. En el S24, con una fuente de 4.264 canciones y otra de 150, el círculo grande se sale de la tarjeta y los nombres se enciman.
 - **12:** «Back» y «Continue» en vez de un solo botón con la flecha arriba; nube sólida en vez de punteada.
+
+## Notas del paso 1 para los siguientes
+
+- Toda pantalla nueva usa `screenPadding()` en su lista y `anchoredBottomSpace()` en lo que va anclado abajo; si no, queda bajo la barra.
+- Cabeceras: `ScreenHeader`. Títulos con interlineado 1,1: `Modifier.cssLineBox(estilo)`, porque Compose agrega relleno.
+- Sombras: `nbShadow` con los valores de `NbShadows`. Bordes de vidrio: ocupan 1 dp, como en CSS.
+- En el teléfono los estantes empiezan pegados al borde izquierdo, como en las referencias (efecto de `scroll-snap`); el CSS declara 18 de margen. Se cambia en `AlbumShelf` si el usuario lo prefiere.
+- Paso 2: las filas de fuentes y chips deben llegar al borde derecho; «2 copies» va en la misma línea del artista. Paso 10: la nube de Sources mide 260 de ancho y el «+» va relleno.
 
 ## Pendiente de decidir
 

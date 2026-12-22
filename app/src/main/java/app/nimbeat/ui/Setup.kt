@@ -282,19 +282,19 @@ private fun SoundStep(player: Player) {
     if (connectedDac != null) {
         Text(str(R.string.setup_usb_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val modes = listOf(Player.Output.AUTO, Player.Output.EXCLUSIVE, Player.Output.SHARED)
-        Segmented(listOf(str(R.string.setup_usb_auto)) + modes.drop(1).map { it.short }, modes.indexOf(player.output).coerceAtLeast(0), { player.selectOutput(modes[it]) }, enabled = !player.busy, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
+        Segmented(listOf(str(R.string.setup_usb_auto)) + modes.drop(1).map { it.short }, modes.indexOf(player.output).coerceAtLeast(0), { player.selectOutput(modes[it]) }, enabled = !player.busy)
         Text(str(R.string.setup_volume_mode), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val vmodes = listOf(Player.VolumeMode.DAC, Player.VolumeMode.SOFTWARE)
-        Segmented(listOf(str(R.string.setup_volume_on_dac), str(R.string.volmode_software)), if (player.volumeMode == Player.VolumeMode.DAC) 0 else 1, { player.selectVolumeMode(vmodes[it]) }, enabled = !player.busy, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
+        Segmented(listOf(str(R.string.setup_volume_on_dac), str(R.string.volmode_software)), if (player.volumeMode == Player.VolumeMode.DAC) 0 else 1, { player.selectVolumeMode(vmodes[it]) }, enabled = !player.busy)
         Text("DSD", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
         val dsdModes = listOf(Player.DsdPref.NATIVE, Player.DsdPref.DOP, Player.DsdPref.AUTO)
-        Segmented(listOf(str(R.string.dsd_native), str(R.string.dsd_dop), "PCM"), dsdModes.indexOf(player.dsdPref).coerceAtLeast(0), { player.setDsdPreference(dsdModes[it]) }, enabled = !player.playing, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent)
+        Segmented(listOf(str(R.string.dsd_native), str(R.string.dsd_dop), "PCM"), dsdModes.indexOf(player.dsdPref).coerceAtLeast(0), { player.setDsdPreference(dsdModes[it]) }, enabled = !player.playing)
     }
     Text(str(R.string.setup_loudness), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
     val rgModes = listOf(Player.RgMode.OFF, Player.RgMode.ALBUM, Player.RgMode.TRACK)
     Segmented(
         listOf(stringResource(R.string.setup_rg_off), stringResource(R.string.setup_rg_album), stringResource(R.string.setup_rg_track)),
-        rgModes.indexOf(player.rgMode).coerceAtLeast(0), { player.changeReplayGain(rgModes[it]) }, selectedBackground = Nb.ink, selectedForeground = Nb.onAccent,
+        rgModes.indexOf(player.rgMode).coerceAtLeast(0), { player.changeReplayGain(rgModes[it]) },
     )
     Text(stringResource(if (player.rgMode == Player.RgMode.OFF) R.string.setup_rg_off_note else R.string.setup_rg_on_note),
         fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
@@ -424,16 +424,12 @@ fun NimbeatLogo(modifier: Modifier = Modifier, color: Color = Nb.text, mood: Col
 /** Tarjeta de Inicio cuando el asistente quedó a medias (D-154). */
 @Composable
 fun FinishSetupCard(ui: UiSettings) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Nb.surface.copy(alpha = 0.9f))
-            .border(1.dp, Nb.line, RoundedCornerShape(20.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(stringResource(R.string.setup_card_title), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-        Text(stringResource(R.string.setup_card_body), fontSize = 13.sp, lineHeight = 19.sp, color = Nb.muted)
-        Actions {
-            TextAction(stringResource(R.string.setup_card_continue), { ui.openSetup() }, color = Nb.text)
-            TextAction(stringResource(R.string.setup_card_dismiss), ui::finishSetup, color = Nb.muted)
+    app.nimbeat.ui.components.GlassCard(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.setup_card_title), style = NbType.cardTitle, color = Nb.ink)
+        Text(stringResource(R.string.setup_card_body), style = NbType.sub)
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            app.nimbeat.ui.components.TextLink(stringResource(R.string.setup_card_continue), { ui.openSetup() })
+            app.nimbeat.ui.components.TextLink(stringResource(R.string.setup_card_dismiss), ui::finishSetup, color = Nb.muted)
         }
     }
 }

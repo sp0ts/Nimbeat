@@ -3,6 +3,9 @@ package app.nimbeat.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -18,8 +21,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
@@ -31,8 +40,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import android.os.Build
 import app.nimbeat.library.SourceColors
@@ -155,14 +168,23 @@ object Nb {
     /** Carpetas de red (D-135): SMB, SFTP, FTP y WebDAV. */
     val network get() = scheme.network
     val line get() = scheme.line
-    val glass get() = if (Build.VERSION.SDK_INT >= 31) scheme.glass else scheme.sheet.copy(alpha = 0.90f)
+    /** Vidrio de tarjetas, chips y botones (`--glass`): no lleva desenfoque, así que es igual en todos los Android. */
+    val glass get() = scheme.glass
+    /**
+     * Vidrio de la barra, el riel y el minirreproductor: en oscuro `rgba(40,28,36,.9)`; en claro `--glass`, que necesita el
+     * desenfoque de Android 12+ para leerse. En Android 9 a 11 va al 90 % sin desenfoque (D-176).
+     */
+    val barGlass get() = when {
+        dark -> scheme.barDark
+        Build.VERSION.SDK_INT >= 31 -> scheme.glass
+        else -> scheme.sheet.copy(alpha = 0.90f)
+    }
     val glassLine get() = scheme.glassLine
     val chip get() = scheme.chip
     val skeleton get() = scheme.skeleton
     val okBg get() = scheme.okBg
     val warnBg get() = scheme.warnBg
     val badBg get() = scheme.badBg
-    val barDark get() = scheme.barDark
 
     /** Resuelve el color de una fuente en un solo lugar (D-175). */
     fun sourceColor(source: SourceRow): Color = sourceColor(source.colorIndex, source.kind)
@@ -184,15 +206,16 @@ data class Tint(val accent: Color, val onAccent: Color, val selected: Color)
 /** Estado de Haze compartido por la malla y las superficies de vidrio (D-176). */
 val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
-/** Gradiente radial elíptico del prototipo: color pleno al centro y transparente al 70 % de cada radio. */
+/**
+ * `radial-gradient(rx ry at cx cy, color 0%, transparent 70%)`: el color solo es pleno en el centro y baja de forma
+ * pareja hasta ser transparente al 70 % de cada radio.
+ */
 private class EllipticalGradient(
     private val color: Color, private val cx: Float, private val cy: Float, private val rx: Float, private val ry: Float,
 ) : ShaderBrush() {
     override fun createShader(size: Size): android.graphics.Shader {
         val shader = android.graphics.RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(color.toArgb(), color.toArgb(), color.copy(alpha = 0f).toArgb()),
-            floatArrayOf(0f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP,
+            0f, 0f, GRADIENT_END, color.toArgb(), color.copy(alpha = 0f).toArgb(), android.graphics.Shader.TileMode.CLAMP,
         )
         shader.setLocalMatrix(android.graphics.Matrix().apply { postScale(rx, ry); postTranslate(cx, cy) })
         return shader
@@ -201,24 +224,32 @@ private class EllipticalGradient(
     override fun equals(other: Any?) = other is EllipticalGradient && other.color == color && other.cx == cx &&
         other.cy == cy && other.rx == rx && other.ry == ry
     override fun hashCode() = (((color.hashCode() * 31 + cx.hashCode()) * 31 + cy.hashCode()) * 31 + rx.hashCode()) * 31 + ry.hashCode()
+
+    private companion object { const val GRADIENT_END = 0.7f }
 }
 
 /**
- * Vidrio de Ambient (D-176): Haze real de 20 dp en Android 12+ y vidrio al 90 % sin blur en Android 9–11. Se aplica
- * solo a barra, mini y hojas, nunca a listas ni portadas. El llamador recorta con la forma antes de este modificador.
+ * Vidrio de la barra, el riel y el minirreproductor (D-176): fondo [Nb.barGlass], borde de 1 dp y, en Android 12+,
+ * `backdrop-filter: blur(20px)` con Haze. Nunca en listas ni portadas. El llamador recorta con la forma antes.
  */
 @Composable
 fun Modifier.nbGlass(shape: Shape): Modifier {
     val state = LocalHazeState.current
-    val blur = state != null && hazeAvailable
-    val withBlur = if (blur) hazeEffect(state = state) {
-        blurRadius = 20.dp
+    val withBlur = if (state != null && hazeAvailable) hazeEffect(state = state) {
+        blurRadius = cssBlur(20.dp)
         noiseFactor = 0f
         backgroundColor = Color.Transparent
         tints = emptyList()
     } else this
-    return withBlur.background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+    // El borde ocupa lugar, como en CSS: el contenido empieza 1 dp más adentro.
+    return withBlur.background(Nb.barGlass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp)
 }
+
+/**
+ * Radio de desenfoque de Android equivalente a `blur(N px)` de CSS. En CSS, N es la desviación estándar; Android la
+ * calcula como 0,57735 × radio.
+ */
+internal fun cssBlur(sigma: Dp): Dp = sigma / 0.57735f
 
 /**
  * Haze usa RenderScript, que Robolectric no implementa (`getSurface` nulo). En la JVM se dibuja el vidrio sin blur;
@@ -228,39 +259,47 @@ internal val hazeAvailable: Boolean
     get() = Build.VERSION.SDK_INT >= 31 && !Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
 
 /**
- * Fuente de Haze para el contenido de una pantalla. Va solo en el contenedor que hace scroll: la barra, el riel y el
- * mini son hermanos suyos, no parte de su propia fuente (corrección F4/F5).
+ * Fondo de Ambient (D-150), el `.app` del prototipo: la base del tema y tres manchas con el color de la portada (o el de
+ * reposo). El cambio de color dura 300 ms. [overlay] es lo que flota encima (barra, riel y minirreproductor): su vidrio
+ * desenfoca el fondo y el contenido, que por eso son una sola fuente de Haze, hermana y no madre de lo que flota.
  */
 @Composable
-fun Modifier.nbHazeSource(): Modifier {
-    val state = LocalHazeState.current ?: return this
-    return if (hazeAvailable) hazeSource(state) else this
-}
-
-/**
- * Fondo de Ambient (D-150): la base del tema y tres manchas suaves con el color de la portada (o el de reposo). Las
- * manchas son tenues para que el texto conserve su contraste (D-161); el cambio de color dura 300 ms.
- */
-@Composable
-fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val dark = Nb.dark
+fun AmbientBackground(
+    modifier: Modifier = Modifier, overlay: (@Composable BoxScope.() -> Unit)? = null, content: @Composable () -> Unit,
+) {
     val haze = rememberHazeState(blurEnabled = hazeAvailable)
-    val rest = CoverColor.restingMesh(Nb.palette.accent, dark)
-    val tones = Nb.mesh?.takeIf { it.size == 3 } ?: rest
+    val tones = Nb.mesh?.takeIf { it.size == 3 } ?: CoverColor.restingMesh(Nb.palette, Nb.dark)
     val m1 by animateColorAsState(tones[0], tween(300), label = "mesh-1")
     val m2 by animateColorAsState(tones[1], tween(300), label = "mesh-2")
     val m3 by animateColorAsState(tones[2], tween(300), label = "mesh-3")
     val bg = Nb.bg
-    CompositionLocalProvider(LocalHazeState provides haze) {
-    Box(modifier.drawBehind {
-        drawRect(bg)
-        // Tres elipses del `.app` del prototipo: color pleno en el centro, transparente al 70 % del radio.
-        drawRect(EllipticalGradient(m1, size.width * 0.15f, 0f, size.width * 0.90f, size.height * 0.45f))
-        drawRect(EllipticalGradient(m2, size.width, size.height * 0.20f, size.width * 0.70f, size.height * 0.40f))
-        drawRect(EllipticalGradient(m3, size.width * 0.50f, size.height, size.width * 0.80f, size.height * 0.50f))
-    }) { content() }
+    val source = if (overlay != null && hazeAvailable) Modifier.hazeSource(haze) else Modifier
+    Box(modifier) {
+        Box(Modifier.matchParentSize().then(source).drawBehind {
+            drawRect(bg)
+            // En CSS la primera capa va arriba: se dibujan al revés.
+            drawRect(EllipticalGradient(m3, size.width * 0.50f, size.height, size.width * 0.80f, size.height * 0.50f))
+            drawRect(EllipticalGradient(m2, size.width, size.height * 0.20f, size.width * 0.70f, size.height * 0.40f))
+            drawRect(EllipticalGradient(m1, size.width * 0.15f, 0f, size.width * 0.90f, size.height * 0.45f))
+        }) { content() }
+        if (overlay != null) CompositionLocalProvider(LocalHazeState provides haze) { overlay() }
     }
 }
+
+/**
+ * Lugar que ocupan la barra y el minirreproductor sobre el contenido: 176 en el teléfono, 110 sin minirreproductor y 100
+ * con riel (`.scr`), más la barra del sistema. Cada pantalla lo deja libre al final de su lista.
+ */
+val LocalBottomSpace = compositionLocalOf { 24.dp }
+
+/** Relleno de una pantalla (`.scr`): 6 arriba, 18 a los lados y [LocalBottomSpace] abajo, más [extraBottom]. */
+@Composable
+fun screenPadding(horizontal: Dp = 18.dp, extraBottom: Dp = 0.dp): PaddingValues =
+    PaddingValues(start = horizontal, end = horizontal, top = 6.dp, bottom = LocalBottomSpace.current + extraBottom)
+
+/** Separación desde abajo de lo que va anclado al borde (botones, avisos): queda 8 por encima de la barra o del minirreproductor. */
+@Composable
+fun anchoredBottomSpace(): Dp = (LocalBottomSpace.current - 24.dp).coerceAtLeast(0.dp)
 
 @OptIn(ExperimentalTextApi::class)
 private fun variable(res: Int, weight: Int) =
@@ -276,46 +315,107 @@ val UiFont = FontFamily(
 /** JetBrains Mono para los datos técnicos: formato, kHz, bits, tiempos y rutas (D-121). */
 val Mono = FontFamily(listOf(400, 500, 700).map { variable(R.font.jetbrains_mono, it) })
 
-/** Escala tipográfica propia de Ambient (05-fidelidad §6): tamaños, interlineados y pesos del prototipo. */
+/**
+ * Escala tipográfica del CSS del prototipo (D-259). El texto hereda `15px/1.5` con peso 400, así que el interlineado es
+ * 1,5 veces el tamaño salvo donde el CSS dice otra cosa, y cada línea ocupa su alto completo, también cuando es una sola.
+ */
 object NbType {
-    private fun style(size: Float, line: Float, weight: FontWeight, spacing: Float = 0f) = TextStyle(
-        fontFamily = UiFont, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.sp,
+    /** Como en CSS: el interlineado se reparte arriba y abajo del texto y no se recorta en la primera ni la última línea. */
+    private val cssLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+    private fun style(size: Float, weight: FontWeight, line: Float = 1.5f, spacing: Float = 0f) = TextStyle(
+        fontFamily = UiFont, fontSize = size.sp, lineHeight = line.em, fontWeight = weight, letterSpacing = spacing.sp,
+        lineHeightStyle = cssLines,
     )
 
-    val screenTitle = style(32f, 34f, FontWeight.ExtraBold, -0.8f)
-    val albumTitle = style(28f, 31f, FontWeight.ExtraBold, -0.8f)
-    val playerTitle = style(24f, 28f, FontWeight.ExtraBold)
-    val section = style(18f, 23f, FontWeight.ExtraBold)
-    val cardTitle = style(17f, 22f, FontWeight.ExtraBold)
-    val rowTitle = style(15f, 20f, FontWeight.Bold)
-    val body = style(15f, 22f, FontWeight.Medium)
-    val secondary: TextStyle get() = style(13f, 18f, FontWeight.Medium).copy(color = Nb.muted)
-    val chip = style(13.5f, 18f, FontWeight.Bold)
-    val button = style(14.5f, 18f, FontWeight.ExtraBold)
-    val navLabel = style(13.5f, 18f, FontWeight.ExtraBold)
-    val badge = style(11f, 14f, FontWeight.ExtraBold, 0.2f)
-    /** Solo para rótulos como SETTINGS, OUTPUTS, PLAYING o TOP RESULT: se dibuja en mayúsculas. */
-    val overline = style(12f, 16f, FontWeight.Bold, 0.6f)
-    /** Datos técnicos en Hanken; la ruta de señal y Diagnóstico conservan JetBrains Mono. */
-    val technical = style(13f, 18f, FontWeight.Medium)
+    /** `h2.t`: título de una pestaña y nombre del artista. */
+    val screenTitle = style(28f, FontWeight.ExtraBold, 1.1f, -0.8f)
+    /** `h2.t` de una página con botón de volver. */
+    val pageTitle = style(22f, FontWeight.ExtraBold, 1.1f, -0.8f)
+    /** `h2.t` del saludo de Inicio. */
+    val greeting = style(20f, FontWeight.ExtraBold, 1.1f, -0.8f)
+    /** `h2.t` del álbum y la playlist. */
+    val albumTitle = style(24f, FontWeight.ExtraBold, 1.1f, -0.8f)
+    /** `h3.t`: estantes, secciones y títulos de hoja. */
+    val section = style(17f, FontWeight.ExtraBold)
+    /** «Your library». */
+    val cardTitle = style(16f, FontWeight.ExtraBold)
+    /** Texto de una opción (`.opt b`). */
+    val optionTitle = style(15f, FontWeight.Bold)
+    val body = style(15f, FontWeight.Normal)
+    /** `.li .tx b` y `.li .tx span`. */
+    val rowTitle = style(14.5f, FontWeight.Bold)
+    val secondary: TextStyle get() = style(12.5f, FontWeight.Normal).copy(color = Nb.muted)
+    /** `.sub`: subtítulos y explicaciones. */
+    val sub: TextStyle get() = style(13f, FontWeight.Normal).copy(color = Nb.muted)
+    /** Título de una portada en cuadrícula (`.alb b`) y en un estante de Inicio. */
+    val coverTitle = style(14f, FontWeight.Bold, 1.25f)
+    val shelfTitle = style(13.5f, FontWeight.Bold)
+    val chip = style(13.5f, FontWeight.Bold)
+    val button = style(14.5f, FontWeight.ExtraBold)
+    val navLabel = style(13.5f, FontWeight.ExtraBold)
+    val status = style(13.5f, FontWeight.SemiBold, 1.3f)
+    val badge = style(11f, FontWeight.ExtraBold, spacing = 0.2f)
+    val pill = style(12f, FontWeight.ExtraBold)
+    /** `.glab`: rótulos como SETTINGS u OUTPUTS, en mayúsculas. */
+    val overline = style(12.5f, FontWeight.ExtraBold)
 }
 
-/** Sombras del prototipo (05-fidelidad §6): desplazamiento, desenfoque y color exactos. */
+/** Alto natural de Hanken Grotesk: 1,303 veces el tamaño (tabla `hhea`). */
+private const val NATURAL_LINE = 1.303f
+
+/**
+ * Para los títulos con interlineado menor que el alto natural de la fuente (1,1 o 1,25): Compose agrega ese faltante como
+ * relleno arriba y abajo del texto; en CSS la caja mide justo el interlineado y las letras sobresalen.
+ */
+fun Modifier.cssLineBox(style: TextStyle): Modifier = layout { measurable, constraints ->
+    val text = measurable.measure(constraints)
+    val extra = ((NATURAL_LINE - style.lineHeight.value) * style.fontSize.toPx()).coerceAtLeast(0f).roundToInt()
+    layout(text.width, (text.height - extra).coerceAtLeast(0)) { text.place(0, -extra / 2) }
+}
+
+/** `.num`: cifras de ancho fijo. */
+fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
+
+/** Sombra de CSS: desplazamiento, desenfoque y color. */
 @Immutable
 data class NbShadow(val dx: Dp, val dy: Dp, val blur: Dp, val color: Color)
 
 object NbShadows {
-    val cover = NbShadow(0.dp, 12.dp, 30.dp, Color.Black.copy(alpha = 0.18f))
+    val cover = NbShadow(0.dp, 20.dp, 40.dp, Color.Black.copy(alpha = 0.20f))
     val tile = NbShadow(0.dp, 10.dp, 22.dp, Color.Black.copy(alpha = 0.14f))
+    val play = NbShadow(0.dp, 4.dp, 12.dp, Color.Black.copy(alpha = 0.20f))
+    val knob = NbShadow(0.dp, 1.dp, 3.dp, Color.Black.copy(alpha = 0.25f))
     val bar = NbShadow(0.dp, 10.dp, 30.dp, Color(0xFF28141E).copy(alpha = 0.12f))
     val mini = NbShadow(0.dp, 10.dp, 30.dp, Color(0xFF28141E).copy(alpha = 0.14f))
     val sheet = NbShadow(0.dp, (-10).dp, 40.dp, Color.Black.copy(alpha = 0.20f))
 }
 
+/**
+ * `box-shadow` del CSS. La elevación de Compose no sirve: calcula la sombra con luces propias y no respeta el
+ * desplazamiento ni el color. Como en CSS, no se dibuja debajo de la forma, que puede ser translúcida.
+ */
+fun Modifier.nbShadow(spec: NbShadow, shape: Shape): Modifier = drawWithCache {
+    val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+    val paint = Paint().apply { color = spec.color }
+    // En CSS la desviación es la mitad del desenfoque.
+    paint.asFrameworkPaint().maskFilter =
+        android.graphics.BlurMaskFilter(cssBlur(spec.blur / 2).toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    onDrawBehind {
+        clipPath(path, ClipOp.Difference) {
+            drawIntoCanvas { canvas ->
+                canvas.save()
+                canvas.translate(spec.dx.toPx(), spec.dy.toPx())
+                canvas.drawPath(path, paint)
+                canvas.restore()
+            }
+        }
+    }
+}
+
 private fun typography(): Typography {
     return Typography(
-        displayLarge = NbType.screenTitle, displayMedium = NbType.albumTitle, displaySmall = NbType.playerTitle,
-        headlineLarge = NbType.screenTitle, headlineMedium = NbType.albumTitle, headlineSmall = NbType.playerTitle,
+        displayLarge = NbType.screenTitle, displayMedium = NbType.albumTitle, displaySmall = NbType.pageTitle,
+        headlineLarge = NbType.screenTitle, headlineMedium = NbType.albumTitle, headlineSmall = NbType.pageTitle,
         titleLarge = NbType.section, titleMedium = NbType.cardTitle, titleSmall = NbType.rowTitle,
         bodyLarge = NbType.body, bodyMedium = NbType.body, bodySmall = NbType.secondary.copy(color = Color.Unspecified),
         labelLarge = NbType.button, labelMedium = NbType.chip, labelSmall = NbType.badge,

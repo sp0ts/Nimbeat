@@ -176,7 +176,7 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
     val cacheUsed by produceState(0L) { value = library.streamCacheUsed() }
     val monthStart = remember { System.currentTimeMillis() - 30L * 24 * 3600 * 1000 }
     val plays by remember(monthStart) { library.dao.playCountSince(monthStart) }.collectAsState(0)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
         item { ScreenTitle(stringResource(R.string.tab_you)) }
         item { ProfileLine(player, ui); Spacer(Modifier.height(8.dp)) }
         item {
@@ -253,7 +253,7 @@ private fun SettingsMain(library: Library, player: Player, ui: UiSettings, open:
 /** Advanced: las herramientas de motor y diagnóstico que antes eran nodos 05 y mosaicos de "La app". */
 @Composable
 private fun AdvancedPage(onBack: () -> Unit, open: (SettingsPage) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
         item { SubpageHeader(stringResource(R.string.advanced), onBack, subtitle = stringResource(R.string.group_advanced_sub)) }
         item {
             Spacer(Modifier.height(12.dp))

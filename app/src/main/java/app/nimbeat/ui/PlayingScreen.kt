@@ -612,7 +612,7 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
     val path = player.path
     var meanings by rememberSaveable { mutableStateOf(false) }
     val steps = (if (track != null) listOf(Player.Stage("Fuente", origin(track))) else emptyList()) + path?.stages.orEmpty()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { SubpageHeader(documentTitle(), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
         if (path == null) {

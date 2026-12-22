@@ -53,16 +53,12 @@ import app.nimbeat.library.SourceColors
 
 // Componentes del sistema de diseño (D-121). Medidas y colores salen de la maqueta aprobada.
 
-/** Título grande de una pestaña (Inicio, Biblioteca, Buscar, Ajustes). */
+/** Título grande de una pestaña (Buscar, Tú). */
 @Composable
-fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 4.dp)) {
-        Text(title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, color = Nb.text)
-        if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Nb.muted)
-    }
-}
+fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) =
+    app.nimbeat.ui.components.ScreenHeader(title, modifier, subtitle)
 
-/** El número de un paso de la cadena de Ajustes, en un círculo. */
+/** El número de un paso, en un círculo. */
 @Composable
 fun StepBadge(step: String, color: Color = Nb.accent, size: Dp = 30.dp) {
     Box(Modifier.size(size).border(2.dp, color, CircleShape), contentAlignment = Alignment.Center) {
@@ -70,23 +66,10 @@ fun StepBadge(step: String, color: Color = Nb.accent, size: Dp = 30.dp) {
     }
 }
 
-/** Cabecera de un submenú: volver, número del paso (si lo tiene) y título. */
+/** Cabecera de una página: volver, título con su subtítulo y la acción a la derecha. */
 @Composable
-fun SubpageHeader(
-    title: String, onBack: () -> Unit, step: String? = null, stepColor: Color = Nb.accent, subtitle: String? = null,
-    action: (@Composable () -> Unit)? = null,
-) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp)) {
-            IconTap(LineIcons.Back, str(R.string.back), onBack)
-            if (step != null) { StepBadge(step, stepColor); Spacer(Modifier.width(10.dp)) }
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            if (action != null) { Spacer(Modifier.weight(1f)); action() }
-        }
-        if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = Nb.soft, lineHeight = 19.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp, end = 4.dp))
-    }
-}
+fun SubpageHeader(title: String, onBack: () -> Unit, subtitle: String? = null, action: (@Composable () -> Unit)? = null) =
+    app.nimbeat.ui.components.ScreenHeader(title, subtitle = subtitle, onBack = onBack, action = action)
 
 @Composable
 fun IconTap(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = Nb.text) {
@@ -100,8 +83,7 @@ fun IconTap(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color =
 /** Etiqueta de sección en mayúsculas (DEL ARCHIVO AL OÍDO, LA APP, NUBE…). */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Nb.muted,
-        modifier = modifier.padding(start = 4.dp, top = 22.dp, bottom = 10.dp))
+    Text(text.uppercase(), style = NbType.overline, color = Nb.muted, modifier = modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
 }
 
 /** Tarjeta base: fondo de superficie y esquinas de 16 dp. */
@@ -169,22 +151,22 @@ fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = Font
         autoSize = TextAutoSize.StepBased(minFontSize = min, maxFontSize = max, stepSize = 0.25.sp))
 }
 
-/** Control segmentado en forma de píldora, como en la maqueta. */
+/** Opciones excluyentes en píldora (`.tabs`), del ancho de la pantalla: contenedor de 24 y opciones de 40, elegida en `primary`. */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier,
-    selectedBackground: Color = Nb.selected, selectedForeground: Color = Nb.text) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val on = enabled && LocalEnabled.current
-    val shape = RoundedCornerShape(22.dp)
-    Row(modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, Nb.selected.copy(alpha = 0.8f), shape)) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(modifier.fillMaxWidth().clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
-                Modifier.weight(1f).height(44.dp).background(if (sel) selectedBackground else Color.Transparent)
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(if (sel) Nb.primary else Color.Transparent)
                     .clickable(enabled = on && !sel) { onSelect(i) }
                     .semantics { this.selected = sel; role = Role.Tab },
                 contentAlignment = Alignment.Center,
             ) {
-                FitText(label, 12.sp, if (sel) selectedForeground else Nb.soft.copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
+                FitText(label, 13.5.sp, (if (sel) Nb.onPrimary else Nb.muted).copy(alpha = if (on) 1f else 0.6f), min = 9.sp,
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
         }

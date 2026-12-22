@@ -44,6 +44,8 @@ import app.nimbeat.library.tags.RangeReader
 import app.nimbeat.player.Player
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import org.junit.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -67,6 +69,16 @@ import java.io.File
 class FidelityShotsTest {
     /** Solo corre con NIMBEAT_SHOTS=1 (herramienta de fidelidad, ver docs/rediseno/05-fidelidad.md); en la CI se salta. */
     @org.junit.Before fun onlyWhenAsked() = org.junit.Assume.assumeTrue(System.getenv("NIMBEAT_SHOTS") == "1")
+
+    /**
+     * Carga las clases de búfer del código nativo de Robolectric antes de sembrar la biblioteca. Sin esto, la primera
+     * búsqueda ocurre en un hilo de Room y el proceso se cae con «Class not found: java/nio/FloatBuffer».
+     */
+    @org.junit.Before fun loadNativeBuffers() {
+        val bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        bmp.recycle()
+    }
 
     /*
      * Con el despachador por defecto de las pruebas (sin confinar), una corrutina de la UI que vuelve de
@@ -386,8 +398,39 @@ class FidelityShotsTest {
         lossless = true, floatSource = false, bitrate = 4_608_000, dsdMultiple = 0,
     )
 
+    private val failed = mutableListOf<String>()
+
+    /** Un paso que falla no corta los demás: deja su captura con «-fallo» y la prueba termina en rojo (ver [noFailures]). */
     private fun step(name: String, block: () -> Unit) {
-        try { block(); shot(name) } catch (e: Throwable) { println("FIDELITY FAIL $name: ${e.message?.take(160)}"); runCatching { shot(name + "-fallo") } }
+        try { block(); statusBar(); shot(name) } catch (e: Throwable) {
+            println("FIDELITY FAIL $name: ${e.message?.take(160)}")
+            failed += "$name: ${e.message?.take(160)}"
+            runCatching { shot(name + "-fallo") }
+        }
+    }
+
+    @org.junit.After fun noFailures() = assertEquals("Pasos sin capturar", emptyList<String>(), failed)
+
+    /** La app con la barra de estado del prototipo (30 dp): Robolectric no tiene ninguna y todo quedaría 30 más arriba. */
+    private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.setContent { NimbeatTheme(content) }
+        compose.waitForIdle()
+        statusBar()
+        compose.waitForIdle()
+    }
+
+    private fun statusBar() = compose.runOnUiThread {
+        val view = compose.activity.window.decorView
+        val top = (30 * view.resources.displayMetrics.density).toInt()
+        val insets = androidx.core.view.WindowInsetsCompat.Builder()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, top, 0, 0)).build()
+        // Directo a la vista de Compose: las de la actividad ya consumieron los suyos.
+        val views = ArrayDeque(listOf<android.view.View>(view.findViewById(android.R.id.content)))
+        while (views.isNotEmpty()) {
+            val v = views.removeFirst()
+            if (v.javaClass.simpleName == "AndroidComposeView") androidx.core.view.ViewCompat.dispatchApplyWindowInsets(v, insets)
+            else (v as? android.view.ViewGroup)?.let { g -> repeat(g.childCount) { views += g.getChildAt(it) } }
+        }
     }
 
     private fun capture(prefix: String, mode: ThemeMode) {
@@ -418,7 +461,7 @@ class FidelityShotsTest {
         seedOutputs(player)
         runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
         try {
-            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-01-home") {
                 waitFor {
                     compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
@@ -575,6 +618,54 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /** Los demás estados de Inicio (paso 1): más abajo, sin nada en cola, las vistas «See all», una fuente con error y sin música. */
+    private fun captureHome(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val player = Player(compose.activity)
+        var shown by androidx.compose.runtime.mutableStateOf(player)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        try {
+            show { androidx.compose.runtime.key(shown) { RootScreen(library, shown, ui, onCopy = {}, onShare = {}) } }
+            step("$prefix-01-home-b") {
+                waitFor { compose.onAllNodesWithText("Your library").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 300)
+                repeat(3) { drag(compose.activity.window.decorView.height * 0.5f); compose.waitForIdle() }
+                waitArt(seeded.covers.getValue("ram"), 300)
+            }
+            step("$prefix-01-home-added") {
+                repeat(3) { drag(-compose.activity.window.decorView.height * 0.5f) }
+                scrollTo("Recently added")
+                compose.onAllNodesWithText("See all").let { it[it.fetchSemanticsNodes().indices.minBy { i ->
+                    val title = compose.onNodeWithText("Recently added").fetchSemanticsNode().boundsInRoot.center.y
+                    kotlin.math.abs(it[i].fetchSemanticsNode().boundsInRoot.center.y - title) }] }.performClick()
+                waitFor { compose.onAllNodesWithText("Albums by date added, newest first").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("ram"), 300)
+            }
+            back()
+            step("$prefix-01-home-idle") {
+                compose.runOnUiThread { shown = Player(compose.activity) }
+                waitFor { compose.onAllNodesWithText("track 2 of 10", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-01-home-error") {
+                compose.runOnUiThread { shown = player }
+                val nas = seeded.sources.getValue("nas")
+                Thread { dao.updateSource(dao.source(nas)!!.copy(lastError = "Can't reach nas.local. Check that it is on and on the same network.")) }.apply { start(); join() }
+                waitFor { compose.onAllNodesWithText("4 of 5 sources up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-01-home-empty") {
+                compose.runOnUiThread { shown = Player(compose.activity) }
+                Thread { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }.apply { start(); join() }
+                waitFor { compose.onAllNodesWithText("Add a source").fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -586,7 +677,7 @@ class FidelityShotsTest {
         player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
         seedOutputs(player)
         try {
-            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-rail") {
                 waitFor { compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
@@ -608,6 +699,8 @@ class FidelityShotsTest {
 
     @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
+    @Test fun homeLight() = captureHome("light", ThemeMode.LIGHT)
+    @Test fun homeDark() = captureHome("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
 }
