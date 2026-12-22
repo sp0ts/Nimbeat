@@ -1211,6 +1211,7 @@
     <string name="ts_copy_code">Copiar código</string>
     <string name="ts_back_web">Volver al inicio de sesión web</string>
     <string name="ts_sync_every">\u0020· cada 15 min y al abrir la app</string>
+    <string name="ts_page_blocked">No se pudo cargar %1$s. Si usas una VPN o un bloqueador de anuncios, desactívalo y vuelve a intentarlo.</string>
     <string name="ts_sync_incomplete">Sincronización incompleta</string>
     <string name="ts_not_synced">Elementos no sincronizados (%1$d)</string>
     <string name="ts_show_list">Mostrar lista</string>

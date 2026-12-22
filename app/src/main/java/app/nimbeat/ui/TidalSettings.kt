@@ -5,8 +5,11 @@ import app.nimbeat.R
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
@@ -272,7 +275,10 @@ internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> 
                         modifier = Modifier.padding(start = 12.dp))
                     if (tidal.deviceAvailable) TextAction(str(R.string.ts_not_loading), { useCode = true }, color = Nb.soft)
                 }
-                LoginWebView(web) { redirect ->
+                LoginWebView(web, onProblem = { address, what, blocking ->
+                    tidal.noteLoginPage("$address → $what")
+                    if (blocking) error = str(R.string.ts_page_blocked, address.substringBefore('/'))
+                }) { redirect ->
                     working = true
                     scope.launch {
                         try {
@@ -301,14 +307,15 @@ private fun Busy(text: String) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LoginWebView(login: PkceLogin, onRedirect: (String) -> Unit) {
+private fun LoginWebView(login: PkceLogin, onProblem: (address: String, what: String, blocking: Boolean) -> Unit, onRedirect: (String) -> Unit) {
     var done by remember { mutableStateOf(false) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
-            // Sesión de navegador limpia: cada conexión empieza en la página de inicio de sesión de Tidal.
-            CookieManager.getInstance().removeAllCookies(null)
             WebView(ctx).apply {
+                // Con el alto por defecto (WRAP_CONTENT) la vista web calcula 100vh como 0: la verificación antirrobots que
+                // Tidal muestra tras el correo mide 100vh, así que quedaba invisible y no se podía continuar.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 webViewClient = object : WebViewClient() {
@@ -322,10 +329,22 @@ private fun LoginWebView(login: PkceLogin, onRedirect: (String) -> Unit) {
                     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                         if (check(url)) view.stopLoading() else super.onPageStarted(view, url, favicon)
                     }
+                    // Al diagnóstico va la dirección sin parámetros: pueden traer datos de la cuenta.
+                    private fun address(u: Uri) = u.host.orEmpty() + u.path.orEmpty().take(60)
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) =
+                        onProblem(address(request.url), e.description?.toString().orEmpty(),
+                            request.isForMainFrame || request.url.host.orEmpty().endsWith("captcha-delivery.com"))
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, r: WebResourceResponse) =
+                        onProblem(address(request.url), "HTTP ${r.statusCode}", false)
                 }
-                loadUrl(login.url)
+                // Sesión de navegador limpia: cada conexión empieza en la página de inicio de sesión de Tidal. Se carga al
+                // terminar de borrar; si no, el borrado se llevaba también las cookies que la página acababa de crear.
+                val cookies = CookieManager.getInstance()
+                cookies.setAcceptThirdPartyCookies(this, true)   // la verificación va en un marco de otro dominio
+                cookies.removeAllCookies { loadUrl(login.url) }
             }
         },
+        onRelease = { it.destroy() },
     )
 }
 

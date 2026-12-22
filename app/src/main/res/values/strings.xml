@@ -1211,6 +1211,7 @@
     <string name="ts_copy_code">Copy code</string>
     <string name="ts_back_web">Back to web sign-in</string>
     <string name="ts_sync_every">\u0020· every 15 min and when the app opens</string>
+    <string name="ts_page_blocked">Couldn\'t load %1$s. If you use a VPN or an ad blocker, turn it off and try again.</string>
     <string name="ts_sync_incomplete">Sync incomplete</string>
     <string name="ts_not_synced">Items not synced (%1$d)</string>
     <string name="ts_show_list">Show list</string>

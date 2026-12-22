@@ -126,6 +126,9 @@ class Tidal internal constructor(
     /** Pedidos a Tidal (sin tokens), para Ajustes › Diagnóstico. */
     val diagnostics: StateFlow<List<String>> = log.lines
 
+    /** Un problema al cargar la página de inicio de sesión, para el diagnóstico. */
+    fun noteLoginPage(text: String) = log.add("Página de inicio de sesión: $text")
+
     private val _state = MutableStateFlow(TidalState(available = keys.available))
     val state: StateFlow<TidalState> = _state
     private val _favorites = MutableStateFlow(TidalFavorites())

@@ -1285,6 +1285,18 @@ class AppScreensTest {
         tap("Cancelar")
     }
 
+    /** La página de Tidal mide su verificación en 100vh: con otro alto que MATCH_PARENT la vista web la deja en 0. */
+    @Test fun tidalLoginPageFillsItsSpace() {
+        val library = Library(compose.activity, "clave", MemoryCredentials(), tidalKeys = app.nimbeat.library.tidal.TidalKeys("d", "ds", "p", "ps"))
+        compose.setContent { NimbeatTheme { TidalLoginPage(library, onBack = {}, onDone = {}) } }
+        compose.waitForIdle()
+        fun find(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val web = find(compose.activity.window.decorView) ?: throw AssertionError("No hay vista web")
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.height)
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.width)
+    }
+
     @Test fun tidalWithoutClientKeysShowsSetupHint() {
         val library = sampleLibrary()
         val player = Player(compose.activity)

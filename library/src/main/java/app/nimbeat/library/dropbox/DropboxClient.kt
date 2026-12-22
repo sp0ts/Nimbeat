@@ -155,7 +155,7 @@ class DropboxClient(
             b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId)))
                 .header("Range", "bytes=$offset-${offset + length - 1}")
                 .post(EMPTY)
-        }) { resp ->
+        }, retryCuts = true) { resp ->
             val body = resp.body ?: return@call ByteArray(0)
             // un servidor que ignora Range responde 200 con todo el archivo: se lee solo lo pedido
             if (resp.code == 206) body.bytes() else body.byteStream().use { input ->
@@ -221,20 +221,27 @@ class DropboxClient(
 
     private suspend fun rpc(endpoint: String, body: JSONObject?): JSONObject =
         // get_current_account no lleva cuerpo: Dropbox quiere un "null" literal con el tipo JSON
-        call(endpoint, apiHost, { it.post((body?.toString() ?: "null").toRequestBody(JSON)) }) { resp ->
+        call(endpoint, apiHost, { it.post((body?.toString() ?: "null").toRequestBody(JSON)) }, retryCuts = true) { resp ->
             JSONObject(resp.body?.string().orEmpty())
         }
 
-    /** Una llamada con renovación del token ante 401 y esperas ante 429/5xx. [read] solo corre con respuesta correcta. */
-    private suspend fun <T> call(endpoint: String, host: String, build: (Request.Builder) -> Request.Builder, read: (Response) -> T): T =
+    /**
+     * Una llamada con renovación del token ante 401 y esperas ante 429/5xx. [read] solo corre con respuesta correcta.
+     * [retryCuts]: si la red se corta (cambio de Wi-Fi a datos, VPN), se espera y se repite. Solo donde repetir [read] no
+     * tiene efectos: no en el streaming, que ya entregó parte del audio.
+     */
+    private suspend fun <T> call(endpoint: String, host: String, build: (Request.Builder) -> Request.Builder,
+                                 retryCuts: Boolean = false, read: (Response) -> T): T =
         withContext(Dispatchers.IO) {
             var attempt = 0
+            var cuts = 0
             var refreshed = false
             while (true) {
                 coroutineContext.ensureActive()
                 attempt++
-                val request = build(Request.Builder().url("$host/2/$endpoint").header("Authorization", "Bearer ${token()}")).build()
-                val outcome: Outcome<T> = http.newCall(request).execute().use { resp ->
+                val outcome: Outcome<T> = try { http.newCall(
+                    build(Request.Builder().url("$host/2/$endpoint").header("Authorization", "Bearer ${token()}")).build(),
+                ).execute().use { resp ->
                     when {
                         resp.isSuccessful -> Outcome.Ok(read(resp))
                         resp.code == 401 && !refreshed -> Outcome.Refresh
@@ -243,6 +250,9 @@ class DropboxClient(
                             Outcome.Wait(retryAfterMs(resp.header("Retry-After"), attempt))
                         else -> throw DropboxApiException(resp.code, errorSummary(resp.body?.string().orEmpty()))
                     }
+                } } catch (e: IOException) {
+                    if (!retryCuts || e is DropboxApiException || e is DropboxAuthException || ++cuts > MAX_CUTS) throw e
+                    Outcome.Wait(retryAfterMs(null, cuts))
                 }
                 when (outcome) {
                     is Outcome.Ok -> return@withContext outcome.value
@@ -263,6 +273,7 @@ class DropboxClient(
         private val JSON = "application/json".toMediaType()
         private val EMPTY = ByteArray(0).toRequestBody(null)
         private const val MAX_ATTEMPTS = 6
+        private const val MAX_CUTS = 3   // 1, 2 y 4 s
 
         /** Dropbox-API-Arg va en una cabecera HTTP: todo lo que no es ASCII va como \uXXXX. */
         internal fun apiArg(json: JSONObject): String = buildString {
