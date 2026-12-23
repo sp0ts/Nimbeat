@@ -382,11 +382,12 @@ class AppScreensTest {
         tap("Artistas")
         scrollTo("Gustavo Cerati")
         shot("02-artistas")
-        // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y Cambiar imagen
+        // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y la hoja para cambiarla
         tap("Gustavo Cerati")
-        compose.waitUntil(15000) {
-            compose.onAllNodes(hasContentDescription("Cambiar imagen")).fetchSemanticsNodes().isNotEmpty()
-        }
+        tapDesc("Más opciones de Gustavo Cerati")
+        see("Imagen del artista")
+        see("Elegir una foto")
+        back()
         seeSome("1 álbum")
         shot("02b-artista")
         back()
@@ -926,8 +927,11 @@ class AppScreensTest {
         compose.setContent { NimbeatTheme { BottomBar(selected.value, { selected.value = it }) } }
         MainTab.entries.filter { it.inMenu }.forEach { t ->
             compose.runOnUiThread { selected.value = t }
-            compose.waitForIdle()
             val name = compose.activity.getString(t.label)
+            compose.waitUntil(15000) {
+                compose.mainClock.advanceTimeBy(50)
+                compose.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
             val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             compose.onNode(hasText(name), useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
             check(!results.single().hasVisualOverflow) { "\"$name\" no entra" }

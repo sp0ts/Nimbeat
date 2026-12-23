@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -128,19 +129,26 @@ private fun ArtistHeader(
     }
     val covers = albums.filter { it.artPath != null }.distinctBy { it.id }
 
+    // La hoja lee lo último: el artista puede llegar después de abrirla.
+    val latest by rememberUpdatedState(row)
+    val latestCovers by rememberUpdatedState(covers)
+
     /** La imagen del artista (`SH.armenu`): un álbum suyo, una foto o lo automático. */
     fun openMenu() = sheets.show {
+        val now = latest
         SheetTitle(str(R.string.artist_image))
         // Lo que no aplica se muestra atenuado: sin portadas no hay cuál elegir y lo automático ya puede estar puesto.
-        SheetOption(str(R.string.lib_one_of_their_albums), if (covers.isEmpty()) null else {
-            { sheets.show { ArtistCovers(page.name, covers) { a -> sheets.close(); library.setArtistAlbum(key, a.id) } } }
+        SheetOption(str(R.string.lib_one_of_their_albums), if (now == null || latestCovers.isEmpty()) null else {
+            { sheets.show { ArtistCovers(page.name, latestCovers) { a -> sheets.close(); library.setArtistAlbum(now.key, a.id) } } }
         })
-        SheetOption(str(R.string.lib_photo_from_phone), {
-            sheets.close()
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        SheetOption(str(R.string.lib_photo_from_phone), if (now == null) null else {
+            {
+                sheets.close()
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
         })
-        SheetOption(str(R.string.lib_back_to_auto), if (row?.userPath == null && row?.userAlbumArt == null) null else {
-            { sheets.close(); library.clearArtistChoice(key) }
+        SheetOption(str(R.string.lib_back_to_auto), if (now == null || now.userPath == null && now.userAlbumArt == null) null else {
+            { sheets.close(); library.clearArtistChoice(now.key) }
         })
     }
 
@@ -152,7 +160,7 @@ private fun ArtistHeader(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryButton(str(R.string.play_all), { onPlay(false) }, enabled = canPlay, icon = TransportIcons.Play, iconSize = 16.dp)
             SecondaryButton(str(R.string.shuffle), { onPlay(true) }, enabled = canPlay, icon = LineIcons.Shuffle, iconSize = 16.dp)
-            IconButton44(LineIcons.More, str(R.string.more_options_x, page.name), ::openMenu, enabled = key.isNotEmpty())
+            IconButton44(LineIcons.More, str(R.string.more_options_x, page.name), ::openMenu)
         }
     }
 }

@@ -17,8 +17,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import app.nimbeat.R
@@ -103,7 +106,9 @@ private fun CopyCard(c: CopyDetails) {
             }
         }
         copyAudio(c).takeIf { it.isNotEmpty() }?.let { Text(it, style = NbType.sub.tabular()) }
-        Text(breakAnywhere(copyPath(c)), style = path)
+        val where = copyPath(c)
+        // TalkBack y la búsqueda de texto reciben la ruta sin los puntos de corte.
+        Text(breakAnywhere(where), style = path, modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(where) })
         val state = when {
             c.sourceKind == SourceKind.LOCAL -> str(R.string.lib_group_phone)
             c.offline -> str(R.string.np_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
