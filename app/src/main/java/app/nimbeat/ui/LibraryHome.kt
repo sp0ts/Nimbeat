@@ -443,7 +443,7 @@ internal fun rememberPinned(grid: LazyGridState, anchor: Any, top: Any, threshol
 }
 
 /** Ensancha [horizontal] a cada lado del margen de la pantalla: las filas que llegan a los bordes (`margin: 0 -18px`). */
-private fun Modifier.bleed(horizontal: Dp) = layout { measurable, constraints ->
+internal fun Modifier.bleed(horizontal: Dp) = layout { measurable, constraints ->
     val extra = horizontal.roundToPx()
     val width = constraints.maxWidth + 2 * extra
     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
@@ -572,7 +572,7 @@ private fun LibraryArtistRow(a: ArtistRow, modifier: Modifier, onClick: () -> Un
 
 /** Una canción (`songRow`): portada de 44, título (en verde si es la que suena), artista y formato, copias y ⋮. */
 @Composable
-private fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, actions: SongActions, modifier: Modifier, onClick: () -> Unit) {
+internal fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, actions: SongActions, modifier: Modifier, onClick: () -> Unit) {
     val library = LocalTidalLibrary.current
     val q = if (s.tidalOnly && library != null) {
         val audio by remember(library, s.id) { library.tidalSongAudio(s.id) }.collectAsState(null)

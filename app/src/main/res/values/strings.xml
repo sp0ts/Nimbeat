@@ -175,7 +175,6 @@
     <string name="language_follows_phone">Nimbeat follows your phone\'s language: English or Spanish.</string>
     <!-- Buscar (E9) -->
     <string name="search_hint">Artists, albums, songs</string>
-    <string name="search_hint_tidal">Search your library and Tidal</string>
     <string name="search_hint_phone">Search this phone</string>
     <string name="search_hint_in">Search %1$s</string>
     <string name="search_scope_all">All</string>
@@ -184,19 +183,25 @@
     <string name="search_x">Search %1$s</string>
     <string name="see_all_songs_n">See all songs (%1$d)</string>
     <string name="search_sources">Sources</string>
-    <string name="search_no_results">No results for \"%1$s\".</string>
-    <string name="search_in_library">In your library</string>
-    <string name="search_in_library_tidal">In your library · from Tidal</string>
-    <string name="search_in">In %1$s</string>
     <string name="search_nothing_here">Nothing for \"%1$s\" here.</string>
+    <string name="search_empty_title">No results for “%1$s”</string>
+    <string name="search_empty_body">Check the spelling, try fewer words.</string>
+    <string name="search_empty_body_in">Check the spelling, try fewer words, or search everything instead of %1$s.</string>
+    <string name="search_everything">Search everything</string>
+    <string name="see_all_artists_n">See all artists (%1$d)</string>
+    <string name="see_all_albums_n">See all albums (%1$d)</string>
+    <string name="search_for_n">%1$d for “%2$s”</string>
+    <string name="search_for_n_in">%1$d for “%2$s” in %3$s</string>
+    <string name="search_tidal_unreachable">Tidal is unreachable</string>
+    <string name="search_library_only">Showing results from your library only.</string>
+    <string name="search_loading">Loading results</string>
     <string name="search_top_result">Top result</string>
     <string name="search_section_artists">%1$s · artists</string>
     <string name="search_section_albums">%1$s · albums</string>
-    <string name="search_tidal_catalog">In the Tidal catalogue</string>
+    <string name="search_tidal_catalog">From the Tidal catalogue</string>
     <string name="search_kind_artist">Artist</string>
     <string name="search_kind_album">Album</string>
     <string name="search_kind_song">Song</string>
-    <string name="see_less">See less</string>
     <string name="see_all_n">See all (%1$d)</string>
     <!-- Biblioteca (E9) -->
     <string name="lib_albums">Albums</string>

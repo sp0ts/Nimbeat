@@ -261,6 +261,14 @@ class FidelityShotsTest {
         }
     }
 
+    /** Escribe en el campo de Search, volviendo antes arriba (el campo se desplaza con la lista). */
+    private fun searchFor(query: String) {
+        scrollTop()
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextReplacement(query)
+        compose.waitForIdle()
+    }
+
     /** Las listas se llenan desde Room en otro hilo: se reintenta (hasta 15 s) hasta que el texto exista y se pueda llegar a él. */
     private fun scrollTo(text: String, retry: (() -> Unit)? = null) {
         var retryLeft = retry
@@ -425,11 +433,16 @@ class FidelityShotsTest {
         compose.waitForIdle()
     }
 
+    /** Alto del teclado simulado (px de la vista); 0 sin teclado. */
+    private var keyboard = 0
+
     private fun statusBar() = compose.runOnUiThread {
         val view = compose.activity.window.decorView
         val top = (30 * view.resources.displayMetrics.density).toInt()
         val insets = androidx.core.view.WindowInsetsCompat.Builder()
-            .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, top, 0, 0)).build()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, top, 0, 0))
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, keyboard))
+            .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), keyboard > 0).build()
         // Directo a la vista de Compose: las de la actividad ya consumieron los suyos.
         val views = ArrayDeque(listOf<android.view.View>(view.findViewById(android.R.id.content)))
         while (views.isNotEmpty()) {
@@ -951,6 +964,202 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true } }
     }
 
+    /**
+     * Search (paso 6): sin texto, cada tipo de mejor resultado, «See all», los filtros por fuente, sin resultados,
+     * cargando, teclado abierto y biblioteca vacía. Con [low], solo lo que cambia en una pantalla baja. La 09 y la 10
+     * salen en [capture].
+     */
+    private fun captureSearch(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        albumData(seeded)
+        val library = seeded.library
+        val dao = library.dao
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        ui.clearSearchHistory()
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun art(id: String, px: Int = 300) = waitArt(seeded.covers.getValue(id), px)
+        fun end() { repeat(4) { drag(compose.activity.window.decorView.height * 0.4f) } }
+        fun press(text: String) = compose.onAllNodes(hasText(text, substring = true) and hasClickAction())[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        fun seeAll(label: String, wait: String) { scrollTo(label.substringAfterLast(' ').replaceFirstChar { it.uppercase() }); press(label); seen(wait) }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab("Search")
+            seen("Jellyfin")   // los chips salen de las fuentes
+            if (!low) step("$prefix-search-norecents") { seen("Search by loose words") }
+            compose.runOnUiThread { ui.rememberSearch("fito"); ui.rememberSearch("kind of blue"); ui.rememberSearch("cerati") }
+            if (low) {
+                step("$prefix-09-search") { seen("kind of blue") }
+                step("$prefix-10-search-results") { searchFor("cerati"); seen("TOP RESULT"); seen("Bocanada"); art("bocanada") }
+                step("$prefix-10-search-results-end") { end() }
+                step("$prefix-search-none") { searchFor("qwzx"); seen("No results for “qwzx”") }
+                return
+            }
+            step("$prefix-10-search-results-end") { searchFor("cerati"); seen("TOP RESULT"); seen("Bocanada"); end(); art("animal", 200) }
+            step("$prefix-search-song-top") { searchFor("un millon"); seen("Song · Soda Stereo"); art("animal") }
+            step("$prefix-search-album-top") { searchFor("bocanada"); seen("Album · Gustavo Cerati"); art("bocanada") }
+            step("$prefix-search-artist-top") { searchFor("soda"); seen("Artist · "); art("animal", 200) }
+            step("$prefix-search-many") { searchFor("a"); seen("See all artists"); art("animal", 200) }
+            step("$prefix-search-many-end") { end(); seen("See all songs") }
+            step("$prefix-search-seeall-songs") { press("See all songs"); seen("for “a”") }
+            back()
+            step("$prefix-search-seeall-albums") { seeAll("See all albums", "for “a”"); art("amor", 200) }
+            back()
+            step("$prefix-search-seeall-artists") { seeAll("See all artists", "for “a”") }
+            back()
+            step("$prefix-search-long") { searchFor("blue train"); seen("alternate take 8"); seen("TOP RESULT") }
+            step("$prefix-search-scope-nas") { searchFor("kind of blue"); chip("NAS"); seen("TOP RESULT"); art("kob") }
+            step("$prefix-search-scope-phone") { chip("Phone"); searchFor("bocanada"); seen("Album · Gustavo Cerati"); art("bocanada") }
+            step("$prefix-search-scope-none") { chip("NAS"); searchFor("rumours"); seen("Search everything") }
+            step("$prefix-search-everything") { tap("Search everything"); seen("Album · Fleetwood Mac"); art("rumours") }
+            step("$prefix-search-none") { searchFor("qwzx"); seen("No results for “qwzx”") }
+            step("$prefix-search-keyboard") {
+                keyboard = (300 * compose.activity.resources.displayMetrics.density).toInt()
+                searchFor("a"); seen("See all artists"); statusBar(); compose.waitForIdle()
+                repeat(6) { drag(compose.activity.window.decorView.height * 0.25f) }
+                art("animal", 200)
+            }
+            keyboard = 0
+            statusBar()
+            // Cargando: la base no responde mientras sus hilos están ocupados.
+            val free = java.util.concurrent.CountDownLatch(1)
+            step("$prefix-search-loading") {
+                searchFor("")
+                repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                searchFor("artaud")
+                waitFor { compose.onAllNodes(hasContentDescription("Loading results")).fetchSemanticsNodes().isNotEmpty() }
+            }
+            free.countDown()
+            seen("Pescado Rabioso")
+            step("$prefix-search-empty-library") {
+                Thread { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums(); dao.deleteOrphanArtists() }
+                    .apply { start(); join() }
+                searchFor("cerati"); seen("No results for “cerati”")
+            }
+        } finally { keyboard = 0; ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /**
+     * El catálogo de Tidal en Search (con resultados, sin nada, con error, sin conexión y cargando) y las novedades de
+     * «Catalogue», contra un servidor simulado.
+     */
+    private fun captureSearchTidal(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val server = okhttp3.mockwebserver.MockWebServer()
+        fun cover(n: Int) = "0000000$n-0000-0000-0000-000000000000"
+        fun page(items: List<org.json.JSONObject>) = org.json.JSONObject().put("items", org.json.JSONArray(items)).put("totalNumberOfItems", items.size)
+        fun artist(id: Long, name: String) = org.json.JSONObject().put("id", id).put("name", name)
+        fun tags(hiRes: Boolean) = org.json.JSONObject().put("tags", org.json.JSONArray().put("LOSSLESS").apply { if (hiRes) put("HIRES_LOSSLESS") })
+        fun albumJson(id: Long, title: String, by: String, year: Int, hiRes: Boolean, art: Int) = org.json.JSONObject().put("id", id)
+            .put("title", title).put("numberOfTracks", 10).put("duration", 2400).put("releaseDate", "$year-11-20").put("type", "ALBUM")
+            .put("audioQuality", if (hiRes) "HI_RES_LOSSLESS" else "LOSSLESS").put("cover", cover(art))
+            .put("artists", org.json.JSONArray().put(artist(5, by))).put("mediaMetadata", tags(hiRes))
+        fun track(id: Long, title: String, album: String, art: Int, hiRes: Boolean, ready: Boolean = true) = org.json.JSONObject().put("id", id)
+            .put("title", title).put("trackNumber", 1).put("volumeNumber", 1).put("duration", 215).put("isrc", "ARX0000000$id")
+            .put("audioQuality", if (hiRes) "HI_RES_LOSSLESS" else "LOSSLESS").put("streamReady", ready).put("allowStreaming", ready)
+            .put("artists", org.json.JSONArray().put(artist(5, "Gustavo Cerati")))
+            .put("album", org.json.JSONObject().put("id", 200).put("title", album).put("cover", cover(art))).put("mediaMetadata", tags(hiRes))
+        val found = org.json.JSONObject()
+            .put("artists", page(listOf(artist(5, "Gustavo Cerati"), artist(6, "Gustavo Santaolalla"))))
+            .put("albums", page(listOf(albumJson(200, "Fuerza Natural", "Gustavo Cerati", 2009, true, 1),
+                albumJson(201, "Siempre es hoy, edición aniversario con todas las tomas descartadas del estudio", "Gustavo Cerati", 2002, false, 2))))
+            .put("tracks", page(listOf(track(1, "Crimen", "Ahí vamos", 3, true),
+                track(2, "Lisa (versión extendida para radio con introducción hablada)", "Siempre es hoy, edición aniversario", 2, false),
+                track(3, "Adiós", "Ahí vamos", 3, false, ready = false))))
+        val free = java.util.concurrent.CountDownLatch(1)
+        fun ok(body: Any) = okhttp3.mockwebserver.MockResponse().setBody(body.toString()).setHeader("Content-Type", "application/json")
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val url = request.requestUrl!!
+                val path = url.encodedPath
+                if (path.endsWith("/albums/200/tracks")) return ok(page(listOf(track(1, "Crimen", "Fuerza Natural", 1, true))))
+                if (path.endsWith("/artists/5/albums")) return ok(page(listOf(albumJson(200, "Fuerza Natural", "Gustavo Cerati", 2026, true, 1),
+                    albumJson(201, "Siempre es hoy, edición aniversario con todas las tomas descartadas del estudio", "Gustavo Cerati", 2026, false, 2))))
+                if (request.method == "POST" || request.method == "DELETE") return ok("{}")
+                if (!path.endsWith("/search")) return okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                return when (url.queryParameter("query")) {
+                    "cerati", "crimen lisa" -> ok(found)
+                    "fallo", "soda" -> okhttp3.mockwebserver.MockResponse().setResponseCode(500)
+                    // La conexión se corta a mitad de la respuesta: para la app, sin conexión.
+                    "corte" -> ok(found).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    "lento" -> { free.await(60, java.util.concurrent.TimeUnit.SECONDS); ok(org.json.JSONObject()) }
+                    else -> ok(org.json.JSONObject())
+                }
+            }
+        }
+        server.start()
+        val seeded = FidelityFixture.seed(compose.activity, server.url("/v1/").toString() to server.url("/auth/").toString())
+        val library = seeded.library
+        val api = library.tidal.api!!
+        @Suppress("UNCHECKED_CAST")
+        val session = api.javaClass.getDeclaredField("_session").apply { isAccessible = true }.get(api)
+            as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalSession?>
+        session.value = app.nimbeat.library.tidal.TidalSession("tok", "ref", "Bearer",
+            System.currentTimeMillis() + 3_600_000, 7, "CL", "s", pkce = true)
+        @Suppress("UNCHECKED_CAST")
+        val favorites = library.tidal.javaClass.getDeclaredField("_favorites").apply { isAccessible = true }.get(library.tidal)
+            as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalFavorites>
+        favorites.value = app.nimbeat.library.tidal.TidalFavorites(artists = setOf(5L))
+        // El estado («conectado») solo se recalcula en algunos momentos: se pide ahora que ya hay sesión.
+        library.tidal.javaClass.getDeclaredMethod("refreshState").apply { isAccessible = true }.invoke(library.tidal)
+        val until = System.currentTimeMillis() + 10_000
+        while (!library.tidal.state.value.connected) { check(System.currentTimeMillis() < until) { "Tidal sin conectar" }; Thread.sleep(20) }
+        // Las portadas del catálogo, ya en la caché de imágenes de Tidal: en la prueba no se sale a internet.
+        val images = File(compose.activity.cacheDir, "tidal-img").apply { mkdirs() }
+        val covers = listOf("train", "bocanada", "amor").mapIndexed { i, id ->
+            val link = "https://resources.tidal.com/images/${cover(i + 1).replace('-', '/')}/640x640.jpg"
+            val name = java.security.MessageDigest.getInstance("SHA-1").digest(link.toByteArray()).joinToString("") { "%02x".format(it) }
+            File(images, "$name.jpg").also { File(seeded.covers.getValue(id)).copyTo(it, overwrite = true) }.path
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        ui.clearSearchHistory()
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun art() { waitArt(covers[0], 200); waitArt(covers[2], 200) }
+        fun end() { repeat(4) { drag(compose.activity.window.decorView.height * 0.4f) } }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab("Search")
+            step("$prefix-search-tidal") { searchFor("cerati"); scrollTo("From the Tidal catalogue"); scrollTo("Fuerza Natural"); art() }
+            step("$prefix-search-tidal-songs") { scrollTo("Crimen"); drag(compose.activity.window.decorView.height * 0.2f); art() }
+            step("$prefix-search-tidal-end") { end(); seen("adds only to your Nimbeat library"); art() }
+            step("$prefix-search-tidal-only") { searchFor("crimen lisa"); seen("Nothing for \"crimen lisa\" here."); scrollTop(); art() }
+            step("$prefix-search-tidal-nothing") { searchFor("kind of blue"); scrollTo("Nothing in the Tidal catalog.") }
+            step("$prefix-search-tidal-error") { searchFor("fallo"); seen("Retry"); seen("No results for “fallo”") }
+            step("$prefix-search-tidal-error-library") { searchFor("soda"); scrollTo("Canción Animal") ; end(); seen("Retry") }
+            step("$prefix-search-tidal-offline") { searchFor("corte"); seen("Tidal is unreachable"); seen("Showing results from your library only.") }
+            step("$prefix-search-tidal-loading") {
+                searchFor("lento")
+                waitFor { compose.onAllNodes(hasContentDescription("Loading results")).fetchSemanticsNodes().isNotEmpty() }
+                compose.mainClock.advanceTimeBy(600); compose.waitForIdle()
+            }
+            free.countDown()
+            step("$prefix-search-tidal-scope") { searchFor("cerati"); chip("Tidal"); scrollTo("From the Tidal catalogue"); art() }
+            chip("All")
+            searchFor("")
+            step("$prefix-lib-releases") {
+                tab("Library")
+                chip("Tidal")
+                tap("Catalogue")
+                scrollTo("Fuerza Natural")
+                waitArt(covers[0], 300); waitArt(covers[1], 300)
+            }
+            step("$prefix-lib-releases-added") {
+                compose.onAllNodes(hasContentDescription("Add to your library") and hasClickAction())[0]
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                waitFor { idleMain(); compose.onAllNodes(hasContentDescription("Remove from your library")).fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally { free.countDown(); ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); server.shutdown() }
+    }
+
     /** «Biblioteca» entera en la barra a 360 dp y las hojas en español. */
     private fun captureSpanish(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -986,6 +1195,17 @@ class FidelityShotsTest {
             back()
             step("$prefix-35-path-processed") { tapAction("Abrir la ruta de señal"); seen("Del archivo al oído") }
             step("$prefix-35-path-processed-end") { scrollTo("¿Qué significan los niveles?") }
+            back()
+            // Search en español (paso 6).
+            tapDesc("Cerrar Reproduciendo")
+            tab("Buscar")
+            step("$prefix-09-search") { seen("Busca por palabras sueltas") }
+            step("$prefix-10-search-results") { searchFor("cerati"); seen("MEJOR RESULTADO"); seen("Bocanada"); waitArt(seeded.covers.getValue("bocanada"), 300) }
+            step("$prefix-search-many") { searchFor("a"); seen("Ver todos los artistas") }
+            step("$prefix-search-seeall") { scrollTo("Canciones"); compose.onAllNodes(hasText("Ver todas las canciones", substring = true) and hasClickAction())[0]
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen("para “a”") }
+            back()
+            step("$prefix-search-none") { searchFor("qwzx"); seen("Sin resultados para “qwzx”") }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
@@ -1302,6 +1522,9 @@ class FidelityShotsTest {
         player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
         seedOutputs(player)
         runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
+        ui.clearSearchHistory()
+        ui.rememberSearch("fito")
+        ui.rememberSearch("cerati")
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-rail") {
@@ -1353,6 +1576,18 @@ class FidelityShotsTest {
                 tab("You")
                 waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
             }
+            step("$prefix-09-search") {
+                tab("Search")
+                // Los chips salen de las fuentes, que llegan de la base después que las recientes.
+                waitFor { compose.onAllNodesWithText("Recent").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Jellyfin").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-10-search-results") {
+                compose.onNode(hasSetTextAction()).performTextInput("cerati")
+                waitFor { compose.onAllNodesWithText("TOP RESULT").fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("bocanada"), 300)
+            }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
@@ -1366,6 +1601,12 @@ class FidelityShotsTest {
     @Test fun albumDark() = captureAlbum("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun spanishLight() = captureSpanish("es-light", ThemeMode.LIGHT)
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun spanishDark() = captureSpanish("es-dark", ThemeMode.DARK)
+    @Test fun searchLight() = captureSearch("light", ThemeMode.LIGHT)
+    @Test fun searchDark() = captureSearch("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun searchLowLight() = captureSearch("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun searchLowDark() = captureSearch("low-dark", ThemeMode.DARK, low = true)
+    @Test fun searchTidalLight() = captureSearchTidal("light", ThemeMode.LIGHT)
+    @Test fun searchTidalDark() = captureSearchTidal("dark", ThemeMode.DARK)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

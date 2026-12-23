@@ -253,12 +253,12 @@ fun SegmentedPill(
 @Composable
 fun SearchField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "",
-    focusRequester: FocusRequester? = null, clearLabel: String = "Clear search",
+    focusRequester: FocusRequester? = null, clearLabel: String = "Clear search", iconSize: Dp = 20.dp, endPadding: Dp = 3.dp,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Row(modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
-        .padding(start = 15.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(LineIcons.Search, null, tint = Nb.muted, modifier = Modifier.size(20.dp))
+        .padding(start = 15.dp, end = endPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(LineIcons.Search, null, tint = Nb.muted, modifier = Modifier.size(iconSize))
         BasicTextField(value, onValueChange, modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 16.sp, lineHeight = 22.sp, color = Nb.ink),
             cursorBrush = SolidColor(Nb.accent), decorationBox = { inner ->

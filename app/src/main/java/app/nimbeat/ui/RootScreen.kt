@@ -106,6 +106,8 @@ class Navigation {
     val settings = mutableStateListOf<SettingsPage>(SettingsPage.Main)
     /** Inicio › «See all» de un estante, o null con Inicio a la vista. */
     var homeShelf by mutableStateOf<HomeShelf?>(null); private set
+    /** Search › «See all» de una sección, o null con Search a la vista. */
+    var searchAll by mutableStateOf<SearchSection?>(null); private set
     /** Reproduciendo › Ruta de señal a pantalla completa. */
     var signalPath by mutableStateOf(false); private set
     /** "Reproducir en" abierto encima de todo (4a). No entra al historial: Atrás solo lo cierra. */
@@ -115,10 +117,11 @@ class Navigation {
 
     /** Un lugar de la app: lo que hace falta para volver a dibujarlo igual. */
     private data class Spot(val tab: MainTab, val library: List<Page>, val settings: List<SettingsPage>,
-                            val signalPath: Boolean, val lyrics: List<LyricsPage>, val homeShelf: HomeShelf? = null)
+                            val signalPath: Boolean, val lyrics: List<LyricsPage>, val homeShelf: HomeShelf? = null,
+                            val searchAll: SearchSection? = null)
     private val history = mutableStateListOf<Spot>()
 
-    private fun here() = Spot(tab, library.toList(), settings.toList(), signalPath, lyrics.toList(), homeShelf)
+    private fun here() = Spot(tab, library.toList(), settings.toList(), signalPath, lyrics.toList(), homeShelf, searchAll)
 
     private fun restore(s: Spot) {
         library.replaceWith(s.library)
@@ -126,6 +129,7 @@ class Navigation {
         lyrics.replaceWith(s.lyrics)
         signalPath = s.signalPath
         homeShelf = s.homeShelf
+        searchAll = s.searchAll
         tab = s.tab
     }
 
@@ -146,7 +150,7 @@ class Navigation {
             MainTab.LIBRARY -> library.retainRoot()
             MainTab.SETTINGS -> settings.retainRoot()
             MainTab.PLAYING -> { signalPath = false; lyrics.clear() }
-            else -> Unit
+            MainTab.SEARCH -> searchAll = null
         }
         tab = t
     }
@@ -170,6 +174,9 @@ class Navigation {
 
     /** «See all» de un estante de Inicio. */
     fun openShelf(shelf: HomeShelf) = go { homeShelf = shelf; tab = MainTab.HOME }
+
+    /** «See all» de una sección de Search. */
+    fun openSearchAll(section: SearchSection) = go { searchAll = section; tab = MainTab.SEARCH }
 
     fun showSignalPath() = go { signalPath = true; tab = MainTab.PLAYING }
 
@@ -370,7 +377,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) }
                 }
-            MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions, ui) }
+            MainTab.SEARCH -> tabState.SaveableStateProvider("search") {
+                    SearchScreen(library, actions, ui, nav.searchAll, onSeeAll = nav::openSearchAll, onBack = nav::back)
+                }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare, actions)
             }
         }

@@ -4,7 +4,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.nimbeat.R
 import android.content.Context
-import androidx.compose.foundation.layout.heightIn
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
@@ -66,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.AlbumRow
-import app.nimbeat.library.db.ArtistRow
 import app.nimbeat.library.db.SongRow
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
@@ -231,19 +229,6 @@ internal fun albumQuality(a: AlbumRow): Quality? {
     val library = LocalTidalLibrary.current ?: return null
     val audio by remember(library, a.id) { library.tidalAlbumAudio(a.id) }.collectAsState(null)
     return audio?.badge(cover = true)
-}
-
-@Composable
-internal fun ArtistRowView(a: ArtistRow, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        ArtistAvatar(a, 44.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(qty(R.plurals.albums, a.albums, thousands(a.albums)) + " · " + qty(R.plurals.songs, a.tracks, thousands(a.tracks)), color = Nb.muted, fontSize = 12.sp)
-        }
-        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-    }
 }
 
 @Composable

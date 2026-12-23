@@ -248,6 +248,8 @@ interface LibraryDao {
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE") fun allTracks(): Flow<List<TrackEntity>>
     @Query("$SONG_SELECT WHERE :src = 0 OR i.sourceId = :src GROUP BY t.id ORDER BY t.title COLLATE NOCASE") fun songsIn(src: Long): Flow<List<SongRow>>
     @Query("$SONG_SELECT WHERE t.albumId = :albumId GROUP BY t.id ORDER BY t.disc, t.number, t.title COLLATE NOCASE") fun albumSongs(albumId: Long): Flow<List<SongRow>>
+    /** Las filas de unas canciones sueltas (Search: la calidad y lo de Tidal de cada una). */
+    @Query("$SONG_SELECT WHERE t.id IN (:ids) GROUP BY t.id") fun songRows(ids: List<Long>): Flow<List<SongRow>>
     @Query("SELECT * FROM tracks WHERE id IN (:ids)") fun tracks(ids: List<Long>): List<TrackEntity>
     @Query("SELECT artPath FROM albums WHERE id = :id") fun artOf(id: Long): String?
 

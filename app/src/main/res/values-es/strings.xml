@@ -175,7 +175,6 @@
     <string name="language_follows_phone">Nimbeat sigue el idioma del teléfono: inglés o español.</string>
     <!-- Buscar (E9) -->
     <string name="search_hint">Artistas, álbumes, canciones</string>
-    <string name="search_hint_tidal">Buscar en tu biblioteca y en Tidal</string>
     <string name="search_hint_phone">Buscar en el teléfono</string>
     <string name="search_hint_in">Buscar en %1$s</string>
     <string name="search_scope_all">Todo</string>
@@ -184,11 +183,18 @@
     <string name="search_x">Buscar %1$s</string>
     <string name="see_all_songs_n">Ver todas las canciones (%1$d)</string>
     <string name="search_sources">Fuentes</string>
-    <string name="search_no_results">Sin resultados para \"%1$s\".</string>
-    <string name="search_in_library">En tu biblioteca</string>
-    <string name="search_in_library_tidal">En tu biblioteca · desde Tidal</string>
-    <string name="search_in">En %1$s</string>
     <string name="search_nothing_here">Nada con \"%1$s\" aquí.</string>
+    <string name="search_empty_title">Sin resultados para “%1$s”</string>
+    <string name="search_empty_body">Revisa cómo está escrito o prueba con menos palabras.</string>
+    <string name="search_empty_body_in">Revisa cómo está escrito, prueba con menos palabras o busca en todo en lugar de %1$s.</string>
+    <string name="search_everything">Buscar en todo</string>
+    <string name="see_all_artists_n">Ver todos los artistas (%1$d)</string>
+    <string name="see_all_albums_n">Ver todos los álbumes (%1$d)</string>
+    <string name="search_for_n">%1$d para “%2$s”</string>
+    <string name="search_for_n_in">%1$d para “%2$s” en %3$s</string>
+    <string name="search_tidal_unreachable">No se puede conectar con Tidal</string>
+    <string name="search_library_only">Se muestran solo los resultados de tu biblioteca.</string>
+    <string name="search_loading">Cargando resultados</string>
     <string name="search_top_result">Mejor resultado</string>
     <string name="search_section_artists">%1$s · artistas</string>
     <string name="search_section_albums">%1$s · álbumes</string>
@@ -196,7 +202,6 @@
     <string name="search_kind_artist">Artista</string>
     <string name="search_kind_album">Álbum</string>
     <string name="search_kind_song">Canción</string>
-    <string name="see_less">Ver menos</string>
     <string name="see_all_n">Ver todo (%1$d)</string>
     <!-- Biblioteca (E9) -->
     <string name="lib_albums">Álbumes</string>

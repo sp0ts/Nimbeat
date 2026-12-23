@@ -726,7 +726,7 @@ class AppScreensTest {
 
             tab("Buscar")
             compose.onNode(hasSetTextAction()).performTextInput("cerati")
-            scrollTo("EN EL CATÁLOGO DE TIDAL")
+            scrollTo("En el catálogo de Tidal")
             scrollTo("Siguiendo")   // el artista ya se sigue en la cuenta
             shot("44-tidal-buscar")
             // Armar la cola de Tidal desde el hilo principal, como en el teléfono al tocar una canción: no debe consultar la
