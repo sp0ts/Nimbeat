@@ -427,7 +427,8 @@ private fun StoredDac(player: Player, key: String) {
 @Composable
 internal fun DacPage(player: Player, onBack: () -> Unit) {
     val sheets = LocalSheets.current
-    val key = rememberSaveable { player.deviceKey }
+    val opened = rememberSaveable { player.deviceKey }
+    val key = if (opened.startsWith("usb:")) opened else player.deviceKey   // sin DAC al abrirla: el que se conecte
     val dac = player.localOutputs.firstOrNull { it.key == key && it.kind == Player.LocalKind.USB }
     val place = str(R.string.group_sound_outputs)
     if (dac == null) {
