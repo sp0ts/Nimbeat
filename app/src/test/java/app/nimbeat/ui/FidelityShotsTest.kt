@@ -283,12 +283,12 @@ class FidelityShotsTest {
     }
 
     /** Reproduciendo es una capa que se abre desde el minirreproductor (D-153). */
-    private fun openPlaying() {
+    private fun openPlaying(close: String = "Close Now playing") {
         compose.waitUntil(15000) { compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().isNotEmpty() }
         // Se toca la portada o el título (a la izquierda); el chip de salida a la derecha abre la hoja de Sonido.
         // En CI lento el primer toque puede caer mientras el mini reproductor aún se acomoda: se reintenta.
         compose.waitUntil(15000) {
-            val open = compose.onAllNodes(hasContentDescription("Close Now playing")).fetchSemanticsNodes().isNotEmpty()
+            val open = compose.onAllNodes(hasContentDescription(close)).fetchSemanticsNodes().isNotEmpty()
             if (!open) compose.onAllNodesWithTag("miniplayer").fetchSemanticsNodes().firstOrNull()?.let {
                 compose.onNodeWithTag("miniplayer").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.2f, centerY)) }
             }
@@ -957,8 +957,10 @@ class FidelityShotsTest {
         val library = seeded.library
         val player = Player(compose.activity)
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
-        player.showPlayingForTest(runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        val queued = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(queued, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
         seedOutputs(player)
+        runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, queued[1]), fixtureLyrics()) }
         fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
@@ -968,7 +970,141 @@ class FidelityShotsTest {
             step("$prefix-41-info") { tap("Información y copias"); seen("Unidas por") }
             back()
             step("$prefix-40-copies") { tapAction("Cuál copia suena"); seen("Respaldo") }
+            back(); back()
+            step("$prefix-31-playing") { openPlaying("Cerrar Reproduciendo"); waitArt(seeded.covers.getValue("animal"), 900) }
+            step("$prefix-33-playing-queue") { tap("Cola"); seen("AGREGADAS POR TI") }
+            step("$prefix-32-playing-lyrics") { tap("Letras"); seen("La distancia se hace canción") }
+            step("$prefix-32-lyrics-options") { tapDesc("Más opciones de Un millón de años luz"); tap("Opciones de la letra"); seen("Buscar otra en LRCLIB") }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /**
+     * Reproduciendo, cola y letras (paso 4): los paneles, sus hojas y sus estados. Las pantallas 31 a 35 salen en
+     * [capture]. Con [low], solo lo que cambia en una pantalla baja.
+     */
+    private fun capturePlayer(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        player.onSeekForTest = {}
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        val added = runBlocking {
+            val db = library.dao.allTracks().first()
+            val ids = listOf("Blue in Green", "El amor después del amor").mapNotNull { title -> db.firstOrNull { it.title == title }?.id }
+            library.playablesOf(ids).map(::trackOf).map { it.copy(addedByUser = true) }
+        }
+        val queued = listOf(album[1]) + added + album.drop(2)
+        val online = library.lyrics.online
+        library.lyrics.online = false
+        fun play(tracks: List<Player.Track> = queued, path: Player.Path = playingPath(), source: Player.Source = playingSource()) =
+            compose.runOnUiThread { player.showPlayingForTest(tracks, 0, 161.01, source, path, "FiiO Q11") }
+        play()
+        seedOutputs(player)
+        runBlocking {
+            library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics())
+            library.lyrics.saveOwn(lyricsRequestOf(player, album[2]), "Primera línea sin tiempo\nSegunda línea sin tiempo\nTercera línea, algo más larga para ver cómo se parte en dos renglones\nCuarta línea")
+        }
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun art() = waitArt(seeded.covers.getValue("animal"), 900)
+        fun menu(title: String) = tapDesc("More options for $title")
+        fun settle() { compose.mainClock.advanceTimeBy(600); compose.waitForIdle() }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            openPlaying()
+            seen("Un millón de años luz")
+            if (low) {
+                step("$prefix-31-playing") { art() }
+                step("$prefix-31-playing-end") { drag(compose.activity.window.decorView.height * 0.5f); seen("Up next") }
+                repeat(2) { drag(-compose.activity.window.decorView.height * 0.5f) }
+                step("$prefix-32-playing-lyrics") { tap("Lyrics"); seen("La distancia se hace canción") }
+                step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU") }
+                return
+            }
+            step("$prefix-36-menu-playing") { art(); menu("Un millón de años luz"); seen("Info and copies") }
+            back()
+            step("$prefix-31-playing-eq") { tap("Sound"); seen("Open ›") }
+            tap("Sound")
+            step("$prefix-31-loading") {
+                compose.runOnUiThread { player.showBusyForTest(true) }
+                seen("Buffering from"); art()
+            }
+            compose.runOnUiThread { player.showBusyForTest(false) }
+            step("$prefix-31-error") {
+                compose.runOnUiThread { player.notify("NAS is offline. Playing the Dropbox copy of this song instead.") }
+                seen("NAS is offline"); art()
+            }
+            compose.runOnUiThread { player.clearMessage() }
+            // Cada nivel de la franja: solo lo que dicen las etapas.
+            val base = playingPath().stages
+            step("$prefix-31-level-processed") {
+                play(path = Player.Path(Player.Level.PROCESSED, null, base.take(3) + Player.Stage("Ecualizador", "Flat") +
+                    Player.Stage("Crossfeed", "Medium") + base.drop(3)))
+                seen("Lossless, processed"); art()
+            }
+            step("$prefix-31-level-mixed") {
+                play(path = Player.Path(Player.Level.MIXED, null, base.take(3) + Player.Stage("Android", "Android mixer · 48 kHz") +
+                    Player.Stage("Volumen", "Android volume") + base.drop(4)))
+                seen("Mixed by Android"); art()
+            }
+            step("$prefix-31-level-altered") {
+                play(path = Player.Path(Player.Level.RESAMPLED, null, base.take(3) + Player.Stage("Android", "Android mixer · 48 kHz") +
+                    Player.Stage("Bluetooth", "LDAC · 990 kbps") + Player.Stage("Salida", "WH-1000XM5")))
+                seen("Bluetooth compresses"); art()
+            }
+            step("$prefix-31-long") {
+                val long = "Blue Train (alternate take 8, with the complete studio talk before it)"
+                play(listOf(queued[0].copy(tags = Player.TrackMeta(long,
+                    "John Coltrane & Thelonious Monk Quartet with a very long list of guests", "The Complete Blue Train Sessions at Van Gelder Studio", null),
+                    info = queued[0].info?.copy(title = long))) + queued.drop(1))
+                seen("alternate take 8"); art()
+            }
+            step("$prefix-31-nocover") {
+                play(listOf(queued[0].copy(artPath = null)) + queued.drop(1))
+                seen("Un millón de años luz"); settle()
+            }
+            play()
+            // Letras.
+            step("$prefix-32-lyrics-menu") { tap("Lyrics"); seen("La distancia se hace canción"); menu("Un millón de años luz"); seen("Info and copies"); seen("Lyrics options") }
+            step("$prefix-32-lyrics-options") { tap("Lyrics options"); seen("Search LRCLIB for another") }
+            step("$prefix-32-lyrics-offset") { tap("Shift timing ±"); seen("Offset +0.00 s") }
+            tapDesc("Close offset")
+            step("$prefix-32-lyrics-footer") { scrollTo("Lyrics options"); seen("synced.") }
+            step("$prefix-32-lyrics-unsynced") { play(listOf(album[2]) + album.drop(3)); seen("These lyrics have no timing") }
+            step("$prefix-32-lyrics-missing") { play(listOf(album[4]) + album.drop(5)); seen("No lyrics for this song") }
+            // Buscando: la base no responde mientras sus hilos están ocupados.
+            val free = java.util.concurrent.CountDownLatch(1)
+            step("$prefix-32-lyrics-searching") {
+                repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                play(listOf(album[5]) + album.drop(6))
+                seen("Looking for the lyrics")
+            }
+            free.countDown()
+            play()
+            // Cola.
+            step("$prefix-33-queue-long") {
+                tap("Up next"); seen("ADDED BY YOU"); waitArt(seeded.covers.getValue("animal"), 300)
+                repeat(2) { drag(compose.activity.window.decorView.height * 0.3f) }
+            }
+            repeat(3) { drag(-compose.activity.window.decorView.height * 0.4f) }
+            step("$prefix-33-queue-menu") { menu("Un millón de años luz"); seen("Quality of this queue") }
+            back()
+            step("$prefix-33-queue-longpress") { longPress("Té para tres", "Choose another copy of Té para tres") }
+            back()
+            step("$prefix-33-queue-snack") {
+                tapDesc("Remove Blue in Green from the queue")
+                seen("Removed from Up next"); settle()
+            }
+            step("$prefix-33-queue-empty") {
+                tap("Clear"); seen("Nothing added"); settle()
+            }
+            // Sin nada en cola.
+            step("$prefix-31-nothing") {
+                compose.runOnUiThread { player.showQueueForTest(emptyList(), -1) }
+                seen("What shall we play?"); seen("Shuffle everything"); settle()
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.lyrics.online = online }
     }
 
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
@@ -981,6 +1117,7 @@ class FidelityShotsTest {
         val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
         player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
         seedOutputs(player)
+        runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-rail") {
@@ -1011,7 +1148,13 @@ class FidelityShotsTest {
             step("$prefix-playing") {
                 openPlaying()
                 waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 900)
             }
+            step("$prefix-playing-lyrics") {
+                tap("Lyrics")
+                waitFor { compose.onAllNodesWithText("La distancia se hace canción", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-playing-queue") { tap("Up next") }
             step("$prefix-you") {
                 tab("You")
                 waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
@@ -1031,6 +1174,10 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun spanishDark() = captureSpanish("es-dark", ThemeMode.DARK)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
+    @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)
+    @Test fun playerDark() = capturePlayer("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playerLowLight() = capturePlayer("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playerLowDark() = capturePlayer("low-dark", ThemeMode.DARK, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
 }

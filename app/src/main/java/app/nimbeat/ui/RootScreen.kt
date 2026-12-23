@@ -2,6 +2,11 @@ package app.nimbeat.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -209,13 +214,13 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
     var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
     val sheets = remember { Sheets() }
-    // Agrega a la cola y avisa abajo con «Deshacer», que quita solo lo recién agregado. Reproduciendo ya tiene su propio aviso.
+    // Agrega a la cola y avisa abajo con «Deshacer», que quita solo lo recién agregado.
     val enqueue: (List<Long>, String, (List<Player.Track>) -> Unit) -> Unit = { ids, text, add ->
         scope.launch {
             val tracks = tracksOf(ids).ifEmpty { return@launch }
             val before = player.queue.mapTo(HashSet()) { it.key }
             add(tracks)
-            if (nav.tab == MainTab.PLAYING) return@launch
+            if (before.isNotEmpty()) player.clearMessage()   // el aviso de abajo ya lo dice
             val undo = if (before.isEmpty()) null else {
                 { player.queue.filter { it.key !in before && it.addedByUser }.forEach(player::removeFromQueue) }
             }
@@ -264,8 +269,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     val tracks = withContext(Dispatchers.IO) { ids.mapNotNull(library.dao::track) }
                     if (on) library.downloads.enqueue(tracks) else library.downloads.remove(tracks)
                     val text = context.getString(if (on) R.string.download_started else R.string.download_removed)
-                    player.notify(text)
-                    if (nav.tab != MainTab.PLAYING) sheets.snack = Snack(text)
+                    sheets.snack = Snack(text)
                 }
             },
             // Los datos se leen antes de abrir la hoja: se abre ya completa.
@@ -321,12 +325,16 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         if (!ui.coverColor || art == null) {
             Nb.tint = null
             Nb.mesh = null
+            Nb.player = null
         } else {
             val colors = withContext(Dispatchers.Default) {
-                runCatching { CoverColor.tintFor(art, Nb.palette.bg) to CoverColor.meshFor(art, dark) }.getOrNull()
+                runCatching {
+                    Triple(CoverColor.tintFor(art, Nb.palette.bg), CoverColor.meshFor(art, dark), CoverColor.playerFor(art, dark))
+                }.getOrNull()
             }
             Nb.tint = colors?.first
             Nb.mesh = colors?.second
+            Nb.player = colors?.third
         }
     }
     // Asistente de primer inicio (D-154): solo sin fuentes y sin haberlo terminado. Quien actualiza con fuentes ya
@@ -357,13 +365,10 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
                     is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
                     null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
-                    else Column {
-                        // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
-                        // Sonando algo, ⌄ va en la fila de "Reproduciendo desde"; sin nada, en su propia fila.
-                        if (player.current == null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { IconTap(LineIcons.Down, stringResource(R.string.close_playing), nav::back, tint = Nb.soft) }
-                        PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
+                    // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
-                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) } }
+                        onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) }
                 }
             MainTab.SEARCH -> tabState.SaveableStateProvider("search") { SearchScreen(library, actions, ui) }
                 MainTab.SETTINGS -> SettingsHost(library, player, ui, nav, onCopy, onShare, actions)
@@ -388,13 +393,24 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 else BottomBar(nav.tab, nav::select, Modifier.align(Alignment.BottomCenter))
             }
         }) {
-            Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !overlay) 104.dp else 0.dp)
-                .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
-                CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
+            // Reproduciendo trae su propio fondo y entra subiendo (`.player`, `rise`).
+            val own = overlay && nav.lyrics.isEmpty() && !nav.signalPath
+            val rise = remember(own) { Animatable(if (own) 0f else 1f) }
+            LaunchedEffect(rise) { rise.animateTo(1f, tween(300, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) }
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = rise.value
+                translationY = (1f - rise.value) * 60.dp.toPx()
+            }) {
+                if (own) PlayerBackdrop(Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !overlay) 104.dp else 0.dp)
+                    .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
+                    CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
+                }
             }
         }
         SheetOverlay(sheets)
-        SnackOverlay(sheets)
+        SnackOverlay(sheets, player = nav.tab == MainTab.PLAYING)
         if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
             onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) },
             onSignalPath = { nav.outputPicker = false; nav.showSignalPath() },

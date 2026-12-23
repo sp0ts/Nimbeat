@@ -2,6 +2,7 @@ package app.nimbeat.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.getValue
 import app.nimbeat.ui.nbShadow
 import androidx.compose.foundation.background
@@ -31,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -40,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -52,6 +56,7 @@ import app.nimbeat.ui.NbShadows
 import app.nimbeat.ui.NbType
 import app.nimbeat.ui.TransportIcons
 import app.nimbeat.ui.nbGlass
+import app.nimbeat.ui.tabular
 import kotlin.math.roundToInt
 
 /** Chip de salida del mini (`.och`): 44 de alto, radio 22, borde `line`, vidrio, ícono 16, nombre 12,5 ExtraBold y punto de 7. */
@@ -179,75 +184,99 @@ fun NavRail(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifi
     }
 }
 
-/** Franja de calidad de Reproduciendo (`.strip`): radio 16, relleno 8×12, seis nodos unidos por una línea. */
+/**
+ * Franja de calidad de Reproduciendo (`.strip`): radio 16, relleno 8×12 y borde de 1. Arriba, los pasos de la ruta como
+ * puntos unidos (el dibujo de 280×16 del prototipo, centrado a 14 de alto); los de [changed], que cambian el sonido, con
+ * anillo del color [color]. Debajo, el nivel y qué pasó; y el formato ([detail]) con los kbps ([rate]).
+ */
 @Composable
 fun QualityStrip(
     level: String, summary: String, detail: String, modifier: Modifier = Modifier, color: Color = Nb.good,
     dots: Int = 6, onClick: (() -> Unit)? = null, onClickLabel: String? = null,
+    rate: String = "", changed: Set<Int> = emptySet(), ink: Color = Nb.ink, muted: Color = Nb.muted,
+    glass: Color = Nb.glass, glassLine: Color = Nb.glassLine,
 ) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.glass)
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(glass, shape).border(1.dp, glassLine, shape)
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
-        .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                repeat(dots) { i ->
-                    if (i > 0) Box(Modifier.weight(1f).height(1.dp).background(Nb.line))
-                    Box(Modifier.size(7.dp).background(color, CircleShape))
-                }
+        .padding(horizontal = 13.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+            val k = minOf(size.width / 280.dp.toPx(), size.height / 16.dp.toPx()) * density
+            val left = (size.width - 280f * k) / 2f
+            val cy = 8f * k
+            val steps = dots.coerceAtLeast(1)
+            fun x(i: Int) = left + k * (if (steps == 1) 140f else 20f + i * 240f / (steps - 1))
+            if (steps > 1) drawLine(ink.copy(alpha = .4f), Offset(x(0), cy), Offset(x(steps - 1), cy), 1.5f * k)
+            repeat(steps) { i ->
+                if (i in changed) {
+                    drawCircle(color, 6.5f * k, Offset(x(i), cy), style = Stroke(1.5f * k))
+                    drawCircle(color, 4f * k, Offset(x(i), cy))
+                } else drawCircle(ink, 4.5f * k, Offset(x(i), cy))
             }
-            Spacer(Modifier.width(8.dp))
-            Text(summary, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted, maxLines = 1)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(level, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Nb.ink, maxLines = 1)
-            Text(detail, fontSize = 12.5.sp, color = Nb.muted, maxLines = 1)
+        val line = NbType.body.copy(fontSize = 12.5.sp).tabular()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(level, style = line, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(summary, style = line, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        val small = NbType.body.copy(fontSize = 12.sp).tabular()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(detail, style = small, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (rate.isNotEmpty()) Text(rate, style = small, color = muted, maxLines = 1)
         }
     }
 }
 
-/** Controles de transporte (`.tr`): pausa central de 72, laterales de 52. */
+/** Controles de transporte (`.tr`): pausa central de 72, laterales de 52; los activos, sobre gris al 22 %. */
 @Composable
 fun Transport(
     playing: Boolean, shuffle: Boolean, repeat: Boolean, onShuffle: () -> Unit, onPrevious: () -> Unit,
     onPlayPause: () -> Unit, onNext: () -> Unit, onRepeat: () -> Unit, modifier: Modifier = Modifier,
-    onToggle: (() -> Unit)? = null,
+    repeatOne: Boolean = false, ink: Color = Nb.ink, onInk: Color = Nb.onPrimary,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        TransportButton(LineIcons.Shuffle, "Shuffle", onShuffle, active = shuffle, buttonSize = 52.dp)
-        TransportButton(TransportIcons.Previous, "Previous", onPrevious, buttonSize = 52.dp)
-        Box(Modifier.size(72.dp).clip(CircleShape).background(Nb.primary).clickable(role = Role.Button, onClick = onPlayPause),
+        TransportButton(LineIcons.Shuffle, "Shuffle", onShuffle, ink, 20.dp, active = shuffle)
+        TransportButton(TransportIcons.Previous, "Previous", onPrevious, ink, 26.dp)
+        Box(Modifier.size(72.dp).clip(CircleShape).background(ink).clickable(role = Role.Button, onClick = onPlayPause),
             contentAlignment = Alignment.Center) {
-            Icon(if (playing) TransportIcons.Pause else TransportIcons.Play, if (playing) "Pause" else "Play", tint = Nb.onPrimary,
+            Icon(if (playing) TransportIcons.Pause else TransportIcons.Play, if (playing) "Pause" else "Play", tint = onInk,
                 modifier = Modifier.size(28.dp))
         }
-        TransportButton(TransportIcons.Next, "Next", onNext, buttonSize = 52.dp)
-        TransportButton(LineIcons.Repeat, "Repeat", onToggle ?: onRepeat, active = repeat, buttonSize = 52.dp)
+        TransportButton(TransportIcons.Next, "Next", onNext, ink, 26.dp)
+        TransportButton(LineIcons.Repeat, "Repeat", onRepeat, ink, 20.dp, active = repeat, badge = if (repeatOne) "1" else null)
     }
 }
 
 @Composable
-private fun TransportButton(icon: ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, buttonSize: Dp = 52.dp) {
-    Box(Modifier.size(buttonSize).clip(CircleShape).background(if (active) Nb.chip else Color.Transparent)
+private fun TransportButton(
+    icon: ImageVector, label: String, onClick: () -> Unit, ink: Color, iconSize: Dp, active: Boolean = false, badge: String? = null,
+) {
+    Box(Modifier.size(52.dp).clip(CircleShape).background(if (active) Color(0x387F7F7F) else Color.Transparent)
         .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (active) Nb.ink else Nb.soft, modifier = Modifier.size(24.dp))
+        Icon(icon, label, tint = ink, modifier = Modifier.size(iconSize))
+        if (badge != null) Text(badge, style = NbType.body.copy(fontSize = 10.sp), fontWeight = FontWeight.ExtraBold, color = ink,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 12.dp))
     }
 }
 
 /** Fila de píldoras de Reproduciendo (`.prow`): 48 de alto, radio 24, separación 8. */
 @Composable
 fun PlayerTabs(labels: List<String>, selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
-               icons: Map<Int, ImageVector> = emptyMap(), equalWidth: Boolean = false) {
+               icons: Map<Int, ImageVector> = emptyMap(), equalWidth: Boolean = false,
+               ink: Color = Nb.ink, onInk: Color = Nb.onPrimary, glass: Color = Nb.glass, glassLine: Color = Nb.glassLine) {
     val outer = if (equalWidth) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
     Row(modifier.then(outer), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
             val weight = if (equalWidth) Modifier.weight(1f) else Modifier
-            Row(weight.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) Nb.primary else Nb.glass)
-                .border(1.dp, if (on) Nb.primary else Nb.glassLine, RoundedCornerShape(24.dp))
-                .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = 14.dp),
+            Row(weight.height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) ink else glass)
+                .border(1.dp, if (on) ink else glassLine, RoundedCornerShape(24.dp))
+                .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                icons[i]?.let { Icon(it, null, tint = if (on) Nb.onPrimary else Nb.ink, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
-                Text(label, style = NbType.chip.copy(fontWeight = FontWeight.ExtraBold), color = if (on) Nb.onPrimary else Nb.ink, maxLines = 1)
+                icons[i]?.let { Icon(it, null, tint = if (on) onInk else ink, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+                Text(label, style = NbType.chip.copy(fontWeight = FontWeight.ExtraBold), color = if (on) onInk else ink, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
             }
         }
     }

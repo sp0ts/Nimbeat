@@ -481,7 +481,7 @@ class AppScreensTest {
         shot("05b-buscar-agrupado")
         openPlaying()
         see("¿Qué escuchamos?")
-        see("Aleatorio de toda la biblioteca")
+        see("Aleatorio de todo")
         shot("06-reproduciendo")
 
         // Ajustes: tablero, cadena y cada submenú
@@ -814,7 +814,8 @@ class AppScreensTest {
         openPlaying()
         tap("Cola")
         seeSome("SONANDO")
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        // El ⋮ de arriba (la hoja de la canción que suena) trae lo de la cola mientras está abierta.
+        tapDesc("Más opciones de (En) El Séptimo Día")
         tap("Calidad de esta cola")
         see("Calidad de esta cola")
         see("Máxima calidad")
@@ -828,7 +829,7 @@ class AppScreensTest {
         assertEquals(SourceKind.LOCAL, player.queue[1].info?.copy?.sourceKind)
         seeSome("1 se salta")
         shot("66-cola-solo-telefono")
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        longPress("Un Millón de Años Luz", "Elegir otra copia de Un Millón de Años Luz")
         tap("Elegir otra copia de Un Millón de Años Luz")
         see("¿Qué copia suena?")
         seeSome("no puede sonar ahora")
@@ -965,12 +966,14 @@ class AppScreensTest {
         see("DESPUÉS, DE CANCIÓN ANIMAL")
         shot("21-cola")
         // Bajar la segunda: queda tercera (la cola se edita sin motor porque no está sonando)
-        scrollTo("Un Millón de Años Luz")   // el selector de calidad de la cola (D-147) deja las filas más abajo
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        scrollTo("Un Millón de Años Luz")
+        // Las filas no traen ⋮ ni × (solo las agregadas a mano): lo demás está al mantener presionada.
+        longPress("Un Millón de Años Luz", "Bajar Un Millón de Años Luz")
         tap("Bajar Un Millón de Años Luz")
         compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
         scrollTo("De Música Ligera")
-        compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
+        longPress("De Música Ligera", "Quitar De Música Ligera de la cola")
+        tap("Quitar De Música Ligera de la cola")
         compose.waitUntil(5000) { idleMain(); player.queue.size == 2 }
         library.lyrics.online = false
         tap("Letras")
@@ -1100,23 +1103,27 @@ class AppScreensTest {
                 kotlin.math.abs(line.boundsInRoot.center.y - panel.center.y) < 4f
             }
             see("y no hay nada más")
-            seeSome("LRCLIB · sincronizada")
             shot("47-letras")
-            tapDesc("Opciones de la letra")
-            tap("Ajustar desfase")
+            // Al final de la letra: de dónde salió y sus opciones.
+            scrollTo("Letra de LRCLIB, sincronizada.")
+            tap("Opciones de la letra")
+            tap("Ajustar desfase ±")
             tap("Adelantar")
-            seeSome("desfase +0,25 s")
+            seeSome("Desfase +0,25 s")
             shot("48-letras-desfase")
-            tapDesc("Opciones de la letra")
-            tap("Buscar otra letra")
+            // También desde el ⋮ de arriba.
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            tap("Opciones de la letra")
+            tap("Buscar otra en LRCLIB")
             see("Buscar letra")
             seeSome("SINCRONIZADA")
             seeSome("SIN TIEMPOS")
             shot("49-letras-buscar")
             back()
             see("Estoy aquí sentado")
-            tapDesc("Opciones de la letra")
-            tap("Editar letra")
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            tap("Opciones de la letra")
+            tap("Editar")
             seeSome("[00:04.00]esperando el séptimo día")
             shot("50-letras-editar")
             tap("Sincronizar")
@@ -1126,7 +1133,8 @@ class AppScreensTest {
             back()
             back()
             see("Estoy aquí sentado")
-            tapDesc("Opciones de la letra")
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            tap("Opciones de la letra")
             tap("Quitar letra")
             see("Quitaste la letra")
             shot("52-letras-quitada")

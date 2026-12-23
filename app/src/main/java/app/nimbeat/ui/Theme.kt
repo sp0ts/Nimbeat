@@ -134,6 +134,8 @@ object Nb {
     var tint by mutableStateOf<Tint?>(null)
     /** Las tres manchas de la malla (F1), o null: se derivan del color de reposo de la paleta. */
     var mesh by mutableStateOf<List<Color>?>(null)
+    /** Los tres colores del fondo de Reproduciendo (`--pt`, `--pt2`, `--pbase`) para la portada que suena, o null. */
+    var player by mutableStateOf<List<Color>?>(null)
     var mode by mutableStateOf(ThemeMode.SYSTEM)
     /** Si el sistema está en modo oscuro; lo actualiza la actividad. */
     var systemDark by mutableStateOf(true)
@@ -208,24 +210,24 @@ val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
 /**
  * `radial-gradient(rx ry at cx cy, color 0%, transparent 70%)`: el color solo es pleno en el centro y baja de forma
- * pareja hasta ser transparente al 70 % de cada radio.
+ * pareja hasta ser transparente al 70 % de cada radio ([end]).
  */
-private class EllipticalGradient(
+internal class EllipticalGradient(
     private val color: Color, private val cx: Float, private val cy: Float, private val rx: Float, private val ry: Float,
+    private val end: Float = 0.7f,
 ) : ShaderBrush() {
     override fun createShader(size: Size): android.graphics.Shader {
         val shader = android.graphics.RadialGradient(
-            0f, 0f, GRADIENT_END, color.toArgb(), color.copy(alpha = 0f).toArgb(), android.graphics.Shader.TileMode.CLAMP,
+            0f, 0f, end, color.toArgb(), color.copy(alpha = 0f).toArgb(), android.graphics.Shader.TileMode.CLAMP,
         )
         shader.setLocalMatrix(android.graphics.Matrix().apply { postScale(rx, ry); postTranslate(cx, cy) })
         return shader
     }
 
     override fun equals(other: Any?) = other is EllipticalGradient && other.color == color && other.cx == cx &&
-        other.cy == cy && other.rx == rx && other.ry == ry
-    override fun hashCode() = (((color.hashCode() * 31 + cx.hashCode()) * 31 + cy.hashCode()) * 31 + rx.hashCode()) * 31 + ry.hashCode()
-
-    private companion object { const val GRADIENT_END = 0.7f }
+        other.cy == cy && other.rx == rx && other.ry == ry && other.end == end
+    override fun hashCode() =
+        ((((color.hashCode() * 31 + cx.hashCode()) * 31 + cy.hashCode()) * 31 + rx.hashCode()) * 31 + ry.hashCode()) * 31 + end.hashCode()
 }
 
 /**
@@ -382,6 +384,8 @@ data class NbShadow(val dx: Dp, val dy: Dp, val blur: Dp, val color: Color)
 
 object NbShadows {
     val cover = NbShadow(0.dp, 20.dp, 40.dp, Color.Black.copy(alpha = 0.20f))
+    /** `.pcv`: la portada de Reproduciendo. */
+    val player = NbShadow(0.dp, 30.dp, 60.dp, Color.Black.copy(alpha = 0.35f))
     val tile = NbShadow(0.dp, 10.dp, 22.dp, Color.Black.copy(alpha = 0.14f))
     val play = NbShadow(0.dp, 4.dp, 12.dp, Color.Black.copy(alpha = 0.20f))
     val knob = NbShadow(0.dp, 1.dp, 3.dp, Color.Black.copy(alpha = 0.25f))

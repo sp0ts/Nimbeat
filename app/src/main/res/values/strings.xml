@@ -268,7 +268,7 @@
     <string name="play_what_now">What shall we play?</string>
     <string name="play_shuffle_all">Shuffle the whole library</string>
     <string name="play_to_start">To get started</string>
-    <string name="play_random_album">A random album</string>
+    <string name="play_random_album">Any album</string>
     <string name="play_recent">Recently added</string>
     <string name="play_recent_hint">The last 50 songs</string>
     <string name="liked">Liked songs</string>
@@ -1875,4 +1875,29 @@
         <item quantity="one">Appears on %1$d album</item>
         <item quantity="other">Appears on %1$d albums</item>
     </plurals>
+
+    <!-- Paso 4: Reproduciendo, cola y letras según el prototipo -->
+    <string name="pl_removed_queue">Removed from Up next</string>
+    <string name="pl_queue_cleared">Up next cleared</string>
+    <string name="queue_nothing_added">Nothing added. Use “Play next” on any song.</string>
+    <string name="strip_opening">Opening…</string>
+    <string name="strip_buffering">Buffering from %1$s</string>
+    <string name="strip_eq">EQ</string>
+    <string name="strip_processing">Processing: %1$s</string>
+    <string name="strip_volume_android">Volume: Android</string>
+    <string name="strip_volume_digital">Volume: digital</string>
+    <string name="strip_bluetooth">Output: Bluetooth compresses</string>
+    <string name="play_last_album">Your last album</string>
+    <string name="play_shuffle_everything">Shuffle everything</string>
+    <string name="play_random_hint">Picked at random</string>
+    <string name="play_recent_more">%1$s and %2$s more</string>
+    <string name="ly_menu_search">Search LRCLIB for another</string>
+    <string name="ly_menu_edit">Edit</string>
+    <string name="ly_menu_import">Paste or import .lrc</string>
+    <string name="ly_menu_shift">Shift timing ±</string>
+    <string name="ly_from_embedded">the file</string>
+    <string name="ly_from_lrc">the .lrc file</string>
+    <string name="ly_from_you">your own text</string>
+    <string name="ly_footer_synced">Lyrics from %1$s, synced.</string>
+    <string name="ly_footer_unsynced">Lyrics from %1$s, no timing.</string>
 </resources>

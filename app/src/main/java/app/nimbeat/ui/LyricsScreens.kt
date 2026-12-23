@@ -1,13 +1,19 @@
 package app.nimbeat.ui
 
 import app.nimbeat.R
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import app.nimbeat.library.db.LyricsSource
 
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,8 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +65,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -132,19 +135,20 @@ private fun rememberPositionMs(player: Player): State<Long> = produceState(0L, p
     }
 }
 
-private fun sourceLabel(source: String, synced: Boolean) =
-    Lyrics.sourceName(source) + if (synced) str(R.string.ly_dot_synced) else str(R.string.ly_dot_unsynced)
-
 private fun seconds(ms: Long) = String.format(app.nimbeat.ui.UiText.locale, "%+.2f s", ms / 1000.0)
 
 // ---------------------------------------------------------------- panel del reproductor
 
 /**
- * Reproduciendo › Letras (D-133): la línea que suena se resalta y queda al centro; tocar una línea salta a ese punto.
- * Nunca queda vacío: mientras busca, sin letra, quitada o instrumental, siempre ofrece qué hacer.
+ * Reproduciendo › Letras (D-133, `.lyr`): cada línea con su hora; la que suena se resalta y queda al centro; tocar una
+ * línea salta a ese punto. Al final, de dónde salió y «Opciones de la letra» (también en el ⋮ de arriba, por
+ * [options]). Nunca queda vacío: mientras busca, sin letra, quitada o instrumental, siempre ofrece qué hacer.
  */
 @Composable
-internal fun LyricsPanel(player: Player, library: Library, track: Player.Track, open: (LyricsPage) -> Unit) {
+internal fun LyricsPanel(
+    player: Player, library: Library, track: Player.Track, open: (LyricsPage) -> Unit, options: MutableState<(() -> Unit)?>,
+) {
+    val c = LocalPlayerColors.current
     val lyrics = library.lyrics
     val request = remember(track.key, track.uri) { lyricsRequestOf(player, track) }
     val version by lyrics.version.collectAsState()
@@ -155,34 +159,44 @@ internal fun LyricsPanel(player: Player, library: Library, track: Player.Track, 
         state = runCatching { lyrics.load(request, force = force > 0) }.getOrElse { LyricsState.Missing(lyrics.online, offline = true) }
     }
     val scope = rememberCoroutineScope()
+    val sheets = LocalSheets.current
     var offsetOpen by remember(request) { mutableStateOf(false) }
+    val shown = state as? LyricsState.Shown
+    val openOptions: (() -> Unit)? = shown?.let { s ->
+        {
+            sheets.show {
+                LyricsOptionsSheet(s.text.synced, close = sheets::close,
+                    search = { open(LyricsPage.Search(request)) }, edit = { open(LyricsPage.Edit(request, s.raw)) },
+                    sync = { open(LyricsPage.Sync(request, s.raw)) }, offset = { offsetOpen = true },
+                    remove = { scope.launch { lyrics.remove(request) } })
+            }
+        }
+    }
+    DisposableEffect(request, shown) {
+        options.value = openOptions
+        onDispose { options.value = null }
+    }
     Column(Modifier.fillMaxSize()) {
         when (val s = state) {
             LyricsState.Loading -> LyricsLoading()
             is LyricsState.Shown -> {
-                LyricsTopBar(sourceLabel(s.source, s.text.synced), s.offsetMs.takeIf { it != 0L }?.let(::seconds)) { close ->
-                    if (s.text.synced) DropdownMenuItem({ MenuText(str(R.string.ly_adjust_offset)) }, { close(); offsetOpen = true })
-                    DropdownMenuItem({ MenuText(if (s.text.synced) str(R.string.ly_resync_by_hand) else str(R.string.ly_sync_by_hand)) }, { close(); open(LyricsPage.Sync(request, s.raw)) })
-                    DropdownMenuItem({ MenuText(str(R.string.ly_edit)) }, { close(); open(LyricsPage.Edit(request, s.raw)) })
-                    DropdownMenuItem({ MenuText(str(R.string.ly_search_other)) }, { close(); open(LyricsPage.Search(request)) })
-                    DropdownMenuItem({ MenuText(str(R.string.ly_remove), Nb.warn) }, { close(); scope.launch { lyrics.remove(request) } })
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (s.text.synced) SyncedLyrics(player, s, lyrics.large) else PlainLyrics(s, lyrics.large) { open(LyricsPage.Sync(request, s.raw)) }
+                    if (s.text.synced) SyncedLyrics(player, s, lyrics.large) { LyricsFooter(s, openOptions) }
+                    else PlainLyrics(s, lyrics.large, { open(LyricsPage.Sync(request, s.raw)) }) { LyricsFooter(s, openOptions) }
                 }
                 if (offsetOpen && s.text.synced) OffsetCard(s.offsetMs, onChange = { scope.launch { lyrics.setOffset(request, it) } }, onClose = { offsetOpen = false })
             }
             LyricsState.Instrumental -> LyricsMessage(
                 "♪", str(R.string.ly_instrumental), str(R.string.ly_instrumental_body),
             ) {
-                PillButton(str(R.string.ly_add), LineIcons.Edit, { open(LyricsPage.Edit(request, "")) }, filled = false)
-                PillButton(str(R.string.tab_search), LineIcons.Search, { open(LyricsPage.Search(request)) }, filled = false)
+                PlayerPill(str(R.string.ly_add), LineIcons.Edit, filled = false) { open(LyricsPage.Edit(request, "")) }
+                PlayerPill(str(R.string.tab_search), LineIcons.Search, filled = false) { open(LyricsPage.Search(request)) }
             }
             LyricsState.Removed -> LyricsMessage(
                 "—", str(R.string.ly_removed_title), str(R.string.ly_removed_body),
             ) {
-                PillButton(str(R.string.ly_search_again), LineIcons.Refresh, { scope.launch { state = LyricsState.Loading; state = lyrics.reset(request) } })
-                PillButton(str(R.string.ly_write), LineIcons.Edit, { open(LyricsPage.Edit(request, "")) }, filled = false)
+                PlayerPill(str(R.string.ly_search_again), LineIcons.Refresh) { scope.launch { state = LyricsState.Loading; state = lyrics.reset(request) } }
+                PlayerPill(str(R.string.ly_write), LineIcons.Edit, filled = false) { open(LyricsPage.Edit(request, "")) }
             }
             is LyricsState.Missing -> LyricsMessage(
                 "♪", str(R.string.ly_none),
@@ -192,35 +206,53 @@ internal fun LyricsPanel(player: Player, library: Library, track: Player.Track, 
                     else -> str(R.string.ly_none_anywhere)
                 },
             ) {
-                PillButton(str(R.string.tab_search), LineIcons.Search, { open(LyricsPage.Search(request)) })
-                PillButton(str(R.string.ly_write_or_paste), LineIcons.Edit, { open(LyricsPage.Edit(request, "")) }, filled = false)
-                if (s.offline) TextAction(str(R.string.retry), { force++ })
+                PlayerPill(str(R.string.tab_search), LineIcons.Search) { open(LyricsPage.Search(request)) }
+                PlayerPill(str(R.string.ly_write_or_paste), LineIcons.Edit, filled = false) { open(LyricsPage.Edit(request, "")) }
+                if (s.offline) TextAction(str(R.string.retry), { force++ }, color = c.ink)
             }
         }
     }
 }
 
+/** `SH.lmenu`: lo que se puede hacer con la letra que se ve. */
 @Composable
-private fun MenuText(text: String, color: androidx.compose.ui.graphics.Color = Nb.text) = Text(text, color = color)
+private fun LyricsOptionsSheet(
+    synced: Boolean, close: () -> Unit, search: () -> Unit, edit: () -> Unit, sync: () -> Unit, offset: () -> Unit, remove: () -> Unit,
+) {
+    fun run(action: () -> Unit): () -> Unit = { close(); action() }
+    SheetTitle(str(R.string.panel_lyrics))
+    SheetOption(str(R.string.ly_menu_search), run(search))
+    SheetOption(str(R.string.ly_menu_edit), run(edit))
+    SheetOption(str(R.string.ly_menu_import), run(edit))
+    SheetOption(str(if (synced) R.string.ly_resync_by_hand else R.string.ly_sync_by_hand), run(sync))
+    if (synced) SheetOption(str(R.string.ly_menu_shift), run(offset))
+    SheetOption(str(R.string.ly_remove), run(remove), danger = true)
+}
 
-/** Arriba del panel: de dónde salió la letra, el desfase si hay y el menú. */
+/** Al final de la letra: de dónde salió (y el desfase, si hay) y «Opciones de la letra». */
 @Composable
-private fun LyricsTopBar(label: String, offset: String?, menu: @Composable (close: () -> Unit) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 11.sp, fontFamily = Mono, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.background(Nb.surface2, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp))
-        if (offset != null) Text(str(R.string.ly_offset_small, offset), fontSize = 11.sp, fontFamily = Mono, color = Nb.accent, modifier = Modifier.padding(start = 8.dp))
-        Spacer(Modifier.weight(1f))
-        Box {
-            IconTap(LineIcons.More, str(R.string.ly_options), { open = true }, tint = Nb.soft)
-            DropdownMenu(open, { open = false }, containerColor = Nb.surface2) { menu { open = false } }
+private fun LyricsFooter(s: LyricsState.Shown, options: (() -> Unit)?) {
+    val c = LocalPlayerColors.current
+    val source = when (s.source) {
+        LyricsSource.EMBEDDED -> str(R.string.ly_from_embedded)
+        LyricsSource.FILE -> str(R.string.ly_from_lrc)
+        LyricsSource.USER -> str(R.string.ly_from_you)
+        else -> Lyrics.sourceName(s.source)
+    }
+    val text = str(if (s.text.synced) R.string.ly_footer_synced else R.string.ly_footer_unsynced, source) +
+        (s.offsetMs.takeIf { it != 0L }?.let { " " + str(R.string.ly_offset_x, seconds(it)) + "." } ?: "")
+    Column(Modifier.padding(top = 6.dp)) {
+        Text(text, style = NbType.body.copy(fontSize = 12.5.sp), color = c.muted)
+        if (options != null) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = options),
+            contentAlignment = Alignment.CenterStart) {
+            Text(str(R.string.ly_options), style = NbType.body.copy(fontSize = 13.5.sp), fontWeight = FontWeight.Bold, color = c.ink)
         }
     }
 }
 
 @Composable
-private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
+private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean, footer: @Composable () -> Unit) {
+    val c = LocalPlayerColors.current
     val position by rememberPositionMs(player)
     val lines = s.text.lines
     val current = s.text.lineAt(position + s.offsetMs)
@@ -243,12 +275,14 @@ private fun SyncedLyrics(player: Player, s: LyricsState.Shown, large: Boolean) {
             if (following && current >= 0) list.centerOn(current)
             else if (following && current < 0) list.animateScrollToItem(0)
         }
-        LazyColumn(Modifier.fillMaxSize().fadeEdges().nestedScroll(follow), state = list, contentPadding = PaddingValues(top = pad, bottom = pad)) {
-            itemsIndexed(lines) { i, line -> LyricRow(line, i, current, s.offsetMs, large, player) }
+        LazyColumn(Modifier.fillMaxSize().fadeEdges().nestedScroll(follow), state = list,
+            contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = pad, bottom = pad), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(lines) { i, line -> LyricRow(line, i == current, s.offsetMs, large, player) }
+            item { footer() }
         }
         if (!following && current >= 0) Text(
-            str(R.string.ly_back_to_line), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.onAccent,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(Nb.accent)
+            str(R.string.ly_back_to_line), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.base,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(c.ink)
                 .clickable { touchedAt = 0L }.padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
@@ -263,80 +297,110 @@ internal suspend fun LazyListState.centerOn(index: Int) {
             animateScrollBy((item.offset + item.size / 2 - mid).toFloat(), tween(300))
 }
 
-/** Las líneas se desvanecen arriba y abajo en vez de cortarse en seco. */
+/** Las líneas se desvanecen arriba y abajo en vez de cortarse en seco (`mask-image` 12 % / 88 %). */
 private fun Modifier.fadeEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
-    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
 }
 
 @Composable
-private fun LyricRow(line: LyricLine, i: Int, current: Int, offset: Long, large: Boolean, player: Player) {
-    val now = i == current
-    val color by animateColorAsState(when { now -> Nb.text; i < current -> Nb.muted; else -> Nb.soft.copy(alpha = 0.75f) }, label = "lyric")
-    val scale by animateFloatAsState(if (now) 1f else 0.94f, label = "lyricScale")
-    val size = if (large) 26.sp else 22.sp
-    Text(
-        line.text.ifBlank { "♪" }, fontSize = size, lineHeight = size * 1.25f, fontWeight = if (now) FontWeight.ExtraBold else FontWeight.Bold, color = color,
-        modifier = Modifier.fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(0f, 0.5f) }.clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = str(R.string.ly_go_to_line)) { player.seek(((line.timeMs - offset).coerceAtLeast(0)) / 1000.0) }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-    )
+private fun LyricRow(line: LyricLine, now: Boolean, offset: Long, large: Boolean, player: Player) {
+    val c = LocalPlayerColors.current
+    val color by animateColorAsState(if (now) c.ink else c.muted, label = "lyric")
+    val size = if (large) (if (now) 22.sp else 19.sp) else (if (now) 18.sp else 15.sp)
+    val at = (line.timeMs - offset).coerceAtLeast(0) / 1000.0
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = str(R.string.ly_go_to_line)) { player.seek(at) }
+            .heightIn(min = 30.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(Player.time(at), style = NbType.body.copy(fontSize = 11.sp).tabular(), color = c.muted, maxLines = 1,
+            modifier = Modifier.widthIn(min = 32.dp))
+        Text(line.text.ifBlank { "♪" }, style = NbType.body.copy(fontSize = size, lineHeight = size * 1.25f),
+            fontWeight = if (now) FontWeight.ExtraBold else FontWeight.SemiBold, color = color, modifier = Modifier.weight(1f))
+    }
 }
 
 @Composable
-private fun PlainLyrics(s: LyricsState.Shown, large: Boolean, onSync: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        NbCard(padding = 12.dp, spacing = 6.dp, color = Nb.surface2) {
-            Text(str(R.string.ly_unsynced_title), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(str(R.string.ly_unsynced_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            TextAction(str(R.string.ly_sync_by_hand), onSync)
+private fun PlainLyrics(s: LyricsState.Shown, large: Boolean, onSync: () -> Unit, footer: @Composable () -> Unit) {
+    val c = LocalPlayerColors.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PlayerCard {
+            Text(str(R.string.ly_unsynced_title), style = NbType.rowTitle, color = c.ink)
+            Text(str(R.string.ly_unsynced_body), style = NbType.body.copy(fontSize = 12.5.sp), color = c.muted)
+            TextAction(str(R.string.ly_sync_by_hand), onSync, color = c.ink)
         }
-        val size = if (large) 22.sp else 18.sp
+        val size = if (large) 19.sp else 15.sp
         s.text.lines.forEach { l ->
-            Text(l.text.ifBlank { " " }, fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.SemiBold, color = Nb.text,
-                modifier = Modifier.padding(horizontal = 8.dp))
+            Text(l.text.ifBlank { " " }, style = NbType.body.copy(fontSize = size, lineHeight = size * 1.35f), fontWeight = FontWeight.SemiBold, color = c.ink)
         }
+        footer()
     }
 }
 
 @Composable
 private fun OffsetCard(offset: Long, onChange: (Long) -> Unit, onClose: () -> Unit) {
-    NbCard(padding = 12.dp, spacing = 8.dp, modifier = Modifier.padding(top = 6.dp)) {
+    val c = LocalPlayerColors.current
+    PlayerCard(Modifier.padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(str(R.string.ly_offset_x, seconds(offset)), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                Text(str(R.string.ly_offset_hint), fontSize = 12.sp, color = Nb.soft)
+                Text(str(R.string.ly_offset_x, seconds(offset)), style = NbType.rowTitle, color = c.ink)
+                Text(str(R.string.ly_offset_hint), style = NbType.body.copy(fontSize = 12.sp), color = c.muted)
             }
-            IconTap(LineIcons.Close, str(R.string.ly_close_offset), onClose, tint = Nb.soft)
+            IconTap(LineIcons.Close, str(R.string.ly_close_offset), onClose, tint = c.ink)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(str(R.string.ly_later), null, { onChange(offset - 250) }, filled = false, modifier = Modifier.weight(1f))
-            PillButton(str(R.string.ly_earlier), null, { onChange(offset + 250) }, filled = false, modifier = Modifier.weight(1f))
+            PlayerPill(str(R.string.ly_later), null, filled = false, modifier = Modifier.weight(1f)) { onChange(offset - 250) }
+            PlayerPill(str(R.string.ly_earlier), null, filled = false, modifier = Modifier.weight(1f)) { onChange(offset + 250) }
         }
-        if (offset != 0L) TextAction(str(R.string.ly_no_offset), { onChange(0) }, color = Nb.soft)
+        if (offset != 0L) TextAction(str(R.string.ly_no_offset), { onChange(0) }, color = c.muted)
+    }
+}
+
+/** Una tarjeta de vidrio sobre el fondo de Reproduciendo. */
+@Composable
+private fun PlayerCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalPlayerColors.current
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(c.glass).border(1.dp, c.glassLine, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+/** Botón de píldora de 44: lleno (tinta) o de vidrio. */
+@Composable
+private fun PlayerPill(text: String, icon: ImageVector?, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit) {
+    val c = LocalPlayerColors.current
+    val shape = RoundedCornerShape(22.dp)
+    val ink = if (filled) c.base else c.ink
+    Row(modifier.heightIn(min = 44.dp).clip(shape).background(if (filled) c.ink else c.glass).border(1.dp, if (filled) c.ink else c.glassLine, shape)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
+        Text(text, style = NbType.chip.copy(fontWeight = FontWeight.ExtraBold), color = ink, maxLines = 1)
     }
 }
 
 @Composable
 private fun LyricsLoading() {
-    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+    val c = LocalPlayerColors.current
+    Column(Modifier.fillMaxSize().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
         listOf(0.55f, 0.8f, 0.68f, 0.74f, 0.5f).forEachIndexed { i, w ->
-            Box(Modifier.fillMaxWidth(w).height(if (i == 2) 20.dp else 14.dp).background(if (i == 2) Nb.selected else Nb.surface2, RoundedCornerShape(7.dp)))
+            Box(Modifier.fillMaxWidth(w).height(if (i == 2) 18.dp else 14.dp).background(c.ink.copy(alpha = if (i == 2) .45f else .28f), RoundedCornerShape(7.dp)))
         }
-        Text(str(R.string.ly_searching_lyrics), fontSize = 13.sp, color = Nb.soft)
+        Text(str(R.string.ly_searching_lyrics), style = NbType.body.copy(fontSize = 13.sp), color = c.muted)
     }
 }
 
 @Composable
 private fun LyricsMessage(mark: String, title: String, text: String, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Nb.surface2), contentAlignment = Alignment.Center) {
-            Text(mark, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Nb.accent)
+    val c = LocalPlayerColors.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(c.glass).border(1.dp, c.glassLine, CircleShape), contentAlignment = Alignment.Center) {
+            Text(mark, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = c.ink)
         }
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, textAlign = TextAlign.Center)
-        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft, textAlign = TextAlign.Center)
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = c.ink, textAlign = TextAlign.Center)
+        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = c.muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) { actions() }
     }

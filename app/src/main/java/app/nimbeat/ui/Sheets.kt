@@ -110,16 +110,19 @@ internal fun SheetOverlay(sheets: Sheets) {
     }
 }
 
-/** El aviso de abajo: 150 sobre el borde (encima del mini y del menú) o 16 si hay una hoja; se va solo. */
+/**
+ * El aviso de abajo: 150 sobre el borde (encima del mini y del menú), 86 con Reproduciendo abierto ([player]) o 16 si
+ * hay una hoja; se va solo.
+ */
 @Composable
-internal fun BoxScope.SnackOverlay(sheets: Sheets) {
+internal fun BoxScope.SnackOverlay(sheets: Sheets, player: Boolean = false) {
     val snack = sheets.snack ?: return
     LaunchedEffect(snack) { delay(SNACK_MS); if (sheets.snack === snack) sheets.snack = null }
     key(snack) {
         val rise = remember { Animatable(0f) }
         LaunchedEffect(Unit) { rise.animateTo(1f, tween(220)) }
         Snackbar(snack.text, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = if (sheets.open) 16.dp else 150.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = if (sheets.open) 16.dp else if (player) 86.dp else 150.dp)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = rise.value

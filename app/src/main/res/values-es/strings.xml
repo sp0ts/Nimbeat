@@ -268,7 +268,7 @@
     <string name="play_what_now">¿Qué escuchamos?</string>
     <string name="play_shuffle_all">Aleatorio de toda la biblioteca</string>
     <string name="play_to_start">Para empezar</string>
-    <string name="play_random_album">Un álbum al azar</string>
+    <string name="play_random_album">Cualquier álbum</string>
     <string name="play_recent">Agregados hace poco</string>
     <string name="play_recent_hint">Las últimas 50 canciones</string>
     <string name="liked">Me gusta</string>
@@ -1875,4 +1875,29 @@
         <item quantity="one">Aparece en %1$d álbum</item>
         <item quantity="other">Aparece en %1$d álbumes</item>
     </plurals>
+
+    <!-- Paso 4: Reproduciendo, cola y letras según el prototipo -->
+    <string name="pl_removed_queue">Quitada de la cola</string>
+    <string name="pl_queue_cleared">Cola vaciada</string>
+    <string name="queue_nothing_added">No agregaste nada. Usa «Reproducir a continuación» en cualquier canción.</string>
+    <string name="strip_opening">Abriendo…</string>
+    <string name="strip_buffering">Cargando desde %1$s</string>
+    <string name="strip_eq">Ecualizador</string>
+    <string name="strip_processing">Procesado: %1$s</string>
+    <string name="strip_volume_android">Volumen: Android</string>
+    <string name="strip_volume_digital">Volumen: digital</string>
+    <string name="strip_bluetooth">Salida: Bluetooth comprime</string>
+    <string name="play_last_album">Tu último álbum</string>
+    <string name="play_shuffle_everything">Aleatorio de todo</string>
+    <string name="play_random_hint">Elegido al azar</string>
+    <string name="play_recent_more">%1$s y %2$s más</string>
+    <string name="ly_menu_search">Buscar otra en LRCLIB</string>
+    <string name="ly_menu_edit">Editar</string>
+    <string name="ly_menu_import">Pegar o importar .lrc</string>
+    <string name="ly_menu_shift">Ajustar desfase ±</string>
+    <string name="ly_from_embedded">el archivo</string>
+    <string name="ly_from_lrc">el archivo .lrc</string>
+    <string name="ly_from_you">tu texto</string>
+    <string name="ly_footer_synced">Letra de %1$s, sincronizada.</string>
+    <string name="ly_footer_unsynced">Letra de %1$s, sin sincronizar.</string>
 </resources>

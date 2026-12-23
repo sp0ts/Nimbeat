@@ -69,18 +69,53 @@ object CoverColor {
         return try { meshFor(bmp, dark) } finally { bmp.recycle() }
     }
 
+    /** Los colores del fondo de Reproduciendo para una portada, o null si no se puede leer. */
+    fun playerFor(path: String, dark: Boolean): List<Color>? {
+        val o = BitmapFactory.Options().apply { inSampleSize = 8 }
+        val bmp = BitmapFactory.decodeFile(path, o) ?: return null
+        return try {
+            val (first, second) = colorsOf(bmp)
+            playerFrom(first, dark, second)
+        } finally { bmp.recycle() }
+    }
+
+    /**
+     * Fondo de Reproduciendo (`playerHTML`): `--pt` (arriba, detrás de la portada), `--pt2` (abajo a la izquierda) y
+     * `--pbase`. En el prototipo cada disco los trae a mano (`tint` en oscuro y `lt` en claro, `data.js`); aquí se
+     * calculan de la portada con esas luminosidades. Si hace falta, se oscurecen (o aclaran) para que el texto
+     * secundario (`--pmu`) conserve 4,5:1.
+     */
+    fun playerFrom(raw: Color, dark: Boolean, second: Color? = null): List<Color> {
+        val (h, s) = hueAndSaturation(raw)
+        val (h2, s2) = second?.let(::hueAndSaturation) ?: (h to s)
+        val pmu = if (dark) PlayerColors.DARK_MUTED else PlayerColors.LIGHT_MUTED
+        fun ensure(hue: Float, sat: Float, lightness: Float): Color {
+            var l = lightness
+            while (contrast(hslColor(hue, sat, l), pmu) < 4.5 && l > 0.03f && l < 0.98f) l += if (dark) -0.01f else 0.01f
+            return hslColor(hue, sat, l)
+        }
+        return if (dark) listOf(ensure(h, s.coerceAtMost(0.56f), 0.33f), ensure(h2, s2.coerceAtMost(0.50f), 0.14f), ensure(h, s.coerceAtMost(0.45f), 0.075f))
+        else listOf(ensure(h, s.coerceAtMost(0.66f), 0.85f), ensure(h2, s2.coerceAtMost(0.70f), 0.89f), ensure(h, s.coerceAtMost(0.60f), 0.965f))
+    }
+
+    /** El color que más ocupa (también los apagados) y, si hay otro bien distinto y abundante, ese como segundo. */
+    private fun colorsOf(bitmap: Bitmap): Pair<Color, Color?> {
+        val h = histogram(bitmap, minSaturation = 0.04f, minValue = 0.1f)
+        val best = h.weight.indices.maxBy { h.weight[it] }
+        if (h.weight[best] <= 0.0) return Color.Gray to null
+        val second = h.weight.indices
+            .filter { val d = kotlin.math.abs(it - best); min(d, 24 - d) >= 3 && h.weight[it] >= h.weight[best] * 0.3 }
+            .maxByOrNull { h.weight[it] }
+        return h.color(best) to second?.let(h::color)
+    }
+
     /**
      * A diferencia del acento, aquí también cuentan los colores apagados: una portada gris o sepia tiñe el fondo de gris
      * o sepia, como en el prototipo. Si hay un segundo color que ocupa bastante, la segunda mancha es de ese color.
      */
     fun meshFor(bitmap: Bitmap, dark: Boolean): List<Color> {
-        val h = histogram(bitmap, minSaturation = 0.04f, minValue = 0.1f)
-        val best = h.weight.indices.maxBy { h.weight[it] }
-        if (h.weight[best] <= 0.0) return meshFrom(Color.Gray, dark)
-        val second = h.weight.indices
-            .filter { val d = kotlin.math.abs(it - best); min(d, 24 - d) >= 3 && h.weight[it] >= h.weight[best] * 0.3 }
-            .maxByOrNull { h.weight[it] }
-        return meshFrom(h.color(best), dark, second?.let(h::color))
+        val (first, second) = colorsOf(bitmap)
+        return meshFrom(first, dark, second)
     }
 
     /**
