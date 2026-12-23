@@ -93,6 +93,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. Falta que el usuario lo autorice.
+- **Calidad de una descarga en inglés:** Reproduciendo (paso 4) y las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información ya usa `offlineNoteLabel`; hay que usarla también en esos pasos.
 
 ## Pendiente de decidir
 

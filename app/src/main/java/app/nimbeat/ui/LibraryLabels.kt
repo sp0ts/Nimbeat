@@ -34,6 +34,12 @@ internal val DownloadQuality.uiLabel: String get() = str(when (this) {
     DownloadQuality.LOW -> R.string.dlq_low
 })
 
+/** La nota de una descarga («Máxima», «Intermedia · FLAC 16/48») con la calidad en el idioma de la interfaz: se arma en español. */
+internal fun offlineNoteLabel(note: String): String {
+    val quality = DownloadQuality.entries.firstOrNull { note == it.label || note.startsWith(it.label + " · ") } ?: return note
+    return quality.uiLabel + note.removePrefix(quality.label)
+}
+
 internal val DownloadQuality.uiDetail: String get() = str(when (this) {
     DownloadQuality.MAX -> R.string.dlq_max_detail
     DownloadQuality.MID -> R.string.dlq_mid_detail

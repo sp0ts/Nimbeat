@@ -54,4 +54,13 @@ class SongInfoTest {
         assertEquals("FLAC 24/96", sources[1].quality)
         assertEquals("24/96", usualQuality(looks))
     }
+
+    /** La nota de la descarga se guarda en español: en pantalla la calidad sale en el idioma de la interfaz. */
+    @Test @org.robolectric.annotation.Config(qualifiers = "en") fun offlineNoteFollowsTheLanguage() {
+        UiText.res = org.robolectric.RuntimeEnvironment.getApplication().resources
+        org.junit.Assert.assertEquals("Maximum", offlineNoteLabel("Máxima"))
+        org.junit.Assert.assertEquals("Opus 160", offlineNoteLabel("Opus 160"))
+        org.junit.Assert.assertTrue(offlineNoteLabel("Intermedia · FLAC 16/48").endsWith(" · FLAC 16/48"))
+        org.junit.Assert.assertFalse(offlineNoteLabel("Intermedia · FLAC 16/48").startsWith("Intermedia"))
+    }
 }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,9 +105,7 @@ internal fun SheetOverlay(sheets: Sheets) {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = rise.value
                 translationY = (1f - rise.value) * 40.dp.toPx()
-            }.nbShadow(NbShadows.sheet, shape).heightIn(max = tallest).pointerInput(Unit) { detectTapGestures { } }.testTag("sheet"), shape = shape) {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
-            }
+            }.nbShadow(NbShadows.sheet, shape).heightIn(max = tallest).pointerInput(Unit) { detectTapGestures { } }.testTag("sheet"), shape, rememberScrollState(), content)
         }
     }
 }

@@ -875,8 +875,8 @@ class FidelityShotsTest {
             step("$prefix-36-menu") { tapDesc("More options for (En) el séptimo día"); seen("Info and copies"); art("animal", 200) }
             back()
             step("$prefix-36-menu-cloud") {
-                scrollTo("Hombre al agua")
-                tapDesc("More options for Hombre al agua"); seen("Info and copies")
+                scrollTo("Cae el sol")   // de las que no están descargadas
+                tapDesc("More options for Cae el sol"); seen("Download")
             }
             step("$prefix-41-info") {
                 back(); drag(-compose.activity.window.decorView.height * 0.5f)
@@ -936,13 +936,13 @@ class FidelityShotsTest {
             }
             back()
             tap("Artists")
-            step("$prefix-08-artist-full") { open("Gustavo Cerati", "Play all"); art("bocanada", 600) }
+            step("$prefix-08-artist-full") { open("Gustavo Cerati", "1 album"); art("bocanada", 300); art("animal", 300) }   // la imagen junta dos portadas
             step("$prefix-43-artist-menu") { tapDesc("More options for Gustavo Cerati"); seen("Use one of their albums") }
             step("$prefix-43-artist-covers") { tap("Use one of their albums"); seen("Image for Gustavo Cerati"); art("animal", 300) }
             back()
             step("$prefix-08-artist-appears") { drag(compose.activity.window.decorView.height * 0.5f); art("animal", 300) }
             back()
-            step("$prefix-08-artist-noimage") { open("John Coltrane", "Play all") }
+            step("$prefix-08-artist-noimage") { open("John Coltrane", "Play all"); seen("5 songs") }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true } }
     }
 

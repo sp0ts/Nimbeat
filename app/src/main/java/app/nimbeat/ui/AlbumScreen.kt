@@ -297,7 +297,7 @@ private fun SourceCard(s: AlbumSource, row: SourceRow?, alone: Boolean) = SheetC
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(copySource(s.copy), style = NbType.optionTitle, color = Nb.ink)
         val quality = if (s.copy.kind == SourceKind.TIDAL) str(R.string.copy_streaming) else s.quality
-        Text(listOf(quality, row?.let(::sourceDetail).orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").replace(" /", " /\u2060"),   // la barra no queda sola al final de la línea
+        Text(listOf(quality, row?.let(::sourceDetail).orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").replace(" /", " \u200B/\u2060"),   // «/Music» se corta antes de la barra, no después
             style = NbType.sub.tabular())
     }
     when {

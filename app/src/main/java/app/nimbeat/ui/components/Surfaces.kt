@@ -16,6 +16,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -295,12 +297,16 @@ fun OptionRow(
     ListRow(title, modifier, description, leading = leading, trailing = trailing, onClick = onClick, minHeight = 52.dp)
 }
 
-/** Superficie de hoja inferior (`.sheet`): radio 28 arriba, asa 36×4, relleno 8×18×22. El modal lo aporta el llamador. */
+/**
+ * Superficie de hoja inferior (`.sheet`): radio 28 arriba, asa 36×4, relleno 8×18×22. El modal lo aporta el llamador. Con
+ * [scroll] se desplaza entera, asa y relleno incluidos (`overflow-y:auto`): el contenido llega hasta el borde.
+ */
 @Composable
 fun SheetSurface(
-    modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), content: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), scroll: ScrollState? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().clip(shape).background(Nb.sheet).navigationBarsPadding()
+    Column(modifier.fillMaxWidth().clip(shape).background(Nb.sheet).then(if (scroll != null) Modifier.verticalScroll(scroll) else Modifier).navigationBarsPadding()
         .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).width(36.dp).height(4.dp).background(Nb.line, RoundedCornerShape(2.dp)))
         content()

@@ -111,7 +111,7 @@ private fun CopyCard(c: CopyDetails) {
         Text(breakAnywhere(where), style = path, modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(where) })
         val state = when {
             c.sourceKind == SourceKind.LOCAL -> str(R.string.lib_group_phone)
-            c.offline -> str(R.string.np_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
+            c.offline -> str(R.string.np_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · " + offlineNoteLabel(it) }.orEmpty()
             else -> str(R.string.info_streams)
         }
         Text(state + if (c.blocked) str(R.string.cr_dot_blocked) else "", style = NbType.sub)
