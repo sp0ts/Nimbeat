@@ -473,20 +473,59 @@ private val UNCHANGED_LEVELS = setOf(Player.Level.PATH_BIT_PERFECT, Player.Level
 
 /** La explicación bajo el nivel en la hoja de Sonido: solo lo que la app sabe de [path]. */
 internal fun soundSummary(player: Player, path: Player.Path): String {
-    val steps = path.stages.size + 1
+    val shown = shownSteps(player, path)
+    val steps = shown.size
     if (path.level in UNCHANGED_LEVELS) return pathSummary(steps, path.level)
     if (path.stages.any { it.title == "Bluetooth" }) return str(R.string.sound_bt_reencodes)
-    val changed = changedStages(player, path).size
+    val changed = shown.count { it.changes }
     return if (changed == 0) qty(R.plurals.steps, steps) else qty(R.plurals.sound_steps_change, changed, changed, qty(R.plurals.steps, steps))
 }
 
 private val PROCESSING_STAGES = setOf("ReplayGain", "Ecualizador", "Crossfeed", "Balance")
 
 /**
+ * Un paso de los que ve la persona (D-158): una o varias etapas del motor bajo un mismo nombre. [title] es el nombre
+ * del motor que lo identifica («Origen», «Motor», «Salida»…).
+ */
+internal data class ShownStep(val title: String, val parts: List<Part>) {
+    /** [unknown]: no la dio el motor; se sabe que está, pero no si cambia las muestras. */
+    data class Part(val stage: Player.Stage, val changed: Boolean = false, val unknown: Boolean = false)
+
+    val changes: Boolean get() = parts.any { it.changed }
+}
+
+/** Bajo qué paso va cada etapa. Las de un equipo de la red («Envío», «Equipo», «Entre canciones») quedan como están. */
+private fun stepOf(stage: String) = when (stage) {
+    "Origen", "MQA" -> "Origen"
+    "Motor", in PROCESSING_STAGES -> "Motor"
+    "Android", "Salida", "Bluetooth" -> "Salida"
+    else -> stage
+}
+
+/**
+ * Los pasos de la ruta (Source, File, Decode, Processing, Volume, Output), a partir de las etapas del motor. Es la única
+ * agrupación: la usan la ruta, la hoja de Sonido y la franja de Reproduciendo, para que los tres cuenten lo mismo.
+ * [source] es de dónde viene la canción; null la deja fuera.
+ */
+internal fun shownSteps(player: Player, path: Player.Path, source: String? = ""): List<ShownStep> {
+    val changed = changedStages(player, path)
+    val parts = path.stages.mapIndexed { i, s -> ShownStep.Part(s, changed = i + 1 in changed) }.toMutableList()
+    // Con el volumen de Android (el mismo caso en que la hoja muestra su deslizador) el motor no siempre da la etapa.
+    if (player.target == null && player.volumeControl == Player.VolumeControl.ANDROID && path.stages.none { it.title == "Volumen" }) {
+        parts += ShownStep.Part(Player.Stage("Volumen", str(R.string.path_volume_android)), unknown = true)
+    }
+    val grouped = parts.groupBy { stepOf(it.stage.title) }
+    // La salida va al final: por Android, el motor la nombra antes que el volumen.
+    val steps = grouped.keys.sortedBy { it == "Salida" }.map { ShownStep(it, grouped.getValue(it)) }
+    val first = source?.let { ShownStep("Fuente", listOf(ShownStep.Part(Player.Stage("Fuente", it)))) }
+    return listOfNotNull(first) + steps
+}
+
+/**
  * Las etapas de la ruta que cambian el sonido (su número en el dibujo, contando la fuente como 0). Solo las que la app
  * sabe que actuaron: ante la duda, no se marca.
  */
-internal fun changedStages(player: Player, path: Player.Path): Set<Int> {
+private fun changedStages(player: Player, path: Player.Path): Set<Int> {
     val level = path.level
     val android = path.stages.indexOfFirst { it.title == "Android" }
     return path.stages.mapIndexedNotNull { i, s ->
@@ -508,11 +547,11 @@ internal fun changedStages(player: Player, path: Player.Path): Set<Int> {
 }
 
 /** La segunda línea de la franja: «6 pasos · nada cambió» solo si el nivel lo asegura; si no, qué cambió (o solo los pasos). */
-private fun stripSummary(player: Player, path: Player.Path, changed: Set<Int>): String {
-    val steps = path.stages.size + 1
+private fun stripSummary(player: Player, path: Player.Path, shown: List<ShownStep>): String {
+    val steps = shown.size
     val level = path.level
     if (level in UNCHANGED_LEVELS) return pathSummary(steps, level)
-    val marked = path.stages.filterIndexed { i, _ -> i + 1 in changed }.map { it.title }
+    val marked = shown.flatMap { step -> step.parts.filter { it.changed }.map { it.stage.title } }
     val processing = marked.filter { it in PROCESSING_STAGES }.map {
         when (it) { "Ecualizador" -> str(R.string.strip_eq); "Crossfeed" -> str(R.string.crossfeed); else -> it }
     }
@@ -546,12 +585,13 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
     val kbps = src?.bitrate?.takeIf { it > 0 }?.let { it / 1000 } ?: copy?.bitrateKbps?.takeIf { it > 0 }
     val detail = listOfNotNull(format.takeIf { it.isNotBlank() },
         if (bits > 0 && rate > 0) "$bits bit / ${kilo(rate)} kHz" else null).joinToString(" · ")
-    val changed = path?.let { changedStages(player, it) }.orEmpty()
+    val shown = path?.let { shownSteps(player, it) }
+    val changed = shown.orEmpty().let { steps -> steps.indices.filter { steps[it].changes }.toSet() }
     val pathLabel = stringResource(R.string.signal_path_cd, level?.label ?: stringResource(R.string.no_data))
     QualityStrip(level = level?.label ?: stringResource(R.string.signal_path),
-        summary = if (path != null) stripSummary(player, path, changed) else stringResource(R.string.path_no_engine),
+        summary = if (path != null) stripSummary(player, path, shown.orEmpty()) else stringResource(R.string.path_no_engine),
         detail = detail, rate = kbps?.let { "${thousands(it)} kbps" }.orEmpty(), changed = changed,
-        color = levelColor(level, path?.stages.orEmpty()) ?: c.ink, dots = path?.stages?.size?.let { it + 1 } ?: 6, onClick = onSignalPath,
+        color = levelColor(level, path?.stages.orEmpty()) ?: c.ink, dots = shown?.size ?: 6, onClick = onSignalPath,
         ink = c.ink, muted = c.muted, glass = c.glass, glassLine = c.glassLine,
         modifier = Modifier.semantics { contentDescription = pathLabel },
         onClickLabel = stringResource(R.string.open_signal_path))
@@ -887,17 +927,20 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onSound: () -> Unit) {
         } else item {
             val level = path.level
             val tone = level?.let { soundTone(it, path.stages) } ?: SoundTone.WARN
-            val source = if (track != null) listOf(Player.Stage("Fuente", origin(track))) else emptyList()
-            val steps = source + path.stages
+            val steps = shownSteps(player, path, track?.let { origin(it) })
+            // Sin pérdida y procesado: el aviso dice qué paso cambia, como el prototipo, y lo que explica el motor
+            // (qué hace el procesado, si saturó) pasa al paso del procesamiento.
+            val namesSteps = level == Player.Level.PROCESSED && steps.any { it.title == "Motor" && it.changes }
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                LevelBanner(tone, level?.label ?: stringResource(R.string.path_no_engine),
-                    path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good) else soundSummary(player, path))
-                val changed = changedStages(player, path)
+                LevelBanner(tone, level?.label ?: stringResource(R.string.path_no_engine), when {
+                    namesSteps -> changedStepsText(steps.indices.filter { steps[it].changes }.map { it + 1 }, player.source?.lossless != false)
+                    else -> path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good)
+                        else soundSummary(player, path)
+                })
                 Column {
-                    steps.forEachIndexed { i, s ->
-                        // [changed] numera las etapas del motor desde 1 (la fuente es la 0), esté o no la fuente en la lista.
-                        PathStep(player, s, i + 1, stepState(player, path, s, i - source.size + 1 in changed), last = i == steps.lastIndex,
-                            listed = path.stages.any { it.title in PROCESSING_STAGES })
+                    steps.forEachIndexed { i, step ->
+                        PathStep(player, step, i + 1, stepState(player, path, step), last = i == steps.lastIndex,
+                            engineNote = path.note.takeIf { namesSteps })
                     }
                 }
                 if (level != Player.Level.PATH_BIT_PERFECT) {
@@ -914,10 +957,22 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onSound: () -> Unit) {
     }
 }
 
-/** Cómo se marca un paso: verde solo si se sabe que no cambió nada; «!» si cambió; neutro si no se puede saber. */
-private enum class StepState { KEEPS, UNKNOWN, CHANGES, ALTERS }
+/** «Lossless, but step 4 changes the sound»; sin «Lossless» si el archivo ya venía con pérdida. */
+internal fun changedStepsText(numbers: List<Int>, lossless: Boolean): String =
+    if (numbers.size == 1) str(if (lossless) R.string.path_banner_step else R.string.path_banner_step_lossy, numbers.first())
+    else str(if (lossless) R.string.path_banner_steps else R.string.path_banner_steps_lossy,
+        numbers.dropLast(1).joinToString(", ") + str(R.string.pl_and) + numbers.last())
 
-private fun stepState(player: Player, path: Player.Path, s: Player.Stage, changed: Boolean): StepState {
+/**
+ * Cómo se marca un paso: verde solo si se sabe que no cambió nada; «!» si cambió; neutro si no se puede saber. En el
+ * orden de menor a mayor: en un paso con varias etapas manda la peor.
+ */
+internal enum class StepState { KEEPS, UNKNOWN, CHANGES, ALTERS }
+
+internal fun stepState(player: Player, path: Player.Path, step: ShownStep): StepState =
+    step.parts.maxOf { if (it.unknown) StepState.UNKNOWN else stageState(player, path, it.stage, it.changed) }
+
+private fun stageState(player: Player, path: Player.Path, s: Player.Stage, changed: Boolean): StepState {
     val level = path.level
     // La salida de este teléfono solo está confirmada con el DAC USB directo.
     val outputUnknown = level != null && level !in UNCHANGED_LEVELS && (player.target != null || !player.deviceKey.startsWith("usb:") ||
@@ -935,7 +990,7 @@ private fun stepState(player: Player, path: Player.Path, s: Player.Stage, change
 
 /** Un paso (`.step`): círculo de 28 con su número, la línea hasta el siguiente y sus textos. */
 @Composable
-private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepState, last: Boolean, listed: Boolean) {
+private fun PathStep(player: Player, step: ShownStep, number: Int, state: StepState, last: Boolean, engineNote: String?) {
     val (fg, bg) = when (state) {
         StepState.KEEPS -> Nb.good to Nb.okBg
         StepState.UNKNOWN -> Nb.muted to Nb.line
@@ -954,12 +1009,28 @@ private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepSt
                 modifier = if (marked) Modifier.clearAndSetSemantics { } else Modifier)
         }
         Column(Modifier.weight(1f)) {
-            Text(stepName(s.title), style = NbType.optionTitle, color = Nb.ink)
-            val processing = s.title == "Motor"
+            Text(stepName(step.title), style = NbType.optionTitle, color = Nb.ink)
+            val processing = step.title == "Motor"
+            val engine = step.parts.firstOrNull { it.stage.title == "Motor" }
+            // Lo que cambia la señal, una línea por cosa: la conversión del motor (si la hay) y cada procesado.
+            val applied = if (!processing) emptyList() else listOfNotNull(engine?.takeIf { it.changed }?.stage?.detail) +
+                step.parts.filter { it.stage.title in PROCESSING_STAGES }.map { "${stageTitle(it.stage.title)}: ${it.stage.detail}" }
+            val main = when {
+                processing -> if (applied.isEmpty()) processingMain(player) else applied.joinToString("\n")
+                // La salida por Android y el códec Bluetooth se nombran: comparten el paso con la salida.
+                else -> step.parts.joinToString("\n") {
+                    if (it.stage.title == "Android" || it.stage.title == "Bluetooth") "${it.stage.title}: ${it.stage.detail}" else it.stage.detail
+                }
+            }
+            val note = when {
+                processing -> listOf(processingNote(player, engine?.takeUnless { it.changed }?.stage?.detail), engineNote.orEmpty())
+                    .filter { it.isNotBlank() }.joinToString("\n")
+                // De un volumen que el motor no describe no se afirma nada.
+                step.parts.all { it.unknown } -> ""
+                else -> stageExplanation(step.title)?.let { stringResource(it) }.orEmpty()
+            }
             val detail = NbType.body.copy(fontSize = 13.5.sp)
-            // Con lo aplicado ya en sus propios pasos ([listed]), el del motor dice cómo sale y no lo repite.
-            Text(if (processing && !listed) processingMain(player) else s.detail, style = detail, color = Nb.ink, modifier = Modifier.padding(top = 2.dp))
-            val note = if (processing) processingNote(player, s.detail.takeUnless { listed }) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
+            Text(main, style = detail, color = Nb.ink, modifier = Modifier.padding(top = 2.dp))
             if (note.isNotBlank()) Text(note, style = detail, color = Nb.muted, modifier = Modifier.padding(top = 2.dp))
         }
     }

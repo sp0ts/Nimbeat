@@ -1229,6 +1229,11 @@ class AppScreensTest {
         see("You're all set")
         shot("85-asistente-resumen")
         snapBoth("w5")
+        // Sin música en la biblioteca no hay minirreproductor (D-264): se vería solo mientras Room cuenta las canciones.
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica", account = "a"))
+            Scanner(library.db, ArtStore(compose.activity)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno")))) {}
+        }
         tap("Start listening")
         assertEquals(true, ui.setupDone)
         // E9: el menú y el minirreproductor también en inglés.

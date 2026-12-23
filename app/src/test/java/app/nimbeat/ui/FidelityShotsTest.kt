@@ -982,7 +982,7 @@ class FidelityShotsTest {
                 player.showPlayingForTest(queued, 1, 161.01, playingSource(), processedPath(), "FiiO Q11")
                 player.updateDsp(app.nimbeat.player.Eq.Settings(eqOn = true, preset = hdPreset(), base = hdPreset().name, crossfeed = 2))
             }
-            step("$prefix-34-sound-processed") { tap("Sonido"); seen("Todos los ajustes de sonido"); seen("2 de 8 pasos cambian el sonido") }
+            step("$prefix-34-sound-processed") { tap("Sonido"); seen("Todos los ajustes de sonido"); seen("1 de 6 pasos cambia el sonido") }
             back()
             step("$prefix-35-path-processed") { tapAction("Abrir la ruta de señal"); seen("Del archivo al oído") }
             step("$prefix-35-path-processed-end") { scrollTo("¿Qué significan los niveles?") }
@@ -1070,6 +1070,8 @@ class FidelityShotsTest {
             step("$prefix-31-level-altered") {
                 play(path = Player.Path(Player.Level.RESAMPLED, null, base.take(3) + Player.Stage("Android", "Android mixer · 48 kHz") +
                     Player.Stage("Bluetooth", "LDAC · 990 kbps") + Player.Stage("Salida", "WH-1000XM5")))
+                // Con Bluetooth el volumen es el de Android.
+                compose.runOnUiThread { player.showOutputForTest(control = Player.VolumeControl.ANDROID) }
                 seen("Bluetooth compresses"); art()
             }
             step("$prefix-31-long") {
@@ -1187,7 +1189,7 @@ class FidelityShotsTest {
             back()
             // Sin pérdida, procesado: «Make it bit-perfect» y Deshacer.
             state(processedPath(), dsp = eqOn)
-            step("$prefix-34-sound-processed") { sheet(); seen("2 of 8 steps change the sound"); seen("This turns off the equalizer, turns off crossfeed. You can undo it.") }
+            step("$prefix-34-sound-processed") { sheet(); seen("1 of 6 steps changes the sound"); seen("This turns off the equalizer, turns off crossfeed. You can undo it.") }
             step("$prefix-34-sound-after-bp") {
                 tap("Make it bit-perfect")
                 assertEquals(false, player.dsp.eqOn)
@@ -1201,7 +1203,7 @@ class FidelityShotsTest {
             assertEquals(2, player.dsp.crossfeed)
             back()
             state(processedPath(), dsp = eqOn)
-            step("$prefix-35-path-processed") { path(); seen("Make it bit-perfect") }
+            step("$prefix-35-path-processed") { path(); seen("Lossless, but step 4 changes the sound"); seen("Make it bit-perfect") }
             step("$prefix-35-path-processed-end") { scrollTo("What do the levels mean?") }
             step("$prefix-35-path-after-bp") {
                 scrollTo("Make it bit-perfect"); tap("Make it bit-perfect"); seen("Undo"); settle()
@@ -1211,7 +1213,7 @@ class FidelityShotsTest {
             back()
             // Alterado por Bluetooth, con el DAC conectado.
             val btPath = Player.Path(Player.Level.MIXED, "Android mixes and Bluetooth compresses with LDAC.",
-                base.take(2) + Player.Stage("Salida", "Chosen: WH-1000XM5 · AAudio 48 kHz float") + Player.Stage("Bluetooth", "Codec LDAC · 990 kbps"))
+                base.take(3) + Player.Stage("Salida", "Chosen: WH-1000XM5 · AAudio 48 kHz float") + Player.Stage("Bluetooth", "Codec LDAC · 990 kbps"))
             state(btPath, output = bt, control = Player.VolumeControl.ANDROID, label = "WH-1000XM5")
             step("$prefix-34-sound-bluetooth") { sheet(); seen("Bluetooth re-encodes the music"); seen("Choose another output") }
             back()
@@ -1220,14 +1222,14 @@ class FidelityShotsTest {
             back(); back()
             // Altavoz, mezclado por Android.
             val speakerPath = Player.Path(Player.Level.MIXED, "Android mixes with the other apps and may resample.",
-                base.take(2) + Player.Stage("Salida", "Phone speaker · AAudio 48 kHz float"))
+                base.take(3) + Player.Stage("Salida", "Phone speaker · AAudio 48 kHz float"))
             state(speakerPath, output = Player.SPEAKER, control = Player.VolumeControl.ANDROID, label = "Phone speaker")
             step("$prefix-34-sound-speaker") { sheet(); seen("Mixed by Android") }
             back()
             step("$prefix-35-path-speaker") { path(); seen("Choose another output") }
             back()
             // Bit-perfect solicitado: el DAC compartido por el mezclador de Android.
-            val requested = Player.Path(Player.Level.BIT_PERFECT_REQUESTED, null, base.take(2) +
+            val requested = Player.Path(Player.Level.BIT_PERFECT_REQUESTED, null, base.take(3) +
                 Player.Stage("Android", "Mixer: bit-perfect requested at 96 kHz") + Player.Stage("Salida", "USB through Android · 96 kHz"))
             state(requested, control = Player.VolumeControl.ANDROID, usbMode = Player.Output.SHARED)
             step("$prefix-34-sound-requested") { sheet(); seen("Bit-perfect requested"); seen("switches to exclusive output") }

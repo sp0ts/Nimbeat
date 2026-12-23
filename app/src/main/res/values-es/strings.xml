@@ -303,6 +303,11 @@
     <string name="signal_path_subtitle">Del archivo al oído</string>
     <string name="path_meaning_title">¿Qué significan los niveles?</string>
     <string name="path_banner_good">Cada paso conserva las muestras originales</string>
+    <string name="path_banner_step">Sin pérdida, pero el paso %1$d cambia el sonido</string>
+    <string name="path_banner_steps">Sin pérdida, pero los pasos %1$s cambian el sonido</string>
+    <string name="path_banner_step_lossy">El paso %1$d cambia el sonido</string>
+    <string name="path_banner_steps_lossy">Los pasos %1$s cambian el sonido</string>
+    <string name="path_volume_android">Volumen de Android</string>
     <string name="path_meaning_body">Cada nivel indica si Nimbeat pudo conservar las muestras originales camino al DAC. Bit-perfect significa que ningún paso las cambió. Si algo se convirtió, remuestreó o procesó, el nivel lo explica.</string>
     <string name="path_note_source">De dónde viene la canción</string>
     <string name="path_note_file">El archivo tal como se guardó</string>
