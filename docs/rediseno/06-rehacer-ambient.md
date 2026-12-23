@@ -20,7 +20,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **aprobado por el usuario** el 2026-12-23 |
 | 3 | Álbum, artista, copias y menú de canción | Listo en la dev45 (D-266); **aprobado por el usuario** el 2026-12-23 |
 | 4 | Reproduciendo, cola y letras | Listo en la dev46 (D-267); falta que lo apruebe el usuario |
-| 5 | Hoja Sound y ruta de señal | |
+| 5 | Hoja Sound y ruta de señal | Listo en la dev49 (D-269); falta que lo apruebe el usuario |
 | 6 | Search | |
 | 7 | You, perfil e historial | |
 | 8 | Ajustes: 8 grupos | |
@@ -54,7 +54,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **2:** resueltas en la dev44.
 - **3:** resueltas en la dev45.
 - **4:** resueltas en la dev46.
-- **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
+- **5:** resueltas en la dev48 y la dev49.
 - **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
 - **7:** falta «every option in view».
 - **8:** «Sound & outputs» sin cuadrícula de salidas; «Advanced» partido en subpáginas.
@@ -83,7 +83,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 ## Notas del paso 3 para los siguientes
 
 - Páginas en `AlbumScreen.kt` y `ArtistScreen.kt`; hojas en `SongMenu.kt` y `SongInfoSheet.kt`.
-- Hojas: `LocalSheets.current.show { … }` y `close()`. `SheetOverlay` (en la raíz) pone el velo sobre toda la pantalla, la animación, Atrás y el formato de tableta. Dentro: `SheetTitle`, `SheetOption` y `SheetCardRow`. La hoja de filtro de Library y la de Sound todavía usan la suya (paso 5).
+- Hojas: `LocalSheets.current.show { … }` y `close()`. `SheetOverlay` (en la raíz) pone el velo sobre toda la pantalla, la animación, Atrás y el formato de tableta. Dentro: `SheetTitle`, `SheetOption` y `SheetCardRow`. La hoja de filtro de Library todavía usa la suya; la de Sound ya es común (paso 5).
 - Avisos con «Undo»: `sheets.snack = Snack(texto, deshacer)`. En Reproduciendo no salen, porque ya tiene su propio aviso (paso 4: moverlo aquí, a 86 del borde).
 - El menú ⋮ de una canción: `actions.menu(id, SongMenuOptions(…))`. Reproduciendo (paso 4) y el catálogo de Tidal (paso 10) conservan el suyo.
 - Botones con ícono de 16: `iconSize = 16.dp` en `PrimaryButton` y `SecondaryButton`.
@@ -95,8 +95,15 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Reproduciendo en `PlayingScreen.kt`, letras en `LyricsScreens.kt`; franja, controles y fila de botones en `components/PlayerUi.kt`. Fondo y colores propios: `PlayerBackdrop`, `LocalPlayerColors`, `Nb.player` y `CoverColor.playerFor`.
 - Los avisos salen en `sheets.snack` también con Reproduciendo abierto (a 86 del borde). Si el aviso de abajo reemplaza a uno del reproductor, `player.clearMessage()`.
 - `ArtImage` ya vuelve a leer la imagen cuando cambia la ruta (dev47): no hace falta envolverla en `key`.
-- Paso 5: el chip de salida abre la hoja Sound actual (`OutputPicker`). El botón *Sound* sigue abriendo el ecualizador rápido, como antes; en el prototipo abre la hoja. Los preajustes también están en Sound › Ecualizador. `BitPerfectCard` y `SignalPathCard` parecen sin uso.
+- El chip de salida y el botón *Sound* abren la hoja Sound (`SoundSheet`, en `Outputs.kt`). El ecualizador rápido ya no existe: preajustes y curva están en Sound › Ecualizador.
 - En las capturas, abrir Reproduciendo y esperar la portada con `waitArt`; «cargando» se fuerza con `player.showBusyForTest`.
+
+## Notas del paso 5 para los siguientes
+
+- Los 6 pasos de la ruta (Source, File, Decode, Processing, Volume, Output) salen de `shownSteps` (`PlayingScreen.kt`): la usan la ruta, la hoja Sound y los puntos de la franja. Los equipos de la red conservan sus pasos.
+- `LevelBanner` y `toneColors` (`PlayingScreen.kt`) son el aviso `.banner`; sirve para otras pantallas.
+- En las capturas, la salida y el volumen se fijan con `player.showOutputForTest` y la búsqueda de equipos con `showSearchForTest`.
+- Pasos 8 y 9: «All sound settings» y la fila *Equalizer* llevan a Ajustes y al ecualizador antiguos.
 
 ## Encontrado en lo ya aprobado (sin tocar)
 
@@ -111,6 +118,10 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Las descripciones de TalkBack de los controles de reproducción están fijas en inglés (ya era así).
 - CI: el paso de capturas puede terminar sin generar `capturas-fidelidad` (pasó en `d8c51fd`, probablemente por la caché de Gradle). `FidelityComponentShotsTest` no corre en el CI.
 - Las capturas de Inicio (orden de *Recently added*) y de Tidal en Library cambian entre corridas. La de You en tableta a veces sale en cero: `captureTablet` no espera los datos.
+- La ruta puede decir bit-perfect aunque el DAC no haya confirmado la frecuencia (`confirmedRate == 0`); es del motor.
+- El motor da «Lossless, processed» también a archivos con pérdida (MP3 con ecualizador).
+- La nota «Digital volume stays untouched when possible» sale bajo el volumen de un equipo de la red y bajo «Android al X %».
+- El chip usa el ícono de teléfono para el altavoz (el prototipo, un altavoz); la franja no marca ningún paso con «Mixed by Android».
 - `rememberTidalImage` (`TidalScreens.kt`) conserva la ruta anterior hasta resolver la URL nueva; visto en el código, sin reproducir.
 
 ## Pendiente de decidir
@@ -124,4 +135,9 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **«Clear» de la cola (paso 4):** quita solo lo agregado a mano, como el prototipo; vaciar todo lo que sigue está en el ⋮.
 - **Tamaño de las letras (paso 4):** 15/18 (grande 19/22); antes 22/26. El prototipo solo dibuja barras.
 - ***Mark as instrumental* (paso 4):** está en el prototipo, pero la app no tiene esa función.
+- **«Make it bit-perfect» (paso 5):** no cambia de salida; en el prototipo pasa al DAC. Con Bluetooth, «Choose another output» sí pasa al DAC, con *Undo*.
+- **Crossfeed (paso 5):** el interruptor de la hoja enciende siempre en «Medium»; si estaba en otra intensidad, apagar y encender la pierde (ya era así).
+- **Fila *Equalizer* (paso 5):** tocarla abre el ecualizador; en el prototipo lo enciende o apaga.
+- **«N of 6 steps» (paso 5):** la app cuenta pasos (ecualizador y crossfeed son uno, *Processing*); la hoja del prototipo cuenta cambios y diría 2.
+- **«Volume is on the … knob» (paso 5):** suena raro con un DAC sin perilla o con un nombre largo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
