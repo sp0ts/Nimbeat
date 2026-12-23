@@ -1533,6 +1533,21 @@ class FidelityShotsTest {
         compose.waitForIdle()
     }
 
+    /** El fondo ya tomó el color de la portada (rojo), o ya lo dejó por el de reposo. */
+    private fun tint(red: Boolean) {
+        waitFor {
+            idleMain(); compose.mainClock.advanceTimeBy(100); compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height / 8, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            val c = bmp.getPixel(view.width * 15 / 100, 4)
+            bmp.recycle()
+            (android.graphics.Color.red(c) - android.graphics.Color.blue(c) > 8) == red
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+    }
+
     /** You ya leyó todo lo que muestra: fuentes, canciones, descargas, reproducciones del mes y espacio. */
     private fun youReady() {
         fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -1857,7 +1872,7 @@ class FidelityShotsTest {
             }
 
             // ---- Library
-            step("$prefix-15-set-library") { page(app.nimbeat.R.string.library_title); seen(thousands(1204)) }
+            step("$prefix-15-set-library") { page(app.nimbeat.R.string.library_title); seen(thousands(1204)); seen(r(app.nimbeat.R.string.lib_mqa_left, 1247)) }
             step("$prefix-set-library-end") { end() }
             step("$prefix-set-history-clear") { sheet(app.nimbeat.R.string.lib_history_clear) }; close()
             if (!low) {
@@ -1918,12 +1933,12 @@ class FidelityShotsTest {
             if (!low) {
                 step("$prefix-set-language") { sheet(app.nimbeat.R.string.language_title) }; close()
                 compose.runOnUiThread { ui.changeCoverColor(false); ui.setPalette(Palettes.all[2]) }
-                step("$prefix-set-appearance-off") { scrollTop(); seen(r(app.nimbeat.R.string.idle_color_off)); settle(); settle() }
+                step("$prefix-set-appearance-off") { scrollTop(); seen(r(app.nimbeat.R.string.idle_color_off)); tint(red = false) }
                 compose.runOnUiThread { ui.changeCoverColor(true); ui.setPalette(Palettes.all[0]) }
             }
 
             // ---- Advanced
-            step("$prefix-19-set-advanced") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.engine_resample)) }
+            step("$prefix-19-set-advanced") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.engine_resample)); tint(red = true) }
             if (!low) {
                 step("$prefix-set-resample") { sheet(app.nimbeat.R.string.engine_resample) }; close()
                 step("$prefix-set-dsdpcm") { sheet(app.nimbeat.R.string.engine_dsd_pcm) }; close()
