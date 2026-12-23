@@ -1128,7 +1128,11 @@ class FidelityShotsTest {
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             tab("Search")
-            step("$prefix-search-tidal") { searchFor("cerati"); scrollTo("From the Tidal catalogue"); scrollTo("Fuerza Natural"); art() }
+            step("$prefix-search-tidal") {
+                searchFor("cerati"); scrollTo("Fuerza Natural"); art()
+                // El campo, con el foco, puede volver a traer la lista arriba al llegar los resultados: se baja de nuevo.
+                scrollTo("Fuerza Natural")
+            }
             step("$prefix-search-tidal-songs") { scrollTo("Crimen"); drag(compose.activity.window.decorView.height * 0.2f); art() }
             step("$prefix-search-tidal-end") { end(); seen("adds only to your Nimbeat library"); art() }
             step("$prefix-search-tidal-only") { searchFor("crimen lisa"); seen("Nothing for \"crimen lisa\" here."); scrollTop(); art() }
@@ -1203,7 +1207,7 @@ class FidelityShotsTest {
             tab("Buscar")
             step("$prefix-09-search") { seen("Busca por palabras sueltas"); seen("Jellyfin") }
             step("$prefix-10-search-results") { searchFor("cerati"); seen("MEJOR RESULTADO"); seen("Bocanada"); waitArt(seeded.covers.getValue("bocanada"), 300) }
-            step("$prefix-search-many") { searchFor("a"); seen("Ver todos los artistas") }
+            step("$prefix-search-many") { searchFor("a"); seen("Ver todos los artistas"); waitArt(seeded.covers.getValue("animal"), 200) }
             step("$prefix-search-seeall") { scrollTo("Canciones"); compose.onAllNodes(hasText("Ver todas las canciones", substring = true) and hasClickAction())[0]
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen("para “a”") }
             back()
