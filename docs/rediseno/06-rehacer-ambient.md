@@ -25,7 +25,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 7 | You, perfil e historial | Listo en la dev51 (D-271); falta que lo apruebe el usuario |
 | 8 | Ajustes: 8 grupos | Listo en la dev53 (D-272); falta que lo apruebe el usuario |
 | 9 | Ecualizador y página del DAC | Listo en la dev54 (D-273); falta que lo apruebe el usuario |
-| 10 | Sources y Tidal | |
+| 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
 | 11 | Playlists e importación | |
 | 12 | Asistente | |
 | 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
@@ -59,7 +59,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **7:** resueltas en la dev51.
 - **8:** resueltas en la dev52 y la dev53.
 - **9:** resueltas en la dev54.
-- **10:** «+» sin relleno primario. En el S24, con una fuente de 4.264 canciones y otra de 150, el círculo grande se sale de la tarjeta y los nombres se enciman.
+- **10:** resueltas en la dev55.
 - **12:** «Back» y «Continue» en vez de un solo botón con la flecha arriba; nube sólida en vez de punteada.
 
 ## Notas del paso 1 para los siguientes
@@ -127,6 +127,12 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - El ecualizador está en `EqualizerScreen.kt` y la página del DAC en `Outputs.kt`; `ActionRow` y `OptionTabs` (`SettingsRows.kt`) son comunes.
 - La búsqueda de AutoEQ (`AutoEqPage`) no se tocó: es del paso 13.
 
+## Notas del paso 10 para los siguientes
+
+- Sources, la página de cada fuente y la hoja «Add a source» están en `SourcesScreen.kt`; la de Tidal, en `TidalSettings.kt`. `SettingsSources.kt` quedó con Storage y el selector de carpeta de Dropbox.
+- Paso 12: la nube (`cloudCircles`, `HomeScreen.kt`) siempre entra en su cuadro; el asistente la comparte.
+- Paso 13, pantallas sin prototipo: inicio de sesión de Tidal (web y código), conectar servidor (Navidrome/Subsonic, Jellyfin, Plex), agregar carpeta de red y elegirla, elegir carpeta de Dropbox, diálogo de descarga, reglas de copia y elegir copia, búsqueda de AutoEQ y prueba de salida directa. Además, las de `05-fidelidad.md` §14 que falten.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
@@ -149,10 +155,12 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - CI: en la corrida de la dev53 las pruebas del motor tardaron 17 minutos (antes, 1); sin investigar.
 - `captureSearch` no espera el fondo del tema en `search-norecents` ni las carátulas en el error de Tidal.
 - La ruta de señal puede usar coma decimal en inglés y el volumen, guion en vez de signo menos. Los puntos de la curva no se alcanzan con TalkBack.
+- Al reconectar Dropbox hay que volver a elegir la carpeta; si se elige otra, se crea una fuente nueva en vez de arreglar la que había.
+- Errores de la biblioteca en español con la app en inglés (p. ej. «Tidal respondió 500 en albums»). En You, una fuente sin canciones que pide iniciar sesión muestra la marca interna en español.
 - Al salir de la pestaña You y volver (por ejemplo, con «Go to album»), se pierde el lugar.
 - Canciones que solo están en Tidal: Search muestra «FLAC 24/192» y Library no muestra calidad hasta que Tidal la informa; parece un valor provisional, sin confirmar.
 - Storage usa coma decimal en inglés y los errores de las fuentes salen en español.
-- Sources no ofrece «Reconnect» (paso 10) y `SourceCard` (`SettingsSources.kt`) no se usa. El historial no muestra reproducciones de fuentes borradas.
+- El historial no muestra reproducciones de fuentes borradas.
 - `rememberTidalImage` (`TidalScreens.kt`) conserva la ruta anterior hasta resolver la URL nueva; visto en el código, sin reproducir.
 
 ## Pendiente de decidir
@@ -178,6 +186,9 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Música descargada (paso 7):** abre Library › Albums con «Available offline», como el prototipo (antes, Storage). Albums solo muestra álbumes completos; las canciones sueltas están en Songs.
 - **Storage en You (paso 7):** sin «of 5 GB», porque las descargas no tienen límite.
 - **Cuadrícula de salidas (paso 8):** tocar una salida hace sonar ahí; sus opciones, al mantener presionada o en «Options for each output». Con una salida por tipo, los grupos dejan media fila vacía.
+- **⋮ en el catálogo de Tidal (paso 10):** no hay uno por canción (el prototipo no lo dibuja); mantener presionada abre la información. «Play next», «Up next» y playlist se hacen por álbum o mix.
+- **Carpeta del teléfono (paso 10):** la app no la vigila; muestra cuándo se actualizó (el prototipo dice «Watching for new files»).
+- **Nube con proporciones extremas (paso 10):** un círculo muy chico queda sin nombre; está en la lista de abajo.
 - **Un ecualizador por salida (paso 9):** siempre está activo; el prototipo dibuja un interruptor.
 - **DSD en el DAC (paso 9):** Automático, DoP y Nativo; el «PCM» del prototipo no existe.
 - **Curva del ecualizador (paso 9):** un desplazamiento que empieza sobre ella mueve una banda y, si está apagado, lo enciende (ya era así).
