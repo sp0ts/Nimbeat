@@ -1715,10 +1715,13 @@ class FidelityShotsTest {
         fun fillCache() { java.io.RandomAccessFile(File(stream, "a.flac"), "rw").use { it.setLength(1_503_238_553) } }
         fillCache()
         library.streamCacheLimitMb = 2048
-        db {
+        fun download() {
             val file = File(cache, "settings-download.flac").apply { writeBytes(ByteArray(1000)) }
             library.db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO offline (instanceId, path, rev, size, addedAt, quality, format, checkedAt) " +
                 "SELECT id, '${file.path}', rev, 7300000, 0, 'max', '', 0 FROM instances WHERE id NOT IN (SELECT instanceId FROM offline) LIMIT 312")
+        }
+        db {
+            download()
             val gone = seeded.sources.getValue("nas")
             repeat(1194) { dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = gone, location = "set:$it", playedAt = System.currentTimeMillis() - 20L * 24 * 3600 * 1000 - it * 1000L)) }
         }
@@ -1892,6 +1895,8 @@ class FidelityShotsTest {
                 push(library.downloads, "_state", app.nimbeat.library.DownloadState())
                 db { library.db.openHelper.writableDatabase.execSQL("DELETE FROM offline"); library.db.invalidationTracker.refreshVersionsAsync() }
                 step("$prefix-set-downloads-none") { page(app.nimbeat.R.string.storage_title); seen(r(app.nimbeat.R.string.storage_no_downloads)) }
+                db { download(); library.db.invalidationTracker.refreshVersionsAsync() }
+                fillCache()
                 library.downloadQuality = app.nimbeat.library.DownloadQuality.MAX
             }
 
@@ -1939,7 +1944,7 @@ class FidelityShotsTest {
             }
             step("$prefix-set-essential") {
                 compose.runOnUiThread { ui.changeProfile(ListenerProfile.ESSENTIAL) }
-                tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); reach(r(app.nimbeat.R.string.advanced)); settle()
+                tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); seen("312"); seen("GB"); end()
             }
             step("$prefix-set-advanced-folded") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.adv_folded)) }
             step("$prefix-set-advanced-unfolded") { tap(r(app.nimbeat.R.string.adv_folded)); seen(r(app.nimbeat.R.string.engine_resample)); settle() }
