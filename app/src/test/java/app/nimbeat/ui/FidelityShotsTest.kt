@@ -1132,7 +1132,9 @@ class FidelityShotsTest {
             step("$prefix-search-tidal-songs") { scrollTo("Crimen"); drag(compose.activity.window.decorView.height * 0.2f); art() }
             step("$prefix-search-tidal-end") { end(); seen("adds only to your Nimbeat library"); art() }
             step("$prefix-search-tidal-only") { searchFor("crimen lisa"); seen("Nothing for \"crimen lisa\" here."); scrollTop(); art() }
-            step("$prefix-search-tidal-nothing") { searchFor("kind of blue"); scrollTo("Nothing in the Tidal catalog.") }
+            step("$prefix-search-tidal-nothing") {
+                searchFor("kind of blue"); scrollTo("Nothing in the Tidal catalog."); waitArt(seeded.covers.getValue("kob"), 300)
+            }
             step("$prefix-search-tidal-error") { searchFor("fallo"); seen("Retry"); seen("No results for “fallo”") }
             step("$prefix-search-tidal-error-library") { searchFor("soda"); scrollTo("Canción Animal") ; end(); seen("Retry") }
             step("$prefix-search-tidal-offline") { searchFor("corte"); seen("Tidal is unreachable"); seen("Showing results from your library only.") }
@@ -1199,7 +1201,7 @@ class FidelityShotsTest {
             // Search en español (paso 6).
             tapDesc("Cerrar Reproduciendo")
             tab("Buscar")
-            step("$prefix-09-search") { seen("Busca por palabras sueltas") }
+            step("$prefix-09-search") { seen("Busca por palabras sueltas"); seen("Jellyfin") }
             step("$prefix-10-search-results") { searchFor("cerati"); seen("MEJOR RESULTADO"); seen("Bocanada"); waitArt(seeded.covers.getValue("bocanada"), 300) }
             step("$prefix-search-many") { searchFor("a"); seen("Ver todos los artistas") }
             step("$prefix-search-seeall") { scrollTo("Canciones"); compose.onAllNodes(hasText("Ver todas las canciones", substring = true) and hasClickAction())[0]
