@@ -22,7 +22,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 4 | Reproduciendo, cola y letras | Listo en la dev46 (D-267); falta que lo apruebe el usuario |
 | 5 | Hoja Sound y ruta de señal | Listo en la dev49 (D-269); falta que lo apruebe el usuario |
 | 6 | Search | Listo en la dev50 (D-270); falta que lo apruebe el usuario |
-| 7 | You, perfil e historial | |
+| 7 | You, perfil e historial | Listo en la dev51 (D-271); falta que lo apruebe el usuario |
 | 8 | Ajustes: 8 grupos | |
 | 9 | Ecualizador y página del DAC | |
 | 10 | Sources y Tidal | |
@@ -56,7 +56,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **4:** resueltas en la dev46.
 - **5:** resueltas en la dev48 y la dev49.
 - **6:** resueltas en la dev50.
-- **7:** falta «every option in view».
+- **7:** resueltas en la dev51.
 - **8:** «Sound & outputs» sin cuadrícula de salidas; «Advanced» partido en subpáginas.
 - **9:** el ecualizador conserva las tarjetas antiguas.
 - **10:** «+» sin relleno primario. En el S24, con una fuente de 4.264 canciones y otra de 150, el círculo grande se sale de la tarjeta y los nombres se enciman.
@@ -111,6 +111,11 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - `LibrarySongRow` y `bleed` (`LibraryHome.kt`) son compartidos; `songRows` (`LibraryDao`) trae las filas de canciones sueltas.
 - En las capturas, el teclado se simula con el inset de la barra de estado de prueba; cómo se ve con el teclado real se mira en el teléfono.
 
+## Notas del paso 7 para los siguientes
+
+- You vive en `YouScreen.kt` (con la hoja de perfil); `SettingsScreen.kt` conserva las páginas de ajustes. You guarda el lugar y la búsqueda al volver de una página.
+- El perfil hoy solo fija el ReplayGain. Paso 8: «Advanced» sale plegado en Essential, como el prototipo y `05-fidelidad.md` §11 (D-259), sin quitar ninguna opción; entonces los textos de la hoja de perfil vuelven a los del prototipo (D-271 los cambió para decir lo que pasaba).
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
@@ -128,6 +133,10 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - El motor da «Lossless, processed» también a archivos con pérdida (MP3 con ecualizador).
 - La nota «Digital volume stays untouched when possible» sale bajo el volumen de un equipo de la red y bajo «Android al X %».
 - El chip usa el ícono de teléfono para el altavoz (el prototipo, un altavoz); la franja no marca ningún paso con «Mixed by Android».
+- Al salir de la pestaña You y volver (por ejemplo, con «Go to album»), se pierde el lugar.
+- Canciones que solo están en Tidal: Search muestra «FLAC 24/192» y Library no muestra calidad hasta que Tidal la informa; parece un valor provisional, sin confirmar.
+- Storage usa coma decimal en inglés y los errores de las fuentes salen en español.
+- Sources no ofrece «Reconnect» (paso 10) y `SourceCard` (`SettingsSources.kt`) no se usa. El historial no muestra reproducciones de fuentes borradas.
 - `rememberTidalImage` (`TidalScreens.kt`) conserva la ruta anterior hasta resolver la URL nueva; visto en el código, sin reproducir.
 
 ## Pendiente de decidir
@@ -149,4 +158,7 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Límite de la búsqueda (paso 6):** 12 artistas, 30 álbumes y 300 canciones; «See all (N)» cuenta como mucho eso (ya era así).
 - **Chips de Search y de Library (paso 6):** Search agrupa por tipo de fuente; Library, por fuente.
 - **Fila de artista en Search (paso 6):** ya no dice cuántas canciones tiene, como en el prototipo.
+- **Puntos del historial (paso 7):** muestran las fuentes que tienen la canción, como en Library; ya no de cuál sonó.
+- **Música descargada (paso 7):** abre Library › Albums con «Available offline», como el prototipo (antes, Storage). Albums solo muestra álbumes completos; las canciones sueltas están en Songs.
+- **Storage en You (paso 7):** sin «of 5 GB», porque las descargas no tienen límite.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
