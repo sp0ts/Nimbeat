@@ -46,6 +46,7 @@ import app.nimbeat.library.scan.Listing
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.player.Eq
 import app.nimbeat.player.Player
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -598,8 +599,8 @@ class FidelityShotsTest {
                 waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
                 compose.onAllNodes(hit)[0].performClick()
                 compose.waitForIdle()
-                scrollTo("Search AutoEQ")
-                tap("Search AutoEQ")
+                scrollTo("Find your headphones in AutoEQ")
+                tap("Find your headphones in AutoEQ")
                 waitFor { compose.onAllNodesWithText("AutoEQ").fetchSemanticsNodes().isNotEmpty() }
             }
             step("$prefix-50b-autoeq-results") {
@@ -1997,6 +1998,187 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /**
+     * Paso 9: el ecualizador (`V.eq`) y la página del DAC (`V.dac`) en sus estados y con sus hojas. Con [low], solo lo que
+     * cambia en una pantalla baja o ancha.
+     */
+    private fun captureEqDac(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dark = mode == ThemeMode.DARK
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0); changeProfile(ListenerProfile.AUDIOPHILE) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        val dac = "usb:fidelity:q11"
+        fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
+        fun on(block: () -> Unit) { compose.runOnUiThread(block); compose.waitForIdle() }
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun settle() { compose.mainClock.advanceTimeBy(600); compose.waitForIdle() }
+        val sheetTag = hasAnyAncestor(hasTestTag("sheet"))
+        fun close() { back(); waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }; settle() }
+        fun press(text: String, among: SemanticsMatcher) {
+            val m = hasText(text) and hasClickAction() and among
+            waitFor { idleMain(); compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(m)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        }
+        fun inSheet(text: String) = press(text, sheetTag)
+        val inPage = !hasAnyAncestor(hasTestTag("menu")) and !sheetTag
+        /** Llega a la fila [text]. En una pantalla baja, a tramos cortos desde arriba: el arrastre de [scrollTo] empezaría sobre el mini. */
+        fun reach(text: String) {
+            if (!low) return scrollTo(text)
+            val height = compose.activity.window.decorView.height
+            val target = hasText(text) and hasClickAction() and inPage
+            fun at() = compose.onAllNodes(target).let { all ->
+                all.fetchSemanticsNodes().indices.any { all[it].isDisplayed() && all[it].fetchSemanticsNode().boundsInRoot.bottom < height * (if (prefix.startsWith("tablet")) .97f else .75f) }
+            }
+            scrollTop()
+            waitFor { idleMain(); if (!at()) drag(height * .25f); at() }
+        }
+        /** Abre la hoja de la fila [text]. */
+        fun sheet(text: String) {
+            reach(text); press(text, inPage)
+            waitFor { idleMain(); compose.onAllNodes(sheetTag).fetchSemanticsNodes().isNotEmpty() }; settle()
+        }
+        fun end() { repeat(5) { drag(compose.activity.window.decorView.height * 0.4f) }; settle() }
+        /** El final del ecualizador: arrastrar desde la curva movería una banda, así que se llega por su última fila. */
+        fun eqEnd() { reach(r(app.nimbeat.R.string.how_it_works)); drag(compose.activity.window.decorView.height * 0.3f); settle() }
+        /** Toca la curva en la fracción [x] de su ancho, a la altura de 0 dB. */
+        fun touchCurve(x: Float) {
+            val curve = hasContentDescription(r(app.nimbeat.R.string.eq_curve_x, "").trim().trimEnd(','), substring = true)
+            waitFor { idleMain(); compose.onAllNodes(curve).fetchSemanticsNodes().size == 1 }
+            compose.onNode(curve)
+                .performTouchInput { click(androidx.compose.ui.geometry.Offset(width * x, height * .44f)) }
+            settle()
+        }
+        fun open(title: String) {
+            tab(r(app.nimbeat.R.string.tab_you)); scrollTop()
+            reach(r(app.nimbeat.R.string.group_sound_outputs)); press(r(app.nimbeat.R.string.group_sound_outputs), inPage)
+            reach(title); press(title, inPage)
+            waitFor { idleMain(); compose.onAllNodesWithText(r(app.nimbeat.R.string.settings_breadcrumb)).fetchSemanticsNodes().isEmpty() }
+            settle()
+        }
+        fun playing(path: Player.Path = playingPath()) = on { player.showPlayingForTest(album, 1, 161.01, playingSource(), path, "FiiO Q11"); seedOutputs(player) }
+        // La curva del prototipo, con sus mismas ganancias.
+        val gains = listOf(3.2, 2.1, 0.0, -1.4, -0.8, 0.0, 1.6, 3.4, -2.1, 1.2)
+        val hd = Eq.Preset("HD 650 (AutoEQ)", Eq.Kind.G10, Eq.graphic(Eq.Kind.G10, gains), source = "AutoEQ · oratory1990")
+        val late = Eq.Preset(if (prefix.startsWith("es")) "Mi noche" else "My late night", Eq.Kind.G10, Eq.graphic(Eq.Kind.G10, List(10) { if (it < 3) 2.5 else 0.0 }))
+        val long = Eq.Preset("Beyerdynamic DT 1990 Pro balanced pads", Eq.Kind.PARAMETRIC, listOf(
+            Eq.Band(Eq.Type.LOW_SHELF, 105.0, 5.5, .7), Eq.Band(Eq.Type.PEAK, 210.0, -2.4, .9), Eq.Band(Eq.Type.PEAK, 1450.0, 1.8, 1.6),
+            Eq.Band(Eq.Type.PEAK, 5600.0, -4.3, 3.2), Eq.Band(Eq.Type.HIGH_SHELF, 9000.0, -3.1, .7)), source = "ParametricEQ · DT 1990 Pro.txt")
+        val eqOn = Eq.Settings(eqOn = true, preset = hd, base = hd.name)
+        val eqTitle = r(app.nimbeat.R.string.equalizer)
+        val dacTitle = r(app.nimbeat.R.string.out_x_settings, "FiiO Q11")
+        try {
+            playing()
+            on { player.addPreset(hd); player.updateDsp(eqOn.copy(eqOn = false)) }
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(r(app.nimbeat.R.string.tab_you)); backdrop(dark)
+
+            // ---- El ecualizador
+            step("$prefix-22-eq") { open(eqTitle); seen(if (low) r(app.nimbeat.R.string.eq_drag_hint) else r(app.nimbeat.R.string.eq_off_intact)) }
+            playing(processedPath()); on { player.updateDsp(eqOn) }
+            step("$prefix-eq-on") { scrollTop(); seen(if (low) r(app.nimbeat.R.string.eq_drag_hint) else "oratory1990"); settle() }
+            step("$prefix-eq-end") { eqEnd() }
+            step("$prefix-eq-band") { scrollTop(); touchCurve(if (low && prefix.startsWith("tablet")) .5f else .66f); seen(r(app.nimbeat.R.string.eq_gain)) }
+            step("$prefix-eq-preamp") { sheet(r(app.nimbeat.R.string.eq_preamp)) }; close()
+            if (!low) {
+                val flat = r(app.nimbeat.R.string.eqp_flat)
+                step("$prefix-eq-flat") { scrollTop(); press(flat, inPage); seen(r(app.nimbeat.R.string.eq_flat_intact)) }
+                step("$prefix-eq-modified") {
+                    on { player.updateDsp(Eq.Settings(eqOn = true, preset = Eq.convert(Eq.BUILT_IN[1], Eq.Kind.G15), base = Eq.BUILT_IN[1].name)) }
+                    scrollTop(); seen(r(app.nimbeat.R.string.eq_modified, Eq.label(Eq.BUILT_IN[1].name))); settle()
+                }
+                step("$prefix-eq-5") { press(r(app.nimbeat.R.string.eq_n_bands, 5), inPage); assertEquals(Eq.Kind.G5, player.dsp.preset.kind) }
+                // Muchos preajustes, uno propio de nombre largo e importado, en paramétrico y saturando.
+                on {
+                    player.addPreset(late)
+                    listOf("Sony WH-1000XM5", "Moondrop Aria", "Sennheiser HD 600").forEach { player.addPreset(hd.copy(name = it)) }
+                    player.addPreset(long)
+                    Player::class.java.getDeclaredMethod("setClips", Long::class.java).apply { isAccessible = true }.invoke(player, 128L)
+                }
+                step("$prefix-eq-parametric") { scrollTop(); seen("DT 1990 Pro.txt"); seen("128"); settle() }
+                step("$prefix-eq-parametric-band") { touchCurve(.30f); seen(r(app.nimbeat.R.string.eq_remove_band)) }
+                step("$prefix-eq-parametric-band-end") { drag(compose.activity.window.decorView.height * 0.4f); settle() }
+                on { Player::class.java.getDeclaredMethod("setClips", Long::class.java).apply { isAccessible = true }.invoke(player, 0L) }
+                step("$prefix-eq-own") { scrollTo(r(app.nimbeat.R.string.eq_delete_x, long.name)); settle() }
+                step("$prefix-eq-delete") { sheet(r(app.nimbeat.R.string.eq_delete_x, long.name)) }; close()
+                step("$prefix-eq-save") { sheet(r(app.nimbeat.R.string.eq_save_preset)) }; close()
+                step("$prefix-eq-output") { sheet(r(app.nimbeat.R.string.eq_per_output)) }; close()
+                step("$prefix-eq-preamp-manual") { sheet(r(app.nimbeat.R.string.eq_preamp)); inSheet(r(app.nimbeat.R.string.eq_manual)); seen(r(app.nimbeat.R.string.eq_manual_x, "", "").substringBefore(":")) }; close()
+                step("$prefix-eq-crossfeed") { sheet(r(app.nimbeat.R.string.crossfeed)) }
+                inSheet(r(app.nimbeat.R.string.cf_soft)); settle(); assertEquals(1, player.dsp.crossfeed)
+                on { player.updateDsp(player.dsp.copy(balance = -0.2)) }
+                step("$prefix-eq-balance") { sheet(r(app.nimbeat.R.string.balance)) }; close()
+                step("$prefix-eq-dsd") { sheet("DSD") }; close()
+                step("$prefix-eq-how") { sheet(r(app.nimbeat.R.string.how_it_works)) }; close()
+                scrollTop(); press(r(app.nimbeat.R.string.eq_n_bands, 10), inPage)   // suelta la banda elegida
+                step("$prefix-eq-off-crossfeed") { on { player.updateDsp(player.dsp.copy(eqOn = false)) }; scrollTop(); seen(r(app.nimbeat.R.string.eq_off_processed)) }
+                // DSD nativo: no se aplica.
+                playing(playingPath().stages.let { b -> Player.Path(Player.Level.PATH_BIT_PERFECT, null, b.take(3) + Player.Stage("Ecualizador", r(app.nimbeat.R.string.pl_eq_not_dsd)) + b.drop(3)) })
+                on { player.updateDsp(eqOn.copy(dsdProcessed = false)) }
+                step("$prefix-eq-dsd-native") { scrollTop(); seen(r(app.nimbeat.R.string.eq_not_applied)); settle() }
+                // Otra salida: tiene el suyo, y sin DAC no hay DSD que elegir.
+                playing(processedPath())
+                on {
+                    player.localOutputs.add(Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true))
+                    player.showOutputForTest("bt:00:11:22:33:44:55", Player.VolumeControl.ANDROID, Player.Output.SHARED, label = "Sony WH-1000XM4")
+                    player.updateDsp(Eq.Settings(eqOn = true, preset = Eq.BUILT_IN[4], base = Eq.BUILT_IN[4].name))
+                }
+                step("$prefix-eq-bt") { eqEnd() }
+                on { player.localOutputs.removeAll { it.kind == Player.LocalKind.BLUETOOTH } }
+            }
+
+            // ---- La página del DAC
+            fun state(path: Player.Path = playingPath(), control: Player.VolumeControl = Player.VolumeControl.HARDWARE, output: Player.Output = Player.Output.EXCLUSIVE) {
+                playing(path)
+                on { player.updateDsp(eqOn.copy(eqOn = false)); player.showOutputForTest(dac, control, output, label = "FiiO Q11") }
+            }
+            state()
+            step("$prefix-21-dac") { open(dacTitle); seen(r(app.nimbeat.R.string.dac_mode_exclusive)) }
+            step("$prefix-dac-end") { end() }
+            step("$prefix-dac-help") { sheet(r(app.nimbeat.R.string.what_does_it_mean)) }; close()
+            if (!low) {
+                step("$prefix-dac-forget") { sheet(r(app.nimbeat.R.string.out_forget_dac)) }; close()
+                state(output = Player.Output.AUTO)
+                step("$prefix-dac-auto") { scrollTop(); seen(r(app.nimbeat.R.string.dac_auto_note)); settle() }
+                state(playingPath().copy(level = Player.Level.RESAMPLED, note = null), Player.VolumeControl.ANDROID, Player.Output.SHARED)
+                step("$prefix-dac-shared") { scrollTop(); seen(r(app.nimbeat.R.string.dac_mode_shared)); settle() }
+                state(playingPath().copy(level = Player.Level.MIXED, note = null), Player.VolumeControl.ANDROID, Player.Output.SYSTEM)
+                step("$prefix-dac-system") { scrollTop(); seen(r(app.nimbeat.R.string.dac_mode_system)); settle() }
+                state(playingPath().copy(level = Player.Level.DIGITAL_VOLUME, note = r(app.nimbeat.R.string.pl_at_100)), Player.VolumeControl.SOFTWARE)
+                step("$prefix-dac-digital") { scrollTop(); seen(r(app.nimbeat.R.string.dac_volume_nimbeat)); settle() }
+                state(control = Player.VolumeControl.FIXED)
+                step("$prefix-dac-fixed") { scrollTop(); seen(r(app.nimbeat.R.string.dac_volume_fixed)); settle() }
+                // Con advertencias del reproductor, su reloj con varias fuentes y ocupado.
+                state(playingPath().copy(level = Player.Level.CLOCK_INVALID, note = r(app.nimbeat.R.string.pl_clock_bad)))
+                on {
+                    val report = org.json.JSONObject().put("clocks", org.json.JSONArray(listOf(3, 9).map { org.json.JSONObject().put("type", "fuente").put("id", it) }))
+                    Player::class.java.getDeclaredMethod("setUsbReport", org.json.JSONObject::class.java).apply { isAccessible = true }.invoke(player, report)
+                    Player::class.java.getDeclaredMethod("setWarning", String::class.java).apply { isAccessible = true }.invoke(player, r(app.nimbeat.R.string.pl_release_dac))
+                    player.showBusyForTest(true)
+                }
+                step("$prefix-dac-warning") { scrollTop(); seen(r(app.nimbeat.R.string.pl_release_dac)); settle() }
+                step("$prefix-dac-warning-end") { end() }
+                on { Player::class.java.getDeclaredMethod("setWarning", String::class.java).apply { isAccessible = true }.invoke(player, null); player.showBusyForTest(false) }
+                // Suena otra salida; desconectado; y sin ningún DAC, con la página ya abierta.
+                on {
+                    player.localOutputs.add(Player.LocalOutput(Player.SPEAKER, Player.LocalKind.SPEAKER, "Phone speaker", 0, true))
+                    player.showOutputForTest(Player.SPEAKER, Player.VolumeControl.ANDROID, Player.Output.SYSTEM, label = "Phone speaker")
+                }
+                step("$prefix-dac-other") { scrollTop(); seen(r(app.nimbeat.R.string.out_not_in_use)); settle() }
+                on { val i = player.localOutputs.indexOfFirst { it.key == dac }; player.localOutputs[i] = Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", -1, false) }
+                step("$prefix-dac-unplugged") { scrollTop(); seen(r(app.nimbeat.R.string.out_not_connected)); settle() }
+                step("$prefix-dac-forget-ask") { sheet(r(app.nimbeat.R.string.out_forget_dac)) }; close()
+                on { player.localOutputs.removeAll { it.key == dac } }
+                step("$prefix-dac-none") { seen(r(app.nimbeat.R.string.clock_no_dac)); settle() }
+            }
+        } finally {
+            ui.changeThemeMode(ThemeMode.SYSTEM)
+            player.cancelBackgroundWorkForTest()
+        }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -2111,6 +2293,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun settingsSpanishDark() = captureSettings("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun settingsTabletLight() = captureSettings("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun settingsTabletDark() = captureSettings("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun eqDacLight() = captureEqDac("light", ThemeMode.LIGHT)
+    @Test fun eqDacDark() = captureEqDac("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun eqDacLowLight() = captureEqDac("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun eqDacLowDark() = captureEqDac("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun eqDacSpanishLight() = captureEqDac("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun eqDacSpanishDark() = captureEqDac("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun eqDacTabletLight() = captureEqDac("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun eqDacTabletDark() = captureEqDac("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

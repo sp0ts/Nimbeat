@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
 import app.nimbeat.player.Eq
+import app.nimbeat.ui.components.Banner
+import app.nimbeat.ui.components.EmptyState
 import app.nimbeat.ui.components.GlassGroup
 import app.nimbeat.ui.components.GroupLabel
 import app.nimbeat.ui.components.IconButton44
@@ -72,11 +74,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -330,7 +330,7 @@ private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
     val here = if (local != null) player.target == null && player.localKey == key else player.target?.id == key
     var editing by remember { mutableStateOf(false) }
     val name = local?.let(player::nameOf) ?: remote?.let(player::nameOf).orEmpty()
-    if (editing) RenameField(name, { player.rename(key, it); editing = false }) { editing = false }
+    if (editing) RenameField(name, onSave = { player.rename(key, it); editing = false }) { editing = false }
     else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             SheetTitle(name)
@@ -382,9 +382,11 @@ private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
     }
 }
 
-/** El nombre de una salida como campo de texto, con el teclado abierto. */
+/** Un nombre como campo de texto, con el teclado abierto: el de una salida o, con [label] y [note], otro. */
 @Composable
-private fun RenameField(name: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+internal fun RenameField(
+    name: String, label: String = str(R.string.name), note: String = str(R.string.out_rename_empty), onSave: (String) -> Unit, onCancel: () -> Unit,
+) {
     var text by remember { mutableStateOf(TextFieldValue(name, TextRange(0, name.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -394,9 +396,9 @@ private fun RenameField(name: String, onSave: (String) -> Unit, onCancel: () -> 
             textStyle = NbType.optionTitle.copy(color = Nb.ink), cursorBrush = SolidColor(Nb.ink),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSave(text.text) }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = str(R.string.name) })
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label })
     }
-    SheetText(str(R.string.out_rename_empty))
+    SheetText(note)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SecondaryButton(str(R.string.cancel), onCancel, Modifier.weight(1f))
         PrimaryButton(str(R.string.save), { onSave(text.text) }, Modifier.weight(1f))
@@ -417,69 +419,179 @@ private fun StoredDac(player: Player, key: String) {
     SheetText(str(R.string.out_saved_volume, Player.dbText(p.volume)))
 }
 
-/** Página propia del DAC conectado: modo, volumen, DSD, reloj y olvidar, en lenguaje Ambient. */
+/**
+ * La página de un DAC USB (`V.dac`): el nivel de la ruta, el modo, el volumen, el DSD, el reloj si tiene más de uno, qué
+ * significa cada cosa y olvidarlo. Es siempre la del DAC con el que se abrió: si se desconecta, o suena otra salida, quedan
+ * sus ajustes guardados.
+ */
 @Composable
 internal fun DacPage(player: Player, onBack: () -> Unit) {
-    var info by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val sheets = LocalSheets.current
+    val key = rememberSaveable { player.deviceKey }
+    val dac = player.localOutputs.firstOrNull { it.key == key && it.kind == Player.LocalKind.USB }
+    val place = str(R.string.group_sound_outputs)
+    if (dac == null) {
+        SubPage(str(R.string.kind_usb), onBack, subtitle = place, subtitleUnderHeader = true) {
+            item { EmptyState(str(R.string.clock_no_dac), body = str(R.string.out_no_dac_body), icon = LineIcons.Dac) }
+        }
+        return
+    }
+    val name = player.nameOf(dac)
+    // Los ajustes en uso son del reproductor; los de un DAC que no está en uso se guardan para cuando lo esté.
+    val live = key == player.deviceKey
+    val here = live && player.target == null
+    var stored by remember(key, live) { mutableStateOf(player.profileOf(key)) }
+    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume) else stored
+    fun save(n: Player.Profile) { stored = n; player.editProfile(key, n) }
     val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
-    SubPage(player.deviceLabel, onBack, subtitle = str(R.string.out_dac_page), subtitleUnderHeader = true) {
+    val before = remember { player.message }
+    SubPage(name, onBack, subtitle = place, subtitleUnderHeader = true) {
         item {
-            app.nimbeat.ui.components.GlassGroup {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(str(R.string.out_mode), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text(player.output.hint, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                    Segmented(Player.Output.entries.map { it.short }, player.output.ordinal, { player.selectOutput(Player.Output.entries[it]) }, enabled = !player.busy)
-                    if (player.output == Player.Output.AUTO) OptionNote(
-                        if (player.autoExclusive) player.dacName?.let { str(R.string.out_now_exclusive_named, it) } ?: str(R.string.out_now_exclusive) else str(R.string.out_now_shared))
-                    if (player.output == Player.Output.EXCLUSIVE) OptionNote(
-                        player.dacName?.let { str(R.string.out_exclusive_dac, it) } ?: str(R.string.out_dac_on_play))
-                    Actions { TextAction(str(R.string.what_does_it_mean), { info = player.output.label to explainOutput(player.output) }) }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DacState(player, connected = dac.connected, here = here, exclusiveNow = exclusiveNow)
+                // Lo que avisa el reproductor al cambiar de modo (p. ej. que hay que reconectar el cable).
+                if (here) listOfNotNull(player.message?.takeIf { it != before }, player.warning).distinct().forEach { Banner(it, icon = LineIcons.Info) }
             }
         }
         item {
-            app.nimbeat.ui.components.GlassGroup {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(str(R.string.volume), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    if (player.target == null) VolumeSlider(player)
-                    if (player.output == Player.Output.EXCLUSIVE || player.output == Player.Output.AUTO) {
-                        Text(str(R.string.out_in_exclusive), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                        Segmented(Player.VolumeMode.entries.map { it.label }, player.volumeMode.ordinal, { player.selectVolumeMode(Player.VolumeMode.entries[it]) }, enabled = !player.busy)
-                        OptionNote(player.volumeMode.hint)
-                        Actions { TextAction(str(R.string.what_does_it_mean), { info = str(R.string.out_exclusive_volume) to explainVolume() }) }
+            DacOption(str(R.string.out_mode)) {
+                OptionTabs(Player.Output.entries.map { it.label }, p.output.ordinal, { i ->
+                    val o = Player.Output.entries[i]
+                    if (live) player.selectOutput(o) else save(p.copy(output = o))
+                }, short = Player.Output.entries.map { it.short }, enabled = !live || !player.busy)
+                DacNote(str(when (p.output) {
+                    Player.Output.AUTO -> R.string.dac_auto_note
+                    Player.Output.EXCLUSIVE -> R.string.dac_exclusive_note
+                    Player.Output.SHARED -> R.string.dac_shared_note
+                    Player.Output.SYSTEM -> R.string.dac_system_note
+                }))
+                if (here) when {
+                    p.output == Player.Output.AUTO -> DacNote(if (!player.autoExclusive) str(R.string.out_now_shared)
+                        else player.dacName?.let { str(R.string.out_now_exclusive_named, it) } ?: str(R.string.out_now_exclusive))
+                    // Con el DAC tomado, su nombre completo está en «¿Qué significa?».
+                    p.output == Player.Output.EXCLUSIVE && player.dacName == null -> DacNote(str(R.string.out_dac_on_play))
+                }
+            }
+        }
+        val exclusive = p.output == Player.Output.EXCLUSIVE || p.output == Player.Output.AUTO
+        if (exclusive || here) item {
+            DacOption(str(R.string.volume)) {
+                if (exclusive) {
+                    OptionTabs(Player.VolumeMode.entries.map { it.label }, p.volumeMode.ordinal, { i ->
+                        val m = Player.VolumeMode.entries[i]
+                        if (live) player.selectVolumeMode(m) else save(p.copy(volumeMode = m))
+                    }, enabled = !live || !player.busy)
+                    DacNote(str(when (p.volumeMode) {
+                        Player.VolumeMode.AUTO -> R.string.dac_vol_auto_note
+                        Player.VolumeMode.DAC -> R.string.dac_vol_dac_note
+                        Player.VolumeMode.SOFTWARE -> R.string.dac_vol_software_note
+                    }))
+                }
+                if (here) DacVolume(player) else DacNote(str(R.string.out_saved_volume, Player.dbText(p.volume)))
+            }
+        }
+        if (p.output != Player.Output.SYSTEM) item {
+            val locked = live && player.playing
+            DacOption("DSD") {
+                OptionTabs(Player.DsdPref.entries.map { it.label }, p.dsdPref.ordinal, { i ->
+                    val d = Player.DsdPref.entries[i]
+                    if (live) player.setDsdPreference(d) else save(p.copy(dsdPref = d))
+                }, enabled = !locked)
+                DacNote(str(when (p.dsdPref) {
+                    Player.DsdPref.AUTO -> R.string.dac_dsd_auto_note
+                    Player.DsdPref.DOP -> R.string.dac_dsd_dop_note
+                    Player.DsdPref.NATIVE -> R.string.dac_dsd_native_note
+                }))
+                if (locked) DacNote(str(R.string.out_change_when_stopped))
+            }
+        }
+        if (here && exclusiveNow && player.dacClocks.size > 1) item {
+            val options = listOf(-1) + player.dacClocks
+            DacOption(str(R.string.out_clock)) {
+                OptionTabs(options.map { if (it < 0) str(R.string.automatic) else "$it" }, options.indexOf(player.clockChoice).coerceAtLeast(0),
+                    { player.selectClock(options[it]) }, enabled = !player.busy)
+                DacNote(str(R.string.out_clock_body))
+            }
+        }
+        item {
+            GlassGroup {
+                ActionRow(str(R.string.what_does_it_mean), { sheets.show { DacHelp(player.dacName.takeIf { here && exclusiveNow }) } }, first = true, chevron = true)
+                // El que está en uso no se puede olvidar: la fila lo dice en vez de no hacer nada.
+                val forget = str(R.string.out_forget_dac)
+                ActionRow(forget, {
+                    sheets.show {
+                        if (live) InfoSheet(forget, str(R.string.out_forget_connected))
+                        else ConfirmSheet(str(R.string.out_forget_ask, name), str(R.string.out_forget_body), str(R.string.out_forget)) {
+                            player.forgetDac(key); onBack()
+                        }
                     }
-                }
+                }, note = if (live) str(R.string.out_forget_unplug) else null, danger = true)
             }
-        }
-        if (player.output != Player.Output.SYSTEM) item {
-            app.nimbeat.ui.components.GlassGroup {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DSD", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text(str(R.string.out_dsd_body), fontSize = 12.sp, color = Nb.soft)
-                    Segmented(Player.DsdPref.entries.map { it.label }, player.dsdPref.ordinal, { player.setDsdPreference(Player.DsdPref.entries[it]) }, enabled = !player.playing)
-                    if (player.playing) OptionNote(str(R.string.out_change_when_stopped))
-                }
-            }
-        }
-        if (exclusiveNow && player.dacClocks.size > 1) item {
-            app.nimbeat.ui.components.GlassGroup {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(str(R.string.out_clock), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                    Text(str(R.string.out_clock_body), fontSize = 12.sp, color = Nb.soft)
-                    val opts = listOf(-1) + player.dacClocks
-                    Segmented(opts.map { if (it < 0) "Auto" else "$it" }, opts.indexOf(player.clockChoice).coerceAtLeast(0), { player.selectClock(opts[it]) }, enabled = !player.busy)
-                }
-            }
-        }
-        item {
-            Actions { TextAction(str(R.string.out_forget), { player.forgetDac(player.deviceKey); onBack() }, color = Nb.danger) }
         }
     }
-    info?.let { (title, body) -> AlertDialog(
-        onDismissRequest = { info = null }, containerColor = Nb.surface,
-        confirmButton = { TextButton(onClick = { info = null }) { Text(str(R.string.got_it), color = Nb.accent) } },
-        title = { Text(title, color = Nb.text) }, text = { Text(body, lineHeight = 20.sp, color = Nb.soft) },
-    ) }
+}
+
+/** Cómo está el DAC ahora (`.banner`): el nivel de la ruta de lo que suena, o que no está en uso. */
+@Composable
+private fun DacState(player: Player, connected: Boolean, here: Boolean, exclusiveNow: Boolean) {
+    if (!connected) return LevelBanner(SoundTone.WARN, str(R.string.out_not_connected), str(R.string.out_applies_on_connect))
+    if (!here) return LevelBanner(SoundTone.WARN, str(R.string.out_not_in_use), str(R.string.out_applies_on_choose))
+    val path = player.path.takeIf { player.current != null }
+    val level = path?.level ?: return LevelBanner(SoundTone.OK, str(R.string.out_connected), str(R.string.out_nothing_here))
+    val mode = str(when {
+        player.output == Player.Output.SYSTEM -> R.string.dac_mode_system
+        exclusiveNow -> R.string.dac_mode_exclusive
+        else -> R.string.dac_mode_shared
+    })
+    val volume = when (player.volumeControl) {
+        Player.VolumeControl.HARDWARE -> R.string.dac_volume_dac
+        Player.VolumeControl.SOFTWARE -> R.string.dac_volume_nimbeat
+        Player.VolumeControl.FIXED -> R.string.dac_volume_fixed
+        Player.VolumeControl.ANDROID -> R.string.dac_volume_android
+        else -> null
+    }
+    val tone = soundTone(level, path.stages)
+    // Si algo cambia el sonido o el DAC no respondió bien, también el motivo que da el motor.
+    val why = path.note?.takeIf { tone != SoundTone.OK }?.trim()
+    LevelBanner(tone, level.label, listOfNotNull((if (volume == null) mode else "$mode, ${str(volume)}") + ".", why).joinToString(" "))
+}
+
+/** Un ajuste del DAC: su rótulo, las opciones y, a 6, sus explicaciones. */
+@Composable
+private fun DacOption(title: String, content: @Composable () -> Unit) {
+    Column {
+        GroupLabel(title)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    }
+}
+
+@Composable
+private fun DacNote(text: String, color: Color = Nb.muted) = Text(text, style = NbType.sub, color = color, modifier = Modifier.padding(horizontal = 6.dp))
+
+/** El volumen de este DAC: en exclusivo el de Nimbeat (por USB o digital), si no el de Android; fijo, no se mueve. */
+@Composable
+private fun DacVolume(player: Player) {
+    val control = player.volumeControl
+    val fixed = control == Player.VolumeControl.FIXED
+    Column(Modifier.padding(horizontal = 6.dp)) {
+        VolumeRow(if (control == Player.VolumeControl.ANDROID) player.androidVolume else player.exclusiveVolume,
+            { player.setVolume(it) }, { player.commitVolume() }, enabled = !fixed)
+        Text(player.volumeText(), style = NbType.secondary, color = if (fixed) Nb.warn else Nb.muted)
+    }
+}
+
+/** Qué hace cada modo, el volumen en exclusivo y el DSD, en palabras simples. [held]: el DAC que Nimbeat tiene tomado. */
+@Composable
+private fun DacHelp(held: String?) {
+    SheetTitle(str(R.string.what_does_it_mean))
+    if (held != null) SheetText(str(R.string.out_exclusive_dac, held))
+    @Composable fun section(title: String, body: String) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = NbType.optionTitle, color = Nb.ink, modifier = Modifier.semantics { heading() })
+        SheetText(body)
+    }
+    Player.Output.entries.forEach { section(it.label, explainOutput(it)) }
+    section(str(R.string.out_exclusive_volume), explainVolume())
+    section("DSD", str(R.string.out_dsd_body) + "\n\n" + str(R.string.out_dsd_explain))
 }
 
 /** Los equipos encontrados, más el que suena aunque ya no responda a la búsqueda. */
@@ -840,34 +952,46 @@ private fun VolumeNote(text: String, color: Color) {
     }
 }
 
-/** El deslizador de volumen (`input[type=range]`): pista de 8 y perilla de 16 en tinta, en una fila de 44. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** El deslizador de volumen, con su ícono, en una fila de 44. */
 @Composable
-private fun VolumeRow(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit) {
-    val label = str(R.string.volume)
-    val ink = Nb.ink
-    val track = Nb.line
-    val edge = Nb.muted
+private fun VolumeRow(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(LineIcons.Volume, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
-        Slider(
-            value = value, onValueChange = onChange, onValueChangeFinished = onDone,
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-            thumb = { Box(Modifier.size(16.dp).background(ink, CircleShape)) },
-            track = { state ->
-                // La pista llega hasta los bordes: la de Material deja media perilla a cada lado.
-                Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-                    val side = 8.dp.toPx()
-                    val full = size.width + side * 2
-                    val at = state.value.coerceIn(0f, 1f)
-                    val round = CornerRadius(size.height / 2)
-                    drawRoundRect(track, Offset(-side, 0f), Size(full, size.height), round)
-                    drawRoundRect(edge.copy(alpha = .45f), Offset(-side, 0f), Size(full, size.height), round, style = Stroke(1.dp.toPx()))
-                    drawRoundRect(ink, Offset(-side, 0f), Size(side + size.width * at, size.height), round)
-                }
-            },
-        )
+        RangeSlider(value, onChange, str(R.string.volume), Modifier.weight(1f), onDone = onDone, enabled = enabled)
     }
+}
+
+/** Un deslizador (`input[type=range]`): pista de 8 y perilla de 16 en tinta. Con [center], se llena desde la mitad. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RangeSlider(
+    value: Float, onChange: (Float) -> Unit, label: String, modifier: Modifier = Modifier, range: ClosedFloatingPointRange<Float> = 0f..1f,
+    onDone: () -> Unit = {}, enabled: Boolean = true, center: Boolean = false, valueText: String? = null,
+) {
+    val ink = if (enabled) Nb.ink else Nb.muted
+    val track = Nb.line
+    val edge = Nb.muted
+    Slider(
+        value = value, onValueChange = onChange, onValueChangeFinished = onDone, valueRange = range, enabled = enabled,
+        modifier = modifier.semantics { contentDescription = label; if (valueText != null) stateDescription = valueText },
+        thumb = { Box(Modifier.size(16.dp).background(ink, CircleShape)) },
+        track = { state ->
+            // La pista llega hasta los bordes: la de Material deja media perilla a cada lado.
+            Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                val side = 8.dp.toPx()
+                val full = size.width + side * 2
+                val at = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                val round = CornerRadius(size.height / 2)
+                drawRoundRect(track, Offset(-side, 0f), Size(full, size.height), round)
+                drawRoundRect(edge.copy(alpha = .45f), Offset(-side, 0f), Size(full, size.height), round, style = Stroke(1.dp.toPx()))
+                if (center) {
+                    val from = size.width / 2
+                    val to = size.width * at
+                    drawRect(ink, Offset(minOf(from, to), 0f), Size(kotlin.math.abs(to - from), size.height))
+                } else drawRoundRect(ink, Offset(-side, 0f), Size(side + size.width * at, size.height), round)
+            }
+        },
+    )
 }
 
 internal fun explainOutput(o: Player.Output) = when (o) {

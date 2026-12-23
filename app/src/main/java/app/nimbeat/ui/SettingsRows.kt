@@ -3,6 +3,7 @@ package app.nimbeat.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -27,11 +29,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.nimbeat.R
 import app.nimbeat.ui.components.GroupDivider
 import app.nimbeat.ui.components.RadioRow
+import app.nimbeat.ui.components.RowIcon
+import app.nimbeat.ui.components.SegmentedPill
 import app.nimbeat.ui.components.ToggleTrack
 
 // Las filas y hojas de las páginas de Ajustes (`setRow` y `SH.ssel`, D-272).
@@ -92,6 +98,46 @@ internal fun SettingSwitch(
             }
         }
         ToggleTrack(checked, enabled)
+    }
+}
+
+/** Una fila que hace algo (`.li`), con el ícono en su cuadro (`.ico`) y la flecha si abre otra cosa; [danger], en rojo. */
+@Composable
+internal fun ActionRow(
+    title: String, onClick: () -> Unit, note: String? = null, icon: ImageVector? = null, first: Boolean = false,
+    chevron: Boolean = false, danger: Boolean = false,
+) {
+    if (!first) GroupDivider()
+    val fg = if (danger) Nb.danger else Nb.ink
+    Row(Modifier.fillMaxWidth().heightIn(min = if (first) 56.dp else 55.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null) RowIcon(icon, tint = fg, iconSize = 18.dp)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = NbType.rowTitle, color = fg)
+            if (note != null) Text(note, style = NbType.secondary.tabular())
+        }
+        if (chevron) Icon(LineIcons.Chevron, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+    }
+}
+
+/**
+ * Opciones en píldora (`.tabs`) que tratan de caber enteras: si no entran con los 12 del CSS, primero se juntan un poco,
+ * después usan sus nombres cortos ([short]) y, si ni así, la fila se desplaza.
+ */
+@Composable
+internal fun OptionTabs(
+    options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, short: List<String> = options, enabled: Boolean = true,
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        /** El relleno a cada lado con el que entran todas, hasta 12. */
+        fun room(names: List<String>): Dp = with(density) {
+            val text = names.sumOf { measurer.measure(it, NbType.chip, softWrap = false, maxLines = 1).size.width + 1 }
+            ((maxWidth - 10.dp - 2.dp * (names.size - 1) - text.toDp()) / (names.size * 2)).coerceAtMost(12.dp)
+        }
+        val (names, padding) = listOf(options, short).map { it to room(it) }.firstOrNull { it.second >= 6.dp } ?: (short to 12.dp)
+        SegmentedPill(names, selected, { if (it != selected) onSelect(it) }, tabPadding = padding, enabled = enabled)
     }
 }
 

@@ -198,7 +198,7 @@ fun SourceChips(
 @Composable
 fun SegmentedPill(
     options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, tabPadding: Dp = 12.dp,
-    textStyle: TextStyle = NbType.chip,
+    textStyle: TextStyle = NbType.chip, enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(24.dp)
     BoxWithConstraints(modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp)) {
@@ -220,9 +220,10 @@ fun SegmentedPill(
                 options.forEachIndexed { i, label ->
                     val on = i == selected
                     Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Nb.primary else Color.Transparent)
-                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = tabPadding),
+                        .selectable(selected = on, enabled = enabled, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = tabPadding),
                         contentAlignment = Alignment.Center) {
-                        Text(label, style = textStyle, color = if (on) Nb.onPrimary else Nb.muted, maxLines = 1, softWrap = false)
+                        Text(label, style = textStyle, color = (if (on) Nb.onPrimary else Nb.muted).let { if (enabled) it else it.copy(alpha = .6f) },
+                            maxLines = 1, softWrap = false)
                     }
                 }
             },

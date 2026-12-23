@@ -444,7 +444,6 @@
     <string name="out_network">On your network</string>
     <string name="show_x">Show %1$s</string>
     <string name="hide_x">Hide %1$s</string>
-    <string name="out_dac_page">DAC settings · Bit-perfect path</string>
     <string name="equalizer">Equalizer</string>
     <string name="out_eq_body">Each output keeps its own equalizer, crossfeed and balance; they switch automatically when you change outputs.</string>
     <string name="state_off">Off</string>
@@ -477,7 +476,6 @@
     <string name="out_now_shared">Shared now. Switches to exclusive for DSD or sample rates Android doesn\'t offer.</string>
     <string name="out_dac_on_play">The DAC is claimed when playback starts (Android asks for permission the first time).</string>
     <string name="what_does_it_mean">What does this mean?</string>
-    <string name="out_in_exclusive">In exclusive mode</string>
     <string name="out_exclusive_volume">Volume in exclusive mode</string>
     <string name="out_dsd_body">Automatic: native if the DAC advertises it, otherwise DoP. Applies on playback.</string>
     <string name="out_change_when_stopped">Can be changed while playback is stopped.</string>
@@ -555,11 +553,8 @@
         <item quantity="other">On your network: %1$d devices</item>
     </plurals>
     <!-- EqualizerScreen.kt (E9) -->
-    <string name="eq_curve">Equalizer curve</string>
     <string name="eq_imported">Imported</string>
     <string name="eq_off_intact">Off: the signal passes untouched</string>
-    <string name="eq_processed">Processed</string>
-    <string name="eq_bands">Bands</string>
     <string name="eq_add_band">Add band</string>
     <string name="eq_all_zero">All to 0 dB</string>
     <string name="eq_preamp">Preamp</string>
@@ -567,10 +562,7 @@
     <string name="eq_automatic">Automatic</string>
     <string name="eq_manual">Manual</string>
     <string name="eq_presets">Presets</string>
-    <string name="eq_save_as">Save as…</string>
     <string name="delete">Delete</string>
-    <string name="eq_search_autoeq">Search AutoEQ</string>
-    <string name="eq_import_file">Import file</string>
     <string name="eq_autoeq_note">AutoEQ corrects the response of thousands of headphones. Import accepts AutoEQ\'s ParametricEQ.txt and Equalizer APO configurations.</string>
     <string name="crossfeed">Crossfeed</string>
     <string name="eq_crossfeed_body">For headphones: blends a little of each channel into the other, like listening to speakers. Less tiring with widely separated recordings.</string>
@@ -597,12 +589,9 @@
     <string name="eq_no_filters">“%1$s” has no filters Nimbeat understands (AutoEQ\'s ParametricEQ.txt or Equalizer APO).</string>
     <string name="eq_subtitle">For %1$s. Each output keeps its own: it switches automatically when you change outputs.</string>
     <string name="eq_modified">%1$s (modified)</string>
-    <string name="eq_preamp_x">Preamp %1$s</string>
-    <string name="eq_preamp_auto_x">Preamp %1$s (automatic)</string>
     <string name="eq_bands_graphic">Drag the points on the curve or pick a band to fine-tune it.</string>
     <string name="eq_bands_parametric">Parametric: drag a point in frequency and gain, or pick a band to change its type and Q.</string>
     <string name="eq_manual_x">Manual: %1$s. Automatic would be %2$s.</string>
-    <string name="eq_playing_x">Playing: %1$s · %2$s</string>
     <string name="eq_how_body">Double-precision filters before volume and dither. Changes sound instantly, with a 20 ms fade. When on it isn\'t bit-perfect (the signal path says so); off or flat, the signal passes untouched. On a network device, turning it on or off applies from the next song.</string>
     <string name="eq_band_x">Band %1$d · %2$s</string>
     <string name="eq_no_results">No results for “%1$s”.</string>
@@ -1968,4 +1957,54 @@
     <string name="idx_replaygain_untagged">Gain for untagged songs</string>
     <string name="idx_rename_output">Rename an output</string>
     <string name="idx_digital_volume">Digital volume and dither</string>
+
+    <!-- Paso 9: ecualizador y página del DAC (D-273) -->
+    <string name="eq_curve_x">Equalizer curve, %1$s</string>
+    <string name="eq_n_bands">%1$d bands</string>
+    <string name="eq_preamp_auto_short">Preamp: auto (%1$s)</string>
+    <string name="eq_preamp_short">Preamp: %1$s</string>
+    <string name="eq_drag_hint">Drag a point to change it</string>
+    <string name="eq_find_autoeq">Find your headphones in AutoEQ</string>
+    <string name="eq_import">Import a file</string>
+    <string name="eq_import_note">AutoEQ or Equalizer APO</string>
+    <string name="eq_save_preset">Save as preset</string>
+    <string name="eq_save_note">If you already have one with this name, it is replaced.</string>
+    <string name="eq_delete_x">Delete “%1$s”</string>
+    <string name="eq_delete_ask">Delete “%1$s”?</string>
+    <string name="eq_delete_body">It leaves the list. The outputs that use it keep sounding the same.</string>
+    <string name="eq_per_output">One equalizer per output</string>
+    <string name="eq_per_output_note">%1$s keeps its own settings</string>
+    <string name="eq_off_processed">Off, but crossfeed or balance still change the sound: not bit-perfect</string>
+    <string name="eq_flat_intact">Flat: the signal passes untouched</string>
+    <string name="eq_not_applied">Not applied to this song</string>
+    <string name="eq_not_applied_body">It is DSD and goes out unprocessed, so it sounds without equalizer, crossfeed or balance.</string>
+    <string name="dac_mode_exclusive">Exclusive mode</string>
+    <string name="dac_mode_shared">Shared mode</string>
+    <string name="dac_mode_system">System mode</string>
+    <string name="dac_volume_dac">volume on the DAC</string>
+    <string name="dac_volume_nimbeat">volume in Nimbeat</string>
+    <string name="dac_volume_fixed">fixed volume</string>
+    <string name="dac_volume_android">Android volume</string>
+    <string name="out_no_dac_body">Connect one with a cable to choose its mode, its volume and how it gets DSD.</string>
+    <string name="out_applies_on_connect">These settings apply when you connect it.</string>
+    <string name="out_not_in_use">Connected, not in use</string>
+    <string name="out_applies_on_choose">Another output is playing. These settings apply when you choose this one.</string>
+    <string name="out_nothing_here">Play something to see its signal path.</string>
+    <string name="out_dsd_explain">DoP sends DSD inside PCM frames, for DACs that only take DSD that way. Native sends it as is. Neither changes the sound.</string>
+    <string name="out_forget_dac">Forget this DAC</string>
+    <string name="out_forget_unplug">Not while it is the output in use</string>
+    <string name="out_forget_connected">Nimbeat is using this DAC now. Unplug it and then you can forget it from Sound &amp; outputs.</string>
+    <string name="out_forget_ask">Forget %1$s?</string>
+    <string name="out_forget_body">Its name and its settings are deleted. If you connect it again, it starts from scratch.</string>
+    <string name="eq_frequency">Frequency</string>
+    <string name="dac_auto_note">Shared, and exclusive when a song needs it</string>
+    <string name="dac_exclusive_note">Exclusive: only Nimbeat reaches the DAC</string>
+    <string name="dac_shared_note">Through Android; other apps can use it too</string>
+    <string name="dac_system_note">Android picks the output and may resample</string>
+    <string name="dac_vol_auto_note">On the DAC if it accepts it; if not, in Nimbeat</string>
+    <string name="dac_vol_dac_note">Software volume changes the samples</string>
+    <string name="dac_vol_software_note">Changes the samples; DSD is converted to PCM</string>
+    <string name="dac_dsd_auto_note">Native if the DAC supports it; if not, DoP</string>
+    <string name="dac_dsd_dop_note">DoP lets you verify bit-perfect</string>
+    <string name="dac_dsd_native_note">DSD goes as is, if the DAC accepts it</string>
 </resources>

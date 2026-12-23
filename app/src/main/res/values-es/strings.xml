@@ -444,7 +444,6 @@
     <string name="out_network">En tu red</string>
     <string name="show_x">Mostrar %1$s</string>
     <string name="hide_x">Ocultar %1$s</string>
-    <string name="out_dac_page">Ajustes del DAC · ruta bit-perfect</string>
     <string name="equalizer">Ecualizador</string>
     <string name="out_eq_body">Cada salida guarda su ecualizador, crossfeed y balance; al cambiar de salida cambian solos.</string>
     <string name="state_off">Apagado</string>
@@ -477,7 +476,6 @@
     <string name="out_now_shared">Ahora en compartido. Pasa a exclusivo con DSD o con frecuencias que Android no ofrece.</string>
     <string name="out_dac_on_play">El DAC se toma al reproducir (Android pedirá permiso la primera vez).</string>
     <string name="what_does_it_mean">¿Qué significa?</string>
-    <string name="out_in_exclusive">En exclusivo</string>
     <string name="out_exclusive_volume">Volumen en exclusivo</string>
     <string name="out_dsd_body">Automático: nativo si el DAC lo anuncia, si no DoP. Se aplica al reproducir.</string>
     <string name="out_change_when_stopped">Se puede cambiar con la reproducción detenida.</string>
@@ -555,22 +553,16 @@
         <item quantity="other">En tu red: %1$d equipos</item>
     </plurals>
     <!-- EqualizerScreen.kt (E9) -->
-    <string name="eq_curve">Curva del ecualizador</string>
     <string name="eq_imported">Importado</string>
     <string name="eq_off_intact">Apagado: la señal pasa intacta</string>
-    <string name="eq_processed">Procesado</string>
-    <string name="eq_bands">Bandas</string>
     <string name="eq_add_band">Agregar banda</string>
     <string name="eq_all_zero">Todo a 0 dB</string>
     <string name="eq_preamp">Preamplificación</string>
-    <string name="eq_preamp_body">Automática: baja lo justo para que la curva nunca pase de 0 dB y no sature (D-62).</string>
+    <string name="eq_preamp_body">Automática: baja lo justo para que la curva nunca pase de 0 dB y no sature.</string>
     <string name="eq_automatic">Automática</string>
     <string name="eq_manual">Manual</string>
     <string name="eq_presets">Presets</string>
-    <string name="eq_save_as">Guardar como…</string>
     <string name="delete">Borrar</string>
-    <string name="eq_search_autoeq">Buscar en AutoEQ</string>
-    <string name="eq_import_file">Importar archivo</string>
     <string name="eq_autoeq_note">AutoEQ corrige la respuesta de miles de audífonos. Importar acepta ParametricEQ.txt de AutoEQ y configuraciones de Equalizer APO.</string>
     <string name="crossfeed">Crossfeed</string>
     <string name="eq_crossfeed_body">Para audífonos: mezcla un poco de cada canal en el otro, como al escuchar parlantes. Cansa menos con grabaciones muy separadas.</string>
@@ -597,12 +589,9 @@
     <string name="eq_no_filters">\"%1$s\" no tiene filtros que Nimbeat entienda (ParametricEQ.txt de AutoEQ o Equalizer APO).</string>
     <string name="eq_subtitle">De %1$s. Cada salida guarda el suyo: al cambiar de salida cambia solo.</string>
     <string name="eq_modified">%1$s (modificado)</string>
-    <string name="eq_preamp_x">Preamplificación %1$s</string>
-    <string name="eq_preamp_auto_x">Preamplificación %1$s (automática)</string>
     <string name="eq_bands_graphic">Arrastra los puntos de la curva o elige una banda para ajustarla fino.</string>
     <string name="eq_bands_parametric">Paramétrico: arrastra un punto en frecuencia y ganancia, o elige una banda para cambiar su tipo y su Q.</string>
     <string name="eq_manual_x">Manual: %1$s. La automática sería %2$s.</string>
-    <string name="eq_playing_x">Sonando: %1$s · %2$s</string>
     <string name="eq_how_body">Filtros en doble precisión antes del volumen y del dither. Los cambios suenan al instante, con un fundido de 20 ms. Encendido no es bit-perfect (la ruta de señal lo dice); apagado o en plano, la señal pasa intacta. En un equipo de la red, encenderlo o apagarlo se aplica desde la próxima canción.</string>
     <string name="eq_band_x">Banda %1$d · %2$s</string>
     <string name="eq_no_results">Sin resultados para \"%1$s\".</string>
@@ -1968,4 +1957,54 @@
     <string name="idx_replaygain_untagged">Ganancia de canciones sin etiquetas</string>
     <string name="idx_rename_output">Cambiar el nombre de una salida</string>
     <string name="idx_digital_volume">Volumen digital y dither</string>
+
+    <!-- Paso 9: ecualizador y página del DAC (D-273) -->
+    <string name="eq_curve_x">Curva del ecualizador, %1$s</string>
+    <string name="eq_n_bands">%1$d bandas</string>
+    <string name="eq_preamp_auto_short">Preamp: auto (%1$s)</string>
+    <string name="eq_preamp_short">Preamp: %1$s</string>
+    <string name="eq_drag_hint">Arrastra un punto</string>
+    <string name="eq_find_autoeq">Busca tus audífonos en AutoEQ</string>
+    <string name="eq_import">Importar un archivo</string>
+    <string name="eq_import_note">AutoEQ o Equalizer APO</string>
+    <string name="eq_save_preset">Guardar como preset</string>
+    <string name="eq_save_note">Si ya tienes uno con este nombre, se reemplaza.</string>
+    <string name="eq_delete_x">Eliminar «%1$s»</string>
+    <string name="eq_delete_ask">¿Eliminar «%1$s»?</string>
+    <string name="eq_delete_body">Sale de la lista. Las salidas que lo usan siguen sonando igual.</string>
+    <string name="eq_per_output">Un ecualizador por salida</string>
+    <string name="eq_per_output_note">%1$s guarda sus propios ajustes</string>
+    <string name="eq_off_processed">Apagado, pero el crossfeed o el balance siguen cambiando el sonido: no es bit-perfect</string>
+    <string name="eq_flat_intact">Plano: la señal pasa intacta</string>
+    <string name="eq_not_applied">No se aplica a esta canción</string>
+    <string name="eq_not_applied_body">Es DSD y sale sin procesar, así que suena sin ecualizador, crossfeed ni balance.</string>
+    <string name="dac_mode_exclusive">Modo exclusivo</string>
+    <string name="dac_mode_shared">Modo compartido</string>
+    <string name="dac_mode_system">Modo sistema</string>
+    <string name="dac_volume_dac">volumen en el DAC</string>
+    <string name="dac_volume_nimbeat">volumen en Nimbeat</string>
+    <string name="dac_volume_fixed">volumen fijo</string>
+    <string name="dac_volume_android">volumen de Android</string>
+    <string name="out_no_dac_body">Conecta uno por cable para elegir su modo, su volumen y cómo recibe el DSD.</string>
+    <string name="out_applies_on_connect">Estos ajustes se aplican cuando lo conectes.</string>
+    <string name="out_not_in_use">Conectado, sin usar</string>
+    <string name="out_applies_on_choose">Ahora suena otra salida. Estos ajustes se aplican al elegir esta.</string>
+    <string name="out_nothing_here">Reproduce algo para ver su ruta de señal.</string>
+    <string name="out_dsd_explain">DoP envía el DSD dentro de tramas PCM, para los DAC que solo lo reciben así. Nativo lo envía tal cual. Ninguno cambia el sonido.</string>
+    <string name="out_forget_dac">Olvidar este DAC</string>
+    <string name="out_forget_unplug">No mientras sea la salida en uso</string>
+    <string name="out_forget_connected">Nimbeat usa este DAC ahora. Desconéctalo y después podrás olvidarlo desde Sonido y salidas.</string>
+    <string name="out_forget_ask">¿Olvidar %1$s?</string>
+    <string name="out_forget_body">Se borran su nombre y sus ajustes. Si lo conectas otra vez, empieza de cero.</string>
+    <string name="eq_frequency">Frecuencia</string>
+    <string name="dac_auto_note">Compartido, y exclusivo si la canción lo pide</string>
+    <string name="dac_exclusive_note">Exclusivo: solo Nimbeat llega al DAC</string>
+    <string name="dac_shared_note">Por Android; otras apps también pueden usarlo</string>
+    <string name="dac_system_note">Android elige la salida y puede remuestrear</string>
+    <string name="dac_vol_auto_note">En el DAC si lo acepta; si no, en Nimbeat</string>
+    <string name="dac_vol_dac_note">El volumen por software cambia las muestras</string>
+    <string name="dac_vol_software_note">Cambia las muestras; el DSD se convierte a PCM</string>
+    <string name="dac_dsd_auto_note">Nativo si el DAC lo admite; si no, DoP</string>
+    <string name="dac_dsd_dop_note">Con DoP puedes comprobar el bit-perfect</string>
+    <string name="dac_dsd_native_note">El DSD va tal cual, si el DAC lo acepta</string>
 </resources>

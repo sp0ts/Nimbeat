@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -533,18 +535,19 @@ class AppScreensTest {
         compose.waitForIdle()
         scrollTo("Ecualizador")
         tap("Ecualizador")
-        scrollTo("Presets")
+        scrollTo("PRESETS")
         scrollTo("Más graves")
         tap("Más graves")
         org.junit.Assert.assertTrue(player.dsp.eqActive)
         org.junit.Assert.assertTrue(player.dsp.preset.preampDb < 0)
-        scrollTo("Bandas")
-        tap("15")
+        scrollTo("15 bandas")
+        tap("15 bandas")
         org.junit.Assert.assertEquals(app.nimbeat.player.Eq.Kind.G15, player.dsp.preset.kind)
         scrollTop()
         shot("14b-ecualizador")
         scrollTo("Crossfeed")
-        scrollTo("Medio")   // los selectores miden 44 dp (E11): el botón queda más abajo
+        tap("Crossfeed")   // abre su hoja (D-273)
+        see("Medio")
         tap("Medio")
         org.junit.Assert.assertEquals(2, player.dsp.crossfeed)
         scrollTo("Paramétrico")
@@ -994,7 +997,7 @@ class AppScreensTest {
         see("Todos los ajustes de sonido ›")
         shot("22-sonido")
         tapAction("Abrir el ecualizador")
-        scrollTo("Guardar como…")
+        scrollTo("Guardar como preset")
         shot("22b-ecualizador")
         back()
         see("Sonido")
@@ -1143,7 +1146,7 @@ class AppScreensTest {
         val lands = mapOf(
             "Modo de salida" to "Ajustes de FiiO Q11", "Volumen" to "Ajustes de FiiO Q11", "DSD nativo o DoP" to "Ajustes de FiiO Q11",
             "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
-            "Chromecast y DLNA" to "Buscar de nuevo", "AutoEQ" to "Buscar en AutoEQ",
+            "Chromecast y DLNA" to "Buscar de nuevo", "AutoEQ" to "Busca tus audífonos en AutoEQ",
             "Artistas del álbum o de cada canción" to "Artistas según", "Biblioteca al abrir Nimbeat" to "Al abrir Nimbeat",
             "MQA" to "Buscar MQA en segundo plano", "Imágenes de los artistas" to "Imágenes de artistas de internet",
             "Tema" to "Sigue a tu teléfono", "Color de reposo" to "COLOR DE REPOSO",
@@ -1167,6 +1170,88 @@ class AppScreensTest {
                 waitFor { idleMain(); compose.onAllNodesWithText("RESULTADOS").fetchSemanticsNodes().isNotEmpty() }
             }
         } finally { player.cancelBackgroundWorkForTest() }
+    }
+
+    /** Cada control del ecualizador sigue y hace lo suyo tras pasar al diseño del prototipo (D-273). */
+    @Test fun equalizerKeepsEveryControl() {
+        val player = Player(compose.activity)
+        val dac = "usb:prueba"
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", 5, true)
+            player.showOutputForTest(dac, Player.VolumeControl.HARDWARE, Player.Output.EXCLUSIVE, label = "FiiO Q11")
+            player.updateDsp(app.nimbeat.player.Eq.Settings())
+        }
+        val sheets = Sheets()
+        var autoEq = 0
+        compose.setContent {
+            NimbeatTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides sheets) {
+                    androidx.compose.foundation.layout.Box { EqualizerPage(player, {}, { autoEq++ }); SheetOverlay(sheets) }
+                }
+            }
+        }
+        fun closeSheet() { compose.runOnUiThread { sheets.close() }; waitFor { idleMain(); !sheets.open } }
+        fun row(text: String) { scrollTo(text); tap(text) }
+        compose.onNodeWithContentDescription("Ecualizador").performClick()
+        assertTrue(player.dsp.eqOn)
+        tap("Más claridad"); assertEquals("Más claridad", player.dsp.base); assertTrue(player.dsp.active)
+        row("Preamplificación"); tap("Manual"); assertFalse(player.dsp.preset.autoPreamp); closeSheet()
+        row("Todo a 0 dB"); assertTrue(player.dsp.preset.bands.all { it.gain == 0.0 })
+        row("Crossfeed"); tap("Fuerte"); assertEquals(3, player.dsp.crossfeed)
+        compose.runOnUiThread { player.updateDsp(player.dsp.copy(balance = 0.4)) }
+        row("Balance"); tap("Centrar"); assertEquals(0.0, player.dsp.balance, 0.0); closeSheet()
+        row("DSD"); tap("Nativo sin procesar"); assertFalse(player.dsp.dsdProcessed)
+        row("Cómo funciona"); see("Cómo funciona"); closeSheet()
+        row("Busca tus audífonos en AutoEQ"); assertEquals(1, autoEq)
+        // Guardar uno propio y eliminarlo: pregunta antes, y lo que suena no cambia.
+        row("Guardar como preset")
+        compose.onNodeWithContentDescription("Nombre del preset").performTextInput("Mi noche")
+        tap("Guardar")
+        assertEquals(listOf("Mi noche"), player.userPresets.map { it.name }); assertEquals("Mi noche", player.dsp.base)
+        row("Eliminar «Mi noche»"); assertEquals(1, player.userPresets.size); tap("Borrar")
+        assertTrue(player.userPresets.isEmpty()); assertEquals("Mi noche", player.dsp.preset.name)
+        // Paramétrico: agregar, cambiar el tipo y quitar.
+        row("Paramétrico"); assertEquals(app.nimbeat.player.Eq.Kind.PARAMETRIC, player.dsp.preset.kind)
+        val bands = player.dsp.preset.bands.size
+        row("Agregar banda"); assertEquals(bands + 1, player.dsp.preset.bands.size)
+        row("Notch"); assertEquals(app.nimbeat.player.Eq.Type.NOTCH, player.dsp.preset.bands.last().type)
+        row("Quitar banda"); assertEquals(bands, player.dsp.preset.bands.size)
+    }
+
+    /** La página del DAC es la del DAC con que se abrió: sus ajustes guardados si no está en uso, y olvidarlo (D-273). */
+    @Test fun dacPageStaysOnItsDac() {
+        val player = Player(compose.activity)
+        val dac = "usb:prueba"
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", 5, true)
+            player.knownDacs[dac] = "FiiO Q11"
+            player.showOutputForTest(dac, Player.VolumeControl.FIXED, Player.Output.EXCLUSIVE, label = "FiiO Q11")
+        }
+        val sheets = Sheets()
+        var backs = 0
+        compose.setContent {
+            NimbeatTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides sheets) {
+                    androidx.compose.foundation.layout.Box { DacPage(player, { backs++ }); SheetOverlay(sheets) }
+                }
+            }
+        }
+        scrollTo("Fijo (Solo el DAC): usa la perilla del DAC")
+        scrollTo("Nativo"); tap("Nativo"); assertEquals(Player.DsdPref.NATIVE, player.dsdPref)
+        // En uso no se olvida: lo explica y no se va.
+        scrollTo("Olvidar este DAC"); tap("Olvidar este DAC")
+        waitFor { idleMain(); sheets.open }
+        assertEquals(0, backs); compose.runOnUiThread { sheets.close() }
+        compose.runOnUiThread {
+            player.localOutputs[0] = Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", -1, false)
+            player.showOutputForTest(Player.PHONE, Player.VolumeControl.ANDROID, label = "Teléfono")
+        }
+        scrollTo("Sin conectar")
+        val phone = player.output
+        scrollTo("Compartido"); tap("Compartido")
+        assertEquals(Player.Output.SHARED, player.profileOf(dac).output); assertEquals(phone, player.output)
+        scrollTo("Olvidar este DAC"); tap("Olvidar este DAC"); tap("Olvidar")
+        assertEquals(1, backs); assertFalse(player.knownDacs.containsKey(dac))
     }
 
     /** Cada tipo de salida se pliega tocando su título, se recuerda al volver a abrir la app y se despliega (D-125). */
