@@ -441,6 +441,9 @@
     <string name="out_playing_here">Playing here</string>
     <string name="out_connected">Connected</string>
     <string name="outputs">Outputs</string>
+    <string name="out_network">On your network</string>
+    <string name="show_x">Show %1$s</string>
+    <string name="hide_x">Hide %1$s</string>
     <string name="out_dac_page">DAC settings · Bit-perfect path</string>
     <string name="equalizer">Equalizer</string>
     <string name="out_eq_body">Each output keeps its own equalizer, crossfeed and balance; they switch automatically when you change outputs.</string>

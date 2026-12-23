@@ -83,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,8 +108,11 @@ import app.nimbeat.remote.RemoteDevice
 /** Una salida en la cuadrícula: del teléfono (altavoz, con cable, Bluetooth, DAC) o de la red. */
 private data class OutItem(val key: String, val name: String, val detail: String, val live: Boolean, val icon: ImageVector)
 
-/** Las salidas de un tipo. */
-private data class OutSection(val id: String, val items: List<OutItem>)
+/** Las salidas de un tipo: se pliegan tocando su título (D-125). */
+private data class OutSection(val id: String, val title: String, val items: List<OutItem>)
+
+/** El grupo «En tu red» en [Player.foldedKinds]. */
+internal const val NET_OUTPUTS = "net"
 
 /** La salida que suena ahora y su ícono: el botón de salida de Reproduciendo (D-127). */
 internal fun liveOutput(player: Player): Pair<String, ImageVector> =
@@ -129,41 +135,55 @@ private fun sectionsOf(player: Player): List<OutSection> {
             player.target?.id == d.id, if (d.kind == RemoteDevice.Kind.CAST) LineIcons.Cast else LineIcons.Speaker)
     }
     return listOf(
-        OutSection("usb", local(Player.LocalKind.USB, LineIcons.Dac)),
-        OutSection("bt", local(Player.LocalKind.BLUETOOTH, LineIcons.Bluetooth)),
-        OutSection("wired", local(Player.LocalKind.WIRED, LineIcons.Volume)),
-        OutSection("speaker", local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
-        OutSection("net", net),
+        OutSection("usb", Player.LocalKind.USB.label, local(Player.LocalKind.USB, LineIcons.Dac)),
+        OutSection("bt", Player.LocalKind.BLUETOOTH.label, local(Player.LocalKind.BLUETOOTH, LineIcons.Bluetooth)),
+        OutSection("wired", Player.LocalKind.WIRED.label, local(Player.LocalKind.WIRED, LineIcons.Volume)),
+        OutSection("speaker", Player.LocalKind.SPEAKER.label, local(Player.LocalKind.SPEAKER, LineIcons.Phone)),
+        OutSection(NET_OUTPUTS, str(R.string.out_network), net),
     )
 }
 
 /**
- * Sound & outputs (`V.setpage` de sound): las salidas en cuadrícula (tocar una hace sonar ahí, igual que la hoja de
- * Sonido; mantenerla abre sus opciones), los ajustes de cada una y lo que procesa el sonido.
+ * Sound & outputs (`V.setpage` de sound): las salidas por tipo, en cuadrícula (tocar una hace sonar ahí, igual que la hoja
+ * de Sonido; mantenerla abre sus opciones), los ajustes de cada una y lo que procesa el sonido. Cada tipo se pliega tocando
+ * su título y se recuerda (D-125). Con [unfold] (desde el buscador) ese tipo llega a la vista aunque esté plegado.
  */
 @Composable
-internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> Unit, onDac: () -> Unit) {
+internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> Unit, onDac: () -> Unit, unfold: String? = null) {
     DisposableEffect(Unit) {
         player.remotes.watch()
         onDispose { player.remotes.unwatch() }
     }
     val sheets = LocalSheets.current
-    val all = sectionsOf(player).flatMap { it.items }
+    var shown by rememberSaveable { mutableStateOf(unfold) }
     val headphones = player.localOutputs.filter { it.kind == Player.LocalKind.BLUETOOTH && it.connected && player.btAddress(it.key) != null }
     headphones.forEach { o -> LaunchedEffect(o.key) { player.refreshBt(o.key) } }
     fun options(key: String) = sheets.show { OutputSheet(player, key) { sheets.close(); onDac() } }
     SubPage(str(R.string.group_sound_outputs), onBack) {
         item {
             GroupLabel(str(R.string.outputs))
-            Column(Modifier.padding(top = 8.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.chunked(2).forEach { pair ->
-                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { i -> OutputCard(player, i, Modifier.weight(1f).fillMaxHeight(), { playOn(player, sheets, i) { options(i.key) } }, { options(i.key) }) }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+            Column(Modifier.selectableGroup()) {
+                sectionsOf(player).forEach { sec ->
+                    if (sec.items.isEmpty() && sec.id != NET_OUTPUTS) return@forEach
+                    val saved = sec.id in player.foldedKinds
+                    val folded = saved && shown != sec.id
+                    KindHeader(sec.title, sec.items.size, folded) {
+                        if (shown == sec.id) shown = null
+                        if (saved == folded) player.toggleKind(sec.id)   // si solo estaba a la vista por el buscador, ya quedó plegado
+                    }
+                    if (!folded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            sec.items.chunked(2).forEach { pair ->
+                                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { i -> OutputCard(player, i, Modifier.weight(1f).fillMaxHeight(), { playOn(player, sheets, i) { options(i.key) } }, { options(i.key) }) }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        if (sec.id == NET_OUTPUTS) NetworkLine(player)
                     }
                 }
             }
-            NetworkLine(player)
         }
         item {
             GlassGroup {
@@ -207,6 +227,22 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
             }
         }
         item { Text(str(R.string.out_eq_body), style = NbType.sub, modifier = Modifier.padding(horizontal = 6.dp)) }
+    }
+}
+
+/** El título de un tipo de salida (`.glab`, a 8 de sus tarjetas): cuántas tiene y si está plegado; tocarlo lo cambia. */
+@Composable
+private fun KindHeader(title: String, count: Int, folded: Boolean, onToggle: () -> Unit) {
+    val state = str(if (folded) R.string.folded else R.string.unfolded)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = str(if (folded) R.string.show_x else R.string.hide_x, title), onClick = onToggle)
+            .semantics { heading(); stateDescription = state }.padding(end = 6.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        GroupLabel(title, Modifier.weight(1f))
+        if (count > 0) Text("$count", style = NbType.overline.tabular(), color = Nb.muted, modifier = Modifier.padding(end = 6.dp))
+        Icon(if (folded) LineIcons.Down else LineIcons.Up, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
     }
 }
 

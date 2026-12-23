@@ -1812,6 +1812,11 @@ class FidelityShotsTest {
 
             // ---- Sound & outputs
             step("$prefix-14-set-sound") { page(app.nimbeat.R.string.group_sound_outputs); seen("Living room"); seen("WH-1000XM5") }
+            if (!low) {
+                compose.runOnUiThread { player.toggleKind("bt") }
+                step("$prefix-set-sound-folded") { settle(); assertEquals(0, compose.onAllNodesWithText("WH-1000XM5").fetchSemanticsNodes().size) }
+                compose.runOnUiThread { player.toggleKind("bt") }
+            }
             step("$prefix-set-sound-end") { end() }
             step("$prefix-set-outputs-list") { sheet(app.nimbeat.R.string.out_each) }
             step("$prefix-set-output-remote") { inSheet("Living room") }

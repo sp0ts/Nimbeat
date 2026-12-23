@@ -373,7 +373,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
                     null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onSound = { nav.outputPicker = true })
                     // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
-                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) },
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs()) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) }
                 }
@@ -424,7 +424,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         if (nav.outputPicker) androidx.compose.runtime.DisposableEffect(Unit) {
             val sheet: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 SoundSheet(player,
-                    onSettings = { sheets.close(); nav.openSettings(SettingsPage.Outputs) },
+                    onSettings = { sheets.close(); nav.openSettings(SettingsPage.Outputs()) },
                     onSignalPath = { sheets.close(); nav.showSignalPath() },
                     onEqualizer = { sheets.close(); nav.openSettings(SettingsPage.Equalizer) })
             }

@@ -33,7 +33,8 @@ sealed interface SettingsPage {
     data object Playback : SettingsPage
     /** [unfolded]: con las opciones a la vista también en Essential (se llega así desde el buscador). */
     data class Advanced(val unfolded: Boolean = false) : SettingsPage
-    data object Outputs : SettingsPage
+    /** [unfold]: el tipo de salida que llega a la vista aunque esté plegado (se llega así desde el buscador). */
+    data class Outputs(val unfold: String? = null) : SettingsPage
     data object Dac : SettingsPage
     data object Equalizer : SettingsPage
     data object AutoEq : SettingsPage
@@ -70,7 +71,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(library, player, back)
         is SettingsPage.Advanced -> AdvancedPage(player, ui, page.unfolded, back, open)
-        SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) }, onDac = { open(SettingsPage.Dac) })
+        is SettingsPage.Outputs -> OutputsPage(player, back, onEqualizer = { open(SettingsPage.Equalizer) }, onDac = { open(SettingsPage.Dac) }, unfold = page.unfold)
         SettingsPage.Dac -> DacPage(player, back)
         SettingsPage.Equalizer -> EqualizerPage(player, back, onAutoEq = { open(SettingsPage.AutoEq) })
         SettingsPage.AutoEq -> AutoEqPage(player, back)
@@ -94,7 +95,7 @@ internal class SettingsEntry(val title: String, val where: String, val words: St
 
 /**
  * El índice en el idioma de la interfaz: el título y el lugar son los de la fila; las palabras clave van en los dos
- * idiomas. Lo que está en Advanced llega desplegado aunque el perfil sea Essential.
+ * idiomas. Lo que está en Advanced llega desplegado aunque el perfil sea Essential, y «En tu red», aunque esté plegado.
  */
 internal fun settingsIndex(): List<SettingsEntry> {
     val sources = str(R.string.you_sources_title)
@@ -126,14 +127,14 @@ internal fun settingsIndex(): List<SettingsEntry> {
         SettingsEntry(str(R.string.pb_pause_unplug), playback, "audifonos bluetooth desconectar headphones disconnect unplug", SettingsPage.Playback),
         SettingsEntry(str(R.string.pb_long_pause), playback, "bateria pausa cerrar salida minutos battery sleep timer pause close output minutes", SettingsPage.Playback),
 
-        SettingsEntry(str(R.string.idx_output_mode), sound, "exclusivo compartido sistema automatico usb dac bit perfect exclusive shared system automatic", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.volume), sound, "volumen dac software exclusivo volume software exclusive", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.idx_dsd_dop), sound, "dsd dop nativo native", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.idx_dac_settings), sound, "perfil perfiles dispositivo dac olvidar profile profiles device forget", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.idx_rename_output), sound, "renombrar nombre salida altavoz audifonos rename name output speaker headphones", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.out_bt_codec), sound, "ldac aptx aac sbc audifonos inalambricos wireless headphones codec", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.idx_cast), sound, "chromecast cast dlna upnp red wifi parlante televisor tv reproducir en otro equipo network speaker tv play on another device", SettingsPage.Outputs),
-        SettingsEntry(str(R.string.sound_dsd_native), sound, "dsd nativo procesar ecualizador process equalizer", SettingsPage.Outputs),
+        SettingsEntry(str(R.string.idx_output_mode), sound, "exclusivo compartido sistema automatico usb dac bit perfect exclusive shared system automatic", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.volume), sound, "volumen dac software exclusivo volume software exclusive", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.idx_dsd_dop), sound, "dsd dop nativo native", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.idx_dac_settings), sound, "perfil perfiles dispositivo dac olvidar profile profiles device forget", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.idx_rename_output), sound, "renombrar nombre salida altavoz audifonos rename name output speaker headphones", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.out_bt_codec), sound, "ldac aptx aac sbc audifonos inalambricos wireless headphones codec", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.idx_cast), sound, "chromecast cast dlna upnp red wifi parlante televisor tv reproducir en otro equipo network speaker tv play on another device", SettingsPage.Outputs(NET_OUTPUTS)),
+        SettingsEntry(str(R.string.sound_dsd_native), sound, "dsd nativo procesar ecualizador process equalizer", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.equalizer), sound, "eq gráfico paramétrico bandas graves agudos preset curva eq graphic parametric bands bass treble curve", SettingsPage.Equalizer),
         SettingsEntry("AutoEQ", sound, "audifonos corrección autoeq importar equalizer apo parametric headphones correction import", SettingsPage.Equalizer),
         SettingsEntry(str(R.string.crossfeed), sound, "crossfeed audifonos bs2b mezcla canales headphones mix channels", SettingsPage.Equalizer),

@@ -3,6 +3,8 @@ package app.nimbeat.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
@@ -1164,6 +1166,80 @@ class AppScreensTest {
                 back()
                 waitFor { idleMain(); compose.onAllNodesWithText("RESULTADOS").fetchSemanticsNodes().isNotEmpty() }
             }
+        } finally { player.cancelBackgroundWorkForTest() }
+    }
+
+    /** Cada tipo de salida se pliega tocando su título, se recuerda al volver a abrir la app y se despliega (D-125). */
+    @Test fun outputGroupsFoldAndAreRemembered() {
+        val library = sampleLibrary()
+        val ui = UiSettings(compose.activity).apply { finishSetup(); selectLibrary(0) }
+        val audio = org.robolectric.Shadows.shadowOf(compose.activity.getSystemService(android.media.AudioManager::class.java))
+        compose.runOnUiThread {
+            listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).forEach {
+                audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(it).build(), true)
+            }
+        }
+        var player by androidx.compose.runtime.mutableStateOf(Player(compose.activity))
+        /** El título de un grupo, con lo que dice TalkBack de su estado. */
+        fun title(name: String, state: String) = hasText(name.uppercase()) and hasClickAction() and
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
+        fun has(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+        fun toggle(name: String, from: String, to: String) {
+            scrollToNodeOrFail(title(name, from))
+            compose.onNode(title(name, from)).performClick()
+            waitFor { idleMain(); has(title(name, to)) }
+        }
+        /** La tarjeta de una salida en la cuadrícula: con un botón de opción, a diferencia de su nombre en otros sitios. */
+        val speaker = hasText("Altavoz del teléfono") and androidx.compose.ui.test.isSelectable() and !hasAnyAncestor(hasTestTag("sheet"))
+        val bluetooth = hasText("robolectric") and androidx.compose.ui.test.isSelectable() and !hasAnyAncestor(hasTestTag("sheet"))
+        fun open() { tab("Tú"); scrollTo("Sonido y salidas"); tap("Sonido y salidas"); see("SALIDAS") }
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(player) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        try {
+            open()
+            waitFor { idleMain(); has(speaker) && has(bluetooth) }
+            listOf("Altavoz", "Bluetooth", "En tu red").forEach { assertEquals(it, true, has(title(it, "Desplegado"))) }
+            // Los tipos sin salidas no salen, salvo la red.
+            listOf("DAC USB", "Con cable").forEach { assertEquals(it, false, has(hasText(it.uppercase()))) }
+            see("Buscar de nuevo")
+
+            toggle("Altavoz", "Desplegado", "Plegado")
+            assertEquals(false, has(speaker))
+            assertEquals(true, has(bluetooth))
+            toggle("En tu red", "Desplegado", "Plegado")
+            assertEquals(false, has(hasText("Buscar de nuevo")))
+            // Plegada, la salida sigue en «Opciones de cada salida».
+            scrollTo("Opciones de cada salida"); tap("Opciones de cada salida")
+            waitFor { idleMain(); has(hasText("Altavoz del teléfono") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))) }
+            back(); back()
+
+            // Otra vez desde cero: lo plegado sale de lo guardado.
+            player.cancelBackgroundWorkForTest()
+            compose.runOnUiThread { player = Player(compose.activity) }
+            compose.waitForIdle()
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+            open()
+            waitFor { idleMain(); has(bluetooth) }
+            assertEquals(true, has(title("Altavoz", "Plegado")))
+            assertEquals(false, has(speaker))
+            back()
+
+            // El buscador lleva a la red con el grupo a la vista, sin cambiar lo guardado.
+            scrollTop()
+            compose.onNode(hasSetTextAction()).performTextReplacement("Chromecast y DLNA")
+            val hit = hasText("Chromecast y DLNA") and hasClickAction() and !hasSetTextAction()
+            waitFor { idleMain(); has(hit) }
+            compose.onNode(hit).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            see("Buscar de nuevo")
+            assertEquals(true, has(title("En tu red", "Desplegado")))
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+            toggle("En tu red", "Desplegado", "Plegado")
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+
+            toggle("Altavoz", "Plegado", "Desplegado")
+            waitFor { idleMain(); has(speaker) }
+            toggle("En tu red", "Plegado", "Desplegado")
+            see("Buscar de nuevo")
+            assertEquals(emptyList<String>(), player.foldedKinds.toList())
         } finally { player.cancelBackgroundWorkForTest() }
     }
 

@@ -159,7 +159,7 @@ internal fun YouScreen(library: Library, player: Player, ui: UiSettings, open: (
                     open(SettingsPage.Playback)
                 }
                 YouRow(LineIcons.Eq, stringResource(R.string.group_sound_outputs), stringResource(R.string.group_sound_outputs_now, player.dspOutputName(),
-                    if (player.dsp.eqActive) Eq.label(player.dsp.preset.name) else stringResource(R.string.state_off_lower))) { open(SettingsPage.Outputs) }
+                    if (player.dsp.eqActive) Eq.label(player.dsp.preset.name) else stringResource(R.string.state_off_lower))) { open(SettingsPage.Outputs()) }
                 YouRow(LineIcons.Library, stringResource(R.string.tab_library), stringResource(R.string.group_library_sub)) { open(SettingsPage.Library) }
                 YouRow(LineIcons.Folder, stringResource(R.string.node_storage), usage?.let { u -> cacheUsed?.let { c ->
                     stringResource(R.string.group_storage_sub, size(u.bytes), size(c))
