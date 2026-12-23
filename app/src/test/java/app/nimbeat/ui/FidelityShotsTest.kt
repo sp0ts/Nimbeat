@@ -28,6 +28,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.longClick
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.CopyMode
@@ -817,10 +818,17 @@ class FidelityShotsTest {
     }
 
     /** Lo que el prototipo da por hecho y los datos de prueba no traen: descargas, MusicBrainz y en qué álbumes aparece un artista. */
-    private fun albumData(seeded: FidelityFixture.Seeded) = Thread {
+    private fun albumData(seeded: FidelityFixture.Seeded) {
+        val cache = compose.activity.cacheDir   // la actividad solo se puede pedir en el hilo de la prueba
+        var error: Throwable? = null
+        Thread { runCatching { fillAlbumData(seeded, cache) }.onFailure { error = it } }.apply { start(); join() }
+        error?.let { throw AssertionError("Datos del álbum sin preparar", it) }
+    }
+
+    private fun fillAlbumData(seeded: FidelityFixture.Seeded, cache: File) {
         val dao = seeded.library.dao
         val db = seeded.library.db.openHelper.writableDatabase
-        val dir = File(compose.activity.cacheDir, "album-downloads").apply { mkdirs() }
+        val dir = File(cache, "album-downloads").apply { mkdirs() }
         // «8 of 10 downloaded»: las ocho primeras, con la copia de Dropbox.
         seeded.tracks.getValue("animal").forEachIndexed { i, id ->
             db.execSQL("UPDATE instances SET mbRecording = 'mb-animal-$i' WHERE trackId = $id")
@@ -843,7 +851,7 @@ class FidelityShotsTest {
         db.execSQL("UPDATE tracks SET album = '$name', albumArtist = '$both' WHERE id IN (${train.joinToString(",")})")
         db.execSQL("UPDATE tracks SET title = 'Blue Train (alternate take 8, with the complete studio talk before it)' WHERE id = ${train[0]}")
         train.forEach { dao.insertTrackArtist(app.nimbeat.library.db.TrackArtistEntity(it, app.nimbeat.library.db.TrackArtistEntity.ALBUM, monk, 1)) }
-    }.apply { start(); join() }
+    }
 
     /** Álbum, artista, copias y menú de canción (paso 3), con sus hojas y sus estados. */
     private fun captureAlbum(prefix: String, mode: ThemeMode) {
@@ -874,7 +882,9 @@ class FidelityShotsTest {
                 back(); drag(-compose.activity.window.decorView.height * 0.5f)
                 tapDesc("More options for (En) el séptimo día"); tap("Info and copies"); seen("Matched by MusicBrainz ID.")
             }
-            step("$prefix-41-info-end") { repeat(2) { drag(compose.activity.window.decorView.height * 0.4f) } }
+            step("$prefix-41-info-end") {
+                repeat(3) { compose.onNode(hasTestTag("sheet")).performTouchInput { swipeUp() }; compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
+            }
             back()
             step("$prefix-40-copies-full") { tapAction("Which copy plays"); seen("Backup") }
             back()
@@ -885,9 +895,14 @@ class FidelityShotsTest {
                 tapDesc("More options for (En) el séptimo día"); tap("Add to Up next")
                 waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
             }
-            step("$prefix-07-album-end") { repeat(3) { drag(compose.activity.window.decorView.height * 0.5f) } }
+            step("$prefix-07-album-end") {
+                waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }   // que el aviso ya se haya ido
+                repeat(3) { drag(compose.activity.window.decorView.height * 0.5f) }
+            }
             back()
-            step("$prefix-07-album-long") { open("Random Access Memories", "Not downloaded"); art("ram", 600) }
+            step("$prefix-07-album-long") {
+                open("Random Access Memories", "Not downloaded"); art("ram", 600)
+            }
             step("$prefix-07-album-mixed") { repeat(3) { drag(compose.activity.window.decorView.height * 0.5f) } }
             back()
             step("$prefix-07-album-discs") { open("Rumours", "Not downloaded"); scrollTo("DISC 2"); art("rumours", 600) }
@@ -895,7 +910,7 @@ class FidelityShotsTest {
             step("$prefix-07-album-nocover") { open("The Complete Blue Train Sessions at Van Gelder Studio, Hackensack (Remastered)", "Plays from Tidal") }
             back()
             step("$prefix-07-album-one") { open("Kind of Blue", "Plays from NAS"); art("kob", 600) }
-            step("$prefix-40-copies-one") { tapAction("Which copy plays"); seen("In 1 source.") }
+            step("$prefix-40-copies-one") { tapAction("Which copy plays"); seen("smb://nas.local/music") }
             back()
             step("$prefix-41-info-one") { tapDesc("More options for So What"); tap("Info and copies"); seen("1 COPY") }
             back(); back()

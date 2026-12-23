@@ -129,10 +129,10 @@ fun SmallButton(
 @Composable
 fun TextLink(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Nb.ink, enabled: Boolean = true,
-    trailing: ImageVector? = null,
+    trailing: ImageVector? = null, inset: Dp = 0.dp,
 ) {
     val fg = if (enabled) color else Nb.muted
-    Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    Row(modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = inset),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Text(text, style = NbType.chip, color = fg, maxLines = 1)
         if (trailing != null) Icon(trailing, null, tint = fg, modifier = Modifier.size(16.dp))

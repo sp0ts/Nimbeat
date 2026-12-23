@@ -267,7 +267,7 @@ fun Snackbar(message: String, modifier: Modifier = Modifier, actionLabel: String
         .clip(RoundedCornerShape(16.dp)).background(Nb.ink).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(message, style = NbType.body.copy(fontSize = 14.sp), color = Nb.onPrimary, modifier = Modifier.weight(1f))
-        if (actionLabel != null && onAction != null) TextLink(actionLabel, onAction, color = Nb.onPrimary)
+        if (actionLabel != null && onAction != null) TextLink(actionLabel, onAction, color = Nb.onPrimary, inset = 12.dp)   // `.snack button`
     }
 }
 

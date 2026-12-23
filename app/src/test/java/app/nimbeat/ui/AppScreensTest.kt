@@ -934,7 +934,11 @@ class AppScreensTest {
             }
             val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             compose.onNode(hasText(name), useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
-            check(!results.single().hasVisualOverflow) { "\"$name\" no entra" }
+            // No hasVisualOverflow: con un texto simple Compose lo da por cierto siempre que le sobra ancho.
+            val r = results.single()
+            check(r.lineCount == 1 && r.multiParagraph.maxIntrinsicWidth <= r.size.width) {
+                "\"$name\" no entra: necesita ${r.multiParagraph.maxIntrinsicWidth} y tiene ${r.size.width}"
+            }
         }
     }
 

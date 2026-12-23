@@ -90,10 +90,12 @@ internal fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack:
     // L-4: de dónde suena el álbum, con la misma elección de copia que usa el motor ("Copia que suena", D-53).
     val looks by produceState<Map<Long, Library.TrackLook>?>(null, ids, offline, online) { if (ids.isNotEmpty()) value = library.looksOf(ids) }
     val usual = remember(looks) { usualQuality(looks.orEmpty().values) }
+    // Se leen con la página y no al abrir las copias: así la hoja no cambia de alto al aparecer la cuenta y la carpeta.
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
 
     fun openCopies() {
         val shown = looks ?: return
-        sheets.show { AlbumCopiesSheet(library, album?.title.orEmpty(), shown.values) { sheets.close(); actions.openPlayback() } }
+        sheets.show { AlbumCopiesSheet(library, album?.title.orEmpty(), shown.values, sources) { sheets.close(); actions.openPlayback() } }
     }
 
     fun openMenu() = sheets.show {
@@ -273,9 +275,8 @@ internal fun sourceDetail(s: SourceRow): String = when (s.kind) {
 
 /** Las copias de un álbum (`SH.copies`): una tarjeta por fuente y el acceso a «Cuál copia suena». */
 @Composable
-private fun AlbumCopiesSheet(library: Library, title: String, looks: Collection<Library.TrackLook>, onPlayback: () -> Unit) {
+private fun AlbumCopiesSheet(library: Library, title: String, looks: Collection<Library.TrackLook>, rows: List<SourceRow>, onPlayback: () -> Unit) {
     val sources = remember(looks) { albumSources(looks) }
-    val rows by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val playing = remember(looks) { looks.mapNotNull { l -> l.copies.firstOrNull { it.plays } } }
     SheetTitle(title)
     Text(qty(R.plurals.lib_in_sources, sources.size, sources.size) + "." + when {
@@ -296,7 +297,7 @@ private fun SourceCard(s: AlbumSource, row: SourceRow?, alone: Boolean) = SheetC
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(copySource(s.copy), style = NbType.optionTitle, color = Nb.ink)
         val quality = if (s.copy.kind == SourceKind.TIDAL) str(R.string.copy_streaming) else s.quality
-        Text(listOf(quality, row?.let(::sourceDetail).orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+        Text(listOf(quality, row?.let(::sourceDetail).orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").replace(" /", " /\u2060"),   // la barra no queda sola al final de la línea
             style = NbType.sub.tabular())
     }
     when {
@@ -312,7 +313,7 @@ internal fun copySource(c: Library.TrackCopy): String = if (c.kind == SourceKind
 
 /**
  * "Suena desde NAS · FLAC 24/96 · 2 copias" (L-4): la fuente de la copia que suena en cada canción, con su calidad si
- * es la misma en todo el álbum y cuántas copias hay si hay más de una. Con varias fuentes: "Suena desde Teléfono (8) y
+ * es la de más de la mitad del álbum y cuántas copias hay si hay más de una. Con varias fuentes: "Suena desde Teléfono (8) y
  * Dropbox (4)". Null mientras no se sabe.
  */
 internal fun playsFromLine(looks: Collection<Library.TrackLook>): String? {
@@ -324,8 +325,9 @@ internal fun playsFromLine(looks: Collection<Library.TrackLook>): String? {
     val parts = mutableListOf<String>()
     if (bySource.size == 1) {
         parts += str(R.string.lib_plays_from, bySource.keys.first())
-        val q = playing.map { c -> listOf(c.format.uppercase(), qualityLabel(c.rate, c.bits, c.format.uppercase() in DSD_FORMATS)).filter { it.isNotBlank() }.joinToString(" ") }.distinct()
-        q.singleOrNull()?.takeIf { it.isNotBlank() }?.let { parts += it }
+        val q = playing.map { c -> listOf(c.format.uppercase(), qualityLabel(c.rate, c.bits, c.format.uppercase() in DSD_FORMATS)).filter { it.isNotBlank() }.joinToString(" ") }
+        // La de más de la mitad del álbum: las canciones distintas muestran la suya en su fila ([usualQuality]).
+        q.groupingBy { it }.eachCount().maxBy { it.value }.takeIf { it.value * 2 > q.size && it.key.isNotBlank() }?.let { parts += it.key }
     } else {
         val list = bySource.entries.sortedByDescending { it.value.size }.map { "${it.key} (${it.value.size})" }
         parts += str(R.string.lib_plays_from_many, list.dropLast(1).joinToString(", "), list.last())

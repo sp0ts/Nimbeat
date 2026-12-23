@@ -40,6 +40,11 @@ class PlaysFromTest {
         assertEquals("Suena desde NAS", playsFromLine(l))
     }
 
+    @Test fun oneDifferentSongKeepsTheUsualQuality() {
+        val l = listOf(look(copy("NAS", true)), look(copy("NAS", true)), look(copy("NAS", true, rate = 44100, bits = 16)))
+        assertEquals("Suena desde NAS · FLAC 24/96", playsFromLine(l))
+    }
+
     @Test fun nothingCanPlay() {
         assertEquals("Ninguna copia puede sonar ahora", playsFromLine(listOf(look(copy("Dropbox", false)))))
         assertNull(playsFromLine(emptyList()))
