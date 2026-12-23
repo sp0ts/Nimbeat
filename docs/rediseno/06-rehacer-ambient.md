@@ -16,8 +16,8 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | Paso | Qué incluye | Estado |
 |---|---|---|
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
-| 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Hecho en la dev43; **falta que el usuario lo pruebe y apruebe** |
-| 2 | Library: 5 pestañas y filtro | |
+| 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
+| 2 | Library: 5 pestañas y filtro | **Siguiente** |
 | 3 | Álbum, artista, copias y menú de canción | |
 | 4 | Reproduciendo, cola y letras | |
 | 5 | Hoja Sound y ruta de señal | |
@@ -69,7 +69,14 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Sombras: `nbShadow` con los valores de `NbShadows`. Bordes de vidrio: ocupan 1 dp, como en CSS.
 - En el teléfono los estantes empiezan pegados al borde izquierdo, como en las referencias (efecto de `scroll-snap`); el CSS declara 18 de margen. Se cambia en `AlbumShelf` si el usuario lo prefiere.
 - Paso 2: las filas de fuentes y chips deben llegar al borde derecho; «2 copies» va en la misma línea del artista. Paso 10: la nube de Sources mide 260 de ancho y el «+» va relleno.
+- Capturas: cada paso de `FidelityShotsTest` espera el contenido real y la portada (`waitArt`), no solo un texto de la cabecera; si no, puede salir el esqueleto de carga con la prueba en verde. Hay que mirar las del CI, no solo su resultado.
+- Para capturar el prototipo: servir `fidelidad/prototipo/` por HTTP y usar sus botones `data-ctl` (`th:light|dark`, `q:none`, `demo:error|empty|loading`, `sz:wide`).
 
 ## Pendiente de decidir
 
+El usuario aprobó el paso 1 sin responder estos puntos; mientras no diga otra cosa, quedan como en la dev43:
+
+- **Fondo sin nada en cola:** la app usa el color de reposo de la paleta; el prototipo mantiene el de la última portada.
+- **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
+- **Margen de los estantes de Inicio:** pegados al borde izquierdo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
