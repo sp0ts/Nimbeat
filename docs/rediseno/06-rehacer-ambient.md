@@ -18,7 +18,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
 | 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
 | 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **aprobado por el usuario** el 2026-12-23 |
-| 3 | Álbum, artista, copias y menú de canción | En la dev45 (D-266); **falta la aprobación del usuario** |
+| 3 | Álbum, artista, copias y menú de canción | Listo en la dev45 (D-266); **aprobado por el usuario** el 2026-12-23 |
 | 4 | Reproduciendo, cola y letras | |
 | 5 | Hoja Sound y ruta de señal | |
 | 6 | Search | |
@@ -92,12 +92,12 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 ## Encontrado en lo ya aprobado (sin tocar)
 
-- **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. Falta que el usuario lo autorice.
+- **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
 - **Calidad de una descarga en inglés:** Reproduciendo (paso 4) y las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información ya usa `offlineNoteLabel`; hay que usarla también en esos pasos.
 
 ## Pendiente de decidir
 
-El usuario aprobó los pasos 1 y 2 sin responder estos puntos; mientras no diga otra cosa, quedan como están:
+El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no diga otra cosa, quedan como están:
 
 - **Fondo sin nada en cola:** la app usa el color de reposo de la paleta; el prototipo mantiene el de la última portada.
 - **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
