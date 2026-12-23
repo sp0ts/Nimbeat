@@ -977,6 +977,15 @@ class FidelityShotsTest {
             step("$prefix-33-playing-queue") { tap("Cola"); seen("AGREGADAS POR TI") }
             step("$prefix-32-playing-lyrics") { tap("Letras"); seen("La distancia se hace canción") }
             step("$prefix-32-lyrics-options") { tapDesc("Más opciones de Un millón de años luz"); tap("Opciones de la letra"); seen("Buscar otra en LRCLIB") }
+            back()
+            compose.runOnUiThread {
+                player.showPlayingForTest(queued, 1, 161.01, playingSource(), processedPath(), "FiiO Q11")
+                player.updateDsp(app.nimbeat.player.Eq.Settings(eqOn = true, preset = hdPreset(), base = hdPreset().name, crossfeed = 2))
+            }
+            step("$prefix-34-sound-processed") { tap("Sonido"); seen("Todos los ajustes de sonido"); seen("2 de 8 pasos cambian el sonido") }
+            back()
+            step("$prefix-35-path-processed") { tapAction("Abrir la ruta de señal"); seen("Del archivo al oído") }
+            step("$prefix-35-path-processed-end") { scrollTo("¿Qué significan los niveles?") }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
@@ -1027,12 +1036,15 @@ class FidelityShotsTest {
                 repeat(2) { swipe(false) }
                 step("$prefix-32-playing-lyrics") { tap("Lyrics"); seen("La distancia se hace canción") }
                 step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU"); waitArt(seeded.covers.getValue("animal"), 300); settle() }
+                step("$prefix-34-sound-sheet") { tap("Sound"); seen("All sound settings"); settle() }
+                back()
+                step("$prefix-35-path") { tapAction("Open the signal path"); seen("From the file to your ears"); settle() }
                 return
             }
             step("$prefix-36-menu-playing") { art(); menu("Un millón de años luz"); seen("Info and copies") }
             back()
-            step("$prefix-31-playing-eq") { tap("Sound"); seen("Open ›") }
-            tap("Sound")
+            step("$prefix-34-sound-button") { tap("Sound"); seen("All sound settings"); seen("6 steps · nothing changed") }
+            back()
             step("$prefix-31-loading") {
                 compose.runOnUiThread { player.showBusyForTest(true) }
                 seen("Buffering from"); art()
@@ -1115,6 +1127,164 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.lyrics.online = online }
     }
 
+    private fun hdPreset() = app.nimbeat.player.Eq.Preset("HD 650 (AutoEQ)", app.nimbeat.player.Eq.Kind.PARAMETRIC,
+        listOf(app.nimbeat.player.Eq.Band(app.nimbeat.player.Eq.Type.PEAK, 3000.0, -3.0, 1.2)))
+
+    private fun processedPath() = playingPath().stages.let { base ->
+        Player.Path(Player.Level.PROCESSED, null, base.take(3) + Player.Stage("Ecualizador", "HD 650 (AutoEQ) · 1 band") +
+            Player.Stage("Crossfeed", "Bauer · Medium") + base.drop(3))
+    }
+
+    /**
+     * Paso 5: la hoja de Sonido (`SH.sound`) y la ruta de señal (`V.path`) en sus estados. Las salidas y el volumen que
+     * no existen en Robolectric se ponen con los ganchos de prueba, sin abrir ningún audio.
+     */
+    private fun captureSound(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        player.onSeekForTest = {}
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val queued = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        val dac = "usb:fidelity:q11"
+        val bt = "bt:fixture:wh1000"
+        val living = app.nimbeat.remote.RemoteDevice("fixture:living", "Living room", app.nimbeat.remote.RemoteDevice.Kind.CAST,
+            "sends the original file")
+        val eqOff = app.nimbeat.player.Eq.Settings(preset = hdPreset(), base = hdPreset().name)
+        val eqOn = eqOff.copy(eqOn = true, crossfeed = 2)
+        val base = playingPath().stages
+        /** Deja el reproductor como se pide, desde la base: bit-perfect por el DAC en exclusivo. */
+        fun state(
+            path: Player.Path = playingPath(), source: Player.Source = playingSource(), dsp: app.nimbeat.player.Eq.Settings = eqOff,
+            output: String = dac, control: Player.VolumeControl = Player.VolumeControl.HARDWARE, usbMode: Player.Output = Player.Output.EXCLUSIVE,
+            remote: app.nimbeat.remote.RemoteDevice? = null, connecting: app.nimbeat.remote.RemoteDevice? = null,
+        ) = compose.runOnUiThread {
+            player.showPlayingForTest(queued, 1, 161.01, source, path, "FiiO Q11")
+            player.showOutputForTest(output, control, usbMode, remote, connecting)
+            player.updateDsp(dsp)
+        }
+        compose.runOnUiThread { player.showPlayingForTest(queued, 1, 161.01, playingSource(), playingPath(), "FiiO Q11") }
+        seedOutputs(player)
+        state()
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun settle() { compose.mainClock.advanceTimeBy(600); compose.waitForIdle() }
+        fun sheet() { tap("Sound"); seen("All sound settings"); settle() }
+        fun path() { tapAction("Open the signal path"); seen("From the file to your ears"); settle() }
+        fun noSnack() = waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            openPlaying()
+            seen("Un millón de años luz")
+            step("$prefix-34-sound-perfect") { sheet(); seen("6 steps · nothing changed"); seen("Volume is on the FiiO Q11 knob"); seen("HD 650 (AutoEQ)") }
+            back()
+            step("$prefix-35-path-perfect") { path(); seen("Every step keeps the original samples") }
+            step("$prefix-35-path-meanings") { tap("What do the levels mean?"); seen("Each level says"); scrollTo("What do the levels mean?") }
+            back()
+            // Sin pérdida, procesado: «Make it bit-perfect» y Deshacer.
+            state(processedPath(), dsp = eqOn)
+            step("$prefix-34-sound-processed") { sheet(); seen("2 of 8 steps change the sound"); seen("This turns off the equalizer, turns off crossfeed. You can undo it.") }
+            step("$prefix-34-sound-after-bp") {
+                tap("Make it bit-perfect")
+                assertEquals(false, player.dsp.eqOn)
+                assertEquals(0, player.dsp.crossfeed)
+                // Lo que haría el motor al rehacer la ruta.
+                compose.runOnUiThread { player.showPlayingForTest(queued, 1, 161.01, playingSource(), playingPath(), "FiiO Q11") }
+                seen("Undo"); seen("6 steps · nothing changed"); settle()
+            }
+            tap("Undo")
+            assertEquals(true, player.dsp.eqOn)
+            assertEquals(2, player.dsp.crossfeed)
+            back()
+            state(processedPath(), dsp = eqOn)
+            step("$prefix-35-path-processed") { path(); seen("Make it bit-perfect") }
+            step("$prefix-35-path-processed-end") { scrollTo("What do the levels mean?") }
+            step("$prefix-35-path-after-bp") {
+                scrollTo("Make it bit-perfect"); tap("Make it bit-perfect"); seen("Undo"); settle()
+                assertEquals(false, player.dsp.eqOn)
+            }
+            noSnack()
+            back()
+            // Alterado por Bluetooth, con el DAC conectado.
+            val btPath = Player.Path(Player.Level.MIXED, "Android mixes and Bluetooth compresses with LDAC.",
+                base.take(2) + Player.Stage("Salida", "Chosen: WH-1000XM5 · AAudio 48 kHz float") + Player.Stage("Bluetooth", "Codec LDAC · 990 kbps"))
+            state(btPath, output = bt, control = Player.VolumeControl.ANDROID)
+            step("$prefix-34-sound-bluetooth") { sheet(); seen("Bluetooth re-encodes the music"); seen("Choose another output") }
+            back()
+            step("$prefix-35-path-bluetooth") { path(); seen("Choose another output") }
+            step("$prefix-34-sound-from-path") { scrollTo("Choose another output"); tap("Choose another output"); seen("All sound settings"); settle() }
+            back(); back()
+            // Altavoz, mezclado por Android.
+            val speakerPath = Player.Path(Player.Level.MIXED, "Android mixes with the other apps and may resample.",
+                base.take(2) + Player.Stage("Salida", "Phone speaker · AAudio 48 kHz float"))
+            state(speakerPath, output = Player.SPEAKER, control = Player.VolumeControl.ANDROID)
+            step("$prefix-34-sound-speaker") { sheet(); seen("Mixed by Android") }
+            back()
+            step("$prefix-35-path-speaker") { path(); seen("Choose another output") }
+            back()
+            // Bit-perfect solicitado: el DAC compartido por el mezclador de Android.
+            val requested = Player.Path(Player.Level.BIT_PERFECT_REQUESTED, null, base.take(2) +
+                Player.Stage("Android", "Mixer: bit-perfect requested at 96 kHz") + Player.Stage("Salida", "USB through Android · 96 kHz"))
+            state(requested, control = Player.VolumeControl.ANDROID, usbMode = Player.Output.SHARED)
+            step("$prefix-34-sound-requested") { sheet(); seen("Bit-perfect requested"); seen("switches to exclusive output") }
+            back()
+            step("$prefix-35-path-requested") { path() }
+            back()
+            // Volumen digital de Nimbeat (el DAC no tiene volumen por USB).
+            state(Player.Path(Player.Level.DIGITAL_VOLUME, "At 100% the signal passes untouched again (bit-perfect).", base),
+                control = Player.VolumeControl.SOFTWARE)
+            step("$prefix-34-sound-software-volume") { sheet(); seen("Digital volume with dither") }
+            back()
+            // DSD por DoP, con volumen fijo.
+            val dsd = Player.Source(codec = "dsd", dsd = true, sampleRate = 2_822_400, channels = 2, bits = 1, seconds = 318.0,
+                lossless = true, floatSource = false, bitrate = 5_645_000, dsdMultiple = 64)
+            state(Player.Path(Player.Level.PATH_BIT_PERFECT, "If the DAC shows DSD, the DoP arrived intact.", base), source = dsd,
+                control = Player.VolumeControl.FIXED)
+            step("$prefix-34-sound-dsd") { sheet(); seen("Fixed (unconverted DSD)") }
+            back()
+            step("$prefix-35-path-dsd") { path(); seen("the DoP arrived intact") }
+            back()
+            // Equipo de la red.
+            val cast = Player.Path(Player.Level.REMOTE_ORIGINAL, "From there the device decides: Nimbeat can't see whether it plays it unchanged.", listOf(
+                base[0], Player.Stage("Envío", "The original file (audio/flac)"), Player.Stage("Equipo", "Chromecast · Living room"),
+                Player.Stage("Entre canciones", "The next one is preloaded"), Player.Stage("Volumen", "The device's own volume")))
+            state(cast, output = dac, control = Player.VolumeControl.REMOTE, remote = living)
+            step("$prefix-34-sound-network") { sheet(); seen("Original file to the device") }
+            back()
+            step("$prefix-35-path-network") { path() }
+            back()
+            state(connecting = living)
+            step("$prefix-34-sound-connecting") { sheet() }
+            back()
+            // La búsqueda en la red sin equipos.
+            state()
+            sheet()
+            compose.runOnUiThread { player.remotes.devices.clear(); player.remotes.showSearchForTest(true) }
+            step("$prefix-34-sound-searching") { seen("Looking for Chromecast and DLNA") }
+            compose.runOnUiThread { player.remotes.showSearchForTest(false) }
+            step("$prefix-34-sound-none") { seen("No devices found on your network."); seen("Search again") }
+            compose.runOnUiThread {
+                player.remotes.showSearchForTest(false, "Connect to a Wi-Fi network to see the devices in your home.")
+                player.notify("Couldn't connect to Living room.")
+            }
+            step("$prefix-34-sound-problem") { seen("Connect to a Wi-Fi network"); seen("Couldn't connect") }
+            // Nombres largos y sin nada sonando.
+            compose.runOnUiThread {
+                player.clearMessage()
+                player.remotes.showSearchForTest(false)
+                player.remotes.devices.add(living.copy(name = "Living room speakers by the window, second floor"))
+                player.names[dac] = "FiiO Q11 on the desk with the long braided cable"
+                player.names[bt] = "WH-1000XM5 of the living room sofa, the black ones"
+            }
+            step("$prefix-34-sound-long") { seen("second floor"); settle() }
+            compose.runOnUiThread { player.showQueueForTest(emptyList(), -1) }
+            step("$prefix-34-sound-nothing") {
+                waitFor { idleMain(); compose.onAllNodesWithText("Path ›").fetchSemanticsNodes().isEmpty() }
+                settle()
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -1163,6 +1333,16 @@ class FidelityShotsTest {
                 waitFor { compose.onAllNodesWithText("La distancia se hace canción", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             step("$prefix-playing-queue") { tap("Up next") }
+            step("$prefix-34-sound-sheet") {
+                tap("Sound")
+                waitFor { compose.onAllNodesWithText("All sound settings", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
+            step("$prefix-35-path") {
+                tapAction("Open the signal path")
+                waitFor { compose.onAllNodesWithText("From the file to your ears").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
             step("$prefix-you") {
                 tab("You")
                 waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
@@ -1184,6 +1364,8 @@ class FidelityShotsTest {
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)
     @Test fun playerDark() = capturePlayer("dark", ThemeMode.DARK)
+    @Test fun soundLight() = captureSound("light", ThemeMode.LIGHT)
+    @Test fun soundDark() = captureSound("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playerLowLight() = capturePlayer("low-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playerLowDark() = capturePlayer("low-dark", ThemeMode.DARK, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)

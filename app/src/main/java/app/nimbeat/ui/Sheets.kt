@@ -66,9 +66,27 @@ internal class Sheets {
     var content by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null); private set
     var snack by mutableStateOf<Snack?>(null)
 
+    private var onClose: (() -> Unit)? = null
+
     val open get() = content != null
-    fun show(sheet: @Composable ColumnScope.() -> Unit) { content = sheet }
-    fun close() { content = null }
+
+    /** Abre [sheet]; [onClose] avisa cuando deja de estar (se cerró o la reemplazó otra). */
+    fun show(onClose: (() -> Unit)? = null, sheet: @Composable ColumnScope.() -> Unit) {
+        val previous = this.onClose.takeIf { content !== sheet }
+        content = sheet
+        this.onClose = onClose
+        previous?.invoke()
+    }
+
+    fun close() {
+        content = null
+        val closed = onClose
+        onClose = null
+        closed?.invoke()
+    }
+
+    /** Cierra solo si la que está abierta es [sheet]. */
+    fun dismiss(sheet: @Composable ColumnScope.() -> Unit) { if (content === sheet) close() }
 }
 
 /** Aviso breve (`.snack`) con «Deshacer» si [undo] no es null. */

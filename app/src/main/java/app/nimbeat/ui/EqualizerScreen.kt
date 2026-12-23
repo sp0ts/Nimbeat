@@ -382,30 +382,3 @@ internal fun AutoEqPage(player: Player, onBack: () -> Unit) {
         }
     }
 }
-
-/** El panel Ecualizador de Reproduciendo: la curva, encender y apagar, y los presets; lo demás en Ajustes. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun EqQuickPanel(player: Player, onOpen: () -> Unit) {
-    val s = player.dsp
-    val extra = listOfNotNull(
-        str(R.string.eq_crossfeed_x, Eq.CROSSFEED[s.crossfeed].lowercase()).takeIf { s.crossfeed > 0 },
-        str(R.string.eq_balance_x, Player.balanceText(s.balance).lowercase()).takeIf { s.balance != 0.0 },
-    )
-    Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        NbCard(spacing = 8.dp) {
-            SwitchLine(str(R.string.eq_on_output, player.dspOutputName()), if (s.eqOn) Eq.label(s.preset.name) else str(R.string.state_off), s.eqOn, { player.updateDsp(s.copy(eqOn = it)) })
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(extra.joinToString(" · ").ifEmpty { if (s.active) str(R.string.eq_processed_not_bp) else "Bit-perfect" },
-                    fontSize = 12.sp, color = if (s.active) Nb.soft else Nb.good, modifier = Modifier.weight(1f))
-                TextAction(str(R.string.open_link), onOpen)
-            }
-            EqCurve(s.preset, s.eqOn, null, 90.dp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (Eq.BUILT_IN + player.userPresets).forEach { pr ->
-                    Chip(Eq.label(pr.name), small = true, on = s.base == pr.name) { player.updateDsp(s.copy(eqOn = true, preset = pr, base = pr.name)) }
-                }
-            }
-        }
-    }
-}

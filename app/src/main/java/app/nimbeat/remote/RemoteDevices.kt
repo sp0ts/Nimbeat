@@ -33,6 +33,10 @@ class RemoteDevices(private val context: Context) {
     var searching by mutableStateOf(false); private set
     var note by mutableStateOf<String?>(null); private set
 
+    /** Para las capturas de la hoja de Sonido: el estado de la búsqueda, sin buscar. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showSearchForTest(active: Boolean, problem: String? = null) { searching = active; note = problem }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cast by lazy { CastLink(context) }
     private val dlna = HashMap<String, String>()   // id → LOCATION

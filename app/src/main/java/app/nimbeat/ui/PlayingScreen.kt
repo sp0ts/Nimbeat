@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -83,6 +84,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
@@ -98,6 +100,7 @@ import app.nimbeat.library.Names
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.player.Player
 import app.nimbeat.ui.components.PlayerTabs
+import app.nimbeat.ui.components.PrimaryButton
 import app.nimbeat.ui.components.QualityStrip
 import app.nimbeat.ui.components.Transport as AmbientTransport
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +109,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Los paneles del reproductor (D-121): cambian lo de arriba sin mover los controles. */
-private enum class Panel { COVER, LYRICS, QUEUE, EQ }
+private enum class Panel { COVER, LYRICS, QUEUE }
 
 /**
  * Colores propios de Reproduciendo (`.player`): el fondo de la portada ([top], [side] y [base]: `--pt`, `--pt2` y
@@ -158,20 +161,20 @@ internal fun PlayerBackdrop(modifier: Modifier = Modifier) {
  */
 @Composable
 fun PlayingScreen(player: Player, library: Library, open: (Page) -> Unit, onSignalPath: () -> Unit, onOutputs: () -> Unit, onPicker: () -> Unit = onOutputs,
-                  onEqualizer: () -> Unit = {}, actions: SongActions? = null, onSources: () -> Unit = {},
+                  actions: SongActions? = null, onSources: () -> Unit = {},
                   onLyrics: (LyricsPage) -> Unit = {}, onClose: (() -> Unit)? = null) {
     val colors = playerColors()
     CompositionLocalProvider(LocalPlayerColors provides colors, LocalContentColor provides colors.ink) {
         val track = player.current
         if (track == null) NothingPlaying(player, library, actions, onSources, onClose)
-        else NowPlaying(player, library, track, open, onSignalPath, onPicker, onEqualizer, actions, onLyrics, onClose)
+        else NowPlaying(player, library, track, open, onSignalPath, onPicker, actions, onLyrics, onClose)
     }
 }
 
 @Composable
 private fun NowPlaying(
     player: Player, library: Library, track: Player.Track, open: (Page) -> Unit, onSignalPath: () -> Unit, onPicker: () -> Unit,
-    onEqualizer: () -> Unit, actions: SongActions?, onLyrics: (LyricsPage) -> Unit, onClose: (() -> Unit)?,
+    actions: SongActions?, onLyrics: (LyricsPage) -> Unit, onClose: (() -> Unit)?,
 ) {
     var panel by rememberSaveable { mutableStateOf(Panel.COVER) }
     var choosing by remember { mutableStateOf<Player.Track?>(null) }
@@ -203,7 +206,7 @@ private fun NowPlaying(
 
     val top: @Composable () -> Unit = { TopRow(player, library, open, track, onClose, onPicker, menuTitle, menu) }
     val stage: @Composable (Modifier) -> Unit = { m ->
-        Stage(player, library, track, panel, onEqualizer, onLyrics, lyricsOptions, queueActions, m)
+        Stage(player, library, track, panel, onLyrics, lyricsOptions, queueActions, m)
     }
     val bottom: @Composable () -> Unit = {
         val c = LocalPlayerColors.current
@@ -215,7 +218,7 @@ private fun NowPlaying(
         Transport(player)
         if (player.suspended && !player.parked) Text(stringResource(R.string.play_suspended), style = NbType.body.copy(fontSize = 12.sp),
             color = c.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        ActionRow(panel) { panel = if (panel == it) Panel.COVER else it }
+        ActionRow(panel, onSound = onPicker) { panel = if (panel == it) Panel.COVER else it }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 700.dp || maxWidth >= 600.dp && maxWidth > maxHeight
@@ -362,16 +365,15 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
     }
 }
 
-/** El área grande: portada (hasta 290), letras, cola o ecualizador. */
+/** El área grande: portada (hasta 290), letras o cola. */
 @Composable
-private fun Stage(player: Player, library: Library, track: Player.Track, panel: Panel, onEqualizer: () -> Unit, onLyrics: (LyricsPage) -> Unit,
+private fun Stage(player: Player, library: Library, track: Player.Track, panel: Panel, onLyrics: (LyricsPage) -> Unit,
                   lyricsOptions: MutableState<(() -> Unit)?>, queueActions: QueueActions, modifier: Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         when (panel) {
             Panel.COVER -> SwipeCover(player, track, Modifier.size(min(min(maxWidth, maxHeight), 290.dp)))
             Panel.LYRICS -> LyricsPanel(player, library, track, onLyrics, lyricsOptions)
             Panel.QUEUE -> QueuePanel(player, queueActions)
-            Panel.EQ -> EqQuickPanel(player, onEqualizer)
         }
     }
 }
@@ -447,13 +449,35 @@ private fun LikeButton(library: Library, trackId: Long) {
 internal val Like: androidx.compose.ui.graphics.Color get() = Nb.like
 
 /** Lo que pasa con el sonido, para el color de la salida y de los pasos: `.dot` del chip (`lvl()` del prototipo). */
-private fun levelColor(level: Player.Level?, stages: List<Player.Stage>): Color? = when {
-    level == null -> null
+private fun levelColor(level: Player.Level?, stages: List<Player.Stage>): Color? = level?.let {
+    when (soundTone(it, stages)) {
+        SoundTone.BAD -> Color(0xFFFF9E92)
+        SoundTone.WARN -> Color(0xFFF0B86E)
+        SoundTone.OK -> Color(0xFF6FD39B)
+    }
+}
+
+/** Verde, ámbar o rojo (`lvl()`): el mismo criterio en el punto del chip, la franja, la hoja de Sonido y la ruta. */
+internal enum class SoundTone { OK, WARN, BAD }
+
+internal fun soundTone(level: Player.Level, stages: List<Player.Stage>): SoundTone = when {
     level == Player.Level.RESAMPLED || level == Player.Level.RATE_MISMATCH || level == Player.Level.CLOCK_INVALID ||
-        stages.any { it.title == "Bluetooth" } -> Color(0xFFFF9E92)
+        stages.any { it.title == "Bluetooth" } -> SoundTone.BAD
     level == Player.Level.PROCESSED || level == Player.Level.DIGITAL_VOLUME || level == Player.Level.RESAMPLED_NIMBEAT ||
-        level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> Color(0xFFF0B86E)
-    else -> Color(0xFF6FD39B)
+        level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> SoundTone.WARN
+    else -> SoundTone.OK
+}
+
+/** Los niveles que aseguran que nada cambió; con los demás no se afirma. */
+private val UNCHANGED_LEVELS = setOf(Player.Level.PATH_BIT_PERFECT, Player.Level.REMOTE_ORIGINAL, Player.Level.REMOTE_PCM)
+
+/** La explicación bajo el nivel en la hoja de Sonido: solo lo que la app sabe de [path]. */
+internal fun soundSummary(player: Player, path: Player.Path): String {
+    val steps = path.stages.size + 1
+    if (path.level in UNCHANGED_LEVELS) return pathSummary(steps, path.level)
+    if (path.stages.any { it.title == "Bluetooth" }) return str(R.string.sound_bt_reencodes)
+    val changed = changedStages(player, path).size
+    return if (changed == 0) qty(R.plurals.steps, steps) else qty(R.plurals.sound_steps_change, changed, changed, qty(R.plurals.steps, steps))
 }
 
 private val PROCESSING_STAGES = setOf("ReplayGain", "Ecualizador", "Crossfeed", "Balance")
@@ -462,7 +486,7 @@ private val PROCESSING_STAGES = setOf("ReplayGain", "Ecualizador", "Crossfeed", 
  * Las etapas de la ruta que cambian el sonido (su número en el dibujo, contando la fuente como 0). Solo las que la app
  * sabe que actuaron: ante la duda, no se marca.
  */
-private fun changedStages(player: Player, path: Player.Path): Set<Int> {
+internal fun changedStages(player: Player, path: Player.Path): Set<Int> {
     val level = path.level
     val android = path.stages.indexOfFirst { it.title == "Android" }
     return path.stages.mapIndexedNotNull { i, s ->
@@ -487,7 +511,7 @@ private fun changedStages(player: Player, path: Player.Path): Set<Int> {
 private fun stripSummary(player: Player, path: Player.Path, changed: Set<Int>): String {
     val steps = path.stages.size + 1
     val level = path.level
-    if (level == Player.Level.PATH_BIT_PERFECT || level == Player.Level.REMOTE_ORIGINAL || level == Player.Level.REMOTE_PCM) return pathSummary(steps, level)
+    if (level in UNCHANGED_LEVELS) return pathSummary(steps, level)
     val marked = path.stages.filterIndexed { i, _ -> i + 1 in changed }.map { it.title }
     val processing = marked.filter { it in PROCESSING_STAGES }.map {
         when (it) { "Ecualizador" -> str(R.string.strip_eq); "Crossfeed" -> str(R.string.crossfeed); else -> it }
@@ -567,13 +591,13 @@ private fun LoadingStrip(track: Player.Track) {
     }
 }
 
-/** Letras · Cola · Sonido (`.prow`). Tocar de nuevo el activo vuelve a la portada. */
+/** Letras · Cola · Sonido (`.prow`). Tocar de nuevo el panel activo vuelve a la portada; Sonido abre su hoja (`SH.sound`). */
 @Composable
-private fun ActionRow(panel: Panel, onPanel: (Panel) -> Unit) {
+private fun ActionRow(panel: Panel, onSound: () -> Unit, onPanel: (Panel) -> Unit) {
     val c = LocalPlayerColors.current
     PlayerTabs(listOf(stringResource(R.string.panel_lyrics), stringResource(R.string.panel_queue), stringResource(R.string.sound)),
-        selected = when (panel) { Panel.LYRICS -> 0; Panel.QUEUE -> 1; Panel.EQ -> 2; else -> null },
-        onSelect = { i -> onPanel(when (i) { 0 -> Panel.LYRICS; 1 -> Panel.QUEUE; else -> Panel.EQ }) },
+        selected = when (panel) { Panel.LYRICS -> 0; Panel.QUEUE -> 1; else -> null },
+        onSelect = { i -> if (i == 2) onSound() else onPanel(if (i == 0) Panel.LYRICS else Panel.QUEUE) },
         icons = mapOf(0 to LineIcons.Lyrics, 1 to LineIcons.Queue, 2 to LineIcons.Eq), equalWidth = true,
         ink = c.ink, onInk = c.base, glass = c.glass, glassLine = c.glassLine)
 }
@@ -845,73 +869,160 @@ private fun QueueMenu(player: Player, t: Player.Track, title: String, artist: St
 
 // ---------------------------------------------------------------- ruta de señal (pantalla completa)
 
-/** La ruta de señal a pantalla completa (se abre con el chip de calidad, D-121). */
+/**
+ * La ruta de señal (`V.path`): cabecera, aviso del nivel, los pasos reales del archivo a la salida, el botón que
+ * corresponde al nivel y qué significan los niveles.
+ */
 @Composable
-fun SignalPathPage(player: Player, onBack: () -> Unit, onOutputs: () -> Unit) {
+fun SignalPathPage(player: Player, onBack: () -> Unit, onSound: () -> Unit) {
     val track = player.current
     val path = player.path
+    val sheets = LocalSheets.current
     var meanings by rememberSaveable { mutableStateOf(false) }
-    val steps = (if (track != null) listOf(Player.Stage("Fuente", origin(track))) else emptyList()) + path?.stages.orEmpty()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { SubpageHeader(documentTitle(), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(extraBottom = 16.dp)) {
+        // Sin separación entre la cabecera y el aviso, como en el prototipo.
+        item { SubpageHeader(stringResource(R.string.signal_path), onBack, subtitle = stringResource(R.string.signal_path_subtitle)) }
         if (path == null) {
-            item { Text(stringResource(R.string.signal_path_empty), color = Nb.soft, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp)) }
-        } else {
+            item { Text(stringResource(R.string.signal_path_empty), style = NbType.sub, modifier = Modifier.padding(top = 14.dp)) }
+        } else item {
             val level = path.level
-            val tint = level?.let { toneColor(it.tone) } ?: Nb.muted
-            val good = level?.tone == Player.Tone.GOOD
-            val bannerBg = if (good) Nb.okBg else tint.copy(alpha = .12f)
-            val stepBg = if (good) Nb.okBg else tint.copy(alpha = .14f)
-            item {
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bannerBg).padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(LineIcons.Check, null, tint = tint, modifier = Modifier.size(22.dp))
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(level?.label ?: stringResource(R.string.path_no_engine), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tint)
-                        val note = path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good)
-                            else pathSummary(steps.size, level)
-                        if (note.isNotBlank()) Text(note, fontSize = 13.sp, color = tint.copy(alpha = .82f), lineHeight = 18.sp)
-                    }
-                }
-            }
-            item {
+            val tone = level?.let { soundTone(it, path.stages) } ?: SoundTone.WARN
+            val source = if (track != null) listOf(Player.Stage("Fuente", origin(track))) else emptyList()
+            val steps = source + path.stages
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                LevelBanner(tone, level?.label ?: stringResource(R.string.path_no_engine),
+                    path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good) else pathSummary(steps.size, level))
+                val changed = changedStages(player, path)
                 Column {
                     steps.forEachIndexed { i, s ->
-                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                            Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.padding(top = 2.dp).size(26.dp).clip(CircleShape).background(stepBg), contentAlignment = Alignment.Center) {
-                                    Text("${i + 1}", fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint)
-                                }
-                                if (i < steps.lastIndex) Box(Modifier.width(2.dp).weight(1f).background(Nb.line))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f).padding(bottom = 18.dp)) {
-                                Text(stepName(s.title), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                                val processing = s.title == "Motor"
-                                Text(if (processing) processingMain(player) else s.detail, fontSize = 14.sp, color = Nb.text, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
-                                val note = if (processing) processingNote(player, s.detail) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
-                                if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
-                            }
-                        }
+                        // [changed] numera las etapas del motor desde 1 (la fuente es la 0), esté o no la fuente en la lista.
+                        PathStep(player, s, i + 1, stepState(player, path, s, i - source.size + 1 in changed), last = i == steps.lastIndex)
                     }
                 }
-            }
-            item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.surface).clickable(onClickLabel = stringResource(R.string.path_meaning_title)) { meanings = !meanings }.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.path_meaning_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                        Icon(if (meanings) LineIcons.Down else LineIcons.Chevron, null, tint = Nb.soft, modifier = Modifier.size(18.dp))
-                    }
-                    if (meanings) Text(stringResource(R.string.path_meaning_body), fontSize = 13.sp, color = Nb.soft, lineHeight = 19.sp, modifier = Modifier.padding(top = 8.dp))
+                if (level != Player.Level.PATH_BIT_PERFECT) {
+                    val changes = bitPerfectChanges(player)
+                    if (changes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PrimaryButton(stringResource(R.string.bp_title), { applyBitPerfect(player, sheets) }, Modifier.fillMaxWidth())
+                        // La advertencia del volumen va con el botón, a la vista.
+                        Text(bitPerfectText(changes) + " " + stringResource(R.string.bp_volume_note), style = NbType.secondary)
+                    } else if (tone != SoundTone.OK) PrimaryButton(stringResource(R.string.sound_choose_output), onSound, Modifier.fillMaxWidth())
                 }
+                LevelMeanings(meanings) { meanings = !meanings }
             }
         }
     }
 }
 
+/** Cómo se marca un paso: verde solo si se sabe que no cambió nada; «!» si cambió; neutro si no se puede saber. */
+private enum class StepState { KEEPS, UNKNOWN, CHANGES, ALTERS }
+
+private fun stepState(player: Player, path: Player.Path, s: Player.Stage, changed: Boolean): StepState {
+    val level = path.level
+    // La salida de este teléfono solo está confirmada con el DAC USB directo.
+    val outputUnknown = level != null && level !in UNCHANGED_LEVELS && (player.target != null || !player.deviceKey.startsWith("usb:") ||
+        level == Player.Level.BIT_PERFECT_REQUESTED || level == Player.Level.NO_RESAMPLING || path.stages.any { it.title == "Android" })
+    return when {
+        changed -> if (s.title == "Bluetooth" ||
+            (s.title == "Salida" || s.title == "Android") && level != null && soundTone(level, path.stages) == SoundTone.BAD) StepState.ALTERS
+        else StepState.CHANGES
+        level == null || s.title == "Equipo" || s.title == "Entre canciones" -> StepState.UNKNOWN
+        player.target != null && s.title == "Volumen" -> StepState.UNKNOWN
+        outputUnknown && (s.title == "Salida" || s.title == "Android" || s.title == "Volumen") -> StepState.UNKNOWN
+        else -> StepState.KEEPS
+    }
+}
+
+/** Un paso (`.step`): círculo de 28 con su número, la línea hasta el siguiente y sus textos. */
 @Composable
-private fun documentTitle(): String = stringResource(R.string.signal_path)
+private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepState, last: Boolean) {
+    val (fg, bg) = when (state) {
+        StepState.KEEPS -> Nb.good to Nb.okBg
+        StepState.UNKNOWN -> Nb.muted to Nb.line
+        StepState.CHANGES -> Nb.warn to Nb.warnBg
+        StepState.ALTERS -> Nb.danger to Nb.badBg
+    }
+    val line = Nb.line
+    val changedLabel = stringResource(R.string.path_step_changes)
+    Row(Modifier.fillMaxWidth().then(if (last) Modifier else Modifier.drawBehind {
+        drawRect(line, Offset(13.dp.toPx(), 26.dp.toPx()), Size(2.dp.toPx(), size.height - 24.dp.toPx()))
+    }).padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val marked = state == StepState.CHANGES || state == StepState.ALTERS
+        Box(Modifier.size(28.dp).clip(CircleShape).background(bg)
+            .then(if (marked) Modifier.semantics { contentDescription = changedLabel } else Modifier), contentAlignment = Alignment.Center) {
+            Text(if (marked) "!" else "$number", style = NbType.badge.copy(fontSize = 12.5.sp), color = fg,
+                modifier = if (marked) Modifier.clearAndSetSemantics { } else Modifier)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(stepName(s.title), style = NbType.optionTitle, color = Nb.ink)
+            val processing = s.title == "Motor"
+            val detail = NbType.body.copy(fontSize = 13.5.sp)
+            Text(if (processing) processingMain(player) else s.detail, style = detail, color = Nb.ink, modifier = Modifier.padding(top = 2.dp))
+            val note = if (processing) processingNote(player, s.detail) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
+            if (note.isNotBlank()) Text(note, style = detail, color = Nb.muted, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+/** «What do the levels mean?» (`details.card`): se abre y se cierra. */
+@Composable
+private fun LevelMeanings(open: Boolean, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    val ink = Nb.ink
+    val title = stringResource(R.string.path_meaning_title)
+    Column(Modifier.fillMaxWidth().clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+        .padding(horizontal = 15.dp, vertical = 13.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).clickable(role = Role.Button, onClickLabel = title, onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // El triángulo de `summary`: apunta a la derecha cerrado y hacia abajo abierto.
+            Canvas(Modifier.size(9.dp)) {
+                val w = size.width
+                val triangle = androidx.compose.ui.graphics.Path().apply {
+                    if (open) { moveTo(0f, w * 0.1f); lineTo(w, w * 0.1f); lineTo(w / 2, w * 0.95f) }
+                    else { moveTo(w * 0.1f, 0f); lineTo(w * 0.95f, w / 2); lineTo(w * 0.1f, w) }
+                    close()
+                }
+                drawPath(triangle, ink)
+            }
+            Text(title, style = NbType.body, fontWeight = FontWeight.Bold, color = ink)
+        }
+        if (open) Text(stringResource(R.string.path_meaning_body), style = NbType.sub, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/**
+ * El aviso del nivel (`.banner`): ícono, título y explicación en su color. [end] es «Path ›»; [below], lo que va debajo
+ * en el mismo aviso. Con [onClick] se abre la ruta al tocarlo (con [below], al tocar el título).
+ */
+@Composable
+internal fun LevelBanner(
+    tone: SoundTone, title: String, text: String, end: String? = null, onClick: (() -> Unit)? = null,
+    below: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val (fg, bg) = toneColors(tone)
+    val open = if (onClick == null) Modifier
+        else Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.open_signal_path), onClick = onClick)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(bg).then(if (below == null) open else Modifier)
+        .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().then(if (below != null) open else Modifier), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(if (tone == SoundTone.OK) LineIcons.Check else LineIcons.Info, null, tint = fg, modifier = Modifier.size(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = NbType.chip, color = fg)
+                if (text.isNotBlank()) Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Normal), color = fg)
+            }
+            if (end != null) Text(end, style = NbType.chip, color = fg)
+        }
+        below?.invoke(this)
+    }
+}
+
+/** El color del texto y del fondo de cada tono. */
+@Composable
+internal fun toneColors(tone: SoundTone): Pair<Color, Color> = when (tone) {
+    SoundTone.OK -> Nb.good to Nb.okBg
+    SoundTone.WARN -> Nb.warn to Nb.warnBg
+    SoundTone.BAD -> Nb.danger to Nb.badBg
+}
 
 private fun stageExplanation(title: String): Int? = when (title) {
     "Fuente" -> R.string.path_note_source
@@ -945,48 +1056,43 @@ private fun processingNote(player: Player, rate: String): String {
 }
 
 /**
- * stringResource(R.string.bp_title) (D-158): con un DAC USB, apaga lo que cambia la señal (ecualizador, crossfeed, balance,
+ * «Make it bit-perfect» (D-158): con un DAC USB en uso, apaga lo que cambia la señal (ecualizador, crossfeed, balance,
  * ReplayGain) y pide la salida exclusiva, con Deshacer. El modo de volumen no se toca: pasarlo a "solo el DAC" con un DAC
- * que no acepta volumen por USB dejaría la música al máximo.
+ * que no acepta volumen por USB dejaría la música al máximo. Devuelve lo que haría ahora (texto de cada cambio); vacío
+ * si no hay nada que hacer.
  */
-@Composable
-private fun BitPerfectCard(player: Player) {
-    var undo by remember { mutableStateOf<(() -> Unit)?>(null) }
+internal fun bitPerfectChanges(player: Player): List<Int> {
     val usb = player.target == null && player.localOutputs.any { it.key == player.deviceKey && it.kind == Player.LocalKind.USB && it.connected }
-    if (!usb) return
+    if (!usb || player.path?.level == Player.Level.PATH_BIT_PERFECT) return emptyList()
     val d = player.dsp
-    val changes = buildList {
-        if (d.eqActive) add(stringResource(R.string.bp_eq_off))
-        if (d.crossfeed > 0) add(stringResource(R.string.bp_crossfeed_off))
-        if (d.balance != 0.0) add(stringResource(R.string.bp_center_balance))
-        if (player.rgMode != Player.RgMode.OFF) add(stringResource(R.string.bp_rg_off))
-        if (player.output != Player.Output.EXCLUSIVE) add(stringResource(R.string.bp_exclusive))
+    return buildList {
+        if (d.eqActive) add(R.string.bp_this_eq)
+        if (d.crossfeed > 0) add(R.string.bp_this_crossfeed)
+        if (d.balance != 0.0) add(R.string.bp_this_balance)
+        if (player.rgMode != Player.RgMode.OFF) add(R.string.bp_this_rg)
+        if (player.output != Player.Output.EXCLUSIVE) add(R.string.bp_this_exclusive)
     }
-    val restore = undo
-    if (restore != null) {
-        NbCard(spacing = 6.dp) {
-            Text(stringResource(R.string.bp_done), fontSize = 13.sp, color = Nb.text)
-            Actions { TextAction(stringResource(R.string.undo), { restore(); undo = null }) }
-        }
-        return
-    }
-    if (changes.isEmpty() || player.path?.level == Player.Level.PATH_BIT_PERFECT) return
-    NbCard(spacing = 6.dp) {
-        Text(stringResource(R.string.bp_title), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-        changes.forEach { Text("· $it", fontSize = 13.sp, color = Nb.soft, lineHeight = 18.sp) }
-        Text(stringResource(R.string.bp_volume_note), fontSize = 12.sp, color = Nb.muted, lineHeight = 17.sp)
-        Actions {
-            TextAction(stringResource(R.string.apply), {
-                val before = Triple(d, player.rgMode, player.output)
-                player.updateDsp(d.copy(eqOn = false, crossfeed = 0, balance = 0.0))
-                if (player.rgMode != Player.RgMode.OFF) player.changeReplayGain(Player.RgMode.OFF)
-                player.selectOutput(Player.Output.EXCLUSIVE)
-                undo = {
-                    player.updateDsp(before.first)
-                    if (before.second != Player.RgMode.OFF) player.changeReplayGain(before.second)
-                    player.selectOutput(before.third)
-                }
-            })
+}
+
+/** «This turns off the equalizer, turns off crossfeed. You can undo it.» */
+internal fun bitPerfectText(changes: List<Int>): String = str(R.string.bp_this, changes.joinToString(", ") { str(it) })
+
+/** Aplica «Make it bit-perfect» y avisa abajo con «Deshacer», que repone lo que había. */
+internal fun applyBitPerfect(player: Player, sheets: Sheets) {
+    val d = player.dsp
+    val before = Triple(d, player.rgMode, player.output)
+    val dac = player.deviceKey
+    player.updateDsp(d.copy(eqOn = false, crossfeed = 0, balance = 0.0))
+    if (player.rgMode != Player.RgMode.OFF) player.changeReplayGain(Player.RgMode.OFF)
+    player.selectOutput(Player.Output.EXCLUSIVE)
+    // «Bit-perfect» solo si la ruta ya lo asegura.
+    val done = if (player.path?.level == Player.Level.PATH_BIT_PERFECT) R.string.sound_bp_now else R.string.sound_changes_applied
+    sheets.snack = Snack(str(done)) {
+        // Los ajustes son de ese DAC: si ya no está en uso, no se vuelcan en otra salida.
+        if (player.target == null && player.deviceKey == dac) {
+            player.updateDsp(before.first)
+            if (before.second != Player.RgMode.OFF) player.changeReplayGain(before.second)
+            player.selectOutput(before.third)
         }
     }
 }

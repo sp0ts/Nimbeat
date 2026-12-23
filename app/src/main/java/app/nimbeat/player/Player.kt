@@ -707,6 +707,26 @@ class Player(private val context: Context) {
         exclusiveVolume = 0.62f
     }
 
+    /**
+     * Para las capturas de la hoja de Sonido y la ruta: dónde suena (una salida de este teléfono, o un equipo de la red) y
+     * cómo se controla su volumen. Solo escribe estado observable; no abre salidas.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun showOutputForTest(
+        key: String = localKey, control: VolumeControl = volumeControl, mode: Output = output,
+        remote: RemoteDevice? = null, connectingTo: RemoteDevice? = null,
+    ) {
+        localKey = key
+        deviceKey = if (key.startsWith("usb:")) key else PHONE
+        dspKey = remote?.id ?: key
+        volumeControl = control
+        output = mode
+        androidVolume = 0.6f
+        remoteVolume = 0.4f
+        target = remote
+        connecting = connectingTo
+    }
+
     /** Para las capturas: el estado «abriendo la canción», que en un teléfono dura lo que tarde la copia. */
     @androidx.annotation.VisibleForTesting
     internal fun showBusyForTest(value: Boolean) { busy = value }

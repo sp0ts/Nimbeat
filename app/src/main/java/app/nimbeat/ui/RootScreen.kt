@@ -364,9 +364,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
                     is LyricsPage.Sync -> LyricsSyncPage(player, library, lp, onDone = nav::finishLyrics, onBack = { nav.back() })
-                    null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onOutputs = { nav.openSettings(SettingsPage.Outputs) })
+                    null -> tabState.SaveableStateProvider("playing") { if (nav.signalPath) SignalPathPage(player, onBack = nav::back, onSound = { nav.outputPicker = true })
                     // Reproduciendo es una capa (D-153): se cierra hacia donde se estaba.
-                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) }, onEqualizer = { nav.openSettings(SettingsPage.Equalizer) },
+                    else PlayingScreen(player, library, open = actions.open, onSignalPath = nav::showSignalPath, onOutputs = { nav.openSettings(SettingsPage.Outputs) },
                         actions = actions, onSources = { nav.openSettings(SettingsPage.Sources) },
                         onPicker = { nav.outputPicker = true }, onLyrics = nav::openLyrics, onClose = nav::back) }
                 }
@@ -401,19 +401,29 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 alpha = rise.value
                 translationY = (1f - rise.value) * 60.dp.toPx()
             } else Modifier)) {
-                if (overlay && nav.lyrics.isEmpty() && !nav.signalPath) PlayerBackdrop(Modifier.fillMaxSize())
+                // La ruta de señal va sobre el fondo liso del tema, sin el color de la portada (`V.path`).
+                if (overlay && nav.lyrics.isEmpty()) {
+                    if (nav.signalPath) Box(Modifier.fillMaxSize().background(Nb.bg)) else PlayerBackdrop(Modifier.fillMaxSize())
+                }
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !overlay) 104.dp else 0.dp)
                     .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
                     CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
                 }
             }
         }
+        // La hoja de Sonido es una hoja más (velo, Atrás, tableta); [Navigation.outputPicker] dice si está abierta.
+        if (nav.outputPicker) androidx.compose.runtime.DisposableEffect(Unit) {
+            val sheet: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+                SoundSheet(player,
+                    onSettings = { sheets.close(); nav.openSettings(SettingsPage.Outputs) },
+                    onSignalPath = { sheets.close(); nav.showSignalPath() },
+                    onEqualizer = { sheets.close(); nav.openSettings(SettingsPage.Equalizer) })
+            }
+            sheets.show(onClose = { nav.outputPicker = false }, sheet = sheet)
+            onDispose { sheets.dismiss(sheet) }
+        }
         SheetOverlay(sheets)
         SnackOverlay(sheets, player = nav.tab == MainTab.PLAYING)
-        if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
-            onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) },
-            onSignalPath = { nav.outputPicker = false; nav.showSignalPath() },
-            onEqualizer = { nav.outputPicker = false; nav.openSettings(SettingsPage.Equalizer) })
     }
     }
 }

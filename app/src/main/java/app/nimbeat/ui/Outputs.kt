@@ -14,6 +14,22 @@ import app.nimbeat.player.BtPlan
 import app.nimbeat.player.BtProfile
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Slider
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.style.TextAlign
+import app.nimbeat.player.Eq
+import app.nimbeat.ui.components.TextLink
+import app.nimbeat.ui.components.Toggle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -571,98 +587,259 @@ private fun AndroidVolumeSlider(player: Player) {
     Text(str(R.string.out_android_volume, Math.round(player.androidVolume * 100)), fontSize = 12.sp, color = Nb.soft)
 }
 
-// ---------------------------------------------------------------- Reproducir en (selector de salida, 4a, D-125)
+// ---------------------------------------------------------------- hoja de Sonido (`SH.sound`, D-153 y D-125)
 
 /**
- * str(R.string.play_on): las salidas del teléfono (altavoz, con cable, Bluetooth, DAC) y los equipos de la red. Se abre desde
- * Reproduciendo y el minirreproductor; al elegir, lo que suena sigue en el mismo punto en el destino nuevo.
+ * La hoja «Sonido»: el nivel de la ruta con lo que se puede hacer, dónde suena, el volumen de esa salida y el ecualizador y
+ * el crossfeed. Se abre desde el chip y el botón Sound de Reproduciendo y desde el minirreproductor. Se queda abierta al
+ * elegir salida; lo que suena sigue en el mismo punto.
  */
 @Composable
-internal fun OutputPicker(player: Player, onDismiss: () -> Unit, onSettings: () -> Unit,
-                          onSignalPath: (() -> Unit)? = null, onEqualizer: (() -> Unit)? = null) {
+internal fun SoundSheet(player: Player, onSettings: () -> Unit, onSignalPath: () -> Unit, onEqualizer: () -> Unit) {
     DisposableEffect(Unit) {
         player.remotes.watch()
         onDispose { player.remotes.unwatch() }
     }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = str(R.string.close), onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Nb.sheet)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding().heightIn(max = 650.dp).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 2.dp).width(36.dp).height(4.dp).background(Nb.line, RoundedCornerShape(2.dp)))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(str(R.string.sound), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
-                TextAction(str(R.string.sound_all_settings), onSettings, color = Nb.soft)
-            }
-            val level = player.path?.level
-            if (level != null) {
-                val tint = toneColor(level.tone)
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = .12f))
-                    .clickable(enabled = onSignalPath != null) { onSignalPath?.invoke() }.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(LineIcons.Check, null, tint = tint, modifier = Modifier.size(20.dp))
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(level.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = tint)
-                        val steps = player.path?.stages?.size?.let { it + 1 }
-                        if (steps != null) Text(pathSummary(steps, level), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+    val sheets = LocalSheets.current
+    val before = remember { player.message }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        SheetTitle(str(R.string.sound))
+        TextLink(str(R.string.sound_all_settings), onSettings, color = Nb.muted)
+    }
+    val path = player.path.takeIf { player.current != null }
+    if (path?.level != null) SoundLevel(player, path, path.level, onSignalPath)
+    // Un aviso que llega con la hoja abierta (p. ej. no se pudo conectar a un equipo) quedaría tapado: se dice aquí.
+    player.message?.takeIf { it != before }?.let { SheetNotice(it) }
+    SoundOutputs(player)
+    NetworkState(player)
+    SoundVolume(player)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
+    val dsp = player.dsp
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClickLabel = str(R.string.sound_open_equalizer), onClick = onEqualizer),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(LineIcons.Eq, null, tint = Nb.ink, modifier = Modifier.size(20.dp))
+        val balance = if (dsp.balance != 0.0) " · " + str(R.string.eq_balance_x, Player.balanceText(dsp.balance).lowercase()) else ""
+        OptionText(str(R.string.equalizer), Eq.label(dsp.preset.name) + balance, Modifier.weight(1f))
+        SheetToggle(dsp.eqOn, { player.updateDsp(dsp.copy(eqOn = it)) }, Modifier, str(R.string.equalizer))
+    }
+    // Apagado muestra la intensidad que se pondrá al encenderlo.
+    val set = { on: Boolean -> player.updateDsp(dsp.copy(crossfeed = if (on) CROSSFEED_ON else 0)) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = dsp.crossfeed > 0, role = Role.Switch, onValueChange = set),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(LineIcons.Volume, null, tint = Nb.ink, modifier = Modifier.size(20.dp))
+        OptionText(str(R.string.crossfeed), Eq.CROSSFEED.getOrElse(if (dsp.crossfeed > 0) dsp.crossfeed else CROSSFEED_ON) { "" }, Modifier.weight(1f))
+        SheetToggle(dsp.crossfeed > 0, set, Modifier.clearAndSetSemantics { }, null)
+    }
+}
+
+/** La intensidad de crossfeed que pone el interruptor de la hoja («Medium»). */
+private const val CROSSFEED_ON = 2
+
+/** Título y explicación de una fila de hoja (`.opt .tx`). */
+@Composable
+private fun OptionText(title: String, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = NbType.optionTitle, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(detail, style = NbType.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** El interruptor dentro de una fila: ocupa los 44 del CSS (su área táctil de 48 sobresale). */
+@Composable
+private fun SheetToggle(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, label: String?) {
+    Box(Modifier.width(44.dp).height(48.dp), contentAlignment = Alignment.Center) {
+        Toggle(checked, onChange, modifier.requiredSize(48.dp), label = label)
+    }
+}
+
+/**
+ * El aviso del nivel. Con un DAC USB y algo que cambia la señal ofrece «Make it bit-perfect»; si la salida altera el
+ * sonido y hay un DAC conectado sin usar, «Choose another output»; si no, «Path ›».
+ */
+@Composable
+private fun SoundLevel(player: Player, path: Player.Path, level: Player.Level, onSignalPath: () -> Unit) {
+    val sheets = LocalSheets.current
+    val tone = soundTone(level, path.stages)
+    val summary = soundSummary(player, path)
+    val changes = bitPerfectChanges(player)
+    val dac = player.localOutputs.firstOrNull {
+        it.kind == Player.LocalKind.USB && it.connected && (player.target != null || it.key != player.localKey)
+    }
+    val (fg, _) = toneColors(tone)
+    when {
+        changes.isNotEmpty() -> LevelBanner(tone, level.label, summary, onClick = onSignalPath) {
+            BannerButton(str(R.string.bp_title), fg) { applyBitPerfect(player, sheets) }
+            // Qué hará, que se puede deshacer y la advertencia del volumen, siempre a la vista.
+            Text(bitPerfectText(changes) + " " + str(R.string.bp_volume_note), style = NbType.secondary, color = fg)
+        }
+        tone == SoundTone.BAD && dac != null -> LevelBanner(tone, level.label, summary, onClick = onSignalPath) {
+            BannerButton(str(R.string.sound_choose_output), fg) { switchTo(player, sheets, dac.key) }
+        }
+        else -> LevelBanner(tone, level.label, summary, end = str(R.string.sound_path_link), onClick = onSignalPath)
+    }
+}
+
+/** «Choose another output»: pasa al DAC conectado, con «Deshacer» para volver a donde sonaba. */
+private fun switchTo(player: Player, sheets: Sheets, key: String) {
+    if (player.connecting != null) return
+    val remote = player.target
+    val local = player.localKey
+    player.selectLocal(key)
+    val name = player.localOutputs.firstOrNull { it.key == key }?.let { player.nameOf(it) }.orEmpty()
+    sheets.snack = Snack(str(R.string.sound_switched, name)) {
+        if (remote != null) player.selectTarget(remote) else player.selectLocal(local)
+    }
+}
+
+/** El botón dentro de un aviso (`.btn` con el color del aviso y el texto del color de la hoja). */
+@Composable
+private fun BannerButton(text: String, color: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(color, shape).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = NbType.button, color = Nb.sheet, textAlign = TextAlign.Center)
+    }
+}
+
+/** Un aviso del reproductor dentro de la hoja. */
+@Composable
+private fun SheetNotice(text: String) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(horizontal = 12.dp, vertical = 10.dp)
+        .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(LineIcons.Info, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+        Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Normal), color = Nb.ink, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Las salidas en una sola lista con círculo (`.opt[role=radio]`): el DAC solo si está conectado, y los equipos de la red. */
+@Composable
+private fun SoundOutputs(player: Player) {
+    val sheets = LocalSheets.current
+    Column(Modifier.fillMaxWidth()) {
+        sectionsOf(player).forEach { sec ->
+            sec.items.forEach items@{ i ->
+                val local = player.localOutputs.firstOrNull { it.key == i.key }
+                val net = sec.id == "net"
+                if (sec.id == "usb" && local?.connected != true) return@items
+                val detail = when {
+                    net || local?.connected == false -> i.detail
+                    local?.kind == Player.LocalKind.USB -> if (i.live) "${local.kind.label} · ${player.output.label}" else local.kind.label
+                    local?.kind == Player.LocalKind.SPEAKER -> str(R.string.sound_built_in)
+                    local?.kind == Player.LocalKind.BLUETOOTH -> listOfNotNull(local.kind.label,
+                        player.btPlaying?.takeIf { i.live }?.let { c ->
+                            listOfNotNull(c.name, BtCodecs.ldacName(c.specific1).takeIf { c.type == BtCodecs.LDAC }).joinToString(" ")
+                        }).joinToString(" · ")
+                    else -> local?.kind?.label ?: i.detail
+                }
+                val icon = if (local?.kind == Player.LocalKind.SPEAKER) LineIcons.Volume else i.icon
+                SoundOutput(icon, i.name, detail, on = i.live, busy = net && player.connecting?.id == i.key) {
+                    if (i.live || player.connecting != null) return@SoundOutput
+                    if (net) {
+                        remoteList(player).firstOrNull { it.id == i.key }?.let(player::selectTarget)
+                        sheets.snack = null   // el círculo de «conectando» ya lo dice
+                    } else {
+                        player.selectLocal(i.key)
+                        sheets.snack = if (player.playing && !player.paused) Snack(str(R.string.sound_playing_on, i.name)) else null
                     }
-                    if (onSignalPath != null) Text(str(R.string.sound_path_link), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = tint)
                 }
             }
-            sectionsOf(player).forEach { sec ->
-                val items = if (sec.id == "usb") sec.items.filter { i -> player.localOutputs.any { it.key == i.key && it.connected } } else sec.items
-                items.forEach { i ->
-                    val remote = sec.id == "net"
-                    val detail = if (!remote && i.live) "${sec.title} · ${player.output.label}" else i.detail
-                    PickerRow(i.icon, i.name, detail, on = i.live,
-                        busy = remote && player.connecting?.id == i.key) {
-                        if (remote) remoteList(player).firstOrNull { it.id == i.key }?.let(player::selectTarget) else player.selectLocal(i.key)
-                        onDismiss()
-                    }
-                }
-            }
-            NetworkLine(player)
-            val outName = liveOutput(player).first
-            if (outName.isNotBlank()) Text(str(R.string.sound_volume_note, outName), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.padding(start = 4.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
-            val dsp = player.dsp
-            app.nimbeat.ui.components.ListRow(str(R.string.equalizer), secondary = app.nimbeat.player.Eq.label(dsp.preset.name),
-                leading = { Icon(LineIcons.Eq, null, tint = Nb.soft, modifier = Modifier.size(20.dp)) },
-                trailing = { app.nimbeat.ui.components.Toggle(dsp.eqOn, { player.updateDsp(dsp.copy(eqOn = it)) }, label = str(R.string.equalizer)) },
-                onClick = onEqualizer)
-            app.nimbeat.ui.components.ListRow(str(R.string.crossfeed), secondary = app.nimbeat.player.Eq.CROSSFEED.getOrElse(dsp.crossfeed) { "" },
-                leading = { Icon(LineIcons.Speaker, null, tint = Nb.soft, modifier = Modifier.size(20.dp)) },
-                trailing = { app.nimbeat.ui.components.Toggle(dsp.crossfeed > 0, { player.updateDsp(dsp.copy(crossfeed = if (it) 2 else 0)) }, label = str(R.string.crossfeed)) })
         }
     }
 }
 
 @Composable
-private fun PickerRow(icon: ImageVector, name: String, detail: String, on: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+private fun SoundOutput(icon: ImageVector, name: String, detail: String, on: Boolean, busy: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(shape)
-            .clickable(role = Role.RadioButton, onClickLabel = str(R.string.play_on_x, name), onClick = onClick).semantics { selected = on }
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .clickable(role = Role.RadioButton, onClickLabel = str(R.string.play_on_x, name), onClick = onClick).semantics { selected = on },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, null, tint = if (on) Nb.text else Nb.soft, modifier = Modifier.size(20.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, tint = Nb.ink, modifier = Modifier.size(20.dp))
+        OptionText(name, detail, Modifier.weight(1f))
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Nb.ink, strokeWidth = 2.dp)
+        else Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) Nb.ink else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
+            if (on) Box(Modifier.size(11.dp).background(Nb.ink, CircleShape).semantics { contentDescription = str(R.string.selected) })
         }
-        when {
-            busy -> CircularProgressIndicator(Modifier.size(18.dp), color = Nb.accent, strokeWidth = 2.dp)
-            else -> Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) Nb.ink else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
-                if (on) Box(Modifier.size(11.dp).background(Nb.ink, CircleShape).semantics { contentDescription = str(R.string.selected) })
-            }
+    }
+}
+
+/**
+ * Lo que pasa con la búsqueda en la red cuando no hay equipos a la vista o algo falló, con «Buscar de nuevo». Con equipos
+ * en la lista no ocupa lugar: se vuelve a buscar al abrir la hoja y desde «All sound settings».
+ */
+@Composable
+private fun NetworkState(player: Player) {
+    val r = player.remotes
+    if (r.devices.isNotEmpty() && r.note == null) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (r.searching) CircularProgressIndicator(Modifier.size(18.dp), color = Nb.muted, strokeWidth = 2.dp)
+        else Icon(LineIcons.Cast, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
+        Text(if (r.searching) str(R.string.out_searching) else r.note ?: str(R.string.out_none_found), style = NbType.sub,
+            modifier = Modifier.weight(1f))
+        if (!r.searching) TextLink(str(R.string.out_search_again), { r.refresh() }, color = Nb.ink)
+    }
+}
+
+/**
+ * El volumen de donde suena: deslizador para Android, el volumen digital de Nimbeat o el equipo de la red; con el volumen en
+ * el DAC, solo el aviso de que se maneja ahí. Sin saberlo todavía (nada sonando en un DAC), nada.
+ */
+@Composable
+private fun SoundVolume(player: Player) {
+    val control = player.volumeControl
+    val usb = player.target == null && player.localOutputs.any { it.key == player.localKey && it.kind == Player.LocalKind.USB }
+    when {
+        player.target != null -> if (control == Player.VolumeControl.REMOTE) VolumeRow(player.remoteVolume, { player.setVolume(it) }, { player.commitVolume() })
+        !usb || control == Player.VolumeControl.ANDROID -> {
+            LaunchedEffect(player.localKey) { player.readAndroidVolume() }
+            VolumeRow(player.androidVolume, { player.changeAndroidVolume(it) }, {})
         }
+        control == Player.VolumeControl.HARDWARE -> VolumeNote(str(R.string.sound_volume_note, liveOutput(player).first), Nb.muted)
+        control == Player.VolumeControl.SOFTWARE -> Column {
+            VolumeRow(player.exclusiveVolume, { player.setVolume(it) }, { player.commitVolume() })
+            Text(player.volumeText(), style = NbType.secondary)
+        }
+        control == Player.VolumeControl.FIXED -> VolumeNote(player.volumeText(), Nb.warn)
+    }
+}
+
+@Composable
+private fun VolumeNote(text: String, color: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(LineIcons.Volume, null, tint = color, modifier = Modifier.size(18.dp))
+        Text(text, style = NbType.sub, color = color)
+    }
+}
+
+/** El deslizador de volumen (`input[type=range]`): pista de 8 y perilla de 16 en tinta, en una fila de 44. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VolumeRow(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    val label = str(R.string.volume)
+    val ink = Nb.ink
+    val track = Nb.line
+    val edge = Nb.muted
+    Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(LineIcons.Volume, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+        Slider(
+            value = value, onValueChange = onChange, onValueChangeFinished = onDone,
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+            thumb = { Box(Modifier.size(16.dp).background(ink, CircleShape)) },
+            track = { state ->
+                // La pista llega hasta los bordes: la de Material deja media perilla a cada lado.
+                Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                    val side = 8.dp.toPx()
+                    val full = size.width + side * 2
+                    val at = state.value.coerceIn(0f, 1f)
+                    val round = CornerRadius(size.height / 2)
+                    drawRoundRect(track, Offset(-side, 0f), Size(full, size.height), round)
+                    drawRoundRect(edge.copy(alpha = .45f), Offset(-side, 0f), Size(full, size.height), round, style = Stroke(1.dp.toPx()))
+                    drawRoundRect(ink, Offset(-side, 0f), Size(side + size.width * at, size.height), round)
+                }
+            },
+        )
     }
 }
 
