@@ -644,14 +644,15 @@ private fun PlaylistSongRow(
                 }
             }
         }
-        IconTap(LineIcons.More, str(R.string.more_options_x, item.title), {
+        // Una canción que no está en la biblioteca, en una playlist de solo lectura, no tiene nada que ofrecer.
+        if (found || !readOnly) IconTap(LineIcons.More, str(R.string.more_options_x, item.title), {
             val extra = if (readOnly) emptyList() else listOf(
                 SongMenuOptions.Extra(if (found) str(R.string.pl_change_link) else str(R.string.pl_search_library_ellipsis), LineIcons.Link, onClick = onLink),
                 SongMenuOptions.Extra(str(R.string.pl_remove_from), LineIcons.Trash, danger = true, onClick = onRemove),
             )
             val options = SongMenuOptions(extra = extra)
             if (item.trackId != null) actions.menu(item.trackId!!, options)
-            else if (extra.isNotEmpty()) sheets.show { MissingSongMenu(item.title, item.artist, options, sheets::close) }
+            else sheets.show { MissingSongMenu(item.title, item.artist, options, sheets::close) }
         }, tint = Nb.muted)
     }
 }

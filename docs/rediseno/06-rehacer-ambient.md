@@ -18,7 +18,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
 | 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
 | 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **aprobado por el usuario** el 2026-12-23 |
-| 3 | Álbum, artista, copias y menú de canción | **Siguiente** |
+| 3 | Álbum, artista, copias y menú de canción | En la dev45 (D-266); **falta la aprobación del usuario** |
 | 4 | Reproduciendo, cola y letras | |
 | 5 | Hoja Sound y ruta de señal | |
 | 6 | Search | |
@@ -52,7 +52,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 ## Diferencias anotadas para otros pasos
 
 - **2:** resueltas en la dev44.
-- **3:** portada del álbum grande y sin espacio entre número y título; artista grande y «ALBUMS» en mayúsculas. El menú de canción del prototipo es una hoja (referencia 36, `SH.menu`), no un desplegable, y trae «Go to artist», que la app ya tiene en otras pantallas. También son hojas las copias (40), la información, el menú del álbum y la imagen del artista (`SH.copies`, `SH.info`, `SH.amenu`, `SH.armenu`).
+- **3:** resueltas en la dev45.
 - **4:** portada mucho mayor que 290, tiempos en monoespaciada, corazón de color, ⋮ y × de más en la cola, letras sin tiempo por línea. `QualityStrip` se compone distinto.
 - **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
 - **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
@@ -74,12 +74,25 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 ## Notas del paso 2 para los siguientes
 
-- Library vive en `LibraryHome.kt`; `LibraryScreen.kt` conserva las páginas (álbum, artista, carpeta, listas) y `SongMenu`, el menú ⋮ único de una canción.
+- Library vive en `LibraryHome.kt`; `LibraryScreen.kt` conserva la página de carpeta y las listas antiguas.
 - Cuadrícula de portadas: `LibraryGridTile` y `tileTop`. Esqueleto: `SkeletonTile`.
-- Paso 3 y «See all» de Inicio: siguen usando `AlbumTile`, anterior al paso 1.
 - Paso 6: `CatalogAlbumTile` (Search y novedades de Catalogue) conserva el estilo antiguo.
 - En las capturas, un chip se toca con `chip()` (seleccionable), no con `tap()`: su texto puede repetirse en una portada («DSD») o en una fila (nombre de la fuente).
 - Sembrar con una sesión de Tidal guardada hace que la app sincronice al abrir y cambie los datos: se pone después de sembrar (`captureCatalogue`).
+
+## Notas del paso 3 para los siguientes
+
+- Páginas en `AlbumScreen.kt` y `ArtistScreen.kt`; hojas en `SongMenu.kt` y `SongInfoSheet.kt`.
+- Hojas: `LocalSheets.current.show { … }` y `close()`. `SheetOverlay` (en la raíz) pone el velo sobre toda la pantalla, la animación, Atrás y el formato de tableta. Dentro: `SheetTitle`, `SheetOption` y `SheetCardRow`. La hoja de filtro de Library y la de Sound todavía usan la suya (paso 5).
+- Avisos con «Undo»: `sheets.snack = Snack(texto, deshacer)`. En Reproduciendo no salen, porque ya tiene su propio aviso (paso 4: moverlo aquí, a 86 del borde).
+- El menú ⋮ de una canción: `actions.menu(id, SongMenuOptions(…))`. Reproduciendo (paso 4) y el catálogo de Tidal (paso 10) conservan el suyo.
+- Botones con ícono de 16: `iconSize = 16.dp` en `PrimaryButton` y `SecondaryButton`.
+- `SongLine` y `TrackLine` (Search, carpetas, *Liked*) conservan la fila antigua; `SongRowView` es la del prototipo.
+- En las capturas, el estado de carga se consigue ocupando los hilos de Room (`captureAlbum`).
+
+## Encontrado en lo ya aprobado (sin tocar)
+
+- **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. Falta que el usuario lo autorice.
 
 ## Pendiente de decidir
 
@@ -89,5 +102,3 @@ El usuario aprobó los pasos 1 y 2 sin responder estos puntos; mientras no diga 
 - **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
 - **Margen de los estantes de Inicio:** pegados al borde izquierdo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
-- **«Biblioteca» en la barra:** a 360 dp y en español, la píldora de la barra corta el texto («Bibliote»). Es de la base del paso 1; no se ha tocado.
-- **«See all» de Inicio:** sigue con `AlbumTile`, las tarjetas anteriores al paso 1. Si el paso 3 cambia `AlbumTile`, preguntar antes de cambiar «See all».
