@@ -19,7 +19,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
 | 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **aprobado por el usuario** el 2026-12-23 |
 | 3 | Álbum, artista, copias y menú de canción | Listo en la dev45 (D-266); **aprobado por el usuario** el 2026-12-23 |
-| 4 | Reproduciendo, cola y letras | |
+| 4 | Reproduciendo, cola y letras | Listo en la dev46 (D-267); falta que lo apruebe el usuario |
 | 5 | Hoja Sound y ruta de señal | |
 | 6 | Search | |
 | 7 | You, perfil e historial | |
@@ -53,7 +53,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - **2:** resueltas en la dev44.
 - **3:** resueltas en la dev45.
-- **4:** portada mucho mayor que 290, tiempos en monoespaciada, corazón de color, ⋮ y × de más en la cola, letras sin tiempo por línea. `QualityStrip` se compone distinto.
+- **4:** resueltas en la dev46.
 - **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
 - **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
 - **7:** falta «every option in view».
@@ -90,10 +90,27 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - `SongLine` y `TrackLine` (Search, carpetas, *Liked*) conservan la fila antigua; `SongRowView` es la del prototipo.
 - En las capturas, el estado de carga se consigue ocupando los hilos de Room (`captureAlbum`).
 
+## Notas del paso 4 para los siguientes
+
+- Reproduciendo en `PlayingScreen.kt`, letras en `LyricsScreens.kt`; franja, controles y fila de botones en `components/PlayerUi.kt`. Fondo y colores propios: `PlayerBackdrop`, `LocalPlayerColors`, `Nb.player` y `CoverColor.playerFor`.
+- Los avisos salen en `sheets.snack` también con Reproduciendo abierto (a 86 del borde). Si el aviso de abajo reemplaza a uno del reproductor, `player.clearMessage()`.
+- `ArtImage` no vuelve a leer la imagen si cambia la ruta en el mismo sitio: hasta que se corrija, hay que envolverla en `key(ruta)` (ver «Encontrado en lo ya aprobado»).
+- Paso 5: el chip de salida abre la hoja Sound actual (`OutputPicker`). El botón *Sound* sigue abriendo el ecualizador rápido, como antes; en el prototipo abre la hoja. Los preajustes también están en Sound › Ecualizador. `BitPerfectCard` y `SignalPathCard` parecen sin uso.
+- En las capturas, abrir Reproduciendo y esperar la portada con `waitArt`; «cargando» se fuerza con `player.showBusyForTest`.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
-- **Calidad de una descarga en inglés:** Reproduciendo (paso 4) y las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información ya usa `offlineNoteLabel`; hay que usarla también en esos pasos.
+- **Calidad de una descarga en inglés:** las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información y Reproduciendo (dev46) ya usan `offlineNoteLabel`; hay que usarla también ahí.
+- **Portada del minirreproductor (paso 4, visto en el código):** `ArtImage` (`LibraryScreen.kt`) no vuelve a leer la imagen si cambia la ruta en el mismo sitio, y el minirreproductor (`components/PlayerUi.kt`) la usa sin `key`. Si la canción cambia a otra con distinta portada mientras se mira otra pantalla, queda la portada anterior. Es parte de la base aprobada: **el trabajo está detenido antes del paso 5 hasta que el usuario decida**.
+
+## Encontrado fuera del paso 4 (sin tocar)
+
+- La búsqueda de letras dice «SINCRONIZADA» y «SIN TIEMPOS» con la app en inglés.
+- El origen de una letra en la biblioteca («Del archivo», «Tuya») está fijo en español.
+- Las descripciones de TalkBack de los controles de reproducción están fijas en inglés (ya era así).
+- CI: el paso de capturas puede terminar sin generar `capturas-fidelidad` (pasó en `d8c51fd`, probablemente por la caché de Gradle). `FidelityComponentShotsTest` no corre en el CI.
+- Las capturas de Inicio (orden de *Recently added*) y de Tidal en Library cambian entre corridas.
 
 ## Pendiente de decidir
 
@@ -102,4 +119,8 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Fondo sin nada en cola:** la app usa el color de reposo de la paleta; el prototipo mantiene el de la última portada.
 - **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
 - **Margen de los estantes de Inicio:** pegados al borde izquierdo.
+- **Cola (paso 4):** subir, bajar, quitar y elegir copia en las canciones que no se agregaron a mano quedan al mantener presionada la fila.
+- **«Clear» de la cola (paso 4):** quita solo lo agregado a mano, como el prototipo; vaciar todo lo que sigue está en el ⋮.
+- **Tamaño de las letras (paso 4):** 15/18 (grande 19/22); antes 22/26. El prototipo solo dibuja barras.
+- ***Mark as instrumental* (paso 4):** está en el prototipo, pero la app no tiene esa función.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
