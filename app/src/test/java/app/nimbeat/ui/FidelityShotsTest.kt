@@ -193,6 +193,9 @@ class FidelityShotsTest {
                 if (top >= view.top && found.boundsInRoot.bottom <= view.top + view.height * 0.6f) return true
                 (top - (view.top + view.height * 0.35f)).coerceIn(-view.height * 0.5f, view.height * 0.5f)
             } else if (down) view.height * 0.5f else -view.height * 0.5f
+            // Ya está donde se quería: algo más alto que ese espacio (una portada con su título) no cabe en él, y corregir
+            // menos de un par de píxeles lo movía arriba y abajo sin terminar nunca.
+            if (found != null && kotlin.math.abs(dy) < 3f) return true
             drag(dy)
             if (range.value() == before) {
                 if (found != null) return true   // no se puede mover más: queda donde está
