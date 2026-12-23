@@ -2,6 +2,7 @@ package app.nimbeat.ui
 
 import app.nimbeat.R
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.db.SourceKind
@@ -40,65 +42,29 @@ import app.nimbeat.library.db.SourceRow
 import app.nimbeat.library.scan.ScanState
 
 /**
- * Selector de bibliotecas (D-127): la unificada con su icono propio y, al lado, cada fuente con su cantidad
- * y el progreso del escaneo; al final, str(R.string.lt_add). Lo usan Inicio y Biblioteca.
+ * La fila de fuentes de la Biblioteca (`.chips`): «All» con el total y cada fuente con su punto de color y su cantidad (o
+ * el avance mientras se actualiza). Una fuente que falló va con borde discontinuo y «error»; el motivo lo dice el aviso.
  */
 @Composable
 internal fun LibraryTiles(
-    sources: List<SourceRow>, total: Int, selected: Long?, scans: Map<Long, ScanState>,
-    onSelect: (Long) -> Unit, onAdd: () -> Unit,
+    sources: List<SourceRow>, total: Int, selected: Long?, scans: Map<Long, ScanState>, onSelect: (Long) -> Unit,
+    modifier: Modifier = Modifier, state: ScrollState = rememberScrollState(), horizontal: Dp = 0.dp,
 ) {
-    // F6: pastillas del prototipo — vidrio con punto de color y cantidad; la elegida va en tinta. «Agregar» ya no vive
-    // aquí: queda en Sources y en el estado vacío (el parámetro onAdd se conserva por la firma existente).
-    app.nimbeat.ui.components.SourceChips {
+    app.nimbeat.ui.components.SourceChips(modifier, state, horizontal) {
         app.nimbeat.ui.components.Chip(str(R.string.lt_all), selected = selected == 0L, count = thousands(total), onClick = { onSelect(0) })
         sources.forEach { s ->
             val scan = scans[s.id]?.takeIf { it.running }
+            val broken = scan == null && s.lastError != null
             val count = when {
+                broken -> str(R.string.home_source_failed)
                 scan == null -> thousands(s.files)
                 scan.total > 0 -> "${scan.done * 100 / scan.total} %"
                 else -> "…"
             }
             app.nimbeat.ui.components.Chip(s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) }, selected = selected == s.id, count = count,
-                dotColor = Nb.sourceColor(s), onClick = { onSelect(s.id) })
+                dotColor = Nb.sourceColor(s), dashed = broken && selected != s.id, onClick = { onSelect(s.id) })
         }
     }
-}
-
-@Composable
-private fun SourceChip(
-    icon: ImageVector, tint: Color, name: String, count: String?, description: String, on: Boolean, scan: ScanState?,
-    dashed: Boolean = false, onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        Modifier.height(44.dp).clip(shape)
-            .background(if (on) Nb.selected else if (dashed) Color.Transparent else Nb.surface)
-            .border(1.dp, if (on) tint.copy(alpha = .6f) else Nb.line, shape)
-            .clickable(role = Role.Tab, onClickLabel = description, onClick = onClick)
-            .semantics { selected = on }
-            .padding(start = 12.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.text else Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp))
-        when {
-            // Escaneando: el avance en la misma pastilla.
-            scan != null -> Text(if (scan.total > 0) "${scan.done * 100 / scan.total} %" else "…", fontSize = 12.sp, fontFamily = Mono, color = tint, maxLines = 1)
-            count != null -> Text(count, fontSize = 12.sp, fontFamily = Mono, color = Nb.muted, maxLines = 1)
-        }
-    }
-}
-
-/** En la tarjeta: el tipo arriba ("Dropbox", "Teléfono", "Tidal") y la carpeta debajo, en hasta dos líneas, para que no se corte. */
-private fun tileTitle(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: kindName(s.kind)
-private fun tileFolder(s: SourceRow) = when (s.kind) {
-    SourceKind.DROPBOX -> s.name.substringAfter(" · ", "").substringAfterLast('/').ifEmpty { str(R.string.lt_all_dropbox) }
-    SourceKind.TIDAL -> str(R.string.lt_your_account)
-    in SourceKind.SERVERS -> s.name
-    in SourceKind.NETWORK -> s.name.substringBefore(" · ")
-    else -> s.name
 }
 
 /** Icono de cada tipo de fuente. */
@@ -128,23 +94,4 @@ internal enum class QualityFilter(@androidx.annotation.StringRes val label: Int)
         DSD -> dsd
         CD -> !dsd && rate in 1..48000 && bits in 1..16
     }
-}
-
-@Composable
-internal fun QualityFilters(quality: QualityFilter, offline: Boolean, onQuality: (QualityFilter) -> Unit, onOffline: () -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QualityFilter.entries.forEach { q -> Chip(androidx.compose.ui.res.stringResource(q.label), quality == q) { onQuality(q) } }
-        Chip(androidx.compose.ui.res.stringResource(app.nimbeat.R.string.lib_offline_title), offline, onOffline)
-    }
-}
-
-@Composable
-private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft, maxLines = 1,
-        // 44 dp de alto para tocar (E11): la pastilla visible queda igual y el resto es margen transparente.
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }
-            .padding(vertical = 7.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Nb.accent else Nb.surface)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-    )
 }

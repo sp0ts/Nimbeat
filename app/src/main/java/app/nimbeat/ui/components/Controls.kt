@@ -1,5 +1,8 @@
 package app.nimbeat.ui.components
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.nimbeat.R
 import app.nimbeat.ui.nbShadow
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +24,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -50,6 +55,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +81,7 @@ private val ButtonShape = RoundedCornerShape(22.dp)
 @Composable
 private fun ButtonSurface(
     text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, filled: Boolean, small: Boolean,
-    icon: ImageVector?, role: Role = Role.Button,
+    icon: ImageVector?, role: Role = Role.Button, iconSize: Dp = 18.dp,
 ) {
     val h = if (small) 40.dp else 44.dp
     val radius = if (small) 20.dp else 22.dp
@@ -91,7 +98,7 @@ private fun ButtonSurface(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = fg, modifier = Modifier.size(iconSize))
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = NbType.button.copy(fontSize = if (small) 13.5.sp else 14.5.sp), color = fg, maxLines = 1,
@@ -111,8 +118,10 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 
 /** Botón chico (`.btn.sm`): 40 de alto, radio 20, relleno 0×14, 13,5 ExtraBold. */
 @Composable
-fun SmallButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, filled: Boolean = true) =
-    ButtonSurface(text, onClick, modifier, enabled, filled = filled, small = true, icon = icon)
+fun SmallButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, filled: Boolean = true,
+    iconSize: Dp = 18.dp,
+) = ButtonSurface(text, onClick, modifier, enabled, filled = filled, small = true, icon = icon, iconSize = iconSize)
 
 /** Enlace de texto (`.lnk`): 13,5 Bold, altura táctil 44. */
 @Composable
@@ -135,7 +144,7 @@ fun TextLink(
 @Composable
 fun Chip(
     label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit = {}, count: String? = null,
-    dotColor: Color? = null, icon: ImageVector? = null, dashed: Boolean = false, enabled: Boolean = true,
+    dotColor: Color? = null, icon: ImageVector? = null, dashed: Boolean = false, enabled: Boolean = true, trailing: ImageVector? = null,
 ) {
     val shape = RoundedCornerShape(20.dp)
     val bg = if (selected) Nb.primary else if (dashed) Color.Transparent else Nb.glass
@@ -154,32 +163,85 @@ fun Chip(
             .semantics { this.selected = selected }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (dotColor != null) Box(Modifier.size(9.dp).background(dotColor, CircleShape))
+        // Con borde discontinuo el punto también lo es (`.chip.off .dot`): la fuente no está respondiendo.
+        if (dotColor != null) Box(Modifier.size(9.dp).then(if (dashed) Modifier.drawBehind {
+            drawCircle(color = fg, radius = (size.minDimension - 1.5.dp.toPx()) / 2, style = Stroke(
+                width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5.dp.toPx(), 2.dp.toPx()))))
+        } else Modifier.background(dotColor, CircleShape)))
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
         Text(label, style = NbType.chip, color = fg, maxLines = 1, softWrap = false)
         if (count != null) Text(count, style = NbType.chip.copy(fontWeight = FontWeight.Medium), color = fg.copy(alpha = .8f), maxLines = 1)
+        if (trailing != null) Icon(trailing, null, tint = fg, modifier = Modifier.size(14.dp))
     }
 }
 
-/** Fila horizontal desplazable de chips (`.chips`): separación 6 y relleno vertical 2. */
+/**
+ * Fila horizontal desplazable de chips (`.chips`): separación 6 y relleno vertical 2. [horizontal] es el margen de los
+ * lados dentro del desplazamiento, para las filas que llegan a los bordes de la pantalla.
+ */
 @Composable
-fun SourceChips(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+fun SourceChips(
+    modifier: Modifier = Modifier, state: ScrollState = rememberScrollState(), horizontal: Dp = 0.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(modifier.fillMaxWidth().horizontalScroll(state).padding(horizontal = horizontal, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
-/** Pestañas o segmentado en píldora (`.tabs`, `.seg`): contenedor 24, relleno 4, opciones de 40 y radio 20. */
+/**
+ * Pestañas o segmentado en píldora (`.tabs`, `.seg`): contenedor 24, relleno 4, opciones de 40 y radio 20. Cada opción
+ * mide su texto más [tabPadding] a cada lado y lo que sobra se reparte por igual (`flex: 1 0 auto`); si no entran, se
+ * desplazan.
+ */
 @Composable
-fun SegmentedPill(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun SegmentedPill(
+    options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, tabPadding: Dp = 12.dp,
+    textStyle: TextStyle = NbType.chip,
+) {
     val shape = RoundedCornerShape(24.dp)
-    Row(modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp).horizontalScroll(rememberScrollState())
-        .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(if (on) Nb.primary else Color.Transparent)
-                .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center) {
-                Text(label, style = NbType.chip, color = if (on) Nb.onPrimary else Nb.muted, maxLines = 1, softWrap = false)
+    BoxWithConstraints(modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp)) {
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        val scroll = rememberScrollState()
+        // Si las pestañas no caben (idiomas largos), la fila se desplaza sola hasta la elegida. Solo la fila: un
+        // «bringIntoView» también movería la lista que la contiene.
+        var chosen by remember { mutableStateOf(0 to 0) }
+        LaunchedEffect(chosen, scroll.maxValue, scroll.viewportSize) {
+            val (start, end) = chosen
+            if (scroll.maxValue > 0 && scroll.maxValue < Int.MAX_VALUE) when {
+                start < scroll.value -> scroll.animateScrollTo(start)
+                end > scroll.value + scroll.viewportSize -> scroll.animateScrollTo(end - scroll.viewportSize)
+            }
+        }
+        Layout(
+            modifier = Modifier.horizontalScroll(scroll).padding(4.dp),
+            content = {
+                options.forEachIndexed { i, label ->
+                    val on = i == selected
+                    Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Nb.primary else Color.Transparent)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }).padding(horizontal = tabPadding),
+                        contentAlignment = Alignment.Center) {
+                        Text(label, style = textStyle, color = if (on) Nb.onPrimary else Nb.muted, maxLines = 1, softWrap = false)
+                    }
+                }
+            },
+        ) { measurables, _ ->
+            val gap = 2.dp.roundToPx()
+            val height = 40.dp.roundToPx()
+            val natural = measurables.map { it.maxIntrinsicWidth(height) }
+            val gaps = gap * (measurables.size - 1).coerceAtLeast(0)
+            val spare = (width - 8.dp.roundToPx() - natural.sum() - gaps).coerceAtLeast(0)
+            val placeables = measurables.mapIndexed { i, m ->
+                val extra = spare / measurables.size + if (i < spare % measurables.size) 1 else 0
+                m.measure(Constraints.fixed(natural[i] + extra, height))
+            }
+            layout(placeables.sumOf { it.width } + gaps, height) {
+                // La elegida con los 4 de relleno a cada lado.
+                placeables.getOrNull(selected)?.let { p ->
+                    val start = placeables.take(selected).sumOf { it.width + gap }
+                    chosen = start to start + p.width + 8.dp.roundToPx()
+                }
+                var x = 0
+                placeables.forEach { it.place(x, 0); x += it.width + gap }
             }
         }
     }

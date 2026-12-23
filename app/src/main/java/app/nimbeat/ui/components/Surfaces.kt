@@ -151,10 +151,10 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
 
 /** Contenedor de 36 × 36 radio 12 con fondo `chip` para el ícono de una fila (`.ico`). */
 @Composable
-fun RowIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Nb.ink, label: String? = null) {
+fun RowIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Nb.ink, label: String? = null, iconSize: Dp = 20.dp) {
     Box(modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Nb.chip),
         contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -169,7 +169,7 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 fun ListRow(
     title: String, modifier: Modifier = Modifier, secondary: String? = null, active: Boolean = false,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
-    onClick: (() -> Unit)? = null, role: Role = Role.Button, minHeight: Dp = 56.dp,
+    onClick: (() -> Unit)? = null, role: Role = Role.Button, minHeight: Dp = 56.dp, secondaryLines: Int = 1,
 ) {
     val clickableModifier = if (onClick != null) Modifier.clickable(role = role, onClick = onClick) else Modifier
     Row(
@@ -181,7 +181,7 @@ fun ListRow(
             Text(title, style = NbType.rowTitle,
                 color = if (active) Nb.good else Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (secondary != null) Text(secondary, style = NbType.secondary,
-                color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Nb.muted, maxLines = secondaryLines, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
     }
@@ -211,6 +211,8 @@ enum class BannerTone { Ok, Warn, Bad }
 fun Banner(
     text: String, modifier: Modifier = Modifier, title: String? = null, tone: BannerTone = BannerTone.Warn,
     icon: ImageVector? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null,
+    /** Con una acción de texto largo, va debajo del mensaje en vez de a la derecha. */
+    stacked: Boolean = false,
 ) {
     val fg = when (tone) { BannerTone.Ok -> Nb.good; BannerTone.Warn -> Nb.warn; BannerTone.Bad -> Nb.danger }
     val bg = when (tone) { BannerTone.Ok -> Nb.okBg; BannerTone.Warn -> Nb.warnBg; BannerTone.Bad -> Nb.badBg }
@@ -220,8 +222,9 @@ fun Banner(
         Column(Modifier.weight(1f)) {
             if (title != null) Text(title, style = NbType.chip, color = fg)
             Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Normal), color = fg)
+            if (stacked && actionLabel != null && onAction != null) TextLink(actionLabel, onAction, color = fg)
         }
-        if (actionLabel != null && onAction != null) TextLink(actionLabel, onAction, Modifier.padding(horizontal = 6.dp), color = fg)
+        if (!stacked && actionLabel != null && onAction != null) TextLink(actionLabel, onAction, Modifier.padding(horizontal = 6.dp), color = fg)
     }
 }
 

@@ -166,6 +166,8 @@ class SongActions(
      */
     val playWith: (ids: List<Long>, start: Int, shuffle: Boolean, rule: app.nimbeat.library.CopyPolicy, pins: Map<Long, Long>, mode: app.nimbeat.library.CopyMode) -> Unit =
         { ids, start, shuffle, _, _, _ -> play(ids, start, shuffle) },
+    /** La canción de la biblioteca que está sonando, o null. */
+    val playing: () -> Long? = { null },
 )
 
 /** Un pedido de otra pantalla para abrir Biblioteca en una vista concreta (D-159, H-4). Se consume al llegar. */
@@ -175,12 +177,6 @@ internal object LibraryJump {
 }
 
 internal val LocalTidalLibrary = compositionLocalOf<Library?> { null }
-
-private enum class Tab(@androidx.annotation.StringRes val label: Int) { ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), PLAYLISTS(R.string.lib_playlists), FOLDERS(R.string.lib_folders) }
-
-private enum class AlbumSort(@androidx.annotation.StringRes val label: Int) { ARTIST(R.string.sort_artist), TITLE(R.string.sort_title), YEAR(R.string.sort_year), ADDED(R.string.sort_added_albums) }
-private enum class SongSort(@androidx.annotation.StringRes val label: Int) { TITLE(R.string.sort_title), ARTIST(R.string.sort_artist), ALBUM(R.string.sort_album), ADDED(R.string.sort_added_songs) }
-private enum class ArtistSort(@androidx.annotation.StringRes val label: Int) { NAME(R.string.sort_name), TRACKS(R.string.sort_most_songs) }
 
 /** Las páginas de la biblioteca: muestra la de arriba de la pila; "atrás" lo resuelve la navegación (D-134). */
 @Composable
@@ -212,296 +208,6 @@ private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongAc
     }
 }
 
-@Composable
-internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
-    var tab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
-    var albumSort by rememberSaveable { mutableStateOf(AlbumSort.ARTIST) }
-    var songSort by rememberSaveable { mutableStateOf(SongSort.ARTIST) }
-    var artistSort by rememberSaveable { mutableStateOf(ArtistSort.NAME) }
-    var onlyOffline by rememberSaveable { mutableStateOf(false) }
-    var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
-    var tidalCatalogView by rememberSaveable { mutableStateOf(false) }
-    var showFilters by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(showFilters) { RootModal.open = showFilters }
-    DisposableEffect(Unit) { onDispose { RootModal.open = false } }
-    LaunchedEffect(LibraryJump.view) {
-        when (LibraryJump.view) {
-            LibraryJump.ADDED -> { tab = Tab.ALBUMS; albumSort = AlbumSort.ADDED; tidalCatalogView = false }
-        }
-        LibraryJump.view = null
-    }
-
-    val sources by remember { library.dao.sourceRows() }.collectAsState(null)
-    val known = sources ?: return   // todavía cargando: no se muestra "vacía" un instante
-    val src = ui.librarySource.takeIf { id -> known.any { it.id == id } } ?: 0L
-    val count by remember { library.dao.trackCount() }.collectAsState(0)
-    val albums by remember(src) { library.dao.albumsIn(src) }.collectAsState(emptyList())
-    val artists by remember(src, ui.artistsPerTrack) { library.dao.artistsIn(ui.artistsPerTrack, src) }.collectAsState(emptyList())
-    val songs by remember(src, tab) { if (tab == Tab.SONGS) library.dao.songsIn(src) else flowOf(emptyList()) }.collectAsState(emptyList())
-    val folders by remember(src, tab) { if (tab == Tab.FOLDERS && src != 0L) library.dao.folders(src) else flowOf(emptyList()) }.collectAsState(emptyList())
-    val playlistRows by remember(tab) { if (tab == Tab.PLAYLISTS) library.playlists.all() else flowOf(emptyList()) }.collectAsState(emptyList())
-    val liked by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.likedSongs(0) else flowOf(emptyList()) }.collectAsState(emptyList())
-    val playlistArts by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.playlistArts().map(::groupArts) else flowOf(emptyMap()) }.collectAsState(emptyMap())
-    val importState by library.playlists.state.collectAsState()
-    var newPlaylist by remember { mutableStateOf(false) }
-    val uiScope = rememberCoroutineScope()
-    val scans by library.scans.collectAsState()
-    val regrouping by library.regrouping.collectAsState()
-    val online = rememberOnline()
-    val scanning = scans.entries.firstOrNull { it.value.running }
-    val tidalShown = known.firstOrNull { it.id == src }?.kind == SourceKind.TIDAL
-    val catalog = rememberTidalCatalog(library, tidalShown && tidalCatalogView)
-
-    val shownAlbums = remember(albums, albumSort, onlyOffline, quality) {
-        albums.filter { (!onlyOffline || it.offlineTracks >= it.tracks) && quality.accepts(it.rate, it.bits, it.dsd) }
-            .let { list ->
-                when (albumSort) {
-                    AlbumSort.ARTIST -> list
-                    AlbumSort.TITLE -> list.sortedBy { it.title.lowercase(Locale.ROOT) }
-                    AlbumSort.YEAR -> list.sortedWith(compareByDescending<AlbumRow> { it.year }.thenBy { it.title.lowercase(Locale.ROOT) })
-                    AlbumSort.ADDED -> list.sortedByDescending { it.addedAt }
-                }
-            }
-    }
-    val artByAlbum = remember(albums) { albums.associate { it.id to it.artPath } }
-    val kindsByAlbum = remember(albums) { albums.associate { a ->
-        a.id to ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }.map { kindColor(it) }
-    } }
-    val shownSongs = remember(songs, songSort, onlyOffline, quality) {
-        songs.filter { (!onlyOffline || it.available) && quality.accepts(it.rate, it.bits, it.dsd) }.let { list ->
-            when (songSort) {
-                SongSort.TITLE -> list
-                SongSort.ARTIST -> list.sortedWith(compareBy<SongRow> { it.artist.lowercase(Locale.ROOT) }.thenBy { it.album.lowercase(Locale.ROOT) }.thenBy { it.disc }.thenBy { it.number })
-                SongSort.ALBUM -> list.sortedWith(compareBy<SongRow> { it.album.lowercase(Locale.ROOT) }.thenBy { it.disc }.thenBy { it.number })
-                SongSort.ADDED -> list.sortedByDescending { it.addedAt }
-            }
-        }
-    }
-    val shownArtists = remember(artists, artistSort) { if (artistSort == ArtistSort.TRACKS) artists.sortedByDescending { it.tracks } else artists }
-    val filterActive = quality != QualityFilter.ALL || onlyOffline || when (tab) {
-        Tab.ALBUMS -> albumSort != AlbumSort.ARTIST
-        Tab.SONGS -> songSort != SongSort.ARTIST
-        Tab.ARTISTS -> artistSort != ArtistSort.NAME
-        else -> false
-    }
-
-    if (newPlaylist) NameDialog(stringResource(R.string.new_playlist), "", stringResource(R.string.create), { name ->
-        newPlaylist = false
-        uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) }
-    }, { newPlaylist = false })
-    // Desplazamiento rápido con letra (D-160) según el orden elegido; sin orden alfabético no aparece.
-    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    val scrollLabels: List<String> = when {
-        tidalShown && tidalCatalogView -> emptyList()
-        tab == Tab.ALBUMS -> when (albumSort) {
-            AlbumSort.ARTIST -> shownAlbums.map { it.artist }
-            AlbumSort.TITLE -> shownAlbums.map { it.title }
-            AlbumSort.YEAR -> shownAlbums.map { if (it.year > 0) it.year.toString() else "#" }
-            AlbumSort.ADDED -> emptyList()
-        }
-        tab == Tab.ARTISTS && artistSort == ArtistSort.NAME -> shownArtists.map { it.name }
-        tab == Tab.SONGS -> when (songSort) {
-            SongSort.TITLE -> shownSongs.map { it.title }
-            SongSort.ARTIST -> shownSongs.map { it.artist }
-            SongSort.ALBUM -> shownSongs.map { it.album }
-            SongSort.ADDED -> emptyList()
-        }
-        else -> emptyList()
-    }
-    Box(Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Adaptive(150.dp),
-            contentPadding = screenPadding(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                val shownCount = if (src == 0L) count else known.firstOrNull { it.id == src }?.files ?: count
-                val subtitle = pluralStringResource(R.plurals.songs, shownCount, thousands(shownCount)) +
-                    if (src == 0L) " " + pluralStringResource(R.plurals.lib_header_from_sources, known.size, known.size) else ""
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.tab_library), style = NbType.screenTitle, color = Nb.text,
-                            modifier = Modifier.semantics { heading() }.cssLineBox(NbType.screenTitle))
-                        Text(subtitle, style = NbType.sub.tabular())
-                    }
-                    IconButton44(LineIcons.Filter, stringResource(if (filterActive) R.string.lib_filters_on else R.string.lib_filter_sort),
-                        { showFilters = true }, badge = filterActive)
-                }
-            }
-            if (known.isNotEmpty()) {
-                full { LibrarySelector(known, count, src, scans, false, { ui.selectLibrary(it) }, onSources) }   // fila de fuentes siempre (D-157)
-            }
-            if (tidalShown) {
-                full { TidalLibraryCard(library, tidalCatalogView, { tidalCatalogView = it }, onTidalSettings) }
-                if (tidalCatalogView) {
-                    tidalCatalog(library, catalog, actions)
-                    return@LazyVerticalGrid
-                }
-            }
-
-            // Estados: escaneando, reagrupando, sin conexión, errores (3b).
-            scanning?.let { (id, st) -> full { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
-            if (regrouping) full { Banner(stringResource(R.string.lib_regrouping), Nb.accent) }
-            val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
-            if (!online && cloudShown) full {
-                NbCard(spacing = 8.dp, padding = 14.dp) {
-                    Text(stringResource(R.string.lib_offline_title), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Nb.text)
-                    Text(stringResource(R.string.lib_offline_body), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                    if (!onlyOffline) Actions { TextAction(stringResource(R.string.lib_only_available), { onlyOffline = true }) }
-                }
-            }
-            known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
-                full {
-                    NbCard(spacing = 6.dp, padding = 14.dp) {
-                        Text(stringResource(R.string.lib_source_failed, s.name), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.danger)
-                        Text(s.lastError.orEmpty(), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                        Actions {
-                            TextAction(stringResource(R.string.retry), { library.scan(s.id) })
-                            TextAction(stringResource(R.string.sources), onSources)
-                        }
-                    }
-                }
-            }
-
-            if (known.isEmpty()) {
-                full { EmptyCard(stringResource(R.string.lib_empty_title), stringResource(R.string.lib_empty_body), stringResource(R.string.add_music), onSources) }
-                return@LazyVerticalGrid
-            }
-            if (count == 0 && scanning == null) {
-                full { EmptyCard(stringResource(R.string.lib_no_songs_title), stringResource(R.string.lib_no_songs_body), stringResource(R.string.lib_see_sources), onSources) }
-                return@LazyVerticalGrid
-            }
-            item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) {
-                SegmentedPill(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] })
-            }
-            when (tab) {
-                Tab.ALBUMS -> {
-                    if (shownAlbums.isEmpty()) full { NoneText(stringResource(if (scanning != null) R.string.lib_albums_loading else R.string.lib_no_albums_filter)) }
-                    items(shownAlbums, key = { it.id }) { a -> AlbumTile(a) { actions.open(Page.Album(a.id)) } }
-                }
-                Tab.ARTISTS -> {
-                    items(shownArtists, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { a -> ArtistRowView(a) { actions.open(Page.Artist(a.id, a.name)) } }
-                }
-                Tab.SONGS -> {
-                    if (shownSongs.isNotEmpty()) full {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PrimaryButton(stringResource(R.string.play_all), { actions.play(shownSongs.map { it.id }, 0, false) },
-                                icon = TransportIcons.Play)
-                            SecondaryButton(stringResource(R.string.shuffle), { actions.play(shownSongs.map { it.id }, 0, true) },
-                                icon = LineIcons.Shuffle)
-                            Spacer(Modifier.weight(1f))
-                            Text(str(R.string.lib_by_x, stringResource(SongSort.entries[songSort.ordinal].label).lowercase()),
-                                style = NbType.secondary, color = Nb.muted)
-                        }
-                    }
-                    items(shownSongs.size, key = { shownSongs[it].id }, span = { GridItemSpan(maxLineSpan) }) { i ->
-                        val ids = remember(shownSongs) { shownSongs.map { it.id } }
-                        SongLine(shownSongs[i], showAlbum = true, actions = actions, artPath = artByAlbum[shownSongs[i].albumId],
-                            copyColors = kindsByAlbum[shownSongs[i].albumId].orEmpty()) {
-                            actions.play(ids, i, false)
-                        }
-                    }
-                }
-                Tab.PLAYLISTS -> playlistsTab(playlistRows, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
-                    onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState,
-                    likedArts = liked.mapNotNull { artByAlbum[it.albumId] }.distinct().take(4))
-                Tab.FOLDERS -> {
-                    if (src == 0L) {
-                        full {
-                            GlassGroup {
-                                known.forEachIndexed { index, s ->
-                                    if (index > 0) GroupDivider()
-                                    val hasFolders = !hasNoFolders(s.kind)
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                        .clickable(enabled = hasFolders) { actions.open(Page.Folder(s.id, "", s.name)) }
-                                        .padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        RowIcon(if (hasFolders) LineIcons.Folder else LineIcons.Info, tint = Nb.ink)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) },
-                                                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            val detail = when {
-                                                !hasFolders -> str(R.string.lib_no_folders_short)
-                                                s.kind == SourceKind.LOCAL -> "Internal storage › " + s.root.substringAfterLast(':').ifEmpty { s.root }
-                                                s.kind == SourceKind.DROPBOX -> listOf(s.account, s.root).filter { it.isNotBlank() }.joinToString(" · ")
-                                                else -> s.root.ifBlank { s.name }
-                                            }
-                                            Text(detail, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        if (hasFolders) Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    } else if (tidalShown) {
-                        full { NoneText(stringResource(R.string.lib_no_folders_tidal)) }
-                    } else if (known.firstOrNull { it.id == src }?.kind in SourceKind.SERVERS) {
-                        full { NoneText(stringResource(R.string.lib_no_folders_server)) }
-                    } else {
-                        val children = childFolders(folders, "")
-                        items(children, key = { "f${it.first}" }, span = { GridItemSpan(maxLineSpan) }) { (path, files) ->
-                            val source = known.firstOrNull { it.id == src }
-                            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = source?.let { Nb.sourceColor(it) } ?: Nb.muted) {
-                                actions.open(Page.Folder(src, path, path.substringAfterLast('/')))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Cabecera fija (L-1): al pasar las pestañas, quedan arriba con el título reducido.
-        val hasTabs = count > 0 || scanning != null
-        val pinned by rememberPinned(grid, anchor = "tabs", top = "title")
-        AnimatedVisibility(
-            visible = hasTabs && pinned && !(tidalShown && tidalCatalogView),
-            enter = fadeIn(tween(150)), exit = fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            val where = known.firstOrNull { it.id == src }
-            Column(
-                Modifier.fillMaxWidth().background(Nb.surface.copy(alpha = 0.96f)).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    listOfNotNull(stringResource(R.string.tab_library), where?.name, thousands(if (where == null) count else where.files)).joinToString(" · "),
-                    fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Segmented(Tab.entries.map { stringResource(it.label) }, tab.ordinal, { tab = Tab.entries[it] })
-            }
-        }
-        FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd).padding(bottom = anchoredBottomSpace()))
-        if (showFilters) {
-            BackHandler { showFilters = false }
-            Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showFilters = false }))
-            LibraryFilterSheet(
-                quality = quality, onQuality = { quality = it }, onlyOffline = onlyOffline, onOffline = { onlyOffline = it },
-                tab = tab, albumSort = albumSort, onAlbumSort = { albumSort = it }, songSort = songSort, onSongSort = { songSort = it },
-                artistSort = artistSort, onArtistSort = { artistSort = it }, onDismiss = { showFilters = false },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-    }
-}
-
-/**
- * Verdadero cuando el elemento [anchor] ya pasó por arriba de la lista. Si no está a la vista, se decide por [top]:
- * con el título visible la lista está arriba; sin él, ya se bajó (también tras un salto del desplazamiento rápido).
- */
-@Composable
-internal fun rememberPinned(grid: LazyGridState, anchor: Any, top: Any) = remember(grid) {
-    derivedStateOf {
-        val v = grid.layoutInfo.visibleItemsInfo
-        val a = v.firstOrNull { it.key == anchor }
-        if (a != null) a.offset.y < 0 else v.isNotEmpty() && v.none { it.key == top }
-    }
-}
-
-private fun LazyGridScope.full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
-
 internal fun hiRes(rate: Int, bits: Int, dsd: Boolean) = dsd || rate > 48000 || bits > 16
 
 /** "24/96", "16/44,1", "DSD"; vacío si no se sabe. */
@@ -521,162 +227,6 @@ internal fun childFolders(all: List<app.nimbeat.library.db.FolderCount>, path: S
         out[child] = (out[child] ?: 0) + f.files
     }
     return out.entries.map { it.key to it.value }.sortedBy { it.first.lowercase(Locale.ROOT) }
-}
-
-// ---------------------------------------------------------------- selector, barras y estados
-
-/** D-105: una fila de botones (por defecto) o un menú desplegable agrupado por tipo. */
-@Composable
-private fun LibrarySelector(
-    sources: List<SourceRow>, total: Int, selected: Long, scans: Map<Long, ScanState>, menu: Boolean,
-    onSelect: (Long) -> Unit, onAdd: () -> Unit,
-) {
-    if (!menu) {
-        LibraryTiles(sources, total, selected, scans, onSelect, onAdd)
-        return
-    }
-    var open by remember { mutableStateOf(false) }
-    val current = sources.firstOrNull { it.id == selected }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(20.dp)).background(Nb.surface2).clickable(onClickLabel = str(R.string.lib_choose)) { open = true }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            current?.let { KindDot(it.kind) }
-            Text(current?.let(::libraryName) ?: str(R.string.lib_unified), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
-        }
-        DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
-            DropdownMenuItem({ Text(str(R.string.lib_unified), color = Nb.text) }, { open = false; onSelect(0) })
-            val own = sources.filter { it.kind in SourceKind.SERVERS || it.kind in SourceKind.NETWORK }
-            val groups = listOf(str(R.string.lib_group_cloud) to sources.filter { it.kind != SourceKind.LOCAL && it !in own }, str(R.string.lib_group_network) to own,
-                str(R.string.lib_group_phone) to sources.filter { it.kind == SourceKind.LOCAL })
-            groups.filter { it.second.isNotEmpty() }.forEach { (label, list) ->
-                Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Nb.muted, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
-                list.forEach { s -> DropdownMenuItem({ Text(libraryName(s), color = Nb.text) }, { open = false; onSelect(s.id) }, leadingIcon = { KindDot(s.kind) }) }
-            }
-        }
-    }
-}
-
-
-/** Resumen de la biblioteca elegida (D-127): nombre, cantidades y estado de la fuente. */
-@Composable
-private fun LibrarySummary(source: SourceRow?, songs: Int, albums: Int, artists: Int, sources: Int) {
-    // Una línea en vez de una tarjeta (D-160): las pastillas de arriba ya dicen qué fuente es; aquí, cuánto y dónde.
-    val counts = pluralStringResource(if (source == null) R.plurals.songs else R.plurals.files, songs, thousands(songs)) + " · " +
-        pluralStringResource(R.plurals.albums, albums, thousands(albums)) + " · " + pluralStringResource(R.plurals.artists, artists, thousands(artists))
-    val where = when {
-        source == null -> if (sources == 1) stringResource(R.string.lib_one_source) else stringResource(R.string.lib_merges_sources, sources)
-        source.kind == SourceKind.LOCAL -> stringResource(R.string.lib_on_phone, source.root.substringAfterLast(':').ifEmpty { source.root })
-        source.kind == SourceKind.TIDAL -> stringResource(R.string.lib_tidal_account)
-        source.kind in SourceKind.SERVERS -> kindName(source.kind) + " · " + source.root.substringAfter("://")
-        source.kind in SourceKind.NETWORK -> stringResource(R.string.lib_on_network, source.root)
-        else -> stringResource(R.string.lib_in_cloud, source.root.ifEmpty { "/" })
-    }
-    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(counts, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(where, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LibraryFilterSheet(
-    quality: QualityFilter, onQuality: (QualityFilter) -> Unit, onlyOffline: Boolean, onOffline: (Boolean) -> Unit,
-    tab: Tab, albumSort: AlbumSort, onAlbumSort: (AlbumSort) -> Unit, songSort: SongSort, onSongSort: (SongSort) -> Unit,
-    artistSort: ArtistSort, onArtistSort: (ArtistSort) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier,
-) {
-    SheetSurface(modifier.clickable(onClick = {})) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(str(R.string.lib_filter_sort), style = NbType.cardTitle, color = Nb.text, modifier = Modifier.weight(1f))
-        }
-        Text(str(R.string.lib_quality_header).uppercase(), style = NbType.overline, color = Nb.muted)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            QualityFilter.entries.forEach { q ->
-                app.nimbeat.ui.components.Chip(str(q.label), selected = quality == q, onClick = { onQuality(q) })
-            }
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(str(R.string.lib_offline_only), style = NbType.rowTitle, color = Nb.text)
-                Text(str(R.string.lib_offline_only_detail), style = NbType.secondary, color = Nb.muted)
-            }
-            Toggle(onlyOffline, onOffline, label = str(R.string.lib_offline_only))
-        }
-        when (tab) {
-            Tab.ALBUMS -> {
-                Text(str(R.string.lib_sort_albums_by).uppercase(), style = NbType.overline, color = Nb.muted)
-                AlbumSort.entries.forEachIndexed { i, option ->
-                    RadioRow(str(option.label), albumSort == option, { onAlbumSort(option) })
-                }
-            }
-            Tab.SONGS -> {
-                Text(str(R.string.lib_sort_songs_by).uppercase(), style = NbType.overline, color = Nb.muted)
-                SongSort.entries.forEachIndexed { i, option ->
-                    RadioRow(str(option.label), songSort == option, { onSongSort(option) })
-                }
-            }
-            Tab.ARTISTS -> {
-                Text(str(R.string.lib_sort_artists_by).uppercase(), style = NbType.overline, color = Nb.muted)
-                ArtistSort.entries.forEachIndexed { i, option ->
-                    RadioRow(str(option.label), artistSort == option, { onArtistSort(option) })
-                }
-            }
-            else -> {}
-        }
-    }
-}
-
-/** Orden (menú) y filtros de una pestaña. */
-@Composable
-private fun Toolbar(sorts: List<String>, sort: Int, onSort: (Int) -> Unit, filters: @Composable () -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box {
-            Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.lib_change_order)) { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(LineIcons.Sort, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-                Text(sorts[sort], fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.soft, maxLines = 1)
-            }
-            DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
-                sorts.forEachIndexed { i, label ->
-                    DropdownMenuItem({ Text(label, color = if (i == sort) Nb.accent else Nb.text, fontWeight = if (i == sort) FontWeight.Bold else FontWeight.Normal) },
-                        { open = false; onSort(i) })
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        filters()
-    }
-}
-
-@Composable
-private fun ScanCard(name: String?, st: ScanState) {
-    NbCard(spacing = 6.dp, padding = 12.dp) {
-        val what = if (st.detail == "Portadas") str(R.string.lib_covers) else str(R.string.lib_reading_tags)
-        Text(
-            (name?.let { "$it · " } ?: "") + when (st.phase) {
-                ScanState.Phase.READING -> str(R.string.lib_scan_progress, what, st.done, st.total)
-                else -> str(R.string.lib_scan_finding, st.done)
-            },
-            fontSize = 13.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        ThinProgress(if (st.total > 0) st.done.toFloat() / st.total else null)
-        if (st.detail.startsWith("La biblioteca ya está armada")) Text(str(R.string.lib_scan_browse), fontSize = 12.sp, color = Nb.soft)
-    }
-}
-
-@Composable
-internal fun EmptyCard(title: String, text: String, action: String?, onAction: () -> Unit) {
-    NbCard(spacing = 10.dp) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-        if (action != null) Actions { TextAction(action, onAction) }
-    }
 }
 
 @Composable
@@ -827,17 +377,25 @@ private fun SongLineView(
         }
         Box {
             IconTap(LineIcons.More, str(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
-            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(listOf(id)) })
-                DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(listOf(id)) })
-                DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(id)) })
-                if (albumId != null) DropdownMenuItem({ Text(str(R.string.go_to_album), color = Nb.text) }, { menu = false; actions.open(Page.Album(albumId)) })
-                // Descarga de una sola canción (D-144): solo las que tienen copia en una nube propia.
-                if (canDownload) DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { menu = false; actions.download(listOf(id), true) })
-                if (isOffline) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) }, { menu = false; actions.download(listOf(id), false) })
-                DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { menu = false; actions.info(id) })
-            }
+            SongMenu(menu, { menu = false }, id, albumId, canDownload, isOffline, actions)
         }
+    }
+}
+
+/** Menú ⋮ de una canción: el mismo en todas las listas. */
+@Composable
+internal fun SongMenu(
+    expanded: Boolean, close: () -> Unit, id: Long, albumId: Long?, canDownload: Boolean, isOffline: Boolean, actions: SongActions,
+) {
+    DropdownMenu(expanded, close, containerColor = Nb.surface2) {
+        DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { close(); actions.playNext(listOf(id)) })
+        DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { close(); actions.addToQueue(listOf(id)) })
+        DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { close(); actions.addToPlaylist(listOf(id)) })
+        if (albumId != null) DropdownMenuItem({ Text(str(R.string.go_to_album), color = Nb.text) }, { close(); actions.open(Page.Album(albumId)) })
+        // Descarga de una sola canción (D-144): solo las que tienen copia en una nube propia.
+        if (canDownload) DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { close(); actions.download(listOf(id), true) })
+        if (isOffline) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) }, { close(); actions.download(listOf(id), false) })
+        DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { close(); actions.info(id) })
     }
 }
 

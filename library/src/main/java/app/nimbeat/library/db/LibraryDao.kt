@@ -79,6 +79,8 @@ data class ArtistRow(
 )
 /** Portada de un álbum de un artista, para la imagen de respaldo (último álbum o mosaico, D-129). */
 data class ArtistCover(val artistId: Long, val artPath: String)
+/** Un álbum en el que está un artista. */
+data class ArtistAlbum(val artistId: Long, val albumId: Long?)
 /** Lo necesario para buscar un artista en internet. */
 data class ArtistToCheck(val id: Long, val key: String, val name: String)
 data class OfflineUsage(val files: Int, val bytes: Long)
@@ -182,6 +184,11 @@ interface LibraryDao {
               WHERE (r.role = 1 OR :all) AND (:src = 0 OR t.id IN (SELECT trackId FROM instances WHERE sourceId = :src))
               GROUP BY ar.id ORDER BY ar.name COLLATE NOCASE""")
     fun artistsIn(all: Boolean, src: Long): Flow<List<ArtistRow>>
+
+    /** Qué artista tiene canciones en qué álbum, con las mismas reglas que [artistsIn] (para filtrar artistas). */
+    @Query("""SELECT DISTINCT r.artistId AS artistId, t.albumId AS albumId FROM track_artists r JOIN tracks t ON t.id = r.trackId
+              WHERE (r.role = 1 OR :all) AND (:src = 0 OR t.id IN (SELECT trackId FROM instances WHERE sourceId = :src))""")
+    fun artistAlbums(all: Boolean, src: Long): Flow<List<ArtistAlbum>>
     fun artists(all: Boolean): Flow<List<ArtistRow>> = artistsIn(all, 0)
 
     /** Un artista con su imagen (página del artista). */

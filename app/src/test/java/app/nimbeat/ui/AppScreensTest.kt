@@ -410,7 +410,7 @@ class AppScreensTest {
         back()
         seeSome("de 1 fuente")
         tap("Carpetas")
-        tap("Música")
+        tap("a · /Musica/Libreria")   // la fila de la fuente (el chip de arriba se llama igual)
         see("Soda Stereo")
         see("Cerati")
         shot("04b-carpetas")
@@ -432,7 +432,7 @@ class AppScreensTest {
         tap("Playlists")
         see("Me gusta")
         scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
-        see("Importar enlace")
+        see("Importar")
         shot("04c-playlists")
         tap("Para el auto")
         see("Tabú")
@@ -458,8 +458,8 @@ class AppScreensTest {
         tap("Elegir")
         shot("04i-actualizar")
         back(); back()
-        scrollTo("Importar enlace")
-        tap("Importar enlace")
+        scrollTo("Importar")
+        tap("Importar")
         see("Importar playlist")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x")
         see("Spotify · playlist")
@@ -690,12 +690,12 @@ class AppScreensTest {
 
             tab("Biblioteca")
             tap("Tidal")
-            see("En tu biblioteca")
             seeSome("canción con me gusta")
             scrollTo("Ahí vamos (2026 Remaster)") { tab("Inicio"); tab("Biblioteca") }
             shot("40-tidal-biblioteca")
-            tap("Catálogo de Tidal")
-            scrollTo("NOVEDADES DE ARTISTAS QUE SIGUES")
+            scrollTop()   // las pestañas, con «Catálogo» en lugar de «Carpetas»
+            tap("Catálogo")
+            scrollTo("Novedades de artistas que sigues")
             scrollTo("Ahí vamos (2026 Remaster)")
             shot("41-tidal-catalogo")
             tap("Ahí vamos (2026 Remaster)")
@@ -711,7 +711,6 @@ class AppScreensTest {
             assertEquals(false, 200L in library.tidal.favorites.value.albums)
             shot("42b-tidal-album-agregado")
             back()
-            tap("En tu biblioteca")
 
             // Playlist de tu cuenta: solo lectura, con "Duplicar para editar".
             tap("Playlists")

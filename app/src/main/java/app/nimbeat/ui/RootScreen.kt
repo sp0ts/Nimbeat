@@ -275,6 +275,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     }
                 }
             },
+            playing = { player.current?.info?.trackId },
         )
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }

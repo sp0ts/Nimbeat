@@ -1823,4 +1823,22 @@
     <string name="setup_summary_resting">resting colour</string>
     <string name="setup_summary_language">Language: %1$s</string>
     <string name="setup_summary_foot">You can run it again from You › About › Run setup again.</string>
+    <!-- Biblioteca (paso 2 de Ambient) -->
+    <string name="lib_header_in">in %1$s</string>
+    <string name="lib_tab_catalog">Catalogue</string>
+    <string name="lib_filter_offline_chip">Available offline</string>
+    <string name="lib_filter_by">by %1$s</string>
+    <string name="lib_remove_filter">Remove filter %1$s</string>
+    <string name="lib_nothing_title">Nothing matches</string>
+    <string name="lib_nothing_albums">No %1$s albums in %2$s.</string>
+    <string name="lib_nothing_artists">No %1$s artists in %2$s.</string>
+    <string name="lib_nothing_songs">No %1$s songs in %2$s.</string>
+    <string name="lib_nothing_offline">Nothing available offline in %1$s.</string>
+    <string name="lib_your_library_lower">your library</string>
+    <string name="lib_show_all_qualities">Show all qualities</string>
+    <string name="lib_show_everything">Show everything</string>
+    <string name="lib_long_lists">Long lists load as you scroll.</string>
+    <string name="pl_tile_partial">%1$s of %2$s · %3$s not found</string>
+    <string name="pl_tile_from">from %1$s</string>
+    <string name="pl_tile_link">%1$s link</string>
 </resources>

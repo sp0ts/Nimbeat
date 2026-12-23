@@ -1,5 +1,10 @@
 package app.nimbeat.ui
 
+import app.nimbeat.ui.components.TextLink
+import app.nimbeat.ui.components.RowIcon
+import app.nimbeat.ui.components.GlassCard
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import app.nimbeat.R
 
 import android.net.Uri
@@ -148,28 +153,28 @@ internal fun syncLabel(s: TidalState): String = when {
 
 // ---------------------------------------------------------------- Biblioteca › Tidal
 
-/** Tarjeta de Tidal en la Biblioteca: qué entra desde tu cuenta y cuándo se sincronizó. */
+/**
+ * Tarjeta de Tidal en la Biblioteca: qué entra desde tu cuenta y cuándo se sincronizó. El catálogo es la pestaña
+ * «Catalogue» (D-160).
+ */
 @Composable
-internal fun TidalLibraryCard(library: Library, catalog: Boolean, onCatalog: (Boolean) -> Unit, onSettings: () -> Unit) {
+internal fun TidalLibraryCard(library: Library, onSettings: () -> Unit) {
     val s by library.tidal.state.collectAsState()
-    NbCard(spacing = 8.dp, padding = 14.dp) {
+    GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Nb.tidal.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
-                Icon(LineIcons.Tidal, null, tint = Nb.tidal, modifier = Modifier.size(20.dp))
-            }
+            RowIcon(LineIcons.Tidal, tint = Nb.tidal, iconSize = 18.dp)
             Column(Modifier.weight(1f)) {
-                Text("Tidal", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(syncLabel(s), fontSize = 12.sp, color = if (s.error != null) Nb.warn else Nb.soft)
+                Text("Tidal", style = NbType.rowTitle, color = Nb.ink)
+                Text(syncLabel(s), style = NbType.secondary, color = if (s.error != null) Nb.warn else Nb.muted)
             }
-            TextAction(str(R.string.settings), onSettings)
+            TextLink(str(R.string.settings), onSettings)
         }
         Text(
             listOf(qty(R.plurals.tidal_liked_songs, s.tracks, thousands(s.tracks)), qty(R.plurals.albums, s.albums, thousands(s.albums)),
                 qty(R.plurals.tidal_followed_artists, s.artists, thousands(s.artists)), qty(R.plurals.playlists_count, s.playlists, thousands(s.playlists))).joinToString(" · "),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted,
+            style = NbType.secondary,
         )
-        s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
-        Segmented(listOf(str(R.string.td_in_library), str(R.string.td_catalog)), if (catalog) 1 else 0, { onCatalog(it == 1) })
+        s.error?.let { Text(it, style = NbType.secondary, color = Nb.warn) }
     }
 }
 
@@ -191,37 +196,33 @@ internal fun rememberTidalCatalog(library: Library, enabled: Boolean): TidalCata
     }.value
 }
 
-/** El catálogo dentro de la grilla de la Biblioteca. */
-internal fun LazyGridScope.tidalCatalog(library: Library, data: TidalCatalogData, actions: SongActions) {
-    val full = { content: @Composable () -> Unit -> item(span = { GridItemSpan(maxLineSpan) }) { content() } }
-    full {
-        Text(str(R.string.td_add_note),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+/** La pestaña «Catalogue» de la Biblioteca: tus mixes y lo nuevo de los artistas que sigues. */
+internal fun LazyGridScope.tidalCatalog(library: Library, data: TidalCatalogData, actions: SongActions, columns: Int) {
+    val full = { content: @Composable () -> Unit ->
+        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { content() } }
     }
-    data.error?.let { full { Banner(it) }; return }
-    if (data.loading) { full { ThinProgress(null, color = Nb.tidal) }; return }
+    data.error?.let { full { app.nimbeat.ui.components.Banner(it, icon = LineIcons.Info) }; return }
+    if (data.loading) {
+        items(4) { i -> SkeletonTile(Modifier.padding(top = tileTop(i, columns))) }
+        return
+    }
+    full { Text(str(R.string.td_add_note), style = NbType.sub) }
     if (data.mixes.isNotEmpty()) {
-        full { SectionLabel(str(R.string.td_for_you), Modifier.padding(top = 0.dp)) }
-        full {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(data.mixes, key = { it.id }) { m -> MixTile(library, m) { actions.open(Page.TidalMix(m.id, m.title)) } }
+        full { Text(str(R.string.td_for_you), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() }) }
+        itemsIndexed(data.mixes, key = { _, m -> m.id }) { i, m ->
+            val art = rememberTidalImage(library, m.imageUrl)
+            LibraryGridTile(m.title, { actions.open(Page.TidalMix(m.id, m.title)) }, Modifier.padding(top = tileTop(i, columns)),
+                cover = { ArtImage(art, Modifier.matchParentSize(), corner = 16.dp) }) {
+                Text(m.subTitle, style = NbType.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-    full { SectionLabel(str(R.string.td_new_from_followed), Modifier.padding(top = 4.dp)) }
-    if (data.releases.isEmpty()) full {
-        Text(str(R.string.td_follow_hint),
-            fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp))
-    }
-    items(data.releases, key = { "tr${it.id}" }) { a -> CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
-}
-
-@Composable
-private fun MixTile(library: Library, m: TMix, onClick: () -> Unit) {
-    Column(Modifier.width(140.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ArtImage(rememberTidalImage(library, m.imageUrl), Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(m.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(m.subTitle, fontSize = 12.sp, color = Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+    full { Text(str(R.string.td_new_from_followed), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() }) }
+    if (data.releases.isEmpty()) full { Text(str(R.string.td_follow_hint), style = NbType.sub) }
+    itemsIndexed(data.releases, key = { _, a -> "tr${a.id}" }) { i, a ->
+        Box(Modifier.padding(top = tileTop(i, columns))) {
+            CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) }
+        }
     }
 }
 

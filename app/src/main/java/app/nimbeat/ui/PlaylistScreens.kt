@@ -200,56 +200,72 @@ private fun NoteArt(modifier: Modifier, iconSize: Dp? = null) {
 
 // ---------------------------------------------------------------- pestaña Playlists
 
-/** La pestaña Playlists de la Biblioteca: botones, Me gusta destacado y la cuadrícula de playlists. */
+/** La pestaña Playlists de la Biblioteca (`V.lib`): botones, «Liked songs» primero y la cuadrícula de playlists. */
 internal fun LazyGridScope.playlistsTab(
     rows: List<PlaylistRow>, arts: Map<Long, List<String>>, liked: Int, likedMs: Long, state: Playlists.ImportState,
     actions: SongActions, onNew: () -> Unit, onImport: () -> Unit, onClearState: () -> Unit, likedArts: List<String> = emptyList(),
+    columns: Int = 2,
 ) {
     item(span = { GridItemSpan(maxLineSpan) }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            app.nimbeat.ui.components.SmallButton(str(R.string.new_playlist), onNew, icon = LineIcons.Plus)
-            app.nimbeat.ui.components.SmallButton(str(R.string.pl_import_link), onImport, icon = LineIcons.Link, filled = false)
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            app.nimbeat.ui.components.SmallButton(str(R.string.new_playlist), onNew, icon = LineIcons.Plus, iconSize = 16.dp)
+            app.nimbeat.ui.components.SmallButton(str(R.string.pl_import), onImport, icon = LineIcons.Link, filled = false, iconSize = 16.dp)
         }
     }
     if (state.running || state.result != null || state.error != null || state.existingId != null)
-        item(span = { GridItemSpan(maxLineSpan) }) { ImportStatus(state, actions, onClearState) }
-    item(key = "liked") { LikedCard(liked, likedMs, likedArts) { actions.open(Page.Liked) } }
+        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { ImportStatus(state, actions, onClearState) } }
+    item(key = "liked") {
+        LikedTile(liked, likedArts, Modifier.padding(top = tileTop(0, columns))) { actions.open(Page.Liked) }
+    }
+    items(rows.size, key = { "p" + rows[it].id }) { i ->
+        PlaylistTile(rows[i], arts[rows[i].id].orEmpty(), Modifier.padding(top = tileTop(i + 1, columns))) {
+            actions.open(Page.Playlist(rows[i].id))
+        }
+    }
     if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-        NbCard(spacing = 6.dp) {
-            Text(str(R.string.pl_none_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(str(R.string.pl_none_body),
-                fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
+        app.nimbeat.ui.components.GlassCard(Modifier.padding(top = 14.dp).fillMaxWidth()) {
+            Text(str(R.string.pl_none_title), style = NbType.rowTitle, color = Nb.ink)
+            Text(str(R.string.pl_none_body), style = NbType.secondary)
         }
-    }
-    items(rows.size, key = { "p" + rows[it].id }) { i -> PlaylistTile(rows[i], arts[rows[i].id].orEmpty()) { actions.open(Page.Playlist(rows[i].id)) } }
-}
-
-@Composable
-private fun LikedCard(count: Int, ms: Long, arts: List<String>, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.pl_open_liked), onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            if (arts.isNotEmpty()) PlaylistCover(null, arts, Modifier.matchParentSize(), corner = 16.dp)
-            else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
-                Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
-            }
-        }
-        Text(str(R.string.liked), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.padding(top = 4.dp, start = 2.dp))
-        Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), fontSize = 13.sp, color = Nb.muted,
-            modifier = Modifier.padding(start = 2.dp))
     }
 }
 
+/** Con dos o tres discos el mosaico los repite, como en el prototipo; con uno solo, la portada entera. */
+private fun mosaic(arts: List<String>) = if (arts.size in 2..3) List(4) { arts[it % arts.size] } else arts
+
 @Composable
-private fun PlaylistTile(p: PlaylistRow, arts: List<String>, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = str(R.string.open_x, p.name), onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        PlaylistCover(p.imagePath, arts, Modifier.fillMaxWidth().aspectRatio(1f), corner = 16.dp)
-        Text(p.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp, start = 2.dp))
-        Text(qty(R.plurals.songs, p.items, thousands(p.items)), fontSize = 13.sp, color = Nb.muted, maxLines = 1,
-            modifier = Modifier.padding(start = 2.dp))
+private fun LikedTile(count: Int, arts: List<String>, modifier: Modifier, onClick: () -> Unit) {
+    LibraryGridTile(str(R.string.liked), onClick, modifier, onClickLabel = str(R.string.pl_open_liked), cover = {
+        if (arts.isNotEmpty()) PlaylistCover(null, mosaic(arts), Modifier.matchParentSize(), corner = 16.dp)
+        else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
+            Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
+        }
+    }) {
+        Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), style = NbType.secondary.tabular())
     }
+}
+
+@Composable
+private fun PlaylistTile(p: PlaylistRow, arts: List<String>, modifier: Modifier, onClick: () -> Unit) {
+    LibraryGridTile(p.name, onClick, modifier, onClickLabel = str(R.string.open_x, p.name), cover = {
+        PlaylistCover(p.imagePath, mosaic(arts), Modifier.matchParentSize(), corner = 16.dp)
+    }) {
+        // `.alb span`: si faltan canciones se dice cuántas; si vino de fuera, de dónde.
+        if (p.unmatched > 0) Text(
+            str(R.string.pl_tile_partial, thousands(p.items - p.unmatched), thousands(p.items), thousands(p.unmatched)),
+            style = NbType.secondary.tabular().copy(color = Nb.warn, fontWeight = FontWeight.Bold),
+        ) else Text(listOfNotNull(qty(R.plurals.songs, p.items, thousands(p.items)), tileOrigin(p.origin)).joinToString(" · "),
+            style = NbType.secondary.tabular())
+    }
+}
+
+/** «from Tidal», «from Spotify link»; null en las hechas en Nimbeat. */
+private fun tileOrigin(origin: String): String? = when (origin) {
+    PlaylistOrigin.SPOTIFY, PlaylistOrigin.APPLE, PlaylistOrigin.TIDAL -> str(R.string.pl_tile_from, str(R.string.pl_tile_link, originName(origin)))
+    PlaylistOrigin.TIDAL_SYNC -> str(R.string.pl_tile_from, "Tidal")
+    PlaylistOrigin.SERVER_SYNC -> str(R.string.pl_tile_from, originName(origin))
+    PlaylistOrigin.M3U, PlaylistOrigin.PLS, "CSV" -> str(R.string.pl_tile_from, originName(origin))
+    else -> null
 }
 
 /** Botón de píldora: relleno con el acento (principal) o con borde (secundario). */

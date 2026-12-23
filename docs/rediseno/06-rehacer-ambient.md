@@ -17,7 +17,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 |---|---|---|
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
 | 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
-| 2 | Library: 5 pestañas y filtro | **Siguiente** |
+| 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **esperando la aprobación del usuario** |
 | 3 | Álbum, artista, copias y menú de canción | |
 | 4 | Reproduciendo, cola y letras | |
 | 5 | Hoja Sound y ruta de señal | |
@@ -51,7 +51,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 ## Diferencias anotadas para otros pasos
 
-- **2:** filas altas; «Liked songs» sin mosaico; círculos del filtro a la izquierda.
+- **2:** resueltas en la dev44.
 - **3:** portada del álbum grande y sin espacio entre número y título; artista grande y «ALBUMS» en mayúsculas.
 - **4:** portada mucho mayor que 290, tiempos en monoespaciada, corazón de color, ⋮ y × de más en la cola, letras sin tiempo por línea. `QualityStrip` se compone distinto.
 - **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
@@ -72,6 +72,15 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Capturas: cada paso de `FidelityShotsTest` espera el contenido real y la portada (`waitArt`), no solo un texto de la cabecera; si no, puede salir el esqueleto de carga con la prueba en verde. Hay que mirar las del CI, no solo su resultado.
 - Para capturar el prototipo: servir `fidelidad/prototipo/` por HTTP y usar sus botones `data-ctl` (`th:light|dark`, `q:none`, `demo:error|empty|loading`, `sz:wide`).
 
+## Notas del paso 2 para los siguientes
+
+- Library vive en `LibraryHome.kt`; `LibraryScreen.kt` conserva las páginas (álbum, artista, carpeta, listas) y `SongMenu`, el menú ⋮ único de una canción.
+- Cuadrícula de portadas: `LibraryGridTile` y `tileTop`. Esqueleto: `SkeletonTile`.
+- Paso 3 y «See all» de Inicio: siguen usando `AlbumTile`, anterior al paso 1.
+- Paso 6: `CatalogAlbumTile` (Search y novedades de Catalogue) conserva el estilo antiguo.
+- En las capturas, un chip se toca con `chip()` (seleccionable), no con `tap()`: su texto puede repetirse en una portada («DSD») o en una fila (nombre de la fuente).
+- Sembrar con una sesión de Tidal guardada hace que la app sincronice al abrir y cambie los datos: se pone después de sembrar (`captureCatalogue`).
+
 ## Pendiente de decidir
 
 El usuario aprobó el paso 1 sin responder estos puntos; mientras no diga otra cosa, quedan como en la dev43:
@@ -80,3 +89,4 @@ El usuario aprobó el paso 1 sin responder estos puntos; mientras no diga otra c
 - **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
 - **Margen de los estantes de Inicio:** pegados al borde izquierdo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
+- **«Biblioteca» en la barra:** a 360 dp y en español, la píldora de la barra corta el texto («Bibliote»). Es de la base del paso 1; no se ha tocado.

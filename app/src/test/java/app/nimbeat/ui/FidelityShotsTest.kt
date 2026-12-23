@@ -671,6 +671,149 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /** Toca un chip de fuente o de calidad (también si quedó fuera de la pantalla), no un texto igual de una portada. */
+    private fun chip(label: String) {
+        val m = hasText(label) and androidx.compose.ui.test.isSelectable()
+        compose.waitUntil(15000) { compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(m)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /**
+     * Los demás estados de Biblioteca (paso 2): cabecera fija, filtros activos, sin resultados, una fuente con error,
+     * Tidal, las carpetas de una sola fuente, cargando y vacía. Las pestañas salen en [capture].
+     */
+    private fun captureLibrary(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun db(block: () -> Unit) = Thread(block).apply { start(); join() }
+        fun seen(text: String) = waitFor { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun close() { back(); waitFor { compose.onAllNodesWithText("Available offline only").fetchSemanticsNodes().isEmpty() } }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab("Library")
+            seen("Clics Modernos")
+            waitArt(seeded.covers.getValue("clics"), 300)
+            step("$prefix-lib-scrolled") {
+                drag(compose.activity.window.decorView.height * 0.3f)
+                seen("Library · 4,318")
+                waitArt(seeded.covers.getValue("amor"), 300)
+            }
+            repeat(3) { drag(-compose.activity.window.decorView.height * 0.5f) }
+            step("$prefix-lib-filter-set") {
+                tapDesc("Filter and sort")
+                tap("Hi-Res"); tap("Year")
+                waitFor { compose.onAllNodesWithText("by Year").fetchSemanticsNodes().isNotEmpty() }
+            }
+            close()
+            step("$prefix-lib-filtered") { seen("Random Access Memories"); waitArt(seeded.covers.getValue("ram"), 300) }
+            step("$prefix-lib-noresults") {
+                chip("Phone")   // en el teléfono no hay ningún álbum Hi-Res
+                seen("Nothing matches")
+            }
+            tap("Show all qualities")
+            chip("All")
+            step("$prefix-lib-offline") {
+                tapDesc("Filter and sort, filters on"); tapDesc("Available offline only"); close()
+                seen("Available offline")
+                waitArt(seeded.covers.getValue("bocanada"), 300)
+            }
+            tapDesc("Remove filter Available offline")
+            tapDesc("Remove filter by Year")
+            step("$prefix-lib-error") {
+                val nas = seeded.sources.getValue("nas")
+                db { dao.updateSource(dao.source(nas)!!.copy(lastError = "Can't reach nas.local. Check that it is on and on the same network.")) }
+                seen("NAS needs attention")
+                waitArt(seeded.covers.getValue("clics"), 300)
+            }
+            db { dao.updateSource(dao.source(seeded.sources.getValue("nas"))!!.copy(lastError = null)) }
+            step("$prefix-lib-folders-one") {
+                chip("Dropbox"); tap("Folders")
+                seen("Personal account")
+            }
+            step("$prefix-lib-tidal") {
+                chip("Tidal"); tap("Albums")
+                seen("Catalogue")
+                waitFor { compose.onAllNodesWithText("410 songs in Tidal", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            // Cargando: la primera actualización de una fuente, con la biblioteca todavía sin canciones.
+            ui.selectLibrary(0)
+            // Se quitan las fuentes (con ellas sus canciones) y se vuelven a crear vacías.
+            db {
+                val sources = dao.sources()
+                sources.forEach { dao.deleteSource(it.id) }
+                dao.deleteOrphanTracks(); dao.deleteOrphanAlbums(); dao.deleteOrphanArtists()
+                sources.forEach { dao.insertSource(it) }
+            }
+            @Suppress("UNCHECKED_CAST")
+            val scans = Library::class.java.getDeclaredField("_scans").apply { isAccessible = true }.get(library)
+                as kotlinx.coroutines.flow.MutableStateFlow<Map<Long, app.nimbeat.library.scan.ScanState>>
+            step("$prefix-lib-loading") {
+                scans.value = mapOf(seeded.sources.getValue("nas") to app.nimbeat.library.scan.ScanState(app.nimbeat.library.scan.ScanState.Phase.LISTING))
+                waitFor { compose.onAllNodesWithText("Finding files", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-lib-loading-list") { tap("Songs") }
+            step("$prefix-lib-empty") {
+                scans.value = emptyMap()
+                db { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }
+                seen("No music yet")
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0) }
+    }
+
+    /** La pestaña «Catalogue» (con Tidal elegido), contra un servidor simulado con los mixes del prototipo. */
+    private fun captureCatalogue(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val server = okhttp3.mockwebserver.MockWebServer()
+        val images = HashMap<String, ByteArray>()
+        val mixes = listOf("Jazz mix" to "train", "Rock en español mix" to "animal", "New from artists you follow" to "bocanada", "Daily discovery" to "ram")
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                images[path.substringAfterLast('/')]?.let { return okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(it)) }
+                if (!path.endsWith("/pages/my_collection_my_mixes")) return okhttp3.mockwebserver.MockResponse().setResponseCode(404)
+                val items = org.json.JSONArray(mixes.mapIndexed { i, (title, cover) ->
+                    org.json.JSONObject().put("id", "00mix$i").put("mixType", "DAILY_MIX").put("title", title).put("subTitle", "Tidal · updated today")
+                        .put("images", org.json.JSONObject().put("MEDIUM", org.json.JSONObject().put("url", server.url("/img/$cover").toString())))
+                })
+                return okhttp3.mockwebserver.MockResponse().setBody(org.json.JSONObject().put("items", items).toString())
+                    .setHeader("Content-Type", "application/json")
+            }
+        }
+        server.start()
+        val seeded = FidelityFixture.seed(compose.activity, server.url("/v1/").toString() to server.url("/auth/").toString())
+        // La sesión se pone después de sembrar: con ella desde el principio, la app sincronizaría y cambiaría los datos.
+        val api = seeded.library.tidal.api!!
+        @Suppress("UNCHECKED_CAST")
+        val session = api.javaClass.getDeclaredField("_session").apply { isAccessible = true }.get(api)
+            as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalSession?>
+        session.value = app.nimbeat.library.tidal.TidalSession("tok", "ref", "Bearer",
+            System.currentTimeMillis() + 3_600_000, 7, "CL", "s", pkce = true)
+        mixes.forEach { (_, cover) -> images[cover] = File(seeded.covers.getValue(cover)).readBytes() }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(seeded.sources.getValue("tidal")) }
+        val album = runBlocking { seeded.library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        try {
+            show { RootScreen(seeded.library, player, ui, onCopy = {}, onShare = {}) }
+            step("$prefix-lib-catalogue") {
+                tab("Library")
+                tap("Catalogue")
+                waitFor { compose.onAllNodesWithText("Jazz mix").fetchSemanticsNodes().isNotEmpty() }
+                // Las imágenes se piden al servidor y se decodifican fuera del hilo principal.
+                repeat(20) { compose.mainClock.advanceTimeBy(80); Thread.sleep(50); compose.waitForIdle() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); server.shutdown() }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -706,6 +849,10 @@ class FidelityShotsTest {
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
     @Test fun homeLight() = captureHome("light", ThemeMode.LIGHT)
     @Test fun homeDark() = captureHome("dark", ThemeMode.DARK)
+    @Test fun libraryLight() = captureLibrary("light", ThemeMode.LIGHT)
+    @Test fun libraryDark() = captureLibrary("dark", ThemeMode.DARK)
+    @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
+    @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
 }
