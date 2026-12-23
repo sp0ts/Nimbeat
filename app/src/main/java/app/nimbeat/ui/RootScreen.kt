@@ -393,16 +393,15 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 else BottomBar(nav.tab, nav::select, Modifier.align(Alignment.BottomCenter))
             }
         }) {
-            // Reproduciendo trae su propio fondo y entra subiendo (`.player`, `rise`).
-            val own = overlay && nav.lyrics.isEmpty() && !nav.signalPath
-            val rise = remember(own) { Animatable(if (own) 0f else 1f) }
+            // Reproduciendo entra subiendo (`rise`) al abrirse, no al volver de letras o de la ruta, y trae su propio fondo.
+            val rise = remember(overlay) { Animatable(if (overlay) 0f else 1f) }
             LaunchedEffect(rise) { rise.animateTo(1f, tween(300, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) }
-            Box(Modifier.fillMaxSize().graphicsLayer {
+            Box(Modifier.fillMaxSize().then(if (overlay) Modifier.graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = rise.value
                 translationY = (1f - rise.value) * 60.dp.toPx()
-            }) {
-                if (own) PlayerBackdrop(Modifier.fillMaxSize())
+            } else Modifier)) {
+                if (overlay && nav.lyrics.isEmpty() && !nav.signalPath) PlayerBackdrop(Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !overlay) 104.dp else 0.dp)
                     .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
                     CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }

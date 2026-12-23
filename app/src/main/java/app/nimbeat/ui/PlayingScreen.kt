@@ -332,6 +332,8 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
                 translationX = d * 0.6f
                 rotationZ = d / density * 0.01f
                 alpha = 1f - (kotlin.math.abs(d / density) / 600f).coerceAtMost(0.5f)
+                // Sin capa aparte: con ella la sombra saldría recortada mientras se arrastra.
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             }
             .nbShadow(NbShadows.player, RoundedCornerShape(26.dp))
             .pointerInput(track.uri) {
