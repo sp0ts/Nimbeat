@@ -1113,6 +1113,7 @@ class AppScreensTest {
             shot("48-letras-desfase")
             // También desde el ⋮ de arriba.
             tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
             tap("Opciones de la letra")
             tap("Buscar otra en LRCLIB")
             see("Buscar letra")
@@ -1122,6 +1123,7 @@ class AppScreensTest {
             back()
             see("Estoy aquí sentado")
             tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
             tap("Opciones de la letra")
             tap("Editar")
             seeSome("[00:04.00]esperando el séptimo día")
@@ -1134,6 +1136,7 @@ class AppScreensTest {
             back()
             see("Estoy aquí sentado")
             tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
             tap("Opciones de la letra")
             tap("Quitar letra")
             see("Quitaste la letra")

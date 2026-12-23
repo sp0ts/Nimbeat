@@ -29,6 +29,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.longClick
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.CopyMode
@@ -1016,8 +1018,13 @@ class FidelityShotsTest {
             seen("Un millón de años luz")
             if (low) {
                 step("$prefix-31-playing") { art() }
-                step("$prefix-31-playing-end") { drag(compose.activity.window.decorView.height * 0.5f); seen("Up next") }
-                repeat(2) { drag(-compose.activity.window.decorView.height * 0.5f) }
+                // La columna entera se desplaza (no es una lista): se arrastra la pantalla.
+                fun swipe(up: Boolean) {
+                    compose.onRoot().performTouchInput { if (up) swipeUp(durationMillis = 600) else swipeDown(durationMillis = 600) }
+                    settle()
+                }
+                step("$prefix-31-playing-end") { swipe(true); seen("Up next") }
+                repeat(2) { swipe(false) }
                 step("$prefix-32-playing-lyrics") { tap("Lyrics"); seen("La distancia se hace canción") }
                 step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU") }
                 return
