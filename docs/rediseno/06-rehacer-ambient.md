@@ -21,7 +21,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 3 | Álbum, artista, copias y menú de canción | Listo en la dev45 (D-266); **aprobado por el usuario** el 2026-12-23 |
 | 4 | Reproduciendo, cola y letras | Listo en la dev46 (D-267); falta que lo apruebe el usuario |
 | 5 | Hoja Sound y ruta de señal | Listo en la dev49 (D-269); falta que lo apruebe el usuario |
-| 6 | Search | |
+| 6 | Search | Listo en la dev50 (D-270); falta que lo apruebe el usuario |
 | 7 | You, perfil e historial | |
 | 8 | Ajustes: 8 grupos | |
 | 9 | Ecualizador y página del DAC | |
@@ -55,7 +55,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **3:** resueltas en la dev45.
 - **4:** resueltas en la dev46.
 - **5:** resueltas en la dev48 y la dev49.
-- **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
+- **6:** resueltas en la dev50.
 - **7:** falta «every option in view».
 - **8:** «Sound & outputs» sin cuadrícula de salidas; «Advanced» partido en subpáginas.
 - **9:** el ecualizador conserva las tarjetas antiguas.
@@ -76,7 +76,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - Library vive en `LibraryHome.kt`; `LibraryScreen.kt` conserva la página de carpeta y las listas antiguas.
 - Cuadrícula de portadas: `LibraryGridTile` y `tileTop`. Esqueleto: `SkeletonTile`.
-- Paso 6: `CatalogAlbumTile` (Search y novedades de Catalogue) conserva el estilo antiguo.
+- `CatalogAlbumTile` ya tiene el estilo de Library (dev50).
 - En las capturas, un chip se toca con `chip()` (seleccionable), no con `tap()`: su texto puede repetirse en una portada («DSD») o en una fila (nombre de la fuente).
 - Sembrar con una sesión de Tidal guardada hace que la app sincronice al abrir y cambie los datos: se pone después de sembrar (`captureCatalogue`).
 
@@ -105,6 +105,12 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - En las capturas, la salida y el volumen se fijan con `player.showOutputForTest` y la búsqueda de equipos con `showSearchForTest`.
 - Pasos 8 y 9: «All sound settings» y la fila *Equalizer* llevan a Ajustes y al ecualizador antiguos.
 
+## Notas del paso 6 para los siguientes
+
+- Search vive en `SearchScreen.kt`, con su vista «See all», que entra en el historial de `RootScreen`.
+- `LibrarySongRow` y `bleed` (`LibraryHome.kt`) son compartidos; `songRows` (`LibraryDao`) trae las filas de canciones sueltas.
+- En las capturas, el teclado se simula con el inset de la barra de estado de prueba; cómo se ve con el teclado real se mira en el teléfono.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
@@ -117,7 +123,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - El origen de una letra en la biblioteca («Del archivo», «Tuya») está fijo en español.
 - Las descripciones de TalkBack de los controles de reproducción están fijas en inglés (ya era así).
 - CI: el paso de capturas puede terminar sin generar `capturas-fidelidad` (pasó en `d8c51fd`, probablemente por la caché de Gradle). `FidelityComponentShotsTest` no corre en el CI.
-- Las capturas de Inicio (orden de *Recently added*) y de Tidal en Library cambian entre corridas. La de You en tableta a veces sale en cero: `captureTablet` no espera los datos.
+- Capturas que cambian entre corridas: Inicio (*Recently added* y *Rediscover*), `lib-tidal` (la espera no aguarda al filtro) y You en tableta (`captureTablet` no espera los datos).
 - La ruta puede decir bit-perfect aunque el DAC no haya confirmado la frecuencia (`confirmedRate == 0`); es del motor.
 - El motor da «Lossless, processed» también a archivos con pérdida (MP3 con ecualizador).
 - La nota «Digital volume stays untouched when possible» sale bajo el volumen de un equipo de la red y bajo «Android al X %».
@@ -140,4 +146,7 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Fila *Equalizer* (paso 5):** tocarla abre el ecualizador; en el prototipo lo enciende o apaga.
 - **«N of 6 steps» (paso 5):** la app cuenta pasos (ecualizador y crossfeed son uno, *Processing*); la hoja del prototipo cuenta cambios y diría 2.
 - **«Volume is on the … knob» (paso 5):** suena raro con un DAC sin perilla o con un nombre largo.
+- **Límite de la búsqueda (paso 6):** 12 artistas, 30 álbumes y 300 canciones; «See all (N)» cuenta como mucho eso (ya era así).
+- **Chips de Search y de Library (paso 6):** Search agrupa por tipo de fuente; Library, por fuente.
+- **Fila de artista en Search (paso 6):** ya no dice cuántas canciones tiene, como en el prototipo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
