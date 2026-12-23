@@ -1513,6 +1513,24 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /**
+     * El fondo ya en el tema pedido: los colores de la portada se calculan aparte y entran en 300 ms. Sin esto, la primera
+     * captura podía salir a mitad del cambio (con manchas oscuras en el tema claro).
+     */
+    private fun backdrop(dark: Boolean) {
+        waitFor {
+            idleMain(); compose.mainClock.advanceTimeBy(100); compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height / 8, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            val light = android.graphics.Color.luminance(bmp.getPixel(view.width * 15 / 100, 4))
+            bmp.recycle()
+            if (dark) light < .2f else light > .5f
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+    }
+
     /** You ya leyó todo lo que muestra: fuentes, canciones, descargas, reproducciones del mes y espacio. */
     private fun youReady() {
         fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -1569,7 +1587,7 @@ class FidelityShotsTest {
         try {
             android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "24")
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
-            step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); seen("GB") }
+            step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); seen("GB"); backdrop(mode == ThemeMode.DARK) }
             step("$prefix-you-end") { end() }
             scrollTop()
             step("$prefix-39-profile") { tap(r(app.nimbeat.R.string.change)); seen(sheet); compose.mainClock.advanceTimeBy(400) }
