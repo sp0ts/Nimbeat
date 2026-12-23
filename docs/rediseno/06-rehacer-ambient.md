@@ -7,7 +7,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 - La interfaz que venía en `main` **no está aprobada** (D-258). Tampoco lo están las láminas, `auditoria-F13.md`, `inventario-F13.md` ni las frases «aprobado» de los briefs.
 - **Manda el prototipo** (D-259): `fidelidad/prototipo/` (HTML, CSS y JS) y `fidelidad/referencias/`. `05-fidelidad.md` vale en lo que no lo contradiga.
 - No se quita ninguna función del inventario ni se inventa otra. No se cambia el motor de audio.
-- Un paso a la vez: se compila en GitHub, se entrega el APK con qué probar y **se espera la aprobación del usuario**. El CI en verde no es una aprobación.
+- Un paso a la vez: se compila en GitHub y se entrega el APK con qué probar. Desde el 2026-12-23 (D-268) no se espera la aprobación para empezar el siguiente, salvo si algo de la base aprobada está mal, hace falta una decisión que los documentos no toman o un paso falla dos veces seguidas. El CI en verde no es una aprobación.
 - Todo va en la rama `claude/ambient-fidelidad` y el [PR 8](https://github.com/sp0ts/Nimbeat/pull/8), que no se fusiona sin que el usuario lo pida. El [PR 7](https://github.com/sp0ts/Nimbeat/pull/7) no se fusiona nunca: deshace la mezcla de `main`.
 - Guía de archivos y funciones por pantalla: `docs/rediseno/revision/` en la rama `claude/epic-johnson-uzsbpr`.
 
@@ -94,7 +94,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - Reproduciendo en `PlayingScreen.kt`, letras en `LyricsScreens.kt`; franja, controles y fila de botones en `components/PlayerUi.kt`. Fondo y colores propios: `PlayerBackdrop`, `LocalPlayerColors`, `Nb.player` y `CoverColor.playerFor`.
 - Los avisos salen en `sheets.snack` también con Reproduciendo abierto (a 86 del borde). Si el aviso de abajo reemplaza a uno del reproductor, `player.clearMessage()`.
-- `ArtImage` no vuelve a leer la imagen si cambia la ruta en el mismo sitio: hasta que se corrija, hay que envolverla en `key(ruta)` (ver «Encontrado en lo ya aprobado»).
+- `ArtImage` ya vuelve a leer la imagen cuando cambia la ruta (dev47): no hace falta envolverla en `key`.
 - Paso 5: el chip de salida abre la hoja Sound actual (`OutputPicker`). El botón *Sound* sigue abriendo el ecualizador rápido, como antes; en el prototipo abre la hoja. Los preajustes también están en Sound › Ecualizador. `BitPerfectCard` y `SignalPathCard` parecen sin uso.
 - En las capturas, abrir Reproduciendo y esperar la portada con `waitArt`; «cargando» se fuerza con `player.showBusyForTest`.
 
@@ -102,7 +102,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
 - **Calidad de una descarga en inglés:** las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información y Reproduciendo (dev46) ya usan `offlineNoteLabel`; hay que usarla también ahí.
-- **Portada del minirreproductor (paso 4, visto en el código):** `ArtImage` (`LibraryScreen.kt`) no vuelve a leer la imagen si cambia la ruta en el mismo sitio, y el minirreproductor (`components/PlayerUi.kt`) la usa sin `key`. Si la canción cambia a otra con distinta portada mientras se mira otra pantalla, queda la portada anterior. Es parte de la base aprobada: **el trabajo está detenido antes del paso 5 hasta que el usuario decida**.
+- **Portada del minirreproductor:** quedaba la de la canción anterior. Corregido en la dev47, con prueba (`ArtImageTest`), por pedido del usuario.
 
 ## Encontrado fuera del paso 4 (sin tocar)
 
@@ -110,7 +110,8 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - El origen de una letra en la biblioteca («Del archivo», «Tuya») está fijo en español.
 - Las descripciones de TalkBack de los controles de reproducción están fijas en inglés (ya era así).
 - CI: el paso de capturas puede terminar sin generar `capturas-fidelidad` (pasó en `d8c51fd`, probablemente por la caché de Gradle). `FidelityComponentShotsTest` no corre en el CI.
-- Las capturas de Inicio (orden de *Recently added*) y de Tidal en Library cambian entre corridas.
+- Las capturas de Inicio (orden de *Recently added*) y de Tidal en Library cambian entre corridas. La de You en tableta a veces sale en cero: `captureTablet` no espera los datos.
+- `rememberTidalImage` (`TidalScreens.kt`) conserva la ruta anterior hasta resolver la URL nueva; visto en el código, sin reproducir.
 
 ## Pendiente de decidir
 
