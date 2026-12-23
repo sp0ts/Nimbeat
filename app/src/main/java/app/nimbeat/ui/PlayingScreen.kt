@@ -891,12 +891,13 @@ fun SignalPathPage(player: Player, onBack: () -> Unit, onSound: () -> Unit) {
             val steps = source + path.stages
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 LevelBanner(tone, level?.label ?: stringResource(R.string.path_no_engine),
-                    path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good) else pathSummary(steps.size, level))
+                    path.note ?: if (level == Player.Level.PATH_BIT_PERFECT) stringResource(R.string.path_banner_good) else soundSummary(player, path))
                 val changed = changedStages(player, path)
                 Column {
                     steps.forEachIndexed { i, s ->
                         // [changed] numera las etapas del motor desde 1 (la fuente es la 0), esté o no la fuente en la lista.
-                        PathStep(player, s, i + 1, stepState(player, path, s, i - source.size + 1 in changed), last = i == steps.lastIndex)
+                        PathStep(player, s, i + 1, stepState(player, path, s, i - source.size + 1 in changed), last = i == steps.lastIndex,
+                            listed = path.stages.any { it.title in PROCESSING_STAGES })
                     }
                 }
                 if (level != Player.Level.PATH_BIT_PERFECT) {
@@ -934,7 +935,7 @@ private fun stepState(player: Player, path: Player.Path, s: Player.Stage, change
 
 /** Un paso (`.step`): círculo de 28 con su número, la línea hasta el siguiente y sus textos. */
 @Composable
-private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepState, last: Boolean) {
+private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepState, last: Boolean, listed: Boolean) {
     val (fg, bg) = when (state) {
         StepState.KEEPS -> Nb.good to Nb.okBg
         StepState.UNKNOWN -> Nb.muted to Nb.line
@@ -956,8 +957,9 @@ private fun PathStep(player: Player, s: Player.Stage, number: Int, state: StepSt
             Text(stepName(s.title), style = NbType.optionTitle, color = Nb.ink)
             val processing = s.title == "Motor"
             val detail = NbType.body.copy(fontSize = 13.5.sp)
-            Text(if (processing) processingMain(player) else s.detail, style = detail, color = Nb.ink, modifier = Modifier.padding(top = 2.dp))
-            val note = if (processing) processingNote(player, s.detail) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
+            // Con lo aplicado ya en sus propios pasos ([listed]), el del motor dice cómo sale y no lo repite.
+            Text(if (processing && !listed) processingMain(player) else s.detail, style = detail, color = Nb.ink, modifier = Modifier.padding(top = 2.dp))
+            val note = if (processing) processingNote(player, s.detail.takeUnless { listed }) else stageExplanation(s.title)?.let { stringResource(it) }.orEmpty()
             if (note.isNotBlank()) Text(note, style = detail, color = Nb.muted, modifier = Modifier.padding(top = 2.dp))
         }
     }
@@ -1045,14 +1047,19 @@ private fun processingMain(player: Player): String {
 }
 
 @Composable
-private fun processingNote(player: Player, rate: String): String {
+private fun processingNote(player: Player, rate: String?): String {
     val d = player.dsp
     val off = buildList {
         if (!d.eqActive) add(str(R.string.equalizer))
         if (d.crossfeed == 0) add(str(R.string.crossfeed))
         if (player.rgMode == Player.RgMode.OFF) add(str(R.string.replaygain))
     }
-    return listOfNotNull(if (off.isEmpty()) null else str(R.string.path_off_x, off.joinToString(", ")), rate).joinToString(" · ")
+    val offText = when (off.size) {
+        0 -> null
+        1 -> str(R.string.path_off_one, off.first())
+        else -> str(R.string.path_off_x, off.joinToString(", "))
+    }
+    return listOfNotNull(offText, rate).joinToString(" · ")
 }
 
 /**

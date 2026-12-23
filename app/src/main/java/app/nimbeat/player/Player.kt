@@ -714,8 +714,9 @@ class Player(private val context: Context) {
     @androidx.annotation.VisibleForTesting
     internal fun showOutputForTest(
         key: String = localKey, control: VolumeControl = volumeControl, mode: Output = output,
-        remote: RemoteDevice? = null, connectingTo: RemoteDevice? = null,
+        remote: RemoteDevice? = null, connectingTo: RemoteDevice? = null, label: String = deviceLabel,
     ) {
+        deviceLabel = label
         localKey = key
         deviceKey = if (key.startsWith("usb:")) key else PHONE
         dspKey = remote?.id ?: key

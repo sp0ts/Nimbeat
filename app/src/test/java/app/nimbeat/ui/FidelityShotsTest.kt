@@ -1158,13 +1158,17 @@ class FidelityShotsTest {
         fun state(
             path: Player.Path = playingPath(), source: Player.Source = playingSource(), dsp: app.nimbeat.player.Eq.Settings = eqOff,
             output: String = dac, control: Player.VolumeControl = Player.VolumeControl.HARDWARE, usbMode: Player.Output = Player.Output.EXCLUSIVE,
-            remote: app.nimbeat.remote.RemoteDevice? = null, connecting: app.nimbeat.remote.RemoteDevice? = null,
+            remote: app.nimbeat.remote.RemoteDevice? = null, connecting: app.nimbeat.remote.RemoteDevice? = null, label: String = "Q11",
         ) = compose.runOnUiThread {
             player.showPlayingForTest(queued, 1, 161.01, source, path, "FiiO Q11")
-            player.showOutputForTest(output, control, usbMode, remote, connecting)
+            player.showOutputForTest(output, control, usbMode, remote, connecting, label)
             player.updateDsp(dsp)
         }
         compose.runOnUiThread { player.showPlayingForTest(queued, 1, 161.01, playingSource(), playingPath(), "FiiO Q11") }
+        // El volumen de Android al 60 %, para ver el deslizador con algo lleno.
+        compose.activity.getSystemService(android.media.AudioManager::class.java).let { am ->
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 0.6f).toInt(), 0)
+        }
         seedOutputs(player)
         state()
         fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -1208,7 +1212,7 @@ class FidelityShotsTest {
             // Alterado por Bluetooth, con el DAC conectado.
             val btPath = Player.Path(Player.Level.MIXED, "Android mixes and Bluetooth compresses with LDAC.",
                 base.take(2) + Player.Stage("Salida", "Chosen: WH-1000XM5 · AAudio 48 kHz float") + Player.Stage("Bluetooth", "Codec LDAC · 990 kbps"))
-            state(btPath, output = bt, control = Player.VolumeControl.ANDROID)
+            state(btPath, output = bt, control = Player.VolumeControl.ANDROID, label = "WH-1000XM5")
             step("$prefix-34-sound-bluetooth") { sheet(); seen("Bluetooth re-encodes the music"); seen("Choose another output") }
             back()
             step("$prefix-35-path-bluetooth") { path(); seen("Choose another output") }
@@ -1217,7 +1221,7 @@ class FidelityShotsTest {
             // Altavoz, mezclado por Android.
             val speakerPath = Player.Path(Player.Level.MIXED, "Android mixes with the other apps and may resample.",
                 base.take(2) + Player.Stage("Salida", "Phone speaker · AAudio 48 kHz float"))
-            state(speakerPath, output = Player.SPEAKER, control = Player.VolumeControl.ANDROID)
+            state(speakerPath, output = Player.SPEAKER, control = Player.VolumeControl.ANDROID, label = "Phone speaker")
             step("$prefix-34-sound-speaker") { sheet(); seen("Mixed by Android") }
             back()
             step("$prefix-35-path-speaker") { path(); seen("Choose another output") }
