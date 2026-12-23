@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -1963,7 +1965,7 @@ class FidelityShotsTest {
         val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
         val scan = app.nimbeat.MqaScan(compose.activity, library, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job()))
         try {
-            show { LibrarySettingsPage(library, ui, {}, {}, scan) }
+            show { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(Nb.bg)) { LibrarySettingsPage(library, ui, {}, {}, scan) } }
             step("$prefix-set-mqa") {
                 waitFor { idleMain(); compose.onAllNodesWithText(compose.activity.getString(app.nimbeat.R.string.lib_mqa_loading)).fetchSemanticsNodes().isEmpty() }
             }
