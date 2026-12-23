@@ -133,6 +133,10 @@ interface LibraryDao {
     @Query("""SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id) AS files, s.organizeBy, s.coverFrom, s.label, s.account, s.colorIndex
               FROM sources s LEFT JOIN instances i ON i.sourceId = s.id GROUP BY s.id ORDER BY s.id""")
     fun sourceRows(): Flow<List<SourceRow>>
+    /** Cuántas canciones de la fuente [id] tienen además una copia en otra que no falló: suenan desde ahí. */
+    @Query("""SELECT COUNT(DISTINCT i.trackId) FROM instances i WHERE i.sourceId = :id AND EXISTS (SELECT 1 FROM instances o
+              JOIN sources s ON s.id = o.sourceId WHERE o.trackId = i.trackId AND o.sourceId != :id AND s.lastError IS NULL)""")
+    fun copiedElsewhere(id: Long): Flow<Int>
 
     // ------------------------------------------------------------------ copias
 

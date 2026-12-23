@@ -61,7 +61,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
                 nav.openLibrary(Page.Home)
             })
         }
-        SettingsPage.Sources -> SourcesPage(library, back, open)
+        SettingsPage.Sources -> SourcesPage(library, back, open, onSetup = ui::openSetup)
         is SettingsPage.Source -> SourcePage(library, page.id, back, open)
         SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) })
         SettingsPage.TidalLogin -> TidalLoginPage(library, back, onDone = back)

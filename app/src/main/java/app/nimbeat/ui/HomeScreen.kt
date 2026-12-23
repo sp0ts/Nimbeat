@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -87,8 +86,6 @@ import app.nimbeat.ui.components.SectionHeader
 import app.nimbeat.ui.components.TextLink
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 
 /** Las vistas «See all» de los estantes de Inicio (`V.shelf`). */
 enum class HomeShelf { ADDED, REDISCOVER }
@@ -286,7 +283,7 @@ private fun SourceCloudCard(sources: List<SourceRow>, total: Int, duplicates: In
             TextLink(stringResource(R.string.sources_link), onSources, trailing = LineIcons.Chevron)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SourceCloud(sorted, Modifier.width(140.dp).height(71.dp), failed)
+            SourceCloud(sorted, Modifier.width(140.dp).height(71.dp), setOfNotNull(failed))
             Column(Modifier.weight(1f)) {
                 val shown = if (sorted.size > 5) sorted.take(4) else sorted
                 shown.forEach { s ->
@@ -330,26 +327,84 @@ internal data class CloudCircle(val x: Float, val y: Float, val r: Float, val so
  * Los círculos de la nube: posiciones del prototipo y área proporcional a las canciones. El más grande mide siempre 46,
  * así que la nube entra completa con cualquier biblioteca. Con más de cinco fuentes, el quinto círculo junta las demás.
  */
-internal fun cloudCircles(sorted: List<SourceRow>): List<CloudCircle> {
+internal fun cloudCircles(sorted: List<SourceRow>, name: (SourceRow) -> String = { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name }): List<CloudCircle> {
     val spots = listOf(130f to 66f, 170f to 104f, 186f to 58f, 92f to 102f, 222f to 108f)
     val max = sorted.firstOrNull()?.files?.coerceAtLeast(1) ?: return emptyList()
     val shown = if (sorted.size > 5) sorted.take(4) else sorted
     val circles = shown.mapIndexed { i, s ->
         val r = 46f * kotlin.math.sqrt(s.files / max.toFloat())
-        CloudCircle(spots[i].first, spots[i].second, r.coerceIn(5f, 46f), s, s.label?.takeIf { it.isNotBlank() } ?: s.name)
+        CloudCircle(spots[i].first, spots[i].second, r.coerceIn(5f, 46f), s, name(s))
     }
-    return if (sorted.size > 5) circles + CloudCircle(222f, 108f, 26f, null, "+${sorted.size - 4}") else circles
+    return fitCloud(if (sorted.size > 5) circles + CloudCircle(222f, 108f, 26f, null, "+${sorted.size - 4}") else circles)
 }
 
-/** La nube de fuentes (`cloud()`): los círculos se mezclan donde se cruzan. [failed] va punteada; los nombres, desde 200 dp de ancho. */
+/** Lo que ocupa el arco de progreso alrededor de un círculo: 6 de separación y medio trazo. */
+private const val RING = 7.5f
+
+/** Mete los círculos en el cuadro de 300 × 152 dejando [margin] a los lados; con [center], además los deja al medio. */
+internal fun fitCloud(circles: List<CloudCircle>, margin: Float = 0f, center: Boolean = false): List<CloudCircle> {
+    if (circles.isEmpty()) return circles
+    fun shift(from: Float, to: Float, room: Float) = when {
+        center -> (room - from - to) / 2
+        from < margin -> margin - from
+        to > room - margin -> room - margin - to
+        else -> 0f
+    }
+    val left = circles.minOf { it.x - it.r }
+    val right = circles.maxOf { it.x + it.r }
+    val top = circles.minOf { it.y - it.r }
+    val bottom = circles.maxOf { it.y + it.r }
+    // Solo se achica si no entra ni moviéndola: varias fuentes igual de grandes.
+    val k = minOf(1f, (300f - 2 * margin) / (right - left), (152f - 2 * margin) / (bottom - top))
+    val dx = shift(left * k, right * k, 300f)
+    val dy = shift(top * k, bottom * k, 152f)
+    return if (k == 1f && dx == 0f && dy == 0f) circles else circles.map { it.copy(x = it.x * k + dx, y = it.y * k + dy, r = it.r * k) }
+}
+
+/** El nombre de un círculo, con su esquina de arriba a la izquierda y su tamaño en las medidas del prototipo. */
+internal data class CloudLabel(val name: String, val x: Float, val y: Float, val width: Float, val height: Float)
+
+/**
+ * Los nombres sobre los círculos de 30 o más, al centro de cada uno como en el prototipo. Si ahí taparía a otro (nombres
+ * largos, o fuentes de tamaño parecido), sube o baja dentro del círculo; lo que no entra a lo ancho se corta. [measure]
+ * da el ancho y el alto de un nombre.
+ */
+internal fun cloudLabels(circles: List<CloudCircle>, measure: (String) -> Pair<Float, Float>): List<CloudLabel> {
+    val placed = mutableListOf<CloudLabel>()
+    for (c in circles.filter { it.r >= 30f }.sortedByDescending { it.r }) {
+        val (width, height) = measure(c.name)
+        for (step in listOf(0f, -1f, 1f, -2f, 2f)) {
+            val edge = kotlin.math.abs(step) * height + height / 2
+            if (edge >= c.r) continue
+            val w = minOf(width, 2 * kotlin.math.sqrt(c.r * c.r - edge * edge))
+            val label = CloudLabel(c.name, c.x - w / 2, c.y + step * height - height / 2, w, height)
+            if (w >= minOf(width, 24f) && placed.none { it.x < label.x + w + 2 && label.x < it.x + it.width + 2 && it.y < label.y + height && label.y < it.y + it.height }) {
+                placed += label
+                break
+            }
+        }
+    }
+    return placed
+}
+
+/**
+ * La nube de fuentes (`cloud()`): los círculos se mezclan donde se cruzan. Las de [failed] van punteadas; los nombres,
+ * desde 200 dp de ancho. Con [progress] (de 0 a 1), un arco alrededor de lo que se está actualizando. [large] es la de
+ * Sources: deja lugar para esos arcos y, con una o dos fuentes, las centra.
+ */
 @Composable
-internal fun SourceCloud(sorted: List<SourceRow>, modifier: Modifier, failed: Long? = null) {
-    val circles = remember(sorted) { cloudCircles(sorted.sortedByDescending { it.files }) }
+internal fun SourceCloud(
+    sorted: List<SourceRow>, modifier: Modifier, failed: Set<Long> = emptySet(), progress: Map<Long, Float> = emptyMap(), large: Boolean = false,
+    name: (SourceRow) -> String = { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name },
+) {
+    val circles = remember(sorted, large) {
+        cloudCircles(sorted.sortedByDescending { it.files }, name).let { if (large) fitCloud(it, RING, center = it.size <= 2) else it }
+    }
     val dark = Nb.dark
     val ink = Nb.ink
     val others = otherSources()
     val measurer = rememberTextMeasurer()
-    val description = str(R.string.sources_colon) + sorted.joinToString { it.label ?: it.name }
+    val description = str(R.string.sources_colon) + sorted.joinToString { name(it) }
     androidx.compose.foundation.Canvas(modifier.semantics { contentDescription = description }) {
         // Como un SVG con `viewBox`: se escala parejo y queda centrada.
         val k = minOf(size.width / 300f, size.height / 152f)
@@ -357,15 +412,24 @@ internal fun SourceCloud(sorted: List<SourceRow>, modifier: Modifier, failed: Lo
         val dy = (size.height - 152f * k) / 2
         for (c in circles) {
             val center = androidx.compose.ui.geometry.Offset(dx + c.x * k, dy + c.y * k)
-            if (failed != null && c.source?.id == failed) drawCircle(ink.copy(alpha = .6f), c.r * k, center,
+            val color = c.source?.let(Nb::sourceColor) ?: others
+            if (c.source?.id in failed) drawCircle(ink.copy(alpha = .6f), c.r * k, center,
                 style = Stroke(2f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * k, 5f * k))))
-            else drawCircle((c.source?.let(Nb::sourceColor) ?: others).copy(alpha = if (dark) 0.42f else 0.5f), c.r * k, center,
+            else drawCircle(color.copy(alpha = if (dark) 0.42f else 0.5f), c.r * k, center,
                 blendMode = if (dark) BlendMode.Screen else BlendMode.Multiply)
+            progress[c.source?.id]?.let { done ->
+                val r = (c.r + 6f) * k
+                drawArc(color, -90f, 360f * done.coerceIn(0f, 1f), useCenter = false, topLeft = center - androidx.compose.ui.geometry.Offset(r, r),
+                    size = androidx.compose.ui.geometry.Size(2 * r, 2 * r), style = Stroke(3f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
         }
-        if (300f * k >= 199.dp.toPx()) for (c in circles.filter { it.r >= 30f }) {
-            val label = measurer.measure(c.name, NbType.badge.copy(fontSize = (11f * k).toSp(), fontWeight = FontWeight.Bold, letterSpacing = 0.sp, color = ink),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = (c.r * 2 * k).toInt()))
-            drawText(label, topLeft = androidx.compose.ui.geometry.Offset(dx + c.x * k - label.size.width / 2f, dy + c.y * k - label.size.height / 2f))
+        if (300f * k >= 199.dp.toPx()) {
+            val style = NbType.badge.copy(fontSize = (11f * k).toSp(), fontWeight = FontWeight.Bold, letterSpacing = 0.sp, color = ink)
+            cloudLabels(circles) { n -> measurer.measure(n, style, maxLines = 1, softWrap = false).size.let { it.width / k to it.height / k } }.forEach { l ->
+                val text = measurer.measure(l.name, style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = kotlin.math.ceil(l.width * k).toInt()))
+                drawText(text, topLeft = androidx.compose.ui.geometry.Offset(dx + (l.x + l.width / 2) * k - text.size.width / 2f, dy + l.y * k))
+            }
         }
     }
 }

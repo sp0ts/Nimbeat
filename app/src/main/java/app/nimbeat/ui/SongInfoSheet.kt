@@ -31,6 +31,7 @@ import app.nimbeat.library.CopyReason
 import app.nimbeat.library.Library
 import app.nimbeat.library.SongDetails
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.tidal.TTrack
 import app.nimbeat.library.tidal.TidalQuality
 import app.nimbeat.player.Player
 import java.text.SimpleDateFormat
@@ -88,17 +89,49 @@ internal fun SongInfoSheet(library: Library, start: SongDetails) {
     }
 }
 
+/** La misma hoja para una canción del catálogo de Tidal que no está en la biblioteca: lo que dice Tidal de ella (D-146). */
+@Composable
+internal fun CatalogSongSheet(t: TTrack) {
+    SheetTitle(t.title)
+    Text(listOfNotNull(t.artists.joinToString(", "), if ((t.year ?: 0) > 0) "${t.album} (${t.year})" else t.album,
+        t.number.takeIf { it > 0 }?.let { str(R.string.info_track_n, it) }).filter { it.isNotBlank() }.joinToString(" · "), style = NbType.sub.tabular())
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label(str(R.string.info_in_catalog))
+        InfoCard {
+            Text("Tidal", style = NbType.optionTitle, color = Nb.ink)
+            val quality = tidalQuality(t.quality, t.hiRes)
+            Text(listOf(quality.tier.label, quality.format, quality.detail.replace(",", ".")).filter { it.isNotEmpty() }.joinToString(" · "), style = NbType.sub.tabular())
+            Text(str(R.string.info_tidal_id) + " " + t.id, style = NbType.sub.tabular())
+            Text(str(if (t.streamable) R.string.info_streams else R.string.td_not_in_country), style = NbType.sub)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label(str(R.string.info_tags))
+        InfoRow(str(R.string.info_album_artist), t.albumArtist)
+        InfoRow(str(R.string.info_disc_track), listOf(t.disc, t.number).joinToString(" · ") { if (it > 0) "$it" else "—" })
+        InfoRow(str(R.string.info_duration), t.durationSec.takeIf { it > 0 }?.let { Player.time(it.toDouble()) })
+        InfoRow("ISRC", t.isrc)
+        InfoRow(str(R.string.td_in_library), if (t.streamable) str(R.string.info_not_in_lib) else str(R.string.td_not_in_country))
+    }
+}
+
 /** Rótulo de grupo (`.glab`). */
 @Composable
 private fun Label(text: String) = Text(text.uppercase(), style = NbType.overline, color = Nb.muted,
     modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).semantics { heading() })
 
+/** Tarjeta con los datos de una copia (`.card`), separados 2. */
+@Composable
+private fun InfoCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.fillMaxWidth().background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+}
+
 @Composable
 private fun CopyCard(c: CopyDetails) {
-    val shape = RoundedCornerShape(22.dp)
     val path = NbType.sub.copy(lineBreak = LineBreak.Simple)
-    Column(Modifier.fillMaxWidth().background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(horizontal = 15.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(copyName(c), style = NbType.optionTitle, color = Nb.ink, modifier = Modifier.weight(1f))
             if (c.plays) Box(Modifier.height(26.dp).background(Nb.okBg, RoundedCornerShape(13.dp)).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {

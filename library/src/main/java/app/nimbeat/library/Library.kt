@@ -357,6 +357,12 @@ class Library(
         id
     }
 
+    /** Prueba la conexión de un servidor o una carpeta de red ya conectados, sin cambiar nada. Lanza el motivo si falla. */
+    suspend fun testConnection(sourceId: Long) {
+        val s = withContext(Dispatchers.IO) { dao.source(sourceId) } ?: return
+        if (s.kind in SourceKind.SERVERS) servers.check(s) else if (s.kind in SourceKind.NETWORK) network.check(s)
+    }
+
     /** Un trabajo de la fuente (escaneo o portadas), uno a la vez por fuente, con su progreso en [scans]. */
     private fun runJob(sourceId: Long, work: suspend (SourceEntity, (ScanState) -> Unit) -> Unit) {
         synchronized(jobs) {

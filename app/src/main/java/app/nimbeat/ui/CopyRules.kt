@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.CopyMode
-import app.nimbeat.library.CopyPolicy
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
@@ -259,19 +258,19 @@ internal fun PlayModesSheet(onPick: (CopyMode) -> Unit) {
     playModes().forEach { (m, label) -> SheetOption(label, { onPick(m) }) }
 }
 
-/** "Tidal · Hi-Res ▾" en Buscar y en las páginas de Tidal (D-147): la calidad de lo que suena desde el catálogo. */
+/** "Tidal · Hi-Res ▾" en Buscar (D-147): la calidad de lo que suena desde el catálogo. */
 @Composable
 internal fun TidalQualityChip(library: Library, modifier: Modifier = Modifier) {
     val q by library.tidal.catalogQualityFlow.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        RuleChip("Tidal", if (q.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(q), q.isNotEmpty()) { open = true }
-        DropdownMenu(open, { open = false }, containerColor = Nb.surface2) {
-            listOf("" to str(R.string.cr_by_network_settings), TidalQuality.HI_RES to str(R.string.cr_hires), TidalQuality.LOSSLESS to str(R.string.cr_cd),
-                TidalQuality.HIGH to str(R.string.cr_aac)).forEach { (v, label) ->
-                DropdownMenuItem({ Text(label, color = if (v == q) Nb.accent else Nb.text, fontWeight = if (v == q) FontWeight.Bold else FontWeight.Normal) },
-                    { open = false; library.tidal.catalogQuality = v })
-            }
-        }
-    }
+    val sheets = LocalSheets.current
+    RuleChip("Tidal", if (q.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(q), q.isNotEmpty(), modifier) { sheets.show { CatalogQualitySheet(library) } }
+}
+
+/** La hoja de esa calidad, también en las páginas de Tidal: según la red (la de su página de fuente) o una fija. */
+@Composable
+internal fun CatalogQualitySheet(library: Library) {
+    val q = library.tidal.catalogQuality
+    val values = listOf("", TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
+    ChoiceSheet(str(R.string.td_catalog_quality), listOf(Choice(str(R.string.cr_by_network), str(R.string.cr_by_network_settings)),
+        Choice(str(R.string.cr_hires)), Choice(str(R.string.cr_cd)), Choice(str(R.string.cr_aac))), values.indexOf(q)) { library.tidal.catalogQuality = values[it] }
 }

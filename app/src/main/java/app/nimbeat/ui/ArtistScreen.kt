@@ -108,7 +108,7 @@ internal fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, 
 
 /** `h3.t` sobre una cuadrícula: 18 por encima. */
 @Composable
-private fun GridTitle(text: String) =
+internal fun GridTitle(text: String) =
     Text(text, style = NbType.section, color = Nb.ink, modifier = Modifier.padding(top = 18.dp).semantics { heading() })
 
 /** Cabecera del artista (D-129): su imagen, el nombre, cuánto hay suyo y sus acciones. */

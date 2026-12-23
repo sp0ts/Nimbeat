@@ -215,6 +215,7 @@ class ServersTest {
         val done = awaitScan(library, id)
         assertEquals(done.detail, ScanState.Phase.DONE, done.phase)
         assertEquals("Navidrome", library.dao.source(id)!!.name)
+        library.testConnection(id)   // con la clave guardada
         // La clave nunca viaja: md5 con sal en cada pedido.
         val ping = requests.first { it.requestUrl!!.encodedPath == "/rest/ping" && it.requestUrl!!.queryParameter("u") == "ana" }.requestUrl!!
         assertNull(ping.queryParameter("p"))

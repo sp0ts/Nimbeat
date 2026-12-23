@@ -38,7 +38,7 @@ class HomeTest {
 
     /** En el S24, con 4.264 canciones en una fuente y 150 en otra, el círculo grande se salía de la tarjeta. */
     @Test fun cloudAlwaysFits() {
-        for (songs in listOf(listOf(4264, 150), listOf(200_000), listOf(0), listOf(90_000, 90_000, 90_000, 90_000, 90_000, 90_000, 90_000), listOf(5, 0, 0)))
+        for (songs in listOf(listOf(4264, 150), listOf(200_000), listOf(0), listOf(90_000, 90_000, 90_000, 90_000, 90_000, 90_000, 90_000), listOf(5, 0, 0), List(5) { 900 }))
             for (c in cloudCircles(songs.mapIndexed { i, n -> source(i + 1L, n) }))
                 assertTrue("$songs: $c", c.x - c.r >= 0 && c.x + c.r <= 300 && c.y - c.r >= 0 && c.y + c.r <= 152)
         assertEquals(emptyList<CloudCircle>(), cloudCircles(emptyList()))

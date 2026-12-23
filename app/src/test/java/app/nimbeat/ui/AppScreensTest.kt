@@ -497,20 +497,35 @@ class AppScreensTest {
         shot("08-ajustes-abajo")
         scrollToNodeOrFail(hasText("Fuentes"))
         tap("Fuentes")
-        seeSome("Dropbox · Música")
+        val dropbox = hasText("Dropbox") and hasClickAction() and hasAnyAncestor(hasTestTag("sources-list"))
+        waitFor { idleMain(); compose.onAllNodes(dropbox).fetchSemanticsNodes().isNotEmpty() }
         tapDesc("Agregar una fuente")
-        scrollTo("Conectar Dropbox")
-        see("Agregar carpeta del teléfono")
+        see("Inicia sesión y elige una carpeta")
+        see("En este teléfono")
         shot("09-fuentes")
-        tapDesc("Cerrar")
-        compose.onAllNodesWithText("Dropbox · Música", substring = true)[0].performClick()
+        back()
+        compose.onAllNodes(dropbox)[0].performClick()
         compose.waitForIdle()
         see("Actualizar ahora")
-        see("Organizar por")
+        // Por carpetas (D-122): la hoja muestra el cambio en una canción y la fila queda al día.
         tap("Organizar por")
-        see("Carpetas")
-        tap("Entendido")
-        scrollTo("Quitar esta fuente")
+        seeSome("Solo para esta fuente")
+        compose.onAllNodes(hasText("Carpetas") and androidx.compose.ui.test.isSelectable())[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.sources().single().organizeBy } == app.nimbeat.library.db.Organize.FOLDERS }
+        back()
+        waitFor { idleMain(); compose.onAllNodes(hasText("Organizar por") and hasText("Carpetas")).fetchSemanticsNodes().isNotEmpty() }
+        tap("Organizar por")
+        compose.onAllNodes(hasText("Etiquetas") and androidx.compose.ui.test.isSelectable())[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.sources().single().organizeBy } == app.nimbeat.library.db.Organize.TAGS }
+        waitFor { idleMain(); !library.regrouping.value }
+        back()
+        // Quitarla pregunta antes; Cancelar la deja.
+        scrollTo("Quitar Dropbox")
+        tap("Quitar Dropbox")
+        see("¿Quitar Dropbox?")
+        tap("Cancelar")
         shot("10-fuente")
         back(); back()
 
@@ -757,7 +772,7 @@ class AppScreensTest {
             longPress("Bocanada", until = "No (agrégala con +)")
             seeSome("Id en Tidal")
             shot("44b-tidal-info-catalogo")
-            tap("Cerrar")
+            back()
             tap("Bocanada")
             // Sin motor en el PC la pista no abre (no hay openRemote): queda en la cola con el aviso, sin cerrar la app.
             compose.waitUntil(15000) { idleMain(); player.queue.isNotEmpty() && player.message != null }
@@ -770,20 +785,30 @@ class AppScreensTest {
             tab("Tú")
             scrollTop()
             tap("Fuentes")
-            val tidalRow = hasText("Tidal · ", substring = true) and hasClickAction()
+            val tidalRow = hasText("Tidal") and hasClickAction()
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(hasTestTag("sources-list")).fetchSemanticsNodes().isNotEmpty() }
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("sources-list").performScrollToNode(tidalRow)
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tidalRow)[0].performClick()
             compose.waitForIdle()
-            see("Cuenta conectada")
-            see("inicio de sesión web · hasta Hi-Res")
+            scrollTo("Sesión iniciada · con Hi-Res")
             ui.changeThemeMode(ThemeMode.LIGHT); compose.waitForIdle(); shot("tidal-ajustes-claro")
             ui.changeThemeMode(ThemeMode.DARK); compose.waitForIdle(); shot("tidal-ajustes-oscuro")
             shot("45-tidal-ajustes")
-            scrollTo("Calidad con datos móviles")
+            scrollTo("Calidad de streaming")
+            see("Hi-Res con Wi-Fi · Calidad CD con datos móviles")
+            tap("Calidad de streaming")
+            seeSome("CON DATOS MÓVILES")
+            // Las dos calidades se eligen en la misma hoja, que queda abierta.
+            compose.onAllNodes(hasText("AAC 320 (gasta menos datos)") and androidx.compose.ui.test.isSelectable())[1]
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(app.nimbeat.library.tidal.TidalQuality.HIGH, library.tidal.mobileQuality)
+            assertEquals(app.nimbeat.library.tidal.TidalQuality.HI_RES, library.tidal.wifiQuality)
             shot("46-tidal-ajustes-calidad")
+            back()
+            see("Hi-Res con Wi-Fi · AAC 320 con datos móviles")
         } finally {
             server.shutdown()
         }
@@ -1775,6 +1800,48 @@ class AppScreensTest {
         assertEquals(0, compose.onAllNodesWithText("Conectar Tidal").fetchSemanticsNodes().size)
     }
 
+    /** Fuentes avisa de cada una que pide iniciar sesión y «Reconectar» lleva a donde se arregla; quitar una la borra tras confirmar. */
+    @Test fun sourcesOfferReconnect() {
+        val library = sampleLibrary()
+        val dropbox = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.insertSource(SourceEntity(kind = SourceKind.SMB, name = "NAS", root = "smb://nas/musica", account = "ana", lastError = "Usuario o clave no válidos"))
+            library.dao.sources().first { it.kind == SourceKind.DROPBOX }.also { library.dao.updateSource(it.copy(lastError = app.nimbeat.library.dropbox.DropboxSource.RECONNECT)) }
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        val reconnect = hasText("Reconectar") and hasClickAction() and hasAnyAncestor(hasTestTag("sources-list"))
+        fun openSources() {
+            tab("Tú"); tap("Fuentes")
+            waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 2 }
+        }
+        openSources()
+        seeSome("Dropbox pide volver a iniciar sesión")
+        seeSome("NAS pide volver a iniciar sesión")
+        // Dropbox, con más canciones, va primero: abre el navegador y la página queda esperando.
+        compose.onAllNodes(reconnect)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); library.dropbox.state.value == app.nimbeat.library.dropbox.DropboxConnector.State.Waiting }
+        see("Esperando el login de Dropbox en el navegador…")
+        library.dropbox.reset()
+        // La carpeta de red vuelve a pedir la clave, con su dirección ya puesta.
+        compose.onAllNodes(reconnect)[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Volver a conectar")
+        seeSome("smb://nas/musica")
+        back()
+        waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 2 }
+        val row = hasText("Dropbox") and hasText("Vuelve a iniciar sesión") and hasClickAction()
+        scrollToNodeOrFail(row)
+        compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Reconectar")
+        scrollTo("Quitar Dropbox")
+        tap("Quitar Dropbox")
+        seeSome("Tus archivos no se tocan")
+        compose.onAllNodes(hasText("Quitar Dropbox") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet")))[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.source(dropbox.id) } == null }
+        waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 1 }   // y vuelve a la lista
+    }
+
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */
     @Test fun serverAndNetworkPages() {
         val library = sampleLibrary()
@@ -1784,9 +1851,9 @@ class AppScreensTest {
         tab("Tú")
         tap("Fuentes")
         tapDesc("Agregar una fuente")
-        scrollTo("Conectar un servidor")
+        see("Tu servidor")
         shot("40-fuentes")
-        tap("Conectar un servidor")
+        tap("Tu servidor")
         see("Navidrome / Subsonic")
         seeSome("Probar")
         shot("41-conectar-servidor")
@@ -1794,8 +1861,8 @@ class AppScreensTest {
         see("Iniciar sesión en Plex")
         back()
         tapDesc("Agregar una fuente")
-        scrollTo("Agregar carpeta de red")
-        tap("Agregar carpeta de red")
+        see("Carpeta de red")
+        tap("Carpeta de red")
         see("SMB")
         seeSome("Probar y elegir carpeta")
         shot("42-carpeta-de-red")

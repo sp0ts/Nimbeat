@@ -100,21 +100,22 @@ fun GlassGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 @Composable
 fun GroupDivider(modifier: Modifier = Modifier) = HorizontalDivider(modifier.fillMaxWidth(), thickness = 1.dp, color = Nb.line)
 
-/** Botón de ícono de 44 dp (`.ib`): vidrio circular o plano, con punto de aviso opcional. */
+/** Botón de ícono de 44 dp (`.ib`): vidrio circular, plano o relleno ([filled], la acción principal), con punto de aviso opcional. */
 @Composable
 fun IconButton44(
     icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, plain: Boolean = false,
-    badge: Boolean = false, enabled: Boolean = true, tint: Color = Nb.ink,
+    badge: Boolean = false, enabled: Boolean = true, filled: Boolean = false, tint: Color = if (filled) Nb.onPrimary else Nb.ink,
+    iconSize: Dp = 20.dp,
 ) {
     val shape = CircleShape
-    val surface = if (plain) Modifier else Modifier.background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+    val surface = if (plain) Modifier else if (filled) Modifier.background(Nb.primary, shape) else Modifier.background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
     Box(
         modifier.size(44.dp).clip(shape).then(surface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }.alpha(if (enabled) 1f else 0.45f),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(iconSize))
         if (badge) Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp).size(9.dp)
             .border(2.dp, Nb.bg, CircleShape).background(Nb.warn, CircleShape))
     }

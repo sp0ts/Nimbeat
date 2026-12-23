@@ -105,7 +105,7 @@ sealed interface Page {
     /** Catálogo de Tidal (D-132): un álbum, un artista o un mix que no tienen que estar en la biblioteca. */
     data class TidalAlbum(val id: Long, val title: String) : Page
     data class TidalArtist(val id: Long, val name: String) : Page
-    data class TidalMix(val id: String, val title: String) : Page
+    data class TidalMix(val id: String, val title: String, val image: String? = null) : Page
 }
 
 /** Lo que se puede hacer con canciones desde cualquier lista (por id de canción). */

@@ -183,7 +183,7 @@ internal fun YouScreen(library: Library, player: Player, ui: UiSettings, open: (
 internal fun size(b: Long) = bytes(b).let { if (UiText.locale.language == "es") it else it.replace(',', '.') }
 
 /** Abre lo mismo que Fuentes para volver a iniciar sesión en [s]. */
-private fun reconnect(context: Context, library: Library, sources: List<SourceRow>, s: SourceRow, open: (SettingsPage) -> Unit) = when (s.kind) {
+internal fun reconnect(context: Context, library: Library, sources: List<SourceRow>, s: SourceRow, open: (SettingsPage) -> Unit) = when (s.kind) {
     SourceKind.TIDAL -> open(SettingsPage.TidalLogin)
     in SourceKind.SERVERS -> open(SettingsPage.ConnectServer(s.id))
     in SourceKind.NETWORK -> open(SettingsPage.AddNetwork(s.id))

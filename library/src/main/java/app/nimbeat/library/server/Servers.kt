@@ -109,6 +109,9 @@ class Servers internal constructor(
         return id
     }
 
+    /** Lo mismo que [test], para una fuente ya conectada: con la credencial guardada. */
+    internal suspend fun check(s: SourceEntity) { withContext(Dispatchers.IO) { api(s).info() } }
+
     /** Hay credenciales guardadas para esta fuente. */
     fun hasLogin(sourceId: Long) = credentials.get(key(sourceId)) != null
 

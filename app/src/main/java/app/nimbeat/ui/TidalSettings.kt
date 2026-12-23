@@ -22,10 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,20 +43,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.nimbeat.library.Library
+import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.tidal.DeviceLogin
 import app.nimbeat.library.tidal.PkceLogin
 import app.nimbeat.library.tidal.TidalApi
 import app.nimbeat.library.tidal.TidalQuality
+import app.nimbeat.ui.components.GlassCard
+import app.nimbeat.ui.components.GlassGroup
+import app.nimbeat.ui.components.GroupLabel
+import app.nimbeat.ui.components.PrimaryButton
+import app.nimbeat.ui.components.SecondaryButton
+import app.nimbeat.ui.components.Skeleton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 // Ajustes › Fuentes y cuentas › Tidal y su inicio de sesión (D-132, ronda 3 de la maqueta de Tidal).
 
-/** La cuenta de Tidal: sincronización, qué entra, me gusta en las dos direcciones, calidad y quitar. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun TidalCodeSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     app.nimbeat.ui.components.GlassGroup {
@@ -68,159 +74,172 @@ private fun TidalCodeSection(title: String, help: String? = null, content: @Comp
     }
 }
 
+/**
+ * La página de Tidal (`V.srcpage` de Tidal): cuántas canciones trae y su estado, el nombre, la calidad, qué entra, qué pasa
+ * al seguir un artista y la cuenta. Debajo, lo que el prototipo no dibuja: me gusta en las dos direcciones, qué copia suena
+ * y sin conexión.
+ */
 @Composable
 internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: () -> Unit) {
     val tidal = library.tidal
+    val sheets = LocalSheets.current
     val s by tidal.state.collectAsState()
-    val changes by remember { tidal.changes(30) }.collectAsState(emptyList())
+    val rows by remember { library.dao.sourceRows() }.collectAsState(null)
+    val scans by library.scans.collectAsState()
     var followAlbums by remember { mutableStateOf(tidal.followAlbums) }
-    var wifi by remember { mutableStateOf(tidal.wifiQuality) }
-    var mobile by remember { mutableStateOf(tidal.mobileQuality) }
     var preferTidal by remember { mutableStateOf(tidal.preferTidal) }
-    var confirm by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf("") }
-    var showSyncIssues by remember { mutableStateOf(false) }
-    val qualities = listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
-    val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
-    SubPage("Tidal", onBack, subtitle = str(R.string.ts_intro), subtitleUnderHeader = true) {
-        if (!s.available) {
-            item { Banner(str(R.string.ts_no_keys)) }
-            return@SubPage
-        }
-        if (!s.connected) {
-            item {
-                app.nimbeat.ui.components.GlassGroup {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(str(R.string.ts_connect_account), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                        Text(str(R.string.ts_connect_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                        AddButton(str(R.string.ts_connect_tidal), onLogin)
+    val wifi = remember { mutableStateOf(tidal.wifiQuality) }
+    val mobile = remember { mutableStateOf(tidal.mobileQuality) }
+    val row = rows?.firstOrNull { it.kind == SourceKind.TIDAL }
+    val name = row?.let(::sourceTitle) ?: "Tidal"
+    val status = row?.let { sourceStatus(it, scans[it.id], s) }
+    SubPage(name, onBack, subtitle = str(R.string.sources_kind_streaming), subtitleUnderHeader = true) {
+        if (!s.available) item(key = "keys") { app.nimbeat.ui.components.Banner(str(R.string.ts_no_keys), icon = LineIcons.Info) }
+        if (row != null && status != null) item(key = "status") { SourceCard(row, status) }
+        else if (rows == null && s.connected) item(key = "status") { Skeleton(Modifier.fillMaxWidth().height(68.dp), RoundedCornerShape(22.dp)) }
+        if (s.available && !s.connected) {
+            item(key = "connect") {
+                GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text(str(when {
+                            row == null -> R.string.ts_connect_account
+                            needsReconnect(row, scans[row.id]) -> R.string.you_sign_in_again
+                            else -> R.string.sources_x_signed_out
+                        }, name), style = NbType.optionTitle, color = Nb.ink)
+                        // Con la sesión cerrada, lo que ya entró sigue en la biblioteca sin sonar.
+                        Text(str(if (row != null) R.string.sources_signed_out_body else R.string.ts_intro), style = NbType.sub, modifier = Modifier.padding(bottom = 6.dp))
+                        Text(str(R.string.ts_connect_body), style = NbType.sub)
                     }
+                    PrimaryButton(str(R.string.ts_connect_tidal), onLogin)
                 }
             }
-            item { Text(str(R.string.ts_unofficial), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp)) }
-            return@SubPage
+            item(key = "unofficial") { Text(str(R.string.ts_unofficial), style = NbType.sub, modifier = Modifier.padding(horizontal = 6.dp)) }
         }
-        item {
-            app.nimbeat.ui.components.GlassGroup {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(LineIcons.Tidal, null, tint = Nb.tidal, modifier = Modifier.size(22.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(str(R.string.ts_connected), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                            Text(if (s.hiRes) str(R.string.ts_web_login) else str(R.string.ts_code_login), fontSize = 12.sp, color = Nb.muted)
-                        }
-                    }
-                    val syncStatus = if (!s.syncing && s.syncIssues.isNotEmpty()) str(R.string.ts_sync_incomplete) else syncLabel(s)
-                    Text(syncStatus + if (!s.syncing) str(R.string.ts_sync_every) else "", fontSize = 13.sp,
-                        color = if (s.error != null || s.syncIssues.isNotEmpty()) Nb.warn else Nb.soft)
-                    s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
-                    if (s.syncing) ThinProgress(null, color = Nb.tidal)
-                    Actions {
-                        TextAction(str(R.string.ts_sync_now), { tidal.syncNow() }, enabled = !s.syncing)
-                        if (!s.hiRes && tidal.pkceAvailable) TextAction(str(R.string.ts_upgrade_hires), onLogin)
-                        TextAction(str(R.string.ts_sign_out), { tidal.logout() }, color = Nb.soft)
-                    }
-                }
+        if (s.connected) {
+            if (row != null && s.syncing) item(key = "syncing") { UpdatingBanner(listOf(row), mapOf(row.id to name), scans) }
+            else if (row != null && status != null && status.problem > 0) item(key = "problem") {
+                SourceProblem(library, row, name, scans[row.id], s, onReconnect = onLogin)
             }
-        }
-        if (s.syncIssues.isNotEmpty()) {
-            item {
-                OptionCard(str(R.string.ts_not_synced, s.syncIssues.size), null) {
-                    TextAction(str(if (showSyncIssues) R.string.ts_hide_list else R.string.ts_show_list), { showSyncIssues = !showSyncIssues })
-                }
+            if (!s.syncing && s.syncIssues.isNotEmpty()) item(key = "issues") {
+                app.nimbeat.ui.components.Banner(str(R.string.ts_sync_incomplete_body), title = str(R.string.ts_not_synced, s.syncIssues.size),
+                    icon = LineIcons.Info, actionLabel = str(R.string.ts_show_list), onAction = { sheets.show { SyncIssuesSheet(s.syncIssues) } }, stacked = true)
             }
-            if (showSyncIssues) items(s.syncIssues.size) { index ->
-                val issue = s.syncIssues[index]
-                NbCard(spacing = 4.dp, padding = 12.dp) {
-                    Text(issue.name, fontSize = 14.sp, color = Nb.text)
-                    Text("${issue.kind} · ${issue.reason}", fontSize = 12.sp, color = Nb.warn)
-                }
-            }
-        }
-        item {
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_what_enters), secondary = str(R.string.ts_what_enters_body), trailing = chev, onClick = { dialog = "enters" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_on_follow), secondary = str(if (followAlbums) R.string.ts_also_albums else R.string.ts_artist_only), trailing = chev, onClick = { dialog = "follow" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_two_way), secondary = str(R.string.ts_two_way_body), trailing = chev, onClick = { dialog = "two-way" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_quality_wifi), secondary = TidalQuality.label(wifi), trailing = chev, onClick = { dialog = "wifi" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_quality_mobile), secondary = TidalQuality.label(mobile), trailing = chev, onClick = { dialog = "mobile" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_if_owned), secondary = str(if (preferTidal) R.string.ts_prefer_tidal else R.string.ts_prefer_mine), trailing = chev, onClick = { dialog = "owned" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.ts_offline), secondary = str(R.string.ts_offline_body), trailing = chev, onClick = { dialog = "offline" })
-            }
-        }
-        item {
-            Actions {
-                TextAction(str(R.string.ts_remove), { dialog = "remove" }, color = Nb.danger)
-            }
-        }
-    }
-    if (dialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { dialog = "" }, containerColor = Nb.sheet,
-        title = { Text(str(when (dialog) { "enters" -> R.string.ts_what_enters; "follow" -> R.string.ts_on_follow; "two-way" -> R.string.ts_two_way; "wifi" -> R.string.ts_quality_wifi; "mobile" -> R.string.ts_quality_mobile; "owned" -> R.string.ts_if_owned; "offline" -> R.string.ts_offline; else -> R.string.ts_remove }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (dialog) {
-                    "enters" -> {
-                        Text(str(R.string.ts_what_enters_body), fontSize = 12.sp, color = Nb.soft)
-                        CountLine(str(R.string.ts_liked_songs), s.tracks)
-                        CountLine(str(R.string.ts_liked_albums), s.albums)
-                        CountLine(str(R.string.ts_followed_artists), s.artists)
-                        CountLine(str(R.string.ts_your_playlists), s.playlists)
-                        Text(str(R.string.ts_playlists_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
+            item(key = "options") {
+                GlassGroup {
+                    SettingRow(str(R.string.name), name, first = true) { row?.let { sheets.show { NameSheet(library, it) } } }
+                    SettingRow(str(R.string.ts_quality), str(R.string.ts_quality_both, tidalQualityLabel(wifi.value), tidalQualityLabel(mobile.value))) {
+                        sheets.show { TidalQualitySheet(library, s.hiRes, wifi, mobile) }
                     }
-                    "follow" -> {
-                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_artist_only), !followAlbums, { followAlbums = false; tidal.followAlbums = false; dialog = "" })
-                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_also_albums), followAlbums, { followAlbums = true; tidal.followAlbums = true; dialog = "" })
-                        OptionNote(if (followAlbums) str(R.string.ts_follow_albums_body) else str(R.string.ts_follow_artist_body))
-                    }
-                    "two-way" -> {
-                        Text(str(R.string.ts_two_way_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                        if (changes.isEmpty()) Text(str(R.string.ts_no_changes), fontSize = 13.sp, color = Nb.soft)
-                        changes.take(12).forEach { c -> ChangeLine(c) }
-                        Text(str(R.string.ts_changes_legend), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted)
-                    }
-                    "wifi" -> {
-                        Text(str(R.string.ts_quality_wifi_body) + if (!s.hiRes) str(R.string.ts_quality_code_max) else "", fontSize = 12.sp, color = Nb.soft)
-                        Segmented(qualities.map(TidalQuality::label), qualities.indexOf(wifi).coerceAtLeast(0), { wifi = qualities[it]; tidal.wifiQuality = wifi })
-                    }
-                    "mobile" -> {
-                        Text(str(R.string.ts_quality_mobile_body), fontSize = 12.sp, color = Nb.soft)
-                        Segmented(qualities.map(TidalQuality::label), qualities.indexOf(mobile).coerceAtLeast(0), { mobile = qualities[it]; tidal.mobileQuality = mobile })
-                    }
-                    "owned" -> {
-                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_prefer_mine), !preferTidal, { preferTidal = false; tidal.preferTidal = false; dialog = "" })
-                        app.nimbeat.ui.components.RadioRow(str(R.string.ts_prefer_tidal), preferTidal, { preferTidal = true; tidal.preferTidal = true; dialog = "" })
-                        OptionNote(if (preferTidal) str(R.string.ts_prefer_tidal_body) else str(R.string.ts_prefer_mine_body))
-                    }
-                    "offline" -> Text(str(R.string.ts_offline_body), fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-                    else -> {
-                        Text(str(R.string.ts_remove_body), fontSize = 12.sp, color = Nb.soft)
-                        Actions {
-                            if (!confirm) TextAction(str(R.string.ts_remove), { confirm = true }, color = Nb.danger)
-                            else {
-                                TextAction(str(R.string.ts_confirm_remove), { s.sourceId?.let(library::remove); confirm = false; dialog = ""; onBack() }, color = Nb.danger)
-                                TextAction(str(R.string.cancel), { confirm = false }, color = Nb.muted)
+                    SettingRow(str(R.string.ts_what_enters), str(R.string.ts_what_enters_short)) { sheets.show { WhatEntersSheet(library) } }
+                    SettingRow(str(R.string.ts_on_follow), str(if (followAlbums) R.string.ts_also_albums else R.string.ts_artist_only)) {
+                        sheets.show {
+                            ChoiceSheet(str(R.string.ts_on_follow), listOf(Choice(str(R.string.ts_artist_only), str(R.string.ts_follow_artist_body)),
+                                Choice(str(R.string.ts_also_albums), str(R.string.ts_follow_albums_body))), if (followAlbums) 1 else 0) {
+                                if (followAlbums != (it == 1)) { followAlbums = it == 1; tidal.followAlbums = followAlbums }
                             }
                         }
                     }
+                    SettingRow(str(R.string.ts_account), str(if (s.hiRes) R.string.ts_signed_in_web else R.string.ts_signed_in_code)) {
+                        sheets.show { TidalAccountSheet(library, onUpgrade = { sheets.close(); onLogin() }) }
+                    }
                 }
             }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { dialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
-    )
+            item(key = "more") {
+                GlassGroup {
+                    SettingRow(str(R.string.ts_two_way), str(R.string.ts_two_way_short), first = true) { sheets.show { TwoWaySheet(library) } }
+                    SettingRow(str(R.string.ts_if_owned), str(if (preferTidal) R.string.ts_prefer_tidal else R.string.ts_prefer_mine)) {
+                        sheets.show {
+                            ChoiceSheet(str(R.string.ts_if_owned), listOf(Choice(str(R.string.ts_prefer_mine), str(R.string.ts_prefer_mine_body)),
+                                Choice(str(R.string.ts_prefer_tidal), str(R.string.ts_prefer_tidal_body))), if (preferTidal) 1 else 0) {
+                                preferTidal = it == 1
+                                tidal.preferTidal = preferTidal
+                            }
+                        }
+                    }
+                    SettingRow(str(R.string.ts_offline), str(R.string.ts_offline_short)) { sheets.show { InfoSheet(str(R.string.ts_offline), str(R.string.ts_offline_body)) } }
+                }
+            }
+            item(key = "sync") {
+                SecondaryButton(str(if (s.syncing) R.string.sources_updating_short else R.string.source_update_now), { tidal.syncNow() }, enabled = !s.syncing, icon = LineIcons.Refresh)
+            }
+        }
+        if (row != null) item(key = "remove") {
+            RemoveSource(name, str(R.string.ts_remove_body)) { library.remove(row.id); onBack() }
+        }
+    }
 }
 
+/** La calidad con Wi-Fi y con datos móviles (D-132), en una hoja que queda abierta para elegir las dos. */
 @Composable
-private fun CountLine(label: String, n: Int) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 14.sp, color = Nb.text, modifier = Modifier.weight(1f))
-        Text(thousands(n), fontFamily = Mono, fontSize = 13.sp, color = Nb.soft)
+private fun TidalQualitySheet(library: Library, hiRes: Boolean, wifi: MutableState<String>, mobile: MutableState<String>) {
+    val qualities = listOf(TidalQuality.HI_RES, TidalQuality.LOSSLESS, TidalQuality.HIGH)
+    val names = listOf(R.string.cr_hires, R.string.cr_cd, R.string.cr_aac).map { Choice(str(it)) }
+    SheetTitle(str(R.string.ts_quality))
+    SheetText(str(R.string.ts_quality_wifi_body) + if (!hiRes) str(R.string.ts_quality_code_max) else "")
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        GroupLabel(str(R.string.ts_quality_wifi))
+        Choices(names, qualities.indexOf(wifi.value)) { wifi.value = qualities[it]; library.tidal.wifiQuality = qualities[it] }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        GroupLabel(str(R.string.ts_quality_mobile))
+        Choices(names, qualities.indexOf(mobile.value)) { mobile.value = qualities[it]; library.tidal.mobileQuality = qualities[it] }
+    }
+    SheetText(str(R.string.ts_quality_mobile_body))
+}
+
+/** Qué entra a la biblioteca y cuánto hay de cada cosa. */
+@Composable
+private fun WhatEntersSheet(library: Library) {
+    val s by library.tidal.state.collectAsState()
+    SheetTitle(str(R.string.ts_what_enters))
+    SheetText(str(R.string.ts_what_enters_body))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SheetFact(str(R.string.ts_liked_songs), thousands(s.tracks))
+        SheetFact(str(R.string.ts_liked_albums), thousands(s.albums))
+        SheetFact(str(R.string.ts_followed_artists), thousands(s.artists))
+        SheetFact(str(R.string.ts_your_playlists), thousands(s.playlists))
+    }
+    SheetText(str(R.string.ts_playlists_body))
+}
+
+/** La cuenta: cómo se inició sesión, cada cuánto se sincroniza, pasar a Hi-Res y cerrar sesión. */
+@Composable
+private fun TidalAccountSheet(library: Library, onUpgrade: () -> Unit) {
+    val sheets = LocalSheets.current
+    val s by library.tidal.state.collectAsState()
+    SheetTitle(str(R.string.ts_account))
+    SheetText(str(if (s.hiRes) R.string.ts_web_login else R.string.ts_code_login))
+    SheetText(syncLabel(s) + str(R.string.ts_sync_every))
+    Column {
+        if (!s.hiRes && library.tidal.pkceAvailable) SheetOption(str(R.string.ts_upgrade_hires), onUpgrade, LineIcons.HiRes)
+        SheetOption(str(R.string.ts_sign_out), {
+            sheets.show {
+                ConfirmSheet(str(R.string.ts_sign_out_ask), str(R.string.ts_sign_out_body), str(R.string.ts_sign_out)) { library.tidal.logout() }
+            }
+        }, LineIcons.Close, danger = true)
+    }
+}
+
+/** Me gusta en las dos direcciones: los últimos cambios, hacia y desde Tidal. */
+@Composable
+private fun TwoWaySheet(library: Library) {
+    val changes by remember { library.tidal.changes(30) }.collectAsState(emptyList())
+    SheetTitle(str(R.string.ts_two_way))
+    SheetText(str(R.string.ts_two_way_body))
+    if (changes.isEmpty()) SheetText(str(R.string.ts_no_changes))
+    changes.take(12).forEach { ChangeLine(it) }
+    SheetText(str(R.string.ts_changes_legend))
+}
+
+/** Lo que Tidal no entregó entero en la última sincronización. */
+@Composable
+private fun SyncIssuesSheet(issues: List<app.nimbeat.library.tidal.TidalSyncIssue>) {
+    SheetTitle(str(R.string.ts_not_synced, issues.size))
+    issues.forEach { issue ->
+        Column {
+            Text(issue.name, style = NbType.optionTitle, color = Nb.ink)
+            Text("${issue.kind} · ${issue.reason}", style = NbType.secondary)
+        }
     }
 }
 
@@ -230,18 +249,17 @@ private val changeTime get() = SimpleDateFormat("d MMM HH:mm", app.nimbeat.ui.Ui
 private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {
     val verb = when (c.kind) {
         "artists" -> if (c.on) str(R.string.follow) else str(R.string.unfollow)
-        else -> if (c.on) str(R.string.liked) else str(R.string.ts_unliked)
+        else -> if (c.on) str(R.string.ts_liked_one) else str(R.string.ts_unliked)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (c.outbound) "→" else "←", fontFamily = Mono, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            color = if (c.outbound) Nb.accent else Nb.tidal, modifier = Modifier.width(16.dp))
+        Text(if (c.outbound) "→" else "←", style = NbType.optionTitle, color = Nb.ink, modifier = Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
-            Text("$verb · ${c.title}", fontSize = 13.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$verb · ${c.title}", style = NbType.rowTitle, color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(changeTime.format(Date(c.at)) + when {
                 c.pending -> str(R.string.ts_dot_waiting)
                 c.error != null -> str(R.string.ts_dot_rejected, c.error.orEmpty())
                 else -> ""
-            }, fontSize = 11.sp, color = if (c.error != null) Nb.warn else Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }, style = NbType.secondary, color = if (c.error != null) Nb.warn else Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

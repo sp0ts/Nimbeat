@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 /** Un resultado que ya llegó, aunque sea null: distingue «cargando» de «no está». */
 private class Read<T>(val value: T)
 
-private val CoverShape = RoundedCornerShape(24.dp)
+internal val CoverShape = RoundedCornerShape(24.dp)
 
 /** Un álbum (`V.album`). */
 @Composable
@@ -161,7 +161,7 @@ internal fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack:
 
 /** El artista bajo el título (`.lnk` de alto mínimo 32); sin su página, solo el nombre. */
 @Composable
-private fun ArtistLink(name: String, onClick: (() -> Unit)?) {
+internal fun ArtistLink(name: String, onClick: (() -> Unit)?) {
     Box(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp))
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = str(R.string.go_to_artist), onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center) {
@@ -225,7 +225,7 @@ private fun AlbumSongRow(s: SongRow, look: Library.TrackLook?, usual: String?, a
 
 /** La página mientras se lee, con la forma que va a tener. */
 @Composable
-private fun AlbumSkeleton() {
+internal fun AlbumSkeleton() {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Skeleton(Modifier.size(220.dp), CoverShape)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

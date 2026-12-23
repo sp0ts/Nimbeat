@@ -215,8 +215,10 @@ class FidelityShotsTest {
         compose.onAllNodes(verticalList)[0].performTouchInput {
             // El arrastre empieza a mover la lista recién pasado el umbral táctil: se suma para que se mueva dy.
             val d = dy + Math.signum(dy) * viewConfiguration.touchSlop
-            val from = androidx.compose.ui.geometry.Offset(centerX, centerY + d / 2)
-            val to = androidx.compose.ui.geometry.Offset(centerX, centerY - d / 2)
+            // En una pantalla baja el minirreproductor queda casi a la mitad: el dedo se mantiene por encima.
+            val middle = if (compose.activity.resources.configuration.screenHeightDp < 700) minOf(centerY, height * 0.7f - kotlin.math.abs(d) / 2) else centerY
+            val from = androidx.compose.ui.geometry.Offset(centerX, middle + d / 2)
+            val to = androidx.compose.ui.geometry.Offset(centerX, middle - d / 2)
             // Se deja el dedo quieto antes de soltar: sin inercia, así el toque siguiente no la frena.
             down(from)
             for (k in 1..10) moveTo(from + (to - from) * (k / 10f), delayMillis = 16)
@@ -225,6 +227,15 @@ class FidelityShotsTest {
         }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
+    }
+
+    /** Cierra la hoja abierta. La pulsación larga puede haberse repetido (ver [longPress]) y abrir otra después: también la cierra. */
+    private fun closeSheet() {
+        repeat(4) {
+            compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle(); Thread.sleep(50)
+            if (compose.onAllNodesWithTag("sheet").fetchSemanticsNodes().isNotEmpty()) back()
+        }
+        waitFor { idleMain(); compose.onAllNodesWithTag("sheet").fetchSemanticsNodes().isEmpty() }
     }
 
     /** Como [scrollToNode], y falla si no llega. */
@@ -555,15 +566,17 @@ class FidelityShotsTest {
             }
             step("$prefix-12-you-sources") {
                 tap("Sources")
-                waitFor { compose.onAllNodesWithText("Dropbox · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("1,712", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             step("$prefix-38-addsrc") {
                 tapDesc("Add a source")
                 waitFor { compose.onAllNodesWithText("Add a source").fetchSemanticsNodes().isNotEmpty() }
             }
-            tapDesc("Close")
+            back()   // el centro del velo queda bajo la hoja: se cierra con Atrás
             step("$prefix-23-srcpage") {
-                compose.onAllNodesWithText("Dropbox · ", substring = true)[0].performClick()
+                val row = hasText("Dropbox") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("sources-list"))
+                waitFor { idleMain(); compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 compose.waitForIdle()
                 waitFor { compose.onAllNodesWithText("Update now").fetchSemanticsNodes().isNotEmpty() }
             }
@@ -1162,6 +1175,400 @@ class FidelityShotsTest {
                     .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 waitFor { idleMain(); compose.onAllNodes(hasContentDescription("Remove from your library")).fetchSemanticsNodes().isNotEmpty() }
             }
+        } finally { free.countDown(); ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); server.shutdown() }
+    }
+
+    /** Con sesión de Tidal ([pkce]: por la web, con Hi-Res), puesta después de sembrar: así la app no sincroniza ni cambia los datos. */
+    private fun tidalSignedIn(library: Library, pkce: Boolean = true) {
+        val api = library.tidal.api!!
+        @Suppress("UNCHECKED_CAST")
+        val session = api.javaClass.getDeclaredField("_session").apply { isAccessible = true }.get(api)
+            as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalSession?>
+        session.value = app.nimbeat.library.tidal.TidalSession("tok", "ref", "Bearer", System.currentTimeMillis() + 3_600_000, 7, "CL", "s", pkce = pkce)
+        library.tidal.javaClass.getDeclaredMethod("refreshState").apply { isAccessible = true }.invoke(library.tidal)
+        waitFor { library.tidal.state.value.connected && library.tidal.state.value.hiRes == pkce }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> flowOf(owner: Any, field: String) = owner.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(owner) as kotlinx.coroutines.flow.MutableStateFlow<T>
+
+    /**
+     * Sources, la página de cada fuente y la hoja «Add a source» (paso 10), con sus estados: actualizando, con error, con la
+     * sesión vencida, muchas, parecidas y con nombres largos, dos muy distintas, una y ninguna. Con [low], solo lo que cambia
+     * en una pantalla baja o ancha.
+     */
+    private fun captureSources(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        fun source(key: String, change: (app.nimbeat.library.db.SourceEntity) -> app.nimbeat.library.db.SourceEntity) =
+            db { dao.updateSource(change(dao.source(seeded.sources.getValue(key))!!)) }
+        val scans = flowOf<Map<Long, app.nimbeat.library.scan.ScanState>>(library, "_scans")
+        fun scan(key: String, done: Int, total: Int, detail: String = "", phase: app.nimbeat.library.scan.ScanState.Phase = app.nimbeat.library.scan.ScanState.Phase.READING) {
+            scans.value = scans.value + (seeded.sources.getValue(key) to app.nimbeat.library.scan.ScanState(phase, done, total, detail))
+        }
+        val now = System.currentTimeMillis()
+        val hour = 3_600_000L
+        source("dropbox") { it.copy(lastScanAt = now - 5 * 60_000L) }
+        source("nas") { it.copy(lastScanAt = now - 26 * hour) }
+        source("phone") { it.copy(lastScanAt = now - 9 * 24 * hour) }
+        source("tidal") { it.copy(lastScanAt = now - hour - 1000) }
+        tidalSignedIn(library)
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun gone(text: String) = waitFor { idleMain(); !has(text) }
+        fun end() { repeat(4) { drag(compose.activity.window.decorView.height * 0.4f) } }
+        fun settle() { repeat(4) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        /** Abre la fila de una fuente: el nombre también está en la nube y en los avisos, que no se tocan. */
+        fun openSource(name: String) {
+            val row = hasText(name) and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("sources-list"))
+            waitFor { idleMain(); compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }   // al volver, la página se lee otra vez
+            scrollToNodeOrFail(row)
+            compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        val sources = r(app.nimbeat.R.string.you_sources_title)
+        val update = r(app.nimbeat.R.string.source_update_now)
+        val cover = r(app.nimbeat.R.string.sources_cover_art)
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(r(app.nimbeat.R.string.tab_you)); youReady(); backdrop(mode == ThemeMode.DARK)
+            tap(sources)
+            step("$prefix-sources") { seen(thousands(1712)); seen(r(app.nimbeat.R.string.sources_overlap_note)); settle() }
+            step("$prefix-sources-end") { end() }
+            scrollTop()
+            step("$prefix-sources-add") { tapDesc(r(app.nimbeat.R.string.sources_add)); seen(r(app.nimbeat.R.string.sources_add_server)); settle() }
+            back()
+            step("$prefix-sources-scan") { scan("nas", 802, 1292); seen("62"); settle() }
+            scans.value = emptyMap()
+            openSource("Dropbox")
+            step("$prefix-src-dropbox") { seen(update); settle() }
+            if (!low) {
+                step("$prefix-src-name") { tap(r(app.nimbeat.R.string.name)); seen(r(app.nimbeat.R.string.sources_name_body)); settle() }
+                back()
+                step("$prefix-src-organize") { tap(r(app.nimbeat.R.string.sources_organize)); seen(r(app.nimbeat.R.string.sources_options_note)); seen(".flac"); settle() }
+                back()
+                step("$prefix-src-cover") { tap(cover); seen(r(app.nimbeat.R.string.sources_cover_body)); settle() }
+                back()
+                step("$prefix-src-location") { tap(r(app.nimbeat.R.string.source_location)); settle() }
+                back()
+            }
+            step("$prefix-src-remove") { tap(r(app.nimbeat.R.string.sources_remove_x, "Dropbox")); seen(r(app.nimbeat.R.string.sources_remove_ask, "Dropbox")); settle() }
+            back(); back()
+            openSource("NAS")
+            step("$prefix-src-nas") { seen(r(app.nimbeat.R.string.sources_test)); settle() }
+            step("$prefix-src-scan") { scan("nas", 802, 1292); seen("62"); if (!low) seen(r(app.nimbeat.R.string.cancel)); settle() }
+            scans.value = emptyMap()
+            step("$prefix-src-error") {
+                source("nas") { it.copy(lastError = "Couldn't list NAS: failed to connect to nas.local", lastScanAt = now - 18 * 60_000L) }
+                seen(r(app.nimbeat.R.string.retry)); seen("nas.local"); settle()
+            }
+            back()
+            if (!low) {
+                openSource("Phone")
+                step("$prefix-src-phone") { seen("Music"); settle() }
+                back()
+            }
+            openSource("Jellyfin")
+            step("$prefix-src-jellyfin") { seen("jellyfin.home:8096"); settle() }
+            back(); scrollTop()
+            step("$prefix-sources-error") {
+                source("dropbox") { it.copy(lastError = app.nimbeat.library.dropbox.DropboxSource.RECONNECT) }
+                seen(r(app.nimbeat.R.string.reconnect)); seen(r(app.nimbeat.R.string.retry)); settle()
+            }
+            step("$prefix-sources-error-end") { end() }
+            if (!low) step("$prefix-sources-offline") {
+                scrollTop()
+                listOf("dropbox", "nas", "tidal", "jellyfin").forEach { k -> source(k) { it.copy(lastError = "Couldn't read it: unable to resolve host") } }
+                seen(r(app.nimbeat.R.string.sources_many_failed, 4)); settle()
+            }
+            listOf("dropbox", "nas", "tidal", "jellyfin").forEach { k -> source(k) { it.copy(lastError = null) } }
+            if (!low) {
+                scrollTop()
+                step("$prefix-sources-login") { compose.runOnUiThread { library.dropbox.begin(false) }; seen(r(app.nimbeat.R.string.sources_dropbox_waiting)); settle() }
+                compose.runOnUiThread { library.dropbox.reset() }
+                step("$prefix-sources-scan-all") { scan("nas", 802, 1292); scan("dropbox", 300, 0, phase = app.nimbeat.library.scan.ScanState.Phase.LISTING); scan("tidal", 3, 40, "Tidal: albums"); seen(r(app.nimbeat.R.string.sources_updating_many, 3)); settle() }
+                scans.value = emptyMap()
+            }
+            // Cinco fuentes igual de grandes y con nombres largos: los círculos entran y los nombres no se pisan.
+            val names = listOf("Dropbox personal de la familia", "Servidor de la casa de la playa", "Tarjeta de memoria del teléfono", "Discoteca compartida del trabajo", "Copia de seguridad del disco viejo")
+            step("$prefix-sources-equal") {
+                db {
+                    val sql = library.db.openHelper.writableDatabase
+                    val ids = seeded.sources.values.toList()
+                    ids.forEachIndexed { i, id -> sql.execSQL("UPDATE instances SET location = location || '#' || id, sourceId = $id WHERE id % 5 = $i") }
+                    ids.forEachIndexed { i, id -> dao.setSourceLabel(id, names[i]) }
+                }
+                seen(names[0]); settle()
+            }
+            step("$prefix-sources-equal-end") { end() }
+            scrollTop()
+            if (!low) step("$prefix-sources-many") {
+                db {
+                    val sql = library.db.openHelper.writableDatabase
+                    listOf("Dropbox (work)" to SourceKind.DROPBOX, "Plex" to SourceKind.PLEX, "SFTP" to SourceKind.SFTP).forEachIndexed { i, (name, kind) ->
+                        val id = dao.insertSource(app.nimbeat.library.db.SourceEntity(kind = kind, name = name, root = "/$i", account = "a$i", label = name, lastScanAt = now - 60_000L))
+                        sql.execSQL("UPDATE instances SET sourceId = $id WHERE id % 5 = ${i + 1} AND id % 10 = ${i + 1}")
+                    }
+                }
+                seen("Plex"); settle()
+            }
+            // La del S24: 4.264 canciones en una y 150 en otra.
+            step("$prefix-sources-two") {
+                db {
+                    val sql = library.db.openHelper.writableDatabase
+                    val (big, small) = seeded.sources.getValue("dropbox") to seeded.sources.getValue("phone")
+                    sql.execSQL("UPDATE instances SET sourceId = $big")
+                    sql.execSQL("UPDATE instances SET sourceId = $small WHERE id IN (SELECT id FROM instances ORDER BY id LIMIT 150)")
+                    sql.execSQL("DELETE FROM instances WHERE sourceId = $big AND id NOT IN (SELECT id FROM instances WHERE sourceId = $big ORDER BY id LIMIT 4264)")
+                    runBlocking { dao.sourceRows().first() }.forEach { if (it.id != big && it.id != small) dao.deleteSource(it.id) else dao.setSourceLabel(it.id, null) }
+                    dao.deleteOrphanTracks()
+                }
+                seen(thousands(4264)); gone("Plex"); settle()
+            }
+            step("$prefix-sources-one") {
+                db { dao.deleteSource(seeded.sources.getValue("phone")); dao.deleteOrphanTracks() }
+                gone("Phone"); settle()
+            }
+            step("$prefix-sources-empty") {
+                db { dao.deleteSource(seeded.sources.getValue("dropbox")); dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }
+                seen(r(app.nimbeat.R.string.home_run_setup)); settle()
+            }
+        } finally { scans.value = emptyMap(); ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /**
+     * La página de Tidal en Sources (paso 10): su fuente, sus hojas, sincronizando, con elementos omitidos, conectada por
+     * código, con la sesión cerrada o vencida, sin conectar y sin claves en el APK.
+     */
+    private fun captureTidalSource(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val tidalId = seeded.sources.getValue("tidal")
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        val now = System.currentTimeMillis()
+        db {
+            dao.updateSource(dao.source(tidalId)!!.copy(lastScanAt = now - 3_601_000L))
+            listOf(Triple(true, "Un millón de años luz", true), Triple(false, "Blue Train", true), Triple(true, "Lisa", false)).forEachIndexed { i, (out, title, on) ->
+                dao.insertTidalChange(app.nimbeat.library.db.TidalChangeEntity(at = 1_766_500_000_000L - i * 3_600_000L, outbound = out, kind = "tracks", ref = "$i", title = title, on = on, pending = i == 2))
+            }
+        }
+        compose.activity.getSharedPreferences("tidal", android.content.Context.MODE_PRIVATE).edit().putString("counts", "312,28,41,6").putLong("lastSync", now - 3_601_000L).commit()
+        tidalSignedIn(library)
+        val state = flowOf<app.nimbeat.library.tidal.TidalState>(library.tidal, "_state")
+        val scans = flowOf<Map<Long, app.nimbeat.library.scan.ScanState>>(library, "_scans")
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun end() { repeat(4) { drag(compose.activity.window.decorView.height * 0.4f) } }
+        fun settle() { repeat(4) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        fun sheet(name: String, row: Int, has: Int) { step("$prefix-$name") { scrollTo(r(row)); tap(r(row)); seen(r(has)); settle() }; back() }
+        val account = r(app.nimbeat.R.string.ts_account)
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(r(app.nimbeat.R.string.tab_you)); youReady(); backdrop(mode == ThemeMode.DARK)
+            tap(r(app.nimbeat.R.string.you_sources_title))
+            step("$prefix-src-tidal") {
+                val row = hasText("Tidal") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("sources-list"))
+                waitFor { idleMain(); compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+                scrollToNodeOrFail(row); compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen(account); seen(thousands(410)); settle()
+            }
+            step("$prefix-src-tidal-end") { end() }
+            if (!low) {
+                sheet("tidal-quality", app.nimbeat.R.string.ts_quality, app.nimbeat.R.string.ts_quality_mobile_body)
+                sheet("tidal-enters", app.nimbeat.R.string.ts_what_enters, app.nimbeat.R.string.ts_playlists_body)
+                sheet("tidal-follow", app.nimbeat.R.string.ts_on_follow, app.nimbeat.R.string.ts_follow_albums_body)
+                sheet("tidal-two-way", app.nimbeat.R.string.ts_two_way, app.nimbeat.R.string.ts_changes_legend)
+                sheet("tidal-owned", app.nimbeat.R.string.ts_if_owned, app.nimbeat.R.string.ts_prefer_mine_body)
+                sheet("tidal-offline", app.nimbeat.R.string.ts_offline, app.nimbeat.R.string.ts_offline_body)
+            }
+            step("$prefix-tidal-account") { scrollTo(account); tap(account); seen(r(app.nimbeat.R.string.ts_web_login)); settle() }
+            if (!low) step("$prefix-tidal-signout") { tap(r(app.nimbeat.R.string.ts_sign_out)); seen(r(app.nimbeat.R.string.ts_sign_out_ask)); settle() }
+            back(); scrollTop()
+            step("$prefix-tidal-syncing") {
+                scans.value = mapOf(tidalId to app.nimbeat.library.scan.ScanState(app.nimbeat.library.scan.ScanState.Phase.READING, 12, 28, "Tidal: albums"))
+                state.value = state.value.copy(syncing = true)
+                seen("12 / 28"); settle()
+            }
+            scans.value = emptyMap()
+            step("$prefix-tidal-issues") {
+                state.value = state.value.copy(syncing = false, syncIssues = listOf(
+                    app.nimbeat.library.tidal.TidalSyncIssue("Album", "Fuerza Natural", "incomplete list"),
+                    app.nimbeat.library.tidal.TidalSyncIssue("Playlist", "Domingos largos de lluvia, café y vinilos que no terminan nunca", "HTTP 404")))
+                seen(r(app.nimbeat.R.string.ts_show_list)); settle()
+            }
+            step("$prefix-tidal-issues-list") { tap(r(app.nimbeat.R.string.ts_show_list)); seen("HTTP 404"); settle() }
+            back()
+            state.value = state.value.copy(syncIssues = emptyList())
+            if (!low) {
+                step("$prefix-tidal-code") { state.value = state.value.copy(hiRes = false); seen(r(app.nimbeat.R.string.ts_signed_in_code)); scrollTo(account); tap(account); seen(r(app.nimbeat.R.string.ts_upgrade_hires)); settle() }
+                back(); scrollTop()
+                step("$prefix-tidal-error") {
+                    db { dao.updateSource(dao.source(tidalId)!!.copy(lastError = "Tidal asks to wait a moment (HTTP 429).")) }
+                    seen(r(app.nimbeat.R.string.retry)); settle()
+                }
+            }
+            step("$prefix-tidal-expired") {
+                db { dao.updateSource(dao.source(tidalId)!!.copy(lastError = "The Tidal session expired. Connect the account again.")) }
+                state.value = state.value.copy(connected = false)
+                seen(r(app.nimbeat.R.string.ts_connect_tidal)); settle()
+            }
+            if (!low) {
+                step("$prefix-tidal-signed-out") {
+                    db { dao.updateSource(dao.source(tidalId)!!.copy(lastError = null)) }
+                    seen(r(app.nimbeat.R.string.sources_signed_out)); settle()
+                }
+                step("$prefix-sources-signed-out") { back(); seen(r(app.nimbeat.R.string.sources_x_signed_out, "Tidal")); settle() }
+                val open = hasText("Tidal") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("sources-list"))
+                waitFor { idleMain(); compose.onAllNodes(open).fetchSemanticsNodes().isNotEmpty() }
+                scrollToNodeOrFail(open); compose.onAllNodes(open)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                step("$prefix-tidal-connect") {
+                    db { dao.deleteSource(tidalId) }
+                    state.value = state.value.copy(sourceId = null); seen(r(app.nimbeat.R.string.ts_connect_account)); settle()
+                }
+                step("$prefix-tidal-nokeys") { state.value = state.value.copy(available = false); seen(r(app.nimbeat.R.string.ts_no_keys)); settle() }
+            }
+        } finally {
+            compose.activity.getSharedPreferences("tidal", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+            scans.value = emptyMap(); ui.changeThemeMode(ThemeMode.SYSTEM)
+        }
+    }
+
+    /**
+     * Las páginas del catálogo de Tidal (paso 10): álbum (también con dos discos, agregado y con me gusta), artista y mix, su
+     * menú, la información de una canción, la calidad, cargando y sin conexión. Con [low], solo lo que cambia.
+     */
+    private fun captureTidalPages(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val server = okhttp3.mockwebserver.MockWebServer()
+        val images = HashMap<String, ByteArray>()
+        fun cover(n: Int) = "0000000$n-0000-0000-0000-000000000000"
+        fun page(items: List<org.json.JSONObject>) = org.json.JSONObject().put("items", org.json.JSONArray(items)).put("totalNumberOfItems", items.size)
+        fun artist(id: Long, name: String) = org.json.JSONObject().put("id", id).put("name", name).put("picture", cover(4))
+        fun tags(hiRes: Boolean) = org.json.JSONObject().put("tags", org.json.JSONArray().put("LOSSLESS").apply { if (hiRes) put("HIRES_LOSSLESS") })
+        fun albumJson(id: Long, title: String, year: Int, hiRes: Boolean, art: Int, type: String = "ALBUM") = org.json.JSONObject().put("id", id)
+            .put("title", title).put("numberOfTracks", 6).put("duration", 1520).put("releaseDate", "$year-11-20").put("type", type).put("explicit", id == 200L)
+            .put("audioQuality", if (hiRes) "HI_RES_LOSSLESS" else "LOSSLESS").put("cover", cover(art))
+            .put("artists", org.json.JSONArray().put(artist(5, "Gustavo Cerati"))).put("mediaMetadata", tags(hiRes))
+        fun track(id: Long, title: String, n: Int, disc: Int = 1, hiRes: Boolean = true, ready: Boolean = true, guest: String? = null) = org.json.JSONObject().put("id", id)
+            .put("title", title).put("trackNumber", n).put("volumeNumber", disc).put("duration", 200 + 17 * id).put("isrc", "ARX0000000$id")
+            .put("audioQuality", if (hiRes) "HI_RES_LOSSLESS" else "LOSSLESS").put("streamReady", ready).put("allowStreaming", ready).put("streamStartDate", "2009-09-01")
+            .put("artists", org.json.JSONArray().put(artist(5, "Gustavo Cerati")).apply { if (guest != null) put(artist(9, guest)) })
+            .put("album", org.json.JSONObject().put("id", 200).put("title", "Fuerza Natural").put("cover", cover(1))).put("mediaMetadata", tags(hiRes))
+        val tracks = listOf(track(1, "Fuerza natural", 1), track(2, "Deja vu", 2), track(3, "Magia (versión extendida para radio con introducción hablada)", 3, guest = "Fernando Samalea"),
+            track(4, "Amor sin rodeos", 1, 2, hiRes = false), track(5, "Tracción a sangre", 2, 2), track(6, "Desastre", 3, 2, ready = false))
+        val free = java.util.concurrent.CountDownLatch(1)
+        fun ok(body: Any) = okhttp3.mockwebserver.MockResponse().setBody(body.toString()).setHeader("Content-Type", "application/json")
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                images[path.substringAfterLast('/')]?.let { return okhttp3.mockwebserver.MockResponse().setBody(okio.Buffer().write(it)) }
+                return when {
+                    request.method != "GET" -> ok("{}")
+                    path.endsWith("/albums/200/tracks") -> ok(page(tracks))
+                    path.endsWith("/albums/200") -> ok(albumJson(200, "Fuerza Natural", 2009, true, 1))
+                    path.endsWith("/albums/202") -> { free.await(60, java.util.concurrent.TimeUnit.SECONDS); ok(albumJson(202, "Siempre es hoy", 2002, false, 2)) }
+                    path.endsWith("/artists/5/toptracks") -> ok(page(tracks.take(5)))
+                    path.endsWith("/artists/5/albums") -> ok(page(listOf(albumJson(200, "Fuerza Natural", 2026, true, 1), albumJson(201, "Ahí vamos, edición aniversario con todas las tomas descartadas", 2006, false, 2),
+                        albumJson(202, "Siempre es hoy", 2002, false, 3), albumJson(203, "Crimen", 2006, false, 2, "SINGLE"))))
+                    path.endsWith("/search") -> ok(org.json.JSONObject().put("artists", page(listOf(artist(5, "Gustavo Cerati")))))
+                    path.endsWith("/artists/5") -> ok(artist(5, "Gustavo Cerati"))
+                    path.endsWith("/pages/my_collection_my_mixes") -> ok(org.json.JSONObject().put("items", org.json.JSONArray(listOf(org.json.JSONObject().put("id", "00mix0").put("mixType", "DAILY_MIX")
+                        .put("title", "Rock en español mix").put("subTitle", "Gustavo Cerati, Soda Stereo, Charly García")
+                        .put("images", org.json.JSONObject().put("MEDIUM", org.json.JSONObject().put("url", server.url("/img/mix").toString())))))))
+                    path.endsWith("/mixes/00mix0/items") -> ok(page(tracks.map { org.json.JSONObject().put("type", "track").put("item", it) }))
+                    else -> okhttp3.mockwebserver.MockResponse().setResponseCode(500)
+                }
+            }
+        }
+        server.start()
+        val seeded = FidelityFixture.seed(compose.activity, server.url("/v1/").toString() to server.url("/auth/").toString())
+        val library = seeded.library
+        images["mix"] = File(seeded.covers.getValue("animal")).readBytes()
+        tidalSignedIn(library)
+        val favorites = flowOf<app.nimbeat.library.tidal.TidalFavorites>(library.tidal, "_favorites")
+        favorites.value = app.nimbeat.library.tidal.TidalFavorites(tracks = setOf(2L), artists = setOf(5L))
+        // Las portadas del catálogo, ya en la caché de imágenes de Tidal: en la prueba no se sale a internet.
+        val cached = File(compose.activity.cacheDir, "tidal-img").apply { mkdirs() }
+        fun cache(n: Int, id: String, px: Int): String {
+            val link = "https://resources.tidal.com/images/${cover(n).replace('-', '/')}/${px}x$px.jpg"
+            val name = java.security.MessageDigest.getInstance("SHA-1").digest(link.toByteArray()).joinToString("") { "%02x".format(it) }
+            return File(cached, "$name.jpg").also { File(seeded.covers.getValue(id)).copyTo(it, overwrite = true) }.path
+        }
+        val covers = listOf("train", "bocanada", "amor").mapIndexed { i, id -> cache(i + 1, id, 640) }
+        val photo = cache(4, "bocanada", 750)
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(seeded.sources.getValue("tidal")) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun settle() { repeat(4) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        fun half() = drag(compose.activity.window.decorView.height * 0.35f)
+        val more = r(app.nimbeat.R.string.td_add_to_the_library)
+        val library0 = r(app.nimbeat.R.string.tab_library)
+        fun open(title: String) { scrollTo(title); tap(title) }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(library0); tap(r(app.nimbeat.R.string.lib_tab_catalog)); seen("Rock en español mix"); backdrop(mode == ThemeMode.DARK)
+            step("$prefix-td-album") { open("Fuerza Natural"); seen(more); waitArt(covers[0], 600); settle() }
+            step("$prefix-td-album-songs") { scrollTo("Deja vu"); settle() }
+            if (!low) {
+                step("$prefix-td-song-info") { scrollTo("Amor sin rodeos"); longPress("Amor sin rodeos", r(app.nimbeat.R.string.info_not_in_lib)); settle() }
+                closeSheet(); scrollTop()
+                step("$prefix-td-album-menu") {
+                    compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.more_options_x, "Fuerza Natural")) and hasClickAction())[0]
+                        .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    seen(r(app.nimbeat.R.string.add_to_queue)); settle()
+                }
+                closeSheet()
+                step("$prefix-td-quality") { tapAction(r(app.nimbeat.R.string.cr_change_x, r(app.nimbeat.R.string.ts_quality))); seen(r(app.nimbeat.R.string.cr_aac)); settle() }
+                closeSheet()
+                step("$prefix-td-album-liked") {
+                    favorites.value = favorites.value.copy(albums = setOf(200L)); scrollTop(); seen(r(app.nimbeat.R.string.td_in_lib_and_fav)); settle()
+                }
+            }
+            back(); scrollTop()
+            step("$prefix-td-mix") { open("Rock en español mix"); seen("Deja vu"); waitArt(covers[0], 200); repeat(6) { Thread.sleep(80); settle() } }
+            step("$prefix-td-artist") {
+                tab(r(app.nimbeat.R.string.tab_search))
+                // Otra búsqueda que la de [captureSearchTidal]: la app recuerda la última del catálogo, también entre pruebas.
+                searchFor("gustavo"); scrollTo(r(app.nimbeat.R.string.td_following))
+                // La del catálogo es la última: antes puede estar la del artista de la biblioteca.
+                val rows = compose.onAllNodes(hasText("Gustavo Cerati") and hasText(r(app.nimbeat.R.string.search_kind_artist)) and hasClickAction())
+                rows[rows.fetchSemanticsNodes().size - 1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                seen(r(app.nimbeat.R.string.td_top)); waitArt(photo, 600); waitArt(covers[0], 200); settle()
+            }
+            step("$prefix-td-artist-albums") { scrollTo(r(app.nimbeat.R.string.albums_title)); waitArt(covers[1], 300); settle() }
+            if (!low) step("$prefix-td-artist-end") { repeat(4) { half() }; seen(r(app.nimbeat.R.string.td_eps)); waitArt(covers[1], 300); settle() }
+            step("$prefix-td-error") { scrollToNodeOrFail(hasText("Ahí vamos", substring = true)); compose.onAllNodes(hasText("Ahí vamos", substring = true) and hasClickAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen(r(app.nimbeat.R.string.retry)); settle() }
+            back()
+            if (!low) step("$prefix-td-loading") { open("Siempre es hoy"); settle() }
         } finally { free.countDown(); ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); server.shutdown() }
     }
 
@@ -2301,6 +2708,30 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun eqDacSpanishDark() = captureEqDac("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun eqDacTabletLight() = captureEqDac("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun eqDacTabletDark() = captureEqDac("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun sourcesLight() = captureSources("light", ThemeMode.LIGHT)
+    @Test fun sourcesDark() = captureSources("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun sourcesLowLight() = captureSources("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun sourcesLowDark() = captureSources("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun sourcesSpanishLight() = captureSources("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun sourcesSpanishDark() = captureSources("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletLight() = captureSources("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletDark() = captureSources("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun tidalSourceLight() = captureTidalSource("light", ThemeMode.LIGHT)
+    @Test fun tidalSourceDark() = captureTidalSource("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun tidalSourceLowLight() = captureTidalSource("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun tidalSourceLowDark() = captureTidalSource("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun tidalSourceSpanishLight() = captureTidalSource("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun tidalSourceSpanishDark() = captureTidalSource("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalSourceTabletLight() = captureTidalSource("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalSourceTabletDark() = captureTidalSource("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun tidalPagesLight() = captureTidalPages("light", ThemeMode.LIGHT)
+    @Test fun tidalPagesDark() = captureTidalPages("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun tidalPagesLowLight() = captureTidalPages("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun tidalPagesLowDark() = captureTidalPages("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun tidalPagesSpanishLight() = captureTidalPages("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun tidalPagesSpanishDark() = captureTidalPages("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalPagesTabletLight() = captureTidalPages("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalPagesTabletDark() = captureTidalPages("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

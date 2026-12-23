@@ -342,11 +342,13 @@ enum class StatusTone { Ok, Warn, Scan, Bad }
 
 /** Línea de estado (`.status`): punto de 8 y texto de 13,5 SemiBold. Mientras se actualiza, el punto late (1,4 s). */
 @Composable
-fun StatusLine(text: String, modifier: Modifier = Modifier, tone: StatusTone = StatusTone.Ok) {
+fun StatusLine(
+    text: String, modifier: Modifier = Modifier, tone: StatusTone = StatusTone.Ok, style: TextStyle = NbType.status, maxLines: Int = Int.MAX_VALUE,
+) {
     val dot = when (tone) { StatusTone.Ok -> Nb.good; StatusTone.Warn -> Nb.warn; StatusTone.Scan -> Nb.ink; StatusTone.Bad -> Nb.danger }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(8.dp).then(if (tone == StatusTone.Scan) Modifier.pulse() else Modifier).background(dot, CircleShape))
-        Text(text, style = NbType.status, color = Nb.muted)
+        Text(text, style = style, color = Nb.muted, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
