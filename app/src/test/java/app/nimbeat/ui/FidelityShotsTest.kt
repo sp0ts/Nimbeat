@@ -1110,7 +1110,7 @@ class FidelityShotsTest {
             step("$prefix-31-nothing") {
                 waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }   // que el aviso ya se haya ido
                 compose.runOnUiThread { player.showQueueForTest(emptyList(), -1) }
-                seen("What shall we play?"); seen("Shuffle everything"); settle()
+                seen("What shall we play?"); seen("4,318 songs"); seen("Recently added"); seen("Liked songs"); settle()
             }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.lyrics.online = online }
     }

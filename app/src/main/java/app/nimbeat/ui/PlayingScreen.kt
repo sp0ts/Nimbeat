@@ -590,13 +590,15 @@ private fun ActionRow(panel: Panel, onPanel: (Panel) -> Unit) {
 private fun NothingPlaying(player: Player, library: Library, actions: SongActions?, onSources: () -> Unit, onClose: (() -> Unit)?) {
     val c = LocalPlayerColors.current
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
-    val songs by remember { library.dao.songsIn(0L) }.collectAsState(emptyList())
+    val loaded by remember { library.dao.songsIn(0L) }.collectAsState(null)
     val albums by remember { library.dao.albums() }.collectAsState(emptyList())
     val recent by remember { library.dao.recentAlbums(1) }.collectAsState(emptyList())
     val liked by remember { library.dao.likedSongs(0L) }.collectAsState(emptyList())
     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onClose != null) PlayerButton(LineIcons.Down, stringResource(R.string.close_playing), border = true, onClose)
+        // Hasta que la biblioteca responda no se muestran filas con «0 canciones».
         val list = sources ?: return@Column
+        val songs = loaded ?: return@Column
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
