@@ -40,12 +40,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -347,8 +347,10 @@ internal val artCache = LruCache<String, ImageBitmap>(80)
 @Composable
 internal fun ArtImage(path: String?, modifier: Modifier, corner: Dp = 12.dp, px: Int = 300) {
     val key = path?.let { "$it@$px" }
-    val bitmap by produceState(key?.let { artCache.get(it) }, key) {
-        if (path != null && value == null) value = withContext(Dispatchers.IO) {
+    // El estado nace con cada ruta: nunca se dibuja la portada de la anterior mientras llega la nueva o si no tiene.
+    var bitmap by remember(key) { mutableStateOf(key?.let { artCache.get(it) }) }
+    LaunchedEffect(key) {
+        if (path != null && bitmap == null) bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, o)

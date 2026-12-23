@@ -19,7 +19,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -359,8 +358,7 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
                 ) { change, amount -> change.consume(); scope.launch { dx.snapTo(dx.value + amount) } }
             },
     ) {
-        // ArtImage conserva el mapa de bits anterior al cambiar de ruta: con [key] se vuelve a cargar al cambiar de portada.
-        key(track.artPath) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 26.dp, px = 900) }
+        ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 26.dp, px = 900)
     }
 }
 
