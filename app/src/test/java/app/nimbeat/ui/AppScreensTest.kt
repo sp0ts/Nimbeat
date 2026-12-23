@@ -1230,9 +1230,10 @@ class AppScreensTest {
         shot("85-asistente-resumen")
         snapBoth("w5")
         // Sin música en la biblioteca no hay minirreproductor (D-264): se vería solo mientras Room cuenta las canciones.
+        val context = compose.activity
         runBlocking(kotlinx.coroutines.Dispatchers.IO) {
             val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica", account = "a"))
-            Scanner(library.db, ArtStore(compose.activity)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno")))) {}
+            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno")))) {}
         }
         tap("Start listening")
         assertEquals(true, ui.setupDone)
