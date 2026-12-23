@@ -24,7 +24,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 6 | Search | Listo en la dev50 (D-270); falta que lo apruebe el usuario |
 | 7 | You, perfil e historial | Listo en la dev51 (D-271); falta que lo apruebe el usuario |
 | 8 | Ajustes: 8 grupos | Listo en la dev53 (D-272); falta que lo apruebe el usuario |
-| 9 | Ecualizador y página del DAC | |
+| 9 | Ecualizador y página del DAC | Listo en la dev54 (D-273); falta que lo apruebe el usuario |
 | 10 | Sources y Tidal | |
 | 11 | Playlists e importación | |
 | 12 | Asistente | |
@@ -58,7 +58,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **6:** resueltas en la dev50.
 - **7:** resueltas en la dev51.
 - **8:** resueltas en la dev52 y la dev53.
-- **9:** el ecualizador conserva las tarjetas antiguas.
+- **9:** resueltas en la dev54.
 - **10:** «+» sin relleno primario. En el S24, con una fuente de 4.264 canciones y otra de 150, el círculo grande se sale de la tarjeta y los nombres se enciman.
 - **12:** «Back» y «Continue» en vez de un solo botón con la flecha arriba; nube sólida en vez de punteada.
 
@@ -122,6 +122,11 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Paso 9: la página del DAC se abre desde «… settings» en Sound & outputs y el ecualizador desde «Equalizer»; el reloj del DAC está también en Advanced.
 - Cada entrada del buscador de ajustes tiene prueba (`settingsSearchLeadsToEachOption`): si se mueve una opción, hay que actualizarla.
 
+## Notas del paso 9 para los siguientes
+
+- El ecualizador está en `EqualizerScreen.kt` y la página del DAC en `Outputs.kt`; `ActionRow` y `OptionTabs` (`SettingsRows.kt`) son comunes.
+- La búsqueda de AutoEQ (`AutoEqPage`) no se tocó: es del paso 13.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
@@ -142,6 +147,8 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Textos con rutas viejas de Ajustes: `td_expired`, `cr_by_network_settings`, `setup_sound_more`, `info_why_settings`, `lib_copy_order_hint`.
 - La hoja del códec Bluetooth usa coma decimal en inglés y «adaptive» queda en el idioma del primer uso; la cuenta de MQA no separa miles. `selectorMenu` (`UiSettings`) ya no se usa.
 - CI: en la corrida de la dev53 las pruebas del motor tardaron 17 minutos (antes, 1); sin investigar.
+- `captureSearch` no espera el fondo del tema en `search-norecents` ni las carátulas en el error de Tidal.
+- La ruta de señal puede usar coma decimal en inglés y el volumen, guion en vez de signo menos. Los puntos de la curva no se alcanzan con TalkBack.
 - Al salir de la pestaña You y volver (por ejemplo, con «Go to album»), se pierde el lugar.
 - Canciones que solo están en Tidal: Search muestra «FLAC 24/192» y Library no muestra calidad hasta que Tidal la informa; parece un valor provisional, sin confirmar.
 - Storage usa coma decimal en inglés y los errores de las fuentes salen en español.
@@ -171,5 +178,8 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Música descargada (paso 7):** abre Library › Albums con «Available offline», como el prototipo (antes, Storage). Albums solo muestra álbumes completos; las canciones sueltas están en Songs.
 - **Storage en You (paso 7):** sin «of 5 GB», porque las descargas no tienen límite.
 - **Cuadrícula de salidas (paso 8):** tocar una salida hace sonar ahí; sus opciones, al mantener presionada o en «Options for each output». Con una salida por tipo, los grupos dejan media fila vacía.
+- **Un ecualizador por salida (paso 9):** siempre está activo; el prototipo dibuja un interruptor.
+- **DSD en el DAC (paso 9):** Automático, DoP y Nativo; el «PCM» del prototipo no existe.
+- **Curva del ecualizador (paso 9):** un desplazamiento que empieza sobre ella mueve una banda y, si está apagado, lo enciende (ya era así).
 - **Sin función todavía (paso 8):** «Download on Wi-Fi only» y filtro/dither se ven como «no disponible». No se agregaron opciones del prototipo que la app no tiene (apagar gapless, letra pequeña, calidad de soxr, límite de descargas y otras).
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
