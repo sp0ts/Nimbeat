@@ -978,9 +978,15 @@ class AppScreensTest {
         library.lyrics.online = false
         tap("Letras")
         see("Sin letra para esta canción")
+        // Como en el prototipo, «Sonido» abre la hoja de Sonido; el ecualizador se abre desde su fila.
         tap("Sonido")
-        seeSome("Abrir ›")
-        shot("22-ecualizador")
+        see("Todos los ajustes de sonido ›")
+        shot("22-sonido")
+        tapAction("Abrir el ecualizador")
+        scrollTo("Guardar como…")
+        shot("22b-ecualizador")
+        back()
+        see("Sonido")
         compose.onNodeWithContentDescription("Ruta de señal: sin datos").performClick()
         compose.waitForIdle()
         see("Del archivo al oído")
