@@ -1591,6 +1591,8 @@ class FidelityShotsTest {
                 step("$prefix-you-downloaded") {
                     tap(r(app.nimbeat.R.string.you_downloaded)); seen(r(app.nimbeat.R.string.lib_albums))
                     waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.lib_filters_on))).fetchSemanticsNodes().isNotEmpty() }
+                    // Los álbumes descargados y sus portadas, no el esqueleto.
+                    seen("Clics Modernos"); waitArt(seeded.covers.getValue("clics"), 300); waitArt(seeded.covers.getValue("ram"), 300)
                 }
                 back()
             }
