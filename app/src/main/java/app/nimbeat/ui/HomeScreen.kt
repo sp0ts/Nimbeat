@@ -414,6 +414,7 @@ internal fun HomeShelfPage(library: Library, shelf: HomeShelf, nav: Navigation) 
         if (added) albums.groupBy { addedGroup(it.addedAt, now) }
         else albums.sortedByDescending { lastPlayed[it.id] ?: 0L }.groupBy { playedGroup(lastPlayed[it.id], now) }
     }
+    val dots = albumCopyColors(library)
     val wide = LocalConfiguration.current.screenWidthDp >= 700
     LazyVerticalGrid(GridCells.Fixed(if (wide) 4 else 2), Modifier.fillMaxSize(), contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -429,7 +430,7 @@ internal fun HomeShelfPage(library: Library, shelf: HomeShelf, nav: Navigation) 
                 Text(label.uppercase(), style = NbType.overline, color = Nb.muted, modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = top, bottom = 2.dp))
             }
             itemsIndexed(list, key = { _, a -> a.id }) { i, a ->
-                AlbumTile(a, Modifier.padding(top = if (i < (if (wide) 4 else 2)) 0.dp else 14.dp)) { nav.openLibrary(Page.Album(a.id)) }
+                LibraryAlbumTile(a, dots(a), Modifier.padding(top = if (i < (if (wide) 4 else 2)) 0.dp else 14.dp)) { nav.openLibrary(Page.Album(a.id)) }
             }
         }
     }
@@ -561,7 +562,7 @@ fun SearchScreen(library: Library, actions: SongActions, ui: UiSettings) {
                 onAction = if (shownSongs.size > 3) ({ allSongs = !allSongs }) else null) }
             itemsIndexed(if (allSongs) shownSongs else shownSongs.take(3), key = { _, t -> "t${t.id}" }) { _, t ->
                 SongLine(searchSongRow(t, albumBySearch[t.albumId]), showAlbum = false, actions = actions, artPath = albumBySearch[t.albumId]?.artPath,
-                    copyColors = searchKinds(albumBySearch[t.albumId]?.kinds), lookup = true) {
+                    copyColors = searchKinds(albumBySearch[t.albumId]?.kinds)) {
                     actions.play(songs.map { it.id }, songs.indexOf(t), false)
                 }
             }

@@ -877,7 +877,7 @@
     <string name="pl_import_failed">Couldn\'t import</string>
     <string name="back">Back</string>
     <string name="pl_more_options">More playlist options</string>
-    <string name="add_to_queue">Add to queue</string>
+    <string name="add_to_queue">Add to Up next</string>
     <string name="pl_add_to_other">Add to another playlist…</string>
     <string name="pl_duplicate">Duplicate to edit</string>
     <string name="edit">Edit</string>
@@ -1144,26 +1144,24 @@
     <string name="downloaded">Downloaded</string>
     <string name="to_queue">To queue</string>
     <string name="add_to_playlist">Add to playlist</string>
-    <string name="lib_download_album">Download the album</string>
+    <string name="lib_download_album">Download album</string>
     <string name="lib_no_copy_plays">No copy can play right now</string>
     <string name="lib_appears_on">Appears on</string>
     <string name="lib_songs_other_albums">Songs on other albums</string>
-    <string name="lib_one_of_their_albums">One of their albums…</string>
-    <string name="lib_photo_from_phone">A photo from the phone…</string>
+    <string name="lib_one_of_their_albums">Use one of their albums</string>
+    <string name="lib_photo_from_phone">Choose a photo</string>
     <string name="lib_back_to_auto">Back to automatic</string>
     <string name="lib_empty_folder">Empty folder.</string>
     <string name="lib_covers">Covers</string>
     <string name="lib_reading_tags">Reading tags</string>
     <string name="lib_scan_progress">%1$s: %2$d of %3$d</string>
     <string name="lib_scan_finding">Finding files… %1$d</string>
-    <string name="lib_offline_x">Offline: %1$d of %2$d downloaded</string>
     <string name="lib_dot_downloading">\u0020· downloading…</string>
     <string name="lib_disc_n">Disc %1$d</string>
     <string name="lib_plays_from">Plays from %1$s</string>
     <string name="lib_plays_from_many">Plays from %1$s and %2$s</string>
     <string name="lib_copies">%1$d copies</string>
     <string name="lib_no_copy_n">%1$d with no copy available</string>
-    <string name="lib_dot_appears_on">\u0020· appears on %1$d</string>
     <string name="lib_image_of">Image for %1$s</string>
     <string name="lib_use_x">Use %1$s</string>
     <!-- TidalSettings.kt (E9) -->
@@ -1590,7 +1588,7 @@
     <string name="pl_phone_speaker">Phone speaker</string>
     <string name="pl_no_audio">No audio files found there.</string>
     <string name="pl_plays_next">Plays next</string>
-    <string name="pl_added_queue">Added to the queue</string>
+    <string name="pl_added_queue">Added to Up next</string>
     <string name="pl_focus_denied">Android won\'t let it play right now (is there a call going on?).</string>
     <string name="pl_release_dac">Nimbeat used the DAC in exclusive mode: for Android to use it again, unplug and replug the cable.</string>
     <string name="pl_fixed_volume">Fixed volume: use the DAC\'s knob. To lower it from the phone, choose Volume · Software.</string>
@@ -1657,7 +1655,7 @@
     <string name="pl_silence">silence</string>
     <string name="pl_dsd_dsp">With the equalizer, crossfeed or balance on, DSD is converted to PCM to process it.\u0020</string>
     <string name="pl_n_play_next">%1$d songs will play next</string>
-    <string name="pl_n_added_queue">%1$d songs added to the queue</string>
+    <string name="pl_n_added_queue">Added %1$d songs to Up next</string>
     <string name="pl_no_copy_skip">\"%1$s\" has no copy on the phone: skipped.</string>
     <string name="pl_vol_nimbeat">Nimbeat volume: %1$s (applies when playing in exclusive mode)</string>
     <string name="pl_vol_hw">On the DAC over USB: %1$s · the signal isn\'t touched</string>
@@ -1841,4 +1839,40 @@
     <string name="pl_tile_partial">%1$s of %2$s · %3$s not found</string>
     <string name="pl_tile_from">from %1$s</string>
     <string name="pl_tile_link">%1$s link</string>
+    <!-- Álbum, artista y sus hojas (rediseño, paso 3) -->
+    <string name="menu_info_copies">Info and copies</string>
+    <string name="menu_on_device">Already on this device</string>
+    <string name="artist_image">Artist image</string>
+    <string name="album_gone_title">This album is no longer here</string>
+    <string name="album_gone_body">Its songs left your library, or they are now in another album.</string>
+    <string name="lib_n_of_downloaded">%1$d of %2$d downloaded</string>
+    <string name="lib_device_first">The copy on this device plays first.</string>
+    <string name="lib_best_first">The best copy plays first.</string>
+    <string name="lib_backup">Backup</string>
+    <string name="lib_cant_play_now">Can\'t play now</string>
+    <string name="copy_streaming">Streaming</string>
+    <string name="src_internal">Internal storage › %1$s</string>
+    <string name="src_sd">SD card › %1$s</string>
+    <string name="info_track_n">track %1$d</string>
+    <string name="info_plays_this">Plays this one</string>
+    <string name="info_streams">Streams when played</string>
+    <string name="info_match_mb">Matched by MusicBrainz ID.</string>
+    <string name="info_match_isrc">Matched by ISRC.</string>
+    <string name="info_match_tags">Matched by title and artist.</string>
+    <string name="info_why_quality">The first copy plays because it has the best quality.</string>
+    <string name="info_why_device">The first copy plays because it is already on this device.</string>
+    <string name="info_why_only">The first copy plays because it is the only one available now.</string>
+    <string name="info_why_settings">The first copy plays because of your order in You › Playback.</string>
+    <plurals name="info_n_copies">
+        <item quantity="one">%1$d copy</item>
+        <item quantity="other">%1$d copies</item>
+    </plurals>
+    <plurals name="lib_plays_n">
+        <item quantity="one">Plays %1$d song</item>
+        <item quantity="other">Plays %1$d songs</item>
+    </plurals>
+    <plurals name="artist_appears_on_n">
+        <item quantity="one">Appears on %1$d album</item>
+        <item quantity="other">Appears on %1$d albums</item>
+    </plurals>
 </resources>

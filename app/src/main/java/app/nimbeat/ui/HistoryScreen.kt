@@ -3,7 +3,6 @@ package app.nimbeat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,8 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,8 +104,6 @@ internal fun ListeningHistoryPage(library: Library, actions: SongActions, onBack
 
 @Composable
 private fun HistoryRow(p: HistoryPlay, time: DateTimeFormatter, zone: ZoneId, actions: SongActions) {
-    var menu by remember(p.playId) { mutableStateOf(false) }
-    var confirmInfo by remember(p.playId) { mutableStateOf(false) }
     val track = p.trackId
     val title = p.title ?: str(R.string.history_missing)
     Row(Modifier.fillMaxWidth().alpha(if (track == null) 0.5f else 1f)
@@ -125,16 +120,6 @@ private fun HistoryRow(p: HistoryPlay, time: DateTimeFormatter, zone: ZoneId, ac
         app.nimbeat.ui.components.CopyDots(listOf(kindColor(p.sourceKind)), label = p.sourceKind)
         Spacer(Modifier.width(8.dp))
         Text(time.format(Instant.ofEpochMilli(p.playedAt).atZone(zone)), fontSize = 12.sp, color = Nb.muted)
-        if (track != null) Box {
-            val ids = listOf(track)
-            IconTap(LineIcons.More, stringResource(R.string.more_options_x, title), { menu = true }, tint = Nb.muted)
-            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(ids) })
-                DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(ids) })
-                DropdownMenuItem({ Text(str(R.string.add_to_playlist_ellipsis), color = Nb.text) }, { menu = false; actions.addToPlaylist(ids) })
-                DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { menu = false; confirmInfo = true })
-            }
-        }
+        if (track != null) IconTap(LineIcons.More, stringResource(R.string.more_options_x, title), { actions.menu(track) }, tint = Nb.muted)
     }
-    if (confirmInfo && track != null) { actions.info(track); confirmInfo = false }
 }

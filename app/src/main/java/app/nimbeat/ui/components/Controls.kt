@@ -108,13 +108,15 @@ private fun ButtonSurface(
 
 /** Botón principal de la app (`.btn`): 44 de alto, radio 22, relleno 0×18, 14,5 ExtraBold. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) =
-    ButtonSurface(text, onClick, modifier, enabled, filled = true, small = false, icon = icon)
+fun PrimaryButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, iconSize: Dp = 18.dp,
+) = ButtonSurface(text, onClick, modifier, enabled, filled = true, small = false, icon = icon, iconSize = iconSize)
 
 /** Botón secundario de vidrio con borde `line` (`.btn.sec`). */
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) =
-    ButtonSurface(text, onClick, modifier, enabled, filled = false, small = false, icon = icon)
+fun SecondaryButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, iconSize: Dp = 18.dp,
+) = ButtonSurface(text, onClick, modifier, enabled, filled = false, small = false, icon = icon, iconSize = iconSize)
 
 /** Botón chico (`.btn.sm`): 40 de alto, radio 20, relleno 0×14, 13,5 ExtraBold. */
 @Composable

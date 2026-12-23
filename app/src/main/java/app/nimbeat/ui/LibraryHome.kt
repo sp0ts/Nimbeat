@@ -192,9 +192,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             }
     }
     val artByAlbum = remember(albums) { albums.associate { it.id to it.artPath } }
-    // Puntos de copias: un color por fuente (D-175); si hay dos fuentes del mismo tipo, el de la primera.
-    val kindColors = ALL_KINDS.associateWith { kind -> known.firstOrNull { it.kind == kind }?.let { Nb.sourceColor(it) } ?: kindColor(kind) }
-    fun colorsOf(a: AlbumRow): List<Color> = ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }.map { kindColors.getValue(it) }
+    val kindColors = sourceKindColors(known)
+    fun colorsOf(a: AlbumRow): List<Color> = copyColors(a, kindColors)
     val kindsByAlbum = remember(albums, kindColors) { albums.associate { it.id to colorsOf(it) } }
     val shownSongs = remember(songs, songSort, onlyOffline, quality) {
         songs.filter { (!onlyOffline || it.available) && quality.accepts(it.rate, it.bits, it.dsd) }.let { list ->
@@ -519,9 +518,25 @@ internal fun LibraryGridTile(
     }
 }
 
+/** Puntos de copias: un color por fuente (D-175); si hay dos fuentes del mismo tipo, el de la primera. */
+@Composable
+private fun sourceKindColors(sources: List<SourceRow>): Map<String, Color> =
+    ALL_KINDS.associateWith { kind -> sources.firstOrNull { it.kind == kind }?.let { Nb.sourceColor(it) } ?: kindColor(kind) }
+
+private fun copyColors(a: AlbumRow, colors: Map<String, Color>): List<Color> =
+    ALL_KINDS.filter { it in a.kinds.orEmpty().split(',') }.map { colors.getValue(it) }
+
+/** Los puntos de copias de cada álbum, para las páginas que no tienen ya las fuentes a mano. */
+@Composable
+internal fun albumCopyColors(library: Library): (AlbumRow) -> List<Color> {
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val colors = sourceKindColors(sources)
+    return { copyColors(it, colors) }
+}
+
 /** Un álbum (`albTile`): artista, calidad y, con más de una copia, sus puntos y la cuenta en la misma línea. */
 @Composable
-private fun LibraryAlbumTile(a: AlbumRow, colors: List<Color>, modifier: Modifier, onClick: () -> Unit) {
+internal fun LibraryAlbumTile(a: AlbumRow, colors: List<Color>, modifier: Modifier, onClick: () -> Unit) {
     val quality = albumQuality(a)
     val copies = if (colors.size > 1) stringResource(R.string.lib_copies, colors.size) else null
     val lead = a.artist + (quality?.detail?.takeIf { it.isNotBlank() }?.replace(",", ".")?.let { " · $it" } ?: "")
@@ -556,7 +571,6 @@ private fun LibraryArtistRow(a: ArtistRow, modifier: Modifier, onClick: () -> Un
 }
 
 /** Una canción (`songRow`): portada de 44, título (en verde si es la que suena), artista y formato, copias y ⋮. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, actions: SongActions, modifier: Modifier, onClick: () -> Unit) {
     val library = LocalTidalLibrary.current
@@ -566,23 +580,26 @@ private fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, acti
     } else if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     val format = listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" ")
     val sub = listOf(s.artist, format).filter { it.isNotBlank() }.joinToString(" · ")
-    var menu by remember { mutableStateOf(false) }
-    val playing = actions.playing() == s.id
+    SongRowView(s.id, s.title, sub, artPath, dots, actions, SongMenuOptions(), modifier, onClick)
+}
+
+/** La fila de una canción con portada: la de Library y la de los artistas. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SongRowView(id: Long, title: String, sub: String, artPath: String?, dots: List<Color>, actions: SongActions, options: SongMenuOptions,
+                         modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val playing = actions.playing() == id
     // Mantener presionada: los metadatos de la canción (D-144).
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp)
-        .combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(s.id) })
+        .combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(id) })
         .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ArtImage(artPath, Modifier.size(44.dp), corner = 12.dp)
         Column(Modifier.weight(1f)) {
-            Text(s.title, style = NbType.rowTitle, color = if (playing) Nb.good else Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = NbType.rowTitle, color = if (playing) Nb.good else Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = NbType.secondary.tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (dots.isNotEmpty()) CopyDots(dots)
-        Box {
-            IconButton44(LineIcons.More, str(R.string.more_options_x, s.title), { menu = true }, plain = true)
-            SongMenu(menu, { menu = false }, s.id, s.albumId, canDownload = s.cloud && !s.offline && !s.available,
-                isOffline = s.offline, actions = actions)
-        }
+        IconButton44(LineIcons.More, str(R.string.more_options_x, title), { actions.menu(id, options) }, plain = true)
     }
 }
 

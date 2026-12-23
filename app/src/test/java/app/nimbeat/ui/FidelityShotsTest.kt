@@ -498,23 +498,25 @@ class FidelityShotsTest {
                 tap("Folders"); waitFor { compose.onAllNodesWithText("Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             step("$prefix-07-album") {
-                tap("Albums"); waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
-                tap("Clics Modernos")
+                tap("Albums"); scrollTo("Canción Animal")
+                tap("Canción Animal")
                 waitFor {
                     compose.onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("Plays from Jellyfin", substring = true).fetchSemanticsNodes().isNotEmpty()
+                        compose.onAllNodesWithText("Plays from Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
+                waitArt(seeded.covers.getValue("animal"), 600)
             }
             step("$prefix-40-copies") {
-                tapDesc("Which copy plays")
+                tapAction("Which copy plays")
                 waitFor { compose.onAllNodesWithText("Change the order in You › Playback").fetchSemanticsNodes().isNotEmpty() }
             }
             back()
             back()
             step("$prefix-08-artist") {
                 tap("Artists"); waitFor { compose.onAllNodesWithText("Charly García").fetchSemanticsNodes().isNotEmpty() }
-                tap("Charly García"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
-                waitArt(seeded.covers.getValue("clics"), 600)
+                scrollTo("Gustavo Cerati")
+                tap("Gustavo Cerati"); waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("bocanada"), 600)
             }
             back()
             step("$prefix-09-search") { tab("Search") }
@@ -814,6 +816,143 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); server.shutdown() }
     }
 
+    /** Lo que el prototipo da por hecho y los datos de prueba no traen: descargas, MusicBrainz y en qué álbumes aparece un artista. */
+    private fun albumData(seeded: FidelityFixture.Seeded) = Thread {
+        val dao = seeded.library.dao
+        val db = seeded.library.db.openHelper.writableDatabase
+        val dir = File(compose.activity.cacheDir, "album-downloads").apply { mkdirs() }
+        // «8 of 10 downloaded»: las ocho primeras, con la copia de Dropbox.
+        seeded.tracks.getValue("animal").forEachIndexed { i, id ->
+            db.execSQL("UPDATE instances SET mbRecording = 'mb-animal-$i' WHERE trackId = $id")
+            if (i < 8) dao.instancesOf(id).first { it.sourceId == seeded.sources.getValue("dropbox") }.let { copy ->
+                val f = File(dir, "${copy.id}.flac").apply { writeBytes(ByteArray(1000)) }
+                dao.insertOffline(app.nimbeat.library.db.OfflineEntity(copy.id, f.path, copy.rev, f.length(), 0, quality = "max"))
+            }
+        }
+        // Gustavo Cerati, en «Canción Animal» (Appears on).
+        val cerati = dao.artistId(app.nimbeat.library.Names.key("Gustavo Cerati"))!!
+        seeded.tracks.getValue("animal").take(2).forEach { dao.insertTrackArtist(app.nimbeat.library.db.TrackArtistEntity(it, app.nimbeat.library.db.TrackArtistEntity.TRACK, cerati, 1)) }
+        // Dos discos en «Rumours».
+        db.execSQL("UPDATE tracks SET disc = 2, number = number - 6 WHERE number > 6 AND id IN (${seeded.tracks.getValue("rumours").joinToString(",")})")
+        // Títulos largos y sin portada en «Blue Train», con dos artistas del álbum.
+        val train = seeded.tracks.getValue("train")
+        val name = "The Complete Blue Train Sessions at Van Gelder Studio, Hackensack (Remastered)"
+        val monk = dao.insertArtist(app.nimbeat.library.db.ArtistEntity(key = "thelonious monk quartet", name = "Thelonious Monk Quartet"))
+        val both = "John Coltrane; Thelonious Monk Quartet"
+        db.execSQL("UPDATE albums SET title = '$name', artist = '$both', artPath = NULL WHERE id = ${seeded.albums.getValue("train")}")
+        db.execSQL("UPDATE tracks SET album = '$name', albumArtist = '$both' WHERE id IN (${train.joinToString(",")})")
+        db.execSQL("UPDATE tracks SET title = 'Blue Train (alternate take 8, with the complete studio talk before it)' WHERE id = ${train[0]}")
+        train.forEach { dao.insertTrackArtist(app.nimbeat.library.db.TrackArtistEntity(it, app.nimbeat.library.db.TrackArtistEntity.ALBUM, monk, 1)) }
+    }.apply { start(); join() }
+
+    /** Álbum, artista, copias y menú de canción (paso 3), con sus hojas y sus estados. */
+    private fun captureAlbum(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        albumData(seeded)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun art(id: String, px: Int) = waitArt(seeded.covers.getValue(id), px)
+        fun open(title: String, wait: String) { scrollTo(title); tap(title); seen(wait) }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab("Library")
+            seen("Clics Modernos")
+            step("$prefix-07-album-full") { open("Canción Animal", "Plays from Dropbox"); seen("8 of 10 downloaded"); art("animal", 600) }
+            step("$prefix-36-menu") { tapDesc("More options for (En) el séptimo día"); seen("Info and copies"); art("animal", 200) }
+            back()
+            step("$prefix-36-menu-cloud") {
+                scrollTo("Hombre al agua")
+                tapDesc("More options for Hombre al agua"); seen("Info and copies")
+            }
+            step("$prefix-41-info") {
+                back(); drag(-compose.activity.window.decorView.height * 0.5f)
+                tapDesc("More options for (En) el séptimo día"); tap("Info and copies"); seen("Matched by MusicBrainz ID.")
+            }
+            step("$prefix-41-info-end") { repeat(2) { drag(compose.activity.window.decorView.height * 0.4f) } }
+            back()
+            step("$prefix-40-copies-full") { tapAction("Which copy plays"); seen("Backup") }
+            back()
+            step("$prefix-42-album-menu") { tapDesc("More options for Canción Animal"); seen("Add to Up next") }
+            step("$prefix-42-album-modes") { tap("More play options"); seen("Play only what") }
+            back()
+            step("$prefix-44-snack") {
+                tapDesc("More options for (En) el séptimo día"); tap("Add to Up next")
+                waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isNotEmpty() }
+            }
+            step("$prefix-07-album-end") { repeat(3) { drag(compose.activity.window.decorView.height * 0.5f) } }
+            back()
+            step("$prefix-07-album-long") { open("Random Access Memories", "Not downloaded"); art("ram", 600) }
+            step("$prefix-07-album-mixed") { repeat(3) { drag(compose.activity.window.decorView.height * 0.5f) } }
+            back()
+            step("$prefix-07-album-discs") { open("Rumours", "Not downloaded"); scrollTo("DISC 2"); art("rumours", 600) }
+            back()
+            step("$prefix-07-album-nocover") { open("The Complete Blue Train Sessions at Van Gelder Studio, Hackensack (Remastered)", "Plays from Tidal") }
+            back()
+            step("$prefix-07-album-one") { open("Kind of Blue", "Plays from NAS"); art("kob", 600) }
+            step("$prefix-40-copies-one") { tapAction("Which copy plays"); seen("In 1 source.") }
+            back()
+            step("$prefix-41-info-one") { tapDesc("More options for So What"); tap("Info and copies"); seen("1 COPY") }
+            back(); back()
+            step("$prefix-07-album-offline") {
+                library.onlineCheck = { false }
+                open("Kind of Blue", "No copy can play right now")
+            }
+            step("$prefix-40-copies-offline") { tapAction("Which copy plays"); seen("Can't play now") }
+            back(); back()
+            library.onlineCheck = { true }
+            // Cargando: la base no responde mientras sus hilos están ocupados.
+            val free = java.util.concurrent.CountDownLatch(1)
+            step("$prefix-07-album-loading") {
+                scrollTo("Artaud")
+                repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                tap("Artaud")
+            }
+            free.countDown()
+            step("$prefix-07-album-gone") {
+                seen("Pescado Rabioso")
+                Thread { library.db.openHelper.writableDatabase.execSQL("DELETE FROM albums WHERE id = ${seeded.albums.getValue("artaud")}"); library.db.invalidationTracker.refreshVersionsAsync() }.apply { start(); join() }
+                seen("This album is no longer here")
+            }
+            back()
+            tap("Artists")
+            step("$prefix-08-artist-full") { open("Gustavo Cerati", "Play all"); art("bocanada", 600) }
+            step("$prefix-43-artist-menu") { tapDesc("More options for Gustavo Cerati"); seen("Use one of their albums") }
+            step("$prefix-43-artist-covers") { tap("Use one of their albums"); seen("Image for Gustavo Cerati"); art("animal", 300) }
+            back()
+            step("$prefix-08-artist-appears") { drag(compose.activity.window.decorView.height * 0.5f); art("animal", 300) }
+            back()
+            step("$prefix-08-artist-noimage") { open("John Coltrane", "Play all") }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true } }
+    }
+
+    /** «Biblioteca» entera en la barra a 360 dp y las hojas en español. */
+    private fun captureSpanish(prefix: String, mode: ThemeMode) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        albumData(seeded)
+        val library = seeded.library
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        player.showPlayingForTest(runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            step("$prefix-library") { tab("Biblioteca"); seen("Clics Modernos"); waitArt(seeded.covers.getValue("clics"), 300) }
+            step("$prefix-07-album") { scrollTo("Canción Animal"); tap("Canción Animal"); seen("8 de 10 descargadas"); waitArt(seeded.covers.getValue("animal"), 600) }
+            step("$prefix-36-menu") { tapDesc("Más opciones de (En) el séptimo día"); seen("Información y copias") }
+            step("$prefix-41-info") { tap("Información y copias"); seen("Unidas por") }
+            back()
+            step("$prefix-40-copies") { tapAction("Cuál copia suena"); seen("Respaldo") }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -834,6 +973,23 @@ class FidelityShotsTest {
                 tab("Library")
                 waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
             }
+            step("$prefix-07-album") {
+                scrollTo("Canción Animal"); tap("Canción Animal")
+                waitFor { compose.onAllNodesWithText("Plays from Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 600)
+            }
+            step("$prefix-36-menu") {
+                tapDesc("More options for (En) el séptimo día")
+                waitFor { compose.onAllNodesWithText("Info and copies").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("animal"), 200)
+            }
+            back(); back()
+            step("$prefix-08-artist") {
+                tap("Artists"); scrollTo("Gustavo Cerati"); tap("Gustavo Cerati")
+                waitFor { compose.onAllNodesWithText("Play all").fetchSemanticsNodes().isNotEmpty() }
+                waitArt(seeded.covers.getValue("bocanada"), 600)
+            }
+            back()
             step("$prefix-playing") {
                 openPlaying()
                 waitFor { compose.onAllNodesWithText("Un millón de años luz").fetchSemanticsNodes().isNotEmpty() }
@@ -851,6 +1007,10 @@ class FidelityShotsTest {
     @Test fun homeDark() = captureHome("dark", ThemeMode.DARK)
     @Test fun libraryLight() = captureLibrary("light", ThemeMode.LIGHT)
     @Test fun libraryDark() = captureLibrary("dark", ThemeMode.DARK)
+    @Test fun albumLight() = captureAlbum("light", ThemeMode.LIGHT)
+    @Test fun albumDark() = captureAlbum("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun spanishLight() = captureSpanish("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun spanishDark() = captureSpanish("es-dark", ThemeMode.DARK)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)

@@ -79,6 +79,8 @@ data class ArtistRow(
 )
 /** Portada de un álbum de un artista, para la imagen de respaldo (último álbum o mosaico, D-129). */
 data class ArtistCover(val artistId: Long, val artPath: String)
+/** Un artista al que se puede ir: su página y su nombre. */
+data class ArtistRef(val id: Long, val name: String)
 /** Un álbum en el que está un artista. */
 data class ArtistAlbum(val artistId: Long, val albumId: Long?)
 /** Lo necesario para buscar un artista en internet. */
@@ -382,6 +384,14 @@ interface LibraryDao {
     @Query("""SELECT ar.`key` FROM track_artists r JOIN artists ar ON ar.id = r.artistId WHERE r.trackId = :trackId
               ORDER BY r.role, r.position LIMIT 1""")
     fun mainArtistKey(trackId: Long): String?
+    /** El mismo artista, para «Ir al artista». */
+    @Query("""SELECT ar.id AS id, ar.name AS name FROM track_artists r JOIN artists ar ON ar.id = r.artistId WHERE r.trackId = :trackId
+              ORDER BY r.role, r.position LIMIT 1""")
+    fun mainArtist(trackId: Long): ArtistRef?
+    /** El primer artista de un álbum: con varios («A; B», D-257) el texto del álbum no es el nombre de ninguno. */
+    @Query("""SELECT ar.id AS id, ar.name AS name FROM track_artists r JOIN artists ar ON ar.id = r.artistId JOIN tracks t ON t.id = r.trackId
+              WHERE t.albumId = :albumId AND r.role = 1 ORDER BY r.position LIMIT 1""")
+    fun albumArtist(albumId: Long): ArtistRef?
 
     /** Canciones de una playlist, en orden, con la canción de la biblioteca de su mismo álbum si la hay. */
     @Query("""SELECT it.id, it.position, it.title, it.artist, it.album, it.durationMs, it.matchedBy, it.userAdded, it.pinInstance,

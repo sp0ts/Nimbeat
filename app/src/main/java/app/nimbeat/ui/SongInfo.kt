@@ -35,22 +35,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Metadatos de una canción (D-144), al mantenerla presionada o desde ⋮ › Información: las etiquetas y, por cada
- * copia (teléfono, Dropbox, Tidal, servidores…), su archivo, calidad y si está descargada. La primera copia es la que suena.
- */
-@Composable
-internal fun SongInfoDialog(d: SongDetails, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text(d.track.title, color = Nb.text, fontWeight = FontWeight.ExtraBold, maxLines = 2) },
-        text = { SongInfoContent(d) },
-        confirmButton = { TextButton(onDismiss) { Text(str(R.string.close), color = Nb.accent, fontWeight = FontWeight.Bold) } },
-    )
-}
-
-/**
- * Información de una canción del catálogo de Tidal (mantenerla presionada): si ya está en la biblioteca ([details]), lo
- * mismo que [SongInfoDialog]; si no, lo que dice Tidal de ella.
+ * Información de una canción del catálogo de Tidal (mantenerla presionada): si ya está en la biblioteca ([details]), sus
+ * datos y copias; si no, lo que dice Tidal de ella.
  */
 @Composable
 internal fun TidalTrackInfoDialog(t: TTrack, details: SongDetails?, onDismiss: () -> Unit) {
@@ -95,17 +81,17 @@ internal fun SongInfoContent(d: SongDetails) {
         InfoRow("ISRC", t.isrc)
         InfoRow("MusicBrainz", t.mbRecording)
         InfoRow(str(R.string.info_lyrics), d.lyrics?.let(::lyricsName))
-        d.copies.forEachIndexed { n, c -> CopyBlock(c, first = n == 0, count = d.copies.size) }
+        d.copies.forEach { CopyBlock(it, count = d.copies.size) }
     }
 }
 
 @Composable
-private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
+private fun CopyBlock(c: CopyDetails, count: Int) {
     val i = c.instance
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SourceMark(c.sourceKind)
         Text(c.sourceName, color = Nb.text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false))
-        if (first && count > 1) Text("SUENA ESTA", fontFamily = Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Nb.onAccent,
+        if (c.plays && count > 1) Text(str(R.string.info_plays_this).uppercase(), fontFamily = Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Nb.onAccent,
             modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Nb.accent).padding(horizontal = 6.dp, vertical = 2.dp))
         c.analysis?.takeIf { it.mqa >= 2 }?.let { a -> AnalysisTag(mqa = true, studio = a.mqaStudio) }
     }
@@ -143,7 +129,7 @@ private fun CopyBlock(c: CopyDetails, first: Boolean, count: Int) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String?) {
+internal fun InfoRow(label: String, value: String?) {
     if (value.isNullOrBlank()) return
     Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Text(label, color = Nb.muted, fontSize = 12.sp, modifier = Modifier.width(118.dp))
@@ -151,10 +137,10 @@ private fun InfoRow(label: String, value: String?) {
     }
 }
 
-private fun rate(hz: Int) = if (hz >= 1_000_000) "DSD${hz / 44100}" else
-    (if (hz % 1000 == 0) "${hz / 1000}" else String.format(Locale("es"), "%.1f", hz / 1000.0)) + " kHz"
-private fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> str(R.string.info_stereo); else -> str(R.string.info_channels, n) }
-private fun lyricsName(source: String) = when (source) {
+internal fun rate(hz: Int) = if (hz >= 1_000_000) "DSD${hz / 44100}" else
+    (if (hz % 1000 == 0) "${hz / 1000}" else String.format(Locale.ROOT, "%.1f", hz / 1000.0)) + " kHz"
+internal fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> str(R.string.info_stereo); else -> str(R.string.info_channels, n) }
+internal fun lyricsName(source: String) = when (source) {
     LyricsSource.EMBEDDED -> str(R.string.info_lyrics_embedded)
     LyricsSource.FILE -> str(R.string.info_lyrics_lrc)
     LyricsSource.TIDAL -> "Tidal"

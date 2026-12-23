@@ -245,11 +245,18 @@ internal fun copyLine(p: app.nimbeat.library.Playable): String? = p.copy?.let { 
 @Composable
 internal fun PlayModesMenu(open: Boolean, onDismiss: () -> Unit, onPick: (CopyMode) -> Unit) {
     DropdownMenu(open, onDismiss, containerColor = Nb.surface2) {
-        listOf(CopyMode.QUALITY to str(R.string.cr_play_quality), CopyMode.SAVE_DATA to str(R.string.cr_play_save),
-            CopyMode.DEVICE to str(R.string.cr_play_device), CopyMode.DEVICE_ONLY to str(R.string.cr_play_device_only)).forEach { (m, label) ->
-            DropdownMenuItem({ Text(label, color = Nb.text) }, { onDismiss(); onPick(m) })
-        }
+        playModes().forEach { (m, label) -> DropdownMenuItem({ Text(label, color = Nb.text) }, { onDismiss(); onPick(m) }) }
     }
+}
+
+private fun playModes() = listOf(CopyMode.QUALITY to str(R.string.cr_play_quality), CopyMode.SAVE_DATA to str(R.string.cr_play_save),
+    CopyMode.DEVICE to str(R.string.cr_play_device), CopyMode.DEVICE_ONLY to str(R.string.cr_play_device_only))
+
+/** Lo mismo, dentro de una hoja (el menú del álbum). */
+@Composable
+internal fun PlayModesSheet(onPick: (CopyMode) -> Unit) {
+    SheetTitle(str(R.string.lib_play_modes))
+    playModes().forEach { (m, label) -> SheetOption(label, { onPick(m) }) }
 }
 
 /** "Tidal · Hi-Res ▾" en Buscar y en las páginas de Tidal (D-147): la calidad de lo que suena desde el catálogo. */

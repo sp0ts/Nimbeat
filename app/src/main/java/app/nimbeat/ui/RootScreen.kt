@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -207,7 +208,20 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val context = androidx.compose.ui.platform.LocalContext.current
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
     var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
-    var infoFor by remember { mutableStateOf<app.nimbeat.library.SongDetails?>(null) }
+    val sheets = remember { Sheets() }
+    // Agrega a la cola y avisa abajo con «Deshacer», que quita solo lo recién agregado. Reproduciendo ya tiene su propio aviso.
+    val enqueue: (List<Long>, String, (List<Player.Track>) -> Unit) -> Unit = { ids, text, add ->
+        scope.launch {
+            val tracks = tracksOf(ids).ifEmpty { return@launch }
+            val before = player.queue.mapTo(HashSet()) { it.key }
+            add(tracks)
+            if (nav.tab == MainTab.PLAYING) return@launch
+            val undo = if (before.isEmpty()) null else {
+                { player.queue.filter { it.key !in before && it.addedByUser }.forEach(player::removeFromQueue) }
+            }
+            sheets.snack = Snack(text, undo)
+        }
+    }
     val actions = remember(library, player) {
         SongActions(
             play = { ids, start, shuffle ->
@@ -232,8 +246,10 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     player.setQueue(list, at, mode)
                 }
             },
-            playNext = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::playNext) } },
-            addToQueue = { ids -> scope.launch { tracksOf(ids).takeIf { it.isNotEmpty() }?.let(player::addToQueue) } },
+            playNext = { ids -> enqueue(ids, context.getString(R.string.pl_plays_next), player::playNext) },
+            addToQueue = { ids ->
+                enqueue(ids, if (ids.size == 1) context.getString(R.string.pl_added_queue) else context.getString(R.string.pl_n_added_queue, ids.size), player::addToQueue)
+            },
             open = { page -> nav.openLibrary(page) },
             playAlbums = { albumIds, shuffle ->
                 scope.launch {
@@ -247,13 +263,14 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 scope.launch {
                     val tracks = withContext(Dispatchers.IO) { ids.mapNotNull(library.dao::track) }
                     if (on) library.downloads.enqueue(tracks) else library.downloads.remove(tracks)
-                    player.notify(context.getString(if (on) R.string.download_started else R.string.download_removed))
+                    val text = context.getString(if (on) R.string.download_started else R.string.download_removed)
+                    player.notify(text)
+                    if (nav.tab != MainTab.PLAYING) sheets.snack = Snack(text)
                 }
             },
-            // Los datos se leen antes de abrir el diálogo: se abre ya completo.
-            // Se vuelve al hilo principal para abrir el diálogo (en las pruebas, la corrutina seguía en el hilo de E/S).
-            info = { id -> scope.launch(kotlinx.coroutines.Dispatchers.Main) { infoFor = library.songDetails(id) } },
-            downloadState = { id -> library.downloadState(id) },
+            // Los datos se leen antes de abrir la hoja: se abre ya completa.
+            // Se vuelve al hilo principal para abrirla (en las pruebas, la corrutina seguía en el hilo de E/S).
+            info = { id -> scope.launch(Dispatchers.Main) { library.songDetails(id)?.let { d -> sheets.show { SongInfoSheet(library, d) } } } },
             playTidal = { list, start, mode ->
                 scope.launch {
                     val playable = list.filter { it.streamable }
@@ -276,20 +293,17 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 }
             },
             playing = { player.current?.info?.trackId },
+            openPlayback = { nav.openSettings(SettingsPage.Playback) },
+            openMenu = { actions, id, options ->
+                scope.launch(Dispatchers.Main) { songMenuOf(library, id)?.let { song -> sheets.show { SongMenu(song, options, actions, sheets::close) } } }
+            },
         )
     }
     addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
-    infoFor?.let { d -> SongInfoDialog(d) { infoFor = null } }
     val shuffleLibrary: () -> Unit = {
         scope.launch {
             val ids = withContext(Dispatchers.IO) { library.dao.allTracks().first().map { it.id } }
             if (ids.isNotEmpty()) actions.play(ids, 0, true)
-        }
-    }
-    val tidalInfoId = infoFor?.takeIf { d -> d.copies.any { it.tidalQuality != null } }?.track?.id
-    LaunchedEffect(tidalInfoId) {
-        if (tidalInfoId != null) library.songDetailsChanges(tidalInfoId).collect { details ->
-            if (infoFor?.track?.id == tidalInfoId) infoFor = details
         }
     }
     // Retomar al abrir (D-127): la última cola de la biblioteca, en pausa y en el mismo punto.
@@ -326,7 +340,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         SetupWizard(library, player, ui, onAddSources = { ui.hideSetup(); nav.openSettings(SettingsPage.Sources) })
         return
     }
-    CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui), LocalTidalLibrary provides library) {
+    CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui), LocalTidalLibrary provides library, LocalSheets provides sheets) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
         val rail = maxWidth >= 700.dp
@@ -364,7 +378,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // El contenido pasa por debajo de la barra y del minirreproductor, que flotan (`.scr`, `.nav` y `.mini`).
         val bottomSpace = when { overlay -> 24.dp; rail -> 100.dp + systemBottom; mini -> 176.dp + systemBottom; else -> 110.dp + systemBottom }
-        AmbientBackground(Modifier.fillMaxSize(), overlay = {
+        // Con una hoja abierta, lo de atrás no existe para TalkBack.
+        AmbientBackground(Modifier.fillMaxSize().then(if (sheets.open) Modifier.clearAndSetSemantics { } else Modifier), overlay = {
             if (bars) {
                 if (mini) MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
                     onOpen = { nav.select(MainTab.PLAYING) }, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
@@ -378,6 +393,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
             }
         }
+        SheetOverlay(sheets)
+        SnackOverlay(sheets)
         if (nav.outputPicker) OutputPicker(player, onDismiss = { nav.outputPicker = false },
             onSettings = { nav.outputPicker = false; nav.openSettings(SettingsPage.Outputs) },
             onSignalPath = { nav.outputPicker = false; nav.showSignalPath() },

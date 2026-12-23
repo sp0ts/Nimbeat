@@ -859,6 +859,81 @@ class AppScreensTest {
         assertEquals(SourceKind.DROPBOX, pinned.single().copy?.sourceKind)
     }
 
+    /**
+     * Las hojas del paso 3 del rediseño: el menú de una canción (sin ofrecer ir al álbum en el que ya se está), la cola con
+     * «Deshacer», la información con el motivo de la copia que suena y las copias del álbum, que llevan a Reproducción.
+     */
+    @Test fun albumSheets() {
+        val library = sampleLibrary()
+        val context = compose.activity
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://t"))
+            Scanner(library.db, ArtStore(context)).scan(phone, Fake(mapOf(
+                "Telefono/02.flac" to flac("TITLE=Un Millón de Años Luz", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2", "DATE=1990"),
+            ))) {}
+            library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+        }
+        val player = Player(context)
+        val ui = UiSettings(context).apply { finishSetup() }
+        player.showQueueForTest(runBlocking { library.playablesOf(ids).map(::trackOf) }, 0)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        fun gone(text: String) = compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+        tab("Biblioteca"); tap("Álbumes"); scrollTo("Canción Animal"); tap("Canción Animal")
+        scrollTo("Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        seeSome("Información y copias")
+        see("Ya está en este dispositivo")
+        see("Ir al artista")
+        assertEquals(0, compose.onAllNodesWithText("Ir al álbum").fetchSemanticsNodes().size)
+
+        tap("Agregar a la cola")
+        seeSome("Agregada a la cola")
+        compose.waitUntil(15000) { idleMain(); player.queue.size == 4 }
+        tap("Deshacer")
+        compose.waitUntil(15000) { idleMain(); player.queue.size == 3 }
+        assertEquals(ids, player.queue.map { it.info?.trackId })
+        gone("Agregada a la cola")
+
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Información y copias")
+        seeSome("2 COPIAS")
+        see("Suena esta")
+        see("Unidas por título y artista. La primera copia suena porque ya está en este dispositivo.")
+        back()
+        gone("Suena esta")
+
+        tapAction("Cuál copia suena")
+        see("En 2 fuentes. La copia de este dispositivo suena primero.")
+        see("Suena en 2 canciones")
+        see("Suena en 1 canción")
+        tap("Cuál copia suena")
+        gone("Suena en 2 canciones")
+        back()
+        seeSome("Canción Animal")   // Atrás desde Reproducción vuelve al álbum
+
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Ir al artista")
+        see("Reproducir todo")
+        tapDesc("Más opciones de Soda Stereo")
+        see("Imagen del artista")
+        see("Elegir una foto")
+        back()
+    }
+
+    /** En español y a 360 dp, el nombre de la pestaña elegida entra entero en la barra («Biblioteca» salía «Bibliote»). */
+    @Test fun selectedTabNameFits() {
+        val selected = androidx.compose.runtime.mutableStateOf(MainTab.LIBRARY)
+        compose.setContent { NimbeatTheme { BottomBar(selected.value, { selected.value = it }) } }
+        MainTab.entries.filter { it.inMenu }.forEach { t ->
+            compose.runOnUiThread { selected.value = t }
+            compose.waitForIdle()
+            val name = compose.activity.getString(t.label)
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNode(hasText(name), useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
+            check(!results.single().hasVisualOverflow) { "\"$name\" no entra" }
+        }
+    }
+
     /** Reproductor E (D-121) con una cola cargada (sin el motor): datos de la copia, paneles, cola editable y ruta de señal. */
     @Test fun playerScreen() {
         val library = sampleLibrary()
@@ -1196,22 +1271,22 @@ class AppScreensTest {
         longPress("Un Millón de Años Luz", until = "ETIQUETAS")
         see("ETIQUETAS")
         seeSome("Soda Stereo/Canción Animal/02.flac")
-        seeSome("No descargada")
+        seeSome("Se transmite al reproducir")
         shot("62-informacion-cancion")
-        tap("Cerrar")
+        back()
         tapDesc("Más opciones de Un Millón de Años Luz")
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Información").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Información y copias").fetchSemanticsNodes().isNotEmpty() }
         check(compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty())   // Descargar sigue en el menú de la canción
         shot("63-menu-cancion")
         // En Buscar la fila no trae el estado de descarga: se consulta al abrir ⋮ y también ofrece Descargar.
-        tap("Información")   // cierra el menú (y abre la información otra vez)
+        tap("Información y copias")   // reemplaza el menú (y abre la información otra vez)
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
-        tap("Cerrar")
+        back()
         back()
         seeSome("Un Millón de Años Luz")
         tapDesc("Más opciones de Un Millón de Años Luz")
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Información").assertExists()
+        compose.onNodeWithText("Información y copias").assertExists()
         shot("64-menu-cancion-buscar")
     }
 
@@ -1232,8 +1307,8 @@ class AppScreensTest {
         scrollTo("Canción Animal")
         tap("Canción Animal")
         tapDesc("Más opciones de Canción Animal")
-        tap("Descargar")
-        see("Descargar el álbum")
+        tap("Descargar el álbum")
+        see("Intermedia")
         see("Intermedia")
         see("Bajo espacio")
         seeSome("3 canciones por bajar")

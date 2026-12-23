@@ -297,8 +297,10 @@ fun OptionRow(
 
 /** Superficie de hoja inferior (`.sheet`): radio 28 arriba, asa 36×4, relleno 8×18×22. El modal lo aporta el llamador. */
 @Composable
-fun SheetSurface(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(Nb.sheet).navigationBarsPadding()
+fun SheetSurface(
+    modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().clip(shape).background(Nb.sheet).navigationBarsPadding()
         .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).width(36.dp).height(4.dp).background(Nb.line, RoundedCornerShape(2.dp)))
         content()

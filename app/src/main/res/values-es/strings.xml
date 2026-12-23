@@ -1148,22 +1148,20 @@
     <string name="lib_no_copy_plays">Ninguna copia puede sonar ahora</string>
     <string name="lib_appears_on">Aparece en</string>
     <string name="lib_songs_other_albums">Canciones en otros álbumes</string>
-    <string name="lib_one_of_their_albums">Un álbum suyo…</string>
-    <string name="lib_photo_from_phone">Una foto del teléfono…</string>
+    <string name="lib_one_of_their_albums">Usar un álbum suyo</string>
+    <string name="lib_photo_from_phone">Elegir una foto</string>
     <string name="lib_back_to_auto">Volver a lo automático</string>
     <string name="lib_empty_folder">Carpeta vacía.</string>
     <string name="lib_covers">Portadas</string>
     <string name="lib_reading_tags">Leyendo etiquetas</string>
     <string name="lib_scan_progress">%1$s: %2$d de %3$d</string>
     <string name="lib_scan_finding">Buscando archivos… %1$d</string>
-    <string name="lib_offline_x">Sin conexión: %1$d de %2$d descargadas</string>
     <string name="lib_dot_downloading">\u0020· descargando…</string>
     <string name="lib_disc_n">Disco %1$d</string>
     <string name="lib_plays_from">Suena desde %1$s</string>
     <string name="lib_plays_from_many">Suena desde %1$s y %2$s</string>
     <string name="lib_copies">%1$d copias</string>
     <string name="lib_no_copy_n">%1$d sin copia disponible</string>
-    <string name="lib_dot_appears_on">\u0020· aparece en %1$d</string>
     <string name="lib_image_of">Imagen de %1$s</string>
     <string name="lib_use_x">Usar %1$s</string>
     <!-- TidalSettings.kt (E9) -->
@@ -1841,4 +1839,40 @@
     <string name="pl_tile_partial">%1$s de %2$s · faltan %3$s</string>
     <string name="pl_tile_from">desde %1$s</string>
     <string name="pl_tile_link">enlace de %1$s</string>
+    <!-- Álbum, artista y sus hojas (rediseño, paso 3) -->
+    <string name="menu_info_copies">Información y copias</string>
+    <string name="menu_on_device">Ya está en este dispositivo</string>
+    <string name="artist_image">Imagen del artista</string>
+    <string name="album_gone_title">Este álbum ya no está</string>
+    <string name="album_gone_body">Sus canciones salieron de tu biblioteca o ahora están en otro álbum.</string>
+    <string name="lib_n_of_downloaded">%1$d de %2$d descargadas</string>
+    <string name="lib_device_first">La copia de este dispositivo suena primero.</string>
+    <string name="lib_best_first">La mejor copia suena primero.</string>
+    <string name="lib_backup">Respaldo</string>
+    <string name="lib_cant_play_now">No puede sonar</string>
+    <string name="copy_streaming">Streaming</string>
+    <string name="src_internal">Almacenamiento interno › %1$s</string>
+    <string name="src_sd">Tarjeta SD › %1$s</string>
+    <string name="info_track_n">pista %1$d</string>
+    <string name="info_plays_this">Suena esta</string>
+    <string name="info_streams">Se transmite al reproducir</string>
+    <string name="info_match_mb">Unidas por su ID de MusicBrainz.</string>
+    <string name="info_match_isrc">Unidas por su ISRC.</string>
+    <string name="info_match_tags">Unidas por título y artista.</string>
+    <string name="info_why_quality">La primera copia suena porque tiene la mejor calidad.</string>
+    <string name="info_why_device">La primera copia suena porque ya está en este dispositivo.</string>
+    <string name="info_why_only">La primera copia suena porque es la única disponible ahora.</string>
+    <string name="info_why_settings">La primera copia suena por el orden de Tú › Reproducción.</string>
+    <plurals name="info_n_copies">
+        <item quantity="one">%1$d copia</item>
+        <item quantity="other">%1$d copias</item>
+    </plurals>
+    <plurals name="lib_plays_n">
+        <item quantity="one">Suena en %1$d canción</item>
+        <item quantity="other">Suena en %1$d canciones</item>
+    </plurals>
+    <plurals name="artist_appears_on_n">
+        <item quantity="one">Aparece en %1$d álbum</item>
+        <item quantity="other">Aparece en %1$d álbumes</item>
+    </plurals>
 </resources>

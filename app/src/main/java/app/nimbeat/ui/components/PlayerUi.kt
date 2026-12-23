@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +52,7 @@ import app.nimbeat.ui.NbShadows
 import app.nimbeat.ui.NbType
 import app.nimbeat.ui.TransportIcons
 import app.nimbeat.ui.nbGlass
+import kotlin.math.roundToInt
 
 /** Chip de salida del mini (`.och`): 44 de alto, radio 22, borde `line`, vidrio, ícono 16, nombre 12,5 ExtraBold y punto de 7. */
 @Composable
@@ -136,13 +139,33 @@ private fun NavButton(item: NavItem, selected: Boolean, onClick: () -> Unit, mod
     }
 }
 
-/** Barra inferior en píldora (`.nav`): radio 32, relleno 5, botón de 52; elegido relleno `primary` con nombre. */
+/**
+ * Barra inferior en píldora (`.nav`): radio 32, relleno 5, botón de 52; elegido relleno `primary` con nombre. Los botones
+ * miden lo mismo, salvo que el nombre del elegido no entre («Biblioteca» en 360 dp): ese toma lo que necesita y los demás
+ * se reparten el resto.
+ */
 @Composable
 fun PillNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(32.dp)
-    Row(modifier.fillMaxWidth().nbShadow(NbShadows.bar, shape).clip(shape).nbGlass(shape).padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        items.forEachIndexed { i, item -> NavButton(item, i == selected, { onSelect(i) }, Modifier.weight(1f), rail = false) }
+    Layout(
+        content = { items.forEachIndexed { i, item -> NavButton(item, i == selected, { onSelect(i) }, Modifier, rail = false) } },
+        modifier = modifier.fillMaxWidth().nbShadow(NbShadows.bar, shape).clip(shape).nbGlass(shape).padding(5.dp),
+    ) { buttons, constraints ->
+        val height = 52.dp.roundToPx()
+        val free = (constraints.maxWidth - 4.dp.roundToPx() * (buttons.size - 1)).toFloat()
+        val share = free / buttons.size
+        val name = buttons.getOrNull(selected)?.maxIntrinsicWidth(height) ?: 0
+        val wide = if (name <= share || buttons.size < 2) share else (name + 24.dp.toPx()).coerceAtMost(free)
+        val rest = if (wide == share) share else (free - wide) / (buttons.size - 1)
+        var x = 0f
+        val placed = buttons.mapIndexed { i, button ->
+            val from = x.roundToInt()
+            x += if (i == selected) wide else rest
+            val placeable = button.measure(Constraints.fixed(x.roundToInt() - from, height))
+            x += 4.dp.roundToPx()
+            from to placeable
+        }
+        layout(constraints.maxWidth, height) { placed.forEach { (at, button) -> button.placeRelative(at, 0) } }
     }
 }
 

@@ -343,9 +343,6 @@ internal fun ImportStatus(state: Playlists.ImportState, actions: SongActions, on
 
 // ---------------------------------------------------------------- página de una playlist
 
-/** Cómo suena cada canción: la calidad de la copia que suena. */
-private fun Library.TrackCopy.quality(): Quality? = qualityOf(rate, bits, format == "DSF" || format == "DFF", format, kbps)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBack: () -> Unit) {
@@ -615,13 +612,10 @@ private fun PlaylistSongRow(
     item: PlaylistItemRow, look: Library.TrackLook?, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit, actions: SongActions,
     readOnly: Boolean = false, onPin: (Long?) -> Unit = {},
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val sheets = LocalSheets.current
     val found = item.trackId != null
     val playing = look?.copies?.firstOrNull { it.plays }
     val blocked = found && look != null && playing == null   // sin copia que pueda sonar ahora (D-147)
-    val dl by produceState<app.nimbeat.library.TrackDownload?>(null, menu, item.trackId) {
-        item.trackId?.takeIf { menu }?.let { value = actions.downloadState(it) }
-    }
     // Mantener presionada: los metadatos de la canción (D-144).
     Row(Modifier.fillMaxWidth().alpha(if (blocked) .45f else 1f).combinedClickable(onClick = onPlay, onLongClickLabel = str(R.string.see_info),
         onLongClick = { item.trackId?.let(actions.info) }).padding(horizontal = 16.dp, vertical = 7.dp),
@@ -650,24 +644,15 @@ private fun PlaylistSongRow(
                 }
             }
         }
-        Box {
-            IconTap(LineIcons.More, str(R.string.more_options_x, item.title), { menu = true }, tint = Nb.muted)
-            DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                val t = item.trackId
-                if (t != null) {
-                    DropdownMenuItem({ Text(str(R.string.play_next), color = Nb.text) }, { menu = false; actions.playNext(listOf(t)) })
-                    DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(listOf(t)) })
-                    DropdownMenuItem({ Text(str(R.string.pl_add_to_other), color = Nb.text) }, { menu = false; actions.addToPlaylist(listOf(t)) })
-                    if (dl?.canDownload == true) DropdownMenuItem({ Text(str(R.string.download), color = Nb.text) }, { menu = false; actions.download(listOf(t), true) })
-                    if (dl?.offline == true) DropdownMenuItem({ Text(str(R.string.remove_download), color = Nb.text) }, { menu = false; actions.download(listOf(t), false) })
-                    DropdownMenuItem({ Text(str(R.string.info), color = Nb.text) }, { menu = false; actions.info(t) })
-                }
-                if (!readOnly) {
-                    DropdownMenuItem({ Text(if (found) str(R.string.pl_change_link) else str(R.string.pl_search_library_ellipsis), color = Nb.text) }, { menu = false; onLink() })
-                    DropdownMenuItem({ Text(str(R.string.pl_remove_from), color = Nb.danger) }, { menu = false; onRemove() })
-                }
-            }
-        }
+        IconTap(LineIcons.More, str(R.string.more_options_x, item.title), {
+            val extra = if (readOnly) emptyList() else listOf(
+                SongMenuOptions.Extra(if (found) str(R.string.pl_change_link) else str(R.string.pl_search_library_ellipsis), LineIcons.Link, onClick = onLink),
+                SongMenuOptions.Extra(str(R.string.pl_remove_from), LineIcons.Trash, danger = true, onClick = onRemove),
+            )
+            val options = SongMenuOptions(extra = extra)
+            if (item.trackId != null) actions.menu(item.trackId!!, options)
+            else if (extra.isNotEmpty()) sheets.show { MissingSongMenu(item.title, item.artist, options, sheets::close) }
+        }, tint = Nb.muted)
     }
 }
 
