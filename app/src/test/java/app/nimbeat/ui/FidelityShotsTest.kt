@@ -611,11 +611,11 @@ class FidelityShotsTest {
                 waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(hasSetTextAction()).performTextReplacement("licenses")
                 compose.waitForIdle()
-                val hit = hasText("Version and licenses") and hasClickAction()
+                val hit = hasText("Licenses") and hasClickAction()
                 waitFor { compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
                 compose.onAllNodes(hit)[0].performClick()
                 compose.waitForIdle()
-                scrollTo("THIRD-PARTY LICENSES")
+                waitFor { compose.onAllNodesWithText("FFmpeg", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
             back()
             step("$prefix-52-tidal-login") {
@@ -1676,6 +1676,300 @@ class FidelityShotsTest {
         }
     }
 
+    /**
+     * Las ocho páginas de Ajustes (paso 8), sus hojas y sus estados: cada interruptor encendido y apagado, filas que no
+     * están en este teléfono, con y sin DAC, equipos de la red, descargas y caché, confirmaciones y los dos perfiles.
+     * Con [low], solo lo que cambia en una pantalla baja o ancha.
+     */
+    private fun captureSettings(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val cache = compose.activity.cacheDir
+        val dark = mode == ThemeMode.DARK
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        /** Un estado que en el teléfono viene de la red o de una descarga: se escribe en su flujo. */
+        fun <T> push(owner: Any, field: String, value: T) {
+            @Suppress("UNCHECKED_CAST")
+            (owner.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(owner) as kotlinx.coroutines.flow.MutableStateFlow<T>).value = value
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply {
+            finishSetup(); changeThemeMode(mode); selectLibrary(0); changeProfile(ListenerProfile.AUDIOPHILE); changeOpenLastLibrary(true)
+        }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        val dac = "usb:fidelity:q11"
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        player.changeReplayGain(Player.RgMode.OFF, preventClip = true, untaggedDb = -6.0)
+        val eqOff = app.nimbeat.player.Eq.Settings(preset = hdPreset(), base = hdPreset().name)
+        player.updateDsp(eqOff)
+        val stream = File(cache, "stream").apply { deleteRecursively(); mkdirs() }
+        fun fillCache() { java.io.RandomAccessFile(File(stream, "a.flac"), "rw").use { it.setLength(1_503_238_553) } }
+        fillCache()
+        library.streamCacheLimitMb = 2048
+        db {
+            val file = File(cache, "settings-download.flac").apply { writeBytes(ByteArray(1000)) }
+            library.db.openHelper.writableDatabase.execSQL("INSERT OR IGNORE INTO offline (instanceId, path, rev, size, addedAt, quality, format, checkedAt) " +
+                "SELECT id, '${file.path}', rev, 7300000, 0, 'max', '', 0 FROM instances WHERE id NOT IN (SELECT instanceId FROM offline) LIMIT 312")
+            val gone = seeded.sources.getValue("nas")
+            repeat(1194) { dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = gone, location = "set:$it", playedAt = System.currentTimeMillis() - 20L * 24 * 3600 * 1000 - it * 1000L)) }
+        }
+        runBlocking { library.lyrics.saveOwn(lyricsRequestOf(player, album[1]), fixtureLyrics()) }
+        val tidalOff = library.tidal.state.value
+        push(library.tidal, "_state", tidalOff.copy(connected = true))
+        // Encendida sin empezar a buscar: aquí no hay internet.
+        push(library, "_artistWeb", true)
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun settle() { compose.mainClock.advanceTimeBy(600); compose.waitForIdle() }
+        val sheetTag = hasAnyAncestor(hasTestTag("sheet"))
+        fun sheetGone() = waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        /** Baja hasta [text]. En una pantalla baja, a tramos cortos: el arrastre de [scrollTo] empezaría sobre el mini. */
+        fun reach(text: String) {
+            val height = compose.activity.window.decorView.height
+            val target = hasText(text) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+            if (low) repeat(12) {
+                val at = compose.onAllNodes(target)
+                val seen = at.fetchSemanticsNodes().indices.any { at[it].isDisplayed() && at[it].fetchSemanticsNode().boundsInRoot.bottom < height * 0.6f }
+                if (seen) return
+                drag(height * 0.25f)
+            }
+            if (compose.onAllNodes(target).fetchSemanticsNodes().isEmpty()) scrollTo(text)
+        }
+        /** Abre la hoja de la fila [row]. */
+        fun sheet(row: Int) { val t = r(row); reach(t); tap(t); waitFor { idleMain(); compose.onAllNodes(sheetTag).fetchSemanticsNodes().isNotEmpty() }; settle() }
+        fun inSheet(text: String) {
+            val m = hasText(text, substring = true) and hasClickAction() and sheetTag
+            waitFor { idleMain(); compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(m)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+        }
+        fun close() { back(); sheetGone(); settle() }
+        fun end() { repeat(5) { drag(compose.activity.window.decorView.height * 0.4f) }; settle() }
+        val you = r(app.nimbeat.R.string.tab_you)
+        fun page(title: Int) {
+            tab(you); scrollTop(); reach(r(title))
+            // «Library» también es una pestaña del menú: se toca la fila.
+            val row = hasText(r(title)) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
+            compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
+            seen(r(app.nimbeat.R.string.settings_breadcrumb)); settle()
+        }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(you); backdrop(dark)
+
+            // ---- Playback
+            step("$prefix-13-set-playback") { page(app.nimbeat.R.string.playback_title); seen(r(app.nimbeat.R.string.pb_copy)) }
+            step("$prefix-set-playback-end") { end() }
+            step("$prefix-set-rg") { sheet(app.nimbeat.R.string.replaygain) }
+            close()
+            if (!low) {
+                step("$prefix-set-gapless") { scrollTop(); sheet(app.nimbeat.R.string.pb_gapless) }; close()
+                step("$prefix-set-copy") { sheet(app.nimbeat.R.string.pb_copy) }; close()
+                step("$prefix-set-untagged") { sheet(app.nimbeat.R.string.pb_rg_untagged) }; close()
+                step("$prefix-set-other") { sheet(app.nimbeat.R.string.pb_other_apps) }; close()
+                step("$prefix-set-long") { sheet(app.nimbeat.R.string.pb_long_pause) }; close()
+                step("$prefix-set-info") { tapDesc(r(app.nimbeat.R.string.settings_about_x, r(app.nimbeat.R.string.pb_rg_avoid_clip))); settle() }; close()
+                step("$prefix-set-playback-changed") {
+                    compose.runOnUiThread {
+                        library.preferQuality = false
+                        player.changeReplayGain(Player.RgMode.AUTO, untaggedDb = -9.0); player.changePauseOnOtherApp(false)
+                        player.changeResumeAfterInterruption(false); player.changePauseOnDisconnect(false); player.setLongPause(0)
+                    }
+                    page(app.nimbeat.R.string.playback_title); seen("−9 dB")
+                }
+                compose.runOnUiThread {
+                    library.preferQuality = true
+                    player.changeReplayGain(Player.RgMode.OFF, untaggedDb = -6.0); player.changePauseOnOtherApp(true)
+                    player.changeResumeAfterInterruption(true); player.changePauseOnDisconnect(true); player.setLongPause(5)
+                }
+            }
+
+            // ---- Sound & outputs
+            step("$prefix-14-set-sound") { page(app.nimbeat.R.string.group_sound_outputs); seen("Living room"); seen("WH-1000XM5") }
+            step("$prefix-set-sound-end") { end() }
+            step("$prefix-set-outputs-list") { sheet(app.nimbeat.R.string.out_each) }
+            step("$prefix-set-output-remote") { inSheet("Living room") }
+            close()
+            if (!low) {
+                fun option(name: String) { sheet(app.nimbeat.R.string.out_each); inSheet(name) }
+                step("$prefix-set-output-dac") { option("FiiO Q11") }
+                step("$prefix-set-output-rename") { tapDesc(r(app.nimbeat.R.string.rename)); settle() }; close()
+                step("$prefix-set-output-speaker") { option("Phone speaker") }; close()
+                // Sin DAC, y con otro conocido y desconectado; un Bluetooth con su códec; buscando en la red.
+                val key = "bt:00:11:22:33:44:55"
+                fun m(vararg hz: Int) = hz.fold(0) { a, h -> a or app.nimbeat.player.BtCodecs.rateMask(h) }
+                val codecs = app.nimbeat.player.BtCodecs.Companion
+                val ldac = app.nimbeat.player.BtCodecs.Config(codecs.LDAC, m(44_100, 48_000, 88_200, 96_000), 0x1 or 0x2 or 0x4, 0x2, 0)
+                val aac = app.nimbeat.player.BtCodecs.Config(codecs.AAC, m(44_100, 48_000), 0x1, 0x2, 0)
+                val sbc = app.nimbeat.player.BtCodecs.Config(codecs.SBC, m(44_100, 48_000), 0x1, 0x3, 0)
+                player.bt.testStatus = { app.nimbeat.player.BtCodecs.Status(app.nimbeat.player.BtCodecs.Config(codecs.LDAC, m(96_000), 0x2, 0x2, 1003L),
+                    listOf(sbc, aac, ldac), listOf(sbc, aac, ldac)) }
+                fun knownKa5() = compose.runOnUiThread {
+                    player.localOutputs.removeAll { it.key == dac || it.key.startsWith("usb:") || it.kind == Player.LocalKind.BLUETOOTH }
+                    player.localOutputs.add(0, Player.LocalOutput("usb:fidelity:ka5", Player.LocalKind.USB, "FiiO KA5", -1, false))
+                    player.localOutputs.add(Player.LocalOutput(key, Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true))
+                    if (player.localOutputs.none { it.key == Player.SPEAKER }) player.localOutputs.add(Player.LocalOutput(Player.SPEAKER, Player.LocalKind.SPEAKER, "Phone speaker", 0, true))
+                    player.showOutputForTest(key, Player.VolumeControl.ANDROID, Player.Output.SHARED, label = "Sony WH-1000XM4")
+                    player.showBusyForTest(false)
+                    player.remotes.showSearchForTest(true)
+                    player.updateDsp(eqOff.copy(eqOn = true, crossfeed = 2, balance = -0.2))
+                }
+                knownKa5()
+                step("$prefix-set-sound-bt") { page(app.nimbeat.R.string.group_sound_outputs); seen("Sony WH-1000XM4"); seen("LDAC") }
+                step("$prefix-set-sound-bt-end") { end() }
+                step("$prefix-set-codec") { sheet(app.nimbeat.R.string.out_bt_codec); inSheet(app.nimbeat.player.BtProfile.Mode.FIXED.label); seen("990") }; close()
+                knownKa5()   // cambiar el códec vuelve a mirar las salidas del teléfono, que aquí no tiene ninguna
+                step("$prefix-set-output-stored") { option("FiiO KA5") }; close()
+                // Suena en un equipo de la red, y mientras se conecta.
+                val living = player.remotes.devices.first { it.id == "fixture:living" }
+                compose.runOnUiThread { player.remotes.showSearchForTest(false, null); player.showOutputForTest(key, Player.VolumeControl.REMOTE, remote = living, label = "Living room") }
+                step("$prefix-set-sound-remote") { page(app.nimbeat.R.string.group_sound_outputs); seen("Living room") }
+                step("$prefix-set-output-remote-live") { option("Living room") }; close()
+                compose.runOnUiThread { player.showOutputForTest(key, Player.VolumeControl.ANDROID, remote = null, connectingTo = living, label = "Sony WH-1000XM4") }
+                step("$prefix-set-sound-connecting") { scrollTop(); compose.mainClock.advanceTimeBy(300) }
+                // LG con Quad DAC y audífonos con cable; sin equipos en la red.
+                compose.runOnUiThread {
+                    player.quadDacPhone = true
+                    player.localOutputs.removeAll { it.key == key }
+                    player.localOutputs.add(Player.LocalOutput(Player.WIRED, Player.LocalKind.WIRED, r(app.nimbeat.R.string.kind_wired), 9, true))
+                    player.remotes.devices.clear()
+                    player.showOutputForTest(Player.WIRED, Player.VolumeControl.ANDROID, connectingTo = null, label = "Wired headphones")
+                }
+                step("$prefix-set-sound-wired") { scrollTop(); seen(r(app.nimbeat.R.string.out_none_found)) }
+                step("$prefix-set-quad") { option(r(app.nimbeat.R.string.kind_wired)); inSheet(r(app.nimbeat.R.string.quad_title)) }; close()
+                compose.runOnUiThread {
+                    player.quadDacPhone = false
+                    player.localOutputs.removeAll { it.kind == Player.LocalKind.WIRED || it.kind == Player.LocalKind.USB }
+                    player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+                    seedOutputs(player); player.updateDsp(eqOff)
+                }
+            }
+
+            // ---- Library
+            step("$prefix-15-set-library") { page(app.nimbeat.R.string.library_title); seen(thousands(1204)) }
+            step("$prefix-set-library-end") { end() }
+            step("$prefix-set-history-clear") { sheet(app.nimbeat.R.string.lib_history_clear) }; close()
+            if (!low) {
+                step("$prefix-set-artists") { scrollTop(); sheet(app.nimbeat.R.string.lib_artists_from) }; close()
+                step("$prefix-set-open") { sheet(app.nimbeat.R.string.lib_on_open) }; close()
+                step("$prefix-set-dup") { sheet(app.nimbeat.R.string.lib_duplicates) }; close()
+                step("$prefix-set-photo") { sheet(app.nimbeat.R.string.lib_artist_image) }; close()
+                step("$prefix-set-fanart") { sheet(app.nimbeat.R.string.lib_fanart_key) }; close()
+                push(library, "_artistImages", app.nimbeat.library.Library.ArtistImageState(done = 512, total = 512, found = 298, skipped = 14))
+                step("$prefix-set-images") { sheet(app.nimbeat.R.string.lib_images_again) }; close()
+                push(library, "_artistImages", app.nimbeat.library.Library.ArtistImageState(running = true, done = 120, total = 512, found = 61))
+                push(library, "_regrouping", true)
+                step("$prefix-set-library-busy") { scrollTop(); seen(r(app.nimbeat.R.string.lib_regrouping)); seen("120") }
+                push(library, "_regrouping", false)
+                push(library, "_artistImages", app.nimbeat.library.Library.ArtistImageState())
+                push(library, "_artistWeb", false)
+                compose.runOnUiThread { library.setKeepHistory(false); ui.changeArtistsPerTrack(true); ui.changeOpenLastLibrary(false) }
+                step("$prefix-set-library-off") { scrollTop(); seen(r(app.nimbeat.R.string.lib_fanart_off)) }
+                push(library, "_artistWeb", true)
+                compose.runOnUiThread { library.setKeepHistory(true); ui.changeArtistsPerTrack(false); ui.changeOpenLastLibrary(true) }
+            }
+
+            // ---- Storage
+            step("$prefix-16-set-storage") { page(app.nimbeat.R.string.storage_title); seen("312"); seen("GB"); seen(app.nimbeat.library.DownloadQuality.MAX.uiLabel) }
+            step("$prefix-set-cache") { sheet(app.nimbeat.R.string.storage_cache) }; close()
+            if (!low) {
+                step("$prefix-set-cache-clear") { sheet(app.nimbeat.R.string.storage_clear_cache) }
+                step("$prefix-set-cache-empty") { inSheet(r(app.nimbeat.R.string.storage_clear_cache)); seen(r(app.nimbeat.R.string.storage_cache_empty)); seen(r(app.nimbeat.R.string.storage_cleared)); settle() }
+                step("$prefix-set-quality") { compose.mainClock.advanceTimeBy(5000); sheet(app.nimbeat.R.string.storage_quality) }
+                inSheet(app.nimbeat.library.DownloadQuality.LOW.uiLabel); sheetGone()
+                push(library.downloads, "_state", app.nimbeat.library.DownloadState(queued = 12, done = 3, failed = 2, current = "(En) el séptimo día", lastError = "Timeout"))
+                step("$prefix-set-downloads") { compose.mainClock.advanceTimeBy(5000); scrollTo(r(app.nimbeat.R.string.storage_downloads)); seen(r(app.nimbeat.R.string.storage_failed_n, 2)) }
+                step("$prefix-set-downloads-sheet") { sheet(app.nimbeat.R.string.storage_downloads) }
+                step("$prefix-set-convert") { inSheet(r(app.nimbeat.R.string.storage_convert_to, app.nimbeat.library.DownloadQuality.LOW.uiLabel)) }; close()
+                push(library.downloads, "_state", app.nimbeat.library.DownloadState())
+                db { library.db.openHelper.writableDatabase.execSQL("DELETE FROM offline"); library.db.invalidationTracker.refreshVersionsAsync() }
+                step("$prefix-set-downloads-none") { page(app.nimbeat.R.string.storage_title); seen(r(app.nimbeat.R.string.storage_no_downloads)) }
+                library.downloadQuality = app.nimbeat.library.DownloadQuality.MAX
+            }
+
+            // ---- Lyrics
+            step("$prefix-17-set-lyrics") { page(app.nimbeat.R.string.panel_lyrics); seen(r(app.nimbeat.R.string.ly_saved_counts, "0", "1").substringAfter("· ")) }
+            if (!low) {
+                step("$prefix-set-lsize") { sheet(app.nimbeat.R.string.ly_text_size) }; close()
+                step("$prefix-set-saved") { sheet(app.nimbeat.R.string.ly_saved) }; close()
+                step("$prefix-set-sync") { sheet(app.nimbeat.R.string.ly_how_sync) }; close()
+                push(library.tidal, "_state", tidalOff)
+                library.lyrics.online = false; library.lyrics.large = true
+                step("$prefix-set-lyrics-off") { page(app.nimbeat.R.string.panel_lyrics); seen(r(app.nimbeat.R.string.ly_tidal_off)); seen(r(app.nimbeat.R.string.ly_saved_counts, "0", "1").substringAfter("· ")) }
+                library.lyrics.online = true; library.lyrics.large = false
+            }
+
+            // ---- Appearance & language
+            step("$prefix-18-set-appearance") { page(app.nimbeat.R.string.group_appearance_language); seen(r(app.nimbeat.R.string.idle_color_on)) }
+            step("$prefix-set-appearance-end") { end() }
+            if (!low) {
+                step("$prefix-set-language") { sheet(app.nimbeat.R.string.language_title) }; close()
+                compose.runOnUiThread { ui.changeCoverColor(false); ui.setPalette(Palettes.all[2]) }
+                step("$prefix-set-appearance-off") { scrollTop(); seen(r(app.nimbeat.R.string.idle_color_off)); settle(); settle() }
+                compose.runOnUiThread { ui.changeCoverColor(true); ui.setPalette(Palettes.all[0]) }
+            }
+
+            // ---- Advanced
+            step("$prefix-19-set-advanced") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.engine_resample)) }
+            if (!low) {
+                step("$prefix-set-resample") { sheet(app.nimbeat.R.string.engine_resample) }; close()
+                step("$prefix-set-dsdpcm") { sheet(app.nimbeat.R.string.engine_dsd_pcm) }; close()
+                step("$prefix-set-clock") {
+                    val report = org.json.JSONObject().put("clocks", org.json.JSONArray(listOf(3, 9).map { org.json.JSONObject().put("type", "fuente").put("id", it) }))
+                    compose.runOnUiThread {
+                        Player::class.java.getDeclaredMethod("setUsbReport", org.json.JSONObject::class.java).apply { isAccessible = true }.invoke(player, report)
+                    }
+                    sheet(app.nimbeat.R.string.out_clock)
+                }; close()
+                player.quadDacPhone = true
+                step("$prefix-set-advanced-clock") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.quad_on)) }
+                step("$prefix-set-diagnostics") {
+                    tap(r(app.nimbeat.R.string.diagnostics)); seen(r(app.nimbeat.R.string.diag_report)); settle()
+                }
+                step("$prefix-set-report") { sheet(app.nimbeat.R.string.diag_report) }; close()
+                player.quadDacPhone = false
+            }
+            step("$prefix-set-essential") {
+                compose.runOnUiThread { ui.changeProfile(ListenerProfile.ESSENTIAL) }
+                tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); reach(r(app.nimbeat.R.string.advanced)); settle()
+            }
+            step("$prefix-set-advanced-folded") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.adv_folded)) }
+            step("$prefix-set-advanced-unfolded") { tap(r(app.nimbeat.R.string.adv_folded)); seen(r(app.nimbeat.R.string.engine_resample)); settle() }
+            compose.runOnUiThread { ui.changeProfile(ListenerProfile.AUDIOPHILE) }
+
+            // ---- About
+            step("$prefix-20-set-about") { page(app.nimbeat.R.string.about_title); seen(r(app.nimbeat.R.string.about_licenses)) }
+            if (!low) {
+                step("$prefix-set-version") { sheet(app.nimbeat.R.string.about_version) }; close()
+                step("$prefix-set-licenses") { tap(r(app.nimbeat.R.string.about_licenses)); seen("FFmpeg"); settle() }
+                step("$prefix-set-license") { tap("FFmpeg 8.0.4"); settle() }; close()
+            }
+        } finally {
+            stream.deleteRecursively()
+            ui.changeProfile(ListenerProfile.AUDIOPHILE); ui.changeThemeMode(ThemeMode.SYSTEM)
+            player.cancelBackgroundWorkForTest()
+        }
+    }
+
+    /** Library con la revisión de MQA (en las demás capturas no hay, porque la app de prueba no es NimbeatApp). */
+    private fun captureMqa(prefix: String, mode: ThemeMode) {
+        val library = FidelityFixture.seed(compose.activity).library
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode) }
+        val scan = app.nimbeat.MqaScan(compose.activity, library, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job()))
+        try {
+            show { LibrarySettingsPage(library, ui, {}, {}, scan) }
+            step("$prefix-set-mqa") {
+                waitFor { idleMain(); compose.onAllNodesWithText(compose.activity.getString(app.nimbeat.R.string.lib_mqa_loading)).fetchSemanticsNodes().isEmpty() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -1780,6 +2074,16 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun youSpanishDark() = captureYou("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun youTabletLight() = captureYou("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun youTabletDark() = captureYou("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun settingsLight() = captureSettings("light", ThemeMode.LIGHT)
+    @Test fun settingsDark() = captureSettings("dark", ThemeMode.DARK)
+    @Test fun settingsMqaLight() = captureMqa("light", ThemeMode.LIGHT)
+    @Test fun settingsMqaDark() = captureMqa("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun settingsLowLight() = captureSettings("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun settingsLowDark() = captureSettings("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun settingsSpanishLight() = captureSettings("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun settingsSpanishDark() = captureSettings("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun settingsTabletLight() = captureSettings("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun settingsTabletDark() = captureSettings("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

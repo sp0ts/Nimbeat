@@ -58,14 +58,6 @@ import app.nimbeat.library.SourceColors
 fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) =
     app.nimbeat.ui.components.ScreenHeader(title, modifier, subtitle)
 
-/** El número de un paso, en un círculo. */
-@Composable
-fun StepBadge(step: String, color: Color = Nb.accent, size: Dp = 30.dp) {
-    Box(Modifier.size(size).border(2.dp, color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(step, fontFamily = Mono, fontSize = if (size > 32.dp) 11.sp else 10.sp, fontWeight = FontWeight.Bold, color = color)
-    }
-}
-
 /** Cabecera de una página: volver, título con su subtítulo y la acción a la derecha. */
 @Composable
 fun SubpageHeader(title: String, onBack: () -> Unit, subtitle: String? = null, action: (@Composable () -> Unit)? = null) =

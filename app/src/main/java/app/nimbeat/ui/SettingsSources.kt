@@ -2,6 +2,7 @@ package app.nimbeat.ui
 
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import app.nimbeat.ui.components.GlassGroup
 import app.nimbeat.R
 
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nimbeat.library.DownloadQuality
+import app.nimbeat.library.DownloadState
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.Cover
 import app.nimbeat.library.db.Organize
@@ -463,95 +466,100 @@ private fun DropboxFolderDialog(library: Library, account: DropboxAccount) {
     )
 }
 
-// ---------------------------------------------------------------- 03 Almacenamiento
+// ---------------------------------------------------------------- Storage
 
 private val CACHE_OPTIONS = listOf(1024L, 2048L, 5120L, 10240L)
 
 @Composable
 internal fun StoragePage(library: Library, onBack: () -> Unit) {
-    val usage by remember { library.dao.offlineUsage() }.collectAsState(OfflineUsage(0, 0))
+    val sheets = LocalSheets.current
+    val scope = rememberCoroutineScope()
+    val usage by remember { library.dao.offlineUsage() }.collectAsState(null)
     val dl by library.downloads.state.collectAsState()
+    val byQuality by remember { library.dao.offlineByQuality() }.collectAsState(emptyList())
     var limit by remember { mutableStateOf(library.streamCacheLimitMb) }
     var refresh by remember { mutableIntStateOf(0) }
-    val used by produceState(0L, refresh, dl.done, limit) { value = library.streamCacheUsed() }
-    val byQuality by remember { library.dao.offlineByQuality() }.collectAsState(emptyList())
+    val used by produceState<Long?>(null, refresh, dl.done, limit) { value = library.streamCacheUsed() }
     var quality by remember { mutableStateOf(library.downloadQuality) }
-    var convertAsk by remember { mutableStateOf<app.nimbeat.library.DownloadQuality?>(null) }
-    var storageDialog by remember { mutableStateOf("") }
     SubPage(str(R.string.storage_title), onBack) {
         item {
-            app.nimbeat.ui.components.GlassGroup {
-                val chev: @Composable () -> Unit = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp)) }
-                app.nimbeat.ui.components.ListRow(str(R.string.storage_quality), secondary = quality.uiLabel, trailing = chev, onClick = { storageDialog = "quality" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.offline), secondary = qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), trailing = chev, onClick = { storageDialog = "offline" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.storage_cache), secondary = str(R.string.storage_used_of, bytes(used), limit / 1024), trailing = chev, onClick = { storageDialog = "cache" })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.ListRow(str(R.string.storage_wifi_only), secondary = str(R.string.later_soon), trailing = { PhaseTag(str(R.string.later_soon)) })
+            GlassGroup {
+                SettingRow(str(R.string.storage_cache), str(R.string.storage_cache_note), "${limit / 1024} GB", first = true) {
+                    sheets.show {
+                        SheetTitle(str(R.string.storage_cache))
+                        SheetText(str(R.string.storage_cache_body))
+                        val now = used ?: 0L
+                        SheetFact(str(R.string.used), str(R.string.storage_used_of, size(now), limit / 1024))
+                        ThinProgress(if (limit > 0) now.toFloat() / (limit shl 20) else 0f, color = Nb.ink)
+                        Choices(CACHE_OPTIONS.map { Choice("${it / 1024} GB") }, CACHE_OPTIONS.indexOf(limit)) {
+                            limit = CACHE_OPTIONS[it]; library.streamCacheLimitMb = limit; refresh++; sheets.close()
+                        }
+                    }
+                }
+                SettingRow(str(R.string.storage_downloads), usage?.let { u ->
+                    listOfNotNull(
+                        if (dl.active) str(R.string.storage_left, dl.queued) else null,
+                        if (u.files > 0) qty(R.plurals.songs, u.files, thousands(u.files)) + " · " + size(u.bytes)
+                        else if (!dl.active) str(R.string.storage_no_downloads) else null,
+                        if (dl.failed > 0) str(R.string.storage_failed_n, dl.failed) else null,
+                    ).joinToString(" · ")
+                }) {
+                    sheets.show { DownloadsSheet(usage ?: OfflineUsage(0, 0), byQuality, dl, quality) { library.downloads.convertAll(it) } }
+                }
+                val empty = used == 0L
+                SettingRow(str(R.string.storage_clear_cache), used?.let { if (empty) str(R.string.storage_cache_empty) else size(it) }, enabled = !empty) {
+                    sheets.show {
+                        ConfirmSheet(str(R.string.storage_clear_ask), str(R.string.storage_clear_body, size(used ?: 0L)), str(R.string.storage_clear_cache)) {
+                            scope.launch { library.clearStreamCache().join(); refresh++ }
+                            sheets.snack = Snack(str(R.string.storage_cleared))
+                        }
+                    }
+                }
+                SettingRow(str(R.string.storage_quality), value = quality.uiLabel) {
+                    sheets.show {
+                        val all = DownloadQuality.entries
+                        ChoiceSheet(str(R.string.storage_quality), all.map { Choice(it.uiLabel, it.uiDetail + when (it) {
+                            DownloadQuality.MAX -> "."
+                            DownloadQuality.MID -> str(R.string.storage_mid_note)
+                            DownloadQuality.LOW -> str(R.string.storage_low_note)
+                        }) }, all.indexOf(quality), str(R.string.storage_quality_body), str(R.string.storage_convert_note)) {
+                            quality = all[it]; library.downloadQuality = quality
+                        }
+                    }
+                }
+                SettingRow(str(R.string.storage_wifi_only), str(R.string.settings_later), enabled = false, onClick = null)
             }
         }
     }
-    if (storageDialog.isNotEmpty()) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { storageDialog = "" }, containerColor = Nb.sheet,
-        title = { Text(str(when (storageDialog) { "quality" -> R.string.storage_quality; "offline" -> R.string.offline; else -> R.string.storage_cache }), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (storageDialog) {
-                    "quality" -> {
-                        Text(str(R.string.storage_quality_body), fontSize = 12.sp, color = Nb.soft)
-                        val all = app.nimbeat.library.DownloadQuality.entries
-                        Segmented(all.map { it.uiLabel }, all.indexOf(quality), { i -> quality = all[i]; library.downloadQuality = quality })
-                        OptionNote(quality.uiDetail + when (quality) {
-                            app.nimbeat.library.DownloadQuality.MAX -> "."
-                            app.nimbeat.library.DownloadQuality.MID -> str(R.string.storage_mid_note)
-                            app.nimbeat.library.DownloadQuality.LOW -> str(R.string.storage_low_note)
-                        })
-                        Text(str(R.string.storage_convert_note), fontSize = 12.sp, color = Nb.muted)
-                    }
-                    "cache" -> {
-                        Text(str(R.string.storage_cache_body), fontSize = 12.sp, color = Nb.soft)
-                        Row { Text(str(R.string.used), fontSize = 13.sp, color = Nb.soft, modifier = Modifier.weight(1f)); Text(str(R.string.storage_used_of, bytes(used), limit / 1024), fontFamily = Mono, fontSize = 12.sp, color = Nb.text) }
-                        ThinProgress(if (limit > 0) used.toFloat() / (limit shl 20) else 0f)
-                        Spacer(Modifier.height(4.dp)); Text(str(R.string.limit), fontSize = 12.sp, color = Nb.muted)
-                        Segmented(CACHE_OPTIONS.map { "${it / 1024} GB" }, CACHE_OPTIONS.indexOf(limit).coerceAtLeast(0), { i -> limit = CACHE_OPTIONS[i]; library.streamCacheLimitMb = limit; refresh++ })
-                        Actions { TextAction(str(R.string.storage_clear_cache), { library.clearStreamCache(); refresh++ }) }
-                    }
-                    else -> {
-                        Text(str(R.string.storage_offline_body), fontSize = 12.sp, color = Nb.soft)
-                        Text(qty(R.plurals.songs, usage.files, thousands(usage.files)) + " · " + bytes(usage.bytes), fontFamily = Mono, fontSize = 13.sp, color = Nb.text)
-                        val groups = byQuality.groupBy { app.nimbeat.library.DownloadQuality.of(it.quality) }
-                        if (groups.size > 1 || groups.keys.any { it != app.nimbeat.library.DownloadQuality.MAX }) app.nimbeat.library.DownloadQuality.entries.forEach { q ->
-                            val g = groups[q] ?: return@forEach
-                            Row { Text(q.uiLabel, fontSize = 12.sp, color = Nb.soft, modifier = Modifier.weight(1f)); Text("${g.sumOf { it.files }} · ${bytes(g.sumOf { it.bytes })}", fontFamily = Mono, fontSize = 12.sp, color = Nb.text) }
-                        }
-                        val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
-                        if (others > 0) Actions { TextAction(str(R.string.storage_convert_to, quality.uiLabel), { convertAsk = quality; storageDialog = "" }) }
-                        if (dl.active) { Text(str(R.string.storage_downloading, dl.current.orEmpty(), dl.queued), color = Nb.soft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); ThinProgress(null) }
-                        if (dl.failed > 0) Text(str(R.string.storage_failed, dl.failed, dl.lastError.orEmpty()), color = Nb.warn, fontSize = 12.sp)
-                    }
-                }
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { storageDialog = "" }) { Text(str(R.string.got_it), color = Nb.accent) } },
-    )
-    convertAsk?.let { q ->
-        val others = byQuality.filter { app.nimbeat.library.DownloadQuality.of(it.quality) != q }.sumOf { it.files }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { convertAsk = null }, containerColor = Nb.surface,
-            title = { Text(str(R.string.storage_convert_title, q.uiLabel), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Text(buildString {
-                    append(str(R.string.storage_convert_redo, thousands(others), q.uiLabel))
-                    append(str(if (q == app.nimbeat.library.DownloadQuality.MAX) R.string.storage_convert_max else R.string.storage_convert_local))
-                    append(" ")
-                    append(str(R.string.storage_convert_meanwhile))
-                }, color = Nb.soft, fontSize = 14.sp, lineHeight = 20.sp)
-            },
-            confirmButton = { TextAction(str(R.string.convert), { library.downloads.convertAll(q); convertAsk = null }) },
-            dismissButton = { TextAction(str(R.string.cancel), { convertAsk = null }, color = Nb.muted) },
-        )
+}
+
+/** Lo descargado: cuánto ocupa y en qué calidad, cómo va la cola y pasar todo a la calidad elegida. */
+@Composable
+private fun DownloadsSheet(usage: OfflineUsage, byQuality: List<app.nimbeat.library.db.OfflineQualityUsage>, dl: DownloadState, quality: DownloadQuality,
+                           onConvert: (DownloadQuality) -> Unit) {
+    val sheets = LocalSheets.current
+    SheetTitle(str(R.string.storage_downloads))
+    SheetText(str(R.string.storage_offline_body))
+    SheetFact(qty(R.plurals.songs, usage.files, thousands(usage.files)), size(usage.bytes))
+    val groups = byQuality.groupBy { DownloadQuality.of(it.quality) }
+    if (groups.size > 1 || groups.keys.any { it != DownloadQuality.MAX }) DownloadQuality.entries.forEach { q ->
+        groups[q]?.let { g -> SheetFact(q.uiLabel, "${thousands(g.sumOf { it.files })} · ${size(g.sumOf { it.bytes })}") }
     }
+    if (dl.active) {
+        Text(str(R.string.storage_downloading, dl.current, dl.queued), style = NbType.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        ThinProgress(null, color = Nb.ink)
+    }
+    if (dl.failed > 0) Text(str(R.string.storage_failed, dl.failed, dl.lastError.orEmpty()), style = NbType.sub, color = Nb.warn)
+    val others = byQuality.filter { DownloadQuality.of(it.quality) != quality }.sumOf { it.files }
+    if (others > 0) SheetOption(str(R.string.storage_convert_to, quality.uiLabel), {
+        sheets.show {
+            ConfirmSheet(str(R.string.storage_convert_title, quality.uiLabel),
+                str(R.string.storage_convert_redo, thousands(others), quality.uiLabel) +
+                    str(if (quality == DownloadQuality.MAX) R.string.storage_convert_max else R.string.storage_convert_local) + " " +
+                    str(R.string.storage_convert_meanwhile),
+                str(R.string.convert), danger = false) { onConvert(quality) }
+        }
+    }, LineIcons.Refresh)
 }
 
 /** Un archivo real de la fuente: qué sale de la ruta y qué de las etiquetas en cada modo (D-122). */

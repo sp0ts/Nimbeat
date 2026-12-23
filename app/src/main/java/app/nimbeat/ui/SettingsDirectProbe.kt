@@ -38,7 +38,7 @@ private fun DpSection(title: String, help: String? = null, content: @Composable 
 internal fun DirectProbePage(probe: DirectProbeRunner, player: Player, onBack: () -> Unit) {
     LaunchedEffect(Unit) { probe.loadInfo() }
     DisposableEffect(Unit) { onDispose { probe.stop() } }
-    SubPage(str(R.string.idx_direct_out), onBack, subtitle = str(R.string.dp_sub)) {
+    SubPage(str(R.string.direct_test), onBack, subtitle = str(R.string.dp_sub)) {
         probe.unfinished?.let { last ->
             item {
                 DpSection(str(R.string.dp_last_title), str(R.string.dp_last_body, last)) {}

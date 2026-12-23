@@ -1,5 +1,6 @@
 package app.nimbeat.ui
 
+import app.nimbeat.ui.components.GlassGroup
 import app.nimbeat.R
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.widthIn
@@ -607,75 +608,53 @@ internal fun LyricsSyncPage(player: Player, library: Library, page: LyricsPage.S
 @Composable
 internal fun LyricsSettingsPage(library: Library, onBack: () -> Unit) {
     val lyrics = library.lyrics
+    val sheets = LocalSheets.current
     var online by remember { mutableStateOf(lyrics.online) }
     var tidal by remember { mutableStateOf(lyrics.useTidal) }
     var large by remember { mutableStateOf(lyrics.large) }
-    val found by lyrics.foundCount.collectAsState(0)
-    val own by lyrics.ownCount.collectAsState(0)
+    val found by lyrics.foundCount.collectAsState(null)
+    val own by lyrics.ownCount.collectAsState(null)
     val removed by lyrics.removedCount.collectAsState(0)
     val tidalOn = library.tidal.state.collectAsState().value.connected
-    var confirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SubpageHeader(str(R.string.panel_lyrics), onBack, subtitle = str(R.string.ly_where)) }
+    SubPage(str(R.string.panel_lyrics), onBack) {
         item {
-            OptionCard(str(R.string.ly_where_searched), str(R.string.ly_order)) {
-                listOf(
-                    "1" to str(R.string.ly_src_embedded),
-                    "2" to str(R.string.ly_src_lrc),
-                    "3" to str(R.string.ly_src_tidal),
-                    "4" to str(R.string.ly_src_lrclib),
-                ).forEach { (n, t) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StepBadge(n, size = 24.dp)
-                        Text(t, fontSize = 13.sp, color = Nb.text)
+            GlassGroup {
+                SettingSwitch(str(R.string.ly_search_lrclib), online, { online = it; lyrics.online = it }, note = str(R.string.ly_search_note), first = true,
+                    info = str(R.string.ly_search_online_body))
+                SettingSwitch(str(R.string.ly_use_tidal), tidal && tidalOn, { tidal = it; lyrics.useTidal = it },
+                    note = if (tidalOn) null else str(R.string.ly_tidal_off), enabled = tidalOn, info = str(R.string.ly_tidal_on))
+                SettingRow(str(R.string.ly_text_size), value = str(if (large) R.string.size_large else R.string.size_normal)) {
+                    sheets.show {
+                        ChoiceSheet(str(R.string.ly_text_size), listOf(Choice(str(R.string.size_normal)), Choice(str(R.string.size_large))),
+                            if (large) 1 else 0) { large = it == 1; lyrics.large = large }
                     }
                 }
-                OptionNote(str(R.string.ly_own_wins))
-            }
-        }
-        item {
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(str(R.string.ly_search_lrclib), secondary = str(R.string.ly_search_online_body),
-                    trailing = { app.nimbeat.ui.components.Toggle(online, { online = it; lyrics.online = it }, label = str(R.string.ly_search_lrclib)) },
-                    onClick = { online = !online; lyrics.online = online })
-            }
-        }
-        item {
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(str(R.string.ly_use_tidal),
-                    secondary = if (tidalOn) str(R.string.ly_tidal_on) else str(R.string.ly_tidal_off),
-                    trailing = { app.nimbeat.ui.components.Toggle(tidal && tidalOn, { tidal = it; lyrics.useTidal = it }, enabled = tidalOn, label = str(R.string.ly_use_tidal)) },
-                    onClick = if (tidalOn) ({ tidal = !tidal; lyrics.useTidal = tidal }) else null)
-            }
-        }
-        item {
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.RadioRow(str(R.string.size_normal), !large, { large = false; lyrics.large = false })
-                app.nimbeat.ui.components.GroupDivider()
-                app.nimbeat.ui.components.RadioRow(str(R.string.size_large), large, { large = true; lyrics.large = true })
-            }
-        }
-        item {
-            OptionCard(str(R.string.ly_saved), str(R.string.ly_saved_body)) {
-                Row { Text(str(R.string.ly_found), fontSize = 14.sp, color = Nb.text, modifier = Modifier.weight(1f)); Text("$found", fontFamily = Mono, color = Nb.soft) }
-                Row { Text(str(R.string.ly_yours), fontSize = 14.sp, color = Nb.text, modifier = Modifier.weight(1f)); Text("$own", fontFamily = Mono, color = Nb.soft) }
-                Row { Text(str(R.string.ly_removed), fontSize = 14.sp, color = Nb.text, modifier = Modifier.weight(1f)); Text("$removed", fontFamily = Mono, color = Nb.soft) }
-                if (!confirm) TextAction(str(R.string.ly_research_found), { confirm = true }, enabled = found > 0)
-                else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TextAction(str(R.string.ly_confirm_delete, found), { confirm = false; scope.launch { lyrics.clearFound() } }, color = Nb.warn)
-                    TextAction(str(R.string.cancel), { confirm = false }, color = Nb.soft)
+                SettingRow(str(R.string.ly_saved), found?.let { f -> own?.let { o ->
+                    if (f + o == 0) str(R.string.ly_saved_none) else str(R.string.ly_saved_counts, thousands(f), thousands(o))
+                } }) {
+                    sheets.show {
+                        val automatic = found ?: 0
+                        SheetTitle(str(R.string.ly_saved))
+                        SheetText(str(R.string.ly_saved_body))
+                        SheetFact(str(R.string.ly_found), thousands(automatic))
+                        SheetFact(str(R.string.ly_yours), thousands(own ?: 0))
+                        SheetFact(str(R.string.ly_removed), thousands(removed))
+                        SheetOption(str(R.string.ly_research_found), if (automatic == 0) null else ({
+                            sheets.show {
+                                ConfirmSheet(str(R.string.ly_again_ask), str(R.string.ly_again_body, thousands(automatic)), str(R.string.ly_research_found)) {
+                                    scope.launch { lyrics.clearFound() }
+                                    sheets.snack = Snack(str(R.string.ly_again_done))
+                                }
+                            }
+                        }), LineIcons.Refresh)
+                        SheetText(str(R.string.ly_kept))
+                    }
                 }
-                OptionNote(str(R.string.ly_kept))
+                val sync = str(R.string.ly_how_sync)
+                SettingRow(sync, str(R.string.ly_how_sync_note), end = LineIcons.Info) { sheets.show { InfoSheet(sync, str(R.string.ly_how_sync_body)) } }
             }
         }
-        item {
-            OptionCard(str(R.string.ly_how_sync), str(R.string.ly_how_sync_body))
-        }
+        item { Text(str(R.string.ly_order_foot), style = NbType.sub, modifier = Modifier.padding(horizontal = 6.dp)) }
     }
 }
-
-/** El resumen para el nodo de Ajustes. */
-internal fun lyricsSummary(library: Library): String =
-    if (library.lyrics.online) str(R.string.ly_sources_all) else str(R.string.ly_sources_local)

@@ -357,8 +357,6 @@ class Player(private val context: Context) {
     private var localDeviceId = 0
     /** Nombres puestos por el usuario (clave de la salida → nombre). */
     val names = mutableStateMapOf<String, String>()
-    /** Tipos de salida plegados en Ajustes › Salidas. */
-    val foldedKinds = mutableStateListOf<String>()
 
     /** Equipos de la red (Chromecast y DLNA). */
     val remotes by lazy { RemoteDevices(context) }
@@ -396,7 +394,6 @@ class Player(private val context: Context) {
         quadDirect = prefs.getBoolean("quadDirect", true)
         runCatching { JSONObject(prefs.getString("dacs", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> knownDacs[k] = o.getString(k) } }
         runCatching { JSONObject(prefs.getString("names", "{}")!!) }.getOrNull()?.let { o -> o.keys().forEach { k -> names[k] = o.getString(k) } }
-        prefs.getString("foldedKinds", "")!!.split(',').filter { it.isNotBlank() }.forEach { foldedKinds += it }
         runCatching { org.json.JSONArray(prefs.getString("eqPresets", "[]")!!) }.getOrNull()?.let { a ->
             for (k in 0 until a.length()) a.optJSONObject(k)?.let(Eq::presetOf)?.let { userPresets += it }
         }
@@ -490,11 +487,6 @@ class Player(private val context: Context) {
         if (n.isEmpty()) names.remove(key) else names[key] = n
         prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
         localOutputs.firstOrNull { it.key == key }?.let { if (it.key == localKey) deviceLabel = nameOf(it) }
-    }
-
-    fun toggleKind(kind: String) {
-        if (kind in foldedKinds) foldedKinds.remove(kind) else foldedKinds.add(kind)
-        prefs.edit().putString("foldedKinds", foldedKinds.joinToString(",")).apply()
     }
 
     /**

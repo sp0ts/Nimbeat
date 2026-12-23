@@ -192,17 +192,21 @@ fun ListRow(
 /** Interruptor 44 × 26 (`.tog`) con perilla de 20 y área táctil de 48. */
 @Composable
 fun Toggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String? = null) {
-    val knob by animateDpAsState(if (checked) 21.dp else 3.dp, tween(200), label = "toggle-knob")
     val stateModifier = if (label != null) Modifier.semantics { contentDescription = label } else Modifier
     Box(
         modifier.size(48.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .then(stateModifier).alpha(if (enabled) 1f else 0.45f),
+            .then(stateModifier),
         contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(if (checked) Nb.primary else Nb.line)) {
-            Box(Modifier.offset(x = knob).align(Alignment.CenterStart).size(20.dp).nbShadow(NbShadows.knob, CircleShape)
-                .background(if (checked) Nb.onPrimary else Color.White, CircleShape))
-        }
+    ) { ToggleTrack(checked, enabled) }
+}
+
+/** Solo el dibujo del interruptor, para una fila que ya se toca entera. */
+@Composable
+fun ToggleTrack(checked: Boolean, enabled: Boolean = true) {
+    val knob by animateDpAsState(if (checked) 21.dp else 3.dp, tween(200), label = "toggle-knob")
+    Box(Modifier.alpha(if (enabled) 1f else 0.45f).width(44.dp).height(26.dp).clip(RoundedCornerShape(13.dp)).background(if (checked) Nb.primary else Nb.line)) {
+        Box(Modifier.offset(x = knob).align(Alignment.CenterStart).size(20.dp).nbShadow(NbShadows.knob, CircleShape)
+            .background(if (checked) Nb.onPrimary else Color.White, CircleShape))
     }
 }
 
@@ -275,8 +279,10 @@ fun Snackbar(message: String, modifier: Modifier = Modifier, actionLabel: String
 
 /** Fila de opciones excluyentes (`.opt`): alto mínimo 52, título 15, explicación 12,5 y el círculo (`.radio`) a la derecha. */
 @Composable
-fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null) {
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+fun RadioRow(
+    label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null, minHeight: Dp = 52.dp,
+) {
+    Row(modifier.fillMaxWidth().heightIn(min = minHeight).selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(label, style = NbType.optionTitle, color = Nb.ink)

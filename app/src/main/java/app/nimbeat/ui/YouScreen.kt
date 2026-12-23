@@ -74,8 +74,6 @@ import app.nimbeat.ui.components.ScreenHeader
 import app.nimbeat.ui.components.SearchField
 import app.nimbeat.ui.components.Skeleton
 
-private const val MONTH_MS = 30L * 24 * 3600 * 1000
-
 /**
  * You (`V.you`): el perfil, la tarjeta de fuentes, la música descargada, el historial de escucha y los ajustes en ocho
  * grupos con su buscador. [onDownloaded] abre Library con lo disponible sin conexión.
@@ -173,7 +171,8 @@ internal fun YouScreen(library: Library, player: Player, ui: UiSettings, open: (
                         ThemeMode.LIGHT -> R.string.light
                         ThemeMode.DARK -> R.string.dark
                     }), if (UiText.locale.language == "es") "Español" else "English")) { open(SettingsPage.Appearance) }
-                YouRow(LineIcons.Wrench, stringResource(R.string.advanced), stringResource(R.string.group_advanced_sub)) { open(SettingsPage.Advanced) }
+                YouRow(LineIcons.Wrench, stringResource(R.string.advanced), stringResource(
+                    if (ui.profile == ListenerProfile.ESSENTIAL) R.string.group_advanced_folded else R.string.group_advanced_sub)) { open(SettingsPage.Advanced()) }
                 YouRow(LineIcons.Info, stringResource(R.string.about), stringResource(R.string.group_about_sub)) { open(SettingsPage.About) }
             }
         }
@@ -181,7 +180,7 @@ internal fun YouScreen(library: Library, player: Player, ui: UiSettings, open: (
 }
 
 /** [bytes] con el separador decimal del idioma. */
-private fun size(b: Long) = bytes(b).let { if (UiText.locale.language == "es") it else it.replace(',', '.') }
+internal fun size(b: Long) = bytes(b).let { if (UiText.locale.language == "es") it else it.replace(',', '.') }
 
 /** Abre lo mismo que Fuentes para volver a iniciar sesión en [s]. */
 private fun reconnect(context: Context, library: Library, sources: List<SourceRow>, s: SourceRow, open: (SettingsPage) -> Unit) = when (s.kind) {
@@ -269,7 +268,7 @@ private fun YouRow(icon: ImageVector?, title: String, secondary: String?, first:
 
 /** La hoja «Your profile» (`SH.profile`). Elegir uno lo aplica, cierra la hoja y avisa abajo. */
 @Composable
-private fun ProfileSheet(player: Player, ui: UiSettings, sheets: Sheets) {
+internal fun ProfileSheet(player: Player, ui: UiSettings, sheets: Sheets) {
     val current = ui.profile ?: ListenerProfile.AUDIOPHILE
     SheetTitle(stringResource(R.string.profile))
     Text(stringResource(R.string.profile_body), style = NbType.sub)
