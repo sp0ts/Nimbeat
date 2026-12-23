@@ -1050,7 +1050,6 @@
     </plurals>
     <!-- LyricsScreens.kt (E9) -->
     <string name="ly_adjust_offset">Adjust offset</string>
-    <string name="ly_resync_by_hand">Sync again by hand</string>
     <string name="ly_sync_by_hand">Sync by hand</string>
     <string name="ly_edit">Edit lyrics</string>
     <string name="ly_search_other">Find other lyrics</string>

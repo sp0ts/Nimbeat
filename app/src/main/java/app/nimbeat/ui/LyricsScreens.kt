@@ -224,7 +224,7 @@ private fun LyricsOptionsSheet(
     SheetOption(str(R.string.ly_menu_search), run(search))
     SheetOption(str(R.string.ly_menu_edit), run(edit))
     SheetOption(str(R.string.ly_menu_import), run(edit))
-    SheetOption(str(if (synced) R.string.ly_resync_by_hand else R.string.ly_sync_by_hand), run(sync))
+    SheetOption(str(R.string.ly_sync_by_hand), run(sync))
     if (synced) SheetOption(str(R.string.ly_menu_shift), run(offset))
     SheetOption(str(R.string.ly_remove), run(remove), danger = true)
 }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -355,7 +356,10 @@ private fun SwipeCover(player: Player, track: Player.Track, modifier: Modifier) 
                     onDragCancel = { scope.launch { dx.animateTo(0f) } },
                 ) { change, amount -> change.consume(); scope.launch { dx.snapTo(dx.value + amount) } }
             },
-    ) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 26.dp, px = 900) }
+    ) {
+        // ArtImage conserva el mapa de bits anterior al cambiar de ruta: con [key] se vuelve a cargar al cambiar de portada.
+        key(track.artPath) { ArtImage(track.artPath, Modifier.fillMaxSize(), corner = 26.dp, px = 900) }
+    }
 }
 
 /** El área grande: portada (hasta 290), letras, cola o ecualizador. */
@@ -556,7 +560,9 @@ private fun LoadingStrip(track: Player.Track) {
         val at by move.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "loading-at")
         Canvas(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
             drawRect(Color(0x4D7F7F7F))
-            drawRoundRect(c.ink, Offset(size.width * (at * 1.35f - 0.35f), 0f), Size(size.width * 0.35f, size.height), CornerRadius(size.height / 2))
+            // Arranca a la vista (también con las animaciones del sistema apagadas), sale por la derecha y vuelve a entrar.
+            val x = ((at + 0.26f) % 1f) * 1.35f - 0.35f
+            drawRoundRect(c.ink, Offset(size.width * x, 0f), Size(size.width * 0.35f, size.height), CornerRadius(size.height / 2))
         }
     }
 }
@@ -744,11 +750,11 @@ private fun QueuePanel(player: Player, actions: QueueActions) {
 private fun QueueHeading(text: String, lock: Boolean = false, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     val c = LocalPlayerColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Con botón, el título ocupa el resto y lo empuja al borde; sin él, el candado queda pegado al texto.
         Text(text.uppercase(), style = NbType.overline, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false))
+            modifier = Modifier.weight(1f, fill = actionLabel != null))
         if (lock) Icon(LineIcons.Lock, null, tint = c.muted, modifier = Modifier.size(14.dp))
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.weight(1f))
             Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onAction),
                 contentAlignment = Alignment.Center) {
                 Text(actionLabel, style = NbType.body.copy(fontSize = 13.5.sp), fontWeight = FontWeight.Bold, color = c.ink)

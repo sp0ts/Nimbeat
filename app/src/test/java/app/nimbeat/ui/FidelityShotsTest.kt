@@ -1026,7 +1026,7 @@ class FidelityShotsTest {
                 step("$prefix-31-playing-end") { swipe(true); seen("Up next") }
                 repeat(2) { swipe(false) }
                 step("$prefix-32-playing-lyrics") { tap("Lyrics"); seen("La distancia se hace canción") }
-                step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU") }
+                step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU"); waitArt(seeded.covers.getValue("animal"), 300); settle() }
                 return
             }
             step("$prefix-36-menu-playing") { art(); menu("Un millón de años luz"); seen("Info and copies") }
@@ -1108,6 +1108,7 @@ class FidelityShotsTest {
             }
             // Sin nada en cola.
             step("$prefix-31-nothing") {
+                waitFor { idleMain(); compose.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() }   // que el aviso ya se haya ido
                 compose.runOnUiThread { player.showQueueForTest(emptyList(), -1) }
                 seen("What shall we play?"); seen("Shuffle everything"); settle()
             }
