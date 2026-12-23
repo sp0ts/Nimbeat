@@ -1304,6 +1304,7 @@ class FidelityShotsTest {
             }
             // Cinco fuentes igual de grandes y con nombres largos: los círculos entran y los nombres no se pisan.
             val names = listOf("Dropbox personal de la familia", "Servidor de la casa de la playa", "Tarjeta de memoria del teléfono", "Discoteca compartida del trabajo", "Copia de seguridad del disco viejo")
+            scrollTop()
             step("$prefix-sources-equal") {
                 db {
                     val sql = library.db.openHelper.writableDatabase
@@ -1385,7 +1386,10 @@ class FidelityShotsTest {
         fun seen(text: String) = waitFor { idleMain(); has(text) }
         fun end() { repeat(4) { drag(compose.activity.window.decorView.height * 0.4f) } }
         fun settle() { repeat(4) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
-        fun sheet(name: String, row: Int, has: Int) { step("$prefix-$name") { scrollTo(r(row)); tap(r(row)); seen(r(has)); settle() }; back() }
+        fun sheet(name: String, row: Int, has: Int, data: String? = null) {
+            step("$prefix-$name") { scrollTo(r(row)); tap(r(row)); seen(r(has)); data?.let(::seen); settle() }
+            back()
+        }
         val account = r(app.nimbeat.R.string.ts_account)
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
@@ -1401,7 +1405,7 @@ class FidelityShotsTest {
                 sheet("tidal-quality", app.nimbeat.R.string.ts_quality, app.nimbeat.R.string.ts_quality_mobile_body)
                 sheet("tidal-enters", app.nimbeat.R.string.ts_what_enters, app.nimbeat.R.string.ts_playlists_body)
                 sheet("tidal-follow", app.nimbeat.R.string.ts_on_follow, app.nimbeat.R.string.ts_follow_albums_body)
-                sheet("tidal-two-way", app.nimbeat.R.string.ts_two_way, app.nimbeat.R.string.ts_changes_legend)
+                sheet("tidal-two-way", app.nimbeat.R.string.ts_two_way, app.nimbeat.R.string.ts_changes_legend, data = "Lisa")
                 sheet("tidal-owned", app.nimbeat.R.string.ts_if_owned, app.nimbeat.R.string.ts_prefer_mine_body)
                 sheet("tidal-offline", app.nimbeat.R.string.ts_offline, app.nimbeat.R.string.ts_offline_body)
             }

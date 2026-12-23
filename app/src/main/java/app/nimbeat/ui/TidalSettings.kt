@@ -223,11 +223,12 @@ private fun TidalAccountSheet(library: Library, onUpgrade: () -> Unit) {
 /** Me gusta en las dos direcciones: los últimos cambios, hacia y desde Tidal. */
 @Composable
 private fun TwoWaySheet(library: Library) {
-    val changes by remember { library.tidal.changes(30) }.collectAsState(emptyList())
+    // null: todavía no se leyeron. Así no se ve por un instante que no hay cambios.
+    val changes by remember { library.tidal.changes(30) }.collectAsState(null)
     SheetTitle(str(R.string.ts_two_way))
     SheetText(str(R.string.ts_two_way_body))
-    if (changes.isEmpty()) SheetText(str(R.string.ts_no_changes))
-    changes.take(12).forEach { ChangeLine(it) }
+    if (changes?.isEmpty() == true) SheetText(str(R.string.ts_no_changes))
+    changes.orEmpty().take(12).forEach { ChangeLine(it) }
     SheetText(str(R.string.ts_changes_legend))
 }
 
