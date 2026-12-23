@@ -260,7 +260,7 @@ private fun SourceCard(library: Library, s: SourceRow, scan: ScanState?, onOptio
     }
 }
 
-private fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != true && when (s.kind) {
+internal fun needsReconnect(s: SourceRow, scan: ScanState?) = scan?.running != true && when (s.kind) {
     SourceKind.DROPBOX -> s.lastError == DropboxSource.RECONNECT || scan?.detail == DropboxSource.RECONNECT
     SourceKind.TIDAL -> (scan?.detail ?: s.lastError)?.let { it.contains("caducó") || it.contains("expired") } == true
     in SourceKind.SERVERS -> (scan?.detail ?: s.lastError) == app.nimbeat.library.server.Servers.RECONNECT ||

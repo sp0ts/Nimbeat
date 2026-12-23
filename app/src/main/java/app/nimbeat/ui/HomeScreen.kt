@@ -242,7 +242,7 @@ internal fun EmptyLibrary(onAdd: () -> Unit, onSetup: () -> Unit) {
     }
 }
 
-private val EMPTY_CLOUD by lazy {
+internal val EMPTY_CLOUD by lazy {
     androidx.compose.ui.graphics.vector.PathParser().parsePathString("M86 118a30 30 0 0 1 6-59 44 44 0 0 1 84-8 32 32 0 0 1 40 67z").toPath()
 }
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -321,9 +322,8 @@ internal fun SearchRow(
 
 /** Mientras no hay nada que mostrar (`skList`). */
 @Composable
-internal fun SkeletonRows(count: Int, modifier: Modifier = Modifier) {
-    val loading = stringResource(R.string.search_loading)
-    Column(modifier.semantics { contentDescription = loading }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun SkeletonRows(count: Int, modifier: Modifier = Modifier, gap: Dp = 10.dp, label: String = stringResource(R.string.search_loading)) {
+    Column(modifier.semantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(gap)) {
         repeat(count) {
             Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {

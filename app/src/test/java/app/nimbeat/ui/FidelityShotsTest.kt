@@ -548,11 +548,7 @@ class FidelityShotsTest {
             }
             step("$prefix-11-you") {
                 tab("You")
-                waitFor {
-                    compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText("5 connected", substring = true).fetchSemanticsNodes().isNotEmpty()
-                }
+                youReady()
             }
             step("$prefix-12-you-sources") {
                 tap("Sources")
@@ -1517,6 +1513,149 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /** You ya leyó todo lo que muestra: fuentes, canciones, descargas, reproducciones del mes y espacio. */
+    private fun youReady() {
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val r = compose.activity.resources
+        val month = r.getString(app.nimbeat.R.string.you_history_detail, "").trim()
+        val offline = r.getString(app.nimbeat.R.string.you_download_detail, "").trim()
+        waitFor { idleMain(); has(r.getQuantityString(app.nimbeat.R.plurals.you_connected, 5, 5)) && has(thousands(4318)) && has(month) && has(offline) }
+    }
+
+    /**
+     * You, la hoja de perfil y el historial (paso 7): los dos perfiles, la búsqueda de ajustes, descargas, una fuente que
+     * pide iniciar sesión, otra sin conexión, cargando y sin fuentes; historial corto, largo, apagado y vacío. Con [low],
+     * solo lo que cambia en una pantalla baja o ancha.
+     */
+    private fun captureYou(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        albumData(seeded)
+        val library = seeded.library
+        val dao = library.dao
+        val resolver = compose.activity.contentResolver
+        val cache = compose.activity.cacheDir
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0); changeProfile(ListenerProfile.AUDIOPHILE) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        val now = System.currentTimeMillis()
+        val old = now - 20L * 24 * 3600 * 1000
+        // Como en el prototipo: 312 canciones descargadas (2,1 GB) y 1.204 reproducciones en el mes.
+        db {
+            val file = File(cache, "you-download.flac").apply { writeBytes(ByteArray(1000)) }
+            val sql = library.db.openHelper.writableDatabase
+            sql.execSQL("INSERT OR IGNORE INTO offline (instanceId, path, rev, size, addedAt, quality, format, checkedAt) " +
+                "SELECT id, '${file.path}', rev, 7300000, 0, 'max', '', 0 FROM instances WHERE id NOT IN (SELECT instanceId FROM offline) LIMIT 304")
+            val gone = seeded.sources.getValue("nas")
+            repeat(1194) { dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = gone, location = "you:$it", playedAt = old - it * 1000L)) }
+        }
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun gone(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
+        fun end() { repeat(5) { drag(compose.activity.window.decorView.height * 0.4f) } }
+        fun twelve() = seen(thousands(1204))
+        val you = r(app.nimbeat.R.string.tab_you)
+        val essential = r(app.nimbeat.R.string.setup_essential)
+        val essentialOn = r(app.nimbeat.R.string.profile_on, essential)
+        val history = r(app.nimbeat.R.string.lib_history)
+        val sheet = r(app.nimbeat.R.string.profile)
+        try {
+            android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "24")
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); seen("GB") }
+            step("$prefix-you-end") { end() }
+            scrollTop()
+            step("$prefix-39-profile") { tap(r(app.nimbeat.R.string.change)); seen(sheet); compose.mainClock.advanceTimeBy(400) }
+            step("$prefix-profile-snack") {
+                compose.onNode(hasText(essential) and androidx.compose.ui.test.isSelectable())
+                    .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                seen(essentialOn); gone(sheet); compose.mainClock.advanceTimeBy(300)
+            }
+            step("$prefix-39-profile-essential") {
+                compose.mainClock.advanceTimeBy(5000); gone(essentialOn)
+                tap(r(app.nimbeat.R.string.change)); seen(sheet); compose.mainClock.advanceTimeBy(400)
+            }
+            back()
+            compose.runOnUiThread { ui.changeProfile(ListenerProfile.AUDIOPHILE) }
+            if (!low) {
+                step("$prefix-you-search") { searchFor("dsd"); seen(r(app.nimbeat.R.string.results).uppercase()) }
+                step("$prefix-you-search-none") { searchFor("qwzx"); seen(r(app.nimbeat.R.string.no_results).uppercase()) }
+                searchFor("")
+                step("$prefix-you-downloaded") {
+                    tap(r(app.nimbeat.R.string.you_downloaded)); seen(r(app.nimbeat.R.string.lib_albums))
+                    waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.lib_filters_on))).fetchSemanticsNodes().isNotEmpty() }
+                }
+                back()
+            }
+            db { dao.deletePlaysBefore(old + 1000) }
+            step("$prefix-history") {
+                tap(history); seen(r(app.nimbeat.R.string.history_today).uppercase()); seen("FLAC 24/96"); seen("21:31")
+                waitArt(seeded.covers.getValue("animal"), 300); waitArt(seeded.covers.getValue("kob"), 300)
+                waitArt(seeded.covers.getValue("bocanada"), 300)
+            }
+            step("$prefix-history-end") { end(); seen("Instant Crush"); waitArt(seeded.covers.getValue("ram"), 300) }
+            // Un historial largo: más de cien, con la que ya no está, un título largo y la hora de 12.
+            android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "12")
+            db {
+                fun play(id: String, i: Int, at: Long) = dao.insertPlay(app.nimbeat.library.db.PlayEntity(
+                    sourceId = dao.instancesOf(seeded.tracks.getValue(id)[i]).first().sourceId, location = dao.instancesOf(seeded.tracks.getValue(id)[i]).first().location, playedAt = at))
+                val day = 24L * 3600 * 1000
+                play("train", 0, now)
+                dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = seeded.sources.getValue("nas"), location = "ya-no-existe", playedAt = now - 1000))
+                repeat(230) { play(listOf("artaud", "amor", "clics")[it % 3], it % 5, now - 8 * day - it * 3L * day) }
+            }
+            step("$prefix-history-long") { scrollTop(); seen("alternate take 8"); seen(r(app.nimbeat.R.string.history_missing)) }
+            if (!low) {
+                step("$prefix-history-earlier") { scrollTo(r(app.nimbeat.R.string.history_earlier).uppercase()); waitArt(seeded.covers.getValue("artaud"), 300) }
+                // 100 filas, la cabecera, los cuatro grupos, el botón y el pie; las 242, sin el botón.
+                fun bottom(index: Int) = waitFor { idleMain(); runCatching { compose.onNode(verticalList).performScrollToIndex(index) }.isSuccess }
+                step("$prefix-history-more") { bottom(106); seen(r(app.nimbeat.R.string.history_more)); seen(r(app.nimbeat.R.string.history_footer)) }
+                step("$prefix-history-all") {
+                    tap(r(app.nimbeat.R.string.history_more)); bottom(206)
+                    tap(r(app.nimbeat.R.string.history_more)); bottom(247)
+                    seen(r(app.nimbeat.R.string.history_footer)); gone(r(app.nimbeat.R.string.history_more))
+                }
+                step("$prefix-history-off") { scrollTop(); compose.runOnUiThread { library.setKeepHistory(false) }; seen(r(app.nimbeat.R.string.history_turn_on)) }
+                tap(r(app.nimbeat.R.string.history_turn_on))
+                step("$prefix-history-empty") { db { dao.clearPlays() }; seen(r(app.nimbeat.R.string.history_empty)) }
+            }
+            back()
+            // Una fuente sin conexión (como en el prototipo, You no avisa) y otra que pide volver a iniciar sesión.
+            step("$prefix-you-error") {
+                scrollTop()
+                db {
+                    dao.updateSource(dao.source(seeded.sources.getValue("nas"))!!.copy(lastError = "Can't reach nas.local."))
+                    dao.updateSource(dao.source(seeded.sources.getValue("dropbox"))!!.copy(lastError = app.nimbeat.library.dropbox.DropboxSource.RECONNECT))
+                }
+                seen(r(app.nimbeat.R.string.reconnect))
+            }
+            // Cargando: la base no responde mientras sus hilos están ocupados.
+            val free = java.util.concurrent.CountDownLatch(1)
+            step("$prefix-you-loading") {
+                tab(r(app.nimbeat.R.string.tab_home))
+                repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                tab(you)
+                waitFor { compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.loading))).fetchSemanticsNodes().isNotEmpty() }
+            }
+            free.countDown()
+            seen(r(app.nimbeat.R.string.reconnect))
+            step("$prefix-you-empty") {
+                db { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }
+                seen(r(app.nimbeat.R.string.you_none_connected)); seen(thousands(0))
+            }
+        } finally {
+            android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, null)
+            ui.changeProfile(ListenerProfile.AUDIOPHILE); ui.selectLibrary(0); ui.changeThemeMode(ThemeMode.SYSTEM)
+        }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -1580,7 +1719,7 @@ class FidelityShotsTest {
             back()
             step("$prefix-you") {
                 tab("You")
-                waitFor { compose.onAllNodesWithText("Sources").fetchSemanticsNodes().isNotEmpty() }
+                youReady()
             }
             step("$prefix-09-search") {
                 tab("Search")
@@ -1613,6 +1752,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun searchLowDark() = captureSearch("low-dark", ThemeMode.DARK, low = true)
     @Test fun searchTidalLight() = captureSearchTidal("light", ThemeMode.LIGHT)
     @Test fun searchTidalDark() = captureSearchTidal("dark", ThemeMode.DARK)
+    @Test fun youLight() = captureYou("light", ThemeMode.LIGHT)
+    @Test fun youDark() = captureYou("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun youLowLight() = captureYou("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun youLowDark() = captureYou("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun youSpanishLight() = captureYou("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun youSpanishDark() = captureYou("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun youTabletLight() = captureYou("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun youTabletDark() = captureYou("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

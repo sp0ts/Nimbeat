@@ -185,7 +185,7 @@ private fun ProfileStep(player: Player, ui: UiSettings) {
         Column(
             Modifier.fillMaxWidth().clip(shape).background(Nb.surface.copy(alpha = 0.9f), shape)
                 .border(if (on) 2.dp else 1.dp, if (on) Nb.text else Nb.line, shape)
-                .clickable(role = Role.RadioButton) { choose(p, player, ui) }.semantics { selected = on }
+                .clickable(role = Role.RadioButton) { chooseProfile(p, player, ui) }.semantics { selected = on }
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -208,11 +208,11 @@ private fun ProfileStep(player: Player, ui: UiSettings) {
         }
     }
     // Sin elección todavía: se aplica la sugerida para que "Continuar" deje valores coherentes.
-    if (ui.profile == null) androidx.compose.runtime.LaunchedEffect(Unit) { choose(suggested, player, ui) }
+    if (ui.profile == null) androidx.compose.runtime.LaunchedEffect(Unit) { chooseProfile(suggested, player, ui) }
 }
 
 /** El perfil solo cambia el valor de partida de ReplayGain: Audiófilo lo apaga (ruta intacta), Esencial nivela por álbum. */
-private fun choose(p: ListenerProfile, player: Player, ui: UiSettings) {
+internal fun chooseProfile(p: ListenerProfile, player: Player, ui: UiSettings) {
     ui.changeProfile(p)
     player.changeReplayGain(if (p == ListenerProfile.AUDIOPHILE) Player.RgMode.OFF else Player.RgMode.ALBUM)
 }

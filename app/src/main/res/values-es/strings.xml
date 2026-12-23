@@ -354,9 +354,24 @@
         <item quantity="other">%1$s se saltan</item>
     </plurals>
     <!-- Tú (E9) -->
-    <string name="you_search_hint">Buscar un ajuste (ej. DSD, caché, reloj)</string>
+    <string name="you_search_hint">Buscar en ajustes</string>
+    <plurals name="you_connected">
+        <item quantity="one">%1$d conectada</item>
+        <item quantity="other">%1$d conectadas</item>
+    </plurals>
+    <string name="you_none_connected">Ninguna conectada todavía</string>
+    <string name="you_add_source">Agregar una fuente ›</string>
+    <string name="you_sign_in_again">%1$s pide volver a iniciar sesión</string>
+    <plurals name="you_songs_paused">
+        <item quantity="one">Su canción queda en pausa hasta que lo hagas.</item>
+        <item quantity="other">Sus %1$s canciones quedan en pausa hasta que lo hagas.</item>
+    </plurals>
+    <string name="profile_audiophile_body">Todas las opciones a la vista: motor, reloj del DAC, diagnóstico y ecualizador por salida. Parte buscando bit-perfect: ReplayGain apagado.</string>
+    <string name="profile_essential_body">Valores que suenan bien en todas partes: ReplayGain nivela el volumen por álbum. Lo avanzado sigue en Tú › Avanzado.</string>
+    <string name="profile_on">Perfil %1$s activado</string>
+    <string name="history_more">Mostrar más</string>
     <string name="you_sources_title">Fuentes</string>
-    <string name="you_connected_songs">%1$d conectadas · %2$s canciones</string>
+    <string name="you_connected_songs">%1$s · %2$s</string>
     <string name="you_manage">Gestionar ›</string>
     <string name="you_download_detail">%1$s · escucha sin conexión</string>
     <string name="you_history_detail">%1$s este mes</string>
@@ -373,17 +388,16 @@
     <string name="history_missing">Ya no está en tu biblioteca</string>
     <string name="group_sound_outputs">Sonido y salidas</string>
     <string name="group_appearance_language">Apariencia e idioma</string>
-    <string name="group_playback_sub">Sin pausas, ReplayGain, qué copia suena</string>
-    <string name="group_sound_outputs_sub">Salidas, ecualizador, crossfeed</string>
+    <string name="group_playback_sub">Sin pausas, ReplayGain, copias</string>
     <string name="group_sound_outputs_now">%1$s · EQ %2$s</string>
-    <string name="profile_audiophile_hint">todas las opciones a la vista</string>
-    <string name="profile_essential_hint">lo justo para que suene</string>
+    <string name="profile_audiophile_hint">todo a la vista</string>
+    <string name="profile_essential_hint">valores que funcionan</string>
     <string name="group_library_sub">Artistas, duplicados, historial</string>
-    <string name="group_storage_sub">Descargas, caché, solo Wi-Fi</string>
-    <string name="group_lyrics_sub">Búsqueda, Tidal, tamaño</string>
-    <string name="group_appearance_sub">Tema, paleta, idioma</string>
+    <string name="group_storage_sub">Descargas %1$s · caché %2$s</string>
+    <string name="group_lyrics_sub">LRCLIB, Tidal, tamaño del texto</string>
+    <string name="group_appearance_sub">%1$s · %2$s</string>
     <string name="group_advanced_sub">Motor, diagnóstico, salida directa</string>
-    <string name="group_about_sub">Versión y licencias</string>
+    <string name="group_about_sub">Versión, licencias, repetir el asistente</string>
     <plurals name="plays">
         <item quantity="one">%1$s reproducción</item>
         <item quantity="other">%1$s reproducciones</item>
@@ -412,17 +426,10 @@
     <string name="about">Acerca de</string>
     <string name="about_hint">%1$s · licencias</string>
     <string name="android_auto_hint">Y widgets · fase 8</string>
-    <string name="out_on_network">en tu red</string>
-    <string name="out_this_phone">Este teléfono</string>
-    <string name="out_usb_exclusive">USB directo · exclusivo · volumen %1$s</string>
-    <string name="out_shared">Por Android, a la frecuencia del archivo</string>
-    <string name="out_auto">Automático: compartido hasta que haga falta exclusivo</string>
-    <string name="out_android">La salida que elija Android</string>
-    <string name="playing_on_tile">Sonando en</string>
     <string name="profile_named">Perfil %1$s</string>
     <string name="change">Cambiar</string>
-    <string name="profile">Perfil</string>
-    <string name="profile_body">Solo cambia valores de partida: Audiófilo deja la señal intacta (ReplayGain apagado); Esencial nivela el volumen por álbum. Ninguna opción desaparece.</string>
+    <string name="profile">Tu perfil</string>
+    <string name="profile_body">Solo cambia valores de partida. No se borra nada y puedes volver cuando quieras.</string>
     <string name="done">Listo</string>
     <plurals name="songs_word">
         <item quantity="one">canción</item>

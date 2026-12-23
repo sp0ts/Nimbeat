@@ -143,6 +143,8 @@ class SongActions internal constructor(
 /** Un pedido de otra pantalla para abrir Biblioteca en una vista concreta (D-159, H-4). Se consume al llegar. */
 internal object LibraryJump {
     const val ADDED = "added"
+    /** You › Downloaded music (`dlmusic`): los álbumes disponibles sin conexión. */
+    const val OFFLINE = "offline"
     var view by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
 

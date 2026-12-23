@@ -1059,6 +1059,10 @@ class AppScreensTest {
         see("Lo que escuchaste hace poco")
         see("HOY"); see("AYER"); see("ESTA SEMANA")
         see("Ya no está en tu biblioteca")
+        // Con el reloj cambiado, una fecha futura cuenta como hoy: ninguna reproducción queda sin mostrar.
+        val today = java.time.LocalDate.of(2026, 12, 23)
+        assertEquals(listOf(HistoryDay.TODAY, HistoryDay.TODAY, HistoryDay.YESTERDAY, HistoryDay.WEEK, HistoryDay.WEEK, HistoryDay.EARLIER),
+            listOf(-3L, 0L, 1L, 2L, 6L, 7L).map { HistoryDay.of(today.minusDays(it), today) })
         shot("historial-datos")
         compose.runOnUiThread { library.setKeepHistory(false) }
         see("El historial de escucha está apagado")
@@ -1068,6 +1072,50 @@ class AppScreensTest {
         library.clearHistory()
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Todavía no has escuchado nada").fetchSemanticsNodes().isNotEmpty() }
         shot("historial-vacio")
+    }
+
+    /**
+     * You (paso 7): el perfil cambia solo el ReplayGain y volver a elegir el mismo no lo toca; volver de un resultado del
+     * buscador conserva lo escrito; «Música descargada» abre Biblioteca con lo disponible sin conexión, y Atrás vuelve.
+     */
+    @Test fun youProfileSearchAndDownloads() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeProfile(ListenerProfile.AUDIOPHILE); selectLibrary(0) }
+        player.changeReplayGain(Player.RgMode.TRACK)
+        fun pick(name: String) {
+            tap("Cambiar"); see("Tu perfil")
+            compose.onNode(hasText(name) and androidx.compose.ui.test.isSelectable())
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+            see("Perfil $name activado")
+            assertEquals(0, compose.onAllNodesWithText("Tu perfil").fetchSemanticsNodes().size)
+        }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        seeSome("todo a la vista")
+        pick("Audiófilo")
+        assertEquals(Player.RgMode.TRACK, player.rgMode)
+        pick("Esencial")
+        assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
+        assertEquals(Player.RgMode.ALBUM, player.rgMode)
+        seeSome("valores que funcionan")
+        pick("Audiófilo")
+        assertEquals(Player.RgMode.OFF, player.rgMode)
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("replaygain")
+        see("RESULTADOS")
+        tap("ReplayGain")
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        back()
+        see("RESULTADOS")
+        compose.onNode(hasSetTextAction() and hasText("replaygain")).assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
+
+        tap("Música descargada")
+        see("Disponible sin conexión")
+        back()
+        seeSome("todo a la vista")
     }
 
     /** Letras (D-133): LRCLIB simulado, panel sincronizado, desfase, buscar otra, editar, sincronizar, quitar y Ajustes. */

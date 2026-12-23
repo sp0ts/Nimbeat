@@ -145,6 +145,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     LaunchedEffect(LibraryJump.view) {
         when (LibraryJump.view) {
             LibraryJump.ADDED -> { savedTab = Tab.ALBUMS; albumSort = AlbumSort.ADDED }
+            LibraryJump.OFFLINE -> { savedTab = Tab.ALBUMS; onlyOffline = true }
         }
         LibraryJump.view = null
     }

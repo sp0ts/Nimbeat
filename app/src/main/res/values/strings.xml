@@ -354,9 +354,24 @@
         <item quantity="other">%1$s are skipped</item>
     </plurals>
     <!-- Tú (E9) -->
-    <string name="you_search_hint">Find a setting (e.g. DSD, cache, clock)</string>
+    <string name="you_search_hint">Search settings</string>
+    <plurals name="you_connected">
+        <item quantity="one">%1$d connected</item>
+        <item quantity="other">%1$d connected</item>
+    </plurals>
+    <string name="you_none_connected">None connected yet</string>
+    <string name="you_add_source">Add a source ›</string>
+    <string name="you_sign_in_again">%1$s needs you to sign in again</string>
+    <plurals name="you_songs_paused">
+        <item quantity="one">Its %1$s song is paused until you do.</item>
+        <item quantity="other">Its %1$s songs are paused until you do.</item>
+    </plurals>
+    <string name="profile_audiophile_body">Every option in view: engine, DAC clock, diagnostics and per-output EQ. Defaults aim for bit-perfect: ReplayGain off.</string>
+    <string name="profile_essential_body">Smart defaults that sound right everywhere: ReplayGain levels volume by album. Advanced options stay under You › Advanced.</string>
+    <string name="profile_on">%1$s profile on</string>
+    <string name="history_more">Show more</string>
     <string name="you_sources_title">Sources</string>
-    <string name="you_connected_songs">%1$d connected · %2$s songs</string>
+    <string name="you_connected_songs">%1$s · %2$s</string>
     <string name="you_manage">Manage ›</string>
     <string name="you_download_detail">%1$s · play without internet</string>
     <string name="you_history_detail">%1$s this month</string>
@@ -374,16 +389,15 @@
     <string name="group_sound_outputs">Sound &amp; outputs</string>
     <string name="group_appearance_language">Appearance &amp; language</string>
     <string name="group_playback_sub">Gapless, ReplayGain, which copy plays</string>
-    <string name="group_sound_outputs_sub">Outputs, equalizer, crossfeed</string>
     <string name="group_sound_outputs_now">%1$s · EQ %2$s</string>
     <string name="profile_audiophile_hint">every option in view</string>
-    <string name="profile_essential_hint">defaults that just work</string>
+    <string name="profile_essential_hint">smart defaults</string>
     <string name="group_library_sub">Artists, duplicates, history</string>
-    <string name="group_storage_sub">Downloads, cache, Wi-Fi only</string>
-    <string name="group_lyrics_sub">Search, Tidal, text size</string>
-    <string name="group_appearance_sub">Theme, palette, language</string>
+    <string name="group_storage_sub">Downloads %1$s · cache %2$s</string>
+    <string name="group_lyrics_sub">LRCLIB, Tidal, text size</string>
+    <string name="group_appearance_sub">%1$s · %2$s</string>
     <string name="group_advanced_sub">Engine, diagnostics, direct output</string>
-    <string name="group_about_sub">Version and licenses</string>
+    <string name="group_about_sub">Version, licenses, run setup again</string>
     <plurals name="plays">
         <item quantity="one">%1$s play</item>
         <item quantity="other">%1$s plays</item>
@@ -412,17 +426,10 @@
     <string name="about">About</string>
     <string name="about_hint">%1$s · licences</string>
     <string name="android_auto_hint">And widgets · phase 8</string>
-    <string name="out_on_network">on your network</string>
-    <string name="out_this_phone">This phone</string>
-    <string name="out_usb_exclusive">Direct USB · exclusive · volume %1$s</string>
-    <string name="out_shared">Through Android, at the file\'s rate</string>
-    <string name="out_auto">Automatic: shared until exclusive is needed</string>
-    <string name="out_android">Whatever output Android picks</string>
-    <string name="playing_on_tile">Playing on</string>
     <string name="profile_named">%1$s profile</string>
     <string name="change">Change</string>
-    <string name="profile">Profile</string>
-    <string name="profile_body">Only changes starting values: Audiophile keeps the signal untouched (ReplayGain off); Essential levels volume by album. No option disappears.</string>
+    <string name="profile">Your profile</string>
+    <string name="profile_body">Only changes starting values. Nothing is deleted, and you can switch back any time.</string>
     <string name="done">Done</string>
     <plurals name="songs_word">
         <item quantity="one">song</item>
