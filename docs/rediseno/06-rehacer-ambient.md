@@ -17,8 +17,8 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 |---|---|---|
 | 0 | Lógica de Tidal, artistas del álbum, inicio de sesión de Tidal y cortes de Dropbox | Listo en la dev42; el usuario confirmó que Tidal conecta |
 | 1 | Base (fondo, vidrio, tipografía, cabeceras, controles), barra, minirreproductor e Inicio | Listo en la dev43; **aprobado por el usuario** el 2026-12-22 |
-| 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **esperando la aprobación del usuario** |
-| 3 | Álbum, artista, copias y menú de canción | |
+| 2 | Library: 5 pestañas y filtro | Listo en la dev44 (D-265); **aprobado por el usuario** el 2026-12-23 |
+| 3 | Álbum, artista, copias y menú de canción | **Siguiente** |
 | 4 | Reproduciendo, cola y letras | |
 | 5 | Hoja Sound y ruta de señal | |
 | 6 | Search | |
@@ -52,7 +52,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 ## Diferencias anotadas para otros pasos
 
 - **2:** resueltas en la dev44.
-- **3:** portada del álbum grande y sin espacio entre número y título; artista grande y «ALBUMS» en mayúsculas.
+- **3:** portada del álbum grande y sin espacio entre número y título; artista grande y «ALBUMS» en mayúsculas. El menú de canción del prototipo es una hoja (referencia 36, `SH.menu`), no un desplegable, y trae «Go to artist», que la app ya tiene en otras pantallas. También son hojas las copias (40), la información, el menú del álbum y la imagen del artista (`SH.copies`, `SH.info`, `SH.amenu`, `SH.armenu`).
 - **4:** portada mucho mayor que 290, tiempos en monoespaciada, corazón de color, ⋮ y × de más en la cola, letras sin tiempo por línea. `QualityStrip` se compone distinto.
 - **5:** filas altas, línea «Search again» de más, textos «Flat/Off», fondo teñido en la ruta.
 - **6:** recientes apretados y medidas de la tarjeta del mejor resultado.
@@ -83,10 +83,11 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 ## Pendiente de decidir
 
-El usuario aprobó el paso 1 sin responder estos puntos; mientras no diga otra cosa, quedan como en la dev43:
+El usuario aprobó los pasos 1 y 2 sin responder estos puntos; mientras no diga otra cosa, quedan como están:
 
 - **Fondo sin nada en cola:** la app usa el color de reposo de la paleta; el prototipo mantiene el de la última portada.
 - **Minirreproductor sin nada en cola:** se ve, con el aleatorio de toda la biblioteca; el prototipo lo oculta (D-264).
 - **Margen de los estantes de Inicio:** pegados al borde izquierdo.
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
 - **«Biblioteca» en la barra:** a 360 dp y en español, la píldora de la barra corta el texto («Bibliote»). Es de la base del paso 1; no se ha tocado.
+- **«See all» de Inicio:** sigue con `AlbumTile`, las tarjetas anteriores al paso 1. Si el paso 3 cambia `AlbumTile`, preguntar antes de cambiar «See all».
