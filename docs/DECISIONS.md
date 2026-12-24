@@ -193,6 +193,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 | D-83 | Red: OkHttp + kotlinx.serialization. Inyección de dependencias: Koin, compatible con KMP. Corrutinas y Flow. |
 | D-84 | Credenciales: tokens cifrados con Android Keystore. Nunca se guardan secretos en el repositorio; las app keys públicas van en `local.properties` o en la configuración de compilación. |
 | D-85 | Licencia del repositorio: la actual (Apache 2.0). Dependencias LGPL (FFmpeg, libsoxr) con enlace dinámico. |
+| D-280 | **Mapa del código** (2026-12-24, formato aprobado por el usuario): `docs/mapa/` dice qué archivo, función y línea tocar para cada cambio. Se nombra la función, y un script (`docs/mapa/lineas.py`) rellena las líneas. GitHub falla si el mapa nombra algo que ya no existe. Se actualiza en el mismo cambio que altera pantallas, funciones o estructura. |
 
 ## 10. Reutilización de Mod Aurora
 

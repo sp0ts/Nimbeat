@@ -4,7 +4,8 @@
 Reproductor para Android centrado en bibliotecas en la nube y servidores propios, audio bit-perfect a DAC USB, DSD, ecualizador y ruta de señal.
 
 - Decisiones: [`docs/DECISIONS.md`](docs/DECISIONS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md)
-- App: `app/` (`app.nimbeat`, pantalla provisional de la fase 1). Diagnóstico: `lab/` (Nimbeat Lab). Motor nativo: `engine/`.
+- Mapa del código (qué archivo tocar para cada cambio): [`docs/mapa/README.md`](docs/mapa/README.md)
+- App: `app/` (`app.nimbeat`). Diagnóstico: `lab/` (Nimbeat Lab). Motor nativo: `engine/`.
 - Guías de prueba: [`docs/fase0/PRUEBAS.md`](docs/fase0/PRUEBAS.md) · [`docs/fase1/PRUEBAS-1a.md`](docs/fase1/PRUEBAS-1a.md)
 
 ## Compilar
