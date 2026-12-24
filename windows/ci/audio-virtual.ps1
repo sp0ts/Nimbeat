@@ -7,7 +7,7 @@ Expand-Archive "$dir.zip" $dir -Force
 $driver = Join-Path $dir 'Install\driver\x64'
 
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Nimbeat CI' -CertStoreLocation Cert:\LocalMachine\My
-Export-Certificate $cert -FilePath "$dir\ci.cer" | Out-Null
+Export-Certificate -Cert $cert -FilePath "$dir\ci.cer" | Out-Null
 Import-Certificate "$dir\ci.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 Import-Certificate "$dir\ci.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
 $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1

@@ -74,4 +74,5 @@ jobs:
           if ('${{ steps.audio.outcome }}' -eq 'success') { $extra = '--compartido', '--exclusivo' }
           else { Write-Output '::warning::Sin dispositivo de audio virtual: WASAPI no se probó' }
           ./motor/capi_tests.exe motor/prueba @extra
-          exit $LASTEXITCODE
+          Write-Output "Código de salida: $LASTEXITCODE"
+          if ($LASTEXITCODE) { exit 1 }

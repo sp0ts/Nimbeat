@@ -185,6 +185,7 @@ static void testOutput(const std::string& dir, int mode, const char* name) {
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    setvbuf(stdout, nullptr, _IONBF, 0);   // si algo se cae, que se vea hasta dónde llegó
     if (argc < 2) { printf("Uso: capi_tests.exe <carpeta> [--compartido] [--exclusivo]\n"); return 2; }
     const std::string dir = argv[1];
     printf("Pruebas de nimbeat_engine.dll\n");
