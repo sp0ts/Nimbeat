@@ -69,6 +69,6 @@ La lista completa de funciones de la app, con su lugar en el diseño, está en [
 - La columna «Línea» la escribe un script, nunca una persona: `python3 docs/mapa/lineas.py`.
 - Si un cambio agrega, quita o renombra pantallas, funciones o archivos, su fila se actualiza en el mismo cambio y se corre el script.
 - GitHub corre `lineas.py --revisar` en cada push. **Falla** si el mapa nombra algo que ya no existe. **Avisa**, sin fallar, si una línea se movió o si un archivo de código no aparece en el mapa.
-- El script comprueba que los nombres existan, no que la explicación siga siendo cierta. Eso se revisa al hacer el cambio.
+- El script comprueba que los nombres existan, no que la explicación siga siendo cierta. Eso se revisa al hacer el cambio. Tampoco nota que falta una función si en el mismo archivo queda otra cosa con el mismo nombre.
 
 En las tablas, `` `Función` › `texto` `` es ese texto dentro de esa función.

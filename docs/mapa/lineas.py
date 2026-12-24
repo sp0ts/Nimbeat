@@ -83,7 +83,10 @@ class Code:
                     return start - 1
             # Primero funciones y clases: así un parámetro `val` con el mismo nombre no se confunde con la función.
             declared = KOTLIN.replace("|val|var|typealias", "")
-            patterns = [declared.format(name=name), KOTLIN.format(name=name), rf"^\s*{name}\b\s*(?:[(,;{{]|$)"]
+            patterns = [declared.format(name=name), KOTLIN.format(name=name)]
+            # Un caso de un enum, en mayúsculas. Con otro nombre sería una llamada, que no prueba que la función exista.
+            if re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+                patterns.append(rf"^\s*{name}\b\s*(?:[(,;{{]|$)")
         for pattern in patterns:
             found = [i for i in range(start, len(lines)) if re.search(pattern, lines[i]) and not lines[i].lstrip().startswith(("*", "//", "/*"))]
             if found:
