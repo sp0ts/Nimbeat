@@ -1,0 +1,127 @@
+# Tú y Ajustes
+
+**Qué hace:** la pestaña Tú muestra el perfil, las fuentes, la música descargada, el historial y los ajustes en ocho grupos con buscador (D-272).
+**Se llega desde:** la pestaña Tú, o `Navigation.openSettings(página)` desde otra pantalla. Ruta base: `app/src/main/java/app/nimbeat/ui/`.
+
+En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, y Ecualizador](sonido-y-salidas.md), [Letras](reproduciendo.md#letras).
+
+## Pestaña Tú
+
+| Cambio | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Orden de la pantalla | `YouScreen.kt` | `YouScreen` › `item(key = "profile")` | 121 |
+| Los ocho grupos de ajustes | `YouScreen.kt` | `YouScreen` › `item(key = "groups")` | 156 |
+| Una fila de la pantalla | `YouScreen.kt` | `YouRow` | 256-267 |
+| Tarjeta de fuentes | `YouScreen.kt` | `SourcesCard` | 225-240 |
+| Aviso para volver a iniciar sesión | `YouScreen.kt` | `SignInAgain`, `reconnect` | 198-202, 186-195 |
+| Línea del perfil y hoja «Tu perfil» | `YouScreen.kt` | `ProfileLine`, `ProfileSheet`, `ProfileCard` | 206-221, 271-288, 292-309 |
+| Resultados y palabras del buscador de ajustes | `SettingsScreen.kt` | `settingsIndex` | 102-184 |
+
+## Reproducción
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| La página | `SettingsPages.kt` | `PlaybackPage` | 64-115 |
+| Reproducción sin pausas (solo informa) | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_gapless` | 72 |
+| Qué copia suena | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_copy)` | 76 |
+| → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 683-685, 618-635 |
+| ReplayGain | `SettingsPages.kt` | `ReplayGainSheet` | 123-132 |
+| Ganancia de canciones sin etiquetas | `SettingsPages.kt` | `UNTAGGED_DB` | 117 |
+| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 2576-2582, 2606-2619 |
+| Evitar saturación | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_rg_avoid_clip` | 91 |
+| Si suena otra app | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_other_apps` | 93 |
+| Retomar tras una llamada, y pausar al desconectar | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_resume_call`, `PlaybackPage` › `R.string.pb_pause_unplug` | 101, 102 |
+| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 964, 1081-1100, 2689-2697 |
+| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 2800, 957-962 |
+
+## Biblioteca
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| La página | `SettingsPages.kt` | `LibrarySettingsPage` | 137-226 |
+| Artistas según (álbum o canción) | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_artists_from` | 162 |
+| Al abrir Nimbeat | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_on_open` | 170 |
+| → dónde se guardan | `UiSettings.kt` | `changeArtistsPerTrack`, `changeOpenLastLibrary` | 179-182, 154-157 |
+| Canciones en varias fuentes (unir o mostrar todas) | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_duplicates` | 177 |
+| → dónde se guarda y qué hace | `library/Library.kt` | `mergeDuplicates`, `regroupNow` | 168-174, 565-575 |
+| Buscar MQA en segundo plano | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_mqa_switch` | 186 |
+| → qué hace | `MqaScan.kt` | `MqaScan` | 38-165 |
+| Imágenes de artistas de internet | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_search_online` | 188 |
+| Buscar las imágenes de nuevo | `SettingsPages.kt` | `ArtistImagesSheet` | 232-249 |
+| Artistas sin foto (último álbum o mosaico) | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_artist_image)` | 197 |
+| Clave de fanart.tv | `SettingsPages.kt` | `FanartSheet` | 253-267 |
+| → dónde se guardan y qué hacen | `library/Library.kt` | `artistWebEnabled`, `refreshArtistImages`, `fanartKey` | 436-442, 454-497, 447-451 |
+| Guardar y borrar el historial | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.history_keep`, `LibrarySettingsPage` › `R.string.lib_history_clear` | 212, 214 |
+
+## Almacenamiento
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| La página | `SettingsSources.kt` | `StoragePage` | 58-118 |
+| Límite de la caché: tamaños que se ofrecen | `SettingsSources.kt` | `CACHE_OPTIONS` | 55 |
+| Descargas: espacio, avance y convertir todas | `SettingsSources.kt` | `DownloadsSheet` | 122-147 |
+| Vaciar caché | `SettingsSources.kt` | `StoragePage` › `R.string.storage_clear_cache` | 94 |
+| Calidad de las descargas | `SettingsSources.kt` | `StoragePage` › `R.string.storage_quality` | 102 |
+| Descargar solo con Wi-Fi (fila apagada: falta hacerla) | `SettingsSources.kt` | `StoragePage` › `R.string.storage_wifi_only` | 114 |
+| → dónde se guardan | `library/Library.kt` | `streamCacheLimitMb`, `downloadQuality` | 241-247, 224-226 |
+
+## Apariencia e idioma
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| La página | `SettingsPages.kt` | `AppearancePage` | 283-313 |
+| Tema | `SettingsPages.kt` | `AppearancePage` › `ThemeMode.entries` | 287 |
+| Color según la portada | `SettingsPages.kt` | `AppearancePage` › `R.string.cover_color_switch` | 297 |
+| Color de reposo | `SettingsPages.kt` | `PaletteSwatch` | 317-332 |
+| Idioma | `SettingsPages.kt` | `appLanguage`, `LanguageRow` | 343-361, 365-369 |
+| → dónde se guardan | `UiSettings.kt` | `changeThemeMode`, `changeCoverColor`, `setPalette` | 142-146, 148-152, 164-168 |
+
+## Avanzado, Diagnóstico y Acerca de
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Página Avanzado (sale plegada en el perfil Esencial) | `SettingsPages.kt` | `AdvancedPage` | 378-405 |
+| Hoja de remuestreo | `SettingsPages.kt` | `ResamplingSheet` | 409-418 |
+| Reloj del DAC | `SettingsPages.kt` | `DacClockRow` | 422-440 |
+| Quad DAC de LG | `Outputs.kt` | `QuadDacRow` | 703-708 |
+| Página Diagnóstico e informe | `SettingsPages.kt` | `DiagnosticsPage`, `LogCard` | 445-473, 477-485 |
+| Qué dice el informe | `Player.kt` | `report` | 2760-2779 |
+| Copiar y compartir el informe | `nimbeat/MainActivity.kt` | `copyReport`, `shareReport` | 121-123, 138-143 |
+| Prueba de salida directa (pantalla) | `SettingsDirectProbe.kt` | `DirectProbePage`, `AttemptRow` | 44-89, 105-131 |
+| Prueba de salida directa (qué prueba y cómo decide) | `DirectProbeRunner.kt` | `DirectProbeRunner`, `judge` | 40-218, 173-192 |
+| Traducción de los textos de esa prueba | `DirectProbeText.kt` | `DirectProbeText` | 11-109 |
+| Página Acerca de | `SettingsPages.kt` | `AboutPage` | 499-521 |
+| Lista de licencias | `SettingsPages.kt` | `licenses` | 536-544 |
+| Número de versión | `app/build.gradle.kts` | `versionCode =`, `versionName =` | 38, 39 |
+
+## Piezas de las páginas de ajustes
+
+| Pieza | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Página con cabecera | `SettingsSources.kt` | `SubPage` | 35-51 |
+| Fila que abre algo, con su valor | `SettingsRows.kt` | `SettingRow` | 52-65 |
+| Fila con interruptor | `SettingsRows.kt` | `SettingSwitch` | 86-105 |
+| Fila que hace algo | `SettingsRows.kt` | `ActionRow` | 109-124 |
+| Opciones en píldora | `SettingsRows.kt` | `OptionTabs` | 131-145 |
+| Hoja para elegir una opción | `SettingsRows.kt` | `ChoiceSheet`, `Choices`, `Choice` | 152-158, 162-170, 148 |
+| Hojas que explican o piden confirmar | `SettingsRows.kt` | `InfoSheet`, `ConfirmSheet`, `SheetText`, `SheetFact` | 178-181, 194-202, 174, 185-190 |
+| Campo de texto en una hoja | `SettingsPages.kt` | `SheetField` | 271-278 |
+| Números y tamaños («4.318», «1,2 GB») | `SettingsScreen.kt` | `thousands`, `bytes` | 187, 189-192 |
+
+## Cómo agregar una opción
+
+1. Guarda el valor donde se usa: `UiSettings.kt` si es de la interfaz, `Library.kt` si es de la biblioteca o `Player.kt` si es de la reproducción. Copia el patrón de una opción parecida.
+2. Agrega la fila en su página con `SettingRow` o `SettingSwitch`, con una explicación de una línea (D-172).
+3. Agrega sus textos en los dos `strings.xml`.
+4. Agrégala en `settingsIndex` con palabras en español y en inglés, para que el buscador la encuentre.
+
+## Cómo agregar una página
+
+1. Agrega su caso en `SettingsPage` y en `SettingsHost` (los dos en `SettingsScreen.kt`).
+2. Escríbela con `SubPage` y ábrela con `open(SettingsPage.Nueva)`.
+
+## Antes de tocar
+
+- No se quita ninguna opción que ya existe (D-171) y no se anuncian funciones futuras (D-173).
+- El perfil no esconde nada: en Esencial, Avanzado sale plegado y el buscador lo abre desplegado.
+- **Cómo comprobarlo:** `AppScreensTest.kt`, `ToolsPagesTest.kt`, `DirectProbeTextTest.kt` y las capturas de `FidelityShotsTest.kt`.
