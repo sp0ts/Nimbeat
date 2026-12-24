@@ -105,7 +105,7 @@ internal sealed partial class LabPlayer : IDisposable
             engine.Pause(paused);
             Remember(index, Open(song.Path, index, next: false));
             if (from > 0) engine.Seek(index, from);
-            engine.Start(Device?.Id ?? "", Mode, DsdToPcm);
+            StartOutput();
             QueueNext(index);
         });
     }
@@ -183,6 +183,12 @@ internal sealed partial class LabPlayer : IDisposable
         Changed?.Invoke();
     }
 
+    private void StartOutput()
+    {
+        var rates = string.Join(", ", engine.Start(Device?.Id ?? "", Mode, DsdToPcm).Select(r => Format.KHz(r)));
+        if (rates.Length > 0) Log.Rates = $"{Name(Mode)}: {rates}";
+    }
+
     private SongFormat Open(string path, int index, bool next)
     {
         if (SlowKilobytes == 0) return next ? engine.Next(path, index) : engine.Open(path, index);
@@ -249,7 +255,7 @@ internal sealed partial class LabPlayer : IDisposable
                 _ = RunAsync(() =>
                 {
                     engine.Advance();
-                    engine.Start(Device?.Id ?? "", Mode, DsdToPcm);
+                    StartOutput();
                     QueueNext(next);
                 }, latest: false);
             }

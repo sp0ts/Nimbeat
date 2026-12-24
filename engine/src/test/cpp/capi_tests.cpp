@@ -162,7 +162,10 @@ static void testDop(const std::string& dir, bool device) {
         take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
         const std::string s = take(nb_start(e, "", 0, 0));
         printf("  DSD64 en exclusivo: %s\n", s.c_str());
-        CHECK(has(s, "\"dop\":true") && has(s, "\"sampleRate\":176400") && has(s, "\"running\":true"));
+        CHECK(has(s, "\"running\":true"));
+        // Un dispositivo que no llega a 176,4 kHz (el virtual de GitHub) no puede llevar DoP: ahí va convertido a PCM.
+        if (has(s.substr(s.find("\"rates\"")), "176400")) CHECK(has(s, "\"dop\":true") && has(s, "\"sampleRate\":176400"));
+        else { printf("  Sin 176,4 kHz en este dispositivo: DoP solo se probó sin salida\n"); CHECK(has(s, "\"dsdToPcm\":true")); }
         nap(500);
         CHECK(number(take(nb_stats(e)), "underruns") == 0);
         take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));

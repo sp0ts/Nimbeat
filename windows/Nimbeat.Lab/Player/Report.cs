@@ -14,6 +14,8 @@ internal sealed partial class Report
     /// <summary>Desde que Windows creó el proceso hasta el primer cuadro en pantalla.</summary>
     public double? StartupMs { get; private set; }
     public string? Scrolling { get; set; }
+    /// <summary>Las frecuencias que acepta el dispositivo.</summary>
+    public string? Rates { get; set; }
 
     public void FirstFrame() => StartupMs ??= (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
 
@@ -39,6 +41,7 @@ internal sealed partial class Report
         b.AppendLine($"Memoria: {Memory() / 1048576.0:0} MB");
         b.AppendLine($"Desplazamiento: {Scrolling ?? "sin medir"}");
         b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {LabPlayer.Name(player.Mode)}, volumen {player.Volume:P0}");
+        b.AppendLine($"El dispositivo acepta en {Rates ?? "—"}");
         if (player.Stats is { } s)
         {
             b.AppendLine($"Ahora: {player.FormatOf(player.Index)?.Label}, posición {s.Position:0.0} de {s.Duration:0.0} s, cortes {s.Underruns}");

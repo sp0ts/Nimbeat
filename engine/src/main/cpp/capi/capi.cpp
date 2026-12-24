@@ -128,7 +128,9 @@ char* nb_start(nb_engine* e, const char* device, int32_t mode, int32_t dsd_pcm) 
         if (!out->start(&e->engine, error, reason)) return fail(error, reason);
         e->output = std::move(out);
     }
-    return give("{\"wire\":" + wireJson(e->engine) + ",\"output\":" + e->output->statsJson() + "}");
+    std::string rates;
+    for (uint32_t r : dev.rates) rates += (rates.empty() ? "" : ",") + std::to_string(r);
+    return give("{\"wire\":" + wireJson(e->engine) + ",\"output\":" + e->output->statsJson() + ",\"rates\":[" + rates + "]}");
 }
 
 void nb_stop(nb_engine* e) {

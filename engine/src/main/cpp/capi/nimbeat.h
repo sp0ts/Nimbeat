@@ -44,7 +44,8 @@ NB_API char* nb_advance(nb_engine* e);
 NB_API char* nb_devices(void);
 // Prepara el motor para el dispositivo y empieza a sonar. device: su id, o "" para el predeterminado.
 // mode: 0 WASAPI exclusivo, 1 WASAPI compartido, 2 sin sonido (pruebas). dsd_pcm: convertir el DSD a PCM aunque el
-// dispositivo admita DoP. Si falla: {"error", "reason"} (ver WasapiOutput::start).
+// dispositivo admita DoP. Devuelve {"wire", "output", "rates": las que acepta el dispositivo en ese modo} o, si falla,
+// {"error", "reason"} (ver WasapiOutput::start).
 NB_API char* nb_start(nb_engine* e, const char* device, int32_t mode, int32_t dsd_pcm);
 NB_API void nb_stop(nb_engine* e);
 NB_API void nb_pause(nb_engine* e, int32_t paused);

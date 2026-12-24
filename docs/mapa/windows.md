@@ -19,10 +19,10 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-32, 88-105, 108-125, 128-148, 170-202 |
 | Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 15-34, 37-48, 52-87 |
 | Íconos | `Ui/Icons.cs` | `Icons` | 9-49 |
-| Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 63-70, 93-111, 140-146, 215-263 |
+| Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 63-70, 93-111, 140-146, 221-269 |
 | Ruta de señal | `SignalPath.cs` | `SignalPath.Of` | 16-41 |
-| Mediciones e informe | `Report.cs` | `Report.Text`, `Memory` | 33-51, 57-62 |
-| Hablar con el motor | `AudioEngine.cs` | `AudioEngine`, `Wrap` | 21-118, 92-98 |
+| Mediciones e informe | `Report.cs` | `Report.Text`, `Memory` | 35-54, 60-65 |
+| Hablar con el motor | `AudioEngine.cs` | `AudioEngine`, `Wrap` | 21-120, 94-100 |
 | Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-40 |
 | Datos que informa el motor | `EngineStats.cs` | `EngineStats`, `SongFormat` | 20-34, 6-17 |
 | Red lenta simulada | `SongSource.cs` | `SlowSource` | 21-90 |
@@ -32,8 +32,8 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start` | 22-27, 48 |
-| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 105-132, 149-162 |
+| Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start` | 22-27, 49 |
+| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 105-134, 151-164 |
 | Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 40-48 |
 | Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 17-36, 64-73 |
 | Lista de dispositivos | `WasapiOutput.cpp` | `wasapiDevicesJson` | 162-182 |
@@ -51,7 +51,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
-| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 185-209 |
+| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 188-212 |
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Medición automática | `windows/ci/medir.ps1` | `$Report` | 2 |

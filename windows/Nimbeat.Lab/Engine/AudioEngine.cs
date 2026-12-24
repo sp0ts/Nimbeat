@@ -40,7 +40,9 @@ internal sealed unsafe class AudioEngine : IDisposable
 
     public void ClearNext() => Native.nb_next_clear(handle);
     public void Advance() => Take(Native.nb_advance(handle));
-    public void Start(string deviceId, OutputMode mode, bool dsdToPcm) => Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0));
+    /// <summary>Empieza a sonar. Devuelve las frecuencias que acepta el dispositivo en ese modo.</summary>
+    public int[] Start(string deviceId, OutputMode mode, bool dsdToPcm) =>
+        [.. Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0)).GetProperty("rates").EnumerateArray().Select(r => r.GetInt32())];
     public void Stop() => Native.nb_stop(handle);
     public void Pause(bool paused) => Native.nb_pause(handle, paused ? 1 : 0);
     public bool Seek(int track, double seconds) => Native.nb_seek(handle, track, seconds) != 0;
