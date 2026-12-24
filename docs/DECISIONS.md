@@ -10,7 +10,7 @@ Registro de decisiones tomadas antes de programar. Cada decisión tiene un ID (`
 
 | ID | Decisión |
 |---|---|
-| D-01 | **Plataforma:** solo Android al inicio. Windows en el futuro: el núcleo (lógica en Kotlin y motor en C++) se escribe sin depender de Android para poder reutilizarlo. |
+| D-01 | *(La parte de Windows, reemplazada por D-281.)* **Plataforma:** solo Android al inicio. Windows en el futuro: el núcleo (lógica en Kotlin y motor en C++) se escribe sin depender de Android para poder reutilizarlo. |
 | D-02 | **Uso:** personal primero, con el objetivo de publicar en Google Play. Toda decisión debe ser compatible con las políticas de Play. |
 | D-03 | **Nombre e ID:** nombre visible **Nimbeat**. ID de la aplicación: ver D-04. Dominio previsto: `nimbeat.app`. |
 | D-04 | **applicationId:** `app.nimbeat` (el dominio `nimbeat.app` invertido; confirmado el 2026-12-02). Los paquetes de Kotlin son `app.nimbeat.*`. |
@@ -156,7 +156,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 
 | ID | Decisión |
 |---|---|
-| D-50 | **Base de datos SQLite (Room) con FTS** para búsqueda. A diferencia de Aurora, que guarda en archivos JSON o binarios, aquí se necesitan consultas cruzadas entre fuentes. Room funciona también en Kotlin Multiplatform (pensando en Windows). |
+| D-50 | **Base de datos SQLite (Room) con FTS** para búsqueda. A diferencia de Aurora, que guarda en archivos JSON o binarios, aquí se necesitan consultas cruzadas entre fuentes. Room funciona también en Kotlin Multiplatform (pensando en Windows; ya no se usará, D-281). |
 | D-51 | **Modelo "pista canónica":** una `Track` (la canción en abstracto) tiene N `TrackInstance`, una por cada copia en una fuente (Dropbox, Jellyfin, descarga…). |
 | D-52 | **Emparejamiento**, en orden: ID de grabación de MusicBrainz → ISRC → artista, título y álbum normalizados más duración (±2 s). Si no hay coincidencia, la canción queda "sin emparejar" y se puede vincular a mano. |
 | D-53 | **Elección de la copia al reproducir:** descargada → la de mayor calidad → la fuente más rápida. El orden lo configura el usuario. |
@@ -189,7 +189,7 @@ Todas implementan la misma interfaz de salida. El motor no sabe a cuál está en
 |---|---|
 | D-80 | Kotlin 2.x + Jetpack Compose (Material 3 como base, con un sistema de diseño propio). |
 | D-81 | Módulos: `:app`, `:core:model`, `:core:data`, `:core:library` (índice y emparejamiento), `:engine` (C++ y su puente JNI), `:sources:*` (uno por servicio), `:output:cast`, `:output:upnp`, `:feature:*` (pantallas). |
-| D-82 | Los módulos `core` y `sources` se escriben en Kotlin puro (sin dependencias de Android donde se pueda), listos para Kotlin Multiplatform. |
+| D-82 | *(Reemplazada por D-281 en lo que toca a Windows: no se usa Kotlin Multiplatform.)* Los módulos `core` y `sources` se escriben en Kotlin puro (sin dependencias de Android donde se pueda), listos para Kotlin Multiplatform. |
 | D-83 | Red: OkHttp + kotlinx.serialization. Inyección de dependencias: Koin, compatible con KMP. Corrutinas y Flow. |
 | D-84 | Credenciales: tokens cifrados con Android Keystore. Nunca se guardan secretos en el repositorio; las app keys públicas van en `local.properties` o en la configuración de compilación. |
 | D-85 | Licencia del repositorio: la actual (Apache 2.0). Dependencias LGPL (FFmpeg, libsoxr) con enlace dinámico. |
@@ -358,6 +358,14 @@ El usuario aprobó el diseño completo y la implementación por etapas el 2026-1
 | D-277 | **Paso 13: pantallas sin prototipo, propuesta aprobada** (2026-12-24, por el usuario; `docs/rediseno/fidelidad/propuestas/paso-13/`). Manda esa propuesta en lo que el prototipo no dibuja. Decisiones: 1) conectar un servidor y agregar una carpeta de red van en una hoja (opción A), que recuerda lo escrito menos la clave si se cierra; 2) en Tidal se elige primero web o código; 3) la página web de Tidal va a pantalla completa, sin menú ni minirreproductor; 4) editar una playlist sigue siendo una página (opción A); 5) las canciones de una carpeta usan la fila de Library, sin álbum ni duración a la vista; 6) se incluyen buscar, editar y sincronizar letras; 7) la prueba de salida directa sale en el idioma de la interfaz; 8) se hace todo el paso seguido y se entrega junto, y después sigue el paso 14. |
 | D-278 | **Paso 13, cómo quedó** (dev59, 2026-12-24). Las 18 láminas de D-277 están en la app, en claro y oscuro. Diferencias con ellas: con un solo método de Tidal configurado se abre directo; al elegir una carpeta de red, Atrás vuelve al formulario; al elegir «Custom order» u «One source first», la hoja baja hasta las opciones; en Editar playlist, Atrás guarda igual que «Done» (así estaba en la propuesta); las frecuencias de la prueba de salida directa se atenúan mientras suena; en pantalla baja, la explicación de Sincronizar se desplaza con las líneas, que ya no se recortan. La clave de un servidor no se guarda en lo escrito ni en la dirección. El motor de audio y la lógica de descargas, copias e importación no cambian. |
 | D-279 | **Paso 14: tableta y revisión final** (dev60, 2026-12-24). Desde 700 dp de ancho, medidos en la ventana, vale el diseño de tableta, también en un teléfono en horizontal. El prototipo no adapta el aviso de abajo a ese ancho y pasaría sobre el menú: va sobre el minirreproductor, al centro en Reproduciendo o dentro de la hoja abierta. «Filter and sort» de Library es ahí una hoja de 420 en la esquina, como las demás. Nada queda bajo la cámara ni los tres botones a un lado, y las hojas no pasan sobre la barra de estado. Con poco alto, Reproduciendo muestra los controles y deja más abajo Lyrics, Up next y Sound; con el teclado abierto, Editar letra y «Add songs» ponen sus botones debajo del campo. Las páginas de letras siguen a todo el ancho y sin menú. En el teléfono de pie cambian solo los restos del diseño anterior: el chip de Tidal en Search, los enlaces del panel de letras, las opciones con explicación de Ajustes (52) y el espacio para el teclado en los campos de nombre. Se quitó el código de interfaz sin uso. Las 85 funciones del inventario siguen en la app. Sin cambios en el motor, la reproducción ni la biblioteca. |
+
+## 13. Windows
+
+Plan y estado: [`windows/PLAN-W0.md`](windows/PLAN-W0.md).
+
+| ID | Decisión |
+|---|---|
+| D-281 | **Windows: C# con WinUI 3 y el motor en C++** (2026-12-24, decidido por el usuario; reemplaza la parte de Windows de D-01, D-50 y D-82). El usuario no quiere Java en Windows y pide la interfaz más ligera, nativa y estética posible. **Interfaz y lógica:** C# y WinUI 3 compilados a nativo (Native AOT), sin Java ni .NET instalados. **Motor:** el mismo de Android, con salidas propias de Windows. **Costo aceptado:** la biblioteca y el reproductor de Kotlin se reescriben en C#, y cada función nueva se hace en las dos apps; el esquema de la base, las reglas y las pruebas de Android sirven de referencia. **Descartado:** Compose para escritorio (lleva Java); Rust con GPUI o Reactor (interfaces todavía preliminares; GPUI queda como plan B); Tauri (es una web en WebView2). |
 
 ## Pendientes
 
