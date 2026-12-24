@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -22,10 +23,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -177,6 +181,91 @@ class TabletTest {
         waitFor("cerrar la hoja") { !has(hasTestTag("sheet")) }
         waitFor("el filtro puesto") { has(hasContentDescription(r(R.string.lib_filters_on))) }
         assertTrue("Atrás solo cierra la hoja", has(hasText(r(R.string.lib_playlists))))
+    }
+
+    /**
+     * Como una persona: arrastra la hoja abierta (o la página) hasta que [m] se ve entero, sin que el minirreproductor ni el menú lo
+     * tapen, y lo toca con el dedo. Si no se puede llegar o el toque cae en otra cosa, la prueba falla.
+     */
+    private fun finger(m: SemanticsMatcher) {
+        val sheet = has(hasTestTag("sheet"))
+        val target = if (sheet) m and hasClickAction() and inSheet else m and hasClickAction()
+        val area = if (sheet) place("sheet") else Rect(place("menu").right, 24f, place("miniplayer").right, place("miniplayer").top)
+        repeat(60) {
+            rest()
+            compose.onAllNodes(target).fetchSemanticsNodes().map { it.boundsInRoot }.firstOrNull { b ->
+                // Los nodos salen recortados por lo que los contiene: la mitad del dedo (24) tiene que caber a cada lado.
+                b.height >= 24f && b.center.y >= area.top + 24f && b.center.y <= area.bottom - 12f
+            }?.let { b ->
+                compose.onAllNodes(isRoot())[0].performTouchInput { click(b.center) }
+                rest(); return
+            }
+            val x = if (sheet) area.center.x else area.right - 40f
+            val from = area.bottom - 20f
+            compose.onAllNodes(isRoot())[0].performTouchInput {
+                down(Offset(x, from)); for (k in 1..10) moveBy(Offset(0f, -9f), delayMillis = 16)
+                advanceEventTime(200); up()
+            }
+        }
+        throw AssertionError("No llego con el dedo a ${m.description}")
+    }
+    private fun goBack() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; rest() }
+    private fun sideways() = app { bars(status = 24, bottom = 16, cutout = 30) }
+
+    private fun filterByFinger() {
+        tab(R.string.tab_library)
+        waitFor("los álbumes") { has(hasText("Clics Modernos")) }
+        finger(hasContentDescription(r(R.string.lib_filter_sort)))
+        finger(hasText(r(R.string.quality_hires)))
+        finger(hasText(r(R.string.sort_year)))
+        waitFor("«Year» elegido") { has(hasText(r(R.string.sort_year)) and isSelected() and inSheet) }
+        goBack()
+        waitFor("cerrar la hoja") { !has(hasTestTag("sheet")) }
+        // Los dos quedan como etiquetas arriba de los álbumes, y se quitan tocándolos.
+        val year = hasText(r(R.string.lib_filter_by, r(R.string.sort_year)))
+        waitFor("el orden puesto") { has(year) }
+        finger(year)
+        waitFor("quitar el orden") { !has(year) }
+    }
+    @Test fun theFilterAnswersToTheFinger() { app(); filterByFinger() }
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysTheFilterAnswersToTheFinger() { sideways(); filterByFinger() }
+
+    /** En horizontal, el ⋮ de una canción que queda bajo el borde y la última opción de su menú se alcanzan y se tocan. */
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysASongMenuAnswersToTheFinger() {
+        sideways()
+        tab(R.string.tab_library)
+        waitFor("los álbumes") { has(hasText("Clics Modernos")) }
+        finger(hasText("Canción Animal"))
+        waitFor("el álbum") { has(hasText("Soda Stereo")) && !has(hasContentDescription(r(R.string.lib_filter_sort))) }
+        finger(hasContentDescription(r(R.string.more_options_x, "(En) el séptimo día")))
+        waitFor("el menú") { has(hasText(r(R.string.play_next)) and inSheet) }
+        finger(hasText(r(R.string.menu_info_copies)))
+        waitFor("la información") { has(hasText("FLAC", substring = true) and inSheet) && !has(hasText(r(R.string.play_next)) and inSheet) }
+    }
+
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysAPlaylistIsDeletedWithTheFinger() {
+        sideways()
+        tab(R.string.tab_library)
+        finger(hasText(r(R.string.lib_playlists)))
+        waitFor("las playlists") { has(hasText("Rock nacional")) }
+        finger(hasText("Rock nacional"))
+        finger(hasContentDescription(r(R.string.pl_more_options)))
+        finger(hasText(r(R.string.pl_delete)))
+        waitFor("la pregunta") { has(hasText(r(R.string.pl_delete_x, "Rock nacional"))) }
+        finger(hasText(r(R.string.pl_delete)))
+        waitFor("borrarla") { runBlocking(Dispatchers.IO) { library.dao.playlists().first() }.none { it.name == "Rock nacional" } }
+    }
+
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysASourceIsRemovedWithTheFinger() {
+        sideways()
+        tab(R.string.tab_you)
+        finger(hasText(r(R.string.you_sources_title), substring = true))
+        finger(hasText("Dropbox") and hasAnyAncestor(hasTestTag("sources-list")))
+        val remove = hasText(r(R.string.sources_remove_x, "Dropbox"))
+        finger(remove)
+        waitFor("la pregunta") { has(hasText(r(R.string.sources_remove_ask, "Dropbox")) and inSheet) }
+        finger(remove)
+        waitFor("quitarla") { runBlocking(Dispatchers.IO) { library.dao.sourceRows().first() }.none { it.kind == "DROPBOX" } }
     }
 
     /** Con el teclado en horizontal, el campo de la letra se ve y Guardar se alcanza desplazando (antes el campo quedaba sin alto). */

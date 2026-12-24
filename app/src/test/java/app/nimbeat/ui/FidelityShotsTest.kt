@@ -444,6 +444,18 @@ class FidelityShotsTest {
         }
     }
 
+    /**
+     * En horizontal casi todo queda bajo el borde y la captura no lo muestra: comprueba que arrastrando la lista se llega a [text] y
+     * se ve, y vuelve al principio. Un texto al que no se llega cuenta como un paso fallado.
+     */
+    private fun reach(name: String, text: String) {
+        if (!land) return
+        try { idleMain(); scrollToNodeOrFail(hasText(text, substring = true)); scrollTop() } catch (e: Throwable) {
+            println("FIDELITY FAIL $name, llegar a $text: ${e.message?.take(160)}")
+            failed += "$name, llegar a $text: ${e.message?.take(160)}"
+        }
+    }
+
     @org.junit.After fun noFailures() = assertEquals("Pasos sin capturar", emptyList<String>(), failed)
 
     /** La app con la barra de estado del prototipo (30 dp): Robolectric no tiene ninguna y todo quedaría 30 más arriba. */
@@ -717,6 +729,7 @@ class FidelityShotsTest {
                 if (!land) waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
             }
+            reach("$prefix-01-home-idle", "Keep listening")
             step("$prefix-01-home-error") {
                 compose.runOnUiThread { shown = player }
                 val nas = seeded.sources.getValue("nas")
@@ -726,6 +739,7 @@ class FidelityShotsTest {
                 if (!land) waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
             }
+            reach("$prefix-01-home-error", "Keep listening")
             step("$prefix-01-home-empty") {
                 compose.runOnUiThread { shown = Player(compose.activity) }
                 Thread { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }.apply { start(); join() }
@@ -1057,6 +1071,7 @@ class FidelityShotsTest {
             if (low) {
                 step("$prefix-09-search") { seen("kind of blue") }
                 step("$prefix-10-search-results") { searchFor("cerati"); seen("TOP RESULT"); if (!land) seen("Bocanada"); art("bocanada") }
+                reach("$prefix-10-search-results", "Bocanada")
                 step("$prefix-10-search-results-end") { end() }
                 step("$prefix-search-none") { searchFor("qwzx"); seen("No results for “qwzx”") }
                 return
@@ -1618,6 +1633,7 @@ class FidelityShotsTest {
                 rows[rows.fetchSemanticsNodes().size - 1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
                 if (!land) seen(r(app.nimbeat.R.string.td_top)); waitArt(photo, 600); waitArt(covers[0], 200); settle()
             }
+            reach("$prefix-td-artist", r(app.nimbeat.R.string.td_top))
             step("$prefix-td-artist-albums") { scrollTo(r(app.nimbeat.R.string.albums_title)); waitArt(covers[1], 300); settle() }
             if (!low) step("$prefix-td-artist-end") { repeat(4) { half() }; seen(r(app.nimbeat.R.string.td_eps)); waitArt(covers[1], 300); settle() }
             step("$prefix-td-error") { scrollToNodeOrFail(hasText("Ahí vamos", substring = true)); compose.onAllNodes(hasText("Ahí vamos", substring = true) and hasClickAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen(r(app.nimbeat.R.string.retry)); settle() }
@@ -2078,6 +2094,7 @@ class FidelityShotsTest {
             android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "24")
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); if (!land) seen("GB"); backdrop(mode == ThemeMode.DARK) }
+            reach("$prefix-you-full", "GB")
             step("$prefix-you-end") { end() }
             scrollTop()
             step("$prefix-39-profile") { tap(r(app.nimbeat.R.string.change)); seen(sheet); compose.mainClock.advanceTimeBy(400) }
@@ -2122,6 +2139,7 @@ class FidelityShotsTest {
                 repeat(230) { play(listOf("artaud", "amor", "clics")[it % 3], it % 5, now - 8 * day - it * 3L * day) }
             }
             step("$prefix-history-long") { scrollTop(); seen("alternate take 8"); if (!land) seen(r(app.nimbeat.R.string.history_missing)) }
+            reach("$prefix-history-long", r(app.nimbeat.R.string.history_missing))
             if (!low) {
                 step("$prefix-history-earlier") { scrollTo(r(app.nimbeat.R.string.history_earlier).uppercase()); waitArt(seeded.covers.getValue("artaud"), 300) }
                 // 100 filas, la cabecera, los cuatro grupos, el botón y el pie; las 242, sin el botón.
@@ -2441,6 +2459,7 @@ class FidelityShotsTest {
                 compose.runOnUiThread { ui.changeProfile(ListenerProfile.ESSENTIAL) }
                 tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); seen("312"); if (!land) seen("GB"); end()
             }
+            reach("$prefix-set-essential", "GB")
             step("$prefix-set-advanced-folded") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.adv_folded)) }
             step("$prefix-set-advanced-unfolded") { tap(r(app.nimbeat.R.string.adv_folded)); seen(r(app.nimbeat.R.string.engine_resample)); settle() }
             compose.runOnUiThread { ui.changeProfile(ListenerProfile.AUDIOPHILE) }
@@ -2957,6 +2976,7 @@ class FidelityShotsTest {
                 if (!land) waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("bocanada"), 300)
             }
+            reach("$prefix-10-search-results", "Bocanada")
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
@@ -2974,6 +2994,7 @@ class FidelityShotsTest {
         try {
             show { RootScreen(seeded.library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-home") { seen("4,318"); if (!land) seen("Keep listening"); waitArt(seeded.covers.getValue("animal")) }
+            reach("$prefix-home", "Keep listening")
             step("$prefix-library") { tab("Library"); seen("Clics Modernos"); waitArt(seeded.covers.getValue("clics")) }
             step("$prefix-filter") { tapDesc("Filter and sort"); seen("Available offline only") }
             back()
@@ -3561,6 +3582,7 @@ class FidelityShotsTest {
             val account = app.nimbeat.library.dropbox.DropboxAccount("dbid:example", "Listener", "listener@example.com")
             net.dropbox(mapOf("" to listOf("Camera", "Documents", "Music", "Projects", "Work"), "/Music" to listOf("Live")), mapOf("/Music" to 1))
             step("$x-pick-db") { compose.runOnUiThread { net.chooseDropbox(library, account) }; seen("listener@example.com"); if (!land) seen("Projects"); settle() }
+            reach("$x-pick-db", "Projects")
             step("$x-pick-load") { if (land) compose.onNodeWithTag("sheet").performTouchInput { swipe(androidx.compose.ui.geometry.Offset(centerX, height * .6f), androidx.compose.ui.geometry.Offset(centerX, height * .2f), 400) };  net.hold = setOf("list_folder"); pick("Music"); seen("/Music"); settle() }
             net.hold = emptySet(); seen("Live")
             step("$x-pick-err") { net.fail("list_folder") { java.io.IOException("No connection") }; pick("Live"); seen(r(app.nimbeat.R.string.folder_unreadable)); settle() }
