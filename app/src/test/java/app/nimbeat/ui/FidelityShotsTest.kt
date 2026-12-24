@@ -3044,7 +3044,7 @@ class FidelityShotsTest {
                 ui { ui.finishSetup(); ui.openSetup() }
                 step("$shown-rerun1") { seen(r(profile)); settle() }
                 step("$shown-rerun5") { go(5, app.nimbeat.R.string.setup_summary_again) }
-                step("$shown-closed") { go(1, profile); tapDesc(r(app.nimbeat.R.string.close)); seen(r(app.nimbeat.R.string.setup_closed)); settle() }
+                step("$shown-closed") { go(1, profile); tapDesc(r(app.nimbeat.R.string.close)); seen(r(app.nimbeat.R.string.setup_closed)); seen(r(app.nimbeat.R.string.home_your_library)); waitArt(seeded.covers.getValue("animal"), 300) }
             }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
