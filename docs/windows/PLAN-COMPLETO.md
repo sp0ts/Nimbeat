@@ -81,11 +81,13 @@ W3-02 · MENOR · …
 
 Cada una se cierra con sus pruebas en verde, el mapa al día y la revisión sin errores que bloqueen.
 
-### W1 · Maqueta de escritorio
-- **Qué:** maqueta navegable de todas las pantallas en tamaño de PC, con la identidad Ambient: navegación, mouse, clic derecho, teclado y ventana chica y grande. Parte del prototipo aprobado en `docs/rediseno/fidelidad/prototipo/`.
-- **Dónde:** `docs/windows/maqueta/`.
-- **Pruebas:** capturas en claro y oscuro a 1180 × 780, 1600 × 900 y el ancho mínimo; contraste AA; lista de las funciones I-01 a I-85 con la pantalla donde queda cada una o por qué no aplica.
-- **No es una parada:** es la guía de diseño de W8 a W10. El usuario la puede ver cuando quiera, y lo que comente entra en la fase que toque.
+### W1 · Maqueta final: la fuente de verdad
+- **Qué:** una página web navegable (artifact) con **todas** las pantallas de escritorio y su aspecto definitivo, con la identidad Ambient. Se usa como la app: navegar, abrir menús con clic derecho, arrastrar, atajos, claro y oscuro, español e inglés, ventana chica y grande, y los estados vacío, cargando y con error. Datos inventados y sin sonido. Parte del prototipo aprobado en `docs/rediseno/fidelidad/prototipo/`.
+- **Dónde:** `docs/windows/maqueta/`, y publicada como artifact privado del usuario.
+- **Solo se dibuja lo que WinUI puede hacer:** cada efecto, letra y medida se anota con su equivalente, para que la app pueda quedar igual.
+- **Pruebas:** capturas en claro y oscuro a 1180 × 780, 1600 × 900 y el ancho mínimo; contraste AA; cada función I-01 a I-85 con su pantalla, o por qué no aplica.
+- **Es la única parada.** El usuario pide correcciones sobre la maqueta, sin compilar nada, hasta aprobarla.
+- **Desde que la aprueba, manda la maqueta:** si un documento, el prototipo de Android o el criterio de un subagente dicen otra cosa sobre el aspecto, vale la maqueta. Cambiarla exige que el usuario lo pida. La versión aprobada queda guardada con sus capturas de referencia.
 
 ### W2 · Base del proyecto
 - **Qué:** separar `Nimbeat.Core` y sus pruebas; pasar de Lab a la app real; ajustes guardados; credenciales cifradas con Windows (DPAPI); textos en inglés y español; registro de errores; base SQLite con las tablas de Android y sus migraciones.
@@ -122,7 +124,7 @@ Tres encargos, cada uno con su revisión.
 
 ### W8 · Pantallas: navegación y biblioteca
 - **Qué:** marco de la app, minirreproductor, Inicio, Biblioteca con filtros, álbum, artista, carpetas, Buscar, menú de canción, información y selección múltiple.
-- **Pruebas:** capturas contra la maqueta, en claro, oscuro, español, inglés y ancho mínimo; estados vacío, cargando y con error; solo con teclado; 10.000 canciones sin tirones.
+- **Pruebas:** cada captura al lado de la misma pantalla de la maqueta, y toda diferencia visible es un error; en claro, oscuro, español, inglés y ancho mínimo; estados vacío, cargando y con error; solo con teclado; 10.000 canciones sin tirones.
 
 ### W9 · Pantallas: reproducción y sonido
 - **Qué:** Reproduciendo, cola con arrastre, letras, ruta de señal, salidas, perfil del DAC y ecualizador.
@@ -136,18 +138,11 @@ Tres encargos, cada uno con su revisión.
 - **Qué:** teclas multimedia y panel de Windows, botones en la barra de tareas, bandeja, abrir archivos con Nimbeat, una sola ventana, suspender y retomar; equipos DLNA.
 - **Pruebas:** en GitHub, abrir un archivo con la app cerrada y abierta; DLNA contra un equipo simulado (`RemoteTest`); suspender, retomar y cambiar el dispositivo predeterminado.
 
-### Parada única · Versión casi final
-- **Cuándo:** al cerrar W11, con todas las funciones y pantallas trabajando de verdad.
-- **Qué recibe el usuario:** el instalador, capturas de todas las pantallas y `PRUEBAS-FINAL.md`.
-- **Qué se ajusta:** sobre todo el aspecto. Si falla una función, el mapa dice dónde está y pasa por el mismo ciclo de comentario, corrección y revisión.
-- **Mientras el usuario prueba**, se avanza en lo de W12 que no depende de su respuesta.
-
 ### W12 · Versión final
-- **Primero:** los ajustes que pidió el usuario en la parada.
 - **Qué:** instalador con actualización sobre la versión anterior, aviso de versión nueva, accesibilidad, rendimiento, licencias, README y lista de errores menores.
 - **Pruebas:** instalar, actualizar y quitar sin perder datos; 1 hora de reproducción sin que crezca la memoria; lector de pantalla y contraste; metas de la W0 con 10.000 canciones reales en la base.
 - **Revisión final:** un revisor recorre el PR completo contra este plan, la maqueta y el inventario I-01 a I-85, y prueba lo que cruza varias fases. Sus errores siguen el mismo ciclo.
-- **Entrega:** instalador final y el PR listo para fusionar.
+- **Entrega:** instalador, `PRUEBAS-FINAL.md` y el PR listo para fusionar. Lo que falle en el PC del usuario vuelve al mismo ciclo.
 
 ## 5. Metas
 
@@ -163,7 +158,8 @@ Tres encargos, cada uno con su revisión.
 | Qué | Cuándo |
 |---|---|
 | Probar Nimbeat Lab con el Q11 | Cuando pueda; no frena. Un problema de aspecto o fluidez conviene saberlo antes de W8, y uno de sonido, antes de W3 |
-| Probar la versión casi final: aspecto, cuentas, servidores y Q11 | En la parada única, después de W11 |
+| Corregir y aprobar la maqueta | En W1. Después no hay más paradas |
+| Probar la versión final: cuentas, servidores, Q11 y fluidez | Al terminar W12 |
 | Fusionar el PR | Cuando lo apruebe |
 
 ## 7. Por decidir
