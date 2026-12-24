@@ -26,7 +26,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 8 | Ajustes: 8 grupos | Listo en la dev53 (D-272); falta que lo apruebe el usuario |
 | 9 | Ecualizador y página del DAC | Listo en la dev54 (D-273); falta que lo apruebe el usuario |
 | 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
-| 11 | Playlists e importación | |
+| 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
 | 12 | Asistente | |
 | 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
 | 14 | Tableta y revisión final | |
@@ -133,10 +133,20 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Paso 12: la nube (`cloudCircles`, `HomeScreen.kt`) siempre entra en su cuadro; el asistente la comparte.
 - Paso 13, pantallas sin prototipo: inicio de sesión de Tidal (web y código), conectar servidor (Navidrome/Subsonic, Jellyfin, Plex), agregar carpeta de red y elegirla, elegir carpeta de Dropbox, diálogo de descarga, reglas de copia y elegir copia, búsqueda de AutoEQ y prueba de salida directa. Además, las de `05-fidelidad.md` §14 que falten.
 
+## Notas del paso 11 para los siguientes
+
+- La página de una playlist, *Liked songs* y sus hojas están en `PlaylistScreens.kt`; la hoja de importar y su estado, en `PlaylistImport.kt`. `Page.Import` ya no existe: un enlace compartido llega por `LibraryJump.IMPORT`.
+- `Banner` acepta `below` (varias acciones), `PrimaryButton` acepta `onLongClick`, `RenameField` sirve para otros nombres y `KeyboardSpace` deja libre el teclado al final de una hoja.
+- Una lista que carga con esqueleto no debe ponerlo dentro de la misma `LazyColumn` sin guardar la posición: se pierde al volver (ver abajo, álbum).
+- Paso 13, además de lo anotado en el paso 10: editor de playlist, agregar canciones, actualizar desde el enlace y vincular una canción a mano. En las tres primeras solo se cambiaron las piezas que el prototipo sí tiene.
+- Diferencias que quedan: el total de canciones cuenta las que faltan (el prototipo no); *Liked songs* sin ⋮ ni asa; el asa queda unos 3 dp más abajo; el campo del enlace lleva «Paste» y su texto de ejemplo se ve algo más oscuro; la fila ya no dice el álbum (está en «Go to album»); en español a 360 dp y con cuatro botones, *Shuffle* queda solo con el ícono.
+- Sin captura: el diálogo «Search your library»; en las pruebas, los diálogos antiguos con campo de texto no terminan de dibujarse.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
-- **Calidad de una descarga en inglés:** las copias de una playlist (paso 11) la muestran en español («Intermedia»). La hoja de información y Reproduciendo (dev46) ya usan `offlineNoteLabel`; hay que usarla también ahí.
+- **Página de álbum (paso 3): pierde el lugar al volver con Atrás** (D-134). Lo reprodujo el paso 11 con una prueba temporal en un álbum largo. Mientras carga, la lista solo tiene el esqueleto y la posición guardada se recorta (`AlbumScreen.kt`). El código anterior al rediseño cortaba la lista igual de temprano, así que probablemente ya pasaba; no se comprobó. La playlist lo evita y tiene prueba (`playlistKeepsItsPlace`). La página de artista no se revisó. **Falta que el usuario autorice corregirlo.**
+- **Calidad de una descarga en inglés:** las copias de una playlist la mostraban en español. Corregido en la dev56 (paso 11).
 - **Portada del minirreproductor:** quedaba la de la canción anterior. Corregido en la dev47, con prueba (`ArtImageTest`), por pedido del usuario.
 
 ## Encontrado fuera del paso 4 (sin tocar)
@@ -162,6 +172,13 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Storage usa coma decimal en inglés y los errores de las fuentes salen en español.
 - El historial no muestra reproducciones de fuentes borradas.
 - `rememberTidalImage` (`TidalScreens.kt`) conserva la ruta anterior hasta resolver la URL nueva; visto en el código, sin reproducir.
+
+- Mensajes en español con la app en inglés: «No hay sesión guardada» (Dropbox), «el archivo» en el error de importar y «(copia)» al duplicar una playlist.
+- La barra de calidades de una playlist cuenta las canciones de Tidal con la calidad de su catálogo, aunque la fila no la muestre hasta que Tidal la confirme.
+- En tableta, el aviso de abajo ocupa todo el ancho y pasa sobre el menú lateral.
+- Library pierde el lugar y la pestaña al cambiar de pestaña del menú y volver; visto en el código, sin comprobar.
+- Los campos de nombre de los pasos 8 a 10 no dejan espacio para el teclado; hay que ver en el teléfono si tapa sus botones.
+- Al ordenar una playlist (o en su editor), la lista no se desplaza sola al llegar al borde.
 
 ## Pendiente de decidir
 
@@ -194,3 +211,4 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Curva del ecualizador (paso 9):** un desplazamiento que empieza sobre ella mueve una banda y, si está apagado, lo enciende (ya era así).
 - **Sin función todavía (paso 8):** «Download on Wi-Fi only» y filtro/dither se ven como «no disponible». No se agregaron opciones del prototipo que la app no tiene (apagar gapless, letra pequeña, calidad de soxr, límite de descargas y otras).
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
+- **⋮ en *Liked songs* (paso 11):** el prototipo lo dibuja, con asa para ordenar. La app no ordena ni edita *Liked songs* y ahí no ofrece «a la cola» ni «a otra playlist».
