@@ -13,7 +13,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Pantalla Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 14-355, 99-145, 280-298 |
 | Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 214-225, 239-251, 253-276, 227-237 |
 | Panel de sonido y prueba | `SoundPanel.cs` | `SoundPanel`, `LoadAsync`, `Apply` | 11-122, 66-81, 83-88 |
-| Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 56, 87-113 |
+| Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 56, 88-114 |
 | Lista virtualizada | `SongRows.cs` | `SongRows`, `NewRow` | 14-105, 41-53 |
 | Colores de Ambient y los que salen de la portada | `Ambient.cs` | `Ambient.Use`, `CoverColors`, `Hsl` | 46-61, 97-175, 178-213 |
 | Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-32, 88-105, 108-125, 128-148, 170-202 |
@@ -51,7 +51,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
-| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 160-184 |
+| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 185-209 |
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Medición automática | `windows/ci/medir.ps1` | `$Report` | 2 |

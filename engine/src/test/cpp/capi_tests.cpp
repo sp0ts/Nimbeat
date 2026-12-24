@@ -1,5 +1,5 @@
 // Pruebas de nimbeat_engine.dll por su API en C, en Windows o en Wine. Las compila engine/windows.sh prueba.
-// Uso: capi_tests.exe <carpeta con tono.wav, tono.flac y otro.flac> [--compartido] [--exclusivo]
+// Uso: capi_tests.exe <carpeta con tono.wav, tono.flac, otro.flac y silencio.dsf> [--compartido] [--exclusivo]
 // Las dos opciones prueban WASAPI: necesitan una salida de audio, aunque sea virtual.
 #include <windows.h>
 #include <atomic>
@@ -146,6 +146,31 @@ static void testGapless(const std::string& dir) {
     nb_destroy(e);
 }
 
+// DSD por DoP: cada muestra de 24 bits lleva arriba una marca que alterna 05 y FA. Con ella el DAC reconoce el DSD.
+static void testDop(const std::string& dir, bool device) {
+    nb_engine* e = nb_create();
+    CHECK(has(take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1)), "\"kind\":\"DSD\""));
+    const std::string wire = take(nb_prepare(e, 0, 0));
+    CHECK(has(wire, "\"dop\":true") && number(wire, "sampleRate") == 176400);
+    const Bytes b = drain(e);
+    size_t wrong = 0;
+    for (size_t f = 0; f * 6 + 5 < b.size(); ++f)
+        for (int c = 0; c < 2; ++c) wrong += b[f * 6 + c * 3 + 2] != (f % 2 ? 0xFA : 0x05);
+    CHECK(b.size() > 1000000 && wrong == 0);
+    CHECK(has(take(nb_prepare(e, 0, 1)), "\"dsdToPcm\":true"));
+    if (device) {
+        take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
+        const std::string s = take(nb_start(e, "", 0, 0));
+        printf("  DSD64 en exclusivo: %s\n", s.c_str());
+        CHECK(has(s, "\"dop\":true") && has(s, "\"sampleRate\":176400") && has(s, "\"running\":true"));
+        nap(500);
+        CHECK(number(take(nb_stats(e)), "underruns") == 0);
+        take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
+        CHECK(has(take(nb_start(e, "", 1, 0)), "\"dsdToPcm\":true"));   // el mezclador no puede llevar DoP
+    }
+    nb_destroy(e);
+}
+
 static void testTags(const std::string& dir) {
     const std::string t = take(nb_tags((dir + "/tono.flac").c_str()));
     CHECK(has(t, "\"title\":\"Tono de prueba\"") && has(t, "\"artist\":\"Nimbeat\"") && has(t, "\"album\":\"Pruebas\""));
@@ -194,11 +219,12 @@ int main(int argc, char** argv) {
     testSlowSource(dir);
     testGapless(dir);
     testTags(dir);
+    testDop(dir, false);
     testOutput(dir, 2, "Sin sonido");
     printf("  %s\n", take(nb_devices()).c_str());
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--compartido")) testOutput(dir, 1, "Compartido");
-        if (!strcmp(argv[i], "--exclusivo")) testOutput(dir, 0, "Exclusivo");
+        if (!strcmp(argv[i], "--exclusivo")) { testOutput(dir, 0, "Exclusivo"); testDop(dir, true); }
     }
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
     return failures ? 1 : 0;

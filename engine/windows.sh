@@ -42,6 +42,15 @@ if [ "${1:-}" = prueba ]; then
     ffmpeg -v error -y -f lavfi -i "color=c=purple:s=64x64" -frames:v 1 "$T/portada.png"
     ffmpeg -v error -y -i "$T/tono.wav" -i "$T/portada.png" -map 0:a -map 1:v -c:a flac -c:v copy -disposition:v attached_pic \
         -metadata title="Tono de prueba" -metadata artist=Nimbeat -metadata album=Pruebas "$T/tono.flac"
+    # Un DSF en DSD64 de 1 s, en silencio (0x69 en cada byte): lo que importa es cómo viaja.
+    python3 - "$T/silencio.dsf" <<'PY'
+import struct, sys
+block, blocks = 4096, 87
+data = b"\x69" * (block * 2 * blocks)
+head = b"DSD " + struct.pack("<QQQ", 28, 28 + 52 + 12 + len(data), 0)
+fmt = b"fmt " + struct.pack("<QIIIIIIQII", 52, 1, 0, 2, 2, 2822400, 1, block * blocks * 8, block, 0)
+open(sys.argv[1], "wb").write(head + fmt + b"data" + struct.pack("<Q", 12 + len(data)) + data)
+PY
     ffmpeg -v error -y -f lavfi -i "sine=440:r=44100:d=1" -ac 2 -c:a flac "$T/otro.flac"
 fi
 ls -l "$OUT" | awk 'NR > 1 { print $5, $9 }'

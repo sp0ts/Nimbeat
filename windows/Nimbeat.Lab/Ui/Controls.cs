@@ -92,7 +92,7 @@ internal static class Controls
         {
             var c = Ambient.Rgb(Ambient.Dark ? 0x2A1F26u : 0xFFFFFFu);
             (acrylic.TintColor, acrylic.TintOpacity, acrylic.TintLuminosityOpacity) = (c, Ambient.Dark ? 0.35 : 0.45, Ambient.Dark ? 0.55 : 0.60);
-            acrylic.FallbackColor = c;   // sin transparencias en Windows, o en ahorro de energía
+            acrylic.FallbackColor = Ambient.Rgb(Ambient.Dark ? 0x211820u : 0xF4EEEFu);   // sin transparencias en Windows, o en ahorro de energía
         }
         Paint();
         var b = new Border

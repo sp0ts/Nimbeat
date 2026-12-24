@@ -68,6 +68,23 @@ La DLL **no se ha ejecutado**: que suene en Windows es parte de la W0.
 
 Son metas propuestas, no resultados.
 
+### Resultados en GitHub (2026-12-24)
+
+En una máquina virtual con Windows Server 2025, 4 núcleos, sin tarjeta gráfica y con un dispositivo de audio virtual. Sirven de adelanto: **valen los del PC del usuario**.
+
+| Qué | Resultado |
+|---|---|
+| Arranque | 0,36 s, en la primera apertura |
+| Memoria | 46 MB después de reproducir en exclusivo y recorrer la lista |
+| Instalador | 17,8 MB (66 MB instalada) |
+| Fluidez | 33 cuadros por segundo y 4 de 232 tarde. No es representativo: sin tarjeta gráfica, Windows dibuja con el procesador |
+| WASAPI exclusivo | 16/44,1 y 24/96 en PCM de 24 bits, 0 cortes; 95.979 Hz medidos con el reloj del dispositivo |
+| WASAPI compartido | Remuestreado a los 48 kHz del mezclador, 0 cortes |
+| Cambio de formato y gapless | De 44,1 a 96 kHz sigue solo; dos pistas de 24/96 se encadenan sin pausa |
+| Aspecto | Las capturas coinciden con el diseño ancho del prototipo, en claro y oscuro |
+
+Sin probar todavía: DoP, el Q11, 10 minutos seguidos, la desconexión del DAC y el vidrio con desenfoque (GitHub lo muestra sin desenfoque).
+
 **Plan B:** si tras dos rondas de ajustes no se cumplen las de arranque, memoria, fluidez o aspecto, se prueba la misma pantalla en Rust con GPUI, con el mismo motor.
 
 ## Quién hace qué

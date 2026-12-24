@@ -8,6 +8,7 @@
 | El aspecto de una pantalla | `NIMBEAT_SHOTS=1 ./gradlew :app:testDebugUnitTest --tests '*FidelityShotsTest*'` (deja las imágenes en `app/build/fidelity`) |
 | La biblioteca o una fuente | `./gradlew :library:testDebugUnitTest` |
 | El motor | `engine/src/test/cpp/run.sh` |
+| El motor en Windows, o la app de Windows | `engine/windows.sh prueba` y lo que diga [Windows](windows.md#compilar-y-probar) |
 | Este mapa, o nombres y lugares del código | `python3 docs/mapa/lineas.py` |
 
 Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.

@@ -172,5 +172,5 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 ## Windows 🟦 (D-281 a D-284)
 App nueva en C# con WinUI 3, compilada a nativo, y el mismo motor en C++ con salida WASAPI; ASIO al final. Avanza en paralelo a Android.
 
-- **W0. Prueba técnica 🟦 (aprobada el 2026-12-24):** peso, memoria, aspecto Ambient y sonido en el Q11. Plan y metas: [`windows/PLAN-W0.md`](windows/PLAN-W0.md). Guía: [`windows/PRUEBAS-W0.md`](windows/PRUEBAS-W0.md).
+- **W0. Prueba técnica 🟦 (aprobada el 2026-12-24; programada, por probar en el PC del usuario):** peso, memoria, aspecto Ambient y sonido en el Q11. Plan y metas: [`windows/PLAN-W0.md`](windows/PLAN-W0.md). Guía: [`windows/PRUEBAS-W0.md`](windows/PRUEBAS-W0.md).
 - **W1 a W5 (propuestas):** reproductor, maqueta de escritorio, biblioteca y fuentes, pantallas, e instalador con ASIO.

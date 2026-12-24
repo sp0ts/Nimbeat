@@ -75,6 +75,7 @@ internal sealed partial class ListPage : UserControl
     {
         miniTitle.Text = player.Current?.Title ?? "Nada sonando";
         miniArtist.Text = player.Current?.Artist ?? "";
+        miniArtist.Visibility = miniArtist.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (shownPlaying == player.Playing) return;
         shownPlaying = player.Playing;
         miniPlay.Content = Icons.Draw(player.Playing ? Icons.Pause : Icons.Play, S.Base, 22);
