@@ -28,7 +28,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
 | 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
 | 12 | Asistente | Listo en la dev58 (D-276); falta que lo apruebe el usuario |
-| 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
+| 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta lista en `fidelidad/propuestas/paso-13/` (2026-12-24); **esperando la respuesta del usuario**, sin programar |
 | 14 | Tableta y revisión final | |
 
 En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`; el flujo `Android` las saca en cada corrida y las sube como `capturas-fidelidad` (si una no se puede sacar, la corrida falla). El desenfoque no sale en esas capturas; se revisa en el S24.
@@ -192,6 +192,14 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - `quadDacCard` (`AppScreensTest`) falló una vez en local con toda la suite; pasó en las repeticiones y en el CI. Parece que busca la fila antes de que You termine de cargar.
 - Con el asistente saltado y sin música, Inicio muestra la tarjeta «Finish setting up» y también «Run the setup assistant».
 - Los nombres de los colores de reposo siguen en inglés con la app en español.
+- `SubPage` no muestra el subtítulo salvo con `subtitleUnderHeader`: no se ven la explicación de AutoEQ (atribución y descarga de 850 KB) ni las de servidor, carpeta de red y salida directa.
+- Teclado: el editor de playlist, «Add songs», AutoEQ, letras, servidor y carpeta de red no le dejan espacio; puede tapar el botón principal. Hay que confirmarlo en el teléfono.
+- La prueba de salida directa tiene los métodos, resultados y datos fijos en español (`DirectProbeRunner`).
+- `cr_once` dice que una copia se fija tocándola en la playlist; desde el paso 11 está en el ⋮.
+- Una carpeta, «Add songs» y vincular una canción pueden mostrar «Empty folder» o «No results» un instante antes de cargar.
+- AutoEQ y la búsqueda de letras podrían mostrar un error un momento al escribir (atrapan la cancelación); visto en el código, sin reproducir.
+- El chip «Tidal · By network» de Search conserva el estilo antiguo (`RuleChip`).
+- Código sin uso: `QueueModeChip`, `SignalPathCard`, `VolumeSlider`, `ScreenTitle`, `RoundButton`, `OptionCard`, `SwitchLine` y `MonoPill`.
 
 ## Pendiente de decidir
 
@@ -228,3 +236,4 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Valores de Audiophile con DAC (paso 12):** el prototipo pone modo Exclusive, volumen en el DAC y DoP. La app no cambia el modo del DAC al elegir perfil (D-167, D-272): Exclusive quita el DAC a las otras apps y, en un DAC sin volumen por USB, «DAC only» deja el volumen fijo al máximo.
 - **«Start over» (paso 12):** vuelve al principio sin borrar lo elegido; en el prototipo lo borra.
 - **«Open Nimbeat when a USB DAC connects» (paso 12):** está en el prototipo, pero la app no tiene ese ajuste; lo pregunta Android.
+- **Paso 13:** las ocho decisiones están al final de `fidelidad/propuestas/paso-13/propuesta.md`. No se programa nada hasta que el usuario responda.
