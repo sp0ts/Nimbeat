@@ -154,6 +154,17 @@ class DropboxTest {
         try { c.currentAccount(); fail() } catch (_: DropboxAuthException) {}
     }
 
+    @Test fun retriesWhenTheConnectionDrops() = runBlocking {
+        val c = client()
+        fun cut(body: String) = json(body).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        queue("/2/users/get_current_account", cut("""{"account_id":"${"x".repeat(4000)}"}"""))
+        assertEquals("dbid:1", c.currentAccount().accountId)
+        // una lectura de etiquetas cortada a la mitad se repite entera
+        remote["id:1"] = Remote("/M/A/B/01.flac", "a1", ByteArray(5000) { it.toByte() })
+        queue("/2/files/download", cut("y".repeat(4000)).setResponseCode(206))
+        assertTrue(ByteArray(3000) { (it + 10).toByte() }.contentEquals(c.download("id:1", 10, 3000)))
+    }
+
     @Test fun apiArgEscapesNonAscii() {
         val arg = JSONObject().put("path", "/Música/Ñandú")
         val header = DropboxClient.apiArg(arg)

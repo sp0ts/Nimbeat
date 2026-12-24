@@ -119,7 +119,7 @@ private fun TokenBoard(mode: ThemeMode) {
             TokenSection("TIPOGRAFÍA")
             Text("Library", style = NbType.screenTitle, color = Nb.ink)
             Text("Canción Animal", style = NbType.albumTitle, color = Nb.ink)
-            Text("Un millón de años luz", style = NbType.playerTitle, color = Nb.ink)
+            Text("Un millón de años luz", style = NbType.greeting, color = Nb.ink)
             Text("Keep listening", style = NbType.section, color = Nb.ink)
             Text("Your library", style = NbType.cardTitle, color = Nb.ink)
             Text("Dreams  ·  rowTitle 15/20 Bold", style = NbType.rowTitle, color = Nb.ink)

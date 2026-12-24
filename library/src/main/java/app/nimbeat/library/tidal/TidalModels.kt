@@ -1,7 +1,9 @@
 package app.nimbeat.library.tidal
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
+import kotlin.math.roundToInt
 
 /** Datos de Tidal tal como llegan de la API, ya reducidos a lo que usa Nimbeat. */
 
@@ -23,7 +25,7 @@ data class TAlbum(
     /** Fecha de publicación (AAAA-MM-DD) o vacío. */
     val released: String = "", val type: String = "ALBUM",
 ) {
-    val artist: String get() = artists.firstOrNull().orEmpty()
+    val artist: String get() = artists.joinToString("; ")
     val coverUrl: String? get() = cover?.let { image(it, 640) }
     /** Hi-Res según lo que anuncia Tidal para el álbum. */
     val hiRes: Boolean get() = "HIRES_LOSSLESS" in tags || quality == "HI_RES_LOSSLESS" || quality == "HI_RES"
@@ -48,7 +50,7 @@ data class TTrack(
     val cover: String?, val number: Int, val disc: Int, val durationSec: Int, val isrc: String?, val quality: String,
     val tags: List<String>, val year: Int?, val streamable: Boolean,
 ) {
-    val artist: String get() = artists.firstOrNull().orEmpty()
+    val artist: String get() = artists.joinToString("; ")
     val coverUrl: String? get() = cover?.let { image(it, 640) }
     val hiRes: Boolean get() = "HIRES_LOSSLESS" in tags || quality == "HI_RES_LOSSLESS" || quality == "HI_RES"
     val lossy: Boolean get() = quality == "HIGH" || quality == "LOW"
@@ -75,7 +77,8 @@ data class TTrack(
             return TTrack(
                 id = id, title = title, artists = artists,
                 albumId = album?.optLong("id") ?: 0, album = album?.optString("title").orEmpty(),
-                albumArtist = album?.optJSONObject("artist")?.optString("name") ?: o.optJSONObject("artist")?.optString("name") ?: artists.firstOrNull().orEmpty(),
+                albumArtist = album?.let(::artistNames)?.takeIf { it.isNotEmpty() }?.joinToString("; ")
+                    ?: o.optJSONObject("artist")?.optString("name") ?: artists.firstOrNull().orEmpty(),
                 cover = album?.str("cover"), number = o.optInt("trackNumber"), disc = o.optInt("volumeNumber", 1),
                 durationSec = o.optInt("duration"), isrc = o.str("isrc"), quality = o.optString("audioQuality", "LOSSLESS"),
                 tags = mediaTags(o), year = o.str("streamStartDate")?.take(4)?.toIntOrNull(),
@@ -124,6 +127,36 @@ data class TMix(val id: String, val title: String, val subTitle: String, val ima
 
 class TSearch(val artists: List<TArtist>, val albums: List<TAlbum>, val tracks: List<TTrack>)
 
+/** Una variante entregada por Tidal. Cero indica que el dato técnico no se pudo confirmar. */
+data class TidalAudioFormat(
+    val quality: String, val codec: String, val sampleRate: Int, val bitDepth: Int, val averageKbps: Int,
+    val estimatedAverage: Boolean = false,
+) {
+    internal fun toJson() = JSONArray(listOf(quality, codec, sampleRate, bitDepth, averageKbps, estimatedAverage))
+
+    companion object {
+        internal fun fromJson(json: JSONArray) = TidalAudioFormat(
+            json.getString(0), json.getString(1), json.getInt(2), json.getInt(3), json.getInt(4), json.optBoolean(5),
+        )
+
+        /** Promedio de los bytes de la variante entregada, incluido el contenedor. */
+        internal fun averageKbps(bytes: Long, seconds: Double): Int =
+            if (bytes > 0 && seconds > 0 && seconds.isFinite()) (bytes * 0.008 / seconds).roundToInt() else 0
+    }
+}
+
+data class TidalStreamQuality(val requested: String, val actual: TidalAudioFormat?)
+
+/** El bloque STREAMINFO del FLAC directo cabe en la lectura de tamaño que ya hace el reproductor. */
+internal fun flacStreamInfo(head: ByteArray): Triple<Int, Int, Long>? {
+    if (head.size < 42 || String(head, 0, 4, Charsets.US_ASCII) != "fLaC" ||
+        head[4].toInt() and 0x7f != 0 || head[5] != 0.toByte() || head[6] != 0.toByte() || head[7] != 34.toByte()) return null
+    val info = java.nio.ByteBuffer.wrap(head, 18, 8).long
+    val rate = (info ushr 44).toInt()
+    val bits = ((info ushr 36).toInt() and 31) + 1
+    return Triple(rate, bits, info and 0xFFFFFFFFFL)
+}
+
 /** Lo que Tidal entrega para escuchar una pista. */
 sealed class TStream {
     abstract val bitDepth: Int
@@ -143,6 +176,20 @@ sealed class TStream {
         is Encrypted -> false
     }
 
+    internal val audioCodec: String get() {
+        val codec = when (this) {
+            is Direct -> codec
+            is Dash -> codec
+            is Encrypted -> ""
+        }.lowercase(java.util.Locale.ROOT)
+        return when {
+            codec == "flac" -> "FLAC"
+            codec == "alac" -> "ALAC"
+            codec == "aac" || codec.startsWith("mp4a.40.") -> "AAC"
+            else -> ""
+        }
+    }
+
     fun describe(): String = when (this) {
         is Direct -> "$quality directo $codec ${bitDepth}/${sampleRate}"
         is Dash -> "$quality DASH $codec ${bitDepth}/${sampleRate}"
@@ -152,20 +199,20 @@ sealed class TStream {
     companion object {
         fun from(o: JSONObject): TStream {
             val quality = o.optString("audioQuality")
-            val bits = o.optInt("bitDepth", 16)
-            val rate = o.optInt("sampleRate", 44100)
+            val bits = o.optInt("bitDepth").takeIf { it > 0 } ?: 0
+            val rate = o.optInt("sampleRate").takeIf { it > 0 } ?: 0
             val mime = o.optString("manifestMimeType")
             val manifest = String(Base64.getDecoder().decode(o.optString("manifest")))
             return when {
                 mime.contains("dash", true) ->
                     if (manifest.contains("ContentProtection")) Encrypted(bits, rate, quality)
-                    else Dash(manifest, Regex("codecs=\"([^\"]+)\"").find(manifest)?.groupValues?.get(1) ?: "flac", bits, rate, quality)
+                    else Dash(manifest, Regex("codecs=\"([^\"]+)\"").find(manifest)?.groupValues?.get(1).orEmpty(), bits, rate, quality)
                 else -> {
                     val m = JSONObject(manifest)
                     val enc = m.optString("encryptionType", "NONE")
                     val url = m.optJSONArray("urls")?.optString(0).orEmpty()
                     if (enc != "NONE" || url.isEmpty()) Encrypted(bits, rate, quality)
-                    else Direct(url, m.optString("codecs", "flac"), bits, rate, quality)
+                    else Direct(url, m.optString("codecs"), bits, rate, quality)
                 }
             }
         }

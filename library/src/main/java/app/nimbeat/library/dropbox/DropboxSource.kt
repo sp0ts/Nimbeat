@@ -47,6 +47,7 @@ class DropboxSource(
         } catch (e: DropboxAuthException) {
             throw Scanner.SourceFailure(RECONNECT, e)
         } catch (e: IOException) {
+            if (e !is DropboxApiException) throw connectionLost(e)
             throw Scanner.SourceFailure(tr("No se pudo listar Dropbox: ${e.message}", "Couldn't list Dropbox: ${e.message}"), e)
         }
         save(state)
@@ -132,8 +133,11 @@ class DropboxSource(
     } catch (e: DropboxApiException) {
         if (e.status == 409) throw e else throw Scanner.SourceFailure(tr("Dropbox respondió ${e.status}: ${e.summary}", "Dropbox answered ${e.status}: ${e.summary}"), e)
     } catch (e: IOException) {
-        throw Scanner.SourceFailure(tr("Se cortó la conexión con Dropbox: ${e.message}", "The connection to Dropbox dropped: ${e.message}"), e)
+        throw connectionLost(e)
     }
+
+    private fun connectionLost(e: IOException) = Scanner.SourceFailure(
+        tr("Se cortó la conexión con Dropbox. Actualiza para reintentar.", "The connection to Dropbox dropped. Refresh to try again."), e)
 
     // ------------------------------------------------------------ listado guardado
 

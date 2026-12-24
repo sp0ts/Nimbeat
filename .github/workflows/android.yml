@@ -70,6 +70,23 @@ jobs:
       - name: Pruebas de la biblioteca y de la interfaz (etiquetas, escaneo, Dropbox, pantallas)
         run: ./gradlew :library:testDebugUnitTest :app:testDebugUnitTest --continue --console=plain
 
+      # Las pantallas en claro, oscuro y tableta, para compararlas con docs/rediseno/fidelidad/referencias (paso 1 del
+      # rediseño). Un paso que no se puede capturar pone la prueba en rojo. El desenfoque no sale: se revisa en el teléfono.
+      - name: Capturas de fidelidad
+        # También si falló una prueba: así una sola corrida muestra los dos problemas. La corrida queda en rojo igual.
+        if: ${{ !cancelled() }}
+        env:
+          NIMBEAT_SHOTS: "1"
+        run: ./gradlew :app:testDebugUnitTest --tests '*FidelityShotsTest*' --console=plain
+
+      - name: Subir capturas de fidelidad
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-fidelidad
+          path: app/build/fidelity
+          if-no-files-found: warn
+
       - name: Subir reportes de pruebas
         if: failure()
         uses: actions/upload-artifact@v4

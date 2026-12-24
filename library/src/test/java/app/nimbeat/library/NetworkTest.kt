@@ -102,6 +102,19 @@ class NetworkTest {
             album = "Signos", durationMs = 200_000, sourceId = id, location = inst[0].location))
         assertTrue(lyric.toString(), (lyric as app.nimbeat.library.lyrics.LyricsState.Shown).raw.contains("Tengo un gato"))
 
+        // Sus canciones que también están en otra fuente, sin contar las que fallaron.
+        val other = library.dao.insertSource(app.nimbeat.library.db.SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "x"))
+        library.dao.insertInstance(inst[0].copy(id = 0, sourceId = other, location = "copia"))
+        assertEquals(1, library.dao.copiedElsewhere(id).first())
+        library.dao.updateSource(library.dao.source(other)!!.copy(lastError = "sin permiso"))
+        assertEquals(0, library.dao.copiedElsewhere(id).first())
+
+        // Probar la conexión usa la clave guardada y no cambia nada.
+        library.testConnection(id)
+        library.network.saveSecret(id, "otra", null)
+        try { library.testConnection(id); org.junit.Assert.fail() } catch (e: app.nimbeat.library.net.NetAuthException) { }
+        assertEquals(null, library.dao.source(id)!!.lastError)
+
         library.remove(id).join()
         assertEquals(null, credentials.get("net.$id"))
     }

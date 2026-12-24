@@ -4,18 +4,26 @@ import androidx.test.core.app.ApplicationProvider
 import app.nimbeat.library.db.PlaylistOrigin
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.TidalChangeEntity
 import app.nimbeat.library.scan.LibrarySource
 import app.nimbeat.library.scan.Listing
+import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
+import app.nimbeat.library.tidal.DeviceLogin
+import app.nimbeat.library.tidal.PkceLogin
 import app.nimbeat.library.tidal.TAlbum
 import app.nimbeat.library.tidal.TStream
 import app.nimbeat.library.tidal.TTrack
+import app.nimbeat.library.tidal.TidalApi
+import app.nimbeat.library.tidal.TidalException
 import app.nimbeat.library.tidal.TidalKeys
 import app.nimbeat.library.tidal.TidalMedia
 import app.nimbeat.library.tidal.TidalQuality
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -41,6 +49,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Tidal (D-132) contra un servidor simulado: login con código, sincronización, me gusta en las dos direcciones y DASH. */
@@ -48,8 +57,22 @@ import java.util.concurrent.TimeUnit
 class TidalTest {
     private lateinit var server: MockWebServer
     private val requests = ConcurrentLinkedQueue<RecordedRequest>()
+    @Volatile private var userId = 7L
     @Volatile private var favTracks = listOf(1L)
     @Volatile private var playlistUpdated = "2026-01-01"
+    @Volatile private var playlistTracks = listOf(2L, 1L)
+    @Volatile private var incompletePlaylist = false
+    @Volatile private var albumStatus = 200
+    @Volatile private var albumItemsStatus = 404
+    @Volatile private var collectionStatuses = emptyMap<String, Int>()
+    @Volatile private var combinedPlaylists: List<JSONObject>? = null
+    @Volatile private var includeSecondAlbum = false
+    @Volatile private var signosArtists = emptyList<String>()
+    @Volatile private var unavailableFavoriteTracks = emptySet<Long>()
+    @Volatile private var unreadFavoriteTitles = emptyList<String>()
+    /** Lo que anuncian las fichas y los totales de más: canciones que Tidal cuenta y ya no entrega. */
+    @Volatile private var missingFavorites = 0
+    @Volatile private var missingInAlbum = 0
 
     private fun track(id: Long, title: String, album: Long, albumTitle: String, n: Int, isrc: String, quality: String = "HI_RES_LOSSLESS") =
         JSONObject().put("id", id).put("title", title).put("trackNumber", n).put("volumeNumber", 1).put("duration", 200)
@@ -67,8 +90,16 @@ class TidalTest {
         51L to track(51, "Ella usó mi cabeza", 200, "Sueño Stereo", 2, "ARF019500002"),
     )
 
-    private fun page(items: List<JSONObject>) = JSONObject().put("items", JSONArray(items)).put("totalNumberOfItems", items.size).toString()
+    private fun page(items: List<JSONObject>, missing: Int = 0) =
+        JSONObject().put("items", JSONArray(items)).put("limit", 100).put("totalNumberOfItems", items.size + missing).toString()
     private fun ok(body: String) = MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+
+    private fun playlist(id: String) = JSONObject().put("uuid", id).put("title", "Viaje $id")
+        .put("lastUpdated", playlistUpdated).put("numberOfTracks", playlistTracks.size)
+
+    private fun favoriteAlbum(id: Long, title: String, count: Int) = JSONObject().put("item", JSONObject()
+        .put("id", id).put("title", title).put("numberOfTracks", count)
+        .put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo"))))
 
     @Before fun setUp() {
         server = MockWebServer()
@@ -76,24 +107,62 @@ class TidalTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
                 val path = request.requestUrl!!.encodedPath
+                collectionStatuses[path]?.let { return MockResponse().setResponseCode(it) }
                 return when {
                     path.endsWith("/auth/device_authorization") -> ok(JSONObject().put("deviceCode", "dc").put("userCode", "ABCDE")
                         .put("verificationUriComplete", "link.tidal.com/ABCDE").put("expiresIn", 60).put("interval", 1).toString())
                     path.endsWith("/auth/token") -> ok(JSONObject().put("access_token", "tok").put("refresh_token", "ref")
                         .put("token_type", "Bearer").put("expires_in", 3600).toString())
-                    path.endsWith("/v1/sessions") -> ok(JSONObject().put("userId", 7).put("countryCode", "CL").put("sessionId", "s").toString())
-                    path.endsWith("/favorites/tracks") && request.method == "GET" ->
-                        ok(page(favTracks.map { JSONObject().put("item", tracks.getValue(it)) }))
+                    path.endsWith("/v1/sessions") -> ok(JSONObject().put("userId", userId).put("countryCode", "CL").put("sessionId", "s").toString())
+                    path.endsWith("/favorites/tracks") && request.method == "GET" -> {
+                        val favorites = favTracks.map { id ->
+                            val track = JSONObject(tracks.getValue(id).toString())
+                            if (id in unavailableFavoriteTracks) track.put("allowStreaming", false)
+                            JSONObject().put("item", track)
+                        }
+                        val unread = unreadFavoriteTitles.map { JSONObject().put("item", JSONObject().put("title", it)) }
+                        ok(page(favorites + unread, missingFavorites))
+                    }
                     path.endsWith("/favorites/tracks") && request.method == "POST" -> ok("{}")
                     path.contains("/favorites/tracks/") && request.method == "DELETE" -> ok("")
-                    path.endsWith("/favorites/albums") -> ok(page(listOf(JSONObject().put("item", JSONObject().put("id", 100)
-                        .put("title", "Doble Vida").put("numberOfTracks", 2).put("artists", JSONArray().put(JSONObject().put("name", "Soda Stereo")))))))
-                    path.endsWith("/favorites/artists") || path.endsWith("/favorites/playlists") -> ok(page(emptyList()))
-                    path.endsWith("/users/7/playlists") -> ok(page(listOf(JSONObject().put("uuid", "p1").put("title", "Viaje")
-                        .put("lastUpdated", playlistUpdated).put("numberOfTracks", 2))))
-                    path.endsWith("/playlists/p1/items") -> ok(page(listOf(2L, 1L).map { JSONObject().put("type", "track").put("item", tracks.getValue(it)) }))
-                    path.endsWith("/albums/100/tracks") -> ok(page(listOf(tracks.getValue(31), tracks.getValue(32))))
+                    path.endsWith("/favorites/albums") -> ok(page(buildList {
+                        add(favoriteAlbum(100, "Doble Vida", 2 + missingInAlbum))
+                        if (includeSecondAlbum) add(favoriteAlbum(300, "Sueño Stereo", 1))
+                    }))
+                    path.endsWith("/v1/albums/10") && signosArtists.isNotEmpty() -> ok(JSONObject().put("id", 10).put("title", "Signos")
+                        .put("artists", JSONArray(signosArtists.map { JSONObject().put("name", it) })).toString())
+                    path.endsWith("/favorites/artists") -> ok(page(listOf(JSONObject().put("item", JSONObject().put("id", 15).put("name", "Soda Stereo")))))
+                    path.endsWith("/favorites/playlists") -> ok(page(emptyList()))
+                    path.endsWith("/users/7/playlists") -> ok(page(listOf(playlist("p1").put("title", "Viaje"))))
+                    path.endsWith("/users/8/playlists") -> ok(page(emptyList()))
+                    path.endsWith("/users/7/playlistsAndFavoritePlaylists") -> {
+                        val playlists = combinedPlaylists ?: return MockResponse().setResponseCode(404)
+                        val limit = request.requestUrl!!.queryParameter("limit")!!.toInt()
+                        val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+                        val items = playlists.drop(offset).take(limit).map { JSONObject().put("playlist", it) }
+                        ok(JSONObject().put("items", JSONArray(items)).put("offset", offset)
+                            .put("limit", limit).put("totalNumberOfItems", playlists.size).toString())
+                    }
+                    path.endsWith("/playlists/p1/items") && incompletePlaylist -> ok(JSONObject().put("items", JSONArray()
+                        .put(JSONObject().put("type", "track").put("item", tracks.getValue(1)))
+                        .put(JSONObject().put("type", "video"))).toString())
+                    path.endsWith("/playlists/p1/items") || path.endsWith("/playlists/p2/items") ->
+                        ok(page(playlistTracks.map { JSONObject().put("type", "track").put("item", tracks.getValue(it)) }))
+                    path.endsWith("/albums/100/tracks") -> ok(page(listOf(tracks.getValue(31), tracks.getValue(32)), missingInAlbum)).setResponseCode(albumStatus)
+                    path.endsWith("/albums/100/items") -> ok(page(listOf(
+                        JSONObject().put("type", "Track").put("item", tracks.getValue(31)),
+                        JSONObject().put("type", "track").put("item", tracks.getValue(32)),
+                        JSONObject().put("type", "Video").put("item", tracks.getValue(51)),
+                    ))).setResponseCode(albumItemsStatus)
+                    path.endsWith("/tracks/31/playbackinfopostpaywall") -> {
+                        val quality = request.requestUrl!!.queryParameter("audioquality")
+                        val dash = quality == TidalQuality.HI_RES
+                        val body = if (dash) fixture("out.mpd") else """{"urls":["https://example.test/song.flac"],"codecs":"flac"}""".toByteArray()
+                        ok(JSONObject().put("audioQuality", quality).put("manifestMimeType", if (dash) "application/dash+xml" else "application/vnd.tidal.bts")
+                            .put("manifest", java.util.Base64.getEncoder().encodeToString(body)).toString())
+                    }
                     path.endsWith("/albums/200/tracks") -> ok(page(listOf(tracks.getValue(51))))
+                    path.endsWith("/albums/300/tracks") -> ok(page(listOf(tracks.getValue(41))))
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -102,6 +171,169 @@ class TidalTest {
     }
 
     @After fun tearDown() = server.shutdown()
+
+    @Test fun loginMethodsRequireTheirOwnCompletePair() {
+        val pairs = listOf("" to "", "id" to " ", "\t" to "secret", "id" to "secret")
+        for (device in pairs) for (web in pairs) {
+            val keys = TidalKeys(device.first, device.second, web.first, web.second)
+            assertEquals(device == pairs.last(), keys.deviceAvailable)
+            assertEquals(web == pairs.last(), keys.pkceAvailable)
+            assertEquals(device == pairs.last() || web == pairs.last(), keys.available)
+            assertFalse(keys.toString().contains("secret"))
+        }
+    }
+
+    @Test fun unavailableMethodsMakeNoRequests() = runBlocking {
+        val http = OkHttpClient()
+        fun api(keys: TidalKeys) = TidalApi(http, keys, MemoryCredentials(),
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val webOnly = api(TidalKeys("dev", "", "web", "secret"))
+        val deviceOnly = api(TidalKeys("dev", "secret", "web", " "))
+        assertTrue(runCatching { webOnly.startDeviceLogin() }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching { webOnly.awaitDeviceLogin(DeviceLogin("d", "u", "", 30, 1)) }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching { deviceOnly.startPkceLogin() }.exceptionOrNull() is TidalException)
+        assertTrue(runCatching {
+            deviceOnly.finishPkceLogin(PkceLogin("", "verifier", "key"), TidalApi.PKCE_REDIRECT + "?code=abc")
+        }.exceptionOrNull() is TidalException)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun pkceChecksExactReturnBeforeExchangingCode() = runBlocking {
+        val api = TidalApi(OkHttpClient(), TidalKeys("", "", "web", "secret"), MemoryCredentials(),
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val login = api.startPkceLogin()
+        val url = TidalApi.PKCE_REDIRECT
+        for (invalid in listOf(
+            url.replace("https:", "http:"), url.replace(".com", ".com.invalid"), url.replace(".com", ".com:444"),
+            url.replace("tidal.com", "user@tidal.com"), url + "more", url + "/", url + "/../auth",
+        )) {
+            assertFalse(TidalApi.isPkceRedirect("$invalid?code=abc"))
+            assertTrue(runCatching { api.finishPkceLogin(login, "$invalid?code=abc") }.exceptionOrNull() is TidalException)
+        }
+        for (query in listOf("code=", "code=a&code=b", "error=access_denied", "error=access_denied&code=a", "code=a#fragment")) {
+            assertTrue(runCatching { api.finishPkceLogin(login, "$url?$query") }.exceptionOrNull() is TidalException)
+        }
+        assertEquals(0, server.requestCount)
+        assertNull(api.session.value)
+        assertTrue(api.finishPkceLogin(login, "$url?code=abc").pkce)
+        val form = requests.first().body.readUtf8()
+        assertTrue(form.contains("code_verifier=" + login.verifier))
+        assertTrue(form.contains("client_id=web"))
+    }
+
+    @Test fun restoreAndRefreshUseOnlyTheOriginalLoginMethod() = runBlocking {
+        val http = OkHttpClient()
+        val device = TidalKeys("dev", "devsecret", "", "")
+        val web = TidalKeys("", "", "web", "websecret")
+        for (keys in listOf(device, web)) {
+            val credentials = MemoryCredentials()
+            fun api(config: TidalKeys) = TidalApi(http, config, credentials,
+                apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+            val login = api(keys)
+            val session = if (keys.pkceAvailable) login.finishPkceLogin(login.startPkceLogin(), TidalApi.PKCE_REDIRECT + "?code=x")
+                else login.awaitDeviceLogin(login.startDeviceLogin())
+            credentials.put(TidalApi.SESSION, session.copy(expiresAt = 0, refreshToken = "old").toJson())
+            assertNull(api(if (keys.pkceAvailable) device else web).session.value)
+            val restored = api(keys)
+            requests.clear()
+            restored.favoriteTracks()
+            val refresh = requests.first().body.readUtf8()
+            assertTrue(refresh.contains("grant_type=refresh_token"))
+            assertTrue(refresh.contains("refresh_token=old"))
+            assertTrue(refresh.contains("client_id=" + if (keys.pkceAvailable) "web" else "dev"))
+            assertTrue(refresh.contains("client_secret=" + if (keys.pkceAvailable) "websecret" else "devsecret"))
+            assertEquals("ref", api(keys).session.value?.refreshToken)
+            restored.logout()
+            assertNull(api(keys).session.value)
+            assertNull(credentials.get(TidalApi.SESSION))
+        }
+    }
+
+    @Test fun cancellingPendingDeviceLoginDoesNotSaveSession() = runBlocking {
+        val credentials = MemoryCredentials()
+        val api = TidalApi(OkHttpClient(), TidalKeys("dev", "secret", "", ""), credentials,
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        val login = api.startDeviceLogin()
+        server.takeRequest(5, TimeUnit.SECONDS)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = ok("""{"error":"authorization_pending"}""").setResponseCode(400)
+        }
+        val pending = launch(Dispatchers.IO) { api.awaitDeviceLogin(login) }
+        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        pending.cancelAndJoin()
+        assertTrue(pending.isCancelled)
+        assertNull(credentials.get(TidalApi.SESSION))
+        assertNull(api.session.value)
+    }
+
+    @Test fun partialPagesNeverCountAsConfirmedRemovals() = runBlocking {
+        val api = TidalApi(OkHttpClient(), TidalKeys("dev", "secret", "", ""), MemoryCredentials(),
+            apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+        api.awaitDeviceLogin(api.startDeviceLogin())
+        // Lo que falta no impide usar lo leído, pero la lista queda marcada como incompleta.
+        for ((body, size) in listOf("""{"items":[],"totalNumberOfItems":1}""" to 0, """{"items":[null]}""" to 0,
+            """{"items":[{}]}""" to 0, """{"items":[{"id":1},null]}""" to 1, """{"items":[{"id":1}],"totalNumberOfItems":2}""" to 1,
+            """{"items":[{"id":1}],"limit":100,"totalNumberOfItems":2}""" to 1)) {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = ok(body)
+            }
+            for (list in listOf(api.albumTracks(100), api.artistAlbums(15, 60))) {
+                assertEquals(body, size, list.size)
+                assertFalse(body, list.complete)
+            }
+        }
+        for (body in listOf("""{"items":[{"id":1}]}""", """{"items":[{"id":1}],"totalNumberOfItems":1}""", """{"items":[]}""")) {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = ok(body)
+            }
+            assertTrue(body, api.albumTracks(100).complete)
+        }
+        // Una respuesta que no es una lista sí es un error.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = ok("{}")
+        }
+        assertTrue(runCatching { api.albumTracks(100) }.exceptionOrNull() is TidalException)
+        // Tidal quita canciones de una página sin acortar el total: se avanza por su límite y no se repite ni se salta nada.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+                val items = JSONArray()
+                for (id in offset + 1..minOf(offset + 100, 150)) if (id != 50) items.put(JSONObject().put("id", id))
+                return ok(JSONObject().put("limit", 100).put("offset", offset).put("totalNumberOfItems", 150).put("items", items).toString())
+            }
+        }
+        val filtered = api.albumTracks(100)
+        assertEquals((1L..150L).filter { it != 50L }, filtered.map { it.id })
+        assertFalse(filtered.complete)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+                val json = JSONObject().put("totalNumberOfItems", 10_001).put("offset", offset)
+                val items = JSONArray()
+                for (id in offset + 1..minOf(offset + 100, 10_001)) items.put(JSONObject().put("id", id))
+                return ok(json.put("items", items).toString())
+            }
+        }
+        assertEquals(10_001L, api.albumTracks(100).last().id)
+        assertEquals(60, api.artistAlbums(15, 60).size)
+    }
+
+    @Test fun looseTracksTakeEveryArtistFromTheirAlbum() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            signosArtists = listOf("Soda Stereo", "Andrea Álvarez", "Gustavo Cerati")
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            tidal.sync()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            assertEquals(signosArtists.joinToString("; "), library.dao.instance(sid, "1")!!.albumArtist)
+            // La ficha se lee una sola vez.
+            assertEquals(1, requests.count { it.requestUrl!!.encodedPath.endsWith("/v1/albums/10") })
+        } finally { library.db.close() }
+    }
 
     @Test fun loginSyncAndLikesBothWays() = runBlocking(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -142,7 +374,9 @@ class TidalTest {
             val profugos = library.dao.trackOf(sid, "2")!!
             assertEquals(2, library.dao.instancesOf(profugos).size)
             assertEquals("content://x/a.flac", library.playablesOf(listOf(profugos)).single().uri)
-            assertTrue(library.playablesOf(listOf(persiana)).single().uri.startsWith("tidal://$sid/1"))
+            val mixed = library.playablesOf(listOf(persiana, profugos))
+            assertTrue(mixed.first().uri.startsWith("tidal://$sid/1"))
+            assertEquals("content://x/a.flac", mixed[1].uri)
 
             // D-147: reglas de copia. Prófugos está en el teléfono (FLAC 16/44,1) y en Tidal (calidad CD).
             library.onlineCheck = { true }   // Robolectric no informa red
@@ -215,11 +449,308 @@ class TidalTest {
             assertTrue(log.any { it.outbound && it.on && it.ref == "32" && !it.pending })
             assertEquals(1, tidal.state.value.tracks)
 
+            // La caché tiene una pista y la red devuelve la otra más un video, sin total. Faltan canciones en ambas.
+            val cachedPlaylist = File(context.filesDir, "tidal/playlists/p1.json")
+            val partial = JSONArray().put(tracks.getValue(2)).toString()
+            cachedPlaylist.writeText(partial)
+            incompletePlaylist = true
+            tidal.sync()
+            assertNull(tidal.state.value.error)
+            assertEquals(partial, cachedPlaylist.readText())
+            assertEquals(persiana, library.dao.trackOf(sid, "1"))
+            assertEquals(profugos, library.dao.trackOf(sid, "2"))
+            assertEquals(2, library.dao.playlistItemEntities(mirror.id).size)
+            incompletePlaylist = false
+            tidal.sync()
+            assertNull(tidal.state.value.error)
+            assertEquals(2, JSONArray(cachedPlaylist.readText()).length())
+
+            // Sin caché de álbum, un fallo se salta solo el álbum: sus canciones quedan y lo demás se sincroniza.
+            assertTrue(File(context.filesDir, "tidal/albums/100.json").delete())
+            playlistUpdated = "2026-01-02"
+            playlistTracks = listOf(1L)
+            val previous = tidal.favorites.value
+            assertEquals(setOf(15L), previous.artists)
+            for (status in listOf(429, 500)) {
+                albumStatus = status
+                tidal.sync()
+                assertNull(tidal.state.value.error)
+                assertTrue(library.scans.value[sid]!!.detail.contains("1 sin leer completo"))
+                assertEquals(previous, tidal.favorites.value)
+                assertNotNull(library.dao.trackOf(sid, "31"))
+                // La playlist sí se leyó entera: su baja está confirmada.
+                assertEquals(phone, library.dao.instancesOf(profugos).single().sourceId)
+                assertEquals(1, library.dao.playlistItemEntities(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id).size)
+            }
+            playlistUpdated = "2026-01-03"
+            playlistTracks = listOf(2L, 1L)
+            tidal.sync()
+            assertEquals(2, library.dao.instancesOf(profugos).size)
+            playlistUpdated = "2026-01-04"
+            playlistTracks = listOf(1L)
+            // Cancelar mientras se espera el álbum no debe confirmar la baja pendiente.
+            albumStatus = 200
+            val dispatcher = server.dispatcher
+            val reading = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl!!.encodedPath.endsWith("/albums/100/tracks")) {
+                        reading.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                    }
+                    return dispatcher.dispatch(request)
+                }
+            }
+            val pending = launch(Dispatchers.IO) { tidal.sync() }
+            try {
+                assertTrue(reading.await(5, TimeUnit.SECONDS))
+                pending.cancel()
+            } finally {
+                release.countDown()
+                pending.join()
+                server.dispatcher = dispatcher
+            }
+            assertEquals(ScanState.Phase.CANCELLED, library.scans.value[sid]?.phase)
+            assertEquals(2, library.dao.instancesOf(profugos).size)
+            assertEquals(previous, tidal.favorites.value)
+            repeat(2) { tidal.sync() }
+            assertNull(tidal.state.value.error)
+            assertEquals(phone, library.dao.instancesOf(profugos).single().sourceId)
+            assertNull(library.dao.trackOf(sid, "2"))
+            assertEquals(1, library.dao.playlistItemEntities(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id).size)
+
             // Quitar Tidal: sale lo que solo estaba en Tidal; la copia del teléfono queda.
             library.remove(sid).join()
             assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).isEmpty())
             assertEquals(1, library.dao.instancesOf(profugos).size)
             assertFalse(tidal.state.first { !it.connected }.connected)
+        } finally {
+            library.db.close()
+        }
+    }
+
+    @Test fun missingAlbumRoutesKeepSyncingAndRetryWithoutOverwritingTheCache() = runBlocking(Dispatchers.IO) {
+        albumStatus = 404
+        includeSecondAlbum = true
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            fun ids() = library.dao.sourceInstances(sid).map { it.location }.toSet()
+            assertEquals(setOf("1", "2", "41"), ids())
+            assertEquals(setOf(100L, 300L), tidal.favorites.value.albums)
+            assertNull(tidal.state.value.error)
+            assertEquals(ScanState.Phase.DONE, library.scans.value.getValue(sid).phase)
+            assertTrue(library.scans.value.getValue(sid).detail.contains("álbum Doble Vida (HTTP 404)"))
+            assertTrue(tidal.diagnostics.value.any { it.contains("GET albums/100/items → 404") })
+            assertEquals("Doble Vida", tidal.state.value.syncIssues.single().name)
+            assertEquals("Álbum", tidal.state.value.syncIssues.single().kind)
+
+            albumItemsStatus = 200
+            tidal.sync()
+            assertEquals(setOf("1", "2", "31", "32", "41"), ids())
+            assertFalse(library.scans.value.getValue(sid).detail.contains("sin leer completo"))
+            assertTrue(tidal.state.value.syncIssues.isEmpty())
+            val cache = File(context.filesDir, "tidal/albums/100.json")
+            val cached = cache.readText()
+
+            // Fuerza releer el álbum. El 404 de ambas rutas conserva sus pistas y el archivo previo.
+            assertTrue(cache.setLastModified(1L))
+            missingInAlbum = 1
+            albumItemsStatus = 404
+            favTracks = listOf(51L)
+            tidal.sync()
+            assertEquals(setOf("1", "2", "31", "32", "41", "51"), ids())
+            assertEquals(cached, cache.readText())
+            assertEquals(setOf(51L), tidal.favorites.value.tracks)
+            assertTrue(library.scans.value.getValue(sid).detail.contains("álbum Doble Vida (HTTP 404)"))
+            tidal.logout()
+            assertTrue(tidal.state.value.syncIssues.isEmpty())
+        } finally {
+            library.db.close()
+        }
+    }
+
+    @Test fun missingCollectionReadsAreIsolatedAndRecover() = runBlocking(Dispatchers.IO) {
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials(),
+            tidalKeys = TidalKeys("dev", "devsecret", "", ""), tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            val lastCompleteScan = library.dao.source(sid)!!.lastScanAt
+            val initialFavorites = tidal.favorites.value
+            val initialTracks = library.dao.sourceInstances(sid).map { it.location }.toSet()
+            val mirrorId = library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id
+            val sections = mapOf(
+                "favorites/tracks" to "canciones con me gusta",
+                "favorites/albums" to "álbumes con me gusta",
+                "favorites/artists" to "artistas que sigues",
+                "playlists" to "playlists propias",
+                "favorites/playlists" to "playlists favoritas",
+            )
+            for ((route, name) in sections) {
+                val path = "/v1/users/7/$route"
+                collectionStatuses = mapOf(path to 404)
+                requests.clear()
+                tidal.sync()
+                assertNull(tidal.state.value.error)
+                assertEquals(ScanState.Phase.DONE, library.scans.value.getValue(sid).phase)
+                assertTrue(library.scans.value.getValue(sid).detail.contains("$name (HTTP 404)"))
+                assertEquals(lastCompleteScan, library.dao.source(sid)!!.lastScanAt)
+                assertEquals(initialFavorites, tidal.favorites.value)
+                assertEquals(initialTracks, library.dao.sourceInstances(sid).map { it.location }.toSet())
+                assertEquals(mirrorId, library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id)
+                val reads = requests.map { it.requestUrl!!.encodedPath }
+                assertTrue(sections.keys.all { "/v1/users/7/$it" in reads })
+            }
+            assertTrue(tidal.diagnostics.value.none { it.contains("users/7/") })
+
+            for (code in listOf(429, 403)) {
+                collectionStatuses = mapOf("/v1/users/7/favorites/tracks" to code)
+                requests.clear()
+                tidal.sync()
+                assertEquals(listOf("/v1/users/7/favorites/tracks"), requests.map { it.requestUrl!!.encodedPath })
+                assertEquals(ScanState.Phase.ERROR, library.scans.value.getValue(sid).phase)
+                assertTrue(tidal.state.value.error.orEmpty().contains("HTTP $code"))
+                assertEquals(initialFavorites, tidal.favorites.value)
+            }
+
+            collectionStatuses = emptyMap()
+            unavailableFavoriteTracks = setOf(41L)
+            unreadFavoriteTitles = listOf("Otra canción", "Otra canción")
+            favTracks = listOf(1L, 41L)
+            tidal.sync()
+            assertEquals(2, tidal.state.value.syncIssues.count { it.name == "Otra canción" && it.kind == "Canción" })
+            assertEquals("Tidal indica que no está disponible", tidal.state.value.syncIssues.single { it.name == "Zoom" }.reason)
+            assertEquals(setOf(1L, 41L), tidal.favorites.value.tracks)
+            assertNull(library.dao.trackOf(sid, "41"))
+
+            unavailableFavoriteTracks = emptySet()
+            unreadFavoriteTitles = emptyList()
+            tidal.sync()
+            assertNull(tidal.state.value.error)
+            assertFalse(library.scans.value.getValue(sid).detail.contains("sin leer completo"))
+            assertTrue(tidal.state.value.syncIssues.isEmpty())
+            assertTrue(library.dao.likedFlow(library.dao.trackOf(sid, "41")!!).first())
+        } finally {
+            library.db.close()
+        }
+    }
+
+    @Test fun incompleteSyncKeepsTheSameAccountButNeverReusesAnotherAccountsData() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            suspend fun connect() {
+                tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+                tidal.syncNow()?.join()
+            }
+            fun source() = library.dao.sources().single { it.kind == SourceKind.TIDAL }
+            val local = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://local"))
+            val localPlaylist = library.playlists.create("Local", emptyList())
+            connect()
+            val initialSource = source()
+            val initialFavorites = tidal.favorites.value
+            val mirrorId = library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id
+
+            collectionStatuses = mapOf("/v1/users/7/favorites/tracks" to 404)
+            connect()
+            assertEquals(initialSource.id, source().id)
+            assertEquals(initialFavorites, tidal.favorites.value)
+            assertEquals(mirrorId, library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id)
+
+            library.dao.insertTidalChange(TidalChangeEntity(at = System.currentTimeMillis(), outbound = true,
+                kind = "tracks", ref = "1", title = "Persiana Americana", on = false, pending = true))
+            val oldPlaylistCache = File(context.filesDir, "tidal/playlists/p1.json")
+            assertTrue(oldPlaylistCache.isFile)
+            collectionStatuses = mapOf("/v1/users/8/favorites/tracks" to 404, "/v1/users/8/favorites/albums" to 404,
+                "/v1/users/8/favorites/playlists" to 404)
+            userId = 8
+            requests.clear()
+            connect()
+
+            assertEquals("8", source().account)
+            assertFalse(initialSource.id == source().id)
+            assertTrue(tidal.favorites.value.tracks.isEmpty())
+            assertTrue(tidal.favorites.value.albums.isEmpty())
+            assertTrue(library.dao.sourceInstances(source().id).isEmpty())
+            assertTrue(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).isEmpty())
+            assertTrue(library.dao.pendingTidalChanges().isEmpty())
+            assertTrue(requests.none { it.method != "GET" && it.requestUrl!!.encodedPath.startsWith("/v1/users/") })
+            assertFalse(oldPlaylistCache.exists())
+            assertNotNull(library.dao.source(local))
+            assertNotNull(library.dao.playlist(localPlaylist))
+        } finally {
+            library.db.close()
+        }
+    }
+
+    @Test fun combinedPlaylistsRecoverAMissingRouteAndKeepTheIndividualResults() = runBlocking(Dispatchers.IO) {
+        collectionStatuses = mapOf("/v1/users/7/favorites/playlists" to 404)
+        combinedPlaylists = listOf(playlist("p2"), playlist("p2"))
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials(),
+            tidalKeys = TidalKeys("dev", "devsecret", "", ""), tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            assertEquals(listOf("p1", "p2"), library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).map { it.originRef }.sorted())
+            assertFalse(library.scans.value.getValue(sid).detail.contains("sin leer completo"))
+
+            requests.clear()
+            combinedPlaylists = (1..51).map { playlist("p$it") }
+            val listings = tidal.api!!.playlistsAndFavorites()
+            assertTrue(listings.complete)
+            assertEquals((1..51).map { "p$it" }, listings.map { it.uuid })
+            assertEquals(listOf("0", "50"), requests.map { it.requestUrl!!.queryParameter("offset") })
+            assertTrue(requests.all { it.requestUrl!!.queryParameter("limit") == "50" })
+        } finally {
+            library.db.close()
+        }
+    }
+
+    /** Tidal cuenta canciones que ya no entrega: la primera sincronización agrega el resto y las siguientes no quitan nada. */
+    @Test fun unavailableTracksDoNotBlockSync() = runBlocking(Dispatchers.IO) {
+        missingFavorites = 1
+        missingInAlbum = 1
+        incompletePlaylist = true
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            tidal.sync()
+            assertNull(tidal.state.value.error)
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            fun ids() = library.dao.sourceInstances(sid).map { it.location }.toSet()
+            assertEquals(setOf("1", "31", "32"), ids())
+            assertEquals(1, library.dao.playlistItemEntities(library.dao.playlistsByOrigin(PlaylistOrigin.TIDAL_SYNC).single().id).size)
+
+            // Un me gusta que falta en una lista incompleta no se da por quitado.
+            favTracks = listOf(2L)
+            tidal.sync()
+            assertEquals(setOf("1", "2", "31", "32"), ids())
+            assertEquals(setOf(1L, 2L), tidal.favorites.value.tracks)
+            assertTrue(library.dao.likedFlow(library.dao.trackOf(sid, "1")!!).first())
+
+            // Con las listas enteras se vuelve a confiar en lo que dicen.
+            missingFavorites = 0
+            incompletePlaylist = false
+            playlistTracks = listOf(2L)
+            tidal.sync()
+            assertEquals(setOf("2", "31", "32"), ids())
+            assertEquals(setOf(2L), tidal.favorites.value.tracks)
         } finally {
             library.db.close()
         }
@@ -285,6 +816,26 @@ class TidalTest {
             assertEquals(0, library.dao.mqaPendingCount())
         } finally {
             library.db.close()
+        }
+    }
+
+    @Test fun playbackRequestsFullTrackForBothMethods() = runBlocking {
+        for (web in listOf(false, true)) {
+            val api = TidalApi(OkHttpClient(), TidalKeys("dev", "secret", "web", "secret"), MemoryCredentials(),
+                apiBase = server.url("/v1/").toString(), authBase = server.url("/auth/").toString())
+            if (web) api.finishPkceLogin(api.startPkceLogin(), TidalApi.PKCE_REDIRECT + "?code=x")
+            else api.awaitDeviceLogin(api.startDeviceLogin())
+            val stream = api.playback(31, TidalQuality.HI_RES)
+            val request = requests.last()
+            assertEquals("Bearer tok", request.getHeader("Authorization"))
+            val url = request.requestUrl!!
+            assertEquals("/v1/tracks/31/playbackinfopostpaywall", url.encodedPath)
+            assertEquals("FULL", url.queryParameter("assetpresentation"))
+            assertEquals("STREAM", url.queryParameter("playbackmode"))
+            val quality = if (web) TidalQuality.HI_RES else TidalQuality.LOSSLESS
+            assertEquals(quality, url.queryParameter("audioquality"))
+            assertEquals(quality, stream.quality)
+            assertTrue(stream.lossless)
         }
     }
 
@@ -360,6 +911,59 @@ class TidalTest {
 
     @Test fun dashWithSegmentIndex() = checkDash(stripIndex = false)
     @Test fun dashWithoutSegmentIndex() = checkDash(stripIndex = true)
+
+    @Test fun dashRenewsOnlyAtExpiredSegmentIncludingAfterSeek() = runBlocking(Dispatchers.IO) {
+        val mpd = serveDash(false)
+        val files = server.dispatcher
+        val first = TStream.Dash(mpd, "flac", 24, 96_000, TidalQuality.HI_RES)
+        val fresh = first.copy(mpd = mpd.replace(".mp4", ".mp4?fresh=1"))
+        val http = OkHttpClient()
+        val expected = readAll(TidalMedia.prepare(http, first) { error("no caduca") }, 0)
+        val second = fixture("init.mp4").size + fixture("seg-1.mp4").size
+        for (offset in listOf(0, second - 127, second + 127)) {
+            server.dispatcher = files
+            var renewals = 0
+            val media = TidalMedia.prepare(http, first) { renewals++; fresh }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    if (url.encodedPath == "/seg-2.mp4" && url.queryParameter("fresh") == null)
+                        return MockResponse().setResponseCode(410)
+                    return files.dispatch(request)
+                }
+            }
+            var consumers = 0
+            val result = ByteArrayOutputStream()
+            media.fetcher.fetch(offset.toLong()) { input -> consumers++; input.copyTo(result) }
+            assertEquals(1, renewals)
+            assertEquals(1, consumers)
+            assertArrayEquals(expected.copyOfRange(offset, expected.size), result.toByteArray())
+        }
+    }
+
+    @Test fun dashRejectsIncompatibleOrRepeatedRenewals() = runBlocking(Dispatchers.IO) {
+        val mpd = serveDash(false)
+        val files = server.dispatcher
+        val first = TStream.Dash(mpd, "flac", 24, 96_000, TidalQuality.HI_RES)
+        val http = OkHttpClient()
+        val fresh = first.copy(mpd = mpd.replace(".mp4", ".mp4?fresh=1"))
+        for (next in listOf(first, fresh.copy(sampleRate = 44_100), fresh.copy(mpd = fresh.mpd.replace("98304", "98305")))) {
+            server.dispatcher = files
+            var renewals = 0
+            val media = TidalMedia.prepare(http, first) { renewals++; next }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == "/seg-2.mp4") return MockResponse().setResponseCode(403)
+                    return files.dispatch(request)
+                }
+            }
+            val result = ByteArrayOutputStream()
+            val error = runCatching { media.fetcher.fetch(0) { it.copyTo(result) } }.exceptionOrNull()
+            assertTrue(error is java.io.IOException)
+            assertEquals(1, renewals)
+            assertEquals(fixture("init.mp4").size + fixture("seg-1.mp4").size, result.size())
+        }
+    }
 
     @Test fun directStreamRefreshesExpiredUrl() = runBlocking(Dispatchers.IO) {
         val data = ByteArray(300_000) { (it % 251).toByte() }

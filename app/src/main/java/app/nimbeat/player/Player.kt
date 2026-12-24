@@ -650,6 +650,9 @@ class Player(private val context: Context) {
     /** Un aviso para la pantalla (por ejemplo, un archivo que no se pudo importar). */
     fun notify(text: String) { message = text }
 
+    /** La interfaz ya mostró el aviso de otra forma (abajo, con «Deshacer»): no se repite en Reproduciendo. */
+    fun clearMessage() { message = null }
+
     fun loadFiles(uris: List<Uri>) = setQueue(uris.map { Track(it, displayName(it), "") })
 
     fun loadFolder(tree: Uri) {
@@ -704,6 +707,31 @@ class Player(private val context: Context) {
         exclusiveVolume = 0.62f
     }
 
+    /**
+     * Para las capturas de la hoja de Sonido y la ruta: dónde suena (una salida de este teléfono, o un equipo de la red) y
+     * cómo se controla su volumen. Solo escribe estado observable; no abre salidas.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun showOutputForTest(
+        key: String = localKey, control: VolumeControl = volumeControl, mode: Output = output,
+        remote: RemoteDevice? = null, connectingTo: RemoteDevice? = null, label: String = deviceLabel,
+    ) {
+        deviceLabel = label
+        localKey = key
+        deviceKey = if (key.startsWith("usb:")) key else PHONE
+        dspKey = remote?.id ?: key
+        volumeControl = control
+        output = mode
+        androidVolume = 0.6f
+        remoteVolume = 0.4f
+        target = remote
+        connecting = connectingTo
+    }
+
+    /** Para las capturas: el estado «abriendo la canción», que en un teléfono dura lo que tarde la copia. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showBusyForTest(value: Boolean) { busy = value }
+
     /** En pruebas JVM evita cargar el motor nativo cuando la UI llama a [seek]. */
     @androidx.annotation.VisibleForTesting
     internal var onSeekForTest: ((Double) -> Unit)? = null
@@ -745,6 +773,18 @@ class Player(private val context: Context) {
         if (i < first) return@editQueue
         val item = items.removeAt(i)
         items.add(to.coerceIn(first, items.size), item)
+    }
+
+    /** Quita varias a la vez (solo entre las que se pueden cambiar). */
+    fun removeFromQueue(tracks: List<Track>) = editQueue { items, first ->
+        val keys = tracks.mapTo(HashSet()) { it.key }
+        for (i in items.lastIndex downTo first) if (items[i].first.key in keys) items.removeAt(i)
+    }
+
+    /** «Deshacer» de quitar o vaciar: vuelve a poner [tracks] desde la posición [at], sin tocar lo que ya suena. */
+    fun restoreToQueue(tracks: List<Track>, at: Int) = editQueue { items, first ->
+        val there = items.mapTo(HashSet()) { it.first.key }
+        items.addAll(at.coerceIn(first.coerceAtMost(items.size), items.size), tracks.filter { it.key !in there }.map { it to null })
     }
 
     /** Quita todo lo que viene después (lo que suena sigue). */

@@ -94,10 +94,11 @@ internal object FidelityFixture {
     }
 
     /** Crea una biblioteca nueva con los datos del prototipo. No usa la red ni el motor de audio. */
-    fun seed(context: Context): Seeded {
+    fun seed(context: Context, tidalHosts: Pair<String, String>? = null): Seeded {
         val nb = json()
         val library = Library(context, "clave", MemoryCredentials(),
-            tidalKeys = app.nimbeat.library.tidal.TidalKeys("fidelity-device", "fidelity-secret", "fidelity-pkce", "fidelity-pkce-secret")).also { it.onlineCheck = { true } }
+            tidalKeys = app.nimbeat.library.tidal.TidalKeys("fidelity-device", "fidelity-secret", "fidelity-pkce", "fidelity-pkce-secret"),
+            tidalHosts = tidalHosts).also { it.onlineCheck = { true } }
         val dao = library.dao
         val art = covers(context)
         val sourceIds = LinkedHashMap<String, Long>()

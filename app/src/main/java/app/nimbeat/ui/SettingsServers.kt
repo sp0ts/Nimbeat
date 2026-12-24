@@ -4,34 +4,38 @@ import app.nimbeat.R
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.SourceRow
 import app.nimbeat.library.net.NetAddress
 import app.nimbeat.library.net.NetAuthException
 import app.nimbeat.library.net.NetFolder
@@ -39,14 +43,26 @@ import app.nimbeat.library.server.PlexPin
 import app.nimbeat.library.server.PlexServer
 import app.nimbeat.library.server.ServerAuthException
 import app.nimbeat.library.server.ServerException
+import app.nimbeat.library.server.ServerInfo
+import app.nimbeat.ui.components.Banner
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.FormField
+import app.nimbeat.ui.components.GlassCard
+import app.nimbeat.ui.components.GroupLabel
+import app.nimbeat.ui.components.RowIcon
+import app.nimbeat.ui.components.StatusLine
+import app.nimbeat.ui.components.StatusTone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 /*
- * 01 › Conectar un servidor y Agregar carpeta de red (D-135). La clave solo viaja al servidor y se guarda cifrada en el
- * teléfono; nunca en la base de datos.
+ * Las hojas de conectar un servidor y agregar una carpeta de red (D-135, D-277). La clave solo viaja al servidor y se
+ * guarda cifrada en el teléfono; nunca en la base de datos. Mientras se escribe vive solo en la hoja: al cerrarla se
+ * olvida (ConnectDrafts recuerda lo demás).
  */
 
 private val SERVER_KINDS = listOf(SourceKind.SUBSONIC, SourceKind.JELLYFIN, SourceKind.PLEX)
@@ -75,89 +91,85 @@ private fun serverHelp(kind: String) = when (kind) {
     else -> str(R.string.srv_help_plex)
 }
 
-/** Ajustes › Fuentes › Conectar un servidor: Navidrome/Subsonic, Jellyfin o Plex. Con [sourceId], vuelve a iniciar sesión. */
+/** Conectar un servidor: Navidrome/Subsonic, Jellyfin o Plex. Con [source], vuelve a iniciar sesión en ese. */
 @Composable
-private fun SvcSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    app.nimbeat.ui.components.GlassGroup {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            content()
-        }
-    }
-}
-
-@Composable
-internal fun ConnectServerPage(library: Library, kind0: String?, sourceId: Long?, onBack: () -> Unit, onDone: () -> Unit) {
-    val existing = existingSource(library, sourceId)
-    var kind by rememberSaveable { mutableStateOf(kind0 ?: SourceKind.SUBSONIC) }
-    var url by rememberSaveable { mutableStateOf("") }
-    var user by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(existing?.id) { existing?.let { kind = it.kind; if (url.isEmpty()) url = it.root; if (user.isEmpty()) user = it.account } }
-    var password by remember { mutableStateOf("") }
+internal fun ColumnScope.ServerSheet(library: Library, source: SourceRow?) {
+    val sheets = LocalSheets.current
+    val draft = "server:${source?.id ?: ""}"
+    var form by remember { mutableStateOf(sheets.drafts[draft] ?: ConnectDrafts.Draft(source?.kind ?: SourceKind.SUBSONIC, source?.root.orEmpty(), source?.account.orEmpty())) }
+    var password by remember { mutableStateOf("") }   // solo mientras la hoja está abierta
     var busy by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var works by remember { mutableStateOf<ServerInfo?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    fun run(what: String, block: suspend () -> String?) {
-        busy = what; result = null
+    val focus = LocalFocusManager.current
+    val passwordFocus = remember { FocusRequester() }
+    fun clear() { works = null; error = null }
+    fun edit(next: ConnectDrafts.Draft) { form = next; sheets.drafts[draft] = next; clear() }
+    val done = { sheets.drafts.remove(draft); sheets.close() }
+    fun run(what: String, block: suspend () -> Unit) {
+        focus.clearFocus()   // sin el teclado se ve cómo va
+        busy = what; clear()
         scope.launch {
             try {
-                block()?.let { result = true to it }
+                block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                result = false to connectError(e)
+                error = connectError(e)
             } finally {
                 busy = null
             }
         }
     }
-    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.srv_connect_server), onBack,
-        subtitle = str(R.string.srv_connect_body)) {
-        if (existing == null) item {
-            Segmented(listOf("Navidrome / Subsonic", "Jellyfin", "Plex"), SERVER_KINDS.indexOf(kind), { kind = SERVER_KINDS[it]; result = null },
-                enabled = busy == null)
-        }
-        item { Text(serverHelp(kind), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp)) }
-        if (kind == SourceKind.PLEX) {
-            item { PlexLogin(library, onDone) }
-            return@SubPage
-        }
-        item {
-            SvcSection(str(R.string.srv_server), null) {
-                NbTextField(url, { url = it.trim(); result = null }, str(R.string.srv_address_x, serverHint(kind)), mono = true, leading = LineIcons.Server)
-                NbTextField(user, { user = it; result = null }, str(R.string.srv_user))
-                NbTextField(password, { password = it; result = null }, str(R.string.srv_password), password = true)
-                if (url.startsWith("http://", true) && !looksLocal(url))
-                    Text(str(R.string.srv_http_warn), fontSize = 12.sp, color = Nb.warn)
-            }
-        }
-        item {
-            val ready = busy == null && url.isNotBlank() && user.isNotBlank()
-            Actions {
-                TextAction(str(R.string.srv_test), {
-                    run(str(R.string.srv_testing)) { library.servers.test(kind, url, user, password).let { i -> str(R.string.srv_works, "${i.product} ${i.version}".trim()) + " · " + i.name } }
-                }, enabled = ready, color = Nb.soft)
-                TextAction(str(R.string.srv_connect), {
-                    run(str(R.string.srv_connecting)) { library.connectServer(kind, url, user, password); onDone(); null }
-                }, enabled = ready)
-            }
-        }
-        item { Status(busy, result, Nb.server) }
+    SheetTitle(if (source != null) str(R.string.srv_reconnect_x, sourceTitle(source)) else str(R.string.srv_connect_server))
+    if (source == null) OptionTabs(listOf("Navidrome / Subsonic", "Jellyfin", "Plex"), SERVER_KINDS.indexOf(form.kind), { edit(form.copy(kind = SERVER_KINDS[it])) },
+        short = listOf("Navidrome", "Jellyfin", "Plex"), enabled = busy == null)
+    if (form.kind == SourceKind.PLEX) return PlexLogin(library, done)
+    val ready = busy == null && form.address.isNotBlank() && form.user.isNotBlank()
+    fun connect() { if (ready) run(str(R.string.srv_connecting)) { library.connectServer(form.kind, form.address, form.user, password); done() } }
+    SheetText(serverHelp(form.kind))
+    FormField(form.address, { edit(form.copy(address = it.trim())) }, str(R.string.srv_address), placeholder = str(R.string.srv_address_x, serverHint(form.kind)),
+        icon = LineIcons.Server, keyboardType = KeyboardType.Uri, readOnly = busy != null)
+    if (form.address.startsWith("http://", true) && !looksLocal(form.address)) HttpWarning()
+    FormField(form.user, { edit(form.copy(user = it)) }, str(R.string.srv_user), icon = LineIcons.You, readOnly = busy != null)
+    FormField(password, { password = it; clear() }, str(R.string.srv_password), icon = LineIcons.Lock, password = true, readOnly = busy != null,
+        focusRequester = passwordFocus, onGo = ::connect)
+    if (source != null) LaunchedEffect(Unit) { passwordFocus.requestFocus() }   // lo demás ya está escrito
+    works?.let { i ->
+        val title = str(R.string.srv_works, "${i.product} ${i.version}".trim())
+        if (i.name.isBlank() || i.name == i.product) Banner(title, tone = BannerTone.Ok, icon = LineIcons.Check, strong = true) else Banner(i.name, title = title, tone = BannerTone.Ok, icon = LineIcons.Check)
     }
+    Status(busy, error)
+    ButtonPair {
+        SheetButton(str(R.string.srv_test), { run(str(R.string.srv_testing)) { works = library.servers.test(form.kind, form.address, form.user, password) } },
+            Modifier.weight(1f), enabled = ready, secondary = true)
+        SheetButton(str(R.string.srv_connect), ::connect, Modifier.weight(1f), enabled = ready)
+    }
+}
+
+@Composable
+private fun HttpWarning() = Text(str(R.string.srv_http_warn), style = NbType.sub, color = Nb.warn, modifier = Modifier.padding(horizontal = 6.dp))
+
+/** Cómo va, o por qué no se pudo. */
+@Composable
+private fun Status(busy: String?, error: String?) {
+    if (busy != null) StatusLine(busy, tone = StatusTone.Scan) else if (error != null) ProblemBanner(error)
 }
 
 /** Plex: PIN en la página de Plex, esperar la confirmación y elegir el servidor. */
 @Composable
-private fun PlexLogin(library: Library, onDone: () -> Unit) {
+private fun ColumnScope.PlexLogin(library: Library, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf<PlexPin?>(null) }
-    var token by remember { mutableStateOf<String?>(null) }
     var servers by remember { mutableStateOf<List<PlexServer>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var connecting by remember { mutableStateOf<PlexServer?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Espera a que confirmes en la página de Plex (hasta 10 minutos).
+    var none by remember { mutableStateOf(false) }
+    fun openPlex(p: PlexPin) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.authUrl))) } }
+    // Espera a que confirmes en la página de Plex (hasta 10 minutos). Al cerrar la hoja o cambiar de tipo, deja de esperar.
     LaunchedEffect(pin) {
         val p = pin ?: return@LaunchedEffect
         try {
@@ -169,114 +181,26 @@ private fun PlexLogin(library: Library, onDone: () -> Unit) {
                 }
                 got
             }
-            token = t
             busy = str(R.string.srv_finding)
-            servers = library.servers.plexAuth.servers(t)
+            val found = library.servers.plexAuth.servers(t)
             busy = null
+            if (found.isEmpty()) none = true else servers = found
+            pin = null
+        } catch (e: TimeoutCancellationException) {
+            error = str(R.string.srv_plex_timeout); busy = null; pin = null
         } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException) { error = str(R.string.srv_plex_timeout); pin = null } else throw e
+            throw e
         } catch (e: Exception) {
-            error = connectError(e); busy = null
+            error = connectError(e); busy = null; pin = null
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        error?.let { Banner(it) }
-        val list = servers
-        when {
-            list != null -> SvcSection(str(R.string.srv_pick), if (list.isEmpty()) str(R.string.srv_plex_none) else str(R.string.srv_plex_order)) {
-                list.forEach { s ->
-                    Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) {
-                        busy = str(R.string.srv_connecting_x, s.name); error = null
-                        scope.launch {
-                            try {
-                                val uri = library.servers.plexAuth.reachable(s) ?: throw java.io.IOException(str(R.string.srv_no_address, s.name))
-                                library.connectPlex(s, uri, s.id)
-                                onDone()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = connectError(e)
-                            } finally {
-                                busy = null
-                            }
-                        }
-                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(LineIcons.Server, null, tint = Nb.server, modifier = Modifier.size(20.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(s.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(s.connections.count { it.local }.let { l -> if (l > 0) str(R.string.srv_home_and_net) else str(R.string.srv_over_net) },
-                                fontSize = 12.sp, color = Nb.muted)
-                        }
-                        Text("›", color = Nb.muted, fontSize = 18.sp)
-                    }
-                }
-            }
-            pin != null -> SvcSection(str(R.string.srv_plex_confirm), str(R.string.srv_plex_opened)) {
-                Text(pin!!.code, fontFamily = Mono, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                Actions {
-                    TextAction(str(R.string.srv_open_again), { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pin!!.authUrl))) } }, color = Nb.soft)
-                    TextAction(str(R.string.cancel), { pin = null }, color = Nb.muted)
-                }
-            }
-            else -> AddButton(str(R.string.srv_plex_sign_in), {
-                busy = str(R.string.srv_opening_plex); error = null
-                scope.launch {
-                    try {
-                        val p = library.servers.plexAuth.startPin()
-                        pin = p
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.authUrl))) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = connectError(e)
-                    } finally {
-                        busy = null
-                    }
-                }
-            }, enabled = busy == null)
-        }
-        if (token != null && servers == null || busy != null) Status(busy, null, Nb.server)
-    }
-}
-
-private fun netHint(kind: String) = when (kind) {
-    SourceKind.SMB -> "\\\\192.168.1.10\\Musica"
-    SourceKind.SFTP -> "sftp://192.168.1.10/home/ana/Musica"
-    SourceKind.FTP -> "ftp://192.168.1.10/Musica"
-    else -> "https://nube.casa/remote.php/dav/files/ana/Musica"
-}
-
-private fun netHelp(kind: String) = when (kind) {
-    SourceKind.SMB -> str(R.string.net_help_smb)
-    SourceKind.SFTP -> str(R.string.net_help_sftp)
-    SourceKind.FTP -> str(R.string.net_help_ftp)
-    else -> str(R.string.net_help_webdav)
-}
-
-/** Ajustes › Fuentes › Agregar carpeta de red: SMB, SFTP, FTP o WebDAV. Con [sourceId], vuelve a pedir la clave. */
-@Composable
-internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Unit, onDone: () -> Unit) {
-    val existing = existingSource(library, sourceId)
-    var kind by rememberSaveable { mutableStateOf(SourceKind.SMB) }
-    var address by rememberSaveable { mutableStateOf("") }
-    var user by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(existing?.id) { existing?.let { kind = it.kind; if (address.isEmpty()) address = it.root; if (user.isEmpty()) user = it.account } }
-    var password by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    // Lo que se probó: la dirección base, la carpeta dentro de ella, su contenido y la huella SFTP vista.
-    var base by remember { mutableStateOf<NetAddress?>(null) }
-    var rel by remember { mutableStateOf("") }
-    var listing by remember { mutableStateOf<Pair<List<NetFolder>, Int>?>(null) }
-    var hostKey by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun browse(b: NetAddress, path: String) {
-        busy = str(R.string.net_reading); error = null
+    fun signIn() {
+        busy = str(R.string.srv_opening_plex); error = null; none = false
         scope.launch {
             try {
-                val (l, key) = library.network.browse(if (path.isEmpty()) b else b.child(path), user, password)
-                base = b; rel = path; listing = l
-                if (key != null) hostKey = key
+                val p = library.servers.plexAuth.startPin()
+                pin = p
+                openPlex(p)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -286,90 +210,184 @@ internal fun AddNetworkPage(library: Library, sourceId: Long?, onBack: () -> Uni
             }
         }
     }
-    val reset = { base = null; listing = null; rel = ""; error = null }
-    SubPage(if (existing != null) str(R.string.srv_reconnect) else str(R.string.net_folder), onBack,
-        subtitle = str(R.string.net_folder_body)) {
-        if (existing == null) item {
-            Segmented(listOf("SMB", "SFTP", "FTP", "WebDAV"), NET_KINDS.indexOf(kind), { kind = NET_KINDS[it]; reset() }, enabled = busy == null)
-        }
-        item { Text(netHelp(kind), fontSize = 12.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp)) }
-        item {
-            SvcSection(str(R.string.net_where), null) {
-                NbTextField(address, { address = it; reset() }, netHint(kind), mono = true, leading = LineIcons.Network)
-                NbTextField(user, { user = it; reset() }, if (kind == SourceKind.SMB) str(R.string.net_user_domain) else str(R.string.srv_user))
-                NbTextField(password, { password = it; reset() }, str(R.string.srv_password), password = true)
-                if (address.trim().startsWith("http://", true) && !looksLocal(address))
-                    Text(str(R.string.srv_http_warn), fontSize = 12.sp, color = Nb.warn)
+    fun connect(s: PlexServer) {
+        connecting = s; error = null
+        scope.launch {
+            try {
+                val uri = library.servers.plexAuth.reachable(s) ?: throw java.io.IOException(str(R.string.srv_no_address, s.name))
+                library.connectPlex(s, uri, s.id)
+                onDone()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = connectError(e)
+            } finally {
+                connecting = null
             }
         }
-        if (listing == null) item {
-            Actions {
-                TextAction(str(R.string.net_test_pick), {
-                    val parsed = runCatching { NetAddress.parse(address, kind) }
-                    parsed.onSuccess { a -> if (existing == null) kind = a.kind; browse(a, "") }
-                        .onFailure { error = it.message }
-                }, enabled = busy == null && address.isNotBlank())
-            }
-        }
-        item { Status(busy, error?.let { false to it }, Nb.network) }
-        val l = listing
-        val b = base
-        if (l != null && b != null) {
-            item {
-                SvcSection(str(R.string.net_music_folder), str(R.string.net_music_folder_body)) {
-                    Text(b.child(rel).toString(), fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 2)
-                    if (l.second > 0) Text(qty(R.plurals.net_songs_here, l.second, l.second), fontSize = 12.sp, color = Nb.muted)
-                    if (rel.isNotEmpty()) Text(str(R.string.net_up), color = Nb.accent, fontSize = 14.sp, modifier = Modifier.fillMaxWidth()
-                        .clickable(enabled = busy == null) { browse(b, rel.substringBeforeLast('/', "")) }.padding(vertical = 8.dp))
-                    l.first.forEach { f ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) { browse(b, if (rel.isEmpty()) f.name else "$rel/${f.name}") }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(LineIcons.Folder, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-                            Text(f.name, color = Nb.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+    }
+    val waiting = pin
+    val list = servers
+    error?.let { ProblemBanner(it) }
+    if (none) ProblemBanner(str(R.string.srv_plex_none), BannerTone.Warn)
+    when {
+        list != null -> {
+            GroupLabel(str(R.string.srv_pick))
+            SheetText(str(R.string.srv_plex_order))
+            list.forEach { s ->
+                val now = connecting == s
+                SheetCardRow(Modifier.clickable(enabled = connecting == null, role = Role.Button) { connect(s) }.dimmed(connecting != null && !now)) {
+                    RowIcon(LineIcons.Server, iconSize = 18.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(s.name, style = NbType.optionTitle, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (now) StatusLine(str(R.string.srv_connecting_x, s.name), tone = StatusTone.Scan, style = NbType.status.copy(fontSize = 12.5.sp))
+                        else Text(str(if (s.connections.any { it.local }) R.string.srv_home_and_net else R.string.srv_over_net), style = NbType.sub)
                     }
-                    if (l.first.isEmpty()) Text(str(R.string.net_no_subfolders), color = Nb.muted, fontSize = 13.sp)
-                    hostKey?.let { Text(str(R.string.net_fingerprint, it), fontFamily = Mono, fontSize = 10.sp, color = Nb.muted, maxLines = 2) }
-                    Actions {
-                        TextAction(str(R.string.net_use_folder), {
-                            busy = str(R.string.saving)
-                            scope.launch {
-                                try {
-                                    library.addNetworkFolder(if (rel.isEmpty()) b else b.child(rel), user, password, hostKey)
-                                    onDone()
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    error = connectError(e)
-                                } finally {
-                                    busy = null
-                                }
-                            }
-                        }, enabled = busy == null)
-                    }
+                    if (!now) Icon(LineIcons.Chevron, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
                 }
             }
         }
-    }
-}
-
-/** La fuente que se vuelve a conectar (la base de datos se lee fuera del hilo de la pantalla). */
-@Composable
-private fun existingSource(library: Library, sourceId: Long?): app.nimbeat.library.db.SourceRow? {
-    if (sourceId == null) return null
-    val rows by remember { library.dao.sourceRows() }.collectAsState(emptyList())
-    return rows.firstOrNull { it.id == sourceId }
-}
-
-@Composable
-private fun Status(busy: String?, result: Pair<Boolean, String>?, color: androidx.compose.ui.graphics.Color) {
-    when {
-        busy != null -> Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = color, strokeWidth = 2.dp)
-            Text(busy, fontSize = 13.sp, color = Nb.soft)
+        waiting != null -> {
+            SheetText(str(R.string.srv_plex_opened))
+            GlassCard(Modifier.fillMaxWidth(), PaddingValues(16.dp)) { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { BigCode(waiting.code) } }
+            StatusLine(busy ?: str(R.string.srv_plex_confirm), Modifier.align(Alignment.CenterHorizontally), StatusTone.Scan)
+            ButtonPair {
+                SheetButton(str(R.string.cancel), { pin = null; busy = null }, Modifier.weight(1f), secondary = true)
+                SheetButton(str(R.string.srv_open_again), { openPlex(waiting) }, Modifier.weight(1f))
+            }
         }
-        result != null -> if (result.first) Banner(result.second, color = Nb.phone) else Banner(result.second)
+        else -> {
+            SheetText(str(R.string.srv_help_plex))
+            Status(busy, null)
+            SheetButton(str(R.string.srv_plex_sign_in), ::signIn, enabled = busy == null, icon = LineIcons.Globe)
+        }
     }
+}
+
+private fun netHint(kind: String) = when (kind) {
+    SourceKind.SMB -> str(R.string.net_hint_smb)
+    SourceKind.SFTP -> str(R.string.net_hint_sftp)
+    SourceKind.FTP -> str(R.string.net_hint_ftp)
+    else -> str(R.string.net_hint_webdav)
+}
+
+private fun netHelp(kind: String) = when (kind) {
+    SourceKind.SMB -> str(R.string.net_help_smb)
+    SourceKind.SFTP -> str(R.string.net_help_sftp)
+    SourceKind.FTP -> str(R.string.net_help_ftp)
+    else -> str(R.string.net_help_webdav)
+}
+
+/** La carpeta de red que se está mirando: dónde se probó, con qué datos, y lo que hay en [path] (null mientras se lee). */
+private class NetBrowse(val base: NetAddress, val user: String, val password: String, val path: String, val content: Result<Pair<List<NetFolder>, Int>>?) {
+    fun at(path: String, content: Result<Pair<List<NetFolder>, Int>>?) = NetBrowse(base, user, password, path, content)
+    val address get() = if (path.isEmpty()) base else base.child(path)
+}
+
+/** Agregar carpeta de red: SMB, SFTP, FTP o WebDAV, y luego elegir la carpeta. Con [source], vuelve a pedir la clave. */
+@Composable
+internal fun ColumnScope.NetworkSheet(library: Library, source: SourceRow?) {
+    val sheets = LocalSheets.current
+    val draft = "network:${source?.id ?: ""}"
+    var form by remember { mutableStateOf(sheets.drafts[draft] ?: ConnectDrafts.Draft(source?.kind ?: SourceKind.SMB, source?.root.orEmpty(), source?.account.orEmpty())) }
+    var password by remember { mutableStateOf("") }   // solo mientras la hoja está abierta
+    var busy by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var browse by remember { mutableStateOf<NetBrowse?>(null) }
+    var hostKey by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val passwordFocus = remember { FocusRequester() }
+    fun edit(next: ConnectDrafts.Draft) { form = next; sheets.drafts[draft] = next; error = null }
+    suspend fun read(b: NetBrowse): Pair<List<NetFolder>, Int> {
+        val (content, key) = library.network.browse(b.address, b.user, b.password)
+        if (key != null) hostKey = key
+        return content
+    }
+    fun test() {
+        if (busy != null || form.address.isBlank()) return
+        focus.clearFocus()
+        error = null
+        val base = runCatching { NetAddress.parse(form.address, form.kind) }.getOrElse { error = it.message; return }
+        if (source == null && form.kind != base.kind) edit(form.copy(kind = base.kind))
+        busy = str(R.string.net_reading)
+        hostKey = null
+        scope.launch {
+            val at = NetBrowse(base, form.user, password, "", null)
+            try {
+                browse = at.at("", Result.success(read(at)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = connectError(e)
+            } finally {
+                busy = null
+            }
+        }
+    }
+    /** Entra a otra carpeta. Si aún se leía una, esa ya no importa. */
+    fun go(path: String) {
+        val b = browse?.at(path, null) ?: return
+        reading?.cancel()
+        browse = b
+        error = null
+        reading = scope.launch {
+            val content = try {
+                Result.success(read(b))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(java.io.IOException(connectError(e)))
+            }
+            browse = b.at(path, content)
+        }
+    }
+    fun use(b: NetBrowse) {
+        busy = str(R.string.saving); error = null
+        scope.launch {
+            try {
+                library.addNetworkFolder(b.address, b.user, b.password, hostKey)
+                sheets.drafts.remove(draft)
+                sheets.close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = connectError(e)
+            } finally {
+                busy = null
+            }
+        }
+    }
+    val b = browse
+    if (b != null) {
+        // Atrás vuelve a la dirección, con todo escrito.
+        BackHandler(enabled = busy == null) { reading?.cancel(); browse = null; error = null }
+        val folders = b.content?.getOrNull()?.first
+        FolderPicker(str(R.string.net_music_folder_body), b.address.toString(), root = b.path.isEmpty(),
+            content = b.content?.map { (l, songs) -> FolderContent(l.map { it.name }, songs) },
+            onUp = { go(b.path.substringBeforeLast('/', "")) },
+            onOpen = { i -> folders?.getOrNull(i)?.let { go(if (b.path.isEmpty()) it.name else "${b.path}/${it.name}") } },
+            note = hostKey?.let { str(R.string.net_fingerprint, it) }, enabled = busy == null) {
+            busy?.let { StatusLine(it, Modifier.align(Alignment.CenterHorizontally), StatusTone.Scan) }
+            error?.let { ProblemBanner(it) }
+            SheetButton(str(R.string.net_use_folder), { use(b) }, enabled = busy == null && folders != null)
+        }
+        return
+    }
+    SheetTitle(if (source != null) str(R.string.srv_reconnect_x, sourceTitle(source)) else str(R.string.net_folder))
+    if (source == null) OptionTabs(listOf("SMB", "SFTP", "FTP", "WebDAV"), NET_KINDS.indexOf(form.kind), { edit(form.copy(kind = NET_KINDS[it])) }, enabled = busy == null)
+    SheetText(netHelp(form.kind))
+    FormField(form.address, { edit(form.copy(address = it)) }, str(R.string.srv_address), placeholder = netHint(form.kind),
+        icon = LineIcons.Network, keyboardType = KeyboardType.Uri, readOnly = busy != null)
+    if (form.address.trim().startsWith("http://", true) && !looksLocal(form.address.trim())) HttpWarning()
+    FormField(form.user, { edit(form.copy(user = it)) }, str(if (form.kind == SourceKind.SMB) R.string.net_user_domain else R.string.srv_user),
+        icon = LineIcons.You, readOnly = busy != null)
+    FormField(password, { password = it; error = null }, str(R.string.srv_password), icon = LineIcons.Lock, password = true, readOnly = busy != null,
+        focusRequester = passwordFocus, onGo = ::test)
+    if (source != null) LaunchedEffect(Unit) { passwordFocus.requestFocus() }
+    Status(busy, error)
+    SheetButton(str(R.string.net_test_pick), ::test, enabled = busy == null && form.address.isNotBlank())
 }
 
 /** ¿Es una dirección de la casa (IP privada o nombre sin dominio)? Entonces http sin cifrar no preocupa tanto. */

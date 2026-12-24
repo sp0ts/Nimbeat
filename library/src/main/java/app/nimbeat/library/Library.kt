@@ -17,6 +17,7 @@ import app.nimbeat.library.db.LibraryDatabase
 import app.nimbeat.library.db.OfflineEntity
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
+import app.nimbeat.library.db.TidalQualityRef
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.library.dropbox.DropboxAccount
 import app.nimbeat.library.dropbox.DropboxConnector
@@ -34,6 +35,8 @@ import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.AudioTagReader
 import app.nimbeat.library.tidal.Tidal
 import app.nimbeat.library.tidal.TidalKeys
+import app.nimbeat.library.tidal.TidalAudioFormat
+import app.nimbeat.library.tidal.TidalStreamQuality
 import app.nimbeat.library.net.NetAddress
 import app.nimbeat.library.net.Network
 import app.nimbeat.library.server.PlexServer
@@ -47,6 +50,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -72,7 +79,25 @@ data class Playable(
 /** Lo que el menú de una canción ofrece sobre la descarga. */
 data class TrackDownload(val canDownload: Boolean, val offline: Boolean)
 
-data class SongDetails(val track: TrackEntity, val copies: List<CopyDetails>, val lyrics: String?)
+data class SongDetails(
+    val track: TrackEntity, val copies: List<CopyDetails>, val lyrics: String?,
+    /** Por qué suena la primera copia y cómo se supo que son la misma canción; null con una sola o si ninguna puede sonar. */
+    val reason: CopyReason? = null, val matchedBy: CopyMatch? = null,
+)
+
+/** Por qué suena la primera de varias copias. */
+enum class CopyReason {
+    /** Es la única que puede sonar ahora. */
+    ONLY_ONE,
+    /** Ya está en el teléfono (o descargada) y así se eligió en Ajustes. */
+    ON_DEVICE,
+    BEST_QUALITY,
+    /** Lo demás: igual calidad, o Tidal antes o después de las copias propias. */
+    SETTINGS,
+}
+
+/** Con qué dato se juntaron las copias de una canción (D-53). */
+enum class CopyMatch { MUSICBRAINZ, ISRC, TAGS }
 
 /** Una copia de la canción con su fuente, si está descargada y lo que dijo el análisis MQA. */
 data class CopyDetails(
@@ -81,6 +106,13 @@ data class CopyDetails(
     val offlineNote: String = "",
     /** Color estable de la fuente (D-175). */
     val colorIndex: Int = -1,
+    val tidalQuality: TidalStreamQuality? = null,
+    /** La copia que sonaría ahora, y si no puede sonar (sin conexión), como en [Library.TrackCopy]. */
+    val plays: Boolean = false, val blocked: Boolean = false,
+    /** La raíz y la cuenta de su fuente, para mostrar dónde está el archivo. */
+    val sourceRoot: String = "", val sourceAccount: String = "",
+    /** El nombre que le puso el usuario a la fuente, si le puso uno. */
+    val sourceLabel: String? = null,
 )
 
 /** Cómo se describe una descarga: la calidad y, si se convirtió, el formato en que quedó. */
@@ -323,6 +355,12 @@ class Library(
         network.saveSecret(id, password, hostKey)
         scan(id)
         id
+    }
+
+    /** Prueba la conexión de un servidor o una carpeta de red ya conectados, sin cambiar nada. Lanza el motivo si falla. */
+    suspend fun testConnection(sourceId: Long) {
+        val s = withContext(Dispatchers.IO) { dao.source(sourceId) } ?: return
+        if (s.kind in SourceKind.SERVERS) servers.check(s) else if (s.kind in SourceKind.NETWORK) network.check(s)
     }
 
     /** Un trabajo de la fuente (escaneo o portadas), uno a la vez por fuente, con su progreso en [scans]. */
@@ -767,14 +805,50 @@ class Library(
         val sources = dao.sources().associateBy { it.id }
         val instances = dao.instancesOf(t.id).filter { sources[it.sourceId] != null }
         val offline = validOffline(dao, instances)
-        val ordered = instances.sortedWith(copyOrder({ sources[it.sourceId]?.kind }, offline).reversed())
+        val kind = { i: InstanceEntity -> sources[i.sourceId]?.kind }
+        // Como en [looksOf]: primero las que pueden sonar ahora y después las bloqueadas.
+        val ok = candidates(instances, kind, offline, CopyPolicy(), isOnline())
+        val ordered = ok + instances.filter { it !in ok }.sortedWith(copyOrder(kind, offline).reversed())
         val copies = ordered.map { i ->
             val s = sources.getValue(i.sourceId)
-            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex)
+            val quality = if (s.kind == SourceKind.TIDAL) tidal.audioFor(TidalQualityRef(i.sourceId, i.location, i.rev)) else null
+            CopyDetails(i, s.label ?: s.name, s.kind, i.id in offline, dao.analysisOf(i.id)?.takeIf { it.rev == i.rev }, offlineNote(offline[i.id]), s.colorIndex, quality,
+                plays = i === ok.firstOrNull(), blocked = i !in ok, sourceRoot = s.root, sourceAccount = s.account, sourceLabel = s.label)
         }
         val lyrics = runCatching { dao.lyricsOf(t.matchKey)?.source }.getOrNull()
-        SongDetails(t, copies, lyrics)
+        SongDetails(t, copies, lyrics, reasonOf(ok, instances.size) { kind(it) == SourceKind.LOCAL || it.id in offline }, matchOf(instances))
     }
+
+    /** Por qué suena la primera de [ok] (las que pueden sonar, en orden) y no la segunda. */
+    private fun reasonOf(ok: List<InstanceEntity>, total: Int, onDevice: (InstanceEntity) -> Boolean): CopyReason? {
+        val first = ok.firstOrNull()?.takeIf { total > 1 } ?: return null
+        val second = ok.getOrNull(1) ?: return CopyReason.ONLY_ONE
+        val quality = QUALITY.compare(first, second)
+        return when {
+            onDevice(first) && !onDevice(second) && (!preferQuality || quality == 0) -> CopyReason.ON_DEVICE
+            quality > 0 -> CopyReason.BEST_QUALITY
+            else -> CopyReason.SETTINGS
+        }
+    }
+
+    private fun matchOf(copies: List<InstanceEntity>): CopyMatch? = when {
+        copies.size < 2 -> null
+        copies.map { it.mbRecording }.distinct().let { it.size == 1 && it[0].isNotEmpty() } -> CopyMatch.MUSICBRAINZ
+        copies.map { it.isrc }.distinct().let { it.size == 1 && it[0].isNotEmpty() } -> CopyMatch.ISRC
+        else -> CopyMatch.TAGS
+    }
+
+    fun songDetailsChanges(trackId: Long): Flow<SongDetails?> = tidal.audioQualityChanges.map { songDetails(trackId) }
+
+    fun tidalSongAudio(trackId: Long) = tidalAudio(dao.tidalFormatsOfTrack(trackId))
+    fun tidalAlbumAudio(albumId: Long) = tidalAudio(dao.tidalFormatsOfAlbum(albumId))
+
+    private fun tidalAudio(refs: Flow<List<TidalQualityRef>>): Flow<TidalAudioFormat?> =
+        combine(refs.distinctUntilChanged(), tidal.audioQualityChanges) { copies, (quality) ->
+            copies.asSequence().mapNotNull { tidal.audioFor(it, quality).actual }.filter { it.codec.isNotEmpty() }
+                .maxWithOrNull(compareBy<TidalAudioFormat> { app.nimbeat.library.tidal.TidalQuality.rank(it.quality) }
+                    .thenBy { it.bitDepth }.thenBy { it.sampleRate })
+        }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     internal suspend fun playablesFrom(dao: LibraryDao, tracks: List<TrackEntity>, policyOf: (TrackEntity) -> CopyPolicy = { CopyPolicy() }): List<Playable> = withContext(Dispatchers.IO) {
         val sources = dao.sources().associateBy { it.id }

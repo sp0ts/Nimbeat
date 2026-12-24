@@ -28,10 +28,6 @@ class UiSettings(context: Context) {
     var openLastLibrary by mutableStateOf(prefs.getBoolean("openLastLibrary", false))
         private set
 
-    /** Selector de bibliotecas: false = fila de botones (por defecto), true = menú desplegable (D-105). */
-    var selectorMenu by mutableStateOf(prefs.getBoolean("selectorMenu", false))
-        private set
-
     /** La biblioteca elegida (id de la fuente; 0 = unificada). Al abrir parte de la última solo si [openLastLibrary]. */
     var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
         private set
@@ -76,6 +72,14 @@ class UiSettings(context: Context) {
     var setupStep by mutableStateOf(prefs.getInt("setupStep", 0))
         private set
 
+    /** Se saltó: al abrir la app se va a Inicio, que ofrece seguir (D-276). */
+    var setupSkipped by mutableStateOf(prefs.getBoolean("setupSkipped", false))
+        private set
+
+    /** Se cerró la app a mitad: el asistente empieza por «Welcome back». */
+    var setupResume by mutableStateOf(false)
+        private set
+
     /** El asistente está en pantalla (no se guarda: al abrir la app se decide de nuevo). */
     var setupOpen by mutableStateOf(false)
         private set
@@ -89,14 +93,28 @@ class UiSettings(context: Context) {
         prefs.edit().putString("profile", v.name).apply()
     }
 
-    fun openSetup(rerun: Boolean = false) {
-        setupRerun = rerun
-        if (rerun) changeSetupStep(1)
+    /**
+     * Abre el asistente. Si ya se terminó, para repetirlo con lo que hay; si se saltó, donde había quedado. Con [resume] la app
+     * se cerró a mitad y primero se pregunta si seguir.
+     */
+    fun openSetup(resume: Boolean = false) {
+        setupRerun = setupDone
+        if (setupRerun || setupSkipped && setupStep == 0) changeSetupStep(1)
+        changeSetupSkipped(false)
+        setupResume = resume
         setupOpen = true
     }
 
-    /** Ocultarlo un momento para agregar fuentes; Inicio ofrece seguir. */
-    fun hideSetup() { setupOpen = false }
+    /** Desde «Welcome back»: seguir en el paso guardado, o empezar otra vez por [step] sin borrar lo elegido. */
+    fun resumeSetup(step: Int = setupStep) {
+        setupResume = false
+        changeSetupStep(step)
+    }
+
+    private fun changeSetupSkipped(v: Boolean) {
+        setupSkipped = v
+        prefs.edit().putBoolean("setupSkipped", v).apply()
+    }
 
     fun changeSetupStep(step: Int) {
         setupStep = step
@@ -105,14 +123,18 @@ class UiSettings(context: Context) {
 
     /** Cerrar sin terminar: Inicio muestra "Termina de configurar" (salvo al repetirlo desde Ajustes). */
     fun pauseSetup() {
+        if (setupRerun) return finishSetup()
         setupOpen = false
-        if (setupRerun) finishSetup()
+        setupResume = false
+        changeSetupSkipped(true)
     }
 
     fun finishSetup() {
         setupOpen = false
         setupRerun = false
+        setupResume = false
         setupDone = true
+        changeSetupSkipped(false)
         prefs.edit().putBoolean("setupDone", true).putInt("setupStep", 0).apply()
         setupStep = 0
     }
@@ -132,11 +154,6 @@ class UiSettings(context: Context) {
     fun changeOpenLastLibrary(v: Boolean) {
         openLastLibrary = v
         prefs.edit().putBoolean("openLastLibrary", v).apply()
-    }
-
-    fun changeSelectorMenu(v: Boolean) {
-        selectorMenu = v
-        prefs.edit().putBoolean("selectorMenu", v).apply()
     }
 
     fun selectLibrary(sourceId: Long) {

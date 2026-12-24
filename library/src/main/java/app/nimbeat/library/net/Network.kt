@@ -50,6 +50,9 @@ class Network internal constructor(
         connect(address, user, password, null) { key = it }.use { fs -> fs.folders("") to key }
     }
 
+    /** Lo mismo que [browse], para una fuente ya conectada: con la clave guardada. */
+    internal suspend fun check(s: SourceEntity) { withContext(Dispatchers.IO) { retrying(s) { it.folders("") } } }
+
     internal fun saveSecret(sourceId: Long, password: String, hostKey: String?) {
         credentials.put(key(sourceId), JSONObject().put("password", password).apply { hostKey?.let { put("hostKey", it) } }.toString())
         forget(sourceId, keepSecret = true)

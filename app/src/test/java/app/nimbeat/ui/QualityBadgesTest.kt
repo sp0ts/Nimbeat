@@ -58,7 +58,7 @@ class QualityBadgesTest {
                 Column(Modifier.fillMaxSize().background(Nb.bg).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     albums.chunked(3).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { a -> Column(Modifier.weight(1f)) { AlbumTile(a) {} } }
+                            row.forEach { a -> Column(Modifier.weight(1f)) { LibraryAlbumTile(a, emptyList(), Modifier) {} } }
                         }
                     }
                     listOf(albums[0], albums[1], albums[2], albums[3]).forEach { a ->

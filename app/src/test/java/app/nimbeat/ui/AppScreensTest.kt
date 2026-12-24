@@ -3,6 +3,8 @@ package app.nimbeat.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.performSemanticsAction
@@ -13,7 +15,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
@@ -22,7 +23,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -367,7 +369,7 @@ class AppScreensTest {
 
         // Inicio y Biblioteca
         see("Tu biblioteca")
-        see("Fuentes ›")
+        see("Fuentes")
         scrollTo("Agregados recientemente")
         scrollTo("Para redescubrir")
         shot("00-inicio")
@@ -382,11 +384,12 @@ class AppScreensTest {
         tap("Artistas")
         scrollTo("Gustavo Cerati")
         shot("02-artistas")
-        // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y Cambiar imagen
+        // Página del artista (D-129): imagen (aquí la inicial: los álbumes de prueba no tienen portada) y la hoja para cambiarla
         tap("Gustavo Cerati")
-        compose.waitUntil(15000) {
-            compose.onAllNodes(hasContentDescription("Cambiar imagen")).fetchSemanticsNodes().isNotEmpty()
-        }
+        tapDesc("Más opciones de Gustavo Cerati")
+        see("Imagen del artista")
+        see("Elegir una foto")
+        back()
         seeSome("1 álbum")
         shot("02b-artista")
         back()
@@ -410,7 +413,7 @@ class AppScreensTest {
         back()
         seeSome("de 1 fuente")
         tap("Carpetas")
-        tap("Música")
+        tap("a · /Musica/Libreria")   // la fila de la fuente (el chip de arriba se llama igual)
         see("Soda Stereo")
         see("Cerati")
         shot("04b-carpetas")
@@ -432,14 +435,17 @@ class AppScreensTest {
         tap("Playlists")
         see("Me gusta")
         scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
-        see("Importar enlace")
+        see("Importar")
         shot("04c-playlists")
         tap("Para el auto")
         see("Tabú")
-        see("Suena: Según ajustes")
-        seeSome("Dropbox · FLAC")   // la copia que suena, cuando termina de calcularse
+        seeSome("Lo que suena en la ruta")
+        seeSome("Gustavo Cerati · FLAC")   // la calidad de la copia que suena, cuando termina de calcularse
+        assertTrue(compose.onAllNodes(hasContentDescription("Dropbox, es la que suena")).fetchSemanticsNodes().isNotEmpty())
         shot("04d-playlist")
-        tapDesc("Editar la playlist")
+        tapDesc("Más opciones de la playlist")
+        seeSome("Suena: Según ajustes")
+        tap("Editar la playlist")
         see("Editar playlist")
         see("Lo que suena en la ruta")
         shot("04f-editar")
@@ -452,18 +458,24 @@ class AppScreensTest {
         see("No está en tu biblioteca")
         shot("04h-playlist-enlace")
         links.next = links.next.copy(items = links.next.items.drop(1) + Candidate("Persiana Americana", "Soda Stereo"))
-        tap("Desde Apple Music · hoy")
+        seeSome("Desde enlace de Apple Music · actualizada hoy")
+        seeSome("2 canciones todavía no están en tu biblioteca.")
+        tap("Revisar")
+        see("Ver todas")
+        see("No está en tu biblioteca")
+        tapDesc("Actualizar desde el enlace")
         see("Canción nueva")
         see("Se quitaron en Apple Music")
         tap("Elegir")
         shot("04i-actualizar")
         back(); back()
-        scrollTo("Importar enlace")
-        tap("Importar enlace")
-        see("Importar playlist")
+        scrollTo("Importar")
+        tap("Importar")
+        see("Importar una playlist")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x")
         see("Spotify · playlist")
-        scrollTo("FUNCIONA CON")
+        seeSome("La playlist completa")
+        see("Desde un archivo")
         shot("04e-importar")
         back()
         tap("Álbumes")
@@ -480,7 +492,7 @@ class AppScreensTest {
         shot("05b-buscar-agrupado")
         openPlaying()
         see("¿Qué escuchamos?")
-        see("Aleatorio de toda la biblioteca")
+        see("Aleatorio de todo")
         shot("06-reproduciendo")
 
         // Ajustes: tablero, cadena y cada submenú
@@ -492,26 +504,41 @@ class AppScreensTest {
         shot("08-ajustes-abajo")
         scrollToNodeOrFail(hasText("Fuentes"))
         tap("Fuentes")
-        seeSome("Dropbox · Música")
+        val dropbox = hasText("Dropbox") and hasClickAction() and hasAnyAncestor(hasTestTag("sources-list"))
+        waitFor { idleMain(); compose.onAllNodes(dropbox).fetchSemanticsNodes().isNotEmpty() }
         tapDesc("Agregar una fuente")
-        scrollTo("Conectar Dropbox")
-        see("Agregar carpeta del teléfono")
+        see("Inicia sesión y elige una carpeta")
+        see("En este teléfono")
         shot("09-fuentes")
-        tapDesc("Cerrar")
-        compose.onAllNodesWithText("Dropbox · Música", substring = true)[0].performClick()
+        back()
+        compose.onAllNodes(dropbox)[0].performClick()
         compose.waitForIdle()
         see("Actualizar ahora")
-        see("Organizar por")
+        // Por carpetas (D-122): la hoja muestra el cambio en una canción y la fila queda al día.
         tap("Organizar por")
-        see("Carpetas")
-        tap("Entendido")
-        scrollTo("Quitar esta fuente")
+        seeSome("Solo para esta fuente")
+        compose.onAllNodes(hasText("Carpetas") and androidx.compose.ui.test.isSelectable())[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.sources().single().organizeBy } == app.nimbeat.library.db.Organize.FOLDERS }
+        back()
+        waitFor { idleMain(); compose.onAllNodes(hasText("Organizar por") and hasText("Carpetas")).fetchSemanticsNodes().isNotEmpty() }
+        tap("Organizar por")
+        compose.onAllNodes(hasText("Etiquetas") and androidx.compose.ui.test.isSelectable())[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.sources().single().organizeBy } == app.nimbeat.library.db.Organize.TAGS }
+        waitFor { idleMain(); !library.regrouping.value }
+        back()
+        // Quitarla pregunta antes; Cancelar la deja.
+        scrollTo("Quitar Dropbox")
+        tap("Quitar Dropbox")
+        see("¿Quitar Dropbox?")
+        tap("Cancelar")
         shot("10-fuente")
         back(); back()
 
         val pages = listOf(
-            "Biblioteca" to "Artistas", "Almacenamiento" to "Caché de lo escuchado", "Reproducción" to "Pausa larga",
-            "Avanzado" to "Motor", "Sonido y salidas" to "Buscar de nuevo",
+            "Biblioteca" to "Artistas según", "Almacenamiento" to "Límite de la caché", "Reproducción" to "Qué copia suena",
+            "Avanzado" to "Remuestreo", "Sonido y salidas" to "Buscar de nuevo",
         )
         pages.forEachIndexed { i, (page, inside) ->
             val node = hasText(page) and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
@@ -529,19 +556,20 @@ class AppScreensTest {
         compose.onAllNodes(soundNode)[0].performClick()
         compose.waitForIdle()
         scrollTo("Ecualizador")
-        tap("Abrir ecualizador")
-        scrollTo("Presets")
+        tap("Ecualizador")
+        scrollTo("PRESETS")
         scrollTo("Más graves")
         tap("Más graves")
         org.junit.Assert.assertTrue(player.dsp.eqActive)
         org.junit.Assert.assertTrue(player.dsp.preset.preampDb < 0)
-        scrollTo("Bandas")
-        tap("15")
+        scrollTo("15 bandas")
+        tap("15 bandas")
         org.junit.Assert.assertEquals(app.nimbeat.player.Eq.Kind.G15, player.dsp.preset.kind)
         scrollTop()
         shot("14b-ecualizador")
         scrollTo("Crossfeed")
-        scrollTo("Medio")   // los selectores miden 44 dp (E11): el botón queda más abajo
+        tap("Crossfeed")   // abre su hoja (D-273)
+        see("Medio")
         tap("Medio")
         org.junit.Assert.assertEquals(2, player.dsp.crossfeed)
         scrollTo("Paramétrico")
@@ -557,14 +585,14 @@ class AppScreensTest {
         compose.onAllNodes(rep)[0].performClick()
         compose.waitForIdle()
         tap("ReplayGain")
-        scrollTo("Automático")
-        tap("Automático")
+        see("Automático")
+        tap("Automático")   // la hoja lo aplica y se cierra
         org.junit.Assert.assertEquals(app.nimbeat.player.Player.RgMode.AUTO, player.rgMode)
         scrollTo("Evitar saturación")
         shot("14d-replaygain")
         back()
 
-        // Salidas por tipo (D-125): el altavoz y un Bluetooth, en grupos que se pliegan, con nombre editable.
+        // Salidas por tipo (D-125): el altavoz y un Bluetooth, en una cuadrícula, con nombre editable en su hoja.
         val audio = org.robolectric.Shadows.shadowOf(context.getSystemService(android.media.AudioManager::class.java))
         compose.runOnUiThread {
             audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder()
@@ -577,50 +605,59 @@ class AppScreensTest {
         scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
-        see("BLUETOOTH")
-        see("ALTAVOZ")
+        see("SALIDAS")
         seeSome("Altavoz del teléfono")
         shot("15b-salidas-tipos")
-        tap("robolectric")   // el chip del Bluetooth (Robolectric lo llama así)
-        tapDesc("Cambiar nombre")   // el lápiz, en el mismo chip
+        scrollTo("Opciones de cada salida")
+        tap("Opciones de cada salida")
+        val inSheet = hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))
+        val sheetRow = hasText("robolectric") and inSheet   // Robolectric llama así al Bluetooth
+        waitFor { compose.onAllNodes(sheetRow).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(sheetRow)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        tapDesc("Cambiar nombre")   // el lápiz, junto al nombre
         shot("15c-salidas-nombre")
         compose.onNode(hasSetTextAction()).performTextReplacement("Audífonos de viaje")
-        tapDesc("Guardar")
+        tap("Guardar")
         seeSome("Audífonos de viaje")
         shot("15d-salidas-renombrada")
         org.junit.Assert.assertEquals("Audífonos de viaje", player.names.values.first())
-        tap("Bluetooth".uppercase())   // plegar
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Audífonos de viaje").fetchSemanticsNodes().isEmpty() }
-        tap("Bluetooth".uppercase())
+        back()
+        scrollTo("Audífonos de viaje")   // también en su tarjeta
         back()
 
         scrollTo("Apariencia e idioma")
         tap("Apariencia e idioma")
-        see("Tema")
-        see("Color de reposo")
+        see("Sigue a tu teléfono")
+        scrollTo("Color de reposo".uppercase())
         tap("Forest")
-        see("Teñir con la portada")
+        scrollTo("Color según la portada")
         shot("16-apariencia-bosque")
         scrollTo("Idioma")   // E9: Sistema, English o Español (Android 13+)
+        tap("Idioma")
+        see("English")
         see("Español")
+        back()
         tap("Nocturne")
         back()
         scrollTo("Avanzado")
         tap("Avanzado")
         scrollTo("Diagnóstico")
         tap("Diagnóstico")
-        see("Abrir prueba")
+        see("Prueba de salida directa")
         tap("Informe")
         see("Copiar informe")
         see("Compartir")
-        tap("Cerrar")
+        back()
         shot("17-diagnostico")
         back()
         back()
         scrollTo("Acerca de")
         tap("Acerca de")
-        see("Licencias de terceros".uppercase())
+        see("Versión")
+        tap("Licencias")
+        seeSome("FFmpeg")
         shot("18-acerca")
+        back()
         back()
 
         // El buscador de ajustes lleva a la página
@@ -629,7 +666,7 @@ class AppScreensTest {
         see("DSD nativo o DoP")
         shot("19-buscar-ajuste")
         tap("DSD nativo o DoP")
-        see("BLUETOOTH")
+        see("SALIDAS")
     }
 
     /**
@@ -690,12 +727,12 @@ class AppScreensTest {
 
             tab("Biblioteca")
             tap("Tidal")
-            see("En tu biblioteca")
             seeSome("canción con me gusta")
             scrollTo("Ahí vamos (2026 Remaster)") { tab("Inicio"); tab("Biblioteca") }
             shot("40-tidal-biblioteca")
-            tap("Catálogo de Tidal")
-            scrollTo("NOVEDADES DE ARTISTAS QUE SIGUES")
+            scrollTop()   // las pestañas, con «Catálogo» en lugar de «Carpetas»
+            tap("Catálogo")
+            scrollTo("Novedades de artistas que sigues")
             scrollTo("Ahí vamos (2026 Remaster)")
             shot("41-tidal-catalogo")
             tap("Ahí vamos (2026 Remaster)")
@@ -711,22 +748,24 @@ class AppScreensTest {
             assertEquals(false, 200L in library.tidal.favorites.value.albums)
             shot("42b-tidal-album-agregado")
             back()
-            tap("En tu biblioteca")
 
             // Playlist de tu cuenta: solo lectura, con "Duplicar para editar".
             tap("Playlists")
             // Las playlists de la cuenta llegan del servidor falso en otro hilo: si tardan, se vuelve a entrar a la pestaña.
             scrollTo("Viaje") { tap("Álbumes"); tap("Playlists") }
             tap("Viaje")
-            seeSome("se actualiza sola")
-            seeSome("Todas suenan desde Tidal")
-            compose.onAllNodesWithContentDescription("Duplicar para editar")[0].assertExists()
+            seeSome("Desde Tidal · solo lectura")
+            see("Playlist de solo lectura")
+            see("Duplicar")
             shot("43-tidal-playlist")
-            back()
+            tapDesc("Más opciones de la playlist")
+            seeSome("Todas suenan desde Tidal")
+            see("Duplicar para editar")
+            back(); back()
 
             tab("Buscar")
             compose.onNode(hasSetTextAction()).performTextInput("cerati")
-            scrollTo("EN EL CATÁLOGO DE TIDAL")
+            scrollTo("En el catálogo de Tidal")
             scrollTo("Siguiendo")   // el artista ya se sigue en la cuenta
             shot("44-tidal-buscar")
             // Armar la cola de Tidal desde el hilo principal, como en el teléfono al tocar una canción: no debe consultar la
@@ -743,7 +782,7 @@ class AppScreensTest {
             longPress("Bocanada", until = "No (agrégala con +)")
             seeSome("Id en Tidal")
             shot("44b-tidal-info-catalogo")
-            tap("Cerrar")
+            back()
             tap("Bocanada")
             // Sin motor en el PC la pista no abre (no hay openRemote): queda en la cola con el aviso, sin cerrar la app.
             compose.waitUntil(15000) { idleMain(); player.queue.isNotEmpty() && player.message != null }
@@ -756,20 +795,30 @@ class AppScreensTest {
             tab("Tú")
             scrollTop()
             tap("Fuentes")
-            val tidalRow = hasText("Tidal · ", substring = true) and hasClickAction()
+            val tidalRow = hasText("Tidal") and hasClickAction()
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(hasTestTag("sources-list")).fetchSemanticsNodes().isNotEmpty() }
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("sources-list").performScrollToNode(tidalRow)
             compose.waitUntil(15000) { idleMain(); compose.onAllNodes(tidalRow).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(tidalRow)[0].performClick()
             compose.waitForIdle()
-            see("Cuenta conectada")
-            see("inicio de sesión web · hasta Hi-Res")
+            scrollTo("Sesión iniciada · con Hi-Res")
             ui.changeThemeMode(ThemeMode.LIGHT); compose.waitForIdle(); shot("tidal-ajustes-claro")
             ui.changeThemeMode(ThemeMode.DARK); compose.waitForIdle(); shot("tidal-ajustes-oscuro")
             shot("45-tidal-ajustes")
-            scrollTo("Calidad con datos móviles")
+            scrollTo("Calidad de streaming")
+            see("Hi-Res con Wi-Fi · Calidad CD con datos móviles")
+            tap("Calidad de streaming")
+            seeSome("CON DATOS MÓVILES")
+            // Las dos calidades se eligen en la misma hoja, que queda abierta.
+            compose.onAllNodes(hasText("AAC 320 (gasta menos datos)") and androidx.compose.ui.test.isSelectable())[1]
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+            assertEquals(app.nimbeat.library.tidal.TidalQuality.HIGH, library.tidal.mobileQuality)
+            assertEquals(app.nimbeat.library.tidal.TidalQuality.HI_RES, library.tidal.wifiQuality)
             shot("46-tidal-ajustes-calidad")
+            back()
+            see("Hi-Res con Wi-Fi · AAC 320 con datos móviles")
         } finally {
             server.shutdown()
         }
@@ -814,7 +863,8 @@ class AppScreensTest {
         openPlaying()
         tap("Cola")
         seeSome("SONANDO")
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        // El ⋮ de arriba (la hoja de la canción que suena) trae lo de la cola mientras está abierta.
+        tapDesc("Más opciones de (En) El Séptimo Día")
         tap("Calidad de esta cola")
         see("Calidad de esta cola")
         see("Máxima calidad")
@@ -828,21 +878,22 @@ class AppScreensTest {
         assertEquals(SourceKind.LOCAL, player.queue[1].info?.copy?.sourceKind)
         seeSome("1 se salta")
         shot("66-cola-solo-telefono")
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        longPress("Un Millón de Años Luz", "Elegir otra copia de Un Millón de Años Luz")
         tap("Elegir otra copia de Un Millón de Años Luz")
-        see("¿Qué copia suena?")
+        see("¿QUÉ COPIA SUENA?")
         seeSome("no puede sonar ahora")
         shot("67-cola-elegir-copia")
-        tap("Cerrar")
+        back()   // la hoja no lleva botón de cerrar: se cierra con Atrás o tocando fuera
 
         // La playlist: su regla y una copia fijada.
         tab("Biblioteca")
         tap("Playlists")
         scrollTo("Ruta") { tap("Álbumes"); tap("Playlists") }
         tap("Ruta")
-        see("Suena: Según ajustes")
-        tapAction("Cambiar qué copia suena en esta playlist")
-        see("Qué copia suena en esta playlist")
+        tapDesc("Más opciones de la playlist")
+        seeSome("Suena: Según ajustes")
+        tap("Qué copia suena en esta playlist")
+        see("Una fuente primero")
         tap("Una fuente primero")
         tapAction("Primero Teléfono")
         shot("68-playlist-regla")
@@ -850,14 +901,98 @@ class AppScreensTest {
         compose.waitUntil(15000) { runBlocking { library.playlistPolicy(pid) }.mode == CopyMode.ORDER }
         see("Suena: Primero Teléfono")
         scrollTo("Un Millón de Años Luz")
-        tapAction("Opciones de la copia de Dropbox")
-        tap("Usar esta en esta playlist")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Elegir qué copia suena aquí…")
+        seeSome("La que elijas suena siempre")
+        tapAction("Usar la copia de Dropbox")
         compose.waitUntil(15000) { runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playlistItemEntities(pid) }.any { it.pinInstance != null } }
         compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription("fijada en esta playlist", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("69-playlist-fijada")
         // Al reproducir, la fijada manda: Dropbox aunque la regla diga el teléfono primero.
         val pinned = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.playablesOf(listOf(million), library.playlistPolicy(pid), mapOf(million to library.dao.playlistItemEntities(pid).first { it.pinInstance != null }.pinInstance!!)) }
         assertEquals(SourceKind.DROPBOX, pinned.single().copy?.sourceKind)
+    }
+
+    /**
+     * Las hojas del paso 3 del rediseño: el menú de una canción (sin ofrecer ir al álbum en el que ya se está), la cola con
+     * «Deshacer», la información con el motivo de la copia que suena y las copias del álbum, que llevan a Reproducción.
+     */
+    @Test fun albumSheets() {
+        val library = sampleLibrary()
+        val context = compose.activity
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val phone = library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "content://t"))
+            Scanner(library.db, ArtStore(context)).scan(phone, Fake(mapOf(
+                "Telefono/02.flac" to flac("TITLE=Un Millón de Años Luz", "ARTIST=Soda Stereo", "ALBUM=Canción Animal", "TRACKNUMBER=2", "DATE=1990"),
+            ))) {}
+            library.dao.allTracks().first().sortedBy { it.number }.map { it.id }
+        }
+        val player = Player(context)
+        val ui = UiSettings(context).apply { finishSetup() }
+        player.showQueueForTest(runBlocking { library.playablesOf(ids).map(::trackOf) }, 0)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        fun gone(text: String) = compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
+        tab("Biblioteca"); tap("Álbumes"); scrollTo("Canción Animal"); tap("Canción Animal")
+        scrollTo("Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        seeSome("Información y copias")
+        see("Ya está en este dispositivo")
+        see("Ir al artista")
+        assertEquals(0, compose.onAllNodesWithText("Ir al álbum").fetchSemanticsNodes().size)
+
+        tap("Agregar a la cola")
+        seeSome("Agregada a la cola")
+        compose.waitUntil(15000) { idleMain(); player.queue.size == 4 }
+        tap("Deshacer")
+        compose.waitUntil(15000) { idleMain(); player.queue.size == 3 }
+        assertEquals(ids, player.queue.map { it.info?.trackId })
+        gone("Agregada a la cola")
+
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Información y copias")
+        seeSome("2 COPIAS")
+        see("Suena esta")
+        see("Unidas por título y artista. La primera copia suena porque ya está en este dispositivo.")
+        back()
+        gone("Suena esta")
+
+        tapAction("Cuál copia suena")
+        see("En 2 fuentes. La copia de este dispositivo suena primero.")
+        see("Suena en 2 canciones")
+        see("Suena en 1 canción")
+        tap("Cuál copia suena")
+        gone("Suena en 2 canciones")
+        back()
+        seeSome("Canción Animal")   // Atrás desde Reproducción vuelve al álbum
+
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Ir al artista")
+        see("Reproducir todo")
+        tapDesc("Más opciones de Soda Stereo")
+        see("Imagen del artista")
+        see("Elegir una foto")
+        back()
+    }
+
+    /** En español y a 360 dp, el nombre de la pestaña elegida entra entero en la barra («Biblioteca» salía «Bibliote»). */
+    @Test fun selectedTabNameFits() {
+        val selected = androidx.compose.runtime.mutableStateOf(MainTab.LIBRARY)
+        compose.setContent { NimbeatTheme { BottomBar(selected.value, { selected.value = it }) } }
+        MainTab.entries.filter { it.inMenu }.forEach { t ->
+            compose.runOnUiThread { selected.value = t }
+            val name = compose.activity.getString(t.label)
+            compose.waitUntil(15000) {
+                compose.mainClock.advanceTimeBy(50)
+                compose.onAllNodes(hasText(name), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNode(hasText(name), useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(results) }
+            // No hasVisualOverflow: con un texto simple Compose lo da por cierto siempre que le sobra ancho.
+            val r = results.single()
+            check(r.lineCount == 1 && r.multiParagraph.maxIntrinsicWidth <= r.size.width) {
+                "\"$name\" no entra: necesita ${r.multiParagraph.maxIntrinsicWidth} y tiene ${r.size.width}"
+            }
+        }
     }
 
     /** Reproductor E (D-121) con una cola cargada (sin el motor): datos de la copia, paneles, cola editable y ruta de señal. */
@@ -883,19 +1018,27 @@ class AppScreensTest {
         see("DESPUÉS, DE CANCIÓN ANIMAL")
         shot("21-cola")
         // Bajar la segunda: queda tercera (la cola se edita sin motor porque no está sonando)
-        scrollTo("Un Millón de Años Luz")   // el selector de calidad de la cola (D-147) deja las filas más abajo
-        tapDesc("Más opciones de Un Millón de Años Luz")
+        scrollTo("Un Millón de Años Luz")
+        // Las filas no traen ⋮ ni × (solo las agregadas a mano): lo demás está al mantener presionada.
+        longPress("Un Millón de Años Luz", "Bajar Un Millón de Años Luz")
         tap("Bajar Un Millón de Años Luz")
         compose.waitUntil(5000) { idleMain(); player.queue.getOrNull(2)?.name == "Un Millón de Años Luz" }
         scrollTo("De Música Ligera")
-        compose.onNodeWithContentDescription("Quitar De Música Ligera de la cola").performClick()
+        longPress("De Música Ligera", "Quitar De Música Ligera de la cola")
+        tap("Quitar De Música Ligera de la cola")
         compose.waitUntil(5000) { idleMain(); player.queue.size == 2 }
         library.lyrics.online = false
         tap("Letras")
         see("Sin letra para esta canción")
+        // Como en el prototipo, «Sonido» abre la hoja de Sonido; el ecualizador se abre desde su fila.
         tap("Sonido")
-        seeSome("Abrir ›")
-        shot("22-ecualizador")
+        see("Todos los ajustes de sonido ›")
+        shot("22-sonido")
+        tapAction("Abrir el ecualizador")
+        scrollTo("Guardar como preset")
+        shot("22b-ecualizador")
+        back()
+        see("Sonido")
         compose.onNodeWithContentDescription("Ruta de señal: sin datos").performClick()
         compose.waitForIdle()
         see("Del archivo al oído")
@@ -968,6 +1111,10 @@ class AppScreensTest {
         see("Lo que escuchaste hace poco")
         see("HOY"); see("AYER"); see("ESTA SEMANA")
         see("Ya no está en tu biblioteca")
+        // Con el reloj cambiado, una fecha futura cuenta como hoy: ninguna reproducción queda sin mostrar.
+        val today = java.time.LocalDate.of(2026, 12, 23)
+        assertEquals(listOf(HistoryDay.TODAY, HistoryDay.TODAY, HistoryDay.YESTERDAY, HistoryDay.WEEK, HistoryDay.WEEK, HistoryDay.EARLIER),
+            listOf(-3L, 0L, 1L, 2L, 6L, 7L).map { HistoryDay.of(today.minusDays(it), today) })
         shot("historial-datos")
         compose.runOnUiThread { library.setKeepHistory(false) }
         see("El historial de escucha está apagado")
@@ -977,6 +1124,344 @@ class AppScreensTest {
         library.clearHistory()
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Todavía no has escuchado nada").fetchSemanticsNodes().isNotEmpty() }
         shot("historial-vacio")
+    }
+
+    /**
+     * You (paso 7): el perfil cambia solo el ReplayGain y volver a elegir el mismo no lo toca; volver de un resultado del
+     * buscador conserva lo escrito; «Música descargada» abre Biblioteca con lo disponible sin conexión, y Atrás vuelve.
+     */
+    @Test fun youProfileSearchAndDownloads() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeProfile(ListenerProfile.AUDIOPHILE); selectLibrary(0) }
+        player.changeReplayGain(Player.RgMode.TRACK)
+        fun pick(name: String) {
+            tap("Cambiar"); see("Tu perfil")
+            compose.onNode(hasText(name) and androidx.compose.ui.test.isSelectable())
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+            see("Perfil $name activado")
+            assertEquals(0, compose.onAllNodesWithText("Tu perfil").fetchSemanticsNodes().size)
+        }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        seeSome("todo a la vista")
+        pick("Audiófilo")
+        assertEquals(Player.RgMode.TRACK, player.rgMode)
+        pick("Esencial")
+        assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
+        assertEquals(Player.RgMode.ALBUM, player.rgMode)
+        seeSome("valores que funcionan")
+        pick("Audiófilo")
+        assertEquals(Player.RgMode.OFF, player.rgMode)
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("replaygain")
+        see("RESULTADOS")
+        tap("ReplayGain")
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        back()
+        see("RESULTADOS")
+        compose.onNode(hasSetTextAction() and hasText("replaygain")).assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
+
+        tap("Música descargada")
+        see("Disponible sin conexión")
+        back()
+        seeSome("todo a la vista")
+    }
+
+    /** Cada entrada del buscador de Tú lleva a una página donde está esa opción, también en Esencial (D-272). */
+    @Test fun settingsSearchLeadsToEachOption() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        player.quadDacPhone = true
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeProfile(ListenerProfile.ESSENTIAL); selectLibrary(0) }
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput("usb:prueba", Player.LocalKind.USB, "FiiO Q11", 5, true)
+            player.localOutputs += Player.LocalOutput("bt:00:11:22:33:44:55", Player.LocalKind.BLUETOOTH, "Sony WH-1000XM4", 7, true)
+        }
+        // Lo que se ve al llegar, cuando el título de la entrada no es el de la fila.
+        val lands = mapOf(
+            "Modo de salida" to "Ajustes de FiiO Q11", "Volumen" to "Ajustes de FiiO Q11", "DSD nativo o DoP" to "Ajustes de FiiO Q11",
+            "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
+            "Chromecast y DLNA" to "Buscar de nuevo", "AutoEQ" to "Busca tus audífonos en AutoEQ",
+            "Artistas del álbum o de cada canción" to "Artistas según", "Biblioteca al abrir Nimbeat" to "Al abrir Nimbeat",
+            "MQA" to "Buscar MQA en segundo plano", "Imágenes de los artistas" to "Imágenes de artistas de internet",
+            "Tema" to "Sigue a tu teléfono", "Color de reposo" to "COLOR DE REPOSO",
+            "Agregar carpeta de red" to "Carpeta de red", "Volumen digital y dither" to "Remuestreo", "Informe y registro" to "Informe",
+        )
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        try {
+            settingsIndex().forEach { entry ->
+                waitFor { idleMain(); compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
+                compose.onNode(hasSetTextAction()).performTextReplacement(entry.title)
+                val hit = hasText(entry.title) and hasClickAction() and !hasSetTextAction() and !hasAnyAncestor(hasTestTag("menu"))
+                waitFor { idleMain(); compose.onAllNodes(hit).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hit)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                compose.waitForIdle()
+                waitFor { idleMain(); compose.onAllNodesWithText("RESULTADOS").fetchSemanticsNodes().isEmpty() }
+                // De las fuentes solo se comprueba que llegue a su página (paso 10): agregar es el + de arriba.
+                if (entry.page == SettingsPage.Sources) waitFor { idleMain(); compose.onAllNodes(hasTestTag("sources-list")).fetchSemanticsNodes().isNotEmpty() }
+                else try { scrollTo(lands[entry.title] ?: entry.title) } catch (e: Throwable) { throw AssertionError("«${entry.title}» no lleva a su opción", e) }
+                back()
+                waitFor { idleMain(); compose.onAllNodesWithText("RESULTADOS").fetchSemanticsNodes().isNotEmpty() }
+            }
+        } finally { player.cancelBackgroundWorkForTest() }
+    }
+
+    /** Cada control del ecualizador sigue y hace lo suyo tras pasar al diseño del prototipo (D-273). */
+    @Test fun equalizerKeepsEveryControl() {
+        val player = Player(compose.activity)
+        val dac = "usb:prueba"
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", 5, true)
+            player.showOutputForTest(dac, Player.VolumeControl.HARDWARE, Player.Output.EXCLUSIVE, label = "FiiO Q11")
+            player.updateDsp(app.nimbeat.player.Eq.Settings())
+        }
+        val sheets = Sheets()
+        var autoEq = 0
+        compose.setContent {
+            NimbeatTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides sheets) {
+                    androidx.compose.foundation.layout.Box { EqualizerPage(player, {}, { autoEq++ }); SheetOverlay(sheets) }
+                }
+            }
+        }
+        fun closeSheet() { compose.runOnUiThread { sheets.close() }; waitFor { idleMain(); !sheets.open } }
+        fun row(text: String) { scrollTo(text); tap(text) }
+        compose.onNodeWithContentDescription("Ecualizador").performClick()
+        assertTrue(player.dsp.eqOn)
+        tap("Más claridad"); assertEquals("Más claridad", player.dsp.base); assertTrue(player.dsp.active)
+        row("Preamplificación"); tap("Manual"); assertFalse(player.dsp.preset.autoPreamp); closeSheet()
+        row("Todo a 0 dB"); assertTrue(player.dsp.preset.bands.all { it.gain == 0.0 })
+        row("Crossfeed"); tap("Fuerte"); assertEquals(3, player.dsp.crossfeed)
+        compose.runOnUiThread { player.updateDsp(player.dsp.copy(balance = 0.4)) }
+        row("Balance"); tap("Centrar"); assertEquals(0.0, player.dsp.balance, 0.0); closeSheet()
+        row("DSD"); tap("Nativo sin procesar"); assertFalse(player.dsp.dsdProcessed)
+        row("Cómo funciona"); see("Cómo funciona"); closeSheet()
+        row("Busca tus audífonos en AutoEQ"); assertEquals(1, autoEq)
+        // Guardar uno propio y eliminarlo: pregunta antes, y lo que suena no cambia.
+        row("Guardar como preset")
+        compose.onNodeWithContentDescription("Nombre del preset").performTextInput("Mi noche")
+        tap("Guardar")
+        assertEquals(listOf("Mi noche"), player.userPresets.map { it.name }); assertEquals("Mi noche", player.dsp.base)
+        row("Eliminar «Mi noche»"); assertEquals(1, player.userPresets.size); tap("Borrar")
+        assertTrue(player.userPresets.isEmpty()); assertEquals("Mi noche", player.dsp.preset.name)
+        // Paramétrico: agregar, cambiar el tipo y quitar.
+        row("Paramétrico"); assertEquals(app.nimbeat.player.Eq.Kind.PARAMETRIC, player.dsp.preset.kind)
+        val bands = player.dsp.preset.bands.size
+        row("Agregar banda"); assertEquals(bands + 1, player.dsp.preset.bands.size)
+        row("Notch"); assertEquals(app.nimbeat.player.Eq.Type.NOTCH, player.dsp.preset.bands.last().type)
+        row("Quitar banda"); assertEquals(bands, player.dsp.preset.bands.size)
+    }
+
+    /** La página del DAC es la del DAC con que se abrió: sus ajustes guardados si no está en uso, y olvidarlo (D-273). */
+    @Test fun dacPageStaysOnItsDac() {
+        val player = Player(compose.activity)
+        val dac = "usb:prueba"
+        compose.runOnUiThread {
+            player.localOutputs += Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", 5, true)
+            player.knownDacs[dac] = "FiiO Q11"
+            player.showOutputForTest(dac, Player.VolumeControl.FIXED, Player.Output.EXCLUSIVE, label = "FiiO Q11")
+        }
+        val sheets = Sheets()
+        var backs = 0
+        compose.setContent {
+            NimbeatTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides sheets) {
+                    androidx.compose.foundation.layout.Box { DacPage(player, { backs++ }); SheetOverlay(sheets) }
+                }
+            }
+        }
+        scrollTo("Fijo (Solo el DAC): usa la perilla del DAC")
+        scrollTo("Nativo"); tap("Nativo"); assertEquals(Player.DsdPref.NATIVE, player.dsdPref)
+        // En uso no se olvida: lo explica y no se va.
+        scrollTo("Olvidar este DAC"); tap("Olvidar este DAC")
+        waitFor { idleMain(); sheets.open }
+        assertEquals(0, backs); compose.runOnUiThread { sheets.close() }
+        compose.runOnUiThread {
+            player.localOutputs[0] = Player.LocalOutput(dac, Player.LocalKind.USB, "FiiO Q11", -1, false)
+            player.showOutputForTest(Player.PHONE, Player.VolumeControl.ANDROID, label = "Teléfono")
+        }
+        scrollTo("Sin conectar")
+        val phone = player.output
+        scrollTo("Compartido"); tap("Compartido")
+        assertEquals(Player.Output.SHARED, player.profileOf(dac).output); assertEquals(phone, player.output)
+        scrollTo("Olvidar este DAC"); tap("Olvidar este DAC"); tap("Olvidar")
+        assertEquals(1, backs); assertFalse(player.knownDacs.containsKey(dac))
+    }
+
+    /** Cada tipo de salida se pliega tocando su título, se recuerda al volver a abrir la app y se despliega (D-125). */
+    @Test fun outputGroupsFoldAndAreRemembered() {
+        val library = sampleLibrary()
+        val ui = UiSettings(compose.activity).apply { finishSetup(); selectLibrary(0) }
+        val audio = org.robolectric.Shadows.shadowOf(compose.activity.getSystemService(android.media.AudioManager::class.java))
+        compose.runOnUiThread {
+            listOf(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).forEach {
+                audio.addOutputDevice(org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(it).build(), true)
+            }
+        }
+        var player by androidx.compose.runtime.mutableStateOf(Player(compose.activity))
+        /** El título de un grupo, con lo que dice TalkBack de su estado. */
+        fun title(name: String, state: String) = hasText(name.uppercase()) and hasClickAction() and
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
+        fun has(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+        fun toggle(name: String, from: String, to: String) {
+            scrollToNodeOrFail(title(name, from))
+            compose.onNode(title(name, from)).performClick()
+            waitFor { idleMain(); has(title(name, to)) }
+        }
+        /** La tarjeta de una salida en la cuadrícula: con un botón de opción, a diferencia de su nombre en otros sitios. */
+        val speaker = hasText("Altavoz del teléfono") and androidx.compose.ui.test.isSelectable() and !hasAnyAncestor(hasTestTag("sheet"))
+        val bluetooth = hasText("robolectric") and androidx.compose.ui.test.isSelectable() and !hasAnyAncestor(hasTestTag("sheet"))
+        fun open() { tab("Tú"); scrollTo("Sonido y salidas"); tap("Sonido y salidas"); see("SALIDAS") }
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(player) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        try {
+            open()
+            waitFor { idleMain(); has(speaker) && has(bluetooth) }
+            listOf("Altavoz", "Bluetooth", "En tu red").forEach { assertEquals(it, true, has(title(it, "Desplegado"))) }
+            // Los tipos sin salidas no salen, salvo la red.
+            listOf("DAC USB", "Con cable").forEach { assertEquals(it, false, has(hasText(it.uppercase()))) }
+            see("Buscar de nuevo")
+
+            toggle("Altavoz", "Desplegado", "Plegado")
+            assertEquals(false, has(speaker))
+            assertEquals(true, has(bluetooth))
+            toggle("En tu red", "Desplegado", "Plegado")
+            assertEquals(false, has(hasText("Buscar de nuevo")))
+            // Plegada, la salida sigue en «Opciones de cada salida».
+            scrollTo("Opciones de cada salida"); tap("Opciones de cada salida")
+            waitFor { idleMain(); has(hasText("Altavoz del teléfono") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))) }
+            back(); back()
+
+            // Otra vez desde cero: lo plegado sale de lo guardado.
+            player.cancelBackgroundWorkForTest()
+            compose.runOnUiThread { player = Player(compose.activity) }
+            compose.waitForIdle()
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+            open()
+            waitFor { idleMain(); has(bluetooth) }
+            assertEquals(true, has(title("Altavoz", "Plegado")))
+            assertEquals(false, has(speaker))
+            back()
+
+            // El buscador lleva a la red con el grupo a la vista, sin cambiar lo guardado.
+            scrollTop()
+            compose.onNode(hasSetTextAction()).performTextReplacement("Chromecast y DLNA")
+            val hit = hasText("Chromecast y DLNA") and hasClickAction() and !hasSetTextAction()
+            waitFor { idleMain(); has(hit) }
+            compose.onNode(hit).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            see("Buscar de nuevo")
+            assertEquals(true, has(title("En tu red", "Desplegado")))
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+            toggle("En tu red", "Desplegado", "Plegado")
+            assertEquals(listOf("speaker", "net"), player.foldedKinds.toList())
+
+            toggle("Altavoz", "Plegado", "Desplegado")
+            waitFor { idleMain(); has(speaker) }
+            toggle("En tu red", "Plegado", "Desplegado")
+            see("Buscar de nuevo")
+            assertEquals(emptyList<String>(), player.foldedKinds.toList())
+        } finally { player.cancelBackgroundWorkForTest() }
+    }
+
+    /** Avanzado: plegado en Esencial (todo a un toque), abierto en Audiófilo; el perfil siempre a la vista (D-259, D-272). */
+    @Test fun advancedFoldsInEssential() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeProfile(ListenerProfile.ESSENTIAL); selectLibrary(0) }
+        val rows = listOf("Remuestreo", "DSD a PCM", "Reloj del DAC", "Quad DAC de LG", "Diagnóstico", "Prueba de salida directa")
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        scrollTo("Plegado en el perfil Esencial")
+        tap("Avanzado")
+        see("Opciones avanzadas")
+        rows.forEach { assertEquals(it, 0, compose.onAllNodesWithText(it).fetchSemanticsNodes().size) }
+        see("Tu perfil")
+        tap("Opciones avanzadas")
+        rows.forEach { see(it) }
+        see("No está en este teléfono")
+        see("Sin DAC USB conectado")
+        tap("Tu perfil")
+        compose.onNode(hasText("Audiófilo") and androidx.compose.ui.test.isSelectable())
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Opciones avanzadas").fetchSemanticsNodes().isEmpty() }
+        rows.forEach { see(it) }
+    }
+
+    /** Las filas de Ajustes cambian lo que dicen: valores de las hojas, interruptores y borrados con confirmación (D-272). */
+    @Test fun settingsRowsDoWhatTheySay() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeProfile(ListenerProfile.AUDIOPHILE); selectLibrary(0) }
+        player.changeReplayGain(Player.RgMode.OFF, untaggedDb = -6.0)
+        fun open(page: String) { tab("Tú"); scrollTo(page); tap(page) }
+        /** Elige [option] en la hoja que abre [row]. */
+        fun choose(row: String, option: String) {
+            scrollTo(row); tap(row)
+            val o = hasText(option) and androidx.compose.ui.test.isSelectable()
+            waitFor { idleMain(); compose.onAllNodes(o).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(o)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            waitFor { idleMain(); compose.onAllNodes(o).fetchSemanticsNodes().isEmpty() }
+        }
+        val switchOff = SemanticsMatcher("apagado o no disponible") { androidx.compose.ui.semantics.SemanticsProperties.Disabled in it.config }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+
+        open("Reproducción")
+        choose("Qué copia suena", "Primero la del teléfono"); assertEquals(false, library.preferQuality)
+        choose("Qué copia suena", "La de mejor calidad"); assertEquals(true, library.preferQuality)
+        scrollTo("Evitar saturación")
+        compose.onNode(hasText("Evitar saturación") and switchOff).assertExists()   // sin ReplayGain no hace nada
+        choose("ReplayGain", "Álbum"); assertEquals(Player.RgMode.ALBUM, player.rgMode)
+        compose.onNode(hasText("Evitar saturación") and switchOff).assertDoesNotExist()
+        choose("Ganancia de canciones sin etiquetas", "−3 dB"); assertEquals(-3.0, player.rgUntaggedDb, 0.0)
+        choose("Si suena otra app", "Seguir reproduciendo"); assertEquals(false, player.pauseOnOtherApp)
+        choose("Si suena otra app", "Pausar"); assertEquals(true, player.pauseOnOtherApp)
+        choose("Pausa larga", "A los 15 min"); assertEquals(15, player.longPauseMinutes)
+        choose("Pausa larga", "A los 5 min")
+        back()
+
+        open("Sonido y salidas")
+        scrollTo("Crossfeed"); tap("Crossfeed"); assertEquals(2, player.dsp.crossfeed)
+        tap("Crossfeed"); assertEquals(0, player.dsp.crossfeed)
+        scrollTo("Mantener el DSD nativo")   // sin DAC USB no aplica
+        compose.onNode(hasText("Mantener el DSD nativo") and switchOff).assertExists()
+        choose("ReplayGain", "Apagado"); assertEquals(Player.RgMode.OFF, player.rgMode)
+        back()
+
+        open("Biblioteca")
+        choose("Artistas según", "Los artistas de cada canción"); assertEquals(true, ui.artistsPerTrack)
+        choose("Artistas según", "El artista del álbum"); assertEquals(false, ui.artistsPerTrack)
+        choose("Al abrir Nimbeat", "Todas las fuentes"); assertEquals(false, ui.openLastLibrary)
+        choose("Al abrir Nimbeat", "La última usada"); assertEquals(true, ui.openLastLibrary)
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = 1, location = "x", playedAt = System.currentTimeMillis()))
+        }
+        scrollTo("Borrar el historial de escucha"); tap("Borrar el historial de escucha")
+        see("¿Borrar el historial de escucha?"); tap("Cancelar")
+        fun plays() = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playCountSince(0).first() }
+        assertEquals(1, plays())   // cancelar no borra
+        tap("Borrar el historial de escucha"); see("¿Borrar el historial de escucha?")
+        val clear = hasText("Borrar el historial de escucha") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))
+        compose.onNode(clear).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); plays() == 0 }
+        see("Historial de escucha borrado")
+        back()
+
+        open("Almacenamiento")
+        choose("Límite de la caché", "2 GB"); assertEquals(2048L, library.streamCacheLimitMb)
+        choose("Calidad de las descargas", "Intermedia"); assertEquals(app.nimbeat.library.DownloadQuality.MID, library.downloadQuality)
+        choose("Calidad de las descargas", "Máxima")
+        back()
+
+        open("Apariencia e idioma")
+        see("Sigue a tu teléfono")
+        tap("Oscuro"); assertEquals(ThemeMode.DARK, ui.themeMode)
+        tap("Sistema"); assertEquals(ThemeMode.SYSTEM, ui.themeMode)
+        scrollTo("Color según la portada"); val cover = ui.coverColor
+        tap("Color según la portada"); assertEquals(!cover, ui.coverColor)
+        tap("Color según la portada"); assertEquals(cover, ui.coverColor)
     }
 
     /** Letras (D-133): LRCLIB simulado, panel sincronizado, desfase, buscar otra, editar, sincronizar, quitar y Ajustes. */
@@ -1018,23 +1503,29 @@ class AppScreensTest {
                 kotlin.math.abs(line.boundsInRoot.center.y - panel.center.y) < 4f
             }
             see("y no hay nada más")
-            seeSome("LRCLIB · sincronizada")
             shot("47-letras")
-            tapDesc("Opciones de la letra")
-            tap("Ajustar desfase")
+            // Al final de la letra: de dónde salió y sus opciones.
+            scrollTo("Letra de LRCLIB, sincronizada.")
+            tap("Opciones de la letra")
+            tap("Ajustar desfase ±")
             tap("Adelantar")
-            seeSome("desfase +0,25 s")
+            seeSome("Desfase +0,25 s")
             shot("48-letras-desfase")
-            tapDesc("Opciones de la letra")
-            tap("Buscar otra letra")
+            // También desde el ⋮ de arriba.
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
+            tap("Opciones de la letra")
+            tap("Buscar otra en LRCLIB")
             see("Buscar letra")
-            seeSome("SINCRONIZADA")
-            seeSome("SIN TIEMPOS")
+            seeSome("Sincronizada")
+            seeSome("Sin tiempos")
             shot("49-letras-buscar")
             back()
             see("Estoy aquí sentado")
-            tapDesc("Opciones de la letra")
-            tap("Editar letra")
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
+            tap("Opciones de la letra")
+            tap("Editar")
             seeSome("[00:04.00]esperando el séptimo día")
             shot("50-letras-editar")
             tap("Sincronizar")
@@ -1044,16 +1535,20 @@ class AppScreensTest {
             back()
             back()
             see("Estoy aquí sentado")
-            tapDesc("Opciones de la letra")
+            tapDesc("Más opciones de (En) El Séptimo Día")
+            seeSome("Información y copias")   // la hoja llega después: antes, el texto del pie todavía está a la vista
+            tap("Opciones de la letra")
             tap("Quitar letra")
             see("Quitaste la letra")
             shot("52-letras-quitada")
             tab("Tú")
             scrollTo("Letras")
             tap("Letras")
-            see("Dónde se busca")
+            see("Buscar en LRCLIB")
             shot("53-letras-ajustes")
-            scrollTo("Quitadas")
+            scrollTo("Letras guardadas")
+            tap("Letras guardadas")
+            see("Quitadas")
             shot("54-letras-ajustes-abajo")
         } finally {
             server.shutdown()
@@ -1092,7 +1587,7 @@ class AppScreensTest {
         }
         compose.runOnUiThread { player.localOutputs += Player.LocalOutput("usb:qa", Player.LocalKind.USB, "FiiO Q11", 9, true) }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        see("All your music. One library.")
+        see("All your music.\nOne library.")
         shot("80-asistente-bienvenida")
         snapBoth("w0")
         tap("Get started")
@@ -1115,9 +1610,11 @@ class AppScreensTest {
         shot("83-asistente-sonido")
         snapBoth("w3")
         tap("Skip")
+        see("Skip setup?")
+        tap("Skip for now")
         see("Finish setting up")
         shot("w-resume")
-        tap("Continue")
+        tap("Continue setup")
         see("Where do you listen?")
         tap("Continue")
         see("Make it yours")
@@ -1126,10 +1623,16 @@ class AppScreensTest {
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         snapBoth("w4")
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
-        tap("Continue")
+        tap("See summary")
         see("You're all set")
         shot("85-asistente-resumen")
         snapBoth("w5")
+        // Sin música en la biblioteca no hay minirreproductor (D-264): se vería solo mientras Room cuenta las canciones.
+        val context = compose.activity
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Música", root = "/Musica", account = "a"))
+            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno")))) {}
+        }
         tap("Start listening")
         assertEquals(true, ui.setupDone)
         // E9: el menú y el minirreproductor también en inglés.
@@ -1142,6 +1645,129 @@ class AppScreensTest {
         seeSome("Nothing playing")
         shot("86-menu-en-ingles")
         ui.changeThemeMode(ThemeMode.SYSTEM)
+    }
+
+    private fun seenDesc(label: String) =
+        compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** D-276: «Skip» dice qué queda puesto y deja la tarjeta en Inicio, también al volver a abrir la app; «Not now» la quita. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupSkippedWaitsInHome() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        see("Get started")
+        // Sin DAC: el perfil sugerido es Essential, y saltar desde la bienvenida lo deja puesto con su ReplayGain.
+        assertEquals(null, ui.profile)
+        tap("I'll set it up later")
+        see("Finish setting up")
+        assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
+        assertEquals(Player.RgMode.ALBUM, player.rgMode)
+        seeSome("0 of 4 steps done")
+        // Al abrir la app otra vez sigue en Inicio, no en el asistente.
+        compose.runOnUiThread { ui = UiSettings(compose.activity) }
+        see("Finish setting up")
+        assertEquals(false, ui.setupOpen)
+        tap("Continue setup")
+        see("How do you like to listen?")
+        tap("Continue")
+        see("Where is your music?")
+        tap("Skip")
+        seeSome("Essential profile")
+        tap("Keep going")
+        see("Where is your music?")
+        tap("Skip")
+        tap("Skip for now")
+        seeSome("1 of 4 steps done")
+        tap("Not now")
+        seeSome("You can run setup again")
+        assertEquals(true, ui.setupDone)
+        assertEquals(0, compose.onAllNodesWithText("Finish setting up").fetchSemanticsNodes().size)
+    }
+
+    /** D-154: cerrada la app a mitad, al abrirla pregunta si seguir en el paso guardado; «Start over» no borra lo elegido. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupClosedMidwayComesBack() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        UiSettings(compose.activity).apply { openSetup(); chooseProfile(ListenerProfile.AUDIOPHILE, player, this); changeSetupStep(3) }
+        var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        see("Welcome back")
+        see("You stopped at Sound, step 3 of 4. Everything you chose is saved.")
+        tap("Continue setup")
+        see("Where do you listen?")
+        compose.runOnUiThread { ui = UiSettings(compose.activity) }
+        see("Welcome back")
+        tap("Start over")
+        see("Get started")
+        assertEquals(ListenerProfile.AUDIOPHILE, ui.profile)
+        assertEquals(0, ui.setupStep)
+    }
+
+    /** D-276: conectar una fuente se hace dentro del asistente y Atrás vuelve al paso de Fuentes, no a Ajustes. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupConnectsSourcesAndReturns() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { changeSetupStep(2); openSetup() }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("Where is your music?")
+        see("Continue without music")
+        for ((row, page) in listOf("Your server" to "Connect a server", "Network folder" to "Network folder", "Tidal" to "Tidal")) {
+            tap(row)
+            see(page)
+            compose.waitUntil(15000) { compose.onAllNodesWithText("Where is your music?").fetchSemanticsNodes().isEmpty() }
+            back()
+            see("Where is your music?")
+            assertEquals(2, ui.setupStep)
+        }
+        tap("Dropbox")
+        see("Connect Dropbox")
+        back()
+        see("Where is your music?")
+        // Lo que ya está conectado se ve con sus canciones, y el botón deja de decir «sin música».
+        val context = compose.activity
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Ana · /Musica", root = "/Musica", account = "a"))
+            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno"), "02.flac" to flac("TITLE=Dos")))) {}
+        }
+        see("2 songs from 1 source")
+        see("Continue")
+        seenDesc("Added")
+        back()
+        see("How do you like to listen?")
+    }
+
+    /**
+     * «Run setup again» con la app ya configurada: parte de lo que hay, sin cambiarlo por abrirlo, y muestra los valores de
+     * verdad del DAC (antes, el volumen automático se veía como «Software» y el DSD automático, como «PCM»).
+     */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupAgainKeepsWhatIsSet() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        compose.runOnUiThread { player.localOutputs += Player.LocalOutput("usb:qa", Player.LocalKind.USB, "FiiO Q11", 9, true) }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        player.changeReplayGain(Player.RgMode.AUTO)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("Welcome to Nimbeat")
+        compose.runOnUiThread { ui.openSetup() }
+        seeSome("Set up again")
+        assertEquals(0, compose.onAllNodesWithText("Skip").fetchSemanticsNodes().size)
+        tap("Continue"); see("Where is your music?")
+        tap("Continue without music"); see("Where do you listen?")
+        // Nunca eligió perfil: abrir y avanzar no le pone uno ni le cambia el ReplayGain.
+        assertEquals(null, ui.profile)
+        assertEquals(Player.RgMode.AUTO, player.rgMode)
+        assertEquals(Player.Output.AUTO, player.output)
+        assertEquals("Automatic elegido en USB, volumen, DSD y ReplayGain", 4,
+            compose.onAllNodes(hasText("Automatic") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().size)
+        back(); back(); back()
+        seeSome("already saved")
+        assertEquals(false, ui.setupOpen)
+        assertEquals(true, ui.setupDone)
     }
 
     /** D-151: el modo claro de verdad, en las pantallas principales. */
@@ -1197,27 +1823,221 @@ class AppScreensTest {
         longPress("Un Millón de Años Luz", until = "ETIQUETAS")
         see("ETIQUETAS")
         seeSome("Soda Stereo/Canción Animal/02.flac")
-        seeSome("No descargada")
+        seeSome("Se transmite al reproducir")
         shot("62-informacion-cancion")
-        tap("Cerrar")
+        back()
         tapDesc("Más opciones de Un Millón de Años Luz")
-        compose.waitUntil(15000) { compose.onAllNodesWithText("Información").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Información y copias").fetchSemanticsNodes().isNotEmpty() }
         check(compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty())   // Descargar sigue en el menú de la canción
         shot("63-menu-cancion")
         // En Buscar la fila no trae el estado de descarga: se consulta al abrir ⋮ y también ofrece Descargar.
-        tap("Información")   // cierra el menú (y abre la información otra vez)
+        tap("Información y copias")   // reemplaza el menú (y abre la información otra vez)
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("ETIQUETAS").fetchSemanticsNodes().isNotEmpty() }
-        tap("Cerrar")
+        back()
         back()
         seeSome("Un Millón de Años Luz")
         tapDesc("Más opciones de Un Millón de Años Luz")
         compose.waitUntil(15000) { idleMain(); compose.onAllNodesWithText("Descargar").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Información").assertExists()
+        compose.onNodeWithText("Información y copias").assertExists()
         shot("64-menu-cancion-buscar")
     }
 
     /**
-     * Calidades de descarga (D-148): el diálogo al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
+     * La página de una playlist (paso 11): ordenar arrastrando el asa, quitar con «Deshacer», volver al mismo lugar, mantener
+     * presionada, agregar sus canciones a otra o a una nueva, y borrarla con confirmación.
+     */
+    @Test fun playlistPageActions() {
+        val library = sampleLibrary()
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.allTracks().first().sortedBy { it.number }.map { it.id } }
+        val ruta = runBlocking { library.playlists.create("Ruta", ids) }
+        val otra = runBlocking { library.playlists.create("Otra") }
+        fun titles(id: Long) = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playlistItemEntities(id) }.map { it.title }
+        val before = titles(ruta)
+        assertEquals(3, before.size)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Playlists")
+        scrollTo("Ruta") { tap("Álbumes"); tap("Playlists") }
+        tap("Ruta")
+        see(before[0])
+        waitFor { idleMain(); compose.onAllNodes(hasContentDescription("Calidad:", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // La primera baja dos lugares; se guarda al soltar.
+        val row = 60 * compose.activity.resources.displayMetrics.density
+        compose.onNode(hasContentDescription("Mover ${before[0]}")).performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, row / 4)) }; up() }
+        val moved = listOf(before[1], before[2], before[0])
+        waitFor { idleMain(); titles(ruta) == moved }
+        // Quitar y deshacer: vuelve a su lugar.
+        tapDesc("Más opciones de ${before[2]}"); tap("Quitar de la playlist")
+        waitFor { idleMain(); titles(ruta).size == 2 }
+        seeSome("Quitaste \"${before[2]}\"")
+        tap("Deshacer")
+        waitFor { idleMain(); titles(ruta) == moved }
+        longPress(before[1], "ETIQUETAS")
+        back()
+        // A otra playlist y a una nueva, desde el ⋮.
+        tapDesc("Más opciones de la playlist"); tap("Agregar a otra playlist…")
+        see("Agregar 3 canciones a…")
+        compose.onAllNodes(hasText("Otra") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); titles(otra) == moved }
+        seeSome("Agregado a \"Otra\"")
+        tapDesc("Más opciones de la playlist"); tap("Agregar a otra playlist…")
+        see("Agregar 3 canciones a…")
+        compose.onAllNodes(hasText("Nueva playlist") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Crear")
+        assertTrue(compose.onNode(hasText("Crear") and hasClickAction()).fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled))   // sin nombre
+        compose.onNode(hasSetTextAction()).performTextInput("Tercera")
+        tap("Crear")
+        waitFor { idleMain(); runBlocking { library.playlists.all().first() }.any { it.name == "Tercera" && it.items == 3 } }
+        // Borrar pregunta antes.
+        tapDesc("Más opciones de la playlist"); tap("Borrar playlist")
+        see("¿Borrar \"Ruta\"?")
+        tap("Cancelar")
+        assertEquals(3, titles(ruta).size)
+        tapDesc("Más opciones de la playlist"); tap("Borrar playlist"); see("¿Borrar \"Ruta\"?"); tap("Borrar playlist")
+        waitFor { idleMain(); runBlocking { library.playlists.all().first() }.none { it.name == "Ruta" } }
+        see("Tercera")   // de vuelta en la pestaña
+    }
+
+    /** Al volver a una playlist larga, queda donde estaba (D-134). */
+    @Test fun playlistKeepsItsPlace() {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.playlists.create("Larga")
+            library.dao.insertPlaylistItems(List(40) { app.nimbeat.library.db.PlaylistItemEntity(playlistId = id, position = it, title = "Canción número $it", artist = "Nadie") })
+            library.playlists.add(id, library.dao.allTracks().first().map { it.id }).join()
+        }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Playlists")
+        scrollTo("Larga") { tap("Álbumes"); tap("Playlists") }
+        tap("Larga")
+        scrollTo("Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz"); tap("Ir al álbum")
+        seeSome("Suena desde")
+        back()
+        see("Canción número 39")
+    }
+
+    /** Escanea [files] en una fuente nueva de [library]. */
+    private fun addMusic(library: Library, files: Map<String, ByteArray>) {
+        val art = ArtStore(compose.activity)   // la actividad solo se puede pedir en el hilo de la prueba
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Otra", root = "/Otra", account = "b"))
+            Scanner(library.db, art).scan(id, Fake(files)) {}
+        }
+    }
+
+    /** Dónde está [text] en la pantalla (el borde de arriba, en px). */
+    private fun topOf(text: String): Float {
+        val all = compose.onAllNodesWithText(text)
+        return all.fetchSemanticsNodes().indices.first { all[it].isDisplayed() }.let { all[it].fetchSemanticsNode().boundsInRoot.top }
+    }
+
+    /** Al volver a un álbum largo, queda donde estaba (D-134). */
+    @Test fun albumKeepsItsPlace() {
+        val library = sampleLibrary()
+        addMusic(library, (1..40).associate { "Largo/$it.flac" to flac("TITLE=Pista $it", "ARTIST=Nadie", "ALBUM=Disco largo", "TRACKNUMBER=$it") })
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Álbumes")
+        scrollTo("Disco largo"); tap("Disco largo")
+        scrollTo("Pista 25")
+        val before = topOf("Pista 25")
+        tapDesc("Más opciones de Pista 25"); tap("Ir al artista")
+        seeSome("1 álbum")
+        back()
+        see("Pista 25")
+        assertEquals(before, topOf("Pista 25"), 1f)
+    }
+
+    /** Al volver a un artista, queda donde estaba (D-134): entre sus álbumes y entre sus canciones en otros álbumes, que llegan aparte. */
+    @Test fun artistKeepsItsPlace() {
+        val library = sampleLibrary()
+        addMusic(library, (1..12).associate { "Nadie/$it.flac" to flac("TITLE=Tema $it", "ARTIST=Nadie", "ALBUM=Disco %02d".format(it), "TRACKNUMBER=1") } +
+            (1..30).associate { "Varios/$it.flac" to flac("TITLE=Suelta $it", "ARTIST=Nadie", "ALBUMARTIST=Compilado", "ALBUM=Reunión", "TRACKNUMBER=$it") })
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeArtistsPerTrack(true) }
+        val player = Player(compose.activity)
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            tab("Biblioteca"); tap("Artistas")
+            scrollTo("Nadie"); tap("Nadie")
+            scrollTo("Disco 09")
+            val album = topOf("Disco 09")
+            tap("Disco 09")
+            seeSome("Suena desde")
+            back()
+            see("Disco 09")
+            assertEquals(album, topOf("Disco 09"), 1f)
+            scrollTo("Suelta 20")
+            val song = topOf("Suelta 20")
+            tapDesc("Más opciones de Suelta 20"); tap("Ir al álbum")
+            seeSome("Suena desde")
+            back()
+            see("Suelta 20")
+            assertEquals(song, topOf("Suelta 20"), 1f)
+        } finally { ui.changeArtistsPerTrack(false) }
+    }
+
+    /** Biblioteca › Carpetas dice la cuenta y la carpeta como las lee una persona, no el identificador de Dropbox ni la dirección de Android. */
+    @Test fun foldersShowReadableNames() {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Ana · /Discos", root = "/Discos", account = "dbid:AAAinventado-0123"))
+            library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Music", root = "content://com.android.externalstorage.documents/tree/primary%3AMusic"))
+            library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Jazz", root = "content://com.android.externalstorage.documents/tree/0000-1111%3AMusic%2FJazz"))
+        }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Carpetas")
+        // Cada fila: el nombre de la fuente y, debajo, su cuenta y su carpeta.
+        fun row(name: String): List<String> {
+            val m = hasText(name) and hasClickAction() and !androidx.compose.ui.test.isSelectable()
+            waitFor { idleMain(); compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+            return compose.onAllNodes(m)[0].fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        }
+        assertEquals(listOf("Ana · /Discos", "Ana · /Discos"), row("Ana · /Discos"))
+        assertEquals(listOf("Music", "Almacenamiento interno › Music"), row("Music"))
+        assertEquals(listOf("Jazz", "Tarjeta SD › Music/Jazz"), row("Jazz"))
+    }
+
+    /** Importar (paso 11): el enlace compartido desde otra app abre la hoja y se importa solo; desde la pestaña, la hoja se cierra y el avance queda en ella. */
+    @Test fun importsFromSheetAndShare() {
+        val library = sampleLibrary()
+        val links = FakeLinks().apply { next = next.copy(items = next.items.drop(1) + Candidate("Un Millón de Años Luz", "Soda Stereo")) }
+        library.playlists.javaClass.getDeclaredField("reader").apply { isAccessible = true }.set(library.playlists, links)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        val link = "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U"
+        compose.runOnUiThread { IncomingLink.text.value = "Escucha esta playlist: $link" }
+        see("Importar una playlist")
+        seeSome("1 de 3 encontradas.")
+        // «Listo» de la hoja la cierra y quita el aviso.
+        compose.onAllNodes(hasText("Listo") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        see("Clásicos")   // en la pestaña Playlists
+        // El mismo enlace, a mano: ya está importada.
+        tap("Importar")
+        see("Importar una playlist")
+        val button = hasText("Importar") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))
+        compose.onNode(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Copia el enlace con Compartir › Copiar enlace")   // vacío: dice cómo conseguirlo
+        compose.onNode(hasSetTextAction()).performTextInput(link)
+        seeSome("La playlist completa")
+        compose.onNode(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        seeSome("Ya importaste \"Clásicos\"")
+        tap("Abrir")
+        seeSome("1 de 3 encontradas")
+        assertEquals(1, runBlocking { library.playlists.all().first() }.size)
+    }
+
+    /**
+     * Calidades de descarga (D-148): la hoja al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
      * (la calidad por defecto, lo descargado por calidad y "Convertir lo descargado") y la línea de la playlist.
      */
     @Test fun downloadQualityScreens() {
@@ -1233,8 +2053,8 @@ class AppScreensTest {
         scrollTo("Canción Animal")
         tap("Canción Animal")
         tapDesc("Más opciones de Canción Animal")
-        tap("Descargar")
-        see("Descargar el álbum")
+        tap("Descargar el álbum")
+        see("Intermedia")
         see("Intermedia")
         see("Bajo espacio")
         seeSome("3 canciones por bajar")
@@ -1260,29 +2080,98 @@ class AppScreensTest {
         tap("Playlists")
         scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
         tap("Para el auto")
-        seeSome("Descargadas 3 de 3"); seeSome("Máxima · por defecto")
+        seeSome("Descargadas 3 de 3 · Máxima · por defecto")
         shot("71-playlist-descargas")
         back()
 
         // Ajustes › Descargas: elegir Bajo espacio ofrece pasar lo descargado.
         tab("Tú")
         val node = hasText("Almacenamiento") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        scrollToNodeOrFail(node)
+        waitFor { idleMain(); scrollToNode(node) }   // You muestra un esqueleto mientras lee la biblioteca
         compose.onAllNodes(node)[0].performClick()
         compose.waitForIdle()
         see("Calidad de las descargas")
         tap("Calidad de las descargas")
         tap("Bajo espacio")
         assertEquals(app.nimbeat.library.DownloadQuality.LOW, library.downloadQuality)
-        seeSome("Opus 160 kbps")
-        tap("Entendido")
-        tap("Sin conexión")
-        scrollTo("Convertir lo descargado a Bajo espacio")
+        see("Bajo espacio")
+        tap("Descargas")
+        see("Convertir lo descargado a Bajo espacio")
         shot("72-ajustes-descargas")
         tap("Convertir lo descargado a Bajo espacio")
         see("¿Pasar todo a Bajo espacio?")
         shot("73-convertir-descargas")
         tap("Cancelar")
+    }
+
+    /** La página de Tidal mide su verificación en 100vh: con otro alto que MATCH_PARENT la vista web la deja en 0. */
+    @Test fun tidalLoginPageFillsItsSpace() {
+        val library = Library(compose.activity, "clave", MemoryCredentials(), tidalKeys = app.nimbeat.library.tidal.TidalKeys("d", "ds", "p", "ps"))
+        compose.setContent { NimbeatTheme { TidalWebPage(library, onBack = {}, onDone = {}, onCode = {}) } }
+        compose.waitForIdle()
+        fun find(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val web = find(compose.activity.window.decorView) ?: throw AssertionError("No hay vista web")
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.height)
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.width)
+    }
+
+    @Test fun tidalWithoutClientKeysShowsSetupHint() {
+        val library = sampleLibrary()
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Tú")
+        tap("Fuentes")
+        tapDesc("Agregar una fuente")
+        // La hoja no es una lista perezosa (scrollTo no la mueve) y la fila de Tidal queda bajo el borde: se pulsa por semántica.
+        compose.onNode(hasText("Sin configurar en este APK") and hasClickAction())
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        seeSome("Este APK no tiene ningún método de acceso a Tidal configurado")
+        assertEquals(0, compose.onAllNodesWithText("Conectar Tidal").fetchSemanticsNodes().size)
+    }
+
+    /** Fuentes avisa de cada una que pide iniciar sesión y «Reconectar» lleva a donde se arregla; quitar una la borra tras confirmar. */
+    @Test fun sourcesOfferReconnect() {
+        val library = sampleLibrary()
+        val dropbox = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.insertSource(SourceEntity(kind = SourceKind.SMB, name = "NAS", root = "smb://nas/musica", account = "ana", lastError = "Usuario o clave no válidos"))
+            library.dao.sources().first { it.kind == SourceKind.DROPBOX }.also { library.dao.updateSource(it.copy(lastError = app.nimbeat.library.dropbox.DropboxSource.RECONNECT)) }
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        val reconnect = hasText("Reconectar") and hasClickAction() and hasAnyAncestor(hasTestTag("sources-list"))
+        fun openSources() {
+            tab("Tú"); tap("Fuentes")
+            waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 2 }
+        }
+        openSources()
+        seeSome("Dropbox pide volver a iniciar sesión")
+        seeSome("NAS pide volver a iniciar sesión")
+        // Dropbox, con más canciones, va primero: abre el navegador y la página queda esperando.
+        compose.onAllNodes(reconnect)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); library.dropbox.state.value == app.nimbeat.library.dropbox.DropboxConnector.State.Waiting }
+        see("Esperando el login de Dropbox en el navegador…")
+        library.dropbox.reset()
+        // La carpeta de red vuelve a pedir la clave, con su dirección ya puesta.
+        compose.onAllNodes(reconnect)[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Volver a conectar NAS")
+        seeSome("smb://nas/musica")
+        back()
+        waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 2 }
+        val row = hasText("Dropbox") and hasText("Vuelve a iniciar sesión") and hasClickAction()
+        scrollToNodeOrFail(row)
+        compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Reconectar")
+        scrollTo("Quitar Dropbox")
+        tap("Quitar Dropbox")
+        seeSome("Tus archivos no se tocan")
+        compose.onAllNodes(hasText("Quitar Dropbox") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet")))[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.source(dropbox.id) } == null }
+        waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 1 }   // y vuelve a la lista
     }
 
     /** Ajustes › Fuentes: conectar un servidor (Subsonic, Plex) y agregar una carpeta de red (D-135). */
@@ -1294,9 +2183,9 @@ class AppScreensTest {
         tab("Tú")
         tap("Fuentes")
         tapDesc("Agregar una fuente")
-        scrollTo("Conectar un servidor")
+        see("Tu servidor")
         shot("40-fuentes")
-        tap("Conectar un servidor")
+        tap("Tu servidor")
         see("Navidrome / Subsonic")
         seeSome("Probar")
         shot("41-conectar-servidor")
@@ -1304,8 +2193,8 @@ class AppScreensTest {
         see("Iniciar sesión en Plex")
         back()
         tapDesc("Agregar una fuente")
-        scrollTo("Agregar carpeta de red")
-        tap("Agregar carpeta de red")
+        see("Carpeta de red")
+        tap("Carpeta de red")
         see("SMB")
         seeSome("Probar y elegir carpeta")
         shot("42-carpeta-de-red")
@@ -1326,17 +2215,19 @@ class AppScreensTest {
         tap("Avanzado")
         scrollTo("Diagnóstico")
         tap("Diagnóstico")
-        scrollTo("Salida directa del teléfono")
+        scrollTo("Prueba de salida directa")
         shot("44-diagnostico")
-        tap("Abrir prueba")
-        see("Hi-Fi Quad DAC")
-        seeSome("Funciones del sistema: no se pudo cargar el motor")
+        tap("Prueba de salida directa")
+        see("Abrir ajustes Hi-Fi")
+        see("Funciones del sistema")
+        see("No se pudo cargar el motor")
         shot("45-salida-directa")
-        scrollTo("Comprobar con adb")
+        scrollTo("COMPROBAR CON ADB")
         see("Directo · 24 bit")
         shot("46-salida-directa-intentos")
         back()
-        see("Salida directa del teléfono")
+        see("Prueba de salida directa")
+        see("Informe")
     }
 
     /** D-138: con audífonos con cable en un LG con Quad DAC, Salidas muestra la salida directa y se puede apagar. */
@@ -1361,19 +2252,19 @@ class AppScreensTest {
             scrollToNodeOrFail(salidas)
             compose.onAllNodes(salidas)[0].performClick()
             compose.waitForIdle()
-            tap("Sony WH-1000XM4")
             scrollTo("Códec Bluetooth")
+            tap("Códec Bluetooth")   // la fila de los audífonos conectados abre su hoja
             see("Ahora: LDAC adaptativo · 24 bit / 96 kHz")
             tap("Fijo")
             compose.waitForIdle()
             assertEquals(app.nimbeat.player.BtProfile.Mode.FIXED, player.btProfileOf("bt:00:11:22:33:44:55").mode)
-            scrollTo("Calidad LDAC")
+            see("Calidad LDAC")
             see("Frecuencia")
-            scrollTo("Aplicar ahora")
+            see("Aplicar ahora")
             tap("990")
             compose.waitForIdle()
             assertEquals(1000L, player.btProfileOf("bt:00:11:22:33:44:55").ldac)
-            scrollTo("Aplicar ahora")
+            see("Aplicar ahora")
             shot("48-bt-codec")
         } finally { player.cancelBackgroundWorkForTest() }
     }
@@ -1396,17 +2287,28 @@ class AppScreensTest {
         scrollToNodeOrFail(salidas)
         compose.onAllNodes(salidas)[0].performClick()
         compose.waitForIdle()
-        see("CON CABLE")
-        tap("Audífonos con cable")
-        scrollTo("Usar la salida directa")
-        see("Quad DAC · directo")
+        see("SALIDAS")
+        scrollTo("Opciones de cada salida")
+        tap("Opciones de cada salida")
+        val row = hasText("Audífonos con cable") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))
+        waitFor { compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(row)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Encendido · con audífonos con cable")
+        tap("Quad DAC de LG")
+        see("Usar la salida directa")
         shot("47-quad-dac")
         assertEquals(true, player.quadDirect)
         tap("Usar la salida directa")
         compose.waitForIdle()
         assertEquals(false, player.quadDirect)
-        see("APAGADO")
         tap("Usar la salida directa")
         assertEquals(true, player.quadDirect)
+        // La misma hoja, desde Avanzado.
+        back(); back()
+        scrollTo("Avanzado")
+        tap("Avanzado")
+        scrollTo("Quad DAC de LG")
+        tap("Quad DAC de LG")
+        see("Usar la salida directa")
     }
 }

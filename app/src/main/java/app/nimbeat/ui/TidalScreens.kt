@@ -1,9 +1,28 @@
 package app.nimbeat.ui
 
+import app.nimbeat.ui.components.Banner
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.CopyDots
+import app.nimbeat.ui.components.IconButton44
+import app.nimbeat.ui.components.PrimaryButton
+import app.nimbeat.ui.components.ScreenHeader
+import app.nimbeat.ui.components.SecondaryButton
+import app.nimbeat.ui.components.SmallButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import app.nimbeat.ui.components.TextLink
+import app.nimbeat.ui.components.RowIcon
+import app.nimbeat.ui.components.GlassCard
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import app.nimbeat.R
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,18 +30,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -36,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,18 +57,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import app.nimbeat.ui.components.QualityBadge
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.nimbeat.library.Library
-import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.tidal.TAlbum
 import app.nimbeat.library.tidal.TArtist
 import app.nimbeat.library.tidal.TMix
@@ -112,14 +124,14 @@ internal fun tidalQuality(quality: String, hiRes: Boolean): Quality = when {
 private fun minutes(sec: Int) = if (sec >= 3600) "${sec / 3600} h ${sec % 3600 / 60} min" else "${(sec + 30) / 60} min"
 private fun mmss(sec: Int) = "%d:%02d".format(sec / 60, sec % 60)
 
-/** Aviso breve al tocar un corazón, Seguir o Agregar. */
+/** Aviso breve (`.snack`) al tocar un corazón, Seguir o Agregar. */
 @Composable
 internal fun rememberNotice(): (String) -> Unit {
-    val context = LocalContext.current
+    val sheets = LocalSheets.current
     // Siempre en el hilo principal: también se llama al terminar trabajos en segundo plano (agregar a la biblioteca).
-    return remember(context) {
-        val main = android.os.Handler(android.os.Looper.getMainLooper());
-        val show: (String) -> Unit = { text -> main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() } }
+    return remember(sheets) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val show: (String) -> Unit = { text -> main.post { sheets.snack = Snack(text) } }
         show
     }
 }
@@ -148,28 +160,28 @@ internal fun syncLabel(s: TidalState): String = when {
 
 // ---------------------------------------------------------------- Biblioteca › Tidal
 
-/** Tarjeta de Tidal en la Biblioteca: qué entra desde tu cuenta y cuándo se sincronizó. */
+/**
+ * Tarjeta de Tidal en la Biblioteca: qué entra desde tu cuenta y cuándo se sincronizó. El catálogo es la pestaña
+ * «Catalogue» (D-160).
+ */
 @Composable
-internal fun TidalLibraryCard(library: Library, catalog: Boolean, onCatalog: (Boolean) -> Unit, onSettings: () -> Unit) {
+internal fun TidalLibraryCard(library: Library, onSettings: () -> Unit) {
     val s by library.tidal.state.collectAsState()
-    NbCard(spacing = 8.dp, padding = 14.dp) {
+    GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Nb.tidal.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
-                Icon(LineIcons.Tidal, null, tint = Nb.tidal, modifier = Modifier.size(20.dp))
-            }
+            RowIcon(LineIcons.Tidal, tint = Nb.tidal, iconSize = 18.dp)
             Column(Modifier.weight(1f)) {
-                Text("Tidal", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(syncLabel(s), fontSize = 12.sp, color = if (s.error != null) Nb.warn else Nb.soft)
+                Text("Tidal", style = NbType.rowTitle, color = Nb.ink)
+                Text(syncLabel(s), style = NbType.secondary, color = if (s.error != null) Nb.warn else Nb.muted)
             }
-            TextAction(str(R.string.settings), onSettings)
+            TextLink(str(R.string.settings), onSettings)
         }
         Text(
             listOf(qty(R.plurals.tidal_liked_songs, s.tracks, thousands(s.tracks)), qty(R.plurals.albums, s.albums, thousands(s.albums)),
                 qty(R.plurals.tidal_followed_artists, s.artists, thousands(s.artists)), qty(R.plurals.playlists_count, s.playlists, thousands(s.playlists))).joinToString(" · "),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted,
+            style = NbType.secondary,
         )
-        s.error?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.warn) }
-        Segmented(listOf(str(R.string.td_in_library), str(R.string.td_catalog)), if (catalog) 1 else 0, { onCatalog(it == 1) })
+        s.error?.let { Text(it, style = NbType.secondary, color = Nb.warn) }
     }
 }
 
@@ -191,55 +203,47 @@ internal fun rememberTidalCatalog(library: Library, enabled: Boolean): TidalCata
     }.value
 }
 
-/** El catálogo dentro de la grilla de la Biblioteca. */
-internal fun LazyGridScope.tidalCatalog(library: Library, data: TidalCatalogData, actions: SongActions) {
-    val full = { content: @Composable () -> Unit -> item(span = { GridItemSpan(maxLineSpan) }) { content() } }
-    full {
-        Text(str(R.string.td_add_note),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(horizontal = 4.dp))
+/** La pestaña «Catalogue» de la Biblioteca: tus mixes y lo nuevo de los artistas que sigues. */
+internal fun LazyGridScope.tidalCatalog(library: Library, data: TidalCatalogData, actions: SongActions, columns: Int) {
+    val full = { content: @Composable () -> Unit ->
+        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { content() } }
     }
-    data.error?.let { full { Banner(it) }; return }
-    if (data.loading) { full { ThinProgress(null, color = Nb.tidal) }; return }
+    data.error?.let { full { Banner(it, icon = LineIcons.Info) }; return }
+    if (data.loading) {
+        items(4) { i -> SkeletonTile(Modifier.padding(top = tileTop(i, columns))) }
+        return
+    }
+    full { Text(str(R.string.td_add_note), style = NbType.sub) }
     if (data.mixes.isNotEmpty()) {
-        full { SectionLabel(str(R.string.td_for_you), Modifier.padding(top = 0.dp)) }
-        full {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(data.mixes, key = { it.id }) { m -> MixTile(library, m) { actions.open(Page.TidalMix(m.id, m.title)) } }
+        full { Text(str(R.string.td_for_you), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() }) }
+        itemsIndexed(data.mixes, key = { _, m -> m.id }) { i, m ->
+            val art = rememberTidalImage(library, m.imageUrl)
+            LibraryGridTile(m.title, { actions.open(Page.TidalMix(m.id, m.title, m.imageUrl)) }, Modifier.padding(top = tileTop(i, columns)),
+                cover = { ArtImage(art, Modifier.matchParentSize(), corner = 16.dp) }) {
+                Text(m.subTitle, style = NbType.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
-    full { SectionLabel(str(R.string.td_new_from_followed), Modifier.padding(top = 4.dp)) }
-    if (data.releases.isEmpty()) full {
-        Text(str(R.string.td_follow_hint),
-            fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft, modifier = Modifier.padding(horizontal = 4.dp))
-    }
-    items(data.releases, key = { "tr${it.id}" }) { a -> CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
-}
-
-@Composable
-private fun MixTile(library: Library, m: TMix, onClick: () -> Unit) {
-    Column(Modifier.width(140.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ArtImage(rememberTidalImage(library, m.imageUrl), Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(m.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(m.subTitle, fontSize = 12.sp, color = Nb.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp)
+    full { Text(str(R.string.td_new_from_followed), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() }) }
+    if (data.releases.isEmpty()) full { Text(str(R.string.td_follow_hint), style = NbType.sub) }
+    itemsIndexed(data.releases, key = { _, a -> "tr${a.id}" }) { i, a ->
+        Box(Modifier.padding(top = tileTop(i, columns))) {
+            CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) }
+        }
     }
 }
 
-/** Un álbum del catálogo, con + para agregarlo a la biblioteca (y a tus favoritos de Tidal). */
+/** Un álbum del catálogo en cuadrícula (`.alb`), con + para agregarlo a la biblioteca. */
 @Composable
 internal fun CatalogAlbumTile(library: Library, a: TAlbum, onClick: () -> Unit) {
     val keep = rememberAlbumKeep(library, a)
-    Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
-            ArtImage(rememberTidalImage(library, a.coverUrl), Modifier.matchParentSize())
-            CoverBadges(tidalQuality(a.quality, a.hiRes))
-            AddBubble(keep.added, Modifier.align(Alignment.TopEnd).padding(6.dp)) { keep.toggle(null) }
-        }
-        Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SourceMark(SourceKind.TIDAL)
-            Text(a.artist + (a.year?.let { " · $it" } ?: ""), color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    val quality = tidalQuality(a.quality, a.hiRes)
+    LibraryGridTile(a.title, onClick, cover = {
+        ArtImage(rememberTidalImage(library, a.coverUrl), Modifier.matchParentSize(), corner = 16.dp)
+        quality.tier.label.takeIf { it.isNotBlank() }?.let { QualityBadge(it, Modifier.align(Alignment.BottomStart).padding(8.dp)) }
+        AddBubble(keep.added, Modifier.align(Alignment.BottomEnd).padding(8.dp)) { keep.toggle(null) }
+    }) {
+        Text(a.artist + (a.year?.let { " · $it" } ?: ""), style = NbType.secondary.tabular(), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -270,16 +274,16 @@ internal fun rememberAlbumKeep(library: Library, a: TAlbum): AlbumKeep {
     }
 }
 
-/** El + (o ✓) redondo sobre una portada del catálogo. */
+/** El + (o ✓) redondo sobre una portada del catálogo (`.pbtn`). */
 @Composable
 private fun AddBubble(added: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val label = if (added) str(R.string.td_remove_from_library) else str(R.string.td_add_to_library)
     Box(
-        modifier.size(32.dp).clip(CircleShape).background(if (added) Nb.accent else Nb.bg.copy(alpha = 0.78f))
-            .border(1.dp, if (added) Nb.accent else Nb.tidal.copy(alpha = 0.5f), CircleShape)
+        modifier.size(44.dp).nbShadow(NbShadows.play, CircleShape).clip(CircleShape)
+            .background(if (added) Nb.primary else Color.White.copy(alpha = .92f))
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.onAccent else Nb.text, modifier = Modifier.size(16.dp)) }
+    ) { Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.onPrimary else Color(0xFF1B1418), modifier = Modifier.size(20.dp)) }
 }
 
 // ---------------------------------------------------------------- canciones del catálogo
@@ -290,7 +294,7 @@ internal fun TidalHeart(library: Library, t: TTrack) {
     val favorites by library.tidal.favorites.collectAsState()
     val on = t.id in favorites.tracks
     val notice = rememberNotice()
-    val label = if (on) str(R.string.unlike) else str(R.string.liked)
+    val label = str(if (on) R.string.unlike else R.string.td_like)
     Box(
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
             library.tidal.favoriteTrack(t, !on)
@@ -302,7 +306,7 @@ internal fun TidalHeart(library: Library, t: TTrack) {
 
 /** + / ✓ de una canción del catálogo: agregarla a la biblioteca sin me gusta (D-143). */
 @Composable
-internal fun TidalKeepButton(library: Library, t: TTrack) {
+internal fun TidalKeepButton(library: Library, t: TTrack, glass: Boolean = false) {
     val favorites by library.tidal.favorites.collectAsState()
     val kept by library.tidal.kept.collectAsState()
     val notice = rememberNotice()
@@ -312,7 +316,9 @@ internal fun TidalKeepButton(library: Library, t: TTrack) {
     val added = mine || other
     val label = if (added) str(R.string.td_in_library) else str(R.string.td_add_to_the_library)
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+        Modifier.size(44.dp).clip(CircleShape)
+            .then(if (glass) Modifier.background(Nb.glass, CircleShape).border(1.dp, Nb.glassLine, CircleShape) else Modifier)
+            .clickable(role = Role.Button, onClickLabel = label) {
             scope.launch {
                 when {
                     mine -> { library.tidal.unkeep(trackIds = listOf(t.id)); notice(if (other) str(R.string.td_still_by_like_album) else str(R.string.td_removed_f)) }
@@ -322,312 +328,370 @@ internal fun TidalKeepButton(library: Library, t: TTrack) {
             }
         }.semantics { contentDescription = label; stateDescription = if (added) str(R.string.td_in_library) else str(R.string.td_not_in_library) },
         contentAlignment = Alignment.Center,
-    ) { Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.good else Nb.muted, modifier = Modifier.size(19.dp)) }
+    ) { Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.good else if (glass) Nb.ink else Nb.muted,
+        modifier = Modifier.size(if (glass) 20.dp else 19.dp)) }
 }
 
-/** Una canción del catálogo: número o portada, título, artista, calidad, agregar, corazón. */
+/**
+ * La información de una canción del catálogo (D-144), en la misma hoja que las demás. Se lee antes de abrirla: si está en
+ * la biblioteca, sus copias; si no, lo que dice Tidal. Devuelve la acción que la abre.
+ */
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun TidalTrackLine(library: Library, t: TTrack, number: Int?, cover: Boolean, onClick: () -> Unit) {
-    val dim = !t.streamable
-    // La información se lee antes de abrir el diálogo (si está en la biblioteca, sus copias; si no, lo que dice Tidal).
-    var info by remember { mutableStateOf<Pair<TTrack, app.nimbeat.library.SongDetails?>?>(null) }
-    val infoScope = rememberCoroutineScope()
-    info?.let { (track, d) -> TidalTrackInfoDialog(track, d) { info = null } }
-    Row(
-        // Mantener presionada: su información (D-144), aunque no esté disponible para reproducir.
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .combinedClickable(onClick = { if (!dim) onClick() }, onLongClickLabel = str(R.string.see_info),
-                onLongClick = { infoScope.launch(kotlinx.coroutines.Dispatchers.Main) { info = t to library.tidal.localTrackOf(t)?.let { library.songDetails(it) } } })
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (cover) ArtImage(rememberTidalImage(library, t.coverUrl), Modifier.size(44.dp), corner = 8.dp, px = 120)
-        else Text(number?.toString().orEmpty(), fontFamily = Mono, fontSize = 12.sp, color = Nb.muted, modifier = Modifier.width(28.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(t.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (dim) Nb.muted else Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SourceMark(SourceKind.TIDAL)
-                Text(if (dim) str(R.string.td_not_in_country) else t.artists.joinToString(", ") + if (cover) " · ${t.album}" else "",
-                    fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+private fun rememberTidalInfo(library: Library, t: TTrack): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val sheets = LocalSheets.current
+    return {
+        scope.launch(Dispatchers.Main) {
+            val known = library.tidal.localTrackOf(t)?.let { library.songDetails(it) }
+            sheets.show { if (known != null) SongInfoSheet(library, known) else CatalogSongSheet(t) }
         }
-        if (t.hiRes) QualityTag(tidalQuality(t.quality, true), 18.dp)
-        Text(mmss(t.durationSec), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted, modifier = Modifier.padding(start = 8.dp))
-        if (!dim) TidalKeepButton(library, t)
-        TidalHeart(library, t)
     }
 }
 
-/** Reproducir, Aleatorio y Agregar a playlist para unas canciones del catálogo. */
+/** Reproducir, Aleatorio y ⋮ (a la cola, a una playlist y, con [keepAll], todas a la biblioteca) para unas canciones del catálogo. */
 @Composable
-private fun CatalogActions(library: Library, tracks: List<TTrack>, actions: SongActions, keepAll: Boolean = true) {
+private fun CatalogActions(library: Library, title: String, tracks: List<TTrack>, actions: SongActions, keepAll: Boolean = true) {
     val scope = rememberCoroutineScope()
+    val sheets = LocalSheets.current
     val notice = rememberNotice()
     val any = tracks.any { it.streamable }
-    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PillButton(str(R.string.play), TransportIcons.Play, { actions.playTidal(tracks, 0, QueueMode.PLAY) }, enabled = any)
-            PillButton(str(R.string.shuffle), LineIcons.Shuffle, { actions.playTidal(tracks, 0, QueueMode.SHUFFLE) }, filled = false, enabled = any)
-        }
-        // D-147: en qué calidad suena (y se descarga) lo del catálogo.
-        TidalQualityChip(library, Modifier.padding(top = 4.dp))
-        Actions {
-            TextAction(str(R.string.to_queue), { actions.playTidal(tracks, 0, QueueMode.QUEUE) }, enabled = any)
-            // Agregar a una playlist no pone me gusta: las canciones quedan en la biblioteca mientras alguna playlist las use.
-            TextAction(str(R.string.add_to_playlist), { scope.launch { actions.addToPlaylist(library.tidal.pin(tracks.filter { it.streamable })) } }, enabled = any)
-        }
+    fun openMenu() = sheets.show {
+        SheetTitle(title)
+        SheetOption(str(R.string.add_to_queue), { sheets.close(); actions.playTidal(tracks, 0, QueueMode.QUEUE) }, LineIcons.Plus)
+        // Agregar a una playlist no pone me gusta: las canciones quedan en la biblioteca mientras alguna playlist las use.
+        SheetOption(str(R.string.add_to_playlist), {
+            sheets.close()
+            scope.launch { actions.addToPlaylist(library.tidal.pin(tracks.filter { it.streamable })) }
+        }, LineIcons.Library)
         // Todas a la biblioteca, sin me gusta (D-143).
-        if (keepAll) Actions {
-            TextAction(str(R.string.td_add_all), {
-                scope.launch { val n = library.tidal.keepTracks(tracks); notice(str(R.string.td_n_added, n)) }
-            }, enabled = any)
-        }
+        if (keepAll) SheetOption(str(R.string.td_add_all), {
+            sheets.close()
+            scope.launch { val n = library.tidal.keepTracks(tracks); notice(str(R.string.td_n_added, n)) }
+        }, LineIcons.Download)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PrimaryButton(str(R.string.play), { actions.playTidal(tracks, 0, QueueMode.PLAY) }, enabled = any, icon = TransportIcons.Play, iconSize = 16.dp)
+        SecondaryButton(str(R.string.shuffle), { actions.playTidal(tracks, 0, QueueMode.SHUFFLE) }, enabled = any, icon = LineIcons.Shuffle, iconSize = 16.dp)
+        IconButton44(LineIcons.More, str(R.string.more_options_x, title), ::openMenu, enabled = any)
+    }
+}
+
+/** De dónde suena (`.copyl`): Tidal, la calidad del álbum y la elegida para el catálogo (D-147), que se cambia al tocarla. */
+@Composable
+private fun PlaysFromTidal(library: Library, quality: Quality? = null) {
+    val chosen by library.tidal.catalogQualityFlow.collectAsState()
+    val sheets = LocalSheets.current
+    val shape = RoundedCornerShape(22.dp)
+    Row(Modifier.heightIn(min = 44.dp).clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+        .clickable(role = Role.Button, onClickLabel = str(R.string.cr_change_x, str(R.string.ts_quality))) { sheets.show { CatalogQualitySheet(library) } }
+        .padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CopyDots(listOf(Nb.tidal))
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(color = Nb.ink, fontWeight = FontWeight.Bold)) { append("Tidal") }
+            quality?.let { append(" · " + it.line()) }
+            append(" · " + if (chosen.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(chosen))
+        }, style = NbType.sub.tabular(), modifier = Modifier.weight(1f, fill = false))
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
     }
 }
 
 /** Cargar algo del catálogo con su estado de error. */
-private class Loaded<T>(val value: T?, val error: String?)
+private class Loaded<T>(val value: T?, val error: String?, val offline: Boolean = false)
 
 @Composable
-private fun <T> rememberLoad(key: Any, load: suspend () -> T): Loaded<T> =
-    produceState(Loaded<T>(null, null), key) {
-        value = try { Loaded(load(), null) } catch (e: CancellationException) { throw e } catch (e: Exception) { Loaded(null, tidalError(e)) }
+private fun <T> rememberLoad(key: Any, retry: Int, load: suspend () -> T): Loaded<T> =
+    produceState(Loaded<T>(null, null), key, retry) {
+        if (value.error != null) value = Loaded(null, null)
+        value = try { Loaded(load(), null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            Loaded(null, tidalError(e), offline = e is TidalException && e.offline)
+        }
     }.value
 
-/** Cabecera de una página del catálogo: portada, etiqueta, título y datos. */
+/** El catálogo no respondió (`.banner.bad`), con «Retry»: sin conexión lo dice así; si no, el motivo (D-264). */
 @Composable
-private fun CatalogHeader(library: Library, image: String?, kicker: String, title: String, sub: String, round: Boolean = false, onBack: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        IconTap(LineIcons.Back, str(R.string.back), onBack)
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val size: Dp = 220.dp
-            ArtImage(rememberTidalImage(library, image), Modifier.size(size).then(if (round) Modifier.clip(CircleShape) else Modifier),
-                corner = if (round) size / 2 else 14.dp, px = 600)
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SourceMark(SourceKind.TIDAL)
-            Text(kicker, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted)
-        }
-        Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, lineHeight = 28.sp)
-        if (sub.isNotEmpty()) Text(sub, fontSize = 13.sp, color = Nb.soft)
-    }
-}
+private fun CatalogError(loaded: Loaded<*>, onRetry: () -> Unit) =
+    Banner(loaded.error.orEmpty(), title = str(if (loaded.offline) R.string.search_tidal_unreachable else R.string.td_read_failed).trimEnd('.'), tone = BannerTone.Bad,
+        icon = LineIcons.Cloud, actionLabel = str(R.string.retry), onAction = onRetry)
 
 // ---------------------------------------------------------------- páginas
 
-/** Un álbum del catálogo de Tidal (ronda 3: str(R.string.td_catalog_album)). */
+/** Un álbum del catálogo de Tidal, como los de la biblioteca (`V.album`). */
 @Composable
 internal fun TidalAlbumPage(library: Library, page: Page.TidalAlbum, actions: SongActions, back: () -> Unit) {
-    val loaded = rememberLoad(page.id) { library.tidal.album(page.id) to library.tidal.albumTracks(page.id) }
-    val notice = rememberNotice()
-    val (album, tracks) = loaded.value ?: (null to emptyList())
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
-        item {
-            CatalogHeader(library, album?.coverUrl, str(R.string.td_catalog_album), album?.title ?: page.title,
-                album?.let { a -> listOfNotNull(a.artist, a.year?.toString(), qty(R.plurals.songs, a.tracks, thousands(a.tracks)), minutes(a.durationSec)).joinToString(" · ") }.orEmpty(),
-                onBack = back)
-        }
-        loaded.error?.let { item { Spacer(Modifier.height(12.dp)); Banner(it) }; return@LazyColumn }
-        if (album == null) { item { Spacer(Modifier.height(16.dp)); ThinProgress(null, color = Nb.tidal) }; return@LazyColumn }
-        item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QualityTag(tidalQuality(album.quality, album.hiRes))
-                    if (album.explicit) MonoPill("E")
+    var retry by remember { mutableIntStateOf(0) }
+    val loaded = rememberLoad(page.id, retry) { library.tidal.album(page.id) to library.tidal.albumTracks(page.id) }
+    val (album, tracks) = loaded.value ?: (null to emptyList<TTrack>())
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+        item(key = "back") { ScreenHeader("", subtitle = str(R.string.td_catalog_album), onBack = back) }
+        if (loaded.error != null) { item(key = "error") { CatalogError(loaded) { retry++ } }; return@LazyColumn }
+        if (album == null) { item(key = "loading") { AlbumSkeleton() }; return@LazyColumn }
+        item(key = "head") {
+            val keep = rememberAlbumKeep(library, album)
+            val notice = rememberNotice()
+            Column(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(220.dp).nbShadow(NbShadows.cover, CoverShape)) {
+                    ArtImage(rememberTidalImage(library, album.coverUrl), Modifier.matchParentSize(), corner = 24.dp, px = 600)
                 }
-                val keep = rememberAlbumKeep(library, album)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LibraryToggle(keep.added) { keep.toggle(tracks) }
-                    // Me gusta del álbum en Tidal, aparte (D-143).
-                    val label = if (keep.liked) str(R.string.td_unlike_album) else str(R.string.td_like_album)
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).border(1.dp, Nb.line, CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(album.title, style = NbType.albumTitle, color = Nb.ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() }.cssLineBox(NbType.albumTitle))
+                    ArtistLink(album.artist, null)
+                    Text(listOfNotNull(album.year?.toString(), qty(R.plurals.songs, album.tracks, thousands(album.tracks)), minutes(album.durationSec),
+                        if (album.explicit) str(R.string.td_explicit) else null).joinToString(" · "), style = NbType.sub.tabular())
+                }
+                PlaysFromTidal(library, tidalQuality(album.quality, album.hiRes))
+                CatalogActions(library, album.title, tracks, actions, keepAll = false)
+                // A la biblioteca sin me gusta y, aparte, el me gusta del álbum en Tidal (D-143).
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val state = if (keep.added) str(R.string.td_in_library) else str(R.string.td_not_in_library)
+                        SmallButton(str(if (keep.added) R.string.td_in_library else R.string.td_add_to_the_library), { keep.toggle(tracks) },
+                            Modifier.semantics { stateDescription = state }, icon = if (keep.added) LineIcons.Check else LineIcons.Plus, filled = false, iconSize = 16.dp)
+                        IconButton44(if (keep.liked) HeartFilled else LineIcons.Heart, str(if (keep.liked) R.string.td_unlike_album else R.string.td_like_album), {
                             library.tidal.favoriteAlbum(album, !keep.liked)
-                            notice(if (keep.liked) str(R.string.td_removed_fav) else str(R.string.td_added_both))
-                        }.semantics { contentDescription = label },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(if (keep.liked) HeartFilled else LineIcons.Heart, null, tint = if (keep.liked) Like else Nb.muted, modifier = Modifier.size(20.dp)) }
+                            notice(str(if (keep.liked) R.string.td_removed_fav else R.string.td_added_both))
+                        }, tint = if (keep.liked) Like else Nb.ink)
+                    }
+                    Text(str(when {
+                        keep.liked -> R.string.td_in_lib_and_fav
+                        keep.added -> R.string.td_in_lib_only
+                        else -> R.string.td_add_only_nimbeat
+                    }), style = NbType.sub, textAlign = TextAlign.Center)
                 }
-                Text(when {
-                    keep.liked -> str(R.string.td_in_lib_and_fav)
-                    keep.added -> str(R.string.td_in_lib_only)
-                    else -> str(R.string.td_add_only_nimbeat)
-                }, fontSize = 12.sp, color = if (keep.added) Nb.good else Nb.muted)
-                CatalogActions(library, tracks, actions, keepAll = false)
             }
         }
         val discs = tracks.map { it.disc }.distinct().size > 1
         tracks.forEachIndexed { i, t ->
-            if (discs && (i == 0 || tracks[i - 1].disc != t.disc)) item(key = "d${t.disc}") { SectionLabel(str(R.string.lib_disc_n, t.disc)) }
-            item(key = t.id) { TidalTrackLine(library, t, t.number, cover = false) { actions.playTidal(tracks, i, QueueMode.PLAY) } }
+            if (discs && (i == 0 || tracks[i - 1].disc != t.disc)) item(key = "d${t.disc}") {
+                Text(str(R.string.lib_disc_n, t.disc).uppercase(), style = NbType.overline, color = Nb.muted,
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = if (i == 0) 0.dp else 14.dp, bottom = 4.dp).semantics { heading() })
+            }
+            item(key = t.id) { CatalogSongRow(library, t, Modifier, number = t.number, albumArtists = album.artists) { actions.playTidal(tracks, i, QueueMode.PLAY) } }
         }
     }
 }
 
-/** str(R.string.td_add_to_the_library) ↔ str(R.string.td_in_library). */
-@Composable
-private fun LibraryToggle(added: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        Modifier.heightIn(min = 44.dp).clip(shape).background(if (added) Nb.good.copy(alpha = 0.14f) else Nb.accent)
-            .then(if (added) Modifier.border(1.dp, Nb.good.copy(alpha = 0.6f), shape) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp)
-            .semantics { stateDescription = if (added) str(R.string.td_in_library) else str(R.string.td_not_in_library) },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(if (added) LineIcons.Check else LineIcons.Plus, null, tint = if (added) Nb.good else Nb.onAccent, modifier = Modifier.size(18.dp))
-        Text(if (added) str(R.string.td_in_library) else str(R.string.td_add_to_the_library), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
-            color = if (added) Nb.good else Nb.onAccent)
-    }
-}
-
-/** Un artista del catálogo: Seguir, lo más escuchado y su discografía. */
+/** Un artista del catálogo, como los de la biblioteca (`V.artist`): Seguir, lo más escuchado y su discografía. */
 @Composable
 internal fun TidalArtistPage(library: Library, page: Page.TidalArtist, actions: SongActions, back: () -> Unit) {
-    val loaded = rememberLoad(page.id) {
+    var retry by remember { mutableIntStateOf(0) }
+    val loaded = rememberLoad(page.id, retry) {
         Triple(library.tidal.artist(page.id), library.tidal.artistTopTracks(page.id), library.tidal.artistAlbums(page.id))
     }
-    val (artist, top, albums) = loaded.value ?: Triple(null, emptyList(), emptyList())
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        val full = { key: String, content: @Composable () -> Unit -> item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() } }
-        full("head") { CatalogHeader(library, artist?.imageUrl, str(R.string.td_artist_on_tidal), artist?.name ?: page.name, "", round = true, onBack = back) }
-        loaded.error?.let { e -> full("err") { Banner(e) }; return@LazyVerticalGrid }
-        if (artist == null) { full("load") { ThinProgress(null, color = Nb.tidal) }; return@LazyVerticalGrid }
-        full("follow") { FollowButton(library, artist) }
+    val (artist, top, all) = loaded.value ?: Triple(null, emptyList(), emptyList())
+    val (albums, singles) = all.partition { it.type == "ALBUM" }
+    val columns = if (isWide()) 4 else 2
+    LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), contentPadding = screenPadding(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        fun full(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+        fun tiles(title: String, key: String, list: List<TAlbum>) {
+            if (list.isEmpty()) return
+            full("$key-title") { GridTitle(title) }
+            itemsIndexed(list, key = { _, a -> "$key${a.id}" }) { i, a ->
+                Box(Modifier.padding(top = if (i < columns) 10.dp else 14.dp)) { CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
+            }
+        }
+        full("back") { ScreenHeader("", subtitle = str(R.string.td_artist_on_tidal), onBack = back) }
+        if (loaded.error != null) { full("error") { CatalogError(loaded) { retry++ } }; return@LazyVerticalGrid }
+        full("head") {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArtImage(rememberTidalImage(library, artist?.imageUrl), Modifier.size(150.dp).clip(CircleShape), corner = 75.dp, px = 600)
+                Text(artist?.name ?: page.name, style = NbType.screenTitle, color = Nb.ink, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() }.cssLineBox(NbType.screenTitle))
+                if (artist != null) {
+                    if (albums.isNotEmpty()) Text(qty(R.plurals.albums, albums.size, thousands(albums.size)), style = NbType.sub.tabular())
+                    if (top.isNotEmpty()) CatalogActions(library, artist.name, top, actions)
+                    FollowPill(library, artist)
+                    PlaysFromTidal(library)
+                }
+            }
+        }
+        if (artist == null) {
+            full("loading") { SkeletonRows(4, Modifier.padding(top = 18.dp), label = str(R.string.loading)) }
+            return@LazyVerticalGrid
+        }
         if (top.isNotEmpty()) {
-            full("topL") { SectionLabel(str(R.string.td_top)) }
-            full("topA") { CatalogActions(library, top, actions) }
-            top.take(10).forEachIndexed { i, t -> full("t${t.id}") { TidalTrackLine(library, t, null, cover = true) { actions.playTidal(top, i, QueueMode.PLAY) } } }
+            full("top-title") { GridTitle(str(R.string.td_top)) }
+            top.take(10).forEachIndexed { i, t ->
+                full("t${t.id}") { CatalogSongRow(library, t, Modifier.padding(top = if (i == 0) 6.dp else 0.dp)) { actions.playTidal(top, i, QueueMode.PLAY) } }
+            }
         }
-        val (main, other) = albums.partition { it.type == "ALBUM" }
-        if (main.isNotEmpty()) {
-            full("alL") { SectionLabel(str(R.string.albums_title)) }
-            items(main, key = { "a${it.id}" }) { a -> CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
-        }
-        if (other.isNotEmpty()) {
-            full("epL") { SectionLabel(str(R.string.td_eps)) }
-            items(other, key = { "e${it.id}" }) { a -> CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
-        }
+        tiles(str(R.string.albums_title), "a", albums)
+        tiles(str(R.string.td_eps), "e", singles)
     }
 }
 
-/** Seguir ↔ Siguiendo, también en Tidal. */
-@Composable
-internal fun FollowButton(library: Library, a: TArtist, compact: Boolean = false) {
-    val favorites by library.tidal.favorites.collectAsState()
-    val on = a.id in favorites.artists
-    val notice = rememberNotice()
-    val shape = RoundedCornerShape(20.dp)
-    Text(
-        if (on) str(R.string.td_following) else str(R.string.follow), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = if (on) Nb.text else Nb.onAccent,
-        modifier = Modifier.clip(shape).background(if (on) Nb.selected else Nb.accent, shape)
-            .clickable(role = Role.Button) {
-                library.tidal.follow(a, !on)
-                notice(if (on) str(R.string.td_unfollowed_x, a.name) else str(R.string.td_followed_x, a.name))
-            }
-            .semantics { stateDescription = if (on) str(R.string.td_you_follow) else str(R.string.td_not_following) }
-            .padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 6.dp else 10.dp),
-    )
-}
-
-/** Un mix de Tidal ("Mix diario 1", "Descubrir"…). */
+/** Un mix de Tidal ("Mix diario 1", "Descubrir"…), con la cabecera de una playlist (`V.playlist`). */
 @Composable
 internal fun TidalMixPage(library: Library, page: Page.TidalMix, actions: SongActions, back: () -> Unit) {
-    val loaded = rememberLoad(page.id) { library.tidal.mixTracks(page.id) }
+    var retry by remember { mutableIntStateOf(0) }
+    val loaded = rememberLoad(page.id, retry) { library.tidal.mixTracks(page.id) }
     val tracks = loaded.value.orEmpty()
-    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconTap(LineIcons.Back, str(R.string.back), back)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SourceMark(SourceKind.TIDAL)
-                    Text(str(R.string.td_mix), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+        item(key = "back") { ScreenHeader("", onBack = back) }
+        item(key = "head") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ArtImage(rememberTidalImage(library, page.image), Modifier.size(120.dp), corner = 16.dp, px = 300)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(page.title, style = NbType.albumTitle, color = Nb.ink, modifier = Modifier.semantics { heading() }.cssLineBox(NbType.albumTitle))
+                    if (tracks.isNotEmpty()) Text(qty(R.plurals.songs, tracks.size, thousands(tracks.size)) + " · " + minutes(tracks.sumOf { it.durationSec }), style = NbType.sub.tabular())
+                    Text(str(R.string.td_mix), style = NbType.sub)
                 }
-                Text(page.title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                if (tracks.isNotEmpty()) Text(qty(R.plurals.songs, tracks.size, thousands(tracks.size)) + " · " + minutes(tracks.sumOf { it.durationSec }), fontSize = 13.sp, color = Nb.soft)
             }
         }
-        loaded.error?.let { item { Spacer(Modifier.height(12.dp)); Banner(it) }; return@LazyColumn }
-        if (loaded.value == null) { item { Spacer(Modifier.height(16.dp)); ThinProgress(null, color = Nb.tidal) }; return@LazyColumn }
-        item { CatalogActions(library, tracks, actions) }
-        tracks.forEachIndexed { i, t -> item(key = t.id) { TidalTrackLine(library, t, null, cover = true) { actions.playTidal(tracks, i, QueueMode.PLAY) } } }
+        if (loaded.error != null) { item(key = "error") { Box(Modifier.padding(top = 12.dp)) { CatalogError(loaded) { retry++ } } }; return@LazyColumn }
+        if (loaded.value == null) { item(key = "loading") { SkeletonRows(6, Modifier.padding(top = 12.dp), label = str(R.string.loading)) }; return@LazyColumn }
+        item(key = "actions") {
+            Column(Modifier.padding(top = 12.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CatalogActions(library, page.title, tracks, actions)
+                PlaysFromTidal(library)
+            }
+        }
+        itemsIndexed(tracks, key = { i, t -> "$i-${t.id}" }) { i, t -> CatalogSongRow(library, t, Modifier) { actions.playTidal(tracks, i, QueueMode.PLAY) } }
     }
 }
 
 // ---------------------------------------------------------------- Buscar
 
-/** Resultados del catálogo de Tidal en Buscar ("EN EL CATÁLOGO DE TIDAL"). Espera a que se deje de escribir. */
+/** Resultados del catálogo de Tidal en Search. Espera a que se deje de escribir; [retry] vuelve a pedirlos. */
 @Composable
-internal fun rememberTidalSearch(library: Library, query: String, enabled: Boolean): Loaded2 =
-    produceState(Loaded2(null, null, false), query, enabled) {
-        if (!enabled || query.trim().length < 2) { value = Loaded2(null, null, false); return@produceState }
+internal fun rememberTidalSearch(library: Library, query: String, enabled: Boolean, retry: Int): Loaded2 =
+    produceState(Loaded2(null, null, false, ""), query, enabled, retry) {
+        val q = query.trim()
+        if (!enabled || q.length < 2) { value = Loaded2(null, null, false, q); return@produceState }
         // Al volver a Buscar con Atrás, la misma búsqueda aparece al instante (y la lista queda donde estaba).
-        lastTidalSearch?.takeIf { it.first == query.trim() }?.let { value = Loaded2(it.second, null, false); return@produceState }
-        value = Loaded2(value.result, null, true)
+        lastTidalSearch?.takeIf { it.first == q }?.let { value = Loaded2(it.second, null, false, q); return@produceState }
+        value = Loaded2(value.result, null, true, q)
         delay(450)
         value = try {
-            Loaded2(library.tidal.search(query.trim()).also { lastTidalSearch = query.trim() to it }, null, false)
+            Loaded2(library.tidal.search(q).also { lastTidalSearch = q to it }, null, false, q)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Loaded2(null, tidalError(e), false)
+            Loaded2(null, tidalError(e), false, q, offline = e is TidalException && e.offline)
         }
     }.value
 
 /** La última búsqueda en el catálogo de Tidal. */
 private var lastTidalSearch: Pair<String, TSearch>? = null
 
-internal class Loaded2(val result: TSearch?, val error: String?, val loading: Boolean)
+internal class Loaded2(val result: TSearch?, val error: String?, val loading: Boolean, val query: String, val offline: Boolean = false)
 
-/** Las filas del catálogo dentro de la lista de Buscar. */
-internal fun androidx.compose.foundation.lazy.LazyListScope.tidalSearchResults(library: Library, found: Loaded2, actions: SongActions, title: String) {
+/** El aviso de que el catálogo no respondió (`.banner.bad`), con «Retry». Sin conexión lo dice así; si no, el motivo (D-264). */
+internal fun androidx.compose.foundation.lazy.LazyListScope.tidalUnreachable(found: Loaded2, onRetry: () -> Unit) {
+    item(key = "tdE") {
+        Banner(
+            stringResource(R.string.search_library_only), Modifier.padding(top = 10.dp),
+            title = if (found.offline) stringResource(R.string.search_tidal_unreachable) else found.error,
+            tone = BannerTone.Bad, icon = LineIcons.Cloud,
+            actionLabel = stringResource(R.string.retry), onAction = onRetry,
+        )
+    }
+}
+
+/** Las filas del catálogo dentro de la lista de Search («From the Tidal catalogue»). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+internal fun androidx.compose.foundation.lazy.LazyListScope.tidalSearchResults(library: Library, found: Loaded2, pending: Boolean, actions: SongActions) {
     item(key = "tdL") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(title, Modifier.weight(1f))
-            TidalQualityChip(library, Modifier.padding(top = 12.dp))
+        // La calidad del catálogo (D-147) va a la derecha del título, o debajo si no entra.
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionTitle(stringResource(R.string.search_tidal_catalog), Modifier.align(Alignment.CenterVertically))
+            TidalQualityChip(library, Modifier.align(Alignment.CenterVertically))
         }
     }
-    found.error?.let { item(key = "tdE") { Banner(it) }; return }
     val r = found.result
-    if (r == null) { if (found.loading) item(key = "tdP") { ThinProgress(null, color = Nb.tidal) }; return }
+    if (r == null) { if (pending) item(key = "tdP") { SkeletonRows(3, Modifier.padding(top = 10.dp)) }; return }
     if (r.artists.isEmpty() && r.albums.isEmpty() && r.tracks.isEmpty()) {
-        item(key = "tdN") { Text(str(R.string.td_nothing), fontSize = 13.sp, color = Nb.soft) }
+        item(key = "tdN") { Text(str(R.string.td_nothing), style = NbType.sub, modifier = Modifier.padding(top = 10.dp)) }
         return
     }
-    r.artists.take(3).forEach { a ->
+    val artists = r.artists.take(3)
+    val albums = r.albums.take(12)
+    fun first(index: Int) = Modifier.padding(top = if (index == 0) 10.dp else 0.dp)
+    artists.forEachIndexed { i, a ->
         item(key = "tda${a.id}") {
-            Row(Modifier.fillMaxWidth().clickable { actions.open(Page.TidalArtist(a.id, a.name)) }.padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                ArtImage(rememberTidalImage(library, a.imageUrl), Modifier.size(48.dp).clip(CircleShape), corner = 24.dp, px = 120)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(a.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SourceMark(SourceKind.TIDAL)
-                        Text(str(R.string.sort_artist), fontSize = 12.sp, color = Nb.muted)
-                    }
-                }
-                FollowButton(library, a, compact = true)
-            }
+            SearchRow(a.name, stringResource(R.string.search_kind_artist), first(i),
+                leading = { ArtImage(rememberTidalImage(library, a.imageUrl), Modifier.size(48.dp).clip(CircleShape), corner = 24.dp, px = 120) },
+                trailing = { FollowPill(library, a) }) { actions.open(Page.TidalArtist(a.id, a.name)) }
         }
     }
-    if (r.albums.isNotEmpty()) item(key = "tdAl") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-            items(r.albums.take(12), key = { it.id }) { a -> Box(Modifier.width(132.dp)) { CatalogAlbumTile(library, a) { actions.open(Page.TidalAlbum(a.id, a.title)) } } }
-        }
+    albums.forEachIndexed { i, a ->
+        item(key = "tdal${a.id}") { CatalogAlbumRow(library, a, first(i + artists.size)) { actions.open(Page.TidalAlbum(a.id, a.title)) } }
     }
     r.tracks.take(10).forEachIndexed { i, t ->
-        item(key = "tdt${t.id}") { TidalTrackLine(library, t, null, cover = true) { actions.playTidal(r.tracks, i, QueueMode.PLAY) } }
+        item(key = "tdt${t.id}") {
+            CatalogSongRow(library, t, first(i + artists.size + albums.size)) { actions.playTidal(r.tracks, i, QueueMode.PLAY) }
+        }
     }
     item(key = "tdNote") {
-        Text(str(R.string.td_search_note),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, modifier = Modifier.padding(top = 8.dp))
+        Text(str(R.string.td_search_note), style = NbType.secondary, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+/** Seguir en la fila de un artista del catálogo (`.btn.sm`). */
+@Composable
+private fun FollowPill(library: Library, a: TArtist) {
+    val favorites by library.tidal.favorites.collectAsState()
+    val on = a.id in favorites.artists
+    val notice = rememberNotice()
+    val state = if (on) str(R.string.td_you_follow) else str(R.string.td_not_following)
+    SmallButton(if (on) str(R.string.td_following) else str(R.string.follow), {
+        library.tidal.follow(a, !on)
+        notice(if (on) str(R.string.td_unfollowed_x, a.name) else str(R.string.td_followed_x, a.name))
+    }, Modifier.semantics { stateDescription = state }, filled = !on)
+}
+
+/** Un álbum del catálogo en Search: portada de 48, «artista · año · calidad» y + (`.ib`). */
+@Composable
+private fun CatalogAlbumRow(library: Library, a: TAlbum, modifier: Modifier, onClick: () -> Unit) {
+    val keep = rememberAlbumKeep(library, a)
+    val quality = tidalQuality(a.quality, a.hiRes)
+    val detail = if (quality.tier == Quality.Tier.LOSSY) quality.format else quality.detail.replace(",", ".")
+    SearchRow(a.title, listOfNotNull(a.artist.takeIf { it.isNotBlank() }, a.year?.toString(), detail).joinToString(" · "), modifier,
+        leading = { ArtImage(rememberTidalImage(library, a.coverUrl), Modifier.size(48.dp), corner = 12.dp, px = 200) },
+        trailing = {
+            IconButton44(if (keep.added) LineIcons.Check else LineIcons.Plus,
+                if (keep.added) str(R.string.td_remove_from_library) else str(R.string.td_add_to_library), { keep.toggle(null) },
+                tint = if (keep.added) Nb.good else Nb.ink)
+        }, onClick = onClick)
+}
+
+/**
+ * Una canción del catálogo: como la de un álbum, con su duración, + y el corazón. Con [number] (la página del álbum) va su
+ * número en vez de la portada y el artista solo si no es el del álbum ([albumArtists]).
+ */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun CatalogSongRow(
+    library: Library, t: TTrack, modifier: Modifier, number: Int? = null, albumArtists: List<String> = emptyList(), onClick: () -> Unit,
+) {
+    val dim = !t.streamable
+    val showInfo = rememberTidalInfo(library, t)
+    val artists = t.artists.joinToString(", ")
+    Row(
+        // Mantener presionada: su información (D-144), aunque no esté disponible para reproducir.
+        modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .combinedClickable(onClick = { if (!dim) onClick() }, onLongClickLabel = str(R.string.see_info), onLongClick = showInfo)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (number == null) ArtImage(rememberTidalImage(library, t.coverUrl), Modifier.size(48.dp), corner = 12.dp, px = 200)
+        else Box(Modifier.width(22.dp), contentAlignment = Alignment.CenterEnd) {
+            Text(if (number > 0) "$number" else "·", style = NbType.sub.tabular(), maxLines = 1, softWrap = false)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(t.title, style = NbType.rowTitle, color = if (dim) Nb.muted else Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = when {
+                dim -> str(R.string.td_not_in_country)
+                number == null -> artists + " · " + t.album
+                t.artists != albumArtists -> artists
+                else -> null
+            }
+            if (detail != null) Text(detail, style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // En su propia línea: con + y el corazón al lado, la duración y el Hi-Res no caben detrás del álbum.
+            Text(mmss(t.durationSec) + if (t.hiRes) " · Hi-Res" else "", style = NbType.secondary.tabular(), maxLines = 1)
+        }
+        if (!dim) TidalKeepButton(library, t, glass = true)
+        TidalHeart(library, t)
     }
 }

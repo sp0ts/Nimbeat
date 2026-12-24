@@ -1,12 +1,13 @@
 package app.nimbeat.library.tidal
 
 import app.nimbeat.library.tr
-
 import app.nimbeat.library.stream.RangeFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -15,6 +16,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Una pista de Tidal como un archivo para el motor (D-132): un tamaño conocido y un [RangeFetcher] que lo lee desde
@@ -26,26 +28,40 @@ import java.nio.ByteBuffer
  *   agrega uno global después del inicio para que el seek salte directo en vez de recorrer todos los fragmentos.
  *   Los dos casos se comprobaron con FFmpeg: la salida es idéntica bit a bit a la del FLAC original, también tras seeks.
  */
-class TidalMedia private constructor(val size: Long, val ext: String, val fetcher: RangeFetcher) {
+class TidalMedia private constructor(
+    val size: Long, val ext: String, internal val audioFormat: TidalAudioFormat, val fetcher: RangeFetcher,
+) {
 
     companion object {
         /** [refresh]: vuelve a pedir la pista a Tidal (las direcciones firmadas caducan). */
-        suspend fun prepare(http: OkHttpClient, stream: TStream, refresh: suspend () -> TStream): TidalMedia = when (stream) {
-            is TStream.Direct -> direct(http, stream, refresh)
+        suspend fun prepare(http: OkHttpClient, stream: TStream, durationMs: Long = 0, refresh: suspend () -> TStream): TidalMedia = when (stream) {
+            is TStream.Direct -> direct(http, stream, durationMs, refresh)
             is TStream.Dash -> dash(http, stream, refresh)
             is TStream.Encrypted -> throw IOException(tr("Tidal entregó esta pista cifrada: Nimbeat no puede reproducirla", "Tidal sent this track encrypted: Nimbeat can't play it"))
         }
 
-        private suspend fun direct(http: OkHttpClient, first: TStream.Direct, refresh: suspend () -> TStream): TidalMedia {
+        private suspend fun direct(http: OkHttpClient, first: TStream.Direct, durationMs: Long, refresh: suspend () -> TStream): TidalMedia {
             var url = first.url
-            val size = withContext(Dispatchers.IO) { probe(http, url, 1).first }
-            val ext = if (first.codec.contains("flac", true)) "flac" else "m4a"
-            return TidalMedia(size, ext) { offset, consume ->
+            val (size, head) = withContext(Dispatchers.IO) { probe(http, url, 42) }
+            val flac = flacStreamInfo(head)
+            val rate = flac?.first?.takeIf { it > 0 } ?: first.sampleRate
+            val codec = if (flac != null) "FLAC" else first.audioCodec
+            val ext = if (codec == "FLAC") "flac" else "m4a"
+            val bits = if (codec in setOf("FLAC", "ALAC")) flac?.second ?: first.bitDepth else 0
+            val seconds = if (flac != null && flac.first > 0) flac.third.toDouble() / flac.first else 0.0
+            val estimated = seconds <= 0 && durationMs > 0 && codec.isNotEmpty()
+            val average = TidalAudioFormat.averageKbps(size, if (estimated) durationMs / 1000.0 else seconds)
+            val format = TidalAudioFormat(first.quality, codec, rate, bits, average, estimated)
+            return TidalMedia(size, ext, format) { offset, consume ->
                 withContext(Dispatchers.IO) {
                     try {
                         get(http, url, offset, null, consume)
                     } catch (e: Expired) {
-                        url = (refresh() as? TStream.Direct)?.url ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
+                        val again = refresh() as? TStream.Direct ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
+                        if (again.copy(url = first.url) != first || probe(http, again.url, 1).first != size) {
+                            throw IOException(tr("Tidal cambió el formato de la pista", "Tidal changed the track's format"))
+                        }
+                        url = again.url
                         get(http, url, offset, null, consume)
                     }
                 }
@@ -53,7 +69,8 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
         }
 
         private suspend fun dash(http: OkHttpClient, first: TStream.Dash, refresh: suspend () -> TStream): TidalMedia {
-            var mpd = Mpd.parse(first.mpd)
+            val mpd = Mpd.parse(first.mpd)
+            val segments = AtomicReference(mpd.segments)
             val init = withContext(Dispatchers.IO) { whole(http, mpd.initUrl) }
             val gate = Semaphore(8)
             val probes = coroutineScope {
@@ -69,16 +86,28 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                 sizes.forEachIndexed { i, n -> s[i + 1] = s[i] + n }
             }
             val ext = if (first.codec.contains("flac", true)) "mp4" else "m4a"
-            return TidalMedia(starts.last(), ext) { offset, consume ->
+            val size = starts.last()
+            val seconds = if (mpd.timescale > 0) mpd.durations.sum().toDouble() / mpd.timescale else 0.0
+            val rate = first.sampleRate.takeIf { it > 0 }
+                ?: Regex("audioSamplingRate=\"(\\d+)\"").find(first.mpd)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val bits = if (first.lossless) first.bitDepth else 0
+            val format = TidalAudioFormat(first.quality, first.audioCodec, rate, bits, TidalAudioFormat.averageKbps(size, seconds))
+            return TidalMedia(size, ext, format) { offset, consume ->
                 withContext(Dispatchers.IO) {
-                    val chain = SegmentChain(http, head, starts, offset) { i -> mpd.segments[i] }
-                    try {
-                        chain.feed(consume)
-                    } catch (e: Expired) {
-                        val again = refresh() as? TStream.Dash ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
-                        mpd = Mpd.parse(again.mpd)
-                        SegmentChain(http, head, starts, offset) { i -> mpd.segments[i] }.feed(consume)
+                    val parent = coroutineContext.job
+                    // InputStream.read es síncrono. Renovar en este hilo de E/S sin volver a iniciar el consumidor.
+                    val chain = SegmentChain(http, head, starts, offset, segments.get()) {
+                        val again = runBlocking(parent) { refresh() } as? TStream.Dash
+                            ?: throw IOException(tr("Tidal ya no entrega esta pista", "Tidal no longer serves this track"))
+                        val next = Mpd.parse(again.mpd)
+                        if (again.copy(mpd = first.mpd) != first || next.timescale != mpd.timescale ||
+                            next.start != mpd.start || next.durations != mpd.durations ||
+                            !whole(http, next.initUrl).contentEquals(init)) {
+                            throw IOException(tr("Tidal cambió el formato de la pista", "Tidal changed the track's format"))
+                        }
+                        next.segments.also(segments::set)
                     }
+                    chain.feed(consume)
                 }
             }
         }
@@ -171,7 +200,7 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
     /** Lee el archivo virtual desde [offset]: la cabecera en memoria y después cada segmento a medida que se consume. */
     private class SegmentChain(
         private val http: OkHttpClient, private val head: ByteArray, private val starts: LongArray, offset: Long,
-        private val urlOf: (Int) -> String,
+        private var segments: List<String>, private var renew: (() -> List<String>)?,
     ) : InputStream() {
         private var pos = offset
         private var current: InputStream? = null
@@ -195,7 +224,16 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
                 return n
             }
             val i = segmentAt(pos)
-            if (i != segment || current == null) openSegment(i)
+            if (i != segment || current == null) {
+                try {
+                    openSegment(i)
+                } catch (e: Expired) {
+                    val retry = renew ?: throw e
+                    renew = null
+                    segments = retry()
+                    openSegment(i)
+                }
+            }
             val n = current!!.read(b, off, minOf(len.toLong(), starts[i + 1] - pos).toInt())
             if (n < 0) throw IOException(tr("Tidal cortó el segmento ${i + 1}", "Tidal cut segment ${i + 1}"))
             pos += n
@@ -212,13 +250,20 @@ class TidalMedia private constructor(val size: Long, val ext: String, val fetche
         private fun openSegment(i: Int) {
             closeSegment()
             val within = pos - starts[i]
-            val req = Request.Builder().url(urlOf(i)).apply { if (within > 0) header("Range", "bytes=$within-") }.build()
+            val req = Request.Builder().url(segments[i]).apply { if (within > 0) header("Range", "bytes=$within-") }.build()
             val r = http.newCall(req).execute()
             if (r.code == 403 || r.code == 410) { r.close(); throw Expired() }
             if (!r.isSuccessful) { r.close(); throw IOException(tr("Tidal respondió ${r.code} al leer el segmento ${i + 1}", "Tidal answered ${r.code} while reading segment ${i + 1}")) }
+            response = r
+            val size = starts[i + 1] - starts[i]
+            val length = r.body!!.contentLength()
+            val expected = if (r.code == 206) size - within else size
+            if ((length >= 0 && length != expected) ||
+                (r.code == 206 && r.header("Content-Range") != "bytes $within-${size - 1}/$size")) {
+                throw IOException(tr("Tidal cambió el segmento ${i + 1}", "Tidal changed segment ${i + 1}"))
+            }
             val input = r.body!!.byteStream()
             if (within > 0 && r.code != 206) input.skipFully(within)
-            response = r
             current = input
             segment = i
         }
