@@ -68,8 +68,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -1185,19 +1183,6 @@ internal fun applyBitPerfect(player: Player, sheets: Sheets) {
 
 // ---------------------------------------------------------------- piezas compartidas
 
-@Composable
-internal fun QualityChip(level: Player.Level) {
-    val color = toneColor(level.tone)
-    Row(
-        Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(level.label, fontFamily = Mono, color = color, fontSize = 11.sp, maxLines = 1)
-    }
-}
-
 internal fun toneColor(t: Player.Tone) = when (t) {
     Player.Tone.GOOD -> Nb.good
     Player.Tone.WARN -> Nb.warn
@@ -1266,60 +1251,6 @@ private fun SeekBar(player: Player) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(Player.time(shown * duration), style = times, color = c.muted)
             Text("\u2212" + Player.time((duration - shown * duration).coerceAtLeast(0.0)), style = times, color = c.muted)
-        }
-    }
-}
-
-@Composable
-internal fun sliderColors() = SliderDefaults.colors(
-    thumbColor = Nb.accent, activeTrackColor = Nb.accent, inactiveTrackColor = Nb.surface2,
-    disabledThumbColor = Nb.muted, disabledActiveTrackColor = Nb.muted, disabledInactiveTrackColor = Nb.surface2,
-)
-
-@Composable
-internal fun VolumeSlider(player: Player) {
-    val control = player.volumeControl
-    val value = when (control) {
-        Player.VolumeControl.ANDROID -> player.androidVolume
-        Player.VolumeControl.REMOTE -> player.remoteVolume
-        else -> player.exclusiveVolume
-    }
-    Slider(
-        value = value, onValueChange = { player.setVolume(it) }, onValueChangeFinished = { player.commitVolume() },
-        enabled = control != Player.VolumeControl.FIXED, colors = sliderColors(),
-    )
-    Text(player.volumeText(), fontSize = 12.sp, lineHeight = 17.sp, color = if (control == Player.VolumeControl.FIXED) Nb.warn else Nb.soft)
-}
-
-@Composable
-internal fun SignalPathCard(path: Player.Path?, source: String? = null) {
-    NbCard(spacing = 10.dp) {
-        Text(stringResource(R.string.signal_path), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-        if (path == null) {
-            Text(stringResource(R.string.signal_path_empty), color = Nb.soft, fontSize = 13.sp)
-            return@NbCard
-        }
-        // Pasos con nombres claros (D-158): la fuente primero y cada paso del motor con el nombre de su etapa.
-        val steps = (if (source != null) listOf(Player.Stage("Fuente", source)) else emptyList()) + path.stages
-        path.level?.let { QualityChip(it) }
-        Text(pathSummary(steps.size, path.level), fontFamily = Mono, fontSize = 12.sp, color = Nb.soft)
-        path.note?.let { Text(it, color = Nb.soft, fontSize = 13.sp, lineHeight = 18.sp) }
-        Column {
-            steps.forEachIndexed { i, s ->
-                Row {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(22.dp)) {
-                        Box(Modifier.padding(top = 1.dp).size(20.dp).background(Nb.surface2, CircleShape), contentAlignment = Alignment.Center) {
-                            Text("${i + 1}", fontFamily = Mono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                        }
-                        if (i < steps.lastIndex) Box(Modifier.width(2.dp).height(30.dp).background(Nb.surface2))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.padding(bottom = 6.dp)) {
-                        Text(stepName(s.title), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Nb.text)
-                        Text(s.detail, color = Nb.soft, fontSize = 12.sp, lineHeight = 17.sp)
-                    }
-                }
-            }
         }
     }
 }

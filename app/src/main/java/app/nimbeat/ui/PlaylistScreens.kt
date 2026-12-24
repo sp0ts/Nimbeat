@@ -56,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.nimbeat.library.CopyMode
 import app.nimbeat.library.CopyPolicy
@@ -240,26 +239,6 @@ private fun tileOrigin(origin: String): String? = when (origin) {
     PlaylistOrigin.SERVER_SYNC -> str(R.string.pl_tile_from, originName(origin))
     PlaylistOrigin.M3U, PlaylistOrigin.PLS, "CSV" -> str(R.string.pl_tile_from, originName(origin))
     else -> null
-}
-
-/** Botón de píldora: relleno con el acento (principal) o con borde (secundario). */
-@Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit, filled: Boolean = true,
-                        enabled: Boolean = true, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier.height(40.dp).clip(shape)
-            .then(if (filled) Modifier.background(if (enabled) Nb.accent else Nb.surface2) else Modifier.border(1.dp, Nb.line.copy(alpha = .3f), shape).background(Nb.surface))
-            .then(if (onLongClick == null) Modifier.clickable(enabled = enabled, onClick = onClick)
-                else Modifier.combinedClickable(enabled = enabled, onLongClickLabel = str(R.string.pl_more_play_modes), onLongClick = onLongClick, onClick = onClick))
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-    ) {
-        val c = if (!enabled) Nb.muted else if (filled) Nb.onAccent else Nb.text
-        icon?.let { Icon(it, null, tint = c, modifier = Modifier.size(17.dp)) }
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1)
-    }
 }
 
 // ---------------------------------------------------------------- página de una playlist

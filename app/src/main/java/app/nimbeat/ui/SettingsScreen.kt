@@ -2,7 +2,6 @@ package app.nimbeat.ui
 
 import app.nimbeat.R
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,9 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import app.nimbeat.BuildConfig
 import app.nimbeat.library.Library
-import app.nimbeat.library.db.SourceKind
 import app.nimbeat.player.Player
 
 /** Las páginas de Ajustes: los ocho grupos de You (D-272), con sus páginas de detalle, y las fuentes. */

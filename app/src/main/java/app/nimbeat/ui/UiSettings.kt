@@ -28,10 +28,6 @@ class UiSettings(context: Context) {
     var openLastLibrary by mutableStateOf(prefs.getBoolean("openLastLibrary", false))
         private set
 
-    /** Selector de bibliotecas: false = fila de botones (por defecto), true = menú desplegable (D-105). */
-    var selectorMenu by mutableStateOf(prefs.getBoolean("selectorMenu", false))
-        private set
-
     /** La biblioteca elegida (id de la fuente; 0 = unificada). Al abrir parte de la última solo si [openLastLibrary]. */
     var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
         private set
@@ -158,11 +154,6 @@ class UiSettings(context: Context) {
     fun changeOpenLastLibrary(v: Boolean) {
         openLastLibrary = v
         prefs.edit().putBoolean("openLastLibrary", v).apply()
-    }
-
-    fun changeSelectorMenu(v: Boolean) {
-        selectorMenu = v
-        prefs.edit().putBoolean("selectorMenu", v).apply()
     }
 
     fun selectLibrary(sourceId: Long) {
