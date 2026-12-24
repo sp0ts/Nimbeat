@@ -130,12 +130,6 @@ private fun DisabledScope(content: @Composable ColumnScope.() -> Unit) {
 /** Las opciones dentro de una tarjeta "próximamente" no responden. */
 val LocalEnabled = androidx.compose.runtime.compositionLocalOf { true }
 
-/** Nota bajo un control, en el color del acento: explica qué pasa con la opción elegida. */
-@Composable
-fun OptionNote(text: String) {
-    if (text.isNotEmpty()) Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.accent.copy(alpha = 0.9f))
-}
-
 /** Texto de una línea que se achica (hasta [min]) en vez de cortarse: menú, segmentados, nombres de paletas. */
 @Composable
 fun FitText(text: String, max: TextUnit, color: Color, weight: FontWeight = FontWeight.Bold, min: TextUnit = 8.sp, modifier: Modifier = Modifier) {
@@ -273,20 +267,6 @@ fun KindDot(kind: String, size: Dp = 8.dp) {
 /** Color preferido de un tipo cuando no hay una fuente concreta; con fuente, usar siempre `Nb.sourceColor(source)`. */
 fun kindColor(kind: String): Color = Nb.sourceColor(SourceColors.preferred(kind) ?: 0)
 
-/** Sigla de cada tipo de fuente (ronda 3 de Tidal): TE, DB, TD. */
-fun kindMark(kind: String): String = when (kind) {
-    app.nimbeat.library.db.SourceKind.LOCAL -> "TE"
-    app.nimbeat.library.db.SourceKind.TIDAL -> "TD"
-    app.nimbeat.library.db.SourceKind.SUBSONIC -> "SU"
-    app.nimbeat.library.db.SourceKind.JELLYFIN -> "JF"
-    app.nimbeat.library.db.SourceKind.PLEX -> "PX"
-    app.nimbeat.library.db.SourceKind.SMB -> "SMB"
-    app.nimbeat.library.db.SourceKind.SFTP -> "SF"
-    app.nimbeat.library.db.SourceKind.FTP -> "FTP"
-    app.nimbeat.library.db.SourceKind.WEBDAV -> "WD"
-    else -> "DB"
-}
-
 /** Nombre corto de cada tipo de fuente. */
 fun kindName(kind: String): String = when (kind) {
     app.nimbeat.library.db.SourceKind.LOCAL -> str(R.string.np_phone)
@@ -311,12 +291,3 @@ val ALL_KINDS = listOf(
 
 /** Fuentes cuya música no está en carpetas propias (la ordena el servicio): Tidal y los servidores. */
 fun hasNoFolders(kind: String) = kind == app.nimbeat.library.db.SourceKind.TIDAL || kind in app.nimbeat.library.db.SourceKind.SERVERS
-
-/** La sigla de una fuente en una píldora con su color: dónde está un álbum o una canción. */
-@Composable
-fun SourceMark(kind: String, modifier: Modifier = Modifier) {
-    val c = kindColor(kind)
-    Text(kindMark(kind), fontFamily = Mono, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = c, maxLines = 1,
-        modifier = modifier.border(1.dp, c.copy(alpha = 0.55f), RoundedCornerShape(5.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
-            .semantics { contentDescription = kindName(kind) })
-}

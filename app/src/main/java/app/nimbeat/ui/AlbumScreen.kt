@@ -66,7 +66,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Un resultado que ya llegó, aunque sea null: distingue «cargando» de «no está». */
-private class Read<T>(val value: T)
+internal class Read<T>(val value: T)
 
 internal val CoverShape = RoundedCornerShape(24.dp)
 

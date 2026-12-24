@@ -2590,6 +2590,226 @@ class FidelityShotsTest {
         }
     }
 
+    /**
+     * Playlists e importación (paso 11): la pestaña con cada estado de una importación, la página de una playlist (propia, de
+     * Tidal, de un enlace, Me gusta), sus hojas y sus estados, agregar canciones a una y la hoja de importar. Con [low],
+     * solo lo que cambia en una pantalla baja o ancha.
+     */
+    private fun capturePlaylists(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val sql = library.db.openHelper.writableDatabase
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        fun change(vararg q: String) = db { q.forEach(sql::execSQL); library.db.invalidationTracker.refreshVersionsAsync() }
+        fun idOf(name: String): Long { var id = 0L; db { id = runBlocking { dao.playlists().first() }.first { it.name == name }.id }; return id }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        val import = flowOf<app.nimbeat.library.playlists.Playlists.ImportState>(library.playlists, "_state")
+        fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun settle() { repeat(4) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        fun half(times: Int = 1) = repeat(times) { drag(compose.activity.window.decorView.height * 0.4f) }
+        fun art(vararg ids: String, px: Int = 300) = ids.forEach { waitArt(seeded.covers.getValue(it), px) }
+        fun sheetGone() = waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        fun close() { back(); sheetGone(); settle() }
+        /** La barra de calidades ya se calculó: con ella llegan también las portadas y la calidad de cada fila. */
+        fun mixed() = waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.pl_quality_x, "").trim(), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        val more = r(app.nimbeat.R.string.pl_more_options)
+        fun songMore(title: String) = tapDesc(r(app.nimbeat.R.string.more_options_x, title))
+        /** Abre una playlist y espera sus canciones con su calidad y sus portadas. */
+        fun open(name: String, vararg covers: String) {
+            scrollTo(name); tap(name); mixed()
+            // La portada (300) y las filas a la vista (120; en Me gusta, 300), cada una con su tamaño.
+            covers.forEach { id -> waitFor { idleMain(); artCache.snapshot().keys.any { it.startsWith(seeded.covers.getValue(id) + "@") } } }
+            if (name != r(app.nimbeat.R.string.liked)) covers.firstOrNull()?.let { waitArt(seeded.covers.getValue(it), 120) }
+            repeat(3) { Thread.sleep(60); settle() }
+        }
+        /** Los avisos de abajo se van solos. */
+        fun noSnack(text: String) = waitFor(20000) { idleMain(); compose.mainClock.advanceTimeBy(500); !has(text) }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(4318)); backdrop(mode == ThemeMode.DARK)
+            tap(r(app.nimbeat.R.string.lib_playlists)); seen("Rock nacional")
+            val liked = r(app.nimbeat.R.string.liked)
+            step("$prefix-pl-tab") { seen("Domingo"); art("animal", "kob", "clics", "artaud"); if (!low) art("rumours", "ram"); settle() }
+            // La importación: leyendo, buscando, ya importada, con error y terminada (con y sin canciones que faltan).
+            fun state(name: String, st: app.nimbeat.library.playlists.Playlists.ImportState, wait: String) = step("$prefix-$name") { import.value = st; seen(wait); settle() }
+            val running = app.nimbeat.library.playlists.Playlists.ImportState(running = true, name = "Domingo", origin = app.nimbeat.library.db.PlaylistOrigin.SPOTIFY, done = 24, total = 40)
+            state("pl-tab-importing", running, "60%")
+            if (!low) {
+                state("pl-tab-reading", running.copy(name = r(app.nimbeat.R.string.pl_importing), total = 0), "Spotify")
+                state("pl-tab-existing", app.nimbeat.library.playlists.Playlists.ImportState(name = "Domingo", origin = app.nimbeat.library.db.PlaylistOrigin.SPOTIFY, existingId = 1), r(app.nimbeat.R.string.refresh))
+                state("pl-tab-error", app.nimbeat.library.playlists.Playlists.ImportState(error = "Spotify answered 404: the playlist isn't public."), "404")
+                state("pl-tab-done", app.nimbeat.library.playlists.Playlists.ImportState(name = "Rutas del sur", origin = app.nimbeat.library.db.PlaylistOrigin.APPLE, matched = 25, imported = 25, result = "x", playlistId = 1), "Rutas del sur")
+            }
+            state("pl-tab-missing", app.nimbeat.library.playlists.Playlists.ImportState(name = "Domingo", origin = app.nimbeat.library.db.PlaylistOrigin.SPOTIFY, matched = 92, imported = 100, remoteTotal = 240, result = "x", playlistId = 1), "240")
+            import.value = app.nimbeat.library.playlists.Playlists.ImportState(); settle()
+
+            // Las hojas de la pestaña: nueva e importar.
+            step("$prefix-pl-new") { tap(r(app.nimbeat.R.string.new_playlist)); seen(r(app.nimbeat.R.string.create)); settle() }
+            if (!low) step("$prefix-pl-new-name") { compose.onNode(hasSetTextAction()).performTextInput("Para el auto"); settle() }
+            close()
+            val importIt = r(app.nimbeat.R.string.pl_import)
+            step("$prefix-pl-import") { tap(importIt); seen(r(app.nimbeat.R.string.pl_import_title)); seen("Dropbox"); settle() }
+            fun link(text: String) { compose.onNode(hasSetTextAction()).performTextReplacement(text); compose.waitForIdle() }
+            step("$prefix-pl-import-link") { link("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x"); seen(r(app.nimbeat.R.string.pl_detected, "Spotify")); settle() }
+            step("$prefix-pl-import-keyboard") { keyboard = (290 * compose.activity.resources.displayMetrics.density).toInt(); statusBar(); settle() }
+            keyboard = 0; statusBar(); settle()
+            if (!low) {
+                step("$prefix-pl-import-tidal") { link("https://tidal.com/browse/playlist/36ea71a8-445e-41a4-82ab-6628c581535d"); seen(r(app.nimbeat.R.string.pl_detected, "Tidal")); settle() }
+                step("$prefix-pl-import-bad") { link("https://example.com/lista"); seen(r(app.nimbeat.R.string.pl_not_a_link)); settle() }
+                link("")
+                step("$prefix-pl-import-file") { tap(r(app.nimbeat.R.string.pl_from_file)); seen(r(app.nimbeat.R.string.pl_in_dropbox)); settle() }
+                step("$prefix-pl-import-dropbox") { tap(r(app.nimbeat.R.string.pl_in_dropbox)); seen(r(app.nimbeat.R.string.retry)); settle() }
+            }
+            close()
+
+            // Me gusta y las tres playlists del prototipo.
+            step("$prefix-pl-liked") { open(liked, "animal", "kob", "bocanada", "amor") }
+            back()
+            step("$prefix-pl-jazz") { open("Late night jazz", "kob", "train") }
+            if (!low) {
+                step("$prefix-pl-jazz-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_duplicate)); settle() }
+                close()
+            }
+            back()
+            step("$prefix-pl-dom") { open("Domingo", "rumours", "ram", "amor", "bocanada") }
+            step("$prefix-pl-dom-review") { tap(r(app.nimbeat.R.string.pl_review)); seen("Missing song 1"); settle() }
+            if (!low) {
+                step("$prefix-pl-missing-menu") { songMore("Missing song 1"); seen(r(app.nimbeat.R.string.pl_search_library_ellipsis)); settle() }
+                close()
+            }
+            tap(r(app.nimbeat.R.string.pl_see_all))
+            if (!low) step("$prefix-pl-dom-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_update_from_link)); settle() }
+            if (!low) close()
+            back()
+            step("$prefix-pl-rock") { open("Rock nacional", "clics", "artaud", "animal", "amor") }
+            step("$prefix-pl-rock-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_delete)); settle() }
+            step("$prefix-pl-delete") { tap(r(app.nimbeat.R.string.pl_delete)); seen(r(app.nimbeat.R.string.pl_delete_x, "Rock nacional")); settle() }
+            close()
+            if (!low) {
+                step("$prefix-pl-modes") {
+                    compose.onAllNodes(hasText(r(app.nimbeat.R.string.play)) and hasClickAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+                    seen(r(app.nimbeat.R.string.cr_play_quality)); settle()
+                }
+                close()
+                // Arrastrando la segunda hacia abajo: la tercera ya pasó arriba.
+                val handle = compose.onNode(hasContentDescription(r(app.nimbeat.R.string.move_x, "No me dejan salir")))
+                val row = 56 * compose.activity.resources.displayMetrics.density
+                step("$prefix-pl-drag") {
+                    handle.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, row * .5f)); moveBy(androidx.compose.ui.geometry.Offset(0f, row * .35f)) }
+                    settle()
+                }
+                handle.performTouchInput { up() }
+                settle()
+                step("$prefix-pl-song-menu") { songMore("Los dinosaurios"); seen(r(app.nimbeat.R.string.pl_remove_from)); art("clics", px = 200); settle() }
+                step("$prefix-pl-removed") { tap(r(app.nimbeat.R.string.pl_remove_from)); sheetGone(); seen(r(app.nimbeat.R.string.undo)); settle() }
+                noSnack(r(app.nimbeat.R.string.undo))
+                step("$prefix-pl-rock-end") { half(6); settle() }
+                scrollTop()
+                step("$prefix-pl-edit") { tapDesc(more); tap(r(app.nimbeat.R.string.pl_edit)); seen(r(app.nimbeat.R.string.pl_edit_title)); seen("No me dejan salir"); settle() }
+                step("$prefix-pl-add") { tap(r(app.nimbeat.R.string.pl_add_songs)); seen(r(app.nimbeat.R.string.pl_pick_songs)); seen("Bocanada"); settle() }
+                back(); back()
+            }
+            // Agregar a una playlist, desde el ⋮ de la playlist.
+            step("$prefix-pl-add-to") { scrollTop(); tapDesc(more); tap(r(app.nimbeat.R.string.pl_add_to_other)); seen("Domingo"); settle(); art("clics", px = 120); settle() }
+            step("$prefix-pl-added") { compose.onAllNodes(hasText("Domingo") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                sheetGone(); seen(r(app.nimbeat.R.string.pl_added_to, "Domingo")); settle() }
+            noSnack(r(app.nimbeat.R.string.pl_added_to, "Domingo"))
+            back(); scrollTop()
+            if (low) return
+
+            // Una con todo lo que el prototipo no dibuja: imagen propia, nombre y descripción largos, regla, descargas, una
+            // copia fijada, una encontrada por parecido y las que no pueden sonar sin conexión.
+            val rock = idOf("Rock nacional")
+            albumData(seeded)
+            val own = File(compose.activity.filesDir, "own.png")
+            db {
+                val dropbox = seeded.sources.getValue("dropbox")
+                File(seeded.covers.getValue("train")).copyTo(own, overwrite = true)
+                sql.execSQL("UPDATE playlists SET name = 'Música para manejar de noche por la costanera, con la ventana abajo', description = 'Lo que suena en la ruta cuando ya no queda nadie más despierto y falta mucho para llegar.', imagePath = '${own.path}', copyRule = 'ORDER', copyOrder = '$dropbox' WHERE id = $rock")
+                val animal = seeded.tracks.getValue("animal")
+                val nas = dao.instancesOf(animal[1]).first { it.sourceId != dropbox }
+                val key = dao.track(animal[1])!!.matchKey
+                sql.execSQL("DELETE FROM playlist_items WHERE playlistId = $rock AND position < 14")
+                sql.execSQL("UPDATE playlist_items SET pinInstance = ${nas.id} WHERE playlistId = $rock AND matchKey = '${key.replace("'", "''")}'")
+                sql.execSQL("UPDATE playlist_items SET matchedBy = 'APROX' WHERE playlistId = $rock AND title = 'Cantata de puentes amarillos'")
+                library.db.invalidationTracker.refreshVersionsAsync()
+            }
+            val night = "Música para manejar de noche por la costanera, con la ventana abajo"
+            step("$prefix-pl-own") { open(night, "artaud"); waitFor { artCache.get(own.path + "@600") != null }; settle() }
+            step("$prefix-pl-own-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_remove_downloads)); settle() }
+            close()
+            step("$prefix-pl-own-songs") { half(); art("animal", px = 120); settle() }
+            step("$prefix-pl-pick-copy") { songMore("Un millón de años luz"); tap(r(app.nimbeat.R.string.pl_pick_copy)); seen(r(app.nimbeat.R.string.pl_back_to_rule)); settle() }
+            close(); back()
+            step("$prefix-pl-offline") {
+                library.onlineCheck = { false }
+                // Se abre donde había quedado, así que se vuelve arriba.
+                scrollTo(night); tap(night); seen(r(app.nimbeat.R.string.lib_no_copy_plays)); scrollTop(); mixed(); settle()
+            }
+            step("$prefix-pl-offline-songs") { half(); art("animal", px = 120); settle() }
+            back(); library.onlineCheck = { true }
+            // Vacía, de una sola canción sin portada y la que se borra mientras se ve.
+            runBlocking { library.playlists.create("Para el auto"); library.playlists.create("Una sola", seeded.tracks.getValue("train").take(1)) }
+            step("$prefix-pl-empty") { scrollTo("Para el auto"); tap("Para el auto"); seen(r(app.nimbeat.R.string.pl_empty)); settle() }
+            back()
+            step("$prefix-pl-one") { open("Una sola") }
+            step("$prefix-pl-gone") { change("DELETE FROM playlists WHERE name = 'Una sola'"); seen(r(app.nimbeat.R.string.pl_gone_title)); settle() }
+            back()
+            // Actualizar desde el enlace: si no se pudo leer, sin cambios y con cambios.
+            val reader = object : app.nimbeat.library.playlists.LinkReader(okhttp3.OkHttpClient(), "test") {
+                var page: app.nimbeat.library.playlists.PlaylistLinks.Page? = null
+                override suspend fun read(link: app.nimbeat.library.playlists.PlaylistLinks.Link) = page ?: throw app.nimbeat.library.playlists.PlaylistLinks.LinkException("Spotify answered 404: the playlist isn't public.")
+            }
+            library.playlists.javaClass.getDeclaredField("reader").apply { isAccessible = true }.set(library.playlists, reader)
+            val dom = idOf("Domingo")
+            var songs = emptyList<Candidate>()
+            change("UPDATE playlists SET originRef = 'https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U' WHERE id = $dom", "DELETE FROM playlist_items WHERE playlistId = $dom AND userAdded = 1")
+            db { songs = dao.playlistItemEntities(dom).map { Candidate(it.title, it.artist, it.album) } }
+            step("$prefix-pl-update-error") { open("Domingo", "rumours"); tapDesc(r(app.nimbeat.R.string.pl_update_from_link)); seen("404"); settle() }
+            step("$prefix-pl-update-same") { reader.page = app.nimbeat.library.playlists.PlaylistLinks.Page("Domingo", songs); tap(r(app.nimbeat.R.string.retry)); seen(r(app.nimbeat.R.string.pl_up_to_date)); settle() }
+            back()
+            step("$prefix-pl-update") {
+                reader.page = app.nimbeat.library.playlists.PlaylistLinks.Page("Domingo", songs.drop(3) + Candidate("Persiana Americana", "Soda Stereo") + Candidate("Fuerza natural", "Gustavo Cerati"))
+                tapDesc(r(app.nimbeat.R.string.pl_update_from_link)); seen("Persiana Americana"); tap(r(app.nimbeat.R.string.choose)); settle()
+            }
+            back(); back()
+            // Cargando: la base no responde mientras sus hilos están ocupados.
+            val free = java.util.concurrent.CountDownLatch(1)
+            step("$prefix-pl-loading") {
+                scrollTo("Domingo")
+                repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                tap("Domingo"); settle()
+            }
+            free.countDown()
+            mixed(); back(); scrollTop()
+            // Un enlace compartido desde la app del servicio, con la importación ya en marcha.
+            step("$prefix-pl-import-shared") {
+                import.value = running
+                compose.runOnUiThread { IncomingLink.text.value = "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x" }
+                waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isNotEmpty() }; settle()
+            }
+            close(); import.value = app.nimbeat.library.playlists.Playlists.ImportState()
+            change("DELETE FROM playlists", "DELETE FROM likes")
+            step("$prefix-pl-tab-none") { seen(r(app.nimbeat.R.string.pl_none_title)); seen(r(app.nimbeat.R.string.pl_liked_empty_short)); settle() }
+            step("$prefix-pl-liked-empty") { tap(liked); seen(r(app.nimbeat.R.string.pl_no_liked)); settle() }
+        } finally {
+            keyboard = 0
+            ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true }
+        }
+    }
+
     /** F4: en tableta (≥ 700 dp) el menú es un riel de 84 y el mini se contiene a 560. */
     private fun captureTablet(prefix: String, mode: ThemeMode) {
         artCache.evictAll()
@@ -2736,6 +2956,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun tidalPagesSpanishDark() = captureTidalPages("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalPagesTabletLight() = captureTidalPages("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tidalPagesTabletDark() = captureTidalPages("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun playlistsLight() = capturePlaylists("light", ThemeMode.LIGHT)
+    @Test fun playlistsDark() = capturePlaylists("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playlistsLowLight() = capturePlaylists("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playlistsLowDark() = capturePlaylists("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun playlistsSpanishLight() = capturePlaylists("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun playlistsSpanishDark() = capturePlaylists("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun playlistsTabletLight() = capturePlaylists("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun playlistsTabletDark() = capturePlaylists("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun catalogueLight() = captureCatalogue("light", ThemeMode.LIGHT)
     @Test fun catalogueDark() = captureCatalogue("dark", ThemeMode.DARK)
     @Test fun playerLight() = capturePlayer("light", ThemeMode.LIGHT)

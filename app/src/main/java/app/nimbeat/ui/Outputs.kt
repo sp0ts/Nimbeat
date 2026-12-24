@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.player.Player
 import app.nimbeat.remote.RemoteDevice
+import androidx.compose.ui.draw.alpha
 
 // ---------------------------------------------------------------- Sound & outputs (D-121, D-124, D-125, D-272)
 
@@ -385,23 +386,26 @@ private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
 /** Un nombre como campo de texto, con el teclado abierto: el de una salida o, con [label] y [note], otro. */
 @Composable
 internal fun RenameField(
-    name: String, label: String = str(R.string.name), note: String = str(R.string.out_rename_empty), onSave: (String) -> Unit, onCancel: () -> Unit,
+    name: String, label: String = str(R.string.name), note: String? = str(R.string.out_rename_empty), max: Int = 40,
+    confirm: String = str(R.string.save), required: Boolean = false, placeholder: String? = null, onSave: (String) -> Unit, onCancel: () -> Unit,
 ) {
     var text by remember { mutableStateOf(TextFieldValue(name, TextRange(0, name.length))) }
+    val ready = !required || text.text.isNotBlank()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val shape = RoundedCornerShape(16.dp)
     Box(Modifier.fillMaxWidth().height(48.dp).background(Nb.glass, shape).border(1.dp, Nb.line, shape).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-        BasicTextField(text, { v -> text = if (v.text.length <= 40) v else v.copy(text = v.text.take(40)) }, singleLine = true,
+        if (placeholder != null && text.text.isEmpty()) Text(placeholder, style = NbType.optionTitle.copy(fontWeight = FontWeight.Normal), color = Nb.muted)
+        BasicTextField(text, { v -> text = if (v.text.length <= max) v else v.copy(text = v.text.take(max)) }, singleLine = true,
             textStyle = NbType.optionTitle.copy(color = Nb.ink), cursorBrush = SolidColor(Nb.ink),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onSave(text.text) }),
+            keyboardActions = KeyboardActions(onDone = { if (ready) onSave(text.text) }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label })
     }
-    SheetText(note)
+    if (note != null) SheetText(note)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SecondaryButton(str(R.string.cancel), onCancel, Modifier.weight(1f))
-        PrimaryButton(str(R.string.save), { onSave(text.text) }, Modifier.weight(1f))
+        PrimaryButton(confirm, { onSave(text.text) }, Modifier.weight(1f).alpha(if (ready) 1f else 0.45f), enabled = ready)
     }
 }
 

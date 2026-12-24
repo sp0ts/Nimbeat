@@ -220,6 +220,8 @@ fun Banner(
     icon: ImageVector? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null,
     /** Con una acción de texto largo, va debajo del mensaje en vez de a la derecha. */
     stacked: Boolean = false,
+    /** Otra cosa debajo del mensaje, alineada con él (varias acciones); recibe el color del tono. */
+    below: (@Composable (Color) -> Unit)? = null,
 ) {
     val fg = when (tone) { BannerTone.Ok -> Nb.good; BannerTone.Warn -> Nb.warn; BannerTone.Bad -> Nb.danger }
     val bg = when (tone) { BannerTone.Ok -> Nb.okBg; BannerTone.Warn -> Nb.warnBg; BannerTone.Bad -> Nb.badBg }
@@ -230,6 +232,7 @@ fun Banner(
             if (title != null) Text(title, style = NbType.chip, color = fg)
             Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Normal), color = fg)
             if (stacked && actionLabel != null && onAction != null) TextLink(actionLabel, onAction, color = fg)
+            below?.invoke(fg)
         }
         if (!stacked && actionLabel != null && onAction != null) TextLink(actionLabel, onAction, Modifier.padding(horizontal = 6.dp), color = fg)
     }

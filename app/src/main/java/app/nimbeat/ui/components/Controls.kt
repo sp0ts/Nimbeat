@@ -75,13 +75,14 @@ import app.nimbeat.ui.NbShadows
 import app.nimbeat.ui.NbType
 import app.nimbeat.ui.TransportIcons
 import app.nimbeat.ui.UiFont
+import androidx.compose.foundation.combinedClickable
 
 private val ButtonShape = RoundedCornerShape(22.dp)
 
 @Composable
 private fun ButtonSurface(
     text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, filled: Boolean, small: Boolean,
-    icon: ImageVector?, role: Role = Role.Button, iconSize: Dp = 18.dp,
+    icon: ImageVector?, role: Role = Role.Button, iconSize: Dp = 18.dp, onLongClick: (() -> Unit)? = null, longClickLabel: String? = null,
 ) {
     val h = if (small) 40.dp else 44.dp
     val radius = if (small) 20.dp else 22.dp
@@ -91,7 +92,8 @@ private fun ButtonSurface(
     val fg = if (filled) Nb.onPrimary else Nb.ink
     // El borde del secundario ocupa 1 dp, como en CSS.
     val surfaceModifier = modifier.heightIn(min = h).clip(shape).then(surface)
-        .clickable(enabled = enabled, role = role, onClick = onClick)
+        .then(if (onLongClick == null) Modifier.clickable(enabled = enabled, role = role, onClick = onClick)
+            else Modifier.combinedClickable(enabled = enabled, role = role, onLongClickLabel = longClickLabel, onLongClick = onLongClick, onClick = onClick))
         .padding(horizontal = (if (small) 14.dp else 18.dp) + (if (filled) 0.dp else 1.dp))
     Row(
         surfaceModifier,
@@ -110,7 +112,9 @@ private fun ButtonSurface(
 @Composable
 fun PrimaryButton(
     text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, iconSize: Dp = 18.dp,
-) = ButtonSurface(text, onClick, modifier, enabled, filled = true, small = false, icon = icon, iconSize = iconSize)
+    onLongClick: (() -> Unit)? = null, longClickLabel: String? = null,
+) = ButtonSurface(text, onClick, modifier, enabled, filled = true, small = false, icon = icon, iconSize = iconSize, onLongClick = onLongClick,
+    longClickLabel = longClickLabel)
 
 /** Botón secundario de vidrio con borde `line` (`.btn.sec`). */
 @Composable

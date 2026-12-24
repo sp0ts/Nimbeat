@@ -210,16 +210,20 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     // Reproduciendo recuerda su panel (Letras, Cola…) al volver de Buscar o Editar letra.
     // Cada pestaña guarda su estado (texto de Buscar, filtros, posición de las listas) mientras se está en otra.
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    // Enlace de playlist compartido desde Spotify, Apple Music o Tidal (D-131): abre Importar con él.
+    // Enlace de playlist compartido desde Spotify, Apple Music o Tidal (D-131): abre la hoja de importar con él.
     val shared by IncomingLink.text.collectAsState()
-    LaunchedEffect(shared) { shared?.let { nav.openLibrary(Page.Import(it)); IncomingLink.text.value = null } }
+    LaunchedEffect(shared) { shared?.let {
+        LibraryJump.link = it
+        LibraryJump.view = LibraryJump.IMPORT
+        nav.openLibrary(Page.Home)
+        IncomingLink.text.value = null
+    } }
     BackHandler(enabled = nav.canGoBack) { nav.back() }
     // Cerrada la vista de un estante, la próxima vez abre desde arriba.
     LaunchedEffect(nav.homeShelf) { if (nav.homeShelf == null) HomeShelf.entries.forEach { tabState.removeState("home-$it") } }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
-    var addToPlaylist by remember { mutableStateOf<List<Long>?>(null) }
     val sheets = remember { Sheets() }
     // Agrega a la cola y avisa abajo con «Deshacer», que quita solo lo recién agregado.
     val enqueue: (List<Long>, String, (List<Player.Track>) -> Unit) -> Unit = { ids, text, add ->
@@ -270,7 +274,18 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     if (tracks.isNotEmpty()) player.setQueue(if (shuffle) tracks.shuffled() else tracks, 0)
                 }
             },
-            addToPlaylist = { ids -> if (ids.isNotEmpty()) addToPlaylist = ids },
+            addToPlaylist = { ids ->
+                fun done(name: String) { sheets.snack = Snack(context.getString(R.string.pl_added_to, name)) }
+                val create: (String) -> Unit = { name -> sheets.close(); scope.launch { library.playlists.create(name, ids); done(name) } }
+                if (ids.isNotEmpty()) scope.launch(Dispatchers.Main) {
+                    val playlists = editablePlaylists(library)
+                    sheets.show {
+                        AddToPlaylistSheet(playlists, ids.size, onNew = { sheets.show { NewPlaylistSheet(create) } }) { p ->
+                            sheets.close(); library.playlists.add(p.id, ids); done(p.name)
+                        }
+                    }
+                }
+            },
             download = { ids, on ->
                 scope.launch {
                     val tracks = withContext(Dispatchers.IO) { ids.mapNotNull(library.dao::track) }
@@ -310,7 +325,6 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             },
         )
     }
-    addToPlaylist?.let { ids -> AddToPlaylistDialog(library, ids) { addToPlaylist = null } }
     val shuffleLibrary: () -> Unit = {
         scope.launch {
             val ids = withContext(Dispatchers.IO) { library.dao.allTracks().first().map { it.id } }

@@ -21,8 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -240,18 +238,10 @@ internal fun copyLine(p: app.nimbeat.library.Playable): String? = p.copy?.let { 
         .joinToString(" · ")
 }
 
-/** Mantener presionado Reproducir (D-147): reproducir esta lista con un modo de calidad para la cola. */
-@Composable
-internal fun PlayModesMenu(open: Boolean, onDismiss: () -> Unit, onPick: (CopyMode) -> Unit) {
-    DropdownMenu(open, onDismiss, containerColor = Nb.surface2) {
-        playModes().forEach { (m, label) -> DropdownMenuItem({ Text(label, color = Nb.text) }, { onDismiss(); onPick(m) }) }
-    }
-}
-
 private fun playModes() = listOf(CopyMode.QUALITY to str(R.string.cr_play_quality), CopyMode.SAVE_DATA to str(R.string.cr_play_save),
     CopyMode.DEVICE to str(R.string.cr_play_device), CopyMode.DEVICE_ONLY to str(R.string.cr_play_device_only))
 
-/** Lo mismo, dentro de una hoja (el menú del álbum). */
+/** Reproducir una lista con un modo de calidad para la cola (D-147): en el menú del álbum y de la playlist, o al mantener presionado Reproducir. */
 @Composable
 internal fun PlayModesSheet(onPick: (CopyMode) -> Unit) {
     SheetTitle(str(R.string.lib_play_modes))

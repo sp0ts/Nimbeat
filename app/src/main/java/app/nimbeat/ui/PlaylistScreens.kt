@@ -5,7 +5,6 @@ import app.nimbeat.R
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,12 +14,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -39,8 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,8 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
@@ -70,7 +60,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -87,32 +76,52 @@ import app.nimbeat.library.CopyPolicy
 import app.nimbeat.library.Library
 import app.nimbeat.library.Names
 import app.nimbeat.library.db.PlaylistArt
-import app.nimbeat.library.db.PlaylistItemEntity
 import app.nimbeat.library.db.PlaylistItemRow
 import app.nimbeat.library.db.PlaylistOrigin
 import app.nimbeat.library.db.PlaylistRow
 import app.nimbeat.library.db.SourceKind
-import app.nimbeat.library.dropbox.DropboxEntry
 import app.nimbeat.library.playlists.Match
-import app.nimbeat.library.playlists.PlaylistLinks
 import app.nimbeat.library.playlists.Playlists
 import app.nimbeat.player.Player
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import app.nimbeat.library.db.SongRow
+import app.nimbeat.ui.components.Banner
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.CopyDots
+import app.nimbeat.ui.components.EmptyState
+import app.nimbeat.ui.components.IconButton44
+import app.nimbeat.ui.components.Pill
+import app.nimbeat.ui.components.PrimaryButton
+import app.nimbeat.ui.components.ScreenHeader
+import app.nimbeat.ui.components.SecondaryButton
+import app.nimbeat.ui.components.Skeleton
+import app.nimbeat.ui.components.TextLink
+import kotlin.math.abs
+import app.nimbeat.ui.components.Chip
+import app.nimbeat.ui.components.GlassCard
+import app.nimbeat.ui.components.PillTone
+import app.nimbeat.ui.components.SearchField
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
 
 // Playlists (fase 6, D-131): mismo lenguaje visual que el resto de la app (tarjetas de superficie, acento, Mono para
 // datos técnicos y los sellos de calidad de D-128).
-
-private val CoverHiRes = Color(0xFFD9B25A)
-private val CoverDsd = Color(0xFFB9A3E8)
-private val CoverCd = Color(0xFFDDE2EA)
-private val CoverLossy = Color(0xFF5A5268)
-private val Amber = Color(0xFFE8B86A)
 
 /** Nombre del origen para mostrar (en mayúsculas en las franjas). */
 internal fun originName(origin: String) = when (origin) {
@@ -127,7 +136,7 @@ internal fun originName(origin: String) = when (origin) {
     else -> "Nimbeat"
 }
 
-private fun originColor(origin: String) = when (origin) {
+internal fun originColor(origin: String) = when (origin) {
     PlaylistOrigin.SPOTIFY -> Color(0xFF1ED760)
     PlaylistOrigin.APPLE -> Color(0xFFFA586A)
     PlaylistOrigin.TIDAL, PlaylistOrigin.TIDAL_SYNC -> Nb.tidal
@@ -162,17 +171,6 @@ internal fun groupArts(list: List<PlaylistArt>): Map<Long, List<String>> =
 // ---------------------------------------------------------------- portada (mosaico)
 
 /** Imagen propia, mosaico de 2×2 portadas, una portada sola o la nota de Nimbeat si no hay ninguna. */
-@Composable
-private fun M3uSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    app.nimbeat.ui.components.GlassGroup {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            content()
-        }
-    }
-}
-
 @Composable
 internal fun PlaylistCover(image: String?, arts: List<String>, modifier: Modifier, corner: Dp = 12.dp, px: Int = 300) {
     val shape = RoundedCornerShape(corner)
@@ -213,7 +211,7 @@ internal fun LazyGridScope.playlistsTab(
         }
     }
     if (state.running || state.result != null || state.error != null || state.existingId != null)
-        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { ImportStatus(state, actions, onClearState) } }
+        item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { ImportStatus(state, actions.open, onClearState) } }
     item(key = "liked") {
         LikedTile(liked, likedArts, Modifier.padding(top = tileTop(0, columns))) { actions.open(Page.Liked) }
     }
@@ -223,7 +221,7 @@ internal fun LazyGridScope.playlistsTab(
         }
     }
     if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-        app.nimbeat.ui.components.GlassCard(Modifier.padding(top = 14.dp).fillMaxWidth()) {
+        GlassCard(Modifier.padding(top = 14.dp).fillMaxWidth()) {
             Text(str(R.string.pl_none_title), style = NbType.rowTitle, color = Nb.ink)
             Text(str(R.string.pl_none_body), style = NbType.secondary)
         }
@@ -235,12 +233,7 @@ private fun mosaic(arts: List<String>) = if (arts.size in 2..3) List(4) { arts[i
 
 @Composable
 private fun LikedTile(count: Int, arts: List<String>, modifier: Modifier, onClick: () -> Unit) {
-    LibraryGridTile(str(R.string.liked), onClick, modifier, onClickLabel = str(R.string.pl_open_liked), cover = {
-        if (arts.isNotEmpty()) PlaylistCover(null, mosaic(arts), Modifier.matchParentSize(), corner = 16.dp)
-        else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
-            Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
-        }
-    }) {
+    LibraryGridTile(str(R.string.liked), onClick, modifier, onClickLabel = str(R.string.pl_open_liked), cover = { LikedCover(arts) }) {
         Text(if (count == 0) str(R.string.pl_liked_empty_short) else qty(R.plurals.songs, count, thousands(count)), style = NbType.secondary.tabular())
     }
 }
@@ -288,405 +281,479 @@ internal fun PillButton(text: String, icon: androidx.compose.ui.graphics.vector.
     }
 }
 
-/** Avance o resultado de la última importación (también en la pestaña). */
-@Composable
-internal fun ImportStatus(state: Playlists.ImportState, actions: SongActions, onClear: () -> Unit) {
-    when {
-        state.running -> NbCard(spacing = 8.dp, padding = 14.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.origin.isNotEmpty()) Box(Modifier.size(8.dp).clip(CircleShape).background(originColor(state.origin)))
-                Text(if (state.total > 0) str(R.string.pl_importing_x, state.name) else state.name.ifEmpty { str(R.string.pl_importing) },
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(if (state.total > 0) str(R.string.pl_import_progress, thousands(state.done), thousands(state.total))
-                else str(R.string.pl_reading_page, originName(state.origin).takeIf { state.origin.isNotEmpty() } ?: str(R.string.pl_the_playlist)),
-                fontSize = 12.sp, color = Nb.soft)
-            ThinProgress(if (state.total > 0) state.done / state.total.toFloat() else null)
-        }
-        state.existingId != null -> NbCard(spacing = 8.dp, padding = 14.dp) {
-            val existing = state.existingId ?: return@NbCard
-            Text(str(R.string.pl_already_imported, state.name), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(str(R.string.pl_already_body), fontSize = 12.sp,
-                lineHeight = 17.sp, color = Nb.soft)
-            Actions {
-                TextAction(str(R.string.refresh), { onClear(); actions.open(Page.PlaylistUpdate(existing)) })
-                TextAction(str(R.string.open), { onClear(); actions.open(Page.Playlist(existing)) })
-                TextAction(str(R.string.done), onClear, color = Nb.muted)
-            }
-        }
-        state.result != null -> NbCard(spacing = 6.dp, padding = 14.dp) {
-            Text(state.name, fontSize = 13.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(thousands(state.matched), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-                Text(str(R.string.pl_of_found, thousands(state.imported)), fontSize = 14.sp, color = Nb.soft, modifier = Modifier.padding(bottom = 4.dp))
-            }
-            val missing = state.imported - state.matched
-            if (missing > 0) Text(qty(R.plurals.pl_missing_link, missing, thousands(missing)),
-                fontSize = 12.sp, lineHeight = 17.sp, color = Amber)
-            state.remoteTotal?.let { total ->
-                Text(if (total > 0) str(R.string.pl_page_showed, originName(state.origin), thousands(state.imported), thousands(total))
-                    else str(R.string.pl_spotify_partial, Playlists.SPOTIFY_PAGE),
-                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            }
-            Actions {
-                state.playlistId?.let { id -> TextAction(str(R.string.open), { onClear(); actions.open(Page.Playlist(id)) }) }
-                TextAction(str(R.string.done), onClear, color = Nb.muted)
-            }
-        }
-        state.error != null -> NbCard(spacing = 8.dp, padding = 14.dp) {
-            Text(str(R.string.pl_import_failed), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.danger)
-            Text(state.error.orEmpty(), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-            Actions { TextAction(str(R.string.done), onClear, color = Nb.muted) }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- página de una playlist
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Una playlist (`V.playlist`): portada con nombre, cantidad y origen; los avisos (canciones que faltan, solo lectura, sin
+ * conexión), la barra de calidades, los botones y las canciones, que se arrastran para ordenarlas. Lo demás está en el ⋮.
+ */
 @Composable
 internal fun PlaylistPage(library: Library, id: Long, actions: SongActions, onBack: () -> Unit) {
     val pl = library.playlists
-    val playlist by remember(id) { pl.playlist(id) }.collectAsState(null)
+    val sheets = LocalSheets.current
+    val loaded by remember(id) { pl.playlist(id).map { Read(it) } }.collectAsState(null)
     val items by remember(id) { pl.items(id) }.collectAsState(null)
     val arts by remember(id) { library.dao.playlistArts().map { l -> l.filter { it.playlistId == id }.map { it.artPath }.take(4) } }.collectAsState(emptyList())
     val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
-    val list = items ?: return
+    val p = loaded?.value
+    val list = items.orEmpty()
     val trackIds = remember(list) { list.mapNotNull { it.trackId } }
     // D-147: la regla de esta playlist, las copias fijadas por canción y, sin conexión, solo lo del teléfono.
-    val rule = CopyPolicy(CopyMode.of(playlist?.copyRule), CopyPolicy.parseOrder(playlist?.copyOrder.orEmpty()))
+    val rule = CopyPolicy(CopyMode.of(p?.copyRule), CopyPolicy.parseOrder(p?.copyOrder.orEmpty()))
     val pins = remember(list) { list.mapNotNull { r -> r.trackId?.let { t -> r.pinInstance?.let { t to it } } }.toMap() }
     // La conexión la decide la biblioteca (la misma que elige la copia); el aviso de Android solo hace volver a mirar.
     val net = rememberOnline()
     val online = remember(net) { library.isOnline() }
-    val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), trackIds, rule, pins, offline.size, online) {
-        value = library.looksOf(trackIds) { tid -> rule.copy(pin = pins[tid]) }
+    // Null mientras no se leyeron las canciones: sin eso se vería por un instante una barra de calidades en cero.
+    val looks by produceState<Map<Long, Library.TrackLook>?>(null, items != null, trackIds, rule, pins, offline.size, online) {
+        if (items != null) value = library.looksOf(trackIds) { tid -> rule.copy(pin = pins[tid]) }
     }
     val sources = rememberSources(library)
     var ruleDialog by remember { mutableStateOf(false) }
-    var playModes by remember { mutableStateOf(false) }
-    val play: (Int, Boolean, CopyMode) -> Unit = { start, shuffle, mode -> actions.playWith(ids0(trackIds), start, shuffle, rule, pins, mode) }
     var onlyMissing by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf<PlaylistItemRow?>(null) }
-    val p = playlist
     val missing = list.count { it.trackId == null }
-    val totalMs = list.sumOf { it.durationMs }
     val ids = trackIds.distinct()
+    val play: (Int, Boolean, CopyMode) -> Unit = { start, shuffle, mode -> actions.playWith(ids, start, shuffle, rule, pins, mode) }
     // Playlists de tu cuenta de Tidal (D-132): se actualizan solas desde Tidal y no se editan aquí.
     val readOnly = p != null && PlaylistOrigin.readOnly(p.origin)
     val uiScope = rememberCoroutineScope()
     // D-148: descargar la playlist en su calidad (si no tiene, la de Ajustes). Tidal solo con sesión.
     val tidalState by library.tidal.state.collectAsState()
     val downloadable = remember(looks, tidalState.connected) {
-        looks.filterValues { l -> l.copies.none { it.kind == SourceKind.LOCAL } &&
+        looks.orEmpty().filterValues { l -> l.copies.none { it.kind == SourceKind.LOCAL } &&
             l.copies.any { it.cloud && (it.kind != SourceKind.TIDAL || tidalState.connected) || it.downloaded } }.keys.toList()
     }
-    val downloadedCount = downloadable.count { t -> looks[t]?.copies?.any { it.downloaded } == true }
+    val downloaded = downloadable.count { t -> looks?.get(t)?.copies?.any { it.downloaded } == true }
     val ownQuality = p?.downloadQuality?.takeIf { it.isNotBlank() }?.let(app.nimbeat.library.DownloadQuality::of)
+    val downloadQuality = (ownQuality ?: library.downloadQuality).uiLabel + if (ownQuality != null) "" else str(R.string.pl_by_default)
     var downloadAsk by remember { mutableStateOf(false) }
     val duplicate = { uiScope.launch { actions.open(Page.PlaylistEdit(pl.duplicate(id))) }; Unit }
+    val ruleText = str(R.string.pl_plays_x, ruleLabel(rule.mode, rule.order, sources, playlist = true))
+    val playing = trackIds.mapNotNull { t -> looks?.get(t)?.copies?.firstOrNull { it.plays } }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomSpace.current)) {
-        item(key = "header") {
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Nb.surface, Nb.bg))).padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconTap(LineIcons.Back, str(R.string.back), onBack)
-                    Spacer(Modifier.weight(1f))
-                    Box {
-                        IconTap(LineIcons.More, str(R.string.pl_more_options), { menu = true })
-                        DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-                            DropdownMenuItem({ Text(str(R.string.add_to_queue), color = Nb.text) }, { menu = false; actions.addToQueue(ids) }, enabled = ids.isNotEmpty())
-                            DropdownMenuItem({ Text(str(R.string.pl_add_to_other), color = Nb.text) }, { menu = false; actions.addToPlaylist(ids) }, enabled = ids.isNotEmpty())
-                            if (readOnly) DropdownMenuItem({ Text(str(R.string.pl_duplicate), color = Nb.text) }, { menu = false; duplicate() })
-                            else DropdownMenuItem({ Text(str(R.string.edit), color = Nb.text) }, { menu = false; actions.open(Page.PlaylistEdit(id)) })
-                            if (p != null && PlaylistOrigin.isLink(p.origin))
-                                DropdownMenuItem({ Text(str(R.string.pl_update_from_link), color = Nb.text) }, { menu = false; actions.open(Page.PlaylistUpdate(id)) })
-                            if (!readOnly) DropdownMenuItem({ Text(str(R.string.pl_delete), color = Nb.danger) }, { menu = false; confirmDelete = true })
-                        }
-                    }
-                }
-                PlaylistCover(p?.imagePath, arts, Modifier.widthIn(max = 220.dp).fillMaxWidth(.56f).aspectRatio(1f).shadow(18.dp, RoundedCornerShape(16.dp)),
-                    corner = 16.dp, px = 400)
-                Spacer(Modifier.height(14.dp))
-                Text(p?.name.orEmpty(), fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (!p?.description.isNullOrBlank()) Text(p?.description.orEmpty(), fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-                Text(qty(R.plurals.songs, list.size, thousands(list.size)) + (if (totalMs > 0) " · " + longTime(totalMs) else ""),
-                    fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(top = 4.dp))
-                if (p != null && p.origin != PlaylistOrigin.NIMBEAT) {
-                    val link = PlaylistOrigin.isLink(p.origin)
-                    Row(Modifier.padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Nb.surface2)
-                        .clickable(enabled = link, onClickLabel = str(R.string.pl_update_from_link)) { actions.open(Page.PlaylistUpdate(id)) }
-                        .padding(start = 10.dp, end = if (link) 6.dp else 12.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(originColor(p.origin)))
-                        Text(str(R.string.pl_from_x, originName(p.origin)) + (if (readOnly) str(R.string.pl_updates_itself) else "") +
-                            (relativeDay(if (link || readOnly) p.refreshedAt else p.createdAt).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
-                            fontSize = 12.sp, color = Nb.soft)
-                        if (link) Icon(LineIcons.Refresh, null, tint = Nb.accent, modifier = Modifier.size(16.dp))
-                    }
-                }
-                Row(Modifier.padding(top = 16.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        // Mantener presionado (D-147): máxima calidad, ahorrar datos o solo lo del teléfono, para esta cola.
-                        PillButton(str(R.string.play), TransportIcons.Play, { play(0, false, CopyMode.SETTINGS) }, enabled = ids.isNotEmpty(), onLongClick = { playModes = true })
-                        PlayModesMenu(playModes, { playModes = false }) { m -> play(0, false, m) }
-                    }
-                    PillButton(str(R.string.shuffle), LineIcons.Shuffle, { play(0, true, CopyMode.SETTINGS) }, filled = false, enabled = ids.isNotEmpty())
-                    val editLabel = if (readOnly) str(R.string.pl_duplicate) else str(R.string.pl_edit)
-                    Box(Modifier.size(40.dp).clip(CircleShape).border(1.dp, Nb.line.copy(alpha = .3f), CircleShape).background(Nb.surface)
-                        .clickable(onClickLabel = editLabel) { if (readOnly) duplicate() else actions.open(Page.PlaylistEdit(id)) }
-                        .semantics { contentDescription = editLabel }, contentAlignment = Alignment.Center) {
-                        Icon(LineIcons.Edit, null, tint = Nb.text, modifier = Modifier.size(18.dp))
-                    }
-                }
-                if (readOnly) Text(if (p?.origin == PlaylistOrigin.SERVER_SYNC) str(R.string.pl_readonly_server)
-                    else str(R.string.pl_readonly_tidal),
-                    fontSize = 12.sp, lineHeight = 17.sp, color = Nb.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 6.dp))
-                val kinds = remember(looks) { looks.values.mapNotNull { l -> l.copies.firstOrNull { it.plays }?.kind }.groupingBy { it }.eachCount() }
-                if (kinds.size > 1) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ALL_KINDS.forEach { k ->
-                        kinds[k]?.let { n ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                SourceMark(k); Text(thousands(n), fontFamily = Mono, fontSize = 11.sp, color = Nb.soft)
-                            }
-                        }
-                    }
-                }
+    fun openModes() = sheets.show { PlayModesSheet { m -> sheets.close(); play(0, false, m) } }
+
+    fun openMenu() = sheets.show {
+        SheetTitle(p?.name.orEmpty())
+        if (ids.isNotEmpty()) {
+            SheetOption(str(R.string.add_to_queue), { sheets.close(); actions.addToQueue(ids) })
+            SheetOption(str(R.string.pl_add_to_other), { sheets.close(); actions.addToPlaylist(ids) })
+            SheetOption(str(R.string.lib_play_modes), ::openModes, trailing = LineIcons.Chevron)
+            // Desde dónde suenan, si es desde más de una fuente.
+            val bySource = playing.groupBy { it.sourceId }.values.sortedByDescending { it.size }
+            val from = when {
+                bySource.size > 1 -> bySource.joinToString(", ") { "${copySource(it.first())}\u00A0${thousands(it.size)}" }
+                playing.isNotEmpty() && playing.all { it.kind == SourceKind.TIDAL } && rule.mode == CopyMode.SETTINGS -> str(R.string.pl_all_tidal)
+                else -> null
+            }
+            SheetOption(str(R.string.pl_rule_title), { sheets.close(); ruleDialog = true },
+                description = listOfNotNull(ruleText, from).joinToString(" · "), trailing = LineIcons.Chevron)
+        }
+        if (downloadable.isNotEmpty()) SheetOption(str(R.string.pl_download), { sheets.close(); downloadAsk = true },
+            description = (if (downloaded == 0) str(R.string.pl_not_downloaded) else str(R.string.pl_downloaded_of, thousands(downloaded), thousands(downloadable.size))) +
+                " · " + downloadQuality)
+        if (downloaded > 0) SheetOption(str(R.string.pl_remove_downloads), {
+            sheets.close()
+            uiScope.launch { library.downloads.remove(withContext(Dispatchers.IO) { library.dao.tracks(downloadable) }) }
+        })
+        if (readOnly) SheetOption(str(R.string.pl_duplicate), { sheets.close(); duplicate() })
+        else SheetOption(str(R.string.pl_edit), { sheets.close(); actions.open(Page.PlaylistEdit(id)) })
+        if (p != null && PlaylistOrigin.isLink(p.origin))
+            SheetOption(str(R.string.pl_update_from_link), { sheets.close(); actions.open(Page.PlaylistUpdate(id)) })
+        if (!readOnly) SheetOption(str(R.string.pl_delete), {
+            sheets.show {
+                ConfirmSheet(str(R.string.pl_delete_x, p?.name.orEmpty()), str(R.string.pl_delete_body), str(R.string.pl_delete)) { pl.delete(id); onBack() }
+            }
+        }, danger = true)
+    }
+
+    fun remove(item: PlaylistItemRow) {
+        uiScope.launch { pl.removeForUndo(item.id)?.let { e -> sheets.snack = Snack(str(R.string.pl_removed_x, e.title)) { pl.restore(e) } } }
+    }
+
+    val state = rememberLazyListState()
+    val reorder = remember(id, state) { RowReorder(state) { pl.reorder(id, it) } }
+    LaunchedEffect(list) { reorder.listChanged() }
+    val rows = reorder.sorted(list).let { l -> if (onlyMissing) l.filter { it.trackId == null } else l }
+
+    if (loaded == null || items == null) {
+        LoadingPage(onBack)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = screenPadding()) {
+        item(key = "back") { ScreenHeader("", onBack = onBack) }
+        if (p == null) {
+            item(key = "gone") { EmptyState(str(R.string.pl_gone_title), body = str(R.string.pl_gone_body), icon = LineIcons.Note) }
+            return@LazyColumn
+        }
+        item(key = "head") {
+            val totalMs = list.sumOf { it.durationMs }
+            PlaylistHead(p.name, listOfNotNull(
+                listOfNotNull(qty(R.plurals.songs, list.size, thousands(list.size)), longTime(totalMs).takeIf { totalMs > 0 },
+                    p.description.takeIf { it.isNotBlank() }).joinToString(" · "),
+                originLine(p.origin, p.refreshedAt, p.createdAt),
+            )) { PlaylistCover(p.imagePath, mosaic(arts), Modifier.matchParentSize(), corner = 16.dp) }
+        }
+        if (missing > 0) item(key = "missing") {
+            Banner(qty(if (p.origin == PlaylistOrigin.NIMBEAT) R.plurals.pl_not_there else R.plurals.pl_not_found_yet, missing, thousands(missing)), Modifier.padding(top = 12.dp),
+                title = str(if (p.origin == PlaylistOrigin.NIMBEAT) R.string.pl_in_library else R.string.pl_matched, thousands(list.size - missing), thousands(list.size)),
+                icon = LineIcons.Info, actionLabel = str(if (onlyMissing) R.string.pl_see_all else R.string.pl_review), onAction = { onlyMissing = !onlyMissing })
+        }
+        if (readOnly) item(key = "readonly") {
+            Banner(str(if (p.origin == PlaylistOrigin.SERVER_SYNC) R.string.pl_readonly_server else R.string.pl_readonly_tidal), Modifier.padding(top = 12.dp),
+                title = str(R.string.pl_readonly_title), tone = BannerTone.Ok, icon = LineIcons.Lock, actionLabel = str(R.string.pl_duplicate_short), onAction = duplicate)
+        }
+        // D-147: sin conexión solo suenan las copias del teléfono (y las descargadas); el resto se ve atenuado y se salta.
+        if (!online && looks != null && trackIds.isNotEmpty()) item(key = "offline") {
+            val ready = trackIds.count { t -> looks?.get(t)?.copies?.any { it.plays } == true }
+            Banner(str(R.string.pl_offline_ready, thousands(ready), thousands(trackIds.size)), Modifier.padding(top = 12.dp), icon = LineIcons.Info)
+        }
+        if (trackIds.isNotEmpty()) item(key = "quality") {
+            Box(Modifier.padding(top = 12.dp)) {
+                QualityMix(looks?.let { l -> trackIds.map { l[it]?.copies?.firstOrNull { c -> c.plays }?.quality()?.tier } })
             }
         }
-        if (list.isNotEmpty()) item(key = "coverage") {
-            CoverageCard(list, looks, missing, onlyMissing, { onlyMissing = !onlyMissing }, ruleLabel(rule.mode, rule.order, sources, playlist = true),
-                rule.mode != CopyMode.SETTINGS, online, p?.remoteTotal, p?.origin.orEmpty(), onChangeRule = { ruleDialog = true },
-                download = if (downloadable.isEmpty()) null else DownloadLine(downloadedCount, downloadable.size,
-                    (ownQuality ?: library.downloadQuality).uiLabel, ownQuality != null, onDownload = { downloadAsk = true },
-                    onRemove = { uiScope.launch { library.downloads.remove(withContext(Dispatchers.IO) { library.dao.tracks(downloadable) }) } }))
+        // Lo que no viene de fábrica: una regla propia, lo descargado y lo que la página del servicio no mostró.
+        if (rule.mode != CopyMode.SETTINGS) item(key = "rule") {
+            RulePill(ruleText, Modifier.padding(top = 12.dp)) { ruleDialog = true }
         }
-        if (list.isEmpty() && !readOnly) item {
-            NbCard(Modifier.padding(16.dp), spacing = 8.dp) {
-                Text(str(R.string.pl_empty), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                Text(str(R.string.pl_empty_body),
-                    fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-                PillButton(str(R.string.pl_add_songs), LineIcons.Plus, { actions.open(Page.PlaylistAdd(id)) })
+        if (downloaded > 0) item(key = "downloads") {
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(LineIcons.Download, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
+                Text(str(R.string.pl_downloaded_of, thousands(downloaded), thousands(downloadable.size)) + " · " + downloadQuality, style = NbType.sub.tabular())
             }
         }
-        val shown = if (onlyMissing) list.withIndex().filter { it.value.trackId == null } else list.withIndex().toList()
-        items(shown, key = { it.value.id }) { (_, item) ->
-            PlaylistSongRow(item, item.trackId?.let(looks::get),
+        val remote = p.remoteTotal
+        if (remote != null && remote > list.size && PlaylistOrigin.isLink(p.origin)) item(key = "remote") {
+            Text(str(R.string.pl_remote_says, originName(p.origin), thousands(remote)), style = NbType.sub, modifier = Modifier.padding(top = 12.dp))
+        }
+        item(key = "actions") {
+            val link = PlaylistOrigin.isLink(p.origin)
+            // Mantener presionado Reproducir (D-147): máxima calidad, ahorrar datos o solo lo del teléfono, para esta cola.
+            PlayRow(ids.isNotEmpty(), { play(0, false, CopyMode.SETTINGS) }, { play(0, true, CopyMode.SETTINGS) }, onModes = ::openModes, more = if (link) 2 else 1) {
+                if (link) IconButton44(LineIcons.Refresh, str(R.string.pl_update_from_link), { actions.open(Page.PlaylistUpdate(id)) })
+                IconButton44(LineIcons.More, str(R.string.pl_more_options), ::openMenu)
+            }
+        }
+        if (list.isEmpty()) item(key = "empty") {
+            EmptyState(str(R.string.pl_empty), body = if (readOnly) null else str(R.string.pl_empty_body)) {
+                if (!readOnly) PrimaryButton(str(R.string.pl_add_songs), { actions.open(Page.PlaylistAdd(id)) }, icon = LineIcons.Plus)
+            }
+        }
+        items(rows, key = { it.id }) { item ->
+            PlaylistSongRow(library, item, item.trackId?.let { looks?.get(it) }, actions = actions, readOnly = readOnly,
+                reorder = reorder.takeIf { !readOnly && !onlyMissing }, order = { rows.map { it.id } },
                 onPlay = { item.trackId?.let { t -> play(ids.indexOf(t).coerceAtLeast(0), false, CopyMode.SETTINGS) } ?: run { if (!readOnly) linking = item } },
-                onLink = { linking = item }, onRemove = { pl.remove(item.id) }, actions = actions, readOnly = readOnly,
-                onPin = { instanceId -> library.pinPlaylistItem(item.id, instanceId) })
+                onLink = { linking = item }, onRemove = { remove(item) })
         }
     }
     if (downloadAsk) DownloadDialogHost(library, str(R.string.pl_download), downloadable, ownQuality ?: library.downloadQuality,
         onClose = { downloadAsk = false }, remember = { q -> library.setPlaylistDownloadQuality(id, q) })
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false }, containerColor = Nb.surface,
-        title = { Text(str(R.string.pl_delete_x, p?.name.orEmpty()), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-        text = { Text(str(R.string.pl_delete_body), color = Nb.soft) },
-        confirmButton = { TextAction(str(R.string.delete), { confirmDelete = false; pl.delete(id); onBack() }, color = Nb.danger) },
-        dismissButton = { TextAction(str(R.string.cancel), { confirmDelete = false }, color = Nb.muted) },
-    )
     linking?.let { LinkDialog(library, it) { linking = null } }
     if (ruleDialog) CopyModeDialog(str(R.string.pl_rule_title), PLAYLIST_MODES, rule.mode, rule.order, sources, playlist = true,
         onApply = { m, o, _ -> ruleDialog = false; library.setPlaylistPolicy(id, CopyPolicy(m, if (m == CopyMode.ORDER) o.take(1) else emptyList())) },
         onDismiss = { ruleDialog = false })
 }
 
-private fun ids0(trackIds: List<Long>) = trackIds.distinct()
+/** «From Tidal · read-only · updated today», «From Spotify link · updated 2 weeks ago», «From M3U · imported yesterday»; null si es de Nimbeat. */
+private fun originLine(origin: String, refreshedAt: Long, createdAt: Long): String? {
+    if (origin == PlaylistOrigin.NIMBEAT) return null
+    val service = PlaylistOrigin.isLink(origin)
+    val name = when {
+        service -> str(R.string.pl_tile_link, originName(origin))
+        origin == PlaylistOrigin.TIDAL_SYNC -> "Tidal"
+        else -> originName(origin)
+    }
+    val fromService = service || PlaylistOrigin.readOnly(origin)
+    return listOfNotNull(str(R.string.pl_from_x, name), str(R.string.pl_read_only).takeIf { PlaylistOrigin.readOnly(origin) },
+        relativeDay(if (fromService) refreshedAt else createdAt).takeIf { it.isNotEmpty() }
+            ?.let { str(if (fromService) R.string.pl_updated_x else R.string.pl_imported_x, it) }).joinToString(" · ")
+}
 
-/** "48 de 50 en tu biblioteca", la barra de calidades y qué copia suena. */
+/** La cabecera de una playlist: portada de 120 y, al lado, el nombre de 24 con sus líneas. */
 @Composable
-private fun CoverageCard(
-    list: List<PlaylistItemRow>, looks: Map<Long, Library.TrackLook>, missing: Int, onlyMissing: Boolean, onToggleMissing: () -> Unit,
-    rule: String, custom: Boolean, online: Boolean, remoteTotal: Int?, origin: String, onChangeRule: () -> Unit,
-    download: DownloadLine? = null,
-) {
-    val tiers = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.quality()?.tier }
-    val counts = listOf(
-        Triple("Hi-Res", CoverHiRes, tiers.count { it == Quality.Tier.HIRES }),
-        Triple("DSD", CoverDsd, tiers.count { it == Quality.Tier.DSD }),
-        Triple("CD", CoverCd, tiers.count { it == Quality.Tier.CD }),
-        Triple(str(R.string.lossy), CoverLossy, tiers.count { it == Quality.Tier.LOSSY }),
-    )
-    val unknown = (list.size - missing - tiers.size).coerceAtLeast(0)
-    NbCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp), spacing = 10.dp, padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(str(R.string.pl_in_library, thousands(list.size - missing), thousands(list.size)), fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                color = Nb.text, modifier = Modifier.weight(1f))
-            if (missing > 0) Text(if (onlyMissing) str(R.string.pl_see_all) else qty(R.plurals.pl_see_missing, missing),
-                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Amber,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggleMissing).padding(horizontal = 4.dp, vertical = 2.dp))
+private fun PlaylistHead(name: String, lines: List<String>, cover: @Composable BoxScope.() -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(120.dp).clip(RoundedCornerShape(16.dp)), content = cover)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = NbType.albumTitle, color = Nb.ink, modifier = Modifier.semantics { heading() }.cssLineBox(NbType.albumTitle))
+            lines.forEach { Text(it, style = NbType.sub.tabular()) }
         }
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Nb.surface2)) {
-            counts.filter { it.third > 0 }.forEach { (_, c, n) -> Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(c)) }
-            if (unknown > 0) Box(Modifier.weight(unknown.toFloat()).fillMaxHeight().background(Nb.muted.copy(alpha = .4f)))
-            if (missing > 0) Canvas(Modifier.weight(missing.toFloat()).fillMaxHeight()) {
-                drawRect(Amber.copy(alpha = .18f))
-                var x = -size.height
-                while (x < size.width) { drawLine(Amber.copy(alpha = .7f), Offset(x, size.height), Offset(x + size.height, 0f), 1.5f); x += 5f }
-            }
-        }
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            counts.filter { it.third > 0 }.forEach { (label, c, n) -> Legend(label, c, n) }
-            if (missing > 0) Legend(str(R.string.pl_missing), Amber, missing)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(TransportIcons.Play, null, tint = Nb.accent, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(6.dp))
-            val kinds = list.mapNotNull { it.trackId }.mapNotNull { looks[it]?.copies?.firstOrNull { c -> c.plays }?.kind }
-            val onlyTidal = kinds.isNotEmpty() && kinds.all { it == SourceKind.TIDAL }
-            Text(if (onlyTidal && !custom) str(R.string.pl_all_tidal) else str(R.string.pl_plays_x, rule),
-                fontSize = 12.sp, color = if (custom) Nb.text else Nb.soft, fontWeight = if (custom) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-            Text(str(R.string.change), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = str(R.string.pl_change_rule), onClick = onChangeRule).padding(4.dp))
-        }
-        download?.let { d ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(LineIcons.Download, null, tint = if (d.done > 0) Nb.accent else Nb.soft, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(6.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (d.done == 0) str(R.string.pl_not_downloaded) else str(R.string.pl_downloaded_of, thousands(d.done), thousands(d.total)), fontSize = 12.sp,
-                        lineHeight = 16.sp, color = Nb.soft)
-                    Text(d.quality + if (d.own) "" else str(R.string.pl_by_default), fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1,
-                        color = if (d.own) Nb.text else Nb.muted, fontWeight = if (d.own) FontWeight.Bold else FontWeight.Normal)
-                }
-                if (d.done > 0) Text(str(R.string.remove), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.muted,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = str(R.string.pl_remove_downloads), onClick = d.onRemove).padding(4.dp))
-                Text(str(R.string.download), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = str(R.string.pl_download), onClick = d.onDownload).padding(4.dp))
-            }
-        }
-        // D-147: sin conexión solo suenan las copias del teléfono (y las descargadas); el resto se ve atenuado y se salta.
-        if (!online) {
-            val found = list.mapNotNull { it.trackId }
-            val ready = found.count { t -> looks[t]?.copies?.any { it.plays } == true }
-            Text(str(R.string.pl_offline_ready, thousands(ready), thousands(found.size)),
-                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Amber)
-        }
-        if (remoteTotal != null && remoteTotal > list.count { true } && PlaylistOrigin.isLink(origin))
-            OptionNote(str(R.string.pl_remote_says, originName(origin), thousands(remoteTotal)))
     }
 }
 
-/** La línea de descargas de la tarjeta de la playlist (D-148): cuántas hay, en qué calidad y los botones. */
-internal class DownloadLine(val done: Int, val total: Int, val quality: String, val own: Boolean, val onDownload: () -> Unit, val onRemove: () -> Unit)
+/**
+ * Reproducir, Aleatorio (atenuados si no hay nada que suene) y los [more] botones redondos de [buttons]. Si no entran en una
+ * línea (en español, a 360 de ancho), Aleatorio queda solo con su ícono.
+ */
+@Composable
+private fun PlayRow(enabled: Boolean, onPlay: () -> Unit, onShuffle: () -> Unit, onModes: (() -> Unit)? = null, more: Int = 0, buttons: @Composable () -> Unit = {}) {
+    val look = Modifier.alpha(if (enabled) 1f else 0.45f)
+    val play = str(R.string.play)
+    val shuffle = str(R.string.shuffle)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        // Cada botón: relleno de 18 a cada lado, ícono de 16 y 8 hasta el texto; el secundario suma su borde.
+        val text = with(LocalDensity.current) { listOf(play, shuffle).sumOf { measurer.measure(it, NbType.button, softWrap = false, maxLines = 1).size.width }.toDp() }
+        val fits = text + 60.dp * 2 + 2.dp + 10.dp + 54.dp * more <= maxWidth
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PrimaryButton(play, onPlay, look, enabled = enabled, icon = TransportIcons.Play, iconSize = 16.dp,
+                onLongClick = onModes, longClickLabel = str(R.string.pl_more_play_modes))
+            if (fits) SecondaryButton(shuffle, onShuffle, look, enabled = enabled, icon = LineIcons.Shuffle, iconSize = 16.dp)
+            else IconButton44(LineIcons.Shuffle, shuffle, onShuffle, enabled = enabled, iconSize = 18.dp)
+            buttons()
+        }
+    }
+}
+
+/**
+ * La barra de calidades (`.bar`) y sus cantidades. [tiers] lleva la calidad con que suena cada canción (null si no se sabe:
+ * ese tramo queda vacío); es null mientras se calcula. El DSD solo sale si hay.
+ */
+@Composable
+private fun QualityMix(tiers: List<Quality.Tier?>?) {
+    val parts = listOf(
+        Triple(R.string.pl_n_hires, Nb.good, Quality.Tier.HIRES), Triple(R.string.pl_n_dsd, Nb.good.copy(alpha = .55f), Quality.Tier.DSD),
+        Triple(R.string.pl_n_cd, Nb.muted, Quality.Tier.CD), Triple(R.string.pl_n_lossy, Nb.warn, Quality.Tier.LOSSY),
+    ).map { (label, color, tier) -> Triple(label, color, tiers.orEmpty().count { it == tier }) }.filter { it.first != R.string.pl_n_dsd || it.third > 0 }
+    val known = parts.sumOf { it.third }
+    val text = parts.joinToString(" · ") { str(it.first, thousands(it.third)) }
+    val label = str(R.string.pl_quality_x, text)
+    Column(Modifier.clearAndSetSemantics { if (tiers != null) contentDescription = label }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Nb.line)) {
+            parts.filter { it.third > 0 }.forEach { (_, color, n) -> Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(color)) }
+            val unknown = tiers.orEmpty().size - known
+            if (unknown > 0) Spacer(Modifier.weight(unknown.toFloat()))
+        }
+        // Mientras se calcula, la línea ya ocupa su lugar.
+        Text(if (tiers == null) "" else text, style = NbType.sub.tabular())
+    }
+}
+
+/** La regla propia de la playlist (D-147), en la píldora con que un álbum dice de dónde suena (`.copyl`); se toca para cambiarla. */
+@Composable
+private fun RulePill(text: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(modifier.heightIn(min = 44.dp).clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+        .clickable(role = Role.Button, onClickLabel = str(R.string.pl_change_rule), onClick = onClick).padding(horizontal = 15.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text, style = NbType.sub, color = Nb.ink, modifier = Modifier.weight(1f, fill = false))
+        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(16.dp))
+    }
+}
+
+/**
+ * La página mientras se lee, con la forma que va a tener. Va aparte de la lista: al volver con Atrás, la lista recién aparece
+ * con sus canciones y queda donde estaba.
+ */
+@Composable
+private fun LoadingPage(onBack: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+        item { ScreenHeader("", onBack = onBack) }
+        item { PlaylistSkeleton() }
+    }
+}
 
 @Composable
-private fun Legend(label: String, color: Color, n: Int) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text("$label ", fontSize = 11.sp, color = Nb.soft)
-        Text(thousands(n), fontFamily = Mono, fontSize = 11.sp, color = Nb.muted)
+private fun PlaylistSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Skeleton(Modifier.size(120.dp), RoundedCornerShape(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Skeleton(Modifier.fillMaxWidth(.8f).height(24.dp), RoundedCornerShape(12.dp))
+                Skeleton(Modifier.fillMaxWidth(.5f).height(14.dp), RoundedCornerShape(7.dp))
+            }
+        }
+        Skeleton(Modifier.fillMaxWidth().height(8.dp), RoundedCornerShape(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Skeleton(Modifier.width(96.dp).height(44.dp), RoundedCornerShape(22.dp))
+            Skeleton(Modifier.width(112.dp).height(44.dp), RoundedCornerShape(22.dp))
+        }
+        SkeletonRows(6, label = str(R.string.loading))
+    }
+}
+
+// ---------------------------------------------------------------- las canciones
+
+/**
+ * Ordenar arrastrando: mientras se arrastra, la lista sigue el orden de aquí; al soltar se guarda con [commit] y vuelve a
+ * mandar el de la base. Las filas pueden medir distinto (las que llevan una nota debajo).
+ */
+@Stable
+internal class RowReorder(private val state: LazyListState, private val commit: (List<Long>) -> Unit) {
+    private var order by mutableStateOf<List<Long>?>(null)
+    private var before: List<Long> = emptyList()
+    var dragging by mutableStateOf<Long?>(null); private set
+    var offset by mutableFloatStateOf(0f); private set
+
+    fun sorted(list: List<PlaylistItemRow>): List<PlaylistItemRow> {
+        val rank = order?.withIndex()?.associate { it.value to it.index } ?: return list
+        return list.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
+
+    fun listChanged() { if (dragging == null) order = null }
+
+    fun start(id: Long, ids: List<Long>) { before = ids; order = ids; offset = 0f; dragging = id }
+
+    fun drag(dy: Float) {
+        val ids = order ?: return
+        val i = ids.indexOf(dragging ?: return)
+        offset += dy
+        val to = if (offset > 0) i + 1 else i - 1
+        val other = ids.getOrNull(to) ?: return
+        val size = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == other }?.size ?: return
+        if (abs(offset) <= size / 2) return
+        order = ids.toMutableList().apply { add(to, removeAt(i)) }
+        offset -= if (offset > 0) size else -size
+        // La lista se ancla a su primera fila: si es una de las que cambian de lugar, se iría detrás de ella.
+        state.requestScrollToItem(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+    }
+
+    fun end() {
+        order?.takeIf { it != before }?.let(commit)
+        dragging = null
+        offset = 0f
+    }
+}
+
+/** El asa para arrastrar una fila: el ícono ocupa 18 como en el prototipo, pero responde en 46 de ancho y todo el alto. */
+@Composable
+private fun DragHandle(id: Long, title: String, reorder: RowReorder, order: () -> List<Long>) {
+    val ids by rememberUpdatedState(order)
+    Box(Modifier.width(18.dp).height(48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.requiredSize(46.dp, 48.dp).semantics { contentDescription = str(R.string.move_x, title) }.pointerInput(id, reorder) {
+            detectVerticalDragGestures(onDragStart = { reorder.start(id, ids()) }, onDragEnd = reorder::end, onDragCancel = reorder::end) { change, dy ->
+                change.consume()
+                reorder.drag(dy)
+            }
+        }, contentAlignment = Alignment.Center) { Icon(LineIcons.Handle, null, tint = Nb.muted, modifier = Modifier.size(18.dp)) }
     }
 }
 
 /** Imagen de la fila: portada del álbum, si no la foto del artista (en círculo), si no la nota; borde punteado si falta. */
 @Composable
-private fun RowThumb(look: Library.TrackLook?, missing: Boolean, size: Dp = 48.dp) {
+private fun RowThumb(look: Library.TrackLook?, missing: Boolean) {
+    val size = 44.dp
+    val corner = 12.dp
     when {
         missing -> Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
             Canvas(Modifier.matchParentSize()) {
-                drawRoundRect(Nb.muted.copy(alpha = .6f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
+                drawRoundRect(Nb.muted.copy(alpha = .6f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
                     style = Stroke(1.5f, pathEffect = dash))
             }
             Icon(LineIcons.Note, null, tint = Nb.muted, modifier = Modifier.size(size * .42f))
         }
         look?.art != null && look.artistPhoto -> ArtImage(look.art, Modifier.size(size).clip(CircleShape), corner = size / 2, px = 120)
-        look?.art != null -> ArtImage(look.art, Modifier.size(size), corner = 8.dp, px = 120)
-        else -> NoteArt(Modifier.size(size).clip(RoundedCornerShape(8.dp)), iconSize = size * .45f)
+        look?.art != null -> ArtImage(look.art, Modifier.size(size), corner = corner, px = 120)
+        else -> NoteArt(Modifier.size(size).clip(RoundedCornerShape(corner)), iconSize = size * .45f)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+/**
+ * Una canción de la playlist (`songRow` con el asa delante): portada, título (en verde si suena), artista y calidad con que
+ * va a sonar, los puntos de sus copias (la que suena, primero) y ⋮. Debajo, solo si hace falta: que no está en la
+ * biblioteca, que ninguna copia puede sonar ahora o que se encontró por parecido.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistSongRow(
-    item: PlaylistItemRow, look: Library.TrackLook?, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit, actions: SongActions,
-    readOnly: Boolean = false, onPin: (Long?) -> Unit = {},
+    library: Library, item: PlaylistItemRow, look: Library.TrackLook?, actions: SongActions, readOnly: Boolean,
+    reorder: RowReorder?, order: () -> List<Long>, onPlay: () -> Unit, onLink: () -> Unit, onRemove: () -> Unit,
 ) {
     val sheets = LocalSheets.current
     val found = item.trackId != null
-    val playing = look?.copies?.firstOrNull { it.plays }
-    val blocked = found && look != null && playing == null   // sin copia que pueda sonar ahora (D-147)
-    // Mantener presionada: los metadatos de la canción (D-144).
-    Row(Modifier.fillMaxWidth().alpha(if (blocked) .45f else 1f).combinedClickable(onClick = onPlay, onLongClickLabel = str(R.string.see_info),
-        onLongClick = { item.trackId?.let(actions.info) }).padding(horizontal = 16.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RowThumb(look, !found)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (found) Nb.text else Nb.muted, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                playing?.quality()?.takeIf { it.tier != Quality.Tier.LOSSY }?.let { Spacer(Modifier.width(6.dp)); QualityTag(it, 16.dp) }
-            }
-            Text(listOf(item.artist, item.album).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Nb.muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (found) {
-                val copies = look?.copies.orEmpty()
-                if (copies.isNotEmpty()) FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) { copies.forEach { CopyPill(it, if (readOnly || copies.size < 2) null else onPin) } }
-                if (blocked) Text(str(R.string.pl_no_phone_copy), fontSize = 11.sp, color = Nb.muted)
-                if (item.matchedBy == Match.FUZZY) Text(str(R.string.pl_fuzzy), fontSize = 11.sp, color = Nb.muted)
-            } else {
-                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(str(R.string.pl_not_in_library), fontSize = 12.sp, color = Amber)
-                    Text(str(R.string.search_action), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Nb.accent,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = str(R.string.pl_search_x, item.title), onClick = onLink)
-                            .padding(horizontal = 4.dp, vertical = 2.dp))
+    val copies = look?.copies.orEmpty()
+    val copy = copies.firstOrNull { it.plays }
+    val blocked = found && look != null && copy == null   // sin copia que pueda sonar ahora (D-147)
+    val playing = found && actions.playing() == item.trackId
+    val dragged = reorder?.dragging == item.id
+    val lift = if (dragged) Modifier.zIndex(1f).graphicsLayer { translationY = reorder?.offset ?: 0f }
+        .nbShadow(NbShadows.tile, RoundedCornerShape(12.dp)).background(Nb.sheet, RoundedCornerShape(12.dp)) else Modifier
+    Row(lift.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (reorder != null) DragHandle(item.id, item.title, reorder, order)
+        // Mantener presionada: los metadatos de la canción (D-144).
+        Row(Modifier.weight(1f).heightIn(min = 56.dp).combinedClickable(onClick = onPlay, onLongClickLabel = str(R.string.see_info),
+            onLongClick = { item.trackId?.let(actions.info) }).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.weight(1f).alpha(if (blocked) .45f else 1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (found && look == null) Skeleton(Modifier.size(44.dp), RoundedCornerShape(12.dp)) else RowThumb(look, !found)
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = NbType.rowTitle, color = if (playing) Nb.good else if (found) Nb.ink else Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val detail = if (found) copy?.let { playsAs(library, item.trackId!!, it) } else item.album
+                    Text(listOf(item.artist, detail.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), style = NbType.secondary.tabular(),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    when {
+                        !found -> Text(str(R.string.pl_not_in_library), style = NbType.secondary, color = Nb.warn)
+                        blocked -> Text(str(R.string.lib_no_copy_plays), style = NbType.secondary)
+                        item.matchedBy == Match.FUZZY -> Text(str(R.string.pl_fuzzy), style = NbType.secondary)
+                    }
+                }
+                if (copies.isNotEmpty()) Row(Modifier.clearAndSetSemantics { contentDescription = copies.joinToString("; ", transform = ::copyDescription) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (copies.any { it.pinned }) Icon(LineIcons.Lock, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
+                    if (copy?.downloaded == true) Icon(LineIcons.Download, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
+                    CopyDots(copies.distinctBy { it.sourceId }.map { Nb.sourceColor(it.colorIndex, it.kind) })
                 }
             }
+            if (!found) TextLink(str(R.string.search_action), onLink, Modifier.semantics { contentDescription = str(R.string.pl_search_x, item.title) }, inset = 6.dp)
+            // Una canción que no está en la biblioteca, en una playlist de solo lectura, no tiene nada más que ofrecer.
+            if (found || !readOnly) IconButton44(LineIcons.More, str(R.string.more_options_x, item.title), {
+                val extra = if (readOnly) emptyList() else listOfNotNull(
+                    // D-147: fijar una copia para la canción en esta playlist (o volver a la regla).
+                    if (copies.size > 1) SongMenuOptions.Extra(str(R.string.pl_pick_copy), LineIcons.Lock) {
+                        sheets.show { PickCopySheet(item.title, copies) { instance -> sheets.close(); library.pinPlaylistItem(item.id, instance) } }
+                    } else null,
+                    SongMenuOptions.Extra(str(if (found) R.string.pl_change_link else R.string.pl_search_library_ellipsis), LineIcons.Link, onClick = onLink),
+                    SongMenuOptions.Extra(str(R.string.pl_remove_from), LineIcons.Trash, danger = true, onClick = onRemove),
+                )
+                val options = SongMenuOptions(extra = extra)
+                val track = item.trackId
+                if (track != null) actions.menu(track, options)
+                else sheets.show { MissingSongMenu(item.title, item.artist, options, sheets::close) }
+            }, plain = true)
         }
-        // Una canción que no está en la biblioteca, en una playlist de solo lectura, no tiene nada que ofrecer.
-        if (found || !readOnly) IconTap(LineIcons.More, str(R.string.more_options_x, item.title), {
-            val extra = if (readOnly) emptyList() else listOf(
-                SongMenuOptions.Extra(if (found) str(R.string.pl_change_link) else str(R.string.pl_search_library_ellipsis), LineIcons.Link, onClick = onLink),
-                SongMenuOptions.Extra(str(R.string.pl_remove_from), LineIcons.Trash, danger = true, onClick = onRemove),
-            )
-            val options = SongMenuOptions(extra = extra)
-            if (item.trackId != null) actions.menu(item.trackId!!, options)
-            else sheets.show { MissingSongMenu(item.title, item.artist, options, sheets::close) }
-        }, tint = Nb.muted)
     }
 }
 
-/** Una copia: fuente (punto de color) y calidad; la que suena va marcada con ▶ y el acento; ↓ si está descargada. */
+/** El formato y la calidad con que suena: los de la copia; en Tidal, los que informa Tidal, como en Library. */
 @Composable
-private fun CopyPill(c: Library.TrackCopy, onPin: ((Long?) -> Unit)? = null) {
-    val q = c.quality()
-    val detail = listOfNotNull(c.format.takeIf { it.isNotEmpty() }, q?.detail?.takeIf { it.isNotEmpty() }).joinToString(" ")
-    val shape = RoundedCornerShape(11.dp)
-    var menu by remember { mutableStateOf(false) }
-    Box {
-    Row(
-        Modifier.height(22.dp).alpha(if (c.blocked) .5f else 1f).clip(shape)
-            .then(if (c.plays) Modifier.background(Nb.accent.copy(alpha = .16f)).border(1.dp, Nb.accent.copy(alpha = .8f), shape)
-                else Modifier.background(Nb.surface2))
-            .then(if (onPin != null) Modifier.clickable(onClickLabel = str(R.string.pl_copy_options, c.source)) { menu = true } else Modifier)
-            .padding(horizontal = 8.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${c.source}, $detail" + (if (c.plays) str(R.string.pl_cd_plays) else "") +
-                (if (c.pinned) str(R.string.pl_cd_pinned) else "") + (if (c.downloaded) str(R.string.pl_cd_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { str(R.string.pl_cd_in, it) }.orEmpty() else "") },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (c.pinned) Icon(LineIcons.Lock, null, tint = if (c.plays) Nb.accent else Nb.soft, modifier = Modifier.size(10.dp))
-        else if (c.plays) Text("▶", fontSize = 8.sp, color = Nb.accent)
-        Box(Modifier.size(6.dp).clip(CircleShape).background(Nb.sourceColor(c.colorIndex, c.kind)))
-        Text(c.source + (if (detail.isNotEmpty()) " · $detail" else "") + (if (c.downloaded) " ↓" else ""), fontFamily = Mono, fontSize = 10.sp,
-            color = if (c.plays) Nb.text else Nb.soft, maxLines = 1)
+private fun playsAs(library: Library, trackId: Long, copy: Library.TrackCopy): String {
+    if (copy.kind != SourceKind.TIDAL) return copy.qualityLine()
+    val audio by remember(library, trackId) { library.tidalSongAudio(trackId) }.collectAsState(null)
+    return audio?.badge(cover = true)?.line().orEmpty()
+}
+
+/** «Dropbox, it's the one that plays, downloaded in Medium», para TalkBack. */
+private fun copyDescription(c: Library.TrackCopy): String = copySource(c) + (if (c.plays) str(R.string.pl_cd_plays) else "") +
+    (if (c.pinned) str(R.string.pl_cd_pinned) else "") +
+    (if (c.downloaded) str(R.string.pl_cd_downloaded) + (c.offlineNote.takeIf { it.isNotEmpty() }?.let { str(R.string.pl_cd_in, offlineNoteLabel(it)) }.orEmpty()) else "")
+
+/** Las copias de una canción (`SH.copies`): tocar una la fija en esta playlist (D-147); null vuelve a la regla. */
+@Composable
+private fun PickCopySheet(title: String, copies: List<Library.TrackCopy>, onPin: (Long?) -> Unit) {
+    SheetTitle(title)
+    SheetText(str(R.string.pl_pick_copy_body))
+    copies.forEach { c ->
+        val name = copySource(c)
+        SheetCardRow(Modifier.clickable(role = Role.Button, onClickLabel = str(R.string.cr_use_copy, name)) { onPin(c.instanceId) }) {
+            Box(Modifier.size(12.dp).background(Nb.sourceColor(c.colorIndex, c.kind), CircleShape))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(name, style = NbType.optionTitle, color = Nb.ink)
+                val note = if (c.downloaded) str(R.string.np_downloaded) + c.offlineNote.takeIf { it.isNotEmpty() }?.let { " · " + offlineNoteLabel(it) }.orEmpty() else null
+                Text(listOfNotNull(if (c.kind == SourceKind.TIDAL) str(R.string.copy_streaming) else c.qualityLine().takeIf { it.isNotBlank() }, note).joinToString(" · "),
+                    style = NbType.sub.tabular())
+            }
+            when {
+                c.pinned -> Pill(str(R.string.pl_pinned_here))
+                c.plays -> Pill(str(R.string.pl_plays_here))
+                c.blocked -> Text(str(R.string.lib_cant_play_now), style = NbType.sub)
+                else -> Text(str(R.string.lib_backup), style = NbType.sub)
+            }
+        }
     }
-    // D-147: fijar esta copia para la canción en esta playlist (o volver a la regla).
-    if (onPin != null) DropdownMenu(menu, { menu = false }, containerColor = Nb.surface2) {
-        if (c.pinned) DropdownMenuItem({ Text(str(R.string.pl_back_to_rule), color = Nb.text) }, { menu = false; onPin(null) })
-        else DropdownMenuItem({ Text(str(R.string.pl_use_this), color = Nb.text) }, { menu = false; onPin(c.instanceId) })
-    }
-    }
+    if (copies.any { it.pinned }) SheetOption(str(R.string.pl_back_to_rule), { onPin(null) }, LineIcons.Refresh)
 }
 
 // ---------------------------------------------------------------- editar
@@ -711,8 +778,7 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
     var offset by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(items) { if (dragging == null) items?.let { local.clear(); local.addAll(it) } }
     val rowPx = with(LocalDensity.current) { 64.dp.toPx() }
-    var undo by remember { mutableStateOf<PlaylistItemEntity?>(null) }
-    LaunchedEffect(undo) { if (undo != null) { delay(6000); undo = null } }
+    val sheets = LocalSheets.current
 
     val save = {
         if (p != null && (name != p.name || description != p.description)) pl.describe(id, name ?: p.name, description ?: p.description)
@@ -721,12 +787,7 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(extraBottom = 64.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTap(LineIcons.Back, str(R.string.back), save)
-                    Text(str(R.string.pl_edit_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.weight(1f))
-                    Text(str(R.string.done), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.accent,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = save).padding(horizontal = 10.dp, vertical = 6.dp))
-                }
+                ScreenHeader(str(R.string.pl_edit_title), onBack = save) { TextLink(str(R.string.done), save, inset = 6.dp) }
             }
             item {
                 Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -769,19 +830,19 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
                 Row(
                     Modifier.fillMaxWidth().height(64.dp).zIndex(if (dragged) 1f else 0f)
                         .graphicsLayer { translationY = if (dragged) offset else 0f; shadowElevation = if (dragged) 12f else 0f }
-                        .clip(RoundedCornerShape(12.dp)).background(if (dragged) Nb.surface2 else Nb.bg),
+                        .clip(RoundedCornerShape(12.dp)).background(if (dragged) Nb.sheet else Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = str(R.string.remove_x, item.title)) {
-                        scope.launch { pl.removeForUndo(item.id)?.let { undo = it } }
+                        scope.launch { pl.removeForUndo(item.id)?.let { e -> sheets.snack = Snack(str(R.string.pl_removed_x, e.title)) { pl.restore(e) } } }
                     }, contentAlignment = Alignment.Center) {
                         Icon(LineIcons.Minus, null, tint = Nb.danger, modifier = Modifier.size(22.dp))
                     }
-                    RowThumb(item.trackId?.let(looks::get), item.trackId == null, 44.dp)
+                    RowThumb(item.trackId?.let(looks::get), item.trackId == null)
                     Column(Modifier.weight(1f)) {
-                        Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (item.trackId != null) Nb.text else Nb.muted,
+                        Text(item.title, style = NbType.rowTitle, color = if (item.trackId != null) Nb.ink else Nb.muted,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.artist, style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Box(Modifier.size(44.dp).semantics { contentDescription = str(R.string.move_x, item.title) }
                         .pointerInput(item.id) {
@@ -797,17 +858,9 @@ internal fun PlaylistEditPage(library: Library, id: Long, actions: SongActions, 
                                 else if (offset < -rowPx / 2 && i > 0) { local.add(i - 1, local.removeAt(i)); offset += rowPx }
                             }
                         }, contentAlignment = Alignment.Center) {
-                        Icon(LineIcons.Handle, null, tint = Nb.muted, modifier = Modifier.size(22.dp))
+                        Icon(LineIcons.Handle, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
                     }
                 }
-            }
-        }
-        undo?.let { u ->
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().shadow(10.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp)).background(Nb.surface2).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(str(R.string.pl_removed_x, u.title), fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextAction(str(R.string.undo), { pl.restore(u); undo = null })
             }
         }
     }
@@ -853,9 +906,9 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
             item { SubpageHeader(str(R.string.pl_add_songs), onBack, subtitle = playlist?.name?.let { str(R.string.pl_to_x, it) }) }
             item {
                 Column(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NbTextField(query, { query = it }, str(R.string.search_your_library), leading = LineIcons.Search)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(str(R.string.songs_title), str(R.string.albums_title), str(R.string.liked)).forEachIndexed { i, label -> FilterChip(label, mode == i) { mode = i } }
+                    SearchField(query, { query = it }, placeholder = str(R.string.search_your_library), clearLabel = str(R.string.delete), iconSize = 18.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(str(R.string.songs_title), str(R.string.albums_title), str(R.string.liked)).forEachIndexed { i, label -> Chip(label, selected = mode == i, onClick = { mode = i }) }
                     }
                 }
             }
@@ -877,9 +930,16 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
                 }
             }
         }
-        PillButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size))), LineIcons.Plus, {
-            pl.add(id, total); onBack()
-        }, enabled = total.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().height(48.dp))
+        BottomButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size))),
+            total.isNotEmpty(), LineIcons.Plus) { pl.add(id, total); onBack() }
+    }
+}
+
+/** El botón de abajo, a todo el ancho, encima de la lista. */
+@Composable
+private fun BoxScope.BottomButton(text: String, enabled: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(horizontal = 18.dp, vertical = 12.dp).background(Nb.bg, RoundedCornerShape(22.dp))) {
+        PrimaryButton(text, onClick, Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f), enabled = enabled, icon = icon)
     }
 }
 
@@ -887,21 +947,14 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
 private fun EmptyHint(text: String) = Text(text, fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(vertical = 12.dp))
 
 @Composable
-private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Nb.onAccent else Nb.soft,
-        modifier = Modifier.clip(shape).background(if (on) Nb.accent else Nb.surface).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp))
-}
-
-@Composable
 private fun PickRow(title: String, sub: String, on: Boolean, already: Boolean, art: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = !already, onClick = onClick).padding(vertical = 8.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !already, onClick = onClick).padding(vertical = 4.dp)
         .graphicsLayer { alpha = if (already) .45f else 1f },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (art != null) ArtImage(art, Modifier.size(44.dp), corner = 8.dp, px = 120)
+        if (art != null) ArtImage(art, Modifier.size(44.dp), corner = 12.dp, px = 120)
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (already) str(R.string.pl_already_in) else sub, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = NbType.rowTitle, color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (already) str(R.string.pl_already_in) else sub, style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(24.dp).clip(CircleShape).then(if (on || already) Modifier.background(Nb.accent) else Modifier.border(1.5.dp, Nb.muted, CircleShape)),
             contentAlignment = Alignment.Center) {
@@ -912,47 +965,102 @@ private fun PickRow(title: String, sub: String, on: Boolean, already: Boolean, a
 
 // ---------------------------------------------------------------- Me gusta
 
+/** Me gusta, con la página de una playlist. No se edita ni se ordena: va de la última marcada a la primera. */
 @Composable
 internal fun LikedPage(library: Library, actions: SongActions, onBack: () -> Unit) {
-    val songs by remember { library.dao.likedSongs(0) }.collectAsState(emptyList())
-    val ids = songs.map { it.id }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
-        item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth()) { IconTap(LineIcons.Back, str(R.string.back), onBack) }
-                Box(Modifier.size(150.dp).shadow(18.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(Nb.accent, Nb.accent.copy(alpha = .45f)))), contentAlignment = Alignment.Center) {
-                    Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(56.dp))
-                }
-                Text(str(R.string.liked), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, modifier = Modifier.padding(top = 14.dp))
-                Text(qty(R.plurals.songs, songs.size, thousands(songs.size)) + str(R.string.pl_latest_first), fontSize = 13.sp, color = Nb.muted)
-                Row(Modifier.padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton(str(R.string.play), TransportIcons.Play, { actions.play(ids, 0, false) }, enabled = ids.isNotEmpty())
-                    PillButton(str(R.string.shuffle), LineIcons.Shuffle, { actions.play(ids, 0, true) }, filled = false, enabled = ids.isNotEmpty())
-                }
+    val loaded by remember { library.dao.likedSongs(0) }.collectAsState(null)
+    val albums by remember { library.dao.albumsIn(0) }.collectAsState(emptyList())
+    val colorsOf = albumCopyColors(library)
+    val songs = loaded.orEmpty()
+    val ids = remember(songs) { songs.map { it.id } }
+    val byId = remember(albums) { albums.associateBy { it.id } }
+    val state = rememberLazyListState()
+    if (loaded == null) {
+        LoadingPage(onBack)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = screenPadding()) {
+        item(key = "back") { ScreenHeader("", onBack = onBack) }
+        item(key = "head") {
+            PlaylistHead(str(R.string.liked), listOf(qty(R.plurals.songs, songs.size, thousands(songs.size)) + if (songs.size > 1) str(R.string.pl_latest_first) else "")) {
+                LikedCover(remember(songs, byId) { likedArts(songs) { byId[it]?.artPath } })
             }
         }
-        if (songs.isEmpty()) item {
-            Text(str(R.string.pl_liked_empty), fontSize = 13.sp, color = Nb.soft, modifier = Modifier.padding(vertical = 10.dp))
+        if (songs.isNotEmpty()) item(key = "quality") {
+            Box(Modifier.padding(top = 12.dp)) {
+                QualityMix(remember(songs) { songs.map { s -> if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)?.tier } })
+            }
         }
-        itemsIndexed(songs, key = { _, s -> s.id }) { i, s -> SongLine(s, showAlbum = true, actions = actions) { actions.play(ids, i, false) } }
+        item(key = "actions") {
+            PlayRow(ids.isNotEmpty(), { actions.play(ids, 0, false) }, { actions.play(ids, 0, true) })
+        }
+        if (songs.isEmpty()) item(key = "empty") { EmptyState(str(R.string.pl_no_liked), body = str(R.string.pl_liked_empty)) }
+        itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
+            val album = byId[s.albumId]
+            LibrarySongRow(s, album?.artPath, album?.let(colorsOf).orEmpty(), actions, Modifier) { actions.play(ids, i, false) }
+        }
     }
 }
 
-// ---------------------------------------------------------------- diálogos
+/** Las portadas de Me gusta para el mosaico: las de los últimos cuatro discos marcados. */
+internal fun likedArts(songs: List<SongRow>, artOf: (Long) -> String?) = songs.mapNotNull { artOf(it.albumId) }.distinct().take(4)
 
-/** Pide un nombre (crear una playlist). */
+/** La portada de Me gusta: el mosaico o, sin ninguna portada, el corazón sobre el color de la portada que suena. */
 @Composable
-internal fun NameDialog(title: String, initial: String, confirm: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text(title, color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-        text = { NbTextField(text, { text = it.take(120) }, str(R.string.name)) },
-        confirmButton = { TextAction(confirm, { onDone(text) }, enabled = text.isNotBlank()) },
-        dismissButton = { TextAction(str(R.string.cancel), onDismiss, color = Nb.muted) },
-    )
+private fun BoxScope.LikedCover(arts: List<String>) {
+    if (arts.isNotEmpty()) PlaylistCover(null, mosaic(arts), Modifier.matchParentSize(), corner = 16.dp)
+    else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Nb.accent.copy(alpha = .92f), Nb.accent.copy(alpha = .55f)))), contentAlignment = Alignment.Center) {
+        Icon(HeartFilled, null, tint = Nb.onAccent, modifier = Modifier.size(48.dp))
+    }
 }
+
+// ---------------------------------------------------------------- nueva playlist y agregar a una
+
+/** Pide el nombre de una playlist nueva. */
+@Composable
+internal fun NewPlaylistSheet(onCreate: (String) -> Unit) {
+    val sheets = LocalSheets.current
+    SheetTitle(str(R.string.new_playlist))
+    RenameField("", placeholder = str(R.string.name), note = null, max = 120, confirm = str(R.string.create), required = true, onSave = onCreate, onCancel = sheets::close)
+    KeyboardSpace()
+}
+
+/** Las playlists que se pueden editar (las de tu cuenta de Tidal y las de un servidor, no: D-132) y las portadas de cada una. */
+internal class EditablePlaylists(val rows: List<PlaylistRow>, val arts: Map<Long, List<String>>)
+
+internal suspend fun editablePlaylists(library: Library) = withContext(Dispatchers.IO) {
+    EditablePlaylists(library.playlists.all().first().filterNot { PlaylistOrigin.readOnly(it.origin) }, groupArts(library.dao.playlistArts().first()))
+}
+
+/** Elegir a qué playlist agregar canciones, o crear una nueva con ellas. Se leen antes de abrir la hoja, que así sale completa. */
+@Composable
+internal fun AddToPlaylistSheet(playlists: EditablePlaylists, count: Int, onNew: () -> Unit, onPick: (PlaylistRow) -> Unit) {
+    SheetTitle(str(R.string.pl_add_x_to, qty(R.plurals.songs, count, thousands(count))))
+    PlaylistOption(str(R.string.new_playlist), null, onNew) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Nb.chip), contentAlignment = Alignment.Center) {
+            Icon(LineIcons.Plus, null, tint = Nb.ink, modifier = Modifier.size(20.dp))
+        }
+    }
+    playlists.rows.forEach { p ->
+        PlaylistOption(p.name, qty(R.plurals.songs, p.items, thousands(p.items)), { onPick(p) }) {
+            PlaylistCover(p.imagePath, mosaic(playlists.arts[p.id].orEmpty()), Modifier.size(44.dp), corner = 12.dp, px = 120)
+        }
+    }
+}
+
+@Composable
+private fun PlaylistOption(title: String, note: String?, onClick: () -> Unit, cover: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        cover()
+        Column(Modifier.weight(1f)) {
+            Text(title, style = NbType.optionTitle, color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = NbType.secondary.tabular())
+        }
+    }
+}
+
+// ---------------------------------------------------------------- campo de texto y vincular
 
 @Composable
 internal fun NbTextField(
@@ -974,46 +1082,6 @@ internal fun NbTextField(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
         }
     }
-}
-
-/** Elegir a qué playlist agregar canciones, o crear una nueva con ellas. */
-@Composable
-internal fun AddToPlaylistDialog(library: Library, ids: List<Long>, onDismiss: () -> Unit) {
-    // Las playlists de tu cuenta de Tidal no se editan aquí (D-132).
-    val rows by remember { library.playlists.all().map { l -> l.filterNot { PlaylistOrigin.readOnly(it.origin) } } }.collectAsState(emptyList())
-    val arts by remember { library.dao.playlistArts().map(::groupArts) }.collectAsState(emptyMap())
-    val scope = rememberCoroutineScope()
-    var creating by remember { mutableStateOf(false) }
-    if (creating) {
-        NameDialog(str(R.string.pl_new_title), "", str(R.string.create), { name -> scope.launch { library.playlists.create(name, ids) }; onDismiss() }, onDismiss)
-        return
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Nb.surface,
-        title = { Text(str(R.string.pl_add_x_to, qty(R.plurals.songs, ids.size, thousands(ids.size))), color = Nb.text, fontWeight = FontWeight.ExtraBold) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                item {
-                    Row(Modifier.fillMaxWidth().clickable { creating = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Nb.accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
-                            Icon(LineIcons.Plus, null, tint = Nb.accent, modifier = Modifier.size(20.dp))
-                        }
-                        Text(str(R.string.pl_new_title), color = Nb.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                }
-                items(rows, key = { it.id }) { p ->
-                    Row(Modifier.fillMaxWidth().clickable { library.playlists.add(p.id, ids); onDismiss() }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PlaylistCover(p.imagePath, arts[p.id].orEmpty(), Modifier.size(44.dp), corner = 10.dp, px = 120)
-                        Text(p.name, color = Nb.text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(thousands(p.items), color = Nb.muted, fontFamily = Mono, fontSize = 12.sp)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextAction(str(R.string.cancel), onDismiss, color = Nb.muted) },
-    )
 }
 
 /** Vincular a mano una canción de una playlist: se busca en la biblioteca (empieza con su título y artista). */
@@ -1052,120 +1120,6 @@ private fun LinkDialog(library: Library, item: PlaylistItemRow, onDismiss: () ->
     )
 }
 
-// ---------------------------------------------------------------- importar por enlace
-
-@Composable
-internal fun ImportPage(library: Library, initial: String, actions: SongActions, onBack: () -> Unit) {
-    val pl = library.playlists
-    val state by pl.state.collectAsState()
-    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    var text by rememberSaveable { mutableStateOf(initial) }
-    val detected = remember(text) { pl.detect(text) }
-    val short = remember(text) { PlaylistLinks.isShortLink(text) }
-    // Llegó compartido desde otra app: se importa enseguida.
-    LaunchedEffect(initial) { if (initial.isNotBlank() && (pl.detect(initial) != null || PlaylistLinks.isShortLink(initial)) && !state.running) pl.importLink(initial) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(pl::importFile) }
-    var dropboxFiles by remember { mutableStateOf<List<Pair<Long, DropboxEntry>>?>(null) }
-    var dropboxBusy by remember { mutableStateOf(false) }
-    var dropboxError by remember { mutableStateOf<String?>(null) }
-
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SubpageHeader(str(R.string.pl_import_title), onBack, subtitle = str(R.string.pl_import_subtitle)) }
-        item {
-            NbCard(spacing = 10.dp, padding = 14.dp) {
-                NbTextField(text, { text = it.trim() }, "https://open.spotify.com/playlist/…", mono = true, leading = LineIcons.Link)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        detected != null -> {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(originColor(detected.origin)))
-                            Spacer(Modifier.width(7.dp))
-                            Text(str(R.string.pl_detected, originName(detected.origin)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text, modifier = Modifier.weight(1f))
-                        }
-                        short -> Text(str(R.string.pl_spotify_short), fontSize = 13.sp, color = Nb.text, modifier = Modifier.weight(1f))
-                        text.isNotBlank() -> Text(str(R.string.pl_not_a_link), fontSize = 12.sp, lineHeight = 16.sp,
-                            color = Nb.warn, modifier = Modifier.weight(1f))
-                        else -> Text(str(R.string.pl_copy_link_hint), fontSize = 12.sp, color = Nb.muted, modifier = Modifier.weight(1f))
-                    }
-                    if (text.isBlank()) TextAction(str(R.string.paste), { clipboard.getText()?.text?.let { t -> text = PlaylistLinks.firstUrl(t) ?: t.trim() } })
-                    else TextAction(str(R.string.delete), { text = "" }, color = Nb.muted)
-                }
-                PillButton(if (state.running) str(R.string.pl_importing) else str(R.string.pl_import), null, { pl.importLink(text) },
-                    enabled = (detected != null || short) && !state.running, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        item { ImportStatus(state, actions, pl::clearState) }
-        item { SectionLabel(str(R.string.pl_from_service_app), Modifier.padding(top = 0.dp)) }
-        item {
-            NbCard(spacing = 6.dp, padding = 14.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(LineIcons.Share, null, tint = Nb.accent, modifier = Modifier.size(20.dp))
-                    Text(str(R.string.pl_share_nimbeat), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                }
-                Text(str(R.string.pl_share_body),
-                    fontSize = 13.sp, lineHeight = 18.sp, color = Nb.soft)
-            }
-        }
-        item { SectionLabel(str(R.string.pl_works_with), Modifier.padding(top = 0.dp)) }
-        item {
-            NbCard(spacing = 10.dp, padding = 14.dp) {
-                ServiceLine(PlaylistOrigin.SPOTIFY, str(R.string.pl_full))
-                ServiceLine(PlaylistOrigin.APPLE, str(R.string.pl_full))
-                ServiceLine(PlaylistOrigin.TIDAL, str(R.string.pl_tidal_public))
-                OptionNote(str(R.string.pl_public_only))
-            }
-        }
-        item { SectionLabel(str(R.string.pl_file), Modifier.padding(top = 0.dp)) }
-        item {
-            M3uSection(str(R.string.pl_m3u), str(R.string.pl_m3u_body)) {
-                Actions { TextAction(str(R.string.pick_file), { picker.launch(arrayOf("*/*")) }, enabled = !state.running) }
-            }
-        }
-        if (sources.any { it.kind == SourceKind.DROPBOX }) item {
-            M3uSection(str(R.string.pl_m3u_dropbox), str(R.string.pl_m3u_dropbox_body)) {
-                val files = dropboxFiles
-                when {
-                    dropboxBusy -> Text(str(R.string.searching), fontSize = 13.sp, color = Nb.soft)
-                    files == null -> Actions {
-                        TextAction(str(R.string.pl_search_dropbox), {
-                            dropboxBusy = true; dropboxError = null
-                            scope.launch {
-                                runCatching { library.dropboxPlaylistFiles() }.onSuccess { dropboxFiles = it }.onFailure { dropboxError = it.message ?: str(R.string.no_connection_lower) }
-                                dropboxBusy = false
-                            }
-                        })
-                    }
-                    files.isEmpty() -> Text(str(R.string.pl_no_dropbox_files), fontSize = 13.sp, color = Nb.soft)
-                    else -> files.forEach { (sourceId, e) ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = !state.running) { library.importDropboxPlaylist(sourceId, e) }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(e.pathDisplay.substringAfterLast('/'), fontSize = 14.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(e.pathDisplay.substringBeforeLast('/').ifEmpty { "/" }, fontSize = 11.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text(str(R.string.pl_import), color = Nb.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
-                }
-                dropboxError?.let { Text(str(R.string.pl_search_failed, it), fontSize = 12.sp, color = Nb.danger) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ServiceLine(origin: String, help: String) {
-    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(originColor(origin)))
-        Column {
-            Text(originName(origin), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(help, fontSize = 12.sp, color = Nb.muted)
-        }
-    }
-}
-
 // ---------------------------------------------------------------- actualizar desde el enlace
 
 private enum class RemoveChoice(@androidx.annotation.StringRes val labelId: Int) {
@@ -1193,37 +1147,25 @@ internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) 
             val r = result
             when {
                 r == null -> item {
-                    NbCard(spacing = 8.dp, padding = 14.dp) {
-                        Text(str(R.string.pl_reading_page, service), fontSize = 14.sp, color = Nb.text)
-                        ThinProgress(null)
-                    }
+                    Banner(str(R.string.pl_reading_page, service), tone = BannerTone.Ok, icon = LineIcons.Refresh)
                 }
                 r.isFailure -> item {
-                    NbCard(spacing = 8.dp, padding = 14.dp) {
-                        Text(str(R.string.pl_link_unreadable), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Nb.danger)
-                        Text(r.exceptionOrNull()?.message ?: str(R.string.no_connection_lower), fontSize = 13.sp, color = Nb.soft)
-                        Actions { TextAction(str(R.string.retry), { attempt++ }) }
-                    }
+                    Banner(r.exceptionOrNull()?.message ?: str(R.string.no_connection_lower), title = str(R.string.pl_link_unreadable), tone = BannerTone.Bad, icon = LineIcons.Link,
+                        actionLabel = str(R.string.retry), onAction = { attempt++ })
                 }
                 else -> {
                     val u = r.getOrThrow()
                     if (u.added.isEmpty() && u.removed.isEmpty()) item {
-                        NbCard(spacing = 6.dp, padding = 14.dp) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(LineIcons.Check, null, tint = Nb.good, modifier = Modifier.size(20.dp))
-                                Text(str(R.string.pl_up_to_date), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                            }
-                            Text(str(R.string.pl_no_changes, service), fontSize = 13.sp, color = Nb.soft)
-                        }
+                        Banner(str(R.string.pl_no_changes, service), title = str(R.string.pl_up_to_date), tone = BannerTone.Ok, icon = LineIcons.Check)
                     }
                     if (u.added.isNotEmpty()) item {
-                        ChangeCard("+${u.added.size}", Nb.good, if (u.added.size == 1) str(R.string.pl_new_song) else str(R.string.pl_new_songs), str(R.string.pl_added_at_end)) {
+                        ChangeCard("+${u.added.size}", PillTone.Ok, if (u.added.size == 1) str(R.string.pl_new_song) else str(R.string.pl_new_songs), str(R.string.pl_added_at_end)) {
                             u.added.take(50).forEach { c -> ChangeLine(c.title, c.artist, struck = false) }
                             if (u.added.size > 50) Text(str(R.string.and_n_more, u.added.size - 50), fontSize = 12.sp, color = Nb.muted)
                         }
                     }
                     if (u.removed.isNotEmpty()) item {
-                        ChangeCard("−${u.removed.size}", Nb.danger, str(R.string.pl_removed_in, u.service), str(R.string.pl_remove_too)) {
+                        ChangeCard("−${u.removed.size}", PillTone.Bad, str(R.string.pl_removed_in, u.service), str(R.string.pl_remove_too)) {
                             Segmented(RemoveChoice.entries.map { it.label }, choice.ordinal, { choice = RemoveChoice.entries[it]; keep.clear() })
                             u.removed.forEach { e ->
                                 val removing = when (choice) { RemoveChoice.ALL -> true; RemoveChoice.NONE -> false; RemoveChoice.PICK -> e.id !in keep }
@@ -1238,8 +1180,8 @@ internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) 
                             }
                         }
                     }
-                    if (u.partial) item { OptionNote(str(R.string.pl_partial_page, u.service)) }
-                    item { OptionNote(str(R.string.pl_manual_kept)) }
+                    if (u.partial) item { SheetText(str(R.string.pl_partial_page, u.service)) }
+                    item { SheetText(str(R.string.pl_manual_kept)) }
                 }
             }
         }
@@ -1250,26 +1192,25 @@ internal fun PlaylistUpdatePage(library: Library, id: Long, onBack: () -> Unit) 
                 RemoveChoice.PICK -> u.removed.map { it.id }.filter { it !in keep }.toSet()
             }
             val label = if (u.added.isEmpty() && u.removed.isEmpty()) str(R.string.done) else str(R.string.pl_apply_x, u.added.size, removeIds.size)
-            PillButton(label, null, {
+            BottomButton(label, !applying) {
                 applying = true
                 scope.launch {
                     if (u.added.isEmpty() && removeIds.isEmpty()) pl.markRefreshed(id).join() else pl.applyUpdate(u, removeIds)
                     applying = false; onBack()
                 }
-            }, enabled = !applying, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = anchoredBottomSpace()).padding(16.dp).fillMaxWidth().height(48.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun ChangeCard(badge: String, color: Color, title: String, help: String, content: @Composable () -> Unit) {
-    NbCard(spacing = 10.dp, padding = 14.dp) {
+private fun ChangeCard(badge: String, tone: PillTone, title: String, help: String, content: @Composable () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(badge, fontFamily = Mono, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = color,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = .14f)).padding(horizontal = 8.dp, vertical = 3.dp))
+            Pill(badge, tone = tone)
             Column {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                Text(help, fontSize = 12.sp, color = Nb.muted)
+                Text(title, style = NbType.optionTitle, color = Nb.ink)
+                Text(help, style = NbType.secondary)
             }
         }
         content()
@@ -1279,8 +1220,8 @@ private fun ChangeCard(badge: String, color: Color, title: String, help: String,
 @Composable
 private fun ChangeLine(title: String, artist: String, struck: Boolean) {
     Column {
-        Text(title, fontSize = 14.sp, color = if (struck) Nb.muted else Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(title, style = NbType.rowTitle, color = if (struck) Nb.muted else Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textDecoration = if (struck) TextDecoration.LineThrough else null)
-        Text(artist, fontSize = 12.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(artist, style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

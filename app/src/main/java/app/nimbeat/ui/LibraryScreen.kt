@@ -100,8 +100,6 @@ sealed interface Page {
     data class PlaylistAdd(val id: Long) : Page
     data class PlaylistUpdate(val id: Long) : Page
     data object Liked : Page
-    /** Importar por enlace (D-131); [link] llega al compartir desde Spotify, Apple Music o Tidal. */
-    data class Import(val link: String = "") : Page
     /** Catálogo de Tidal (D-132): un álbum, un artista o un mix que no tienen que estar en la biblioteca. */
     data class TidalAlbum(val id: Long, val title: String) : Page
     data class TidalArtist(val id: Long, val name: String) : Page
@@ -116,7 +114,7 @@ class SongActions internal constructor(
     val open: (Page) -> Unit,
     /** Todas las canciones de estos álbumes, en orden (artista entero). */
     val playAlbums: (albumIds: List<Long>, shuffle: Boolean) -> Unit,
-    /** Abre el diálogo para agregar estas canciones a una playlist. */
+    /** Abre la hoja para agregar estas canciones a una playlist. */
     val addToPlaylist: (List<Long>) -> Unit = {},
     /** Canciones del catálogo de Tidal (D-132): las que ya están en la biblioteca suenan con su copia. */
     val playTidal: (tracks: List<app.nimbeat.library.tidal.TTrack>, start: Int, mode: QueueMode) -> Unit = { _, _, _ -> },
@@ -145,6 +143,9 @@ internal object LibraryJump {
     const val ADDED = "added"
     /** You › Downloaded music (`dlmusic`): los álbumes disponibles sin conexión. */
     const val OFFLINE = "offline"
+    /** Importar una playlist (D-131): la pestaña Playlists con la hoja abierta y el enlace [link] que llegó de otra app. */
+    const val IMPORT = "import"
+    var link = ""
     var view by androidx.compose.runtime.mutableStateOf<String?>(null)
 }
 
@@ -170,7 +171,6 @@ private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongAc
         is Page.Folder -> FolderPage(library, page, actions, back)
         is Page.Playlist -> PlaylistPage(library, page.id, actions, back)
         Page.Liked -> LikedPage(library, actions, back)
-        is Page.Import -> ImportPage(library, page.link, actions, back)
         is Page.PlaylistEdit -> PlaylistEditPage(library, page.id, actions, back)
         is Page.PlaylistAdd -> PlaylistAddPage(library, page.id, back)
         is Page.PlaylistUpdate -> PlaylistUpdatePage(library, page.id, back)

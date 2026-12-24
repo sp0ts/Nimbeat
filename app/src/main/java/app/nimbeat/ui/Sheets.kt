@@ -57,6 +57,12 @@ import app.nimbeat.R
 import app.nimbeat.ui.components.SheetSurface
 import app.nimbeat.ui.components.Snackbar
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 
 /**
  * Las hojas de abajo (`st.sheet` del prototipo): una a la vez, sobre toda la pantalla (barra de estado, menú y mini
@@ -175,10 +181,17 @@ internal fun SheetOption(
     }
 }
 
-/** Tarjeta en fila dentro de una hoja (`.card.row` con relleno y separación de 12). */
+/** Al final de una hoja con un campo: deja libre el alto del teclado, para que no tape lo que va debajo del campo. */
 @Composable
-internal fun SheetCardRow(content: @Composable RowScope.() -> Unit) {
+internal fun KeyboardSpace() {
+    val hidden = WindowInsets.ime.asPaddingValues().calculateBottomPadding() - WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    if (hidden > 0.dp) Spacer(Modifier.height(hidden))
+}
+
+/** Tarjeta en fila dentro de una hoja (`.card.row` con relleno y separación de 12). [modifier] va dentro de su forma (p. ej. tocarla). */
+@Composable
+internal fun SheetCardRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(13.dp),
+    Row(Modifier.fillMaxWidth().clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).then(modifier).padding(13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }

@@ -835,11 +835,8 @@
     <string name="pl_origin_server">your server</string>
     <string name="today_lower">today</string>
     <string name="yesterday_lower">yesterday</string>
-    <string name="pl_new">New</string>
-    <string name="pl_import_link">Import link</string>
-    <string name="pl_yours">Your playlists</string>
     <string name="pl_none_title">You don\'t have any playlists yet</string>
-    <string name="pl_none_body">Create one with “New” or paste the link to a public Spotify, Apple Music or Tidal playlist.</string>
+    <string name="pl_none_body">Create one with “New playlist”, or import a public one from Spotify, Apple Music or Tidal.</string>
     <string name="pl_open_liked">Open Liked</string>
     <string name="pl_liked_empty_short">Tap the heart in Now Playing</string>
     <string name="pl_more_play_modes">More ways to play</string>
@@ -852,28 +849,24 @@
     <string name="add_to_queue">Add to Up next</string>
     <string name="pl_add_to_other">Add to another playlist…</string>
     <string name="pl_duplicate">Duplicate to edit</string>
-    <string name="edit">Edit</string>
     <string name="pl_update_from_link">Update from the link</string>
     <string name="pl_delete">Delete playlist</string>
     <string name="pl_edit">Edit the playlist</string>
-    <string name="pl_readonly_server">It\'s from your server and updates itself. To change it, use Duplicate to edit or edit it on the server.</string>
-    <string name="pl_readonly_tidal">It\'s from your Tidal account and updates itself. To change it, use Duplicate to edit or edit it in Tidal.</string>
+    <string name="pl_readonly_server">Your server keeps this one. Duplicate it to edit.</string>
+    <string name="pl_readonly_tidal">Tidal keeps this one. Duplicate it to edit.</string>
     <string name="pl_empty">Empty playlist</string>
-    <string name="pl_empty_body">Add songs from your library. You can also use “Add to playlist” from the ⋮ menu of any song or album.</string>
+    <string name="pl_empty_body">Add songs from your library, or use “Add to playlist” in the ⋮ menu of any song or album.</string>
     <string name="pl_add_songs">Add songs</string>
     <string name="pl_download">Download the playlist</string>
     <string name="pl_delete_body">The playlist is deleted from Nimbeat. Your files are left untouched.</string>
     <string name="pl_rule_title">Which copy plays in this playlist</string>
-    <string name="lossy">Lossy</string>
     <string name="pl_see_all">See all</string>
-    <string name="pl_missing">Missing</string>
     <string name="pl_all_tidal">All play from Tidal, streaming</string>
     <string name="pl_change_rule">Change which copy plays in this playlist</string>
     <string name="pl_not_downloaded">Not downloaded</string>
     <string name="pl_remove_downloads">Remove this playlist\'s downloads</string>
     <string name="download">Download</string>
     <string name="see_info">See info</string>
-    <string name="pl_no_phone_copy">No copy on the phone: skipped when offline</string>
     <string name="pl_fuzzy">Found by similarity: check it\'s the right one.</string>
     <string name="pl_not_in_library">Not in your library</string>
     <string name="search_action">Search</string>
@@ -883,7 +876,6 @@
     <string name="pl_search_library_ellipsis">Search your library…</string>
     <string name="pl_remove_from">Remove from playlist</string>
     <string name="pl_back_to_rule">Back to the playlist\'s rule</string>
-    <string name="pl_use_this">Use this one in this playlist</string>
     <string name="pl_edit_title">Edit playlist</string>
     <string name="pl_change_image">Change image</string>
     <string name="pl_use_covers">Use the covers</string>
@@ -899,28 +891,19 @@
     <string name="pl_pick_songs">Pick songs</string>
     <string name="pl_already_in">Already in the playlist</string>
     <string name="pl_liked_empty">Tap the heart in Now Playing to save a song here.</string>
-    <string name="pl_new_title">New playlist</string>
-    <string name="pl_import_title">Import playlist</string>
-    <string name="pl_import_subtitle">Paste the link to a public playlist. Each song is looked up in your library.</string>
+    <string name="pl_import_title">Import a playlist</string>
+    <string name="pl_import_subtitle">Paste a link from Spotify, Apple Music or Tidal, or share it to Nimbeat from that app. Nimbeat finds the songs in your library.</string>
     <string name="pl_spotify_short">Spotify short link</string>
     <string name="pl_not_a_link">Not a Spotify, Apple Music or Tidal playlist link</string>
     <string name="pl_copy_link_hint">Copy the link with Share › Copy link</string>
     <string name="paste">Paste</string>
     <string name="pl_import">Import</string>
-    <string name="pl_from_service_app">Also from the service\'s app</string>
-    <string name="pl_share_nimbeat">Share › Nimbeat</string>
-    <string name="pl_share_body">In Spotify, Apple Music or Tidal open the playlist, tap Share and choose Nimbeat: it imports itself.</string>
-    <string name="pl_works_with">Works with</string>
     <string name="pl_full">The whole playlist</string>
     <string name="pl_tidal_public">The songs its public player shows</string>
     <string name="pl_public_only">Public playlists only. You don\'t need an account: Nimbeat reads the link\'s public page and never plays from the service.</string>
-    <string name="pl_file">Playlist file</string>
-    <string name="pl_m3u">M3U or PLS</string>
     <string name="pl_m3u_body">From another player or your computer, saved on the phone.</string>
-    <string name="pick_file">Choose file</string>
     <string name="pl_m3u_dropbox">M3U or PLS in your Dropbox</string>
     <string name="pl_m3u_dropbox_body">Looks for playlist files inside your music folders.</string>
-    <string name="pl_search_dropbox">Search Dropbox</string>
     <string name="pl_no_dropbox_files">There are no playlist files in your Dropbox folders.</string>
     <string name="all_f">All</string>
     <string name="choose">Choose</string>
@@ -938,11 +921,9 @@
     <string name="pl_reading_page">Reading %1$s\'s public page…</string>
     <string name="pl_the_playlist">the playlist</string>
     <string name="pl_already_imported">You already imported “%1$s”</string>
-    <string name="pl_of_found">of %1$s found</string>
     <string name="pl_page_showed">%1$s\'s page showed %2$s of %3$s.</string>
     <string name="pl_spotify_partial">Spotify didn\'t send the rest: only the first %1$d arrived. Try Refresh later.</string>
     <string name="pl_from_x">From %1$s</string>
-    <string name="pl_updates_itself">\u0020· updates itself</string>
     <string name="pl_delete_x">Delete “%1$s”?</string>
     <string name="pl_in_library">%1$s of %2$s in your library</string>
     <string name="pl_plays_x">Plays: %1$s</string>
@@ -952,7 +933,6 @@
     <string name="pl_remote_says">%1$s says it has %2$s songs, but its page showed fewer.</string>
     <string name="pl_search_x">Search for %1$s in your library</string>
     <string name="more_options_x">More options for %1$s</string>
-    <string name="pl_copy_options">Options for the %1$s copy</string>
     <string name="pl_cd_plays">, it\'s the one that plays</string>
     <string name="pl_cd_pinned">, pinned in this playlist</string>
     <string name="pl_cd_downloaded">, downloaded</string>
@@ -987,10 +967,6 @@
     <plurals name="years_ago">
         <item quantity="one">%1$d year ago</item>
         <item quantity="other">%1$d years ago</item>
-    </plurals>
-    <plurals name="pl_see_missing">
-        <item quantity="one">See the missing one</item>
-        <item quantity="other">See the %1$d missing</item>
     </plurals>
     <plurals name="pl_missing_link">
         <item quantity="one">%1$s missing: you can look for it in your library or link it by hand.</item>
@@ -2032,4 +2008,39 @@
     <string name="td_like">Like</string>
     <string name="sources_many_failed">%1$d sources need attention</string>
     <string name="sources_many_failed_body">Open each one to see why.</string>
+
+    <!-- Paso 11: playlists e importación (D-275) -->
+    <string name="pl_matched">%1$s of %2$s matched</string>
+    <string name="pl_review">Review</string>
+    <string name="pl_read_only">read-only</string>
+    <string name="pl_readonly_title">Read-only playlist</string>
+    <string name="pl_duplicate_short">Duplicate</string>
+    <string name="pl_updated_x">updated %1$s</string>
+    <string name="pl_imported_x">imported %1$s</string>
+    <string name="pl_n_hires">%1$s Hi-Res</string>
+    <string name="pl_n_cd">%1$s CD quality</string>
+    <string name="pl_n_lossy">%1$s lossy</string>
+    <string name="pl_n_dsd">%1$s DSD</string>
+    <string name="pl_quality_x">Quality: %1$s</string>
+    <string name="pl_pick_copy">Choose which copy plays here…</string>
+    <string name="pl_pick_copy_body">The one you pick always plays in this playlist.</string>
+    <string name="pl_plays_here">Plays here</string>
+    <string name="pl_pinned_here">Pinned</string>
+    <string name="pl_added_to">Added to “%1$s”</string>
+    <string name="pl_gone_title">This playlist is no longer here</string>
+    <string name="pl_gone_body">It was deleted, or it\'s no longer in the place it came from.</string>
+    <string name="pl_link">Playlist link</string>
+    <string name="pl_link_clear">Clear the link</string>
+    <string name="pl_from_file">From a file</string>
+    <string name="pl_from_file_phone">M3U, M3U8 or PLS, on this phone</string>
+    <string name="pl_from_file_both">M3U, M3U8 or PLS, on this phone or in Dropbox</string>
+    <string name="pl_in_dropbox">In your Dropbox</string>
+    <plurals name="pl_not_found_yet">
+        <item quantity="one">%1$s song isn\'t in your library yet.</item>
+        <item quantity="other">%1$s songs aren\'t in your library yet.</item>
+    </plurals>
+    <plurals name="pl_not_there">
+        <item quantity="one">%1$s song is no longer in your library.</item>
+        <item quantity="other">%1$s songs are no longer in your library.</item>
+    </plurals>
 </resources>

@@ -142,8 +142,15 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     var showFilters by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(showFilters) { RootModal.open = showFilters }
     DisposableEffect(Unit) { onDispose { RootModal.open = false } }
+    val grid = rememberLazyGridState()
+    val importPlaylist = rememberPlaylistImport(library, actions.open)
     LaunchedEffect(LibraryJump.view) {
         when (LibraryJump.view) {
+            LibraryJump.IMPORT -> {
+                savedTab = Tab.PLAYLISTS
+                importPlaylist(LibraryJump.link)
+                grid.scrollToItem(0)   // arriba se ve cómo va la importación
+            }
             LibraryJump.ADDED -> { savedTab = Tab.ALBUMS; albumSort = AlbumSort.ADDED }
             LibraryJump.OFFLINE -> { savedTab = Tab.ALBUMS; onlyOffline = true }
         }
@@ -173,7 +180,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val liked by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.likedSongs(0) else flowOf(emptyList()) }.collectAsState(emptyList())
     val playlistArts by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.playlistArts().map(::groupArts) else flowOf(emptyMap()) }.collectAsState(emptyMap())
     val importState by library.playlists.state.collectAsState()
-    var newPlaylist by remember { mutableStateOf(false) }
+    val sheets = LocalSheets.current
     val uiScope = rememberCoroutineScope()
     val scans by library.scans.collectAsState()
     val regrouping by library.regrouping.collectAsState()
@@ -232,12 +239,6 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         else -> false
     }
 
-    if (newPlaylist) NameDialog(stringResource(R.string.new_playlist), "", stringResource(R.string.create), { name ->
-        newPlaylist = false
-        uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) }
-    }, { newPlaylist = false })
-
-    val grid = rememberLazyGridState()
     val chipsScroll = rememberScrollState()
     val columns = if (LocalConfiguration.current.screenWidthDp >= 700) 4 else 2
     val sixDp = with(LocalDensity.current) { 6.dp.roundToPx() }
@@ -388,8 +389,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     }
                 }
                 Tab.PLAYLISTS -> playlistsTab(loadedPlaylists.orEmpty(), playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
-                    onNew = { newPlaylist = true }, onImport = { actions.open(Page.Import()) }, onClearState = library.playlists::clearState,
-                    likedArts = liked.mapNotNull { artByAlbum[it.albumId] }.distinct().take(4), columns = columns)
+                    onNew = { sheets.show { NewPlaylistSheet { name -> sheets.close(); uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) } } } },
+                    onImport = { importPlaylist("") }, onClearState = library.playlists::clearState, likedArts = likedArts(liked, artByAlbum::get), columns = columns)
                 Tab.FOLDERS -> notice { SourceFolders(if (current == null) known else listOf(current), actions) }
                 Tab.CATALOG -> tidalCatalog(library, catalog, actions, columns)
             }

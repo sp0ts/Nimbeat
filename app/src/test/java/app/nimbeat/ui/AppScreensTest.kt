@@ -441,10 +441,13 @@ class AppScreensTest {
         shot("04c-playlists")
         tap("Para el auto")
         see("Tabú")
-        see("Suena: Según ajustes")
-        seeSome("Dropbox · FLAC")   // la copia que suena, cuando termina de calcularse
+        seeSome("Lo que suena en la ruta")
+        seeSome("Gustavo Cerati · FLAC")   // la calidad de la copia que suena, cuando termina de calcularse
+        assertTrue(compose.onAllNodes(hasContentDescription("Dropbox, es la que suena")).fetchSemanticsNodes().isNotEmpty())
         shot("04d-playlist")
-        tapDesc("Editar la playlist")
+        tapDesc("Más opciones de la playlist")
+        seeSome("Suena: Según ajustes")
+        tap("Editar la playlist")
         see("Editar playlist")
         see("Lo que suena en la ruta")
         shot("04f-editar")
@@ -457,7 +460,12 @@ class AppScreensTest {
         see("No está en tu biblioteca")
         shot("04h-playlist-enlace")
         links.next = links.next.copy(items = links.next.items.drop(1) + Candidate("Persiana Americana", "Soda Stereo"))
-        tap("Desde Apple Music · hoy")
+        seeSome("Desde enlace de Apple Music · actualizada hoy")
+        seeSome("2 canciones todavía no están en tu biblioteca.")
+        tap("Revisar")
+        see("Ver todas")
+        see("No está en tu biblioteca")
+        tapDesc("Actualizar desde el enlace")
         see("Canción nueva")
         see("Se quitaron en Apple Music")
         tap("Elegir")
@@ -465,10 +473,11 @@ class AppScreensTest {
         back(); back()
         scrollTo("Importar")
         tap("Importar")
-        see("Importar playlist")
+        see("Importar una playlist")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U?si=x")
         see("Spotify · playlist")
-        scrollTo("FUNCIONA CON")
+        seeSome("La playlist completa")
+        see("Desde un archivo")
         shot("04e-importar")
         back()
         tap("Álbumes")
@@ -747,11 +756,14 @@ class AppScreensTest {
             // Las playlists de la cuenta llegan del servidor falso en otro hilo: si tardan, se vuelve a entrar a la pestaña.
             scrollTo("Viaje") { tap("Álbumes"); tap("Playlists") }
             tap("Viaje")
-            seeSome("se actualiza sola")
-            seeSome("Todas suenan desde Tidal")
-            compose.onAllNodesWithContentDescription("Duplicar para editar")[0].assertExists()
+            seeSome("Desde Tidal · solo lectura")
+            see("Playlist de solo lectura")
+            see("Duplicar")
             shot("43-tidal-playlist")
-            back()
+            tapDesc("Más opciones de la playlist")
+            seeSome("Todas suenan desde Tidal")
+            see("Duplicar para editar")
+            back(); back()
 
             tab("Buscar")
             compose.onNode(hasSetTextAction()).performTextInput("cerati")
@@ -880,9 +892,10 @@ class AppScreensTest {
         tap("Playlists")
         scrollTo("Ruta") { tap("Álbumes"); tap("Playlists") }
         tap("Ruta")
-        see("Suena: Según ajustes")
-        tapAction("Cambiar qué copia suena en esta playlist")
-        see("Qué copia suena en esta playlist")
+        tapDesc("Más opciones de la playlist")
+        seeSome("Suena: Según ajustes")
+        tap("Qué copia suena en esta playlist")
+        see("Una fuente primero")
         tap("Una fuente primero")
         tapAction("Primero Teléfono")
         shot("68-playlist-regla")
@@ -890,8 +903,10 @@ class AppScreensTest {
         compose.waitUntil(15000) { runBlocking { library.playlistPolicy(pid) }.mode == CopyMode.ORDER }
         see("Suena: Primero Teléfono")
         scrollTo("Un Millón de Años Luz")
-        tapAction("Opciones de la copia de Dropbox")
-        tap("Usar esta en esta playlist")
+        tapDesc("Más opciones de Un Millón de Años Luz")
+        tap("Elegir qué copia suena aquí…")
+        seeSome("La que elijas suena siempre")
+        tapAction("Usar la copia de Dropbox")
         compose.waitUntil(15000) { runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playlistItemEntities(pid) }.any { it.pinInstance != null } }
         compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription("fijada en esta playlist", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("69-playlist-fijada")
@@ -1705,6 +1720,116 @@ class AppScreensTest {
     }
 
     /**
+     * La página de una playlist (paso 11): ordenar arrastrando el asa, quitar con «Deshacer», volver al mismo lugar, mantener
+     * presionada, agregar sus canciones a otra o a una nueva, y borrarla con confirmación.
+     */
+    @Test fun playlistPageActions() {
+        val library = sampleLibrary()
+        val ids = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.allTracks().first().sortedBy { it.number }.map { it.id } }
+        val ruta = runBlocking { library.playlists.create("Ruta", ids) }
+        val otra = runBlocking { library.playlists.create("Otra") }
+        fun titles(id: Long) = runBlocking(kotlinx.coroutines.Dispatchers.IO) { library.dao.playlistItemEntities(id) }.map { it.title }
+        val before = titles(ruta)
+        assertEquals(3, before.size)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Playlists")
+        scrollTo("Ruta") { tap("Álbumes"); tap("Playlists") }
+        tap("Ruta")
+        see(before[0])
+        waitFor { idleMain(); compose.onAllNodes(hasContentDescription("Calidad:", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // La primera baja dos lugares; se guarda al soltar.
+        val row = 60 * compose.activity.resources.displayMetrics.density
+        compose.onNode(hasContentDescription("Mover ${before[0]}")).performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, row / 4)) }; up() }
+        val moved = listOf(before[1], before[2], before[0])
+        waitFor { idleMain(); titles(ruta) == moved }
+        // Quitar y deshacer: vuelve a su lugar.
+        tapDesc("Más opciones de ${before[2]}"); tap("Quitar de la playlist")
+        waitFor { idleMain(); titles(ruta).size == 2 }
+        seeSome("Quitaste \"${before[2]}\"")
+        tap("Deshacer")
+        waitFor { idleMain(); titles(ruta) == moved }
+        longPress(before[1], "ETIQUETAS")
+        back()
+        // A otra playlist y a una nueva, desde el ⋮.
+        tapDesc("Más opciones de la playlist"); tap("Agregar a otra playlist…")
+        see("Agregar 3 canciones a…")
+        compose.onAllNodes(hasText("Otra") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); titles(otra) == moved }
+        seeSome("Agregado a \"Otra\"")
+        tapDesc("Más opciones de la playlist"); tap("Agregar a otra playlist…")
+        see("Agregar 3 canciones a…")
+        compose.onAllNodes(hasText("Nueva playlist") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Crear")
+        assertTrue(compose.onNode(hasText("Crear") and hasClickAction()).fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled))   // sin nombre
+        compose.onNode(hasSetTextAction()).performTextInput("Tercera")
+        tap("Crear")
+        waitFor { idleMain(); runBlocking { library.playlists.all().first() }.any { it.name == "Tercera" && it.items == 3 } }
+        // Borrar pregunta antes.
+        tapDesc("Más opciones de la playlist"); tap("Borrar playlist")
+        see("¿Borrar \"Ruta\"?")
+        tap("Cancelar")
+        assertEquals(3, titles(ruta).size)
+        tapDesc("Más opciones de la playlist"); tap("Borrar playlist"); see("¿Borrar \"Ruta\"?"); tap("Borrar playlist")
+        waitFor { idleMain(); runBlocking { library.playlists.all().first() }.none { it.name == "Ruta" } }
+        see("Tercera")   // de vuelta en la pestaña
+    }
+
+    /** Al volver a una playlist larga, queda donde estaba (D-134). */
+    @Test fun playlistKeepsItsPlace() {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.playlists.create("Larga")
+            library.dao.insertPlaylistItems(List(40) { app.nimbeat.library.db.PlaylistItemEntity(playlistId = id, position = it, title = "Canción número $it", artist = "Nadie") })
+            library.playlists.add(id, library.dao.allTracks().first().map { it.id }).join()
+        }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Playlists")
+        scrollTo("Larga") { tap("Álbumes"); tap("Playlists") }
+        tap("Larga")
+        scrollTo("Un Millón de Años Luz")
+        tapDesc("Más opciones de Un Millón de Años Luz"); tap("Ir al álbum")
+        seeSome("Suena desde")
+        back()
+        see("Canción número 39")
+    }
+
+    /** Importar (paso 11): el enlace compartido desde otra app abre la hoja y se importa solo; desde la pestaña, la hoja se cierra y el avance queda en ella. */
+    @Test fun importsFromSheetAndShare() {
+        val library = sampleLibrary()
+        val links = FakeLinks().apply { next = next.copy(items = next.items.drop(1) + Candidate("Un Millón de Años Luz", "Soda Stereo")) }
+        library.playlists.javaClass.getDeclaredField("reader").apply { isAccessible = true }.set(library.playlists, links)
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        val link = "https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U"
+        compose.runOnUiThread { IncomingLink.text.value = "Escucha esta playlist: $link" }
+        see("Importar una playlist")
+        seeSome("1 de 3 encontradas.")
+        // «Listo» de la hoja la cierra y quita el aviso.
+        compose.onAllNodes(hasText("Listo") and hasAnyAncestor(hasTestTag("sheet")))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        see("Clásicos")   // en la pestaña Playlists
+        // El mismo enlace, a mano: ya está importada.
+        tap("Importar")
+        see("Importar una playlist")
+        val button = hasText("Importar") and hasClickAction() and hasAnyAncestor(hasTestTag("sheet"))
+        compose.onNode(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        see("Copia el enlace con Compartir › Copiar enlace")   // vacío: dice cómo conseguirlo
+        compose.onNode(hasSetTextAction()).performTextInput(link)
+        seeSome("La playlist completa")
+        compose.onNode(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor { idleMain(); compose.onAllNodes(hasTestTag("sheet")).fetchSemanticsNodes().isEmpty() }
+        seeSome("Ya importaste \"Clásicos\"")
+        tap("Abrir")
+        seeSome("1 de 3 encontradas")
+        assertEquals(1, runBlocking { library.playlists.all().first() }.size)
+    }
+
+    /**
      * Calidades de descarga (D-148): el diálogo al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
      * (la calidad por defecto, lo descargado por calidad y "Convertir lo descargado") y la línea de la playlist.
      */
@@ -1748,14 +1873,14 @@ class AppScreensTest {
         tap("Playlists")
         scrollTo("Para el auto") { tap("Álbumes"); tap("Playlists") }
         tap("Para el auto")
-        seeSome("Descargadas 3 de 3"); seeSome("Máxima · por defecto")
+        seeSome("Descargadas 3 de 3 · Máxima · por defecto")
         shot("71-playlist-descargas")
         back()
 
         // Ajustes › Descargas: elegir Bajo espacio ofrece pasar lo descargado.
         tab("Tú")
         val node = hasText("Almacenamiento") and hasClickAction() and !hasAnyAncestor(hasTestTag("menu"))
-        scrollToNodeOrFail(node)
+        waitFor { idleMain(); scrollToNode(node) }   // You muestra un esqueleto mientras lee la biblioteca
         compose.onAllNodes(node)[0].performClick()
         compose.waitForIdle()
         see("Calidad de las descargas")
