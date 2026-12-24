@@ -137,15 +137,15 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - La página de una playlist, *Liked songs* y sus hojas están en `PlaylistScreens.kt`; la hoja de importar y su estado, en `PlaylistImport.kt`. `Page.Import` ya no existe: un enlace compartido llega por `LibraryJump.IMPORT`.
 - `Banner` acepta `below` (varias acciones), `PrimaryButton` acepta `onLongClick`, `RenameField` sirve para otros nombres y `KeyboardSpace` deja libre el teclado al final de una hoja.
-- Una lista que carga con esqueleto no debe ponerlo dentro de la misma `LazyColumn` sin guardar la posición: se pierde al volver (ver abajo, álbum).
+- Una lista que carga con esqueleto no debe compartir con él la posición guardada: se pierde al volver. Desde la dev57, álbum y artista dan al esqueleto una posición propia.
 - Paso 13, además de lo anotado en el paso 10: editor de playlist, agregar canciones, actualizar desde el enlace y vincular una canción a mano. En las tres primeras solo se cambiaron las piezas que el prototipo sí tiene.
 - Diferencias que quedan: el total de canciones cuenta las que faltan (el prototipo no); *Liked songs* sin ⋮ ni asa; el asa queda unos 3 dp más abajo; el campo del enlace lleva «Paste» y su texto de ejemplo se ve algo más oscuro; la fila ya no dice el álbum (está en «Go to album»); en español a 360 dp y con cuatro botones, *Shuffle* queda solo con el ícono.
 - Sin captura: el diálogo «Search your library»; en las pruebas, los diálogos antiguos con campo de texto no terminan de dibujarse.
 
 ## Encontrado en lo ya aprobado (sin tocar)
 
-- **Library › Folders:** con cuentas y carpetas reales, la línea de Dropbox muestra el identificador interno de la cuenta (`dbid:…`) y la del teléfono, la dirección de Android (`…primary%3AMusic`), con «Internal storage» siempre en inglés. Las hojas del paso 3 ya lo muestran bien; bastaría con usar `sourceDetail` en `SourceFolders`. El usuario aprobó el paso 3 sin responder si lo autoriza: preguntarle antes de tocarlo.
-- **Página de álbum (paso 3): pierde el lugar al volver con Atrás** (D-134). Lo reprodujo el paso 11 con una prueba temporal en un álbum largo. Mientras carga, la lista solo tiene el esqueleto y la posición guardada se recorta (`AlbumScreen.kt`). El código anterior al rediseño cortaba la lista igual de temprano, así que probablemente ya pasaba; no se comprobó. La playlist lo evita y tiene prueba (`playlistKeepsItsPlace`). La página de artista no se revisó. **Falta que el usuario autorice corregirlo.**
+- **Library › Folders:** mostraba el identificador interno de la cuenta de Dropbox y la dirección de Android de la carpeta del teléfono. Corregido en la dev57, con prueba, por pedido del usuario.
+- **Álbum y artista (paso 3): perdían el lugar al volver con Atrás** (D-134). Corregido en la dev57, con pruebas (`albumKeepsItsPlace`, `artistKeepsItsPlace`), por pedido del usuario.
 - **Calidad de una descarga en inglés:** las copias de una playlist la mostraban en español. Corregido en la dev56 (paso 11).
 - **Portada del minirreproductor:** quedaba la de la canción anterior. Corregido en la dev47, con prueba (`ArtImageTest`), por pedido del usuario.
 
@@ -179,6 +179,8 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Library pierde el lugar y la pestaña al cambiar de pestaña del menú y volver; visto en el código, sin comprobar.
 - Los campos de nombre de los pasos 8 a 10 no dejan espacio para el teclado; hay que ver en el teléfono si tapa sus botones.
 - Al ordenar una playlist (o en su editor), la lista no se desplaza sola al llegar al borde.
+- También pierden el lugar al volver con Atrás: una carpeta dentro de Library › Folders, el historial y Search › «Ver todas las canciones» (comprobado con pruebas temporales en la dev57). No se probó el catálogo de Tidal, You ni la página principal de Search.
+- En Folders, una fuente de Dropbox sin nombre propio repite el texto en el título y debajo; si es todo Dropbox, debajo dice solo el nombre de la cuenta y Sources, «cuenta · /».
 
 ## Pendiente de decidir
 
