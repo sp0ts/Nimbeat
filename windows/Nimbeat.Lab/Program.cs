@@ -16,10 +16,27 @@ internal static class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(start =>
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            SynchronizationContext.SetSynchronizationContext(new UiContext(DispatcherQueue.GetForCurrentThread()));
             new App(Options.Parse(args));
         });
     }
+}
+
+/// <summary>
+/// Donde siguen los «await» de la interfaz. Si uno termina en una excepción, WinUI cierra la app sin decir cuál fue: aquí
+/// se anota antes.
+/// </summary>
+internal sealed class UiContext(DispatcherQueue queue) : SynchronizationContext
+{
+    public override void Post(SendOrPostCallback work, object? state) => queue.TryEnqueue(() =>
+    {
+        SetSynchronizationContext(this);
+        try { work(state); }
+        catch (Exception e) { App.Crash(e); throw; }
+    });
+
+    public override void Send(SendOrPostCallback work, object? state) => throw new NotSupportedException();
+    public override SynchronizationContext CreateCopy() => this;
 }
 
 /// <summary>
@@ -85,7 +102,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
     }
 
     // Sin esto, una app sin consola se cierra sin decir por qué.
-    private static void Crash(Exception? e)
+    public static void Crash(Exception? e)
     {
         try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "nimbeat-lab-error.txt"), $"{DateTime.Now:s}\n{e}"); }
         catch (IOException) { }

@@ -8,7 +8,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Arranque y opciones de la línea de comandos | `Nimbeat.Lab/Program.cs` | `App`, `Options` | 60-94, 30-57 |
+| Arranque y opciones de la línea de comandos | `Nimbeat.Lab/Program.cs` | `App`, `Options` | 77-111, 47-74 |
 | Ventana, tema, menú, atajos, abrir y arrastrar archivos | `MainWindow.cs` | `MainWindow`, `UseTheme`, `Menu`, `PickAsync` | 17-216, 89-97, 129-147, 149-161 |
 | Pantalla Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 14-347, 99-145, 272-290 |
 | Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 206-217, 231-243, 245-268, 219-229 |
@@ -19,7 +19,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-31, 87-104, 107-124, 127-147, 169-201 |
 | Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 15-34, 37-48, 52-87 |
 | Íconos | `Ui/Icons.cs` | `Icons` | 9-49 |
-| Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 62-69, 92-109, 138-144, 213-257 |
+| Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 63-70, 93-111, 140-146, 215-263 |
 | Ruta de señal | `SignalPath.cs` | `SignalPath.Of` | 16-41 |
 | Mediciones e informe | `Report.cs` | `Report.Text`, `Memory` | 33-51, 57-62 |
 | Hablar con el motor | `AudioEngine.cs` | `AudioEngine`, `Wrap` | 21-118, 92-98 |
@@ -54,11 +54,10 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 160-184 |
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
-
-| Medición automática | `windows/ci/medir.ps1` | `$Report` | |
-| Capturas automáticas | `windows/ci/capturas.ps1` | `$screen` | |
-| Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | |
-| Instalador | `windows/instalador.iss` | `[Setup]` | |
+| Medición automática | `windows/ci/medir.ps1` | `$Report` | 2 |
+| Capturas automáticas | `windows/ci/capturas.ps1` | `$screen` | 22 |
+| Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | 4 |
+| Instalador | `windows/instalador.iss` | `[Setup]` | 3 |
 
 Primero, una vez: `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`.
 

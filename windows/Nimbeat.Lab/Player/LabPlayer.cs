@@ -26,6 +26,7 @@ internal sealed partial class LabPlayer : IDisposable
     private readonly Lock shared = new();   // formats y arriving
     private int order;                       // cada orden nueva deja sin efecto a las que esperan
     private double volume = 1;
+    private double resumeAt;                 // dónde quedó la canción cuando se desconectó el dispositivo
 
     public LabPlayer(DispatcherQueue ui, Report report)
     {
@@ -93,6 +94,7 @@ internal sealed partial class LabPlayer : IDisposable
     {
         if (index < 0 || index >= Queue.Count) return Task.CompletedTask;
         Index = index;
+        resumeAt = 0;
         Playing = !paused;
         Error = null;
         SongChanged?.Invoke();
@@ -111,7 +113,7 @@ internal sealed partial class LabPlayer : IDisposable
     public void TogglePlay()
     {
         if (Current == null) return;
-        if (Stats?.Output is not { Running: true }) { _ = PlayAsync(Index); return; }
+        if (Stats?.Output is not { Running: true }) { _ = PlayAsync(Index, resumeAt); return; }
         Playing = !Playing;
         engine.Pause(!Playing);
         Changed?.Invoke();
@@ -228,6 +230,7 @@ internal sealed partial class LabPlayer : IDisposable
         }
         else if (s.Output.Disconnected)
         {
+            resumeAt = s.Position;
             Fail($"Se desconectó {s.Output.Device}.");
             _ = RunAsync(engine.Stop);
         }
@@ -239,13 +242,16 @@ internal sealed partial class LabPlayer : IDisposable
         else if (s.Output.Finished)
         {
             Log.Song(Queue[Index], FormatOf(Index), s, s.HasNext ? "cambio de formato" : "fin de la cola");
-            if (s.HasNext)
+            if (s.HasNext)   // otro formato: hay que abrir la salida de nuevo
             {
+                var next = Index = s.NextTrack;
+                SongChanged?.Invoke();
                 _ = RunAsync(() =>
                 {
                     engine.Advance();
                     engine.Start(Device?.Id ?? "", Mode, DsdToPcm);
-                });
+                    QueueNext(next);
+                }, latest: false);
             }
             else
             {

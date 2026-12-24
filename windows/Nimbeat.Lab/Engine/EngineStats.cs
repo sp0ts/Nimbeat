@@ -18,7 +18,7 @@ internal sealed record SongFormat(string Codec, bool IsDsd, int Rate, int Bits, 
 
 /// <summary>Lo que el motor informa mientras suena (nb_stats).</summary>
 internal sealed record EngineStats(
-    int Track, double Position, double Duration, bool Paused, bool HasNext, long Underruns, long SilentFrames, double Volume,
+    int Track, double Position, double Duration, bool Paused, bool HasNext, int NextTrack, long Underruns, long SilentFrames, double Volume,
     int WireRate, bool Dop, bool Resampled, bool DsdToPcm, string Conversion, OutputStats? Output)
 {
     public static EngineStats From(JsonElement e)
@@ -26,7 +26,7 @@ internal sealed record EngineStats(
         var g = e.GetProperty("engine");
         var w = e.TryGetProperty("wire", out var wire) ? wire : default;
         var hasWire = w.ValueKind == JsonValueKind.Object;
-        return new EngineStats((int)g.Number("trackId"), g.Number("position"), g.Number("duration"), g.Flag("paused"), g.Flag("hasNext"),
+        return new EngineStats((int)g.Number("trackId"), g.Number("position"), g.Number("duration"), g.Flag("paused"), g.Flag("hasNext"), (int)g.Number("nextId"),
             (long)g.Number("underruns"), (long)g.Number("framesSilence"), g.Number("volume"), (int)g.Number("wireRate"),
             hasWire && w.Flag("dop"), hasWire && w.Flag("resampled"), hasWire && w.Flag("dsdToPcm"), g.Text("conversion"),
             e.TryGetProperty("output", out var o) ? OutputStats.From(o) : null);
