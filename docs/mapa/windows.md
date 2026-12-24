@@ -10,17 +10,17 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 |---|---|---|---|
 | Arranque y opciones de la línea de comandos | `Nimbeat.Lab/Program.cs` | `App`, `Options` | 60-94, 30-57 |
 | Ventana, tema, menú, atajos, abrir y arrastrar archivos | `MainWindow.cs` | `MainWindow`, `UseTheme`, `Menu`, `PickAsync` | 17-216, 89-97, 129-147, 149-161 |
-| Pantalla Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 14-335, 95-141, 260-278 |
-| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 194-205, 219-231, 233-256, 207-217 |
+| Pantalla Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 14-347, 99-145, 272-290 |
+| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 206-217, 231-243, 245-268, 219-229 |
 | Panel de sonido y prueba | `SoundPanel.cs` | `SoundPanel`, `LoadAsync`, `Apply` | 11-122, 66-81, 83-88 |
 | Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 55-70, 85-111 |
 | Lista virtualizada | `SongRows.cs` | `SongRows`, `NewRow` | 14-105, 41-53 |
 | Colores de Ambient y los que salen de la portada | `Ambient.cs` | `Ambient.Use`, `CoverColors`, `Hsl` | 46-61, 97-175, 178-213 |
-| Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-31, 87-104, 107-124, 127-148, 170-202 |
+| Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-31, 87-104, 107-124, 127-147, 169-201 |
 | Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 15-34, 37-48, 52-87 |
 | Íconos | `Ui/Icons.cs` | `Icons` | 9-49 |
 | Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 62-69, 92-109, 138-144, 213-257 |
-| Ruta de señal | `SignalPath.cs` | `SignalPath.Of` | 16-39 |
+| Ruta de señal | `SignalPath.cs` | `SignalPath.Of` | 16-41 |
 | Mediciones e informe | `Report.cs` | `Report.Text`, `Memory` | 33-51, 57-62 |
 | Hablar con el motor | `AudioEngine.cs` | `AudioEngine`, `Wrap` | 21-118, 92-98 |
 | Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-40 |
@@ -57,6 +57,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 
 | Medición automática | `windows/ci/medir.ps1` | `$Report` | |
 | Capturas automáticas | `windows/ci/capturas.ps1` | `$screen` | |
+| Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | |
 | Instalador | `windows/instalador.iss` | `[Setup]` | |
 
 Primero, una vez: `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`.

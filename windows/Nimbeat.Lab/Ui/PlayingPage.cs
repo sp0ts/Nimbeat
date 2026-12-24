@@ -18,7 +18,10 @@ internal sealed partial class PlayingPage : UserControl
     private static readonly Scheme S = Ambient.Player;
     private readonly LabPlayer player;
     private readonly bool sample;
-    private readonly Grid stage = new();
+    private readonly Grid side = new();   // la cola o la ruta, cuando están abiertas
+    private readonly FrameworkElement coverView, emptyView;
+    private readonly ImageBrush picture = new() { Stretch = Stretch.UniformToFill };
+    private readonly Rectangle pictureHolder = new() { RadiusX = 26, RadiusY = 26, Visibility = Visibility.Collapsed };
     private readonly TextBlock from = Controls.Text("", 13, 700, S.Ink), title = Controls.Text("", 24, 800, S.Ink), artist = Controls.Text("", 14.5, 500, S.Muted);
     private readonly TextBlock outputName = Controls.Text("", 12.5, 800, S.Ink), level = Controls.Text("", 12.5, 700, S.Ink), changes = Controls.Text("", 12.5, 500, S.Muted);
     private readonly TextBlock format = Controls.Text("", 12, 500, S.Muted), kbps = Controls.Text("", 12, 500, S.Muted);
@@ -31,8 +34,7 @@ internal sealed partial class PlayingPage : UserControl
     private readonly Button play, queueButton, pathButton;
     private readonly DispatcherTimer seekLater = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private Panel panel = Panel.Cover;
-    private ImageSource? cover;
-    private bool updating, hasCover;
+    private bool updating;
     private bool? shownPlaying;
     private string shownPath = "";
 
@@ -73,7 +75,9 @@ internal sealed partial class PlayingPage : UserControl
         var body = new Grid { ColumnSpacing = 56, Padding = new Thickness(24, 0, 24, 24) };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 520 });
-        body.Children.Add(stage);
+        coverView = CoverView();
+        emptyView = EmptyView();
+        body.Children.Add(new Grid { Children = { coverView, emptyView, side } });
         body.Children.Add(BuildControls(openSound).At(column: 1));
 
         var root = new Grid { RowSpacing = 12, Padding = new Thickness(0, 44, 0, 0) };
@@ -175,29 +179,37 @@ internal sealed partial class PlayingPage : UserControl
     /// <summary>La portada de la canción; null si no tiene.</summary>
     public void SetCover(ImageSource? image)
     {
-        cover = image;
-        hasCover = image != null;
-        ShowPanel(panel);
+        picture.ImageSource = image;
+        pictureHolder.Visibility = image != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // La portada y la pantalla vacía viven siempre en la página y solo se muestran o esconden; la cola y la ruta se crean al abrirlas.
     private void ShowPanel(Panel p)
     {
         panel = p;
         PaintTab(queueButton);
         PaintTab(pathButton);
-        stage.Children.Clear();
         shownPath = "";
-        stage.Children.Add(p switch { Panel.Queue => QueueView(), Panel.Path => new Grid(), _ => CoverView() });
+        side.Children.Clear();
+        if (p == Panel.Queue) side.Children.Add(QueueView());
+        ShowStage();
         Refresh();
     }
 
-    private FrameworkElement CoverView()
+    private void ShowStage()
     {
-        if (player.Current == null && !sample) return EmptyView();
-        FrameworkElement picture = hasCover ? new Rectangle { Fill = new ImageBrush { ImageSource = cover, Stretch = Stretch.UniformToFill }, RadiusX = 26, RadiusY = 26 }
-            : sample ? new Border { CornerRadius = new CornerRadius(26), Child = Covers.Sample() }
-            : new Border { CornerRadius = new CornerRadius(26), Background = S.Glass, Child = Icons.Draw(Icons.Note, S.Muted, 96) };
-        var square = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { Controls.Shadow(26, 60, 30, 0.35f), picture } };
+        var empty = player.Current == null && !sample;
+        coverView.Visibility = panel == Panel.Cover && !empty ? Visibility.Visible : Visibility.Collapsed;
+        emptyView.Visibility = panel == Panel.Cover && empty ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Grid CoverView()
+    {
+        pictureHolder.Fill = picture;
+        var square = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        square.Children.Add(Controls.Shadow(26, 60, 30, 0.35f));
+        square.Children.Add(new Border { CornerRadius = new CornerRadius(26), Background = S.Base, Child = sample ? Covers.Sample() : Icons.Draw(Icons.Note, S.Muted, 96) });
+        square.Children.Add(pictureHolder);
         AutomationProperties.SetName(square, "Portada");
         var holder = new Grid { Children = { square } };
         holder.SizeChanged += (_, e) => square.Width = square.Height = Math.Max(120, Math.Min(460, Math.Min(e.NewSize.Width, e.NewSize.Height - 40)));
@@ -326,10 +338,10 @@ internal sealed partial class PlayingPage : UserControl
         var key = path == null ? "-" : path.Title + string.Join("|", path.Steps.Select(x => x.Value + x.Detail));
         if (key == shownPath) return;
         shownPath = key;
-        stage.Children.Clear();
-        stage.Children.Add(path != null ? PathView(path) : Controls.Text("Pon una canción para ver su ruta.", 14.5, 500, S.Muted));
+        side.Children.Clear();
+        side.Children.Add(path != null ? PathView(path) : Controls.Text("Pon una canción para ver su ruta.", 14.5, 500, S.Muted));
     }
 
     /// <summary>Cambió la canción: la cola se vuelve a dibujar.</summary>
-    public void SongChanged() { if (panel != Panel.Path) ShowPanel(panel); else Refresh(); }
+    public void SongChanged() { if (panel == Panel.Queue) ShowPanel(panel); else { ShowStage(); Refresh(); } }
 }

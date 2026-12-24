@@ -23,7 +23,11 @@ foreach ($theme in 'claro', 'oscuro') {
         $p = Start-Process $Exe -ArgumentList '--muestra', '--tema', $theme, '--pantalla', $screen, '--salida', 'silencio' -PassThru
         Start-Sleep -Seconds $(if ($screen -eq 'lista') { 9 } else { 4 })
         $p.Refresh()
-        if ($p.HasExited -or $p.MainWindowHandle -eq 0) { Write-Output "::error::$screen ($theme): la app no abrió su ventana"; $failed++; continue }
+        if ($p.HasExited -or $p.MainWindowHandle -eq 0) {
+            Write-Output "::error::$screen ($theme): la app no abrió su ventana"; $failed++
+            if ($failed -eq 1) { & "$PSScriptRoot\depurar.ps1" $Exe @('--muestra', '--tema', $theme, '--pantalla', $screen, '--salida', 'silencio') }
+            continue
+        }
         [Shot]::Save($p.MainWindowHandle, (Join-Path $Dir "$theme-$screen.png"))
         $p.Kill()
         $p.WaitForExit()

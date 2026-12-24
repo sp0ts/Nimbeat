@@ -91,7 +91,7 @@ internal static class Controls
         {
             var c = Ambient.Rgb(Ambient.Dark ? 0x2A1F26u : 0xFFFFFFu);
             (acrylic.TintColor, acrylic.TintOpacity, acrylic.TintLuminosityOpacity) = (c, Ambient.Dark ? 0.35 : 0.45, Ambient.Dark ? 0.55 : 0.60);
-            acrylic.FallbackColor = Color.FromArgb(242, c.R, c.G, c.B);
+            acrylic.FallbackColor = c;   // sin transparencias en Windows, o en ahorro de energía
         }
         Paint();
         var b = new Border
@@ -126,7 +126,7 @@ internal static class Controls
     /// <summary>Sombra suave detrás de una pieza redondeada (`.pcv`: 0 30 60, 35 %).</summary>
     public static UIElement Shadow(double radius, float blur, float down, float opacity)
     {
-        var shape = new Rectangle { RadiusX = radius, RadiusY = radius, Fill = new SolidColorBrush(Colors.Black) };
+        var shape = new Rectangle { RadiusX = radius, RadiusY = radius, Fill = new SolidColorBrush(Colors.Black), Margin = new Thickness(1) };   // el molde, tapado por la pieza
         var host = new Grid { IsHitTestVisible = false };
         host.Children.Add(shape);
         shape.SizeChanged += (_, e) =>
@@ -143,7 +143,6 @@ internal static class Controls
             visual.Shadow = shadow;
             ElementCompositionPreview.SetElementChildVisual(host, visual);
         };
-        shape.Opacity = 0;   // solo sirve de molde
         return host;
     }
 

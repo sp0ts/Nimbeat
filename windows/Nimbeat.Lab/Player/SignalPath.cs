@@ -27,7 +27,9 @@ internal sealed record SignalPath(PathLevel Level, string Title, string Summary,
             new("Archivo", f.Label, f.Lossless ? "El archivo tal como se guardó" : "Formato con pérdida", false),
             new("Decodificación", f.IsDsd ? (s.Dop ? "Enviado como DoP" : "Lector propio de DSD") : f.Lossless ? "FFmpeg · bit a bit" : "FFmpeg", "Al decodificar no se pierde nada", false),
             new("Procesamiento", converted ? s.Conversion : "Nada aplicado", converted ? "La salida no admite el formato original" : "Sin ecualizador ni conversión", converted),
-            new("Volumen", s.Volume >= 1 ? "Digital al 100 %" : $"Digital al {s.Volume * 100:0} %", s.Volume >= 1 ? "La señal queda intacta" : "Calculado en 64 bits con dither", s.Volume < 1),
+            // El DoP no se puede escalar: el motor lo entrega intacto y el volumen queda en el DAC.
+            s.Dop ? new("Volumen", "En el DAC", "El volumen digital no afecta al DSD", false)
+                : new("Volumen", s.Volume >= 1 ? "Digital al 100 %" : $"Digital al {s.Volume * 100:0} %", s.Volume >= 1 ? "La señal queda intacta" : "Calculado en 64 bits con dither", s.Volume < 1),
             new("Salida", silent ? "Sin sonido (prueba)" : $"{o.Device} · {Format.KHz(o.Rate)} · {o.Format}",
                 exclusive ? "WASAPI exclusivo: sin el mezclador de Windows" : silent ? "No hay un dispositivo de audio" : "WASAPI compartido: pasa por el mezclador de Windows", !exclusive || cut),
         };
