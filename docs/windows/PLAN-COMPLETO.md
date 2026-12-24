@@ -12,7 +12,7 @@ Nimbeat para Windows con las funciones de la app de Android que tienen sentido e
 | Carpetas del PC, Dropbox, Navidrome/Subsonic, Jellyfin, Plex, SMB, SFTP, FTP, WebDAV y Tidal | Widgets y Android Auto |
 | Copias unificadas, playlists, importar, letras, historial, descargas y caché | OneDrive, Box y Google Drive: tampoco están en Android |
 | DLNA | Sincronizar con el teléfono: es otro proyecto y cambia Android |
-| Teclas multimedia, bandeja, abrir archivos con Nimbeat, instalador y aviso de versión nueva | ASIO y Chromecast: ver «Por decidir» |
+| Teclas multimedia, bandeja, abrir archivos con Nimbeat, instalador y aviso de versión nueva | ASIO y Chromecast: después, en otro PR (decidido por el usuario) |
 
 ## 2. Cómo se trabaja
 
@@ -85,7 +85,7 @@ Cada una se cierra con sus pruebas en verde, el mapa al día y la revisión sin 
 - **Qué:** maqueta navegable de todas las pantallas en tamaño de PC, con la identidad Ambient: navegación, mouse, clic derecho, teclado y ventana chica y grande. Parte del prototipo aprobado en `docs/rediseno/fidelidad/prototipo/`.
 - **Dónde:** `docs/windows/maqueta/`.
 - **Pruebas:** capturas en claro y oscuro a 1180 × 780, 1600 × 900 y el ancho mínimo; contraste AA; lista de las funciones I-01 a I-85 con la pantalla donde queda cada una o por qué no aplica.
-- **Es la única parada: el usuario la aprueba.** De ella dependen W8 a W10.
+- **No es una parada:** es la guía de diseño de W8 a W10. El usuario la puede ver cuando quiera, y lo que comente entra en la fase que toque.
 
 ### W2 · Base del proyecto
 - **Qué:** separar `Nimbeat.Core` y sus pruebas; pasar de Lab a la app real; ajustes guardados; credenciales cifradas con Windows (DPAPI); textos en inglés y español; registro de errores; base SQLite con las tablas de Android y sus migraciones.
@@ -136,11 +136,18 @@ Tres encargos, cada uno con su revisión.
 - **Qué:** teclas multimedia y panel de Windows, botones en la barra de tareas, bandeja, abrir archivos con Nimbeat, una sola ventana, suspender y retomar; equipos DLNA.
 - **Pruebas:** en GitHub, abrir un archivo con la app cerrada y abierta; DLNA contra un equipo simulado (`RemoteTest`); suspender, retomar y cambiar el dispositivo predeterminado.
 
+### Parada única · Versión casi final
+- **Cuándo:** al cerrar W11, con todas las funciones y pantallas trabajando de verdad.
+- **Qué recibe el usuario:** el instalador, capturas de todas las pantallas y `PRUEBAS-FINAL.md`.
+- **Qué se ajusta:** sobre todo el aspecto. Si falla una función, el mapa dice dónde está y pasa por el mismo ciclo de comentario, corrección y revisión.
+- **Mientras el usuario prueba**, se avanza en lo de W12 que no depende de su respuesta.
+
 ### W12 · Versión final
+- **Primero:** los ajustes que pidió el usuario en la parada.
 - **Qué:** instalador con actualización sobre la versión anterior, aviso de versión nueva, accesibilidad, rendimiento, licencias, README y lista de errores menores.
 - **Pruebas:** instalar, actualizar y quitar sin perder datos; 1 hora de reproducción sin que crezca la memoria; lector de pantalla y contraste; metas de la W0 con 10.000 canciones reales en la base.
 - **Revisión final:** un revisor recorre el PR completo contra este plan, la maqueta y el inventario I-01 a I-85, y prueba lo que cruza varias fases. Sus errores siguen el mismo ciclo.
-- **Entrega:** instalador, `PRUEBAS-FINAL.md` para el PC del usuario y el PR listo para fusionar.
+- **Entrega:** instalador final y el PR listo para fusionar.
 
 ## 5. Metas
 
@@ -155,15 +162,12 @@ Tres encargos, cada uno con su revisión.
 
 | Qué | Cuándo |
 |---|---|
-| Resultado de la prueba de Nimbeat Lab con el Q11 | Antes de W3; confirma WinUI 3 |
-| Aprobar la maqueta | Al terminar W1 |
-| Probar cuentas, servidores, Q11 y aspecto con `PRUEBAS-FINAL.md` | Al final. Lo que falle vuelve al mismo ciclo |
+| Probar Nimbeat Lab con el Q11 | Cuando pueda; no frena. Un problema de aspecto o fluidez conviene saberlo antes de W8, y uno de sonido, antes de W3 |
+| Probar la versión casi final: aspecto, cuentas, servidores y Q11 | En la parada única, después de W11 |
 | Fusionar el PR | Cuando lo apruebe |
 
 ## 7. Por decidir
 
 | Pregunta | Propuesta |
 |---|---|
-| ¿ASIO en este PR? | No: exige que el usuario firme la licencia antes de compartir la app (D-283). WASAPI ya cubre PCM y DSD por DoP. Va en un PR posterior |
-| ¿Chromecast? | Después: Google no ofrece su herramienta oficial para Windows y habría que programar el protocolo |
 | ¿Publicar la versión en GitHub al terminar? | Solo con el visto bueno del usuario |
