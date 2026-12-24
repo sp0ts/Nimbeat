@@ -21,6 +21,8 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Aunque no se empaquete: sin esto, al publicar falta NimbeatLab.pri y WinUI no encuentra sus estilos. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
 
     <!-- Código nativo: sin .NET instalado y sin compilar al arrancar (D-281). -->
     <PublishAot>true</PublishAot>

@@ -1,18 +1,19 @@
-# Abre la app en cada pantalla y tema, y guarda la imagen de la ventana. Uso: capturas.ps1 <NimbeatLab.exe> <carpeta>
+# Abre la app en cada pantalla y tema, y guarda la imagen de la ventana. Corre en Windows PowerShell 5.1. Uso: capturas.ps1 <NimbeatLab.exe> <carpeta>
 param([string]$Exe, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Dir | Out-Null
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class Shot {
   [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Rt, B; }
   [DllImport("user32")] static extern bool GetWindowRect(IntPtr w, out R r);
   [DllImport("user32")] static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
   public static void Save(IntPtr w, string path) {
-    GetWindowRect(w, out var r);
-    using var b = new Bitmap(r.Rt - r.L, r.B - r.T);
-    using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(w, dc, 2); g.ReleaseHdc(dc); }   // 2: también lo que dibuja la GPU
-    b.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    R r; GetWindowRect(w, out r);
+    using (Bitmap b = new Bitmap(r.Rt - r.L, r.B - r.T)) {
+      using (Graphics g = Graphics.FromImage(b)) { IntPtr dc = g.GetHdc(); PrintWindow(w, dc, 2); g.ReleaseHdc(dc); }   // 2: tambien lo que dibuja la GPU
+      b.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
   }
 }
 '@

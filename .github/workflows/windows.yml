@@ -106,6 +106,7 @@ jobs:
           Compress-Archive publicado/* windows/salida/NimbeatLab-0.1.0-portable.zip
           Get-ChildItem windows/salida | ForEach-Object { '{0}: {1:0.0} MB' -f $_.Name, ($_.Length / 1MB) }
           'Instalada: {0:0.0} MB' -f ((Get-ChildItem publicado -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          if (-not (Test-Path publicado/NimbeatLab.pri)) { Write-Output '::error::Falta NimbeatLab.pri: WinUI no encontrará sus estilos'; exit 1 }
           Get-ChildItem publicado -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { '{0,8:0.00} MB  {1}' -f ($_.Length / 1MB), $_.Name }
 
       - uses: actions/upload-artifact@v4
@@ -128,7 +129,7 @@ jobs:
 
       - name: Capturas de las pantallas
         if: ${{ !cancelled() }}
-        shell: pwsh
+        shell: powershell
         run: windows/ci/capturas.ps1 "$pwd\publicado\NimbeatLab.exe" "$pwd\capturas"
 
       - name: Subir capturas e informe

@@ -26,7 +26,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-40 |
 | Datos que informa el motor | `EngineStats.cs` | `EngineStats`, `SongFormat` | 20-34, 6-17 |
 | Red lenta simulada | `SongSource.cs` | `SlowSource` | 21-90 |
-| Versión, paquetes y archivos incluidos | `Nimbeat.Lab.csproj` | `<Version>`, `PackageReference` | 7, 35 |
+| Versión, paquetes y archivos incluidos | `Nimbeat.Lab.csproj` | `<Version>`, `PackageReference` | 7, 37 |
 
 ## Motor en Windows
 
