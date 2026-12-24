@@ -443,6 +443,7 @@
         <item quantity="other">%1$s reproducciones</item>
     </plurals>
     <string name="no_results">Sin resultados</string>
+    <string name="try_fewer_words">Prueba con menos palabras.</string>
     <string name="results">Resultados</string>
     <string name="you_downloaded">Música descargada</string>
     <string name="you_offline_bytes">sin conexión · %1$s</string>
@@ -901,6 +902,7 @@
     <string name="see_info">Ver información</string>
     <string name="pl_fuzzy">Encontrada por parecido: revisa que sea la correcta.</string>
     <string name="pl_not_in_library">No está en tu biblioteca</string>
+    <string name="pl_not_in_library_lower">no está en tu biblioteca</string>
     <string name="search_action">Buscar</string>
     <string name="play_next">Reproducir a continuación</string>
     <string name="remove_download">Quitar descarga</string>
@@ -917,9 +919,8 @@
     <string name="search_your_library">Buscar en tu biblioteca</string>
     <string name="songs_title">Canciones</string>
     <string name="albums_title">Álbumes</string>
-    <string name="pl_no_albums">Sin álbumes que coincidan.</string>
     <string name="pl_no_liked">Todavía no hay canciones en Me gusta.</string>
-    <string name="no_results_fewer_words">Sin resultados. Prueba con menos palabras.</string>
+    <string name="pl_liked_none">Todavía no hay canciones en Me gusta</string>
     <string name="pl_pick_songs">Elige canciones</string>
     <string name="pl_already_in">Ya está en la playlist</string>
     <string name="pl_liked_empty">Toca el corazón en Reproduciendo para guardar una canción aquí.</string>
@@ -981,7 +982,8 @@
     <string name="pl_no_changes">No hay canciones nuevas ni quitadas en %1$s.</string>
     <string name="and_n_more">y %1$d más</string>
     <string name="pl_removed_in">Se quitaron en %1$s</string>
-    <string name="pl_partial_page">La página de %1$s mostró solo una parte de la playlist: no se puede saber qué canciones se quitaron.</string>
+    <string name="pl_partial_title">La página de %1$s mostró solo una parte de la playlist</string>
+    <string name="pl_partial_body">No se puede saber qué canciones se quitaron.</string>
     <string name="pl_apply_x">Aplicar: +%1$d, −%2$d</string>
     <string name="pl_latest_first">\u0020· la última primero</string>
     <plurals name="days_ago">
@@ -1009,8 +1011,8 @@
         <item quantity="other">%1$s canciones por bajar</item>
     </plurals>
     <plurals name="dl_downloaded_ones">
-        <item quantity="one">%1$s la descargada</item>
-        <item quantity="other">%1$s las descargadas</item>
+        <item quantity="one">%1$s descargada</item>
+        <item quantity="other">las %1$s descargadas</item>
     </plurals>
     <plurals name="lines">
         <item quantity="one">%1$s línea</item>
@@ -1110,7 +1112,6 @@
     <string name="lib_change_order">Cambiar el orden</string>
     <string name="lib_scan_browse">Ya puedes navegar: las etiquetas completan duración y calidad.</string>
     <string name="downloaded">Descargado</string>
-    <string name="to_queue">A la cola</string>
     <string name="add_to_playlist">Agregar a playlist</string>
     <string name="lib_download_album">Descargar el álbum</string>
     <string name="lib_no_copy_plays">Ninguna copia puede sonar ahora</string>
@@ -1119,7 +1120,7 @@
     <string name="lib_one_of_their_albums">Usar un álbum suyo</string>
     <string name="lib_photo_from_phone">Elegir una foto</string>
     <string name="lib_back_to_auto">Volver a lo automático</string>
-    <string name="lib_empty_folder">Carpeta vacía.</string>
+    <string name="lib_empty_folder">Carpeta vacía</string>
     <string name="lib_covers">Portadas</string>
     <string name="lib_reading_tags">Leyendo etiquetas</string>
     <string name="lib_scan_progress">%1$s: %2$d de %3$d</string>
@@ -1396,7 +1397,6 @@
     <string name="info_album_artist">Artista del álbum</string>
     <string name="info_disc_track">Disco · pista</string>
     <string name="info_duration">Duración</string>
-    <string name="info_quality">Calidad</string>
     <string name="info_tidal_id">Id en Tidal</string>
     <string name="info_not_in_lib">No (agrégala con +)</string>
     <string name="info_tags">Etiquetas</string>
@@ -1471,7 +1471,7 @@
     <string name="cr_queue_quality">Calidad de esta cola</string>
     <string name="cr_which_copy">¿Qué copia suena?</string>
     <string name="cr_plays">Suena</string>
-    <string name="cr_once">Vale solo para esta vez. Para dejarla fija en una playlist, toca la copia en la playlist.</string>
+    <string name="cr_once">Vale solo para esta vez. Para dejarla fija en una playlist, usa el ⋮ de la canción ahí.</string>
     <string name="cr_play_quality">Reproducir en máxima calidad</string>
     <string name="cr_play_save">Reproducir ahorrando datos</string>
     <string name="cr_play_device">Reproducir lo del teléfono primero</string>
@@ -1504,11 +1504,9 @@
     <string name="dp_results_body">También van al final del informe de Diagnóstico.</string>
     <string name="dp_last_body">\"%1$s\": la app se cerró mientras sonaba. Si se cerró sola, esa forma no sirve en este teléfono; anótalo en el informe.</string>
     <!-- DownloadUi.kt (E9) -->
-    <string name="dl_original">El original</string>
     <string name="dl_calculating">Calculando…</string>
     <string name="dl_nothing_left">No queda nada por bajar.</string>
     <string name="dl_size_approx">El tamaño es aproximado: el exacto se sabe al convertir.</string>
-    <string name="dl_convert_too">Pasar también las descargadas a esta calidad</string>
     <string name="dl_other_quality">Están en otra calidad. Mientras se rehacen, se sigue escuchando la que hay.</string>
     <string name="dl_already_x">\u0020· %1$d ya están en el teléfono</string>
     <string name="dl_convert_x">Pasar también %1$s a %2$s</string>

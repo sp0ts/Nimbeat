@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,8 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -95,6 +98,21 @@ fun GlassGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
         modifier.clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
             .padding(horizontal = 13.dp, vertical = 3.dp), content = content,
     )
+}
+
+/**
+ * Un tramo de una tarjeta de vidrio (`.card`, `.grp`), para las que pueden tener miles de filas: cada fila de la lista perezosa
+ * dibuja su parte, y juntas se ven como una sola. El relleno lo pone cada fila.
+ */
+fun Modifier.glassSlice(first: Boolean, last: Boolean): Modifier = drawBehind {
+    val radius = 22.dp.toPx()
+    val line = 1.dp.toPx()
+    val top = if (first) 0f else -radius * 2
+    val bottom = if (last) size.height else size.height + radius * 2
+    clipRect {
+        drawRoundRect(Nb.glass, Offset(0f, top), Size(size.width, bottom - top), CornerRadius(radius))
+        drawRoundRect(Nb.glassLine, Offset(line / 2, top + line / 2), Size(size.width - line, bottom - top - line), CornerRadius(radius - line / 2), Stroke(line))
+    }
 }
 
 @Composable
@@ -241,8 +259,9 @@ fun Banner(
 }
 
 @Composable
-fun EmptyState(title: String, modifier: Modifier = Modifier, body: String? = null, icon: ImageVector? = null, action: @Composable () -> Unit = {}) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 36.dp),
+fun EmptyState(title: String, modifier: Modifier = Modifier, body: String? = null, icon: ImageVector? = null, vertical: Dp = 36.dp,
+               action: @Composable () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = vertical),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(icon, null, tint = Nb.muted, modifier = Modifier.size(30.dp))
         Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Nb.ink, textAlign = TextAlign.Center)
@@ -283,10 +302,14 @@ fun Snackbar(message: String, modifier: Modifier = Modifier, actionLabel: String
     }
 }
 
-/** Fila de opciones excluyentes (`.opt`): alto mínimo 52, título 15, explicación 12,5 y el círculo (`.radio`) a la derecha. */
+/**
+ * Fila de opciones excluyentes (`.opt`): alto mínimo 52, título 15, explicación 12,5 y el círculo (`.radio`) a la derecha.
+ * [trailing] es un dato corto antes del círculo (lo que ocupa cada calidad).
+ */
 @Composable
 fun RadioRow(
     label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, description: String? = null, minHeight: Dp = 52.dp,
+    trailing: String? = null,
 ) {
     Row(modifier.fillMaxWidth().heightIn(min = minHeight).selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -294,9 +317,25 @@ fun RadioRow(
             Text(label, style = NbType.optionTitle, color = Nb.ink)
             if (description != null) Text(description, style = NbType.secondary)
         }
-        Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (selected) Nb.ink else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
-            if (selected) Box(Modifier.size(11.dp).background(Nb.ink, CircleShape))
-        }
+        if (trailing != null) Text(trailing, style = NbType.sub.tabular(), maxLines = 1)
+        RadioMark(selected)
+    }
+}
+
+/** El círculo de una opción excluyente (`.radio`). */
+@Composable
+fun RadioMark(selected: Boolean) {
+    Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (selected) Nb.ink else Nb.muted, CircleShape), contentAlignment = Alignment.Center) {
+        if (selected) Box(Modifier.size(11.dp).background(Nb.ink, CircleShape))
+    }
+}
+
+/** La marca redonda para elegir varias (`.tick`): 24, con el visto de 15; [danger] es la de lo que se va a quitar, en rojo. */
+@Composable
+fun TickMark(checked: Boolean, danger: Boolean = false) {
+    Box(Modifier.size(24.dp).then(if (checked) Modifier.background(if (danger) Nb.danger else Nb.primary, CircleShape) else Modifier.border(2.dp, Nb.muted, CircleShape)),
+        contentAlignment = Alignment.Center) {
+        if (checked) Icon(LineIcons.Check, null, tint = if (danger) Nb.sheet else Nb.onPrimary, modifier = Modifier.size(15.dp))
     }
 }
 

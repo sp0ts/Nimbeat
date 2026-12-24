@@ -11,15 +11,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.isDisplayed
@@ -34,7 +31,6 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.longClick
-import app.nimbeat.library.ArtStore
 import app.nimbeat.library.CopyMode
 import app.nimbeat.library.Library
 import app.nimbeat.library.playlists.Candidate
@@ -43,7 +39,6 @@ import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.scan.LibrarySource
 import app.nimbeat.library.scan.Listing
-import app.nimbeat.library.scan.Scanner
 import app.nimbeat.library.scan.SourceFile
 import app.nimbeat.library.tags.RangeReader
 import app.nimbeat.player.Eq
@@ -3050,6 +3045,243 @@ class FidelityShotsTest {
     }
 
     /**
+     * Copias, descargas y playlists (paso 13, láminas 6 a 8 y 12 a 16): las hojas de descargar, de la regla y de otra copia;
+     * editar, agregar, actualizar y vincular; y una carpeta. En la versión corta, solo lo que cambia con el tamaño o el idioma.
+     */
+    private fun captureCopies(prefix: String, mode: ThemeMode, short: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val dao = library.dao
+        val sql = library.db.openHelper.writableDatabase
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        fun change(vararg q: String) { db { q.forEach(sql::execSQL); library.db.invalidationTracker.refreshVersionsAsync() } }
+        fun idOf(name: String): Long { var id = 0L; db { id = runBlocking { dao.playlists().first() }.first { it.name == name }.id }; return id }
+        val dropbox = seeded.sources.getValue("dropbox")
+        val animal = seeded.tracks.getValue("animal")
+        // Una carpeta con subcarpetas y canciones a la vez, y otra vacía.
+        db {
+            sql.execSQL("UPDATE instances SET folder = 'Rock/Soda Stereo', path = replace(path, 'Soda Stereo/Canción Animal', 'Rock/Soda Stereo') WHERE sourceId = $dropbox AND trackId IN (${animal.take(5).joinToString()})")
+            sql.execSQL("UPDATE instances SET folder = 'Rock/Soda Stereo/Canción Animal' WHERE sourceId = $dropbox AND trackId IN (${animal.drop(5).joinToString()})")
+            sql.execSQL("UPDATE instances SET folder = 'Rock/Soda Stereo/Live' WHERE id IN (SELECT id FROM instances WHERE sourceId = $dropbox AND folder = 'zzz Archive/Archive' LIMIT 24)")
+            sql.execSQL("UPDATE instances SET folder = 'Rock/Various/Recopilaciones y ediciones especiales de aniversario remasterizadas' WHERE id IN (SELECT id FROM instances WHERE sourceId = $dropbox AND folder = 'zzz Archive/Archive' LIMIT 208)")
+        }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(animal).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun settle() { repeat(5) { compose.mainClock.advanceTimeBy(150); Thread.sleep(20); idleMain(); compose.waitForIdle() } }
+        fun art(id: String, px: Int = 120) = waitArt(seeded.covers.getValue(id), px)
+        val inSheet = hasAnyAncestor(hasTestTag("sheet"))
+        fun pick(text: String) { compose.onAllNodes(hasText(text) and hasClickAction() and inSheet)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+        fun close() { closeSheet(); settle() }
+        fun keyboard(dp: Int) { keyboard = (dp * compose.activity.resources.displayMetrics.density).toInt(); statusBar(); settle() }
+        fun type(text: String) { compose.onNode(hasSetTextAction()).performTextReplacement(text); settle() }
+        fun loading() = waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.loading))).fetchSemanticsNodes().isNotEmpty() }
+        fun loaded() { waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.loading))).fetchSemanticsNodes().isEmpty() }; settle() }
+        /** Mientras corre [block], ni la base ni los archivos responden: lo que se abre se queda cargando. */
+        fun held(block: () -> Unit) {
+            val free = java.util.concurrent.CountDownLatch(1)
+            repeat(8) { library.db.queryExecutor.execute { free.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+            repeat(64) { kotlinx.coroutines.Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { free.await(60, java.util.concurrent.TimeUnit.SECONDS) }) }
+            try { block() } finally { free.countDown() }
+        }
+        /** Como [step], con la captura mientras carga lo que abre [open]; [then] espera a que termine. */
+        fun stepHeld(name: String, open: () -> Unit, then: () -> Unit) = try { held { open(); settle(); statusBar(); shot(name) }; then() } catch (e: Throwable) {
+            println("FIDELITY FAIL $name: ${e.message?.take(160)}"); failed += "$name: ${e.message?.take(160)}"
+        }
+        val dir = File(compose.activity.cacheDir, "copies").apply { mkdirs() }
+        fun offline(tracks: List<Long>, quality: String) = db {
+            tracks.forEach { t ->
+                val i = dao.instancesOf(t).first { it.sourceId == dropbox }
+                val f = File(dir, "${i.id}").apply { writeBytes(ByteArray(10)) }
+                dao.insertOffline(app.nimbeat.library.db.OfflineEntity(i.id, f.path, i.rev, 40_000_000, 0, quality = quality))
+            }
+            library.db.invalidationTracker.refreshVersionsAsync()
+        }
+        /** Toca lo que tiene esa descripción aunque lo tape el mini en una pantalla baja. */
+        fun press(label: String) {
+            val node = hasContentDescription(label) and hasClickAction()
+            waitFor { idleMain(); compose.onAllNodes(node).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(node)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle()
+        }
+        val x = "$prefix-13b"
+        val more = r(app.nimbeat.R.string.pl_more_options)
+        val download = r(app.nimbeat.R.string.lib_download_album)
+        fun menu(option: String) { press(r(app.nimbeat.R.string.more_options_x, "Canción Animal")); seen(option); pick(option) }
+        fun openPlaylist(name: String) { scrollTo(name); tap(name); seen(r(app.nimbeat.R.string.play)); waitFor { idleMain(); compose.onAllNodes(hasContentDescription(more)).fetchSemanticsNodes().isNotEmpty() }; settle() }
+        fun option(id: Int) { press(more); seen(r(id)); pick(r(id)) }
+        try {
+            show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
+            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(4318)); backdrop(mode == ThemeMode.DARK)
+
+            // Lámina 6: descargar un álbum.
+            tap(r(app.nimbeat.R.string.albums_title)); scrollTo("Canción Animal"); tap("Canción Animal"); waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.more_options_x, "Canción Animal"))).fetchSemanticsNodes().isNotEmpty() }; settle()
+            val ready = r(app.nimbeat.R.string.dl_size_approx)
+            step("$x-dl") { menu(download); seen(ready); settle() }
+            close()
+            if (!short) {
+                press(r(app.nimbeat.R.string.more_options_x, "Canción Animal")); seen(download)
+                stepHeld("$x-dl-calc", { pick(download); seen(r(app.nimbeat.R.string.dl_calculating)) }) { seen(ready) }
+                close()
+            }
+            offline(animal.take(3), "max")
+            step("$x-dl-conv") { menu(download); seen(ready); pick(app.nimbeat.library.DownloadQuality.LOW.uiLabel); compose.onAllNodes(inSheet and androidx.compose.ui.test.isToggleable())[0].performClick(); settle() }
+            close()
+            if (!short) {
+                offline(animal, "max")
+                step("$x-dl-none") { menu(download); seen(r(app.nimbeat.R.string.dl_nothing_left)); settle() }
+                close()
+            }
+            change("DELETE FROM offline")
+            back(); scrollTop()
+
+            // Láminas 12 y 13: editar una playlist y agregarle canciones.
+            tap(r(app.nimbeat.R.string.lib_playlists)); seen("Domingo")
+            openPlaylist("Rock nacional")
+            step("$x-rule-pl") { option(app.nimbeat.R.string.pl_rule_title); pick(r(app.nimbeat.R.string.cr_one_source_first)); seen("NAS"); settle() }
+            close()
+            val pickSongs = r(app.nimbeat.R.string.pl_pick_songs)
+            val edit = r(app.nimbeat.R.string.pl_edit)
+            fun openEdit() { option(app.nimbeat.R.string.pl_edit); seen(r(app.nimbeat.R.string.pl_drag_to_sort).trim().uppercase()); art("clics"); settle() }
+            step("$x-edit") { openEdit() }
+            step("$x-edit-rm") { val one = r(app.nimbeat.R.string.remove_x, "Los dinosaurios"); if (short) scrollToNodeOrFail(hasContentDescription(one)); press(one); seen(r(app.nimbeat.R.string.undo)); settle() }
+            tap(r(app.nimbeat.R.string.undo)); seen("Los dinosaurios")
+            scrollTop(); settle()
+            step("$x-edit-kb") { compose.onAllNodes(hasSetTextAction())[1].performTextReplacement(""); compose.onAllNodes(hasSetTextAction())[1].performClick(); keyboard(262) }
+            keyboard(0)
+            step("$x-add") {
+                scrollTo(r(app.nimbeat.R.string.pl_add_songs)); tap(r(app.nimbeat.R.string.pl_add_songs)); seen(pickSongs); loaded()
+                type("kind"); seen("So What"); tap("So What"); tap("Blue in Green"); art("kob"); settle()
+            }
+            step("$x-add-kb") { compose.onNode(hasSetTextAction()).performClick(); keyboard(262) }
+            keyboard(0)
+            if (!short) {
+                step("$x-add-already") { type("animal"); seen(r(app.nimbeat.R.string.pl_already_in)); art("animal"); settle() }
+                step("$x-add-none") { type("xyzzy"); seen(r(app.nimbeat.R.string.try_fewer_words)); settle() }
+                step("$x-add-alb") { type(""); tap(r(app.nimbeat.R.string.albums_title)); seen("Kind of Blue"); tap("Rumours"); art("rumours"); seen("11"); settle() }
+                step("$x-add-liked") { tap(r(app.nimbeat.R.string.liked)); seen("Miles Davis"); settle() }
+                step("$x-add-liked-none") { change("DELETE FROM likes"); seen(r(app.nimbeat.R.string.pl_liked_none)); settle() }
+                back(); seen("Los dinosaurios"); scrollTop(); settle()
+                stepHeld("$x-add-load", { tap(r(app.nimbeat.R.string.pl_add_songs)); loading() }) { loaded() }
+            }
+            back(); back(); scrollTop()
+            if (!short) {
+                val own = File(compose.activity.filesDir, "own.png")
+                File(seeded.covers.getValue("train")).copyTo(own, overwrite = true)
+                press(more); seen(edit)
+                stepHeld("$x-edit-load", { pick(edit); loading() }) { loaded() }
+                back()
+                change("UPDATE playlists SET name = 'Música para manejar de noche por la costanera, con la ventana abajo', description = 'Lo que suena en la ruta cuando ya no queda nadie más despierto y falta mucho para llegar.', imagePath = '${own.path}' WHERE id = ${idOf("Rock nacional")}",
+                    "UPDATE playlist_items SET title = 'Sinfonía inconclusa para una noche de tormenta (versión en vivo)', matchKey = NULL WHERE playlistId = ${idOf("Rock nacional")} AND position = 1")
+                step("$x-edit-own") { seen("costanera"); option(app.nimbeat.R.string.pl_edit); seen(r(app.nimbeat.R.string.pl_use_covers)); art("clics"); settle() }
+                back()
+            }
+            back(); scrollTop()
+
+            // Lámina 15: vincular la que falta.
+            openPlaylist("Domingo")
+            fun link(title: String, option: Int) { scrollTo(title); press(r(app.nimbeat.R.string.more_options_x, title)); seen(r(option)); pick(r(option)) }
+            val dom = idOf("Domingo")
+            change("UPDATE playlist_items SET title = 'Blue in Green', artist = 'John Coltrane' WHERE playlistId = $dom AND title = 'Missing song 1'",
+                "UPDATE playlist_items SET title = 'Improvisación para guitarra, cuerdas y cinta en el estudio de la calle larga', artist = 'Conjunto Experimental de Música del Sur' WHERE playlistId = $dom AND title = 'Missing song 2'")
+            tap(r(app.nimbeat.R.string.pl_review)); seen("John Coltrane")
+            step("$x-link") { link("Blue in Green", app.nimbeat.R.string.pl_search_library_ellipsis); seen(r(app.nimbeat.R.string.pl_not_in_library_lower)); seen("Kind of Blue"); art("kob"); settle() }
+            step("$x-link-kb") { compose.onNode(hasSetTextAction() and inSheet).performClick(); keyboard(262) }
+            keyboard(0)
+            step("$x-link-none") { compose.onNode(hasSetTextAction() and inSheet).performTextReplacement("xyzzy"); seen(r(app.nimbeat.R.string.try_fewer_words)); settle() }
+            close()
+            if (!short) {
+                scrollTo("Blue in Green"); press(r(app.nimbeat.R.string.more_options_x, "Blue in Green")); seen(r(app.nimbeat.R.string.pl_search_library_ellipsis))
+                stepHeld("$x-link-load", { pick(r(app.nimbeat.R.string.pl_search_library_ellipsis)); loading() }) { seen("Kind of Blue") }
+                close()
+                step("$x-link-long") { link("Improvisación para guitarra, cuerdas y cinta en el estudio de la calle larga", app.nimbeat.R.string.pl_search_library_ellipsis); seen(r(app.nimbeat.R.string.try_fewer_words)); settle() }
+                close()
+            }
+            tap(r(app.nimbeat.R.string.pl_see_all)); settle(); scrollTop()
+
+            // Lámina 14: actualizar desde el enlace.
+            val reader = object : app.nimbeat.library.playlists.LinkReader(okhttp3.OkHttpClient(), "test") {
+                var page: app.nimbeat.library.playlists.PlaylistLinks.Page? = null
+                var wait: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+                override suspend fun read(link: app.nimbeat.library.playlists.PlaylistLinks.Link): app.nimbeat.library.playlists.PlaylistLinks.Page {
+                    wait?.await()
+                    return page ?: throw app.nimbeat.library.playlists.PlaylistLinks.LinkException("Spotify answered 404: the playlist isn't public.")
+                }
+            }
+            library.playlists.javaClass.getDeclaredField("reader").apply { isAccessible = true }.set(library.playlists, reader)
+            var songs = emptyList<Candidate>()
+            change("UPDATE playlists SET originRef = 'https://open.spotify.com/playlist/37i9dQZF1DWXRqgorJj26U' WHERE id = $dom", "DELETE FROM playlist_items WHERE playlistId = $dom AND userAdded = 1")
+            db { songs = dao.playlistItemEntities(dom).map { Candidate(it.title, it.artist, it.album) } }
+            fun page(items: List<Candidate>, total: Int? = null) { reader.page = app.nimbeat.library.playlists.PlaylistLinks.Page("Domingo", items, total) }
+            val new = listOf(Candidate("Persiana Americana", "Soda Stereo"), Candidate("Fuerza natural", "Gustavo Cerati"))
+            val update = r(app.nimbeat.R.string.pl_update_from_link)
+            if (!short) {
+                val go = kotlinx.coroutines.CompletableDeferred<Unit>().also { reader.wait = it }
+                step("$x-upd-read") { press(update); seen(r(app.nimbeat.R.string.pl_reading_page, "Spotify")); settle() }
+                step("$x-upd-err") { go.complete(Unit); reader.wait = null; seen("404"); settle() }
+                step("$x-upd-same") { page(songs); tap(r(app.nimbeat.R.string.retry)); seen(r(app.nimbeat.R.string.pl_up_to_date)); settle() }
+                back()
+                step("$x-upd-part") { page(songs.take(30) + new, 40); press(update); seen(r(app.nimbeat.R.string.pl_partial_body)); settle() }
+                back()
+                step("$x-upd-many") { page(songs.take(4) + (1..60).map { Candidate("Song $it", "Artist $it") }); press(update); seen(r(app.nimbeat.R.string.and_n_more, 10)); settle(); repeat(9) { drag(compose.activity.window.decorView.height * .4f) }; settle() }
+                back()
+            }
+            page(songs.drop(3) + new)
+            step("$x-upd-all") { press(update); seen("Persiana Americana"); settle() }
+            step("$x-upd") { tap(r(app.nimbeat.R.string.choose)); compose.onAllNodes(hasText(songs[1].title) and androidx.compose.ui.test.isToggleable())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+            back(); back(); scrollTop()
+
+            // Lámina 16: una carpeta.
+            tap(r(app.nimbeat.R.string.lib_folders)); seen("Dropbox"); settle()
+            // El mini también dice el artista: se toca la carpeta, que trae su cuenta de archivos.
+            fun soda() = compose.onAllNodes(hasText("Soda Stereo") and hasText("34 ", substring = true) and hasClickAction())[0].performClick()
+            step("$x-fold-root") { compose.onAllNodes(hasText("Dropbox") and hasText("/Music", substring = true) and hasClickAction())[0].performClick(); seen("Rock"); seen("/Music"); settle() }
+            step("$x-fold") { tap("Rock"); seen("34 "); soda(); seen("Té para tres"); art("animal", 300); settle() }
+            back()
+            if (!short) {
+                seen("34 "); settle()
+                stepHeld("$x-fold-load", { soda(); loading() }) { loaded() }
+                back()
+                step("$x-fold-long") { tap("Various"); seen("Recopilaciones"); settle() }
+                tap("Recopilaciones y ediciones especiales de aniversario remasterizadas"); seen("zzz Archive")
+                step("$x-fold-empty") { change("UPDATE instances SET folder = 'x' WHERE sourceId = $dropbox AND folder LIKE 'Rock/Various%'"); seen(r(app.nimbeat.R.string.lib_empty_folder)); settle() }
+                back(); back()
+            }
+            back(); back()
+
+            // Láminas 7 y 8: la calidad de la cola y otra copia, con lo que suena en la cola.
+            openPlaying(r(app.nimbeat.R.string.close_playing))
+            tap(r(app.nimbeat.R.string.panel_queue)); seen("Té para tres"); settle()
+            val playing = r(app.nimbeat.R.string.more_options_x, "Un millón de años luz")
+            fun quality() { press(playing); seen(r(app.nimbeat.R.string.cr_queue_quality)); pick(r(app.nimbeat.R.string.cr_queue_quality)); seen(r(app.nimbeat.R.string.cr_apply_now)); settle() }
+            step("$x-rule-q") { quality() }
+            step("$x-rule-ord") { pick(app.nimbeat.library.CopyMode.ORDER.uiLabel); settle() }
+            close()
+            fun choose(title: String) { val o = r(app.nimbeat.R.string.queue_pick_copy, title); longPress(title, o); pick(o) }
+            step("$x-copy") { choose("Té para tres"); seen(r(app.nimbeat.R.string.cr_which_copy).uppercase()); art("animal", 200); settle() }
+            close()
+            if (!short) {
+                val other = r(app.nimbeat.R.string.queue_pick_copy, "Té para tres")
+                longPress("Té para tres", other)
+                stepHeld("$x-copy-load", { pick(other); loading() }) { loaded() }
+                close()
+                offline(listOf(animal[2]), "low")
+                step("$x-copy-blocked") { library.onlineCheck = { false }; choose("Té para tres"); seen(r(app.nimbeat.R.string.cr_dot_blocked).trim()); settle() }
+                close(); library.onlineCheck = { true }
+            }
+        } finally { keyboard = 0; library.onlineCheck = { true }; ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /**
      * Conectar fuentes (paso 13, láminas 1 a 5): Tidal, servidor, Plex, carpeta de red y elegir la carpeta, en sus hojas.
      * Todo contra una red simulada ([FakeNet]) y con datos inventados: ninguna cuenta ni dirección es real.
      */
@@ -3311,6 +3543,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun sourcesSpanishDark() = captureSources("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletLight() = captureSources("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletDark() = captureSources("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun copiesLight() = captureCopies("light", ThemeMode.LIGHT)
+    @Test fun copiesDark() = captureCopies("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun copiesLowLight() = captureCopies("low-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun copiesLowDark() = captureCopies("low-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun copiesSpanishLight() = captureCopies("es-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun copiesSpanishDark() = captureCopies("es-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun copiesTabletLight() = captureCopies("tablet-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun copiesTabletDark() = captureCopies("tablet-dark", ThemeMode.DARK, short = true)
     @Test fun connectLight() = captureConnect("light", ThemeMode.LIGHT)
     @Test fun connectDark() = captureConnect("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun connectLowLight() = captureConnect("low-light", ThemeMode.LIGHT, low = true)

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -460,7 +458,7 @@ private fun LazyGridScope.notice(content: @Composable () -> Unit) = full { Box(M
 /** Separación de una portada de la cuadrícula: 12 bajo lo anterior en la primera fila, 14 entre filas (`.grid`). */
 internal fun tileTop(index: Int, columns: Int): Dp = if (index < columns) 12.dp else 14.dp
 
-private fun sourceName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) }
+internal fun sourceName(s: SourceRow) = s.label?.takeIf { it.isNotBlank() } ?: s.name.ifBlank { kindName(s.kind) }
 
 @Composable
 private fun ActiveFilter(label: String, onRemove: () -> Unit) {
@@ -618,7 +616,7 @@ private fun SourceFolders(sources: List<SourceRow>, actions: SongActions) {
                 trailing = if (!hasFolders) null else {
                     { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp)) }
                 },
-                onClick = if (!hasFolders) null else { { actions.open(Page.Folder(s.id, "", s.name)) } })
+                onClick = if (!hasFolders) null else { { actions.open(Page.Folder(s.id, "", sourceName(s))) } })
         }
     }
 }

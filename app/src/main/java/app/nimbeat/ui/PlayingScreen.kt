@@ -107,6 +107,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.runtime.rememberUpdatedState
 
 /** Los paneles del reproductor (D-121): cambian lo de arriba sin mover los controles. */
 private enum class Panel { COVER, LYRICS, QUEUE }
@@ -177,21 +178,24 @@ private fun NowPlaying(
     actions: SongActions?, onLyrics: (LyricsPage) -> Unit, onClose: (() -> Unit)?,
 ) {
     var panel by rememberSaveable { mutableStateOf(Panel.COVER) }
-    var choosing by remember { mutableStateOf<Player.Track?>(null) }
-    var qualityOpen by remember { mutableStateOf(false) }
     val lyricsOptions = remember { mutableStateOf<(() -> Unit)?>(null) }
     val sheets = LocalSheets.current
     val sources = rememberSources(library)
-    choosing?.let { t -> CopyChooserDialog(library, player, t) { choosing = null } }
-    if (qualityOpen) CopyModeDialog(str(R.string.cr_queue_quality), QUEUE_MODES, player.queueMode, player.queueOrder, sources, playlist = false,
-        onApply = { m, o, now -> qualityOpen = false; player.setQueueMode(m, o, now) }, onDismiss = { qualityOpen = false })
-    val queueActions = remember(player, sheets) { QueueActions(player, sheets, { choosing = it }, { qualityOpen = true }) }
+    val openQuality = {
+        sheets.show {
+            CopyModeSheet(library, str(R.string.cr_queue_quality), QUEUE_MODES, player.queueMode, player.queueOrder, sources, playlist = false, onApply = player::setQueueMode)
+        }
+    }
+    val quality by rememberUpdatedState(openQuality)
+    val queueActions = remember(player, sheets) {
+        QueueActions(player, sheets, { t -> sheets.show { CopyChooserSheet(library, player, t) } }, { quality() })
+    }
 
     val trackId = track.info?.trackId
     // El ⋮: la hoja de canción del paso 3, más lo propio del panel abierto.
     val extras = buildList {
         if (panel == Panel.QUEUE) {
-            add(SongMenuOptions.Extra(str(R.string.cr_queue_quality), LineIcons.Sort) { qualityOpen = true })
+            add(SongMenuOptions.Extra(str(R.string.cr_queue_quality), LineIcons.Sort, onClick = openQuality))
             if (player.queue.size > player.firstEditable) add(SongMenuOptions.Extra(str(R.string.queue_clear_upcoming), LineIcons.Close) { queueActions.clearUpcoming() })
         }
         if (panel == Panel.LYRICS) lyricsOptions.value?.let { openLyrics -> add(SongMenuOptions.Extra(str(R.string.ly_options), LineIcons.Lyrics) { openLyrics() }) }

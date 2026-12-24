@@ -35,7 +35,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -269,17 +268,24 @@ fun SegmentedPill(
     }
 }
 
-/** Campo de búsqueda de vidrio (`.field`): alto 48, radio 24, lupa 20 y borrar con ×. */
+/**
+ * Campo de búsqueda de vidrio (`.field`): alto 48, radio 24, lupa 20 y borrar con ×. Con [form] es uno más de un formulario:
+ * con el foco, el borde pasa a tinta y se mantiene a la vista sobre el teclado, como [FormField].
+ */
 @Composable
 fun SearchField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "",
     focusRequester: FocusRequester? = null, clearLabel: String = "Clear search", iconSize: Dp = 20.dp, endPadding: Dp = 3.dp,
+    form: Boolean = false,
 ) {
     val shape = RoundedCornerShape(24.dp)
-    Row(modifier.fillMaxWidth().height(48.dp).clip(shape).background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape)
+    var focused by remember { mutableStateOf(false) }
+    val field = if (form) modifier.fillMaxWidth().inViewAboveKeyboard(focused) else modifier.fillMaxWidth()
+    Row(field.height(48.dp).clip(shape).background(Nb.glass, shape).border(1.dp, if (form && focused) Nb.ink else Nb.glassLine, shape)
         .padding(start = 15.dp, end = endPadding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(LineIcons.Search, null, tint = Nb.muted, modifier = Modifier.size(iconSize))
-        BasicTextField(value, onValueChange, modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        BasicTextField(value, onValueChange, modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(if (form) Modifier.onFocusChanged { focused = it.isFocused } else Modifier),
             singleLine = true, textStyle = TextStyle(fontFamily = UiFont, fontSize = 16.sp, lineHeight = 22.sp, color = Nb.ink),
             cursorBrush = SolidColor(Nb.accent), decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
@@ -298,32 +304,25 @@ fun SearchField(
  * Campo de formulario (`.field`): alto 48, radio 24, ícono de 18 en tinta y texto de 16; con el foco, el borde pasa a
  * tinta. [label] lo nombra para TalkBack y [placeholder] es lo que se ve vacío. Con [onGo], la tecla del teclado termina
  * el formulario; sin él, pasa al campo siguiente. Con el teclado abierto se mantiene a la vista dentro de lo que lo contiene.
+ * [prose] es para lo que se escribe con palabras (un nombre) y no direcciones o claves: el teclado corrige y sugiere.
  */
 @Composable
 fun FormField(
     value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String = label,
     icon: ImageVector? = null, password: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text, readOnly: Boolean = false,
-    focusRequester: FocusRequester? = null, onGo: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null, onGo: (() -> Unit)? = null, prose: Boolean = false,
 ) {
     val shape = RoundedCornerShape(24.dp)
     var focused by remember { mutableStateOf(false) }
-    val bring = remember { BringIntoViewRequester() }
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
-    LaunchedEffect(focused) {
-        if (focused) snapshotFlow { ime.getBottom(density) }.collectLatest {
-            if (it > 0) { repeat(2) { withFrameNanos { } }; bring.bringIntoView() }   // después de que la hoja se acomode
-        }
-    }
     val big = password && value.isNotEmpty()
-    Row(modifier.fillMaxWidth().bringIntoViewRequester(bring).height(48.dp).clip(shape).background(Nb.glass, shape)
+    Row(modifier.fillMaxWidth().inViewAboveKeyboard(focused).height(48.dp).clip(shape).background(Nb.glass, shape)
         .border(1.dp, if (focused) Nb.ink else Nb.glassLine, shape).padding(start = 15.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (icon != null) Icon(icon, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
         BasicTextField(value, onValueChange, singleLine = true, readOnly = readOnly,
             textStyle = TextStyle(fontFamily = UiFont, fontSize = if (big) 18.sp else 16.sp, lineHeight = 22.sp, color = Nb.ink, letterSpacing = if (big) 2.sp else 0.sp),
             cursorBrush = SolidColor(Nb.accent), visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, autoCorrectEnabled = false,
+            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, autoCorrectEnabled = prose,
                 imeAction = if (onGo != null) ImeAction.Go else ImeAction.Next),
             keyboardActions = KeyboardActions(onGo = { onGo?.invoke() }),
             modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -335,6 +334,40 @@ fun FormField(
                 }
             })
     }
+}
+
+/**
+ * Campo de varias líneas (`.area`): radio 22, relleno 12×16, texto de 15 y alto mínimo [minHeight]; crece con lo escrito. Lo
+ * demás, como [FormField].
+ */
+@Composable
+fun FormArea(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String = label, minHeight: Dp = 74.dp) {
+    val shape = RoundedCornerShape(22.dp)
+    var focused by remember { mutableStateOf(false) }
+    val style = NbType.body.copy(lineHeight = 22.5.sp, color = Nb.ink)
+    BasicTextField(value, onValueChange, textStyle = style, cursorBrush = SolidColor(Nb.accent),
+        modifier = modifier.fillMaxWidth().inViewAboveKeyboard(focused).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape).background(Nb.glass, shape)
+                .border(1.dp, if (focused) Nb.ink else Nb.glassLine, shape).padding(horizontal = 17.dp, vertical = 13.dp)) {
+                if (value.isEmpty()) Text(placeholder, style = style, color = Nb.muted)
+                inner()
+            }
+        })
+}
+
+/** Con el foco y el teclado abierto, lleva el campo a la vista dentro de lo que lo contiene. */
+@Composable
+private fun Modifier.inViewAboveKeyboard(focused: Boolean): Modifier {
+    val bring = remember { BringIntoViewRequester() }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(focused) {
+        if (focused) snapshotFlow { ime.getBottom(density) }.collectLatest {
+            if (it > 0) { repeat(2) { withFrameNanos { } }; bring.bringIntoView() }   // después de que la hoja se acomode
+        }
+    }
+    return bringIntoViewRequester(bring)
 }
 
 /** Insignia de calidad (`.q`): abajo-izquierda, 11 ExtraBold blanco sobre #140E12 al 72 %, radio 8, relleno 2×7. */

@@ -8,18 +8,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -28,9 +32,9 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,7 +48,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,17 @@ fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Mo
 @Composable
 fun SubpageHeader(title: String, onBack: () -> Unit, subtitle: String? = null, action: (@Composable () -> Unit)? = null) =
     app.nimbeat.ui.components.ScreenHeader(title, subtitle = subtitle, onBack = onBack, action = action)
+
+/**
+ * Una página con campos: con el teclado abierto termina justo encima de él, así que ni el final de la lista ni lo anclado abajo
+ * quedan tapados (`.withkb .scr`). El menú y el minirreproductor quedan detrás del teclado.
+ */
+@Composable
+internal fun KeyboardPage(content: @Composable BoxScope.() -> Unit) {
+    val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val space = if (keyboard > 0.dp) (LocalBottomSpace.current - keyboard).coerceAtLeast(16.dp) else LocalBottomSpace.current
+    CompositionLocalProvider(LocalBottomSpace provides space) { Box(Modifier.fillMaxSize().padding(bottom = keyboard), content = content) }
+}
 
 @Composable
 fun IconTap(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = Nb.text) {

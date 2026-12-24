@@ -58,6 +58,8 @@ import app.nimbeat.ui.components.SheetSurface
 import app.nimbeat.ui.components.Snackbar
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.selection.toggleable
+import app.nimbeat.ui.components.ToggleTrack
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -218,6 +220,19 @@ internal fun SheetOption(
     }
 }
 
+/** Interruptor dentro de una hoja (`.opt`), con su explicación; se toca la fila entera. */
+@Composable
+internal fun SheetSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit, description: String? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = NbType.optionTitle, color = Nb.ink)
+            if (description != null) Text(description, style = NbType.secondary)
+        }
+        ToggleTrack(checked)
+    }
+}
+
 /**
  * El contenido de una hoja larga (`.sheet.long`): ocupa siempre el alto máximo, [content] se desplaza y [footer] (`.sfoot`)
  * queda fijo abajo, con una línea arriba. Va solo, como único contenido de la hoja: el título es parte de [content], que
@@ -239,6 +254,24 @@ internal fun LongSheet(footer: @Composable ColumnScope.() -> Unit, state: LazyLi
         Column(Modifier.fillMaxWidth().padding(start = SHEET_SIDE, end = SHEET_SIDE, top = 12.dp, bottom = SHEET_BOTTOM + room.bottomInset),
             verticalArrangement = Arrangement.spacedBy(8.dp), content = footer)
     }
+}
+
+/**
+ * Una lista perezosa como único contenido de la hoja, sin pie: la hoja mide lo que ocupa [content] hasta el alto máximo y
+ * desde ahí se desplaza. Como en [LongSheet], el título es parte de [content]. Con un campo y `aboveKeyboard` se ve desde
+ * arriba, no desde el final.
+ */
+@Composable
+internal fun ListSheet(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    val room = LocalSheetRoom.current
+    val end = SHEET_BOTTOM + room.bottomInset
+    LazyColumn(Modifier.layout { measurable, constraints ->
+        val side = SHEET_SIDE.roundToPx()
+        val below = end.roundToPx()
+        val body = measurable.measure(Constraints(constraints.maxWidth + side * 2, constraints.maxWidth + side * 2, 0,
+            (room.tallest - SHEET_TOP).roundToPx().coerceAtLeast(below)))
+        layout(constraints.maxWidth, (body.height - below).coerceAtLeast(0)) { body.place(-side, 0) }
+    }.testTag("sheet-list"), state, PaddingValues(start = SHEET_SIDE, end = SHEET_SIDE, bottom = end), content = content)
 }
 
 /** Los rellenos de la hoja (SheetSurface): a los lados, abajo, y arriba el asa con su separación. */

@@ -443,6 +443,7 @@
         <item quantity="other">%1$s plays</item>
     </plurals>
     <string name="no_results">No results</string>
+    <string name="try_fewer_words">Try fewer words.</string>
     <string name="results">Results</string>
     <string name="you_downloaded">Downloaded music</string>
     <string name="you_offline_bytes">offline · %1$s</string>
@@ -901,6 +902,7 @@
     <string name="see_info">See info</string>
     <string name="pl_fuzzy">Found by similarity: check it\'s the right one.</string>
     <string name="pl_not_in_library">Not in your library</string>
+    <string name="pl_not_in_library_lower">not in your library</string>
     <string name="search_action">Search</string>
     <string name="play_next">Play next</string>
     <string name="remove_download">Remove download</string>
@@ -917,9 +919,8 @@
     <string name="search_your_library">Search your library</string>
     <string name="songs_title">Songs</string>
     <string name="albums_title">Albums</string>
-    <string name="pl_no_albums">No matching albums.</string>
     <string name="pl_no_liked">No songs in Liked yet.</string>
-    <string name="no_results_fewer_words">No results. Try fewer words.</string>
+    <string name="pl_liked_none">No songs in Liked yet</string>
     <string name="pl_pick_songs">Pick songs</string>
     <string name="pl_already_in">Already in the playlist</string>
     <string name="pl_liked_empty">Tap the heart in Now Playing to save a song here.</string>
@@ -981,7 +982,8 @@
     <string name="pl_no_changes">No new or removed songs on %1$s.</string>
     <string name="and_n_more">and %1$d more</string>
     <string name="pl_removed_in">Removed on %1$s</string>
-    <string name="pl_partial_page">%1$s\'s page only showed part of the playlist: there\'s no way to know which songs were removed.</string>
+    <string name="pl_partial_title">%1$s\'s page only showed part of the playlist</string>
+    <string name="pl_partial_body">There\'s no way to know which songs were removed.</string>
     <string name="pl_apply_x">Apply: +%1$d, −%2$d</string>
     <string name="pl_latest_first">\u0020· latest first</string>
     <plurals name="days_ago">
@@ -1110,7 +1112,6 @@
     <string name="lib_change_order">Change the order</string>
     <string name="lib_scan_browse">You can browse now: the tags fill in duration and quality.</string>
     <string name="downloaded">Downloaded</string>
-    <string name="to_queue">To queue</string>
     <string name="add_to_playlist">Add to playlist</string>
     <string name="lib_download_album">Download album</string>
     <string name="lib_no_copy_plays">No copy can play right now</string>
@@ -1119,7 +1120,7 @@
     <string name="lib_one_of_their_albums">Use one of their albums</string>
     <string name="lib_photo_from_phone">Choose a photo</string>
     <string name="lib_back_to_auto">Back to automatic</string>
-    <string name="lib_empty_folder">Empty folder.</string>
+    <string name="lib_empty_folder">Empty folder</string>
     <string name="lib_covers">Covers</string>
     <string name="lib_reading_tags">Reading tags</string>
     <string name="lib_scan_progress">%1$s: %2$d of %3$d</string>
@@ -1396,7 +1397,6 @@
     <string name="info_album_artist">Album artist</string>
     <string name="info_disc_track">Disc · track</string>
     <string name="info_duration">Duration</string>
-    <string name="info_quality">Quality</string>
     <string name="info_tidal_id">Tidal ID</string>
     <string name="info_not_in_lib">No (add it with +)</string>
     <string name="info_tags">Tags</string>
@@ -1471,7 +1471,7 @@
     <string name="cr_queue_quality">Quality of this queue</string>
     <string name="cr_which_copy">Which copy plays?</string>
     <string name="cr_plays">Playing</string>
-    <string name="cr_once">This is just for this time. To pin it in a playlist, tap the copy in the playlist.</string>
+    <string name="cr_once">This is just for this time. To pin it in a playlist, use the song\'s ⋮ there.</string>
     <string name="cr_play_quality">Play in top quality</string>
     <string name="cr_play_save">Play saving data</string>
     <string name="cr_play_device">Play what\'s on the phone first</string>
@@ -1504,11 +1504,9 @@
     <string name="dp_results_body">They also go at the end of the Diagnostics report.</string>
     <string name="dp_last_body">\"%1$s\": the app closed while it was playing. If it closed by itself, that method doesn\'t work on this phone; note it in the report.</string>
     <!-- DownloadUi.kt (E9) -->
-    <string name="dl_original">The original</string>
     <string name="dl_calculating">Calculating…</string>
     <string name="dl_nothing_left">Nothing left to download.</string>
     <string name="dl_size_approx">The size is approximate: the exact one is known when converting.</string>
-    <string name="dl_convert_too">Also switch the downloaded ones to this quality</string>
     <string name="dl_other_quality">They\'re in another quality. While they\'re redone, the existing one keeps playing.</string>
     <string name="dl_already_x">\u0020· %1$d already on the phone</string>
     <string name="dl_convert_x">Also switch %1$s to %2$s</string>

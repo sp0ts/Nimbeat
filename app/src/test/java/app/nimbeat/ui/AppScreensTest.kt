@@ -15,7 +15,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollToIndex
@@ -24,7 +23,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -882,10 +880,10 @@ class AppScreensTest {
         shot("66-cola-solo-telefono")
         longPress("Un Millón de Años Luz", "Elegir otra copia de Un Millón de Años Luz")
         tap("Elegir otra copia de Un Millón de Años Luz")
-        see("¿Qué copia suena?")
+        see("¿QUÉ COPIA SUENA?")
         seeSome("no puede sonar ahora")
         shot("67-cola-elegir-copia")
-        tap("Cerrar")
+        back()   // la hoja no lleva botón de cerrar: se cierra con Atrás o tocando fuera
 
         // La playlist: su regla y una copia fijada.
         tab("Biblioteca")
@@ -2039,7 +2037,7 @@ class AppScreensTest {
     }
 
     /**
-     * Calidades de descarga (D-148): el diálogo al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
+     * Calidades de descarga (D-148): la hoja al descargar un álbum (con el tamaño de cada calidad), Ajustes › Descargas
      * (la calidad por defecto, lo descargado por calidad y "Convertir lo descargado") y la línea de la playlist.
      */
     @Test fun downloadQualityScreens() {

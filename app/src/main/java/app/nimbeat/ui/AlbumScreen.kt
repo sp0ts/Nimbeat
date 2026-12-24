@@ -27,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,7 +82,6 @@ internal fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack:
     val offline by remember { library.dao.offlineTrackIds() }.collectAsState(emptyList())
     val artist by produceState<ArtistRef?>(null, id, loadedSongs?.size) { value = withContext(Dispatchers.IO) { library.dao.albumArtist(id) } }
     val downloads by library.downloads.state.collectAsState()
-    var downloadAsk by remember { mutableStateOf(false) }
     val online = rememberOnline()
     val album = loaded?.value
     val songs = loadedSongs.orEmpty()
@@ -107,14 +105,15 @@ internal fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack:
         SheetOption(str(R.string.lib_play_modes), {
             sheets.show { PlayModesSheet { mode -> sheets.close(); actions.playWith(ids, 0, false, CopyPolicy(), emptyMap(), mode) } }
         }, trailing = LineIcons.Chevron)
-        if (cloudIds.isNotEmpty()) SheetOption(str(R.string.lib_download_album), { sheets.close(); downloadAsk = true })
+        if (cloudIds.isNotEmpty()) SheetOption(str(R.string.lib_download_album), {
+            sheets.show { DownloadSheet(library, str(R.string.lib_download_album), cloudIds, library.downloadQuality) }
+        })
         else if (looks.orEmpty().values.any { l -> l.copies.any { it.kind == SourceKind.LOCAL } }) SheetOption(str(R.string.menu_on_device), null)
         val saved = cloudIds.filter { it in offline }
         if (saved.isNotEmpty()) SheetOption(str(R.string.remove_download), { sheets.close(); actions.download(saved, false) })
         SheetOption(str(R.string.menu_info_copies), ::openCopies)
     }
 
-    if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudIds, library.downloadQuality, onClose = { downloadAsk = false })
     val loading = loaded == null || loadedSongs == null
     // El esqueleto usa otra posición: con la guardada, tan corto, la recortaría y al volver con Atrás la lista quedaría arriba (D-134).
     val state = rememberLazyListState()

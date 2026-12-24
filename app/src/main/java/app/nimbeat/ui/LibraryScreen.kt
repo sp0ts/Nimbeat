@@ -1,7 +1,5 @@
 package app.nimbeat.ui
 
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import app.nimbeat.R
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -10,30 +8,16 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.LruCache
 import androidx.compose.foundation.Image
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -41,25 +25,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,25 +44,29 @@ import app.nimbeat.library.Library
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.SongRow
 import app.nimbeat.library.db.SourceKind
-import app.nimbeat.library.db.TrackEntity
-import app.nimbeat.library.scan.ScanState
-import app.nimbeat.player.Player
 import app.nimbeat.ui.components.GroupDivider
-import app.nimbeat.ui.components.GlassGroup
-import app.nimbeat.ui.components.QualityBadge
-import app.nimbeat.ui.components.RadioRow
 import app.nimbeat.ui.components.RowIcon
-import app.nimbeat.ui.components.SegmentedPill
 import app.nimbeat.ui.components.SmallButton
-import app.nimbeat.ui.components.StatusLine
-import app.nimbeat.ui.components.Toggle
-import app.nimbeat.ui.components.CopyDots
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.nimbeat.ui.components.EmptyState
+import app.nimbeat.ui.components.ListRow
+import app.nimbeat.ui.components.ScreenHeader
+import app.nimbeat.ui.components.glassSlice
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 /** Páginas de la pestaña Biblioteca (D-121). */
 sealed interface Page {
@@ -201,9 +182,6 @@ internal fun childFolders(all: List<app.nimbeat.library.db.FolderCount>, path: S
     return out.entries.map { it.key to it.value }.sortedBy { it.first.lowercase(Locale.ROOT) }
 }
 
-@Composable
-private fun NoneText(text: String) = Text(text, fontSize = 13.sp, color = Nb.muted, modifier = Modifier.padding(vertical = 4.dp))
-
 /** Conexión a internet, para el aviso "sin conexión" (3b). */
 @Composable
 internal fun rememberOnline(): Boolean {
@@ -233,96 +211,77 @@ internal fun albumQuality(a: AlbumRow): Quality? {
     return audio?.badge(cover = true)
 }
 
-@Composable
-private fun FolderLine(name: String, detail: String, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(LineIcons.Folder, null, tint = color, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name.ifEmpty { "/" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = Nb.muted, fontSize = 12.sp)
-        }
-        Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
-    }
-}
-
-/** Una canción de una lista, con su menú ⋮. */
-@Composable
-internal fun SongLine(s: SongRow, showAlbum: Boolean, actions: SongActions, artPath: String? = null, copyColors: List<Color> = emptyList(), onClick: () -> Unit) {
-    val library = LocalTidalLibrary.current
-    val q = if (s.tidalOnly && library != null) {
-        val audio by remember(library, s.id) { library.tidalSongAudio(s.id) }.collectAsState(null)
-        // Con portada el formato va aparte: aquí solo la calidad, para no repetirlo.
-        audio?.badge(cover = artPath != null)
-    } else if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
-    val sub = if (artPath != null) listOf(s.artist, listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" "))
-        .filter { it.isNotBlank() }.joinToString(" · ") else if (showAlbum) "${s.artist} · ${s.album}" else s.artist
-    SongLineView(id = s.id, title = s.title, sub = sub, quality = q, available = s.available, durationMs = s.durationMs,
-        actions = actions, onClick = onClick, mqa = s.mqa, artPath = artPath, copyColors = copyColors)
-}
-
-/** Variante para listas que solo tienen la canción (carpetas). */
-@Composable
-internal fun TrackLine(t: TrackEntity, actions: SongActions, onClick: () -> Unit) = SongLineView(
-    id = t.id, title = t.title, sub = "${t.artist} · ${t.album}", quality = null, available = true,
-    durationMs = t.durationMs, actions = actions, onClick = onClick,
-)
-
-@Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun SongLineView(
-    id: Long, title: String, sub: String, quality: Quality?, available: Boolean, durationMs: Long, actions: SongActions, onClick: () -> Unit,
-    mqa: Boolean = false, artPath: String? = null, copyColors: List<Color> = emptyList(),
-) {
-    // Mantener presionada: los metadatos de la canción (D-144).
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClickLabel = str(R.string.see_info), onLongClick = { actions.info(id) })
-        .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (artPath != null) {
-            ArtImage(artPath, Modifier.size(44.dp), corner = 10.dp)
-            Spacer(Modifier.width(8.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = if (artPath != null) FontWeight.Bold else FontWeight.Normal,
-                color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = Nb.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (artPath == null) {
-            if (quality != null) SongQuality(quality, mqa)
-            if (!available) SourceDot(cloud = true, size = 6.dp)
-            if (durationMs > 0) Text(Player.time(durationMs / 1000.0), fontFamily = Mono, color = Nb.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
-        } else if (copyColors.isNotEmpty()) {
-            CopyDots(copyColors)
-            Spacer(Modifier.width(8.dp))
-        }
-        IconTap(LineIcons.More, str(R.string.more_options_x, title), { actions.menu(id) }, tint = Nb.muted)
-    }
-}
-
 // ---------------------------------------------------------------- páginas
 
+/** Las canciones de una carpeta, en su orden, y sus álbumes (la portada y las fuentes de cada una). */
+private class FolderSongs(val rows: List<SongRow>, val albums: Map<Long, AlbumRow>)
+
+/** De a 900: las versiones viejas de Android no aceptan más de 999 valores en una consulta. */
+private fun <T> inParts(ids: List<Long>, read: (List<Long>) -> Flow<List<T>>): Flow<List<T>> =
+    if (ids.isEmpty()) flowOf(emptyList()) else combine(ids.chunked(900).map(read)) { parts -> parts.flatMap { it } }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun folderSongs(library: Library, source: Long, path: String): Flow<FolderSongs> =
+    library.dao.folderTracks(source, path).flatMapLatest { tracks ->
+        combine(inParts(tracks.map { it.id }, library.dao::songRows), inParts(tracks.map { it.albumId }.distinct(), library.dao::albumsByIds)) { rows, albums ->
+            val byId = rows.associateBy { it.id }
+            FolderSongs(tracks.mapNotNull { byId[it.id] }, albums.associateBy { it.id })
+        }
+    }.flowOn(Dispatchers.IO)
+
+/** Una carpeta de una fuente: sus subcarpetas en un grupo y sus canciones con la fila de Library. */
 @Composable
 private fun FolderPage(library: Library, page: Page.Folder, actions: SongActions, onBack: () -> Unit) {
-    val folders by remember(page.sourceId) { library.dao.folders(page.sourceId) }.collectAsState(emptyList())
-    val tracks by remember(page) { library.dao.folderTracks(page.sourceId, page.path) }.collectAsState(emptyList())
-    val children = remember(folders, page.path) { childFolders(folders, page.path) }
-    val ids = tracks.map { it.id }
-    LazyColumn(contentPadding = screenPadding(), modifier = Modifier.fillMaxSize()) {
-        item { SubpageHeader(page.title.ifEmpty { "/" }, onBack, subtitle = page.path.ifEmpty { null }) }
-        items(children.size) { i ->
-            val (path, files) = children[i]
-            FolderLine(path.substringAfterLast('/'), pluralStringResource(R.plurals.files, files, thousands(files)), color = Nb.phone) {
-                actions.open(Page.Folder(page.sourceId, path, path.substringAfterLast('/')))
+    val folders by remember(page.sourceId) { library.dao.folders(page.sourceId) }.collectAsState(null)
+    val songs by remember(page) { folderSongs(library, page.sourceId, page.path) }.collectAsState(null)
+    val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
+    val children = remember(folders, page.path) { childFolders(folders.orEmpty(), page.path) }
+    val colorsOf = albumCopyColors(library)
+    // En la raíz van el nombre de la fuente y su cuenta o carpeta, como en la pestaña Folders; más adentro, la ruta.
+    val source = if (page.path.isEmpty()) sources.firstOrNull { it.id == page.sourceId } else null
+    val list = songs
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+        item(key = "head") {
+            ScreenHeader(source?.let(::sourceName) ?: page.title.ifEmpty { "/" }, onBack = onBack, subtitle = page.path.ifEmpty { source?.let(::sourceDetail) })
+        }
+        if (folders == null || list == null) {
+            item(key = "loading") { SkeletonRows(6, label = str(R.string.loading)) }
+            return@LazyColumn
+        }
+        itemsIndexed(children, key = { _, c -> "f:" + c.first }) { i, (path, files) ->
+            val name = path.substringAfterLast('/')
+            FolderLine(name, qty(R.plurals.files, files, thousands(files)), first = i == 0, last = i == children.lastIndex) {
+                actions.open(Page.Folder(page.sourceId, path, name))
             }
         }
-        if (tracks.isNotEmpty()) item {
-            Actions {
-                TextAction(str(R.string.play), { actions.play(ids, 0, false) })
-                TextAction(str(R.string.shuffle), { actions.play(ids, 0, true) })
-                TextAction(str(R.string.to_queue), { actions.addToQueue(ids) })
+        val rows = list.rows
+        if (rows.isNotEmpty()) item(key = "actions") {
+            val ids = rows.map { it.id }
+            Row(Modifier.padding(top = if (children.isEmpty()) 0.dp else 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallButton(str(R.string.play), { actions.play(ids, 0, false) }, icon = TransportIcons.Play, iconSize = 16.dp)
+                SmallButton(str(R.string.shuffle), { actions.play(ids, 0, true) }, icon = LineIcons.Shuffle, filled = false, iconSize = 16.dp)
+                val add = str(R.string.add_to_queue)
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Nb.glass).border(1.dp, Nb.glassLine, CircleShape)
+                    .clickable(role = Role.Button) { actions.addToQueue(ids) }.semantics { contentDescription = add }, contentAlignment = Alignment.Center) {
+                    Icon(LineIcons.Plus, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+                }
             }
         }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t -> TrackLine(t, actions) { actions.play(ids, i, false) } }
-        if (children.isEmpty() && tracks.isEmpty()) item { NoneText(str(R.string.lib_empty_folder)) }
+        itemsIndexed(rows, key = { _, s -> s.id }) { i, s ->
+            val album = list.albums[s.albumId]
+            LibrarySongRow(s, album?.artPath, album?.let(colorsOf).orEmpty(), actions, Modifier) { actions.play(rows.map { it.id }, i, false) }
+        }
+        if (children.isEmpty() && rows.isEmpty()) item(key = "empty") { EmptyState(str(R.string.lib_empty_folder), icon = LineIcons.Folder) }
+    }
+}
+
+/** Una subcarpeta con cuántos archivos tiene dentro. Pueden ser miles: cada una dibuja su tramo del grupo. */
+@Composable
+private fun FolderLine(name: String, detail: String, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    Column(Modifier.glassSlice(first, last).padding(start = 13.dp, end = 13.dp, top = if (first) 3.dp else 0.dp, bottom = if (last) 3.dp else 0.dp)) {
+        if (!first) GroupDivider()
+        ListRow(name.ifEmpty { "/" }, secondary = detail, leading = { RowIcon(LineIcons.Folder, iconSize = 18.dp) },
+            trailing = { Icon(LineIcons.Chevron, null, tint = Nb.muted, modifier = Modifier.size(18.dp)) }, onClick = onClick)
     }
 }
 
