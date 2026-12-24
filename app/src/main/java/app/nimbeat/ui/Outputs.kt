@@ -254,7 +254,7 @@ private fun equalizerNow(dsp: Eq.Settings): String {
 }
 
 /** Los ajustes guardados de un DAC en una línea: el volumen y el DSD solo cuentan en los modos que los usan. */
-private fun dacSummary(p: Player.Profile): String = listOfNotNull(
+internal fun dacSummary(p: Player.Profile): String = listOfNotNull(
     p.output.label,
     if (p.output == Player.Output.EXCLUSIVE || p.output == Player.Output.AUTO) str(when (p.volumeMode) {
         Player.VolumeMode.AUTO -> R.string.out_vol_auto

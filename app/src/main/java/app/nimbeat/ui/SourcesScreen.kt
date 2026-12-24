@@ -108,7 +108,7 @@ internal fun sourceKindLine(s: SourceRow): String {
 }
 
 /** El avance de lo que se está leyendo, de 0 a 1; null si todavía no se sabe cuánto es. Tidal cuenta por partes: no da un total. */
-private fun progressOf(s: SourceRow, scan: ScanState?): Float? =
+internal fun progressOf(s: SourceRow, scan: ScanState?): Float? =
     if (s.kind != SourceKind.TIDAL && scan?.phase == ScanState.Phase.READING && scan.total > 0) scan.done.toFloat() / scan.total else null
 
 /** El mismo avance en porcentaje, sin redondear hacia arriba, como en Inicio y en Library: 100 es que terminó. */
@@ -356,7 +356,7 @@ internal fun UpdatingBanner(running: List<SourceRow>, names: Map<Long, String>, 
 }
 
 /** Por dónde va lo que se está leyendo. */
-private fun scanText(s: SourceRow, scan: ScanState): String = when {
+internal fun scanText(s: SourceRow, scan: ScanState): String = when {
     // Tidal va por partes y cada una dice cuál es: «albums», «playlist Viaje».
     s.kind == SourceKind.TIDAL -> scan.detail.removePrefix("Tidal: ").replaceFirstChar { it.uppercase() } +
         (if (scan.total > 0 && scan.done > 0) " · ${thousands(scan.done)} / ${thousands(scan.total)}" else "")
@@ -368,7 +368,7 @@ private fun scanText(s: SourceRow, scan: ScanState): String = when {
 
 /** La conexión con Dropbox en curso: esperando al navegador, conectando o lo que falló. */
 @Composable
-private fun DropboxLogin(login: DropboxConnector.State, onReset: () -> Unit) = when (login) {
+internal fun DropboxLogin(login: DropboxConnector.State, onReset: () -> Unit) = when (login) {
     DropboxConnector.State.Waiting -> Banner(str(R.string.sources_dropbox_waiting), tone = BannerTone.Ok, icon = LineIcons.Cloud,
         actionLabel = str(R.string.cancel), onAction = onReset)
     DropboxConnector.State.Working -> Banner(str(R.string.sources_dropbox_connecting), tone = BannerTone.Ok, icon = LineIcons.Refresh)
@@ -378,7 +378,7 @@ private fun DropboxLogin(login: DropboxConnector.State, onReset: () -> Unit) = w
 
 /** La hoja «Add a source»: qué se puede conectar. Tidal no sale si ya está conectado. */
 @Composable
-private fun AddSourceSheet(tidal: TidalState, onPhone: () -> Unit, onDropbox: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+internal fun AddSourceSheet(tidal: TidalState, onPhone: () -> Unit, onDropbox: () -> Unit, onOpen: (SettingsPage) -> Unit) {
     SheetTitle(str(R.string.sources_add))
     SheetText(str(R.string.sources_add_intro))
     AddSourceRow(LineIcons.Phone, str(R.string.sources_kind_phone), str(R.string.sources_add_phone_short), onPhone)
@@ -561,7 +561,7 @@ private fun CoverSheet(library: Library, s: SourceRow) {
 }
 
 /** Cuenta y carpeta de la fuente; la raíz de Dropbox no tiene nombre propio. */
-private fun locationOf(s: SourceRow): String = sourceDetail(s).let { if (s.kind == SourceKind.DROPBOX && s.root.isEmpty()) listOf(it, "/").filter { p -> p.isNotBlank() }.joinToString(" · ") else it }
+internal fun locationOf(s: SourceRow): String = sourceDetail(s).let { if (s.kind == SourceKind.DROPBOX && s.root.isEmpty()) listOf(it, "/").filter { p -> p.isNotBlank() }.joinToString(" · ") else it }
 
 /** Dónde está la fuente, entero (en la fila puede quedar cortado) y con qué usuario entra. */
 @Composable

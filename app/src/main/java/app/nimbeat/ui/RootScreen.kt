@@ -358,15 +358,17 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             Nb.player = colors?.third
         }
     }
-    // Asistente de primer inicio (D-154): solo sin fuentes y sin haberlo terminado. Quien actualiza con fuentes ya
-    // configuradas no lo ve.
+    // Asistente de primer inicio (D-154): la primera vez, sin fuentes; si la app se cerró a mitad, para retomarlo. Quien lo
+    // saltó va a Inicio, que ofrece seguir, y quien actualiza con fuentes ya configuradas no lo ve. Al volver a crearse la
+    // pantalla (p. ej., por cambiar el idioma) sigue como estaba.
     LaunchedEffect(Unit) {
-        if (ui.setupDone) return@LaunchedEffect
+        if (ui.setupDone || ui.setupOpen || ui.setupSkipped) return@LaunchedEffect
+        if (ui.setupStep > 0) return@LaunchedEffect ui.openSetup(resume = true)
         val none = withContext(Dispatchers.IO) { library.dao.sourceRows().first().isEmpty() }
-        if (none) ui.openSetup() else if (ui.setupStep == 0) ui.finishSetup()
+        if (none) ui.openSetup() else ui.finishSetup()
     }
     if (ui.setupOpen) {
-        SetupWizard(library, player, ui, onAddSources = { ui.hideSetup(); nav.openSettings(SettingsPage.Sources) })
+        SetupWizard(library, player, ui, sheets)
         return
     }
     CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui), LocalTidalLibrary provides library, LocalSheets provides sheets) {

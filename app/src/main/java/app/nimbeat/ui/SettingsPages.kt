@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.BuildConfig
@@ -312,9 +313,9 @@ internal fun AppearancePage(ui: UiSettings, onBack: () -> Unit) {
     }
 }
 
-/** Un color de reposo (`.card.col`): círculo de 36 y nombre. El elegido lleva un contorno de 2 a 1 de distancia. */
+/** Un color de reposo (`.card.col`): círculo de [dot] y nombre. El elegido lleva un contorno de 2 a 1 de distancia. */
 @Composable
-private fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, dot: Dp = 36.dp, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     val ink = Nb.ink
     val outline = if (!selected) Modifier else Modifier.drawBehind {
@@ -326,29 +327,30 @@ private fun PaletteSwatch(p: Palette, selected: Boolean, modifier: Modifier, onC
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 9.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(36.dp).background(p.accent, CircleShape).border(1.dp, Nb.line, CircleShape))
+        Box(Modifier.size(dot).background(p.accent, CircleShape).border(1.dp, Nb.line, CircleShape))
         FitText(p.name, 13.sp, Nb.ink, FontWeight.Bold, min = 10.sp)
     }
 }
 
+/** El idioma de la interfaz: [spoken] es el que se ve; [value] dice además si sigue al sistema; [open] abre la hoja para elegirlo. */
+internal class AppLanguage(val spoken: String, val value: String, val open: () -> Unit)
+
 /**
  * Idioma de la interfaz (E9, D-152): en Android 13 o superior, el idioma por app del sistema (Sistema, English,
- * Español); Android lo guarda y reabre la pantalla. En versiones anteriores, Nimbeat sigue el idioma del teléfono.
+ * Español); Android lo guarda y reabre la pantalla. En versiones anteriores, Nimbeat sigue el idioma del teléfono y la hoja
+ * lo explica.
  */
 @Composable
-private fun LanguageRow() {
+internal fun appLanguage(): AppLanguage {
     val title = str(R.string.language_title)
-    if (Build.VERSION.SDK_INT < 33) {
-        SettingRow(title, str(R.string.language_follows_phone), first = true, onClick = null)
-        return
-    }
-    val context = LocalContext.current
+    val spoken = if (UiText.locale.language == "es") "Español" else "English"
     val sheets = LocalSheets.current
+    if (Build.VERSION.SDK_INT < 33) return AppLanguage(spoken, spoken) { sheets.show { InfoSheet(title, str(R.string.language_follows_phone)) } }
+    val context = LocalContext.current
     val lm = remember { context.getSystemService(LocaleManager::class.java) }
     val tags = listOf("", "en", "es")
     var current by remember { mutableStateOf(lm.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()) }
-    val spoken = if (UiText.locale.language == "es") "Español" else "English"
-    SettingRow(title, if (current.isEmpty()) str(R.string.group_appearance_sub, str(R.string.language_system), spoken) else spoken, first = true) {
+    return AppLanguage(spoken, if (current.isEmpty()) str(R.string.group_appearance_sub, str(R.string.language_system), spoken) else spoken) {
         sheets.show {
             ChoiceSheet(title, listOf(Choice(str(R.string.language_system), str(R.string.system_follows)), Choice("English"), Choice("Español")),
                 tags.indexOf(current).coerceAtLeast(0)) { i ->
@@ -357,6 +359,14 @@ private fun LanguageRow() {
             }
         }
     }
+}
+
+/** La fila del idioma en Ajustes. Antes de Android 13 solo informa. */
+@Composable
+private fun LanguageRow() {
+    val title = str(R.string.language_title)
+    if (Build.VERSION.SDK_INT < 33) SettingRow(title, str(R.string.language_follows_phone), first = true, onClick = null)
+    else appLanguage().let { SettingRow(title, it.value, first = true, onClick = it.open) }
 }
 
 // ---------------------------------------------------------------- Advanced

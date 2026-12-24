@@ -154,8 +154,8 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
 
 /** Contenedor de 36 × 36 radio 12 con fondo `chip` para el ícono de una fila (`.ico`). */
 @Composable
-fun RowIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Nb.ink, label: String? = null, iconSize: Dp = 20.dp) {
-    Box(modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Nb.chip),
+fun RowIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = Nb.ink, label: String? = null, iconSize: Dp = 20.dp, background: Color = Nb.chip) {
+    Box(modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(background),
         contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(iconSize))
     }

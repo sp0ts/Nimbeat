@@ -390,12 +390,12 @@ internal fun cloudLabels(circles: List<CloudCircle>, measure: (String) -> Pair<F
 /**
  * La nube de fuentes (`cloud()`): los círculos se mezclan donde se cruzan. Las de [failed] van punteadas; los nombres,
  * desde 200 dp de ancho. Con [progress] (de 0 a 1), un arco alrededor de lo que se está actualizando. [large] es la de
- * Sources: deja lugar para esos arcos y, con una o dos fuentes, las centra.
+ * Sources: deja lugar para esos arcos y, con una o dos fuentes, las centra. [grow] es el tamaño (1, entero) de lo que está apareciendo.
  */
 @Composable
 internal fun SourceCloud(
     sorted: List<SourceRow>, modifier: Modifier, failed: Set<Long> = emptySet(), progress: Map<Long, Float> = emptyMap(), large: Boolean = false,
-    name: (SourceRow) -> String = { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name },
+    grow: Map<Long, Float> = emptyMap(), name: (SourceRow) -> String = { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name },
 ) {
     val circles = remember(sorted, large) {
         cloudCircles(sorted.sortedByDescending { it.files }, name).let { if (large) fitCloud(it, RING, center = it.size <= 2) else it }
@@ -415,7 +415,7 @@ internal fun SourceCloud(
             val color = c.source?.let(Nb::sourceColor) ?: others
             if (c.source?.id in failed) drawCircle(ink.copy(alpha = .6f), c.r * k, center,
                 style = Stroke(2f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * k, 5f * k))))
-            else drawCircle(color.copy(alpha = if (dark) 0.42f else 0.5f), c.r * k, center,
+            else drawCircle(color.copy(alpha = if (dark) 0.42f else 0.5f), c.r * k * (grow[c.source?.id] ?: 1f), center,
                 blendMode = if (dark) BlendMode.Screen else BlendMode.Multiply)
             progress[c.source?.id]?.let { done ->
                 val r = (c.r + 6f) * k

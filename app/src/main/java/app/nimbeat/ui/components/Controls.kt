@@ -151,6 +151,7 @@ fun TextLink(
 fun Chip(
     label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit = {}, count: String? = null,
     dotColor: Color? = null, icon: ImageVector? = null, dashed: Boolean = false, enabled: Boolean = true, trailing: ImageVector? = null,
+    iconSize: Dp = 16.dp, gap: Dp = 6.dp,
 ) {
     val shape = RoundedCornerShape(20.dp)
     val bg = if (selected) Nb.primary else if (dashed) Color.Transparent else Nb.glass
@@ -167,14 +168,14 @@ fun Chip(
         modifier.heightIn(min = 40.dp).clip(shape).background(bg, shape).then(border)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }.padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         // Con borde discontinuo el punto también lo es (`.chip.off .dot`): la fuente no está respondiendo.
         if (dotColor != null) Box(Modifier.size(9.dp).then(if (dashed) Modifier.drawBehind {
             drawCircle(color = fg, radius = (size.minDimension - 1.5.dp.toPx()) / 2, style = Stroke(
                 width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5.dp.toPx(), 2.dp.toPx()))))
         } else Modifier.background(dotColor, CircleShape)))
-        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(16.dp))
+        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(iconSize))
         Text(label, style = NbType.chip, color = fg, maxLines = 1, softWrap = false)
         if (count != null) Text(count, style = NbType.chip.copy(fontWeight = FontWeight.Medium), color = fg.copy(alpha = .8f), maxLines = 1)
         if (trailing != null) Icon(trailing, null, tint = fg, modifier = Modifier.size(14.dp))

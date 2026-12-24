@@ -35,8 +35,8 @@ android {
         applicationId = "app.nimbeat"   // D-04
         minSdk = 28
         targetSdk = 36
-        versionCode = 57
-        versionName = "0.1.0-dev57"
+        versionCode = 58
+        versionName = "0.1.0-dev58"
         buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropboxAppKey\"")
         tidalKeys.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"

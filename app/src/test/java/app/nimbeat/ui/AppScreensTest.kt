@@ -1589,7 +1589,7 @@ class AppScreensTest {
         }
         compose.runOnUiThread { player.localOutputs += Player.LocalOutput("usb:qa", Player.LocalKind.USB, "FiiO Q11", 9, true) }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
-        see("All your music. One library.")
+        see("All your music.\nOne library.")
         shot("80-asistente-bienvenida")
         snapBoth("w0")
         tap("Get started")
@@ -1612,9 +1612,11 @@ class AppScreensTest {
         shot("83-asistente-sonido")
         snapBoth("w3")
         tap("Skip")
+        see("Skip setup?")
+        tap("Skip for now")
         see("Finish setting up")
         shot("w-resume")
-        tap("Continue")
+        tap("Continue setup")
         see("Where do you listen?")
         tap("Continue")
         see("Make it yours")
@@ -1623,7 +1625,7 @@ class AppScreensTest {
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         snapBoth("w4")
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
-        tap("Continue")
+        tap("See summary")
         see("You're all set")
         shot("85-asistente-resumen")
         snapBoth("w5")
@@ -1645,6 +1647,129 @@ class AppScreensTest {
         seeSome("Nothing playing")
         shot("86-menu-en-ingles")
         ui.changeThemeMode(ThemeMode.SYSTEM)
+    }
+
+    private fun seenDesc(label: String) =
+        compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** D-276: «Skip» dice qué queda puesto y deja la tarjeta en Inicio, también al volver a abrir la app; «Not now» la quita. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupSkippedWaitsInHome() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        see("Get started")
+        // Sin DAC: el perfil sugerido es Essential, y saltar desde la bienvenida lo deja puesto con su ReplayGain.
+        assertEquals(null, ui.profile)
+        tap("I'll set it up later")
+        see("Finish setting up")
+        assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
+        assertEquals(Player.RgMode.ALBUM, player.rgMode)
+        seeSome("0 of 4 steps done")
+        // Al abrir la app otra vez sigue en Inicio, no en el asistente.
+        compose.runOnUiThread { ui = UiSettings(compose.activity) }
+        see("Finish setting up")
+        assertEquals(false, ui.setupOpen)
+        tap("Continue setup")
+        see("How do you like to listen?")
+        tap("Continue")
+        see("Where is your music?")
+        tap("Skip")
+        seeSome("Essential profile")
+        tap("Keep going")
+        see("Where is your music?")
+        tap("Skip")
+        tap("Skip for now")
+        seeSome("1 of 4 steps done")
+        tap("Not now")
+        seeSome("You can run setup again")
+        assertEquals(true, ui.setupDone)
+        assertEquals(0, compose.onAllNodesWithText("Finish setting up").fetchSemanticsNodes().size)
+    }
+
+    /** D-154: cerrada la app a mitad, al abrirla pregunta si seguir en el paso guardado; «Start over» no borra lo elegido. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupClosedMidwayComesBack() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        UiSettings(compose.activity).apply { openSetup(); chooseProfile(ListenerProfile.AUDIOPHILE, player, this); changeSetupStep(3) }
+        var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
+        compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
+        see("Welcome back")
+        see("You stopped at Sound, step 3 of 4. Everything you chose is saved.")
+        tap("Continue setup")
+        see("Where do you listen?")
+        compose.runOnUiThread { ui = UiSettings(compose.activity) }
+        see("Welcome back")
+        tap("Start over")
+        see("Get started")
+        assertEquals(ListenerProfile.AUDIOPHILE, ui.profile)
+        assertEquals(0, ui.setupStep)
+    }
+
+    /** D-276: conectar una fuente se hace dentro del asistente y Atrás vuelve al paso de Fuentes, no a Ajustes. */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupConnectsSourcesAndReturns() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { changeSetupStep(2); openSetup() }
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("Where is your music?")
+        see("Continue without music")
+        for ((row, page) in listOf("Your server" to "Connect a server", "Network folder" to "Network folder", "Tidal" to "Tidal")) {
+            tap(row)
+            see(page)
+            compose.waitUntil(15000) { compose.onAllNodesWithText("Where is your music?").fetchSemanticsNodes().isEmpty() }
+            back()
+            see("Where is your music?")
+            assertEquals(2, ui.setupStep)
+        }
+        tap("Dropbox")
+        see("Connect Dropbox")
+        back()
+        see("Where is your music?")
+        // Lo que ya está conectado se ve con sus canciones, y el botón deja de decir «sin música».
+        val context = compose.activity
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Ana · /Musica", root = "/Musica", account = "a"))
+            Scanner(library.db, ArtStore(context)).scan(id, Fake(mapOf("01.flac" to flac("TITLE=Uno"), "02.flac" to flac("TITLE=Dos")))) {}
+        }
+        see("2 songs from 1 source")
+        see("Continue")
+        seenDesc("Added")
+        back()
+        see("How do you like to listen?")
+    }
+
+    /**
+     * «Run setup again» con la app ya configurada: parte de lo que hay, sin cambiarlo por abrirlo, y muestra los valores de
+     * verdad del DAC (antes, el volumen automático se veía como «Software» y el DSD automático, como «PCM»).
+     */
+    @Config(qualifiers = "en-w360dp-h760dp-xxhdpi")
+    @Test fun setupAgainKeepsWhatIsSet() {
+        val library = Library(compose.activity, "clave", MemoryCredentials())
+        val player = Player(compose.activity)
+        compose.runOnUiThread { player.localOutputs += Player.LocalOutput("usb:qa", Player.LocalKind.USB, "FiiO Q11", 9, true) }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        player.changeReplayGain(Player.RgMode.AUTO)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        see("Welcome to Nimbeat")
+        compose.runOnUiThread { ui.openSetup() }
+        seeSome("Set up again")
+        assertEquals(0, compose.onAllNodesWithText("Skip").fetchSemanticsNodes().size)
+        tap("Continue"); see("Where is your music?")
+        tap("Continue without music"); see("Where do you listen?")
+        // Nunca eligió perfil: abrir y avanzar no le pone uno ni le cambia el ReplayGain.
+        assertEquals(null, ui.profile)
+        assertEquals(Player.RgMode.AUTO, player.rgMode)
+        assertEquals(Player.Output.AUTO, player.output)
+        assertEquals("Automatic elegido en USB, volumen, DSD y ReplayGain", 4,
+            compose.onAllNodes(hasText("Automatic") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().size)
+        back(); back(); back()
+        seeSome("already saved")
+        assertEquals(false, ui.setupOpen)
+        assertEquals(true, ui.setupDone)
     }
 
     /** D-151: el modo claro de verdad, en las pantallas principales. */

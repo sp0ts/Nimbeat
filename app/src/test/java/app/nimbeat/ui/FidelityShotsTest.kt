@@ -2912,8 +2912,153 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /**
+     * El asistente de primer inicio (paso 12): sus seis pantallas sin fuentes y con ellas, con y sin DAC USB, en Audiophile y
+     * Essential, saltarlo, retomarlo, repetirlo, y los estados de cada fuente. Con [low], solo lo que cambia en una pantalla
+     * baja o ancha.
+     */
+    private fun captureSetup(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val player = Player(compose.activity)
+        seedOutputs(player)
+        val q11 = Player.LocalOutput("usb:fixture:q11", Player.LocalKind.USB, "FiiO Q11", 9, true)
+        val ui = UiSettings(compose.activity).apply { changeThemeMode(mode); selectLibrary(0) }
+        var library by androidx.compose.runtime.mutableStateOf(Library(compose.activity, "clave", MemoryCredentials(),
+            tidalKeys = app.nimbeat.library.tidal.TidalKeys("fidelity-device", "fidelity-secret", "fidelity-pkce", "fidelity-pkce-secret")).also { it.onlineCheck = { true } })
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun settle() { repeat(5) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        fun ui(block: () -> Unit) { compose.runOnUiThread(block); settle() }
+        fun go(step: Int, title: Int) { ui { ui.changeSetupStep(step) }; seen(r(title)); settle() }
+        fun end() {
+            val body = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            compose.onAllNodes(body)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 5000f) }
+            settle()
+        }
+        fun dac(on: Boolean) = ui {
+            player.localOutputs.remove(q11)
+            if (on) player.localOutputs.add(0, q11)
+            player.names[q11.key] = "FiiO Q11"
+            player.showOutputForTest(key = if (on) q11.key else "bt:fixture:wh1000", mode = if (on) Player.Output.EXCLUSIVE else Player.Output.AUTO)
+        }
+        val profile = app.nimbeat.R.string.setup_profile_title
+        val where = app.nimbeat.R.string.setup_sources_title
+        val sound = app.nimbeat.R.string.setup_sound_title
+        val look = app.nimbeat.R.string.setup_look_title
+        val shown = "$prefix-setup"
+        try {
+            show { androidx.compose.runtime.key(library) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            dac(true)
+            step("$shown-w0") { seen(r(app.nimbeat.R.string.setup_start)); backdrop(mode == ThemeMode.DARK); settle() }
+            if (!low) {
+                step("$shown-w0-lang") {
+                    tap(if (UiText.locale.language == "es") "Español" else "English"); seen(r(app.nimbeat.R.string.system_follows)); settle()
+                }
+                back()
+            }
+            step("$shown-w1") { tap(r(app.nimbeat.R.string.setup_start)); seen(r(profile)); settle() }
+            step("$shown-w1-skip") { tap(r(app.nimbeat.R.string.setup_skip)); seen(r(app.nimbeat.R.string.setup_skip_title)); settle() }
+            back()
+            if (!low) {
+                step("$shown-w1-nodac") { dac(false) }
+                step("$shown-w1-essential") { tap(r(app.nimbeat.R.string.setup_essential)); settle() }
+                step("$shown-w3-nodac") { go(3, sound) }
+                step("$shown-w3-nodac-end") { end() }
+                step("$shown-w3-speaker") { ui { player.showOutputForTest(key = Player.SPEAKER) }; seen("Phone speaker") }
+                dac(false)
+                step("$shown-w5-nodac") { go(5, app.nimbeat.R.string.setup_summary_title) }
+                dac(true)
+                ui { player.showOutputForTest(key = q11.key, mode = Player.Output.AUTO) }
+                step("$shown-w3-dac-essential") { go(3, sound) }
+                go(1, profile)
+                dac(true)
+                tap(r(app.nimbeat.R.string.setup_audiophile))
+            } else tap(r(app.nimbeat.R.string.setup_audiophile))
+            step("$shown-w2") { go(2, where); seen(r(app.nimbeat.R.string.setup_continue_without_music)); settle() }
+            step("$shown-w2-end") { end() }
+            if (!low) {
+                step("$shown-w2-dropbox") { go(2, where); tap("Dropbox"); seen(r(app.nimbeat.R.string.setup_dropbox_open)); settle() }
+                back()
+                val login = flowOf<app.nimbeat.library.dropbox.DropboxConnector.State>(library.dropbox, "_state")
+                step("$shown-w2-dropbox-failed") {
+                    login.value = app.nimbeat.library.dropbox.DropboxConnector.State.Failed("Couldn't connect Dropbox: timeout"); seen("timeout"); settle()
+                }
+                login.value = app.nimbeat.library.dropbox.DropboxConnector.State.Idle
+                step("$shown-w2-server") { tap(r(app.nimbeat.R.string.sources_add_server)); seen("Navidrome"); settle() }
+                back(); seen(r(where))
+            }
+            step("$shown-w3") { go(3, sound) }
+            step("$shown-w3-end") { end() }
+            if (!low) {
+                step("$shown-w3-album") { go(2, where); go(3, sound); tap(r(app.nimbeat.R.string.rg_album)); settle() }
+                step("$shown-w3-album-end") { end() }
+                tap(r(app.nimbeat.R.string.rg_off))
+            }
+            step("$shown-w4") { go(4, look) }
+            step("$shown-w4-end") { end() }
+            if (!low) {
+                step("$shown-w4-off") { go(3, sound); go(4, look); ui { ui.changeCoverColor(false) } }
+                ui { ui.changeCoverColor(true) }
+            }
+            step("$shown-w5") { go(5, app.nimbeat.R.string.setup_summary_title) }
+            step("$shown-resume") { go(3, sound); ui { ui.openSetup(resume = true) }; seen(r(app.nimbeat.R.string.setup_back_title)); settle() }
+            step("$shown-card") {
+                tap(r(app.nimbeat.R.string.setup_continue)); seen(r(sound)); settle()
+                tap(r(app.nimbeat.R.string.setup_skip)); seen(r(app.nimbeat.R.string.setup_skip_now)); settle(); tap(r(app.nimbeat.R.string.setup_skip_now))
+                seen(r(app.nimbeat.R.string.setup_card_title)); seen(r(app.nimbeat.R.string.home_empty_title)); settle()
+            }
+
+            // Con fuentes: las del prototipo, en todos sus estados.
+            val seeded = FidelityFixture.seed(compose.activity)
+            val dao = seeded.library.dao
+            fun db(block: () -> Unit) {
+                var error: Throwable? = null
+                Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+                error?.let { throw AssertionError("Datos sin preparar", it) }
+            }
+            fun source(key: String, change: (SourceEntity) -> SourceEntity) = db { dao.updateSource(change(dao.source(seeded.sources.getValue(key))!!)) }
+            val now = System.currentTimeMillis()
+            seeded.sources.keys.forEach { k -> source(k) { it.copy(lastScanAt = now - 60_000L) } }
+            tidalSignedIn(seeded.library)
+            ui { ui.changeSetupStep(2); ui.openSetup(); library = seeded.library }
+            step("$shown-w2-five") { seen(r(where)); seen(thousands(1712)); settle() }
+            step("$shown-w2-five-end") { end() }
+            step("$shown-w5-five") { go(5, app.nimbeat.R.string.setup_summary_title); seen(thousands(4318)); settle() }
+            if (!low) {
+                val scans = flowOf<Map<Long, app.nimbeat.library.scan.ScanState>>(library, "_scans")
+                step("$shown-w2-states") {
+                    source("nas") { it.copy(lastError = "Could not reach nas.local") }
+                    db { dao.updateSource(dao.source(seeded.sources.getValue("dropbox"))!!.copy(lastError = app.nimbeat.library.dropbox.DropboxSource.RECONNECT)) }
+                    scans.value = mapOf(seeded.sources.getValue("phone") to app.nimbeat.library.scan.ScanState(app.nimbeat.library.scan.ScanState.Phase.READING, 1057, 1204))
+                    go(2, where); seen(thousands(1057)); seen("nas.local"); settle()
+                }
+                step("$shown-w2-states-end") { end() }
+                scans.value = emptyMap()
+                source("nas") { it.copy(lastError = null) }
+                source("dropbox") { it.copy(lastError = null) }
+                step("$shown-w2-empty") {
+                    db { dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Notes", root = "content://nimbeat.fidelity/primary:Notes", account = "", lastScanAt = now)) }
+                    seen(r(app.nimbeat.R.string.setup_src_empty)); settle()
+                }
+                ui { ui.finishSetup(); ui.openSetup() }
+                step("$shown-rerun1") { seen(r(profile)); settle() }
+                step("$shown-rerun5") { go(5, app.nimbeat.R.string.setup_summary_again) }
+                step("$shown-closed") { go(1, profile); tapDesc(r(app.nimbeat.R.string.close)); seen(r(app.nimbeat.R.string.setup_closed)); settle() }
+            }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
+    @Test fun setupLight() = captureSetup("light", ThemeMode.LIGHT)
+    @Test fun setupDark() = captureSetup("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun setupSpanishLight() = captureSetup("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun setupSpanishDark() = captureSetup("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun setupLowLight() = captureSetup("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun setupLowDark() = captureSetup("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun setupTabletLight() = captureSetup("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun setupTabletDark() = captureSetup("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun homeLight() = captureHome("light", ThemeMode.LIGHT)
     @Test fun homeDark() = captureHome("dark", ThemeMode.DARK)
     @Test fun libraryLight() = captureLibrary("light", ThemeMode.LIGHT)

@@ -264,16 +264,17 @@ internal val hazeAvailable: Boolean
  * Fondo de Ambient (D-150), el `.app` del prototipo: la base del tema y tres manchas con el color de la portada (o el de
  * reposo). El cambio de color dura 300 ms. [overlay] es lo que flota encima (barra, riel y minirreproductor): su vidrio
  * desenfoca el fondo y el contenido, que por eso son una sola fuente de Haze, hermana y no madre de lo que flota.
+ * [tones] fija las tres manchas, sin mirar la portada (el asistente).
  */
 @Composable
 fun AmbientBackground(
-    modifier: Modifier = Modifier, overlay: (@Composable BoxScope.() -> Unit)? = null, content: @Composable () -> Unit,
+    modifier: Modifier = Modifier, overlay: (@Composable BoxScope.() -> Unit)? = null, tones: List<Color>? = null, content: @Composable () -> Unit,
 ) {
     val haze = rememberHazeState(blurEnabled = hazeAvailable)
-    val tones = Nb.mesh?.takeIf { it.size == 3 } ?: CoverColor.restingMesh(Nb.palette, Nb.dark)
-    val m1 by animateColorAsState(tones[0], tween(300), label = "mesh-1")
-    val m2 by animateColorAsState(tones[1], tween(300), label = "mesh-2")
-    val m3 by animateColorAsState(tones[2], tween(300), label = "mesh-3")
+    val mesh = tones ?: Nb.mesh?.takeIf { it.size == 3 } ?: CoverColor.restingMesh(Nb.palette, Nb.dark)
+    val m1 by animateColorAsState(mesh[0], tween(300), label = "mesh-1")
+    val m2 by animateColorAsState(mesh[1], tween(300), label = "mesh-2")
+    val m3 by animateColorAsState(mesh[2], tween(300), label = "mesh-3")
     val bg = Nb.bg
     val source = if (overlay != null && hazeAvailable) Modifier.hazeSource(haze) else Modifier
     Box(modifier) {
