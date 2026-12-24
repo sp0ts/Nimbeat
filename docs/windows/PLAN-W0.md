@@ -97,15 +97,9 @@ Sin probar todavía: DoP, el Q11, 10 minutos seguidos, la desconexión del DAC y
 
 Biblioteca, base de datos, cuentas, ecualizador en pantalla, teclas multimedia, bandeja, instalador definitivo, ASIO y Chromecast.
 
-## Fases siguientes (propuestas)
+## Fases siguientes
 
-| Fase | Contenido |
-|---|---|
-| W1 | Reproductor completo: cola, gapless, volumen, ecualizador, ruta de señal y teclas multimedia |
-| W2 | Maqueta de escritorio, aprobada antes de programar pantallas |
-| W3 | Biblioteca y fuentes en C#, con el esquema y las pruebas de Android como referencia |
-| W4 | Pantallas |
-| W5 | Instalador, actualizaciones, ASIO (DSD nativo) y pulido |
+Están en [`PLAN-COMPLETO.md`](PLAN-COMPLETO.md), con otra numeración: donde este documento dice W3 o W5, vale lo que diga ese plan.
 
 ## Por responder
 
