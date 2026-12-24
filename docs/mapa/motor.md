@@ -16,11 +16,11 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 22-50, 119-157 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 117-138, 91-109 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 203-220, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 664-669, 678-702 |
-| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 600, 604-662 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 665-670, 679-703 |
+| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 601, 605-663 |
 | Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 212-228, 317-325 |
 | Saltar a un punto | `Engine.cpp` | `Engine::seek` | 270-285 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 740-778 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 741-779 |
 
 ## Salidas
 

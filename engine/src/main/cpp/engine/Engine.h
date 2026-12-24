@@ -123,6 +123,9 @@ private:
     OutputCaps caps_;
     std::unique_ptr<Converter> conv_;      // del hilo decodificador
     bool eofWait_ = false;                 // del hilo decodificador: fin de pista convertida, esperando la siguiente
+    // De decodeChunk, para no pedir memoria en cada bloque. No thread_local: MinGW los destruye mal al cerrar el hilo.
+    std::vector<int32_t> pcmBuf_, stereoBuf_;
+    std::vector<uint8_t> dsdBuf_;
     mutable std::mutex descMu_;
     std::string convDesc_;
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo
