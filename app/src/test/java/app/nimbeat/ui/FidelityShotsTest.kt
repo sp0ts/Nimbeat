@@ -3485,6 +3485,159 @@ class FidelityShotsTest {
         } finally { keyboard = 0; net.hold = emptySet(); ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /**
+     * AutoEQ, salida directa, diagnóstico y letras (paso 13, láminas 9 a 11, 17 y 18). La red la responde [FakeNet]; el teléfono y
+     * los resultados de la salida directa, [ProbeStage]. Todo es inventado, también los versos y los registros.
+     */
+    private fun captureTools(prefix: String, mode: ThemeMode, short: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val net = FakeNet(library)
+        val index = File(compose.activity.cacheDir, "autoeq").apply { mkdirs() }.resolve("autoeq_index.md")
+        index.writeText(listOf("HD 600" to "oratory1990", "HD 600" to "crinacle", "HD 650" to "oratory1990", "HD 660S" to "Rtings", "HD 6XX" to "crinacle", "HD 560S" to "oratory1990")
+            .joinToString("\n") { (m, by) -> "- [Sennheiser $m](./$by/over-ear/Sennheiser%20${m.replace(" ", "%20")}) by $by" } +
+            "\n- [Example Audio Reference Studio Monitor Limited Anniversary Edition (balanced cable, new pads)](./example/over-ear/long) by an example lab with a long name on a measuring rig")
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 29.1, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        player.log.clear(); (1..24).forEach { player.log += "10:42:%02d Example event %d: output open, 96 kHz, buffer %d frames".format(it, it, 960 * it) }
+        val stage = ProbeStage(compose.activity, "Directo · 32 bit · 192 kHz".takeIf { !short && mode == ThemeMode.LIGHT || prefix.startsWith("es") })
+        fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun gone(text: String) = waitFor { idleMain(); !has(text) }
+        fun settle() { repeat(5) { compose.mainClock.advanceTimeBy(150); Thread.sleep(20); idleMain(); compose.waitForIdle() } }
+        fun keyboard(dp: Int) { keyboard = (dp * compose.activity.resources.displayMetrics.density).toInt(); statusBar(); settle() }
+        fun type(text: String) { compose.onNode(hasSetTextAction()).performTextReplacement(text); settle() }
+        fun unfocus() { compose.runOnUiThread { compose.activity.currentFocus?.clearFocus() }; settle() }
+        fun waiting() = waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.searching))).fetchSemanticsNodes().isNotEmpty() }
+        val x = "$prefix-13c"
+        val you = r(app.nimbeat.R.string.tab_you)
+        fun page(vararg rows: Int) { tab(you); settle(); type(""); scrollTop(); rows.forEach { scrollTo(r(it)); tap(r(it)); settle() } }
+        /** Mientras corre [block], ni la base ni los archivos responden. */
+        fun held(block: () -> Unit) {
+            val free = java.util.concurrent.CountDownLatch(1)
+            repeat(64) { kotlinx.coroutines.Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable { free.await(60, java.util.concurrent.TimeUnit.SECONDS) }) }
+            try { block() } finally { free.countDown() }
+        }
+        /** Como [step], con la captura mientras carga lo que abre [open]; [then] espera a que termine. */
+        fun stepHeld(name: String, open: () -> Unit, then: () -> Unit) = try { held { open(); settle(); statusBar(); shot(name) }; then() } catch (e: Throwable) {
+            println("FIDELITY FAIL $name: ${e.message?.take(160)}"); failed += "$name: ${e.message?.take(160)}"
+        }
+        fun measured(by: String) = r(app.nimbeat.R.string.eq_measured_by, by)
+        // AutoEQ usa la conexión del sistema: con este proxy, que no existe, nunca sale a internet.
+        val proxy = listOf("https.proxyHost" to "127.0.0.1", "https.proxyPort" to "9").associate { (k, v) -> k to System.setProperty(k, v) }
+        try {
+            show {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides stage.context) {
+                    RootScreen(library, player, ui, onCopy = {}, onShare = {})
+                }
+            }
+            tab(you); seen(r(app.nimbeat.R.string.you_sources_title)); settle(); backdrop(mode == ThemeMode.DARK)
+
+            // Lámina 9: AutoEQ.
+            type("AutoEQ")
+            compose.onAllNodes(hasText("AutoEQ") and hasClickAction() and !hasSetTextAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+            scrollTo(r(app.nimbeat.R.string.eq_find_autoeq)); tap(r(app.nimbeat.R.string.eq_find_autoeq))
+            step("$x-aeq") { seen(r(app.nimbeat.R.string.eq_autoeq_subtitle).take(30)); settle() }
+            if (!short) stepHeld("$x-aeq-find", { type("Senn"); waiting(); unfocus() }) { seen("Sennheiser HD 650") }
+            step("$x-aeq-res") { type("Sennheiser HD 6"); seen("Sennheiser HD 650"); unfocus() }
+            step("$x-aeq-kb") { compose.onNode(hasSetTextAction()).performClick(); keyboard(262) }
+            keyboard(0); unfocus()
+            if (!short) {
+                stepHeld("$x-aeq-load", {
+                    compose.onAllNodes(hasText(measured("oratory1990")) and hasClickAction())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    seen(r(app.nimbeat.R.string.loading))
+                }) { step("$x-aeq-fix-err") { seen(r(app.nimbeat.R.string.eq_fix_failed, "Sennheiser HD 600")); settle() } }
+                step("$x-aeq-none") { type("My headphones 900"); seen(r(app.nimbeat.R.string.no_results)); unfocus() }
+            }
+            step("$x-aeq-long") { type("Example Audio"); seen("Example Audio Reference"); unfocus() }
+            index.delete()
+            step("$x-aeq-err") { back(); tap(r(app.nimbeat.R.string.eq_find_autoeq)); settle(); type("Sennheiser HD 6"); seen(r(app.nimbeat.R.string.eq_index_failed)); unfocus() }
+
+            // Lámina 11: diagnóstico.
+            @Suppress("UNCHECKED_CAST")
+            (Player::class.java.getDeclaredField("live\$delegate").apply { isAccessible = true }.get(player) as androidx.compose.runtime.MutableState<Player.Live?>).let {
+                it.value = it.value?.copy(line = "96000 Hz · 24 bit · example output · buffer 48 ms · 0 dropouts")
+            }
+            (library.tidal.diagnostics as? kotlinx.coroutines.flow.MutableStateFlow<List<String>>)?.value = (1..12).map { "10:41:%02d example: event $it".format(it) }
+            page(app.nimbeat.R.string.advanced, app.nimbeat.R.string.diagnostics)
+            step("$x-diag") { seen(r(app.nimbeat.R.string.diag_log_body, 24)); settle() }
+            step("$x-diag-log") { tap(r(app.nimbeat.R.string.diag_show_log)); seen("Example event 24:"); settle() }
+            compose.runOnUiThread { player.log.clear() }
+
+            // Lámina 10: salida directa. En la app la abre Diagnóstico y lee el teléfono; aquí se escribe lo que diría.
+            scrollTop(); scrollTo(r(app.nimbeat.R.string.direct_test))
+            step("$x-dp") {
+                tap(r(app.nimbeat.R.string.direct_test)); seen(r(app.nimbeat.R.string.dp_open_hifi)); waitFor { idleMain(); stage.probe.info.isNotEmpty() }
+                stage.phone(); settle()
+            }
+            fun methods() { scrollTo(r(app.nimbeat.R.string.dp_tone_rate).uppercase()); drag(if (short) 700f else 1150f); settle() }
+            stage.verdict("mixer", "Mezclador (salida 13 a 48000 Hz)", app.nimbeat.player.DirectProbeRunner.Tone.NEUTRAL)
+            stage.verdict("d24", "Salida directa: corre a 96000 Hz, aparte del mezclador (salida 29 a 96000 Hz)", app.nimbeat.player.DirectProbeRunner.Tone.GOOD)
+            stage.plays("d24", "Salida 29 a 96000 Hz · 12 s")
+            step("$x-dp-play") { methods() }
+            stage.plays(null)
+            stage.verdict("d824", "Otra salida, pero no corre a 96000 Hz (salida 21 a 48000 Hz)", app.nimbeat.player.DirectProbeRunner.Tone.WARN)
+            stage.verdict("d32", "Android no lo aceptó (código -22)", app.nimbeat.player.DirectProbeRunner.Tone.BAD)
+            compose.runOnUiThread {
+                stage.probe.results.clear()
+                stage.probe.results += "10:42:07 Directo · 24 bit · 96 kHz → Salida directa: corre a 96000 Hz, aparte del mezclador (salida 29 a 96000 Hz) · mezclador: búfer grande 13 a 48000 Hz, rápida 21 a 48000 Hz"
+                stage.probe.results += "10:43:15 Directo · 32 bit · 96 kHz → Android no lo aceptó (código -22) · mezclador: búfer grande 13 a 48000 Hz, rápida 21 a 48000 Hz"
+            }
+            step("$x-dp-end") { scrollTo(r(app.nimbeat.R.string.dp_results).uppercase()); repeat(3) { drag(900f) }; settle() }
+
+            // Lámina 17: buscar otra letra.
+            openPlaying(r(app.nimbeat.R.string.close_playing)); tap(r(app.nimbeat.R.string.panel_lyrics)); seen(r(app.nimbeat.R.string.ly_none)); settle()
+            val verses = listOf("Primer verso inventado de ejemplo", "Segundo verso inventado, un poco más largo", "Tercero de prueba, bastante más largo que todos los demás", "Cuarto verso de ejemplo", "Quinto verso de ejemplo", "Sexto verso de ejemplo", "Séptimo verso de ejemplo")
+            fun lrc() = verses.mapIndexed { i, v -> "[00:%02d.40]$v".format(12 + i * 7) }.joinToString("\n")
+            fun found(id: Int, title: String, album: String, seconds: Int, sync: Boolean) = org.json.JSONObject().put("id", id).put("trackName", title).put("artistName", "Soda Stereo").put("albumName", album)
+                .put("duration", seconds).put("plainLyrics", verses.joinToString("\n")).put("syncedLyrics", if (sync) lrc() else org.json.JSONObject.NULL)
+            val long = album[1].info!!.let { (it.durationMs / 1000).toInt() }
+            val search = r(app.nimbeat.R.string.ly_results_note).take(30)
+            net.on("lrclib.net/api/search", org.json.JSONArray().put(found(1, "Un millón de años luz", "Canción Animal", long, true)).put(found(2, "Un millón de años luz (en vivo, edición de ejemplo)", "Example live album", 362, true))
+                .put(found(3, "Un millón de años luz", "Canción Animal, edición especial de aniversario remasterizada", long, false)).toString())
+            net.hold = setOf("api/search")
+            step("$x-ly-s-load") { tap(r(app.nimbeat.R.string.tab_search)); seen(search); waiting(); settle() }
+            net.hold = emptySet()
+            step("$x-ly-s") { seen("Example live album"); settle() }
+            step("$x-ly-s-kb") { compose.onNode(hasSetTextAction()).performClick(); keyboard(262) }
+            keyboard(0)
+            if (!short) {
+                net.on("lrclib.net/api/search", "[]"); step("$x-ly-s-none") { type("Soda Stereo zzz"); seen(r(app.nimbeat.R.string.ly_no_results)); unfocus() }
+            }
+            net.fail("lrclib.net/api/search") { java.io.IOException("x") }; step("$x-ly-s-err") { type("Soda Stereo Un millón"); seen(r(app.nimbeat.R.string.ly_search_failed_title)); unfocus() }
+            back(); seen(r(app.nimbeat.R.string.ly_none))
+
+            // Lámina 18: editar y sincronizar.
+            step("$x-ly-e-empty") { tap(r(app.nimbeat.R.string.ly_write_or_paste)); seen(r(app.nimbeat.R.string.ly_empty)); settle() }
+            step("$x-ly-e") { type(lrc()); unfocus() }
+            step("$x-ly-e-kb") { type(verses.joinToString("\n")); compose.onNode(hasSetTextAction()).performClick(); keyboard(262) }
+            if (!short) step("$x-ly-e-long") { type((1..6).joinToString("\n") { verses.joinToString("\n") }); settle() }
+            type(verses.joinToString("\n"))
+            keyboard(0); unfocus()
+            /** Suena la canción [i], en pausa: así la posición queda en [at]. */
+            fun still(i: Int, at: Double) { compose.runOnUiThread { player.showPlayingForTest(album, i, at, playingSource(), playingPath(), "FiiO Q11"); player.pause() }; settle() }
+            step("$x-ly-y") {
+                tap(r(app.nimbeat.R.string.ly_sync)); seen(r(app.nimbeat.R.string.ly_sync_hint))
+                still(1, 12.4); tap(r(app.nimbeat.R.string.ly_mark_line_n, 1))
+                still(1, 19.4); tap(r(app.nimbeat.R.string.ly_mark_line_n, 2))
+                still(1, 29.1)
+            }
+            step("$x-ly-y-other") { still(2, 29.1); seen(r(app.nimbeat.R.string.ly_other_song_title)); settle() }
+            step("$x-ly-y-end") {
+                for (n in 3..7) { still(1, 5.4 + n * 7); tap(r(app.nimbeat.R.string.ly_mark_line_n, n)) }
+                seen(r(app.nimbeat.R.string.ly_save_synced)); settle()
+            }
+        } finally {
+            keyboard = 0; net.hold = emptySet(); ui.changeThemeMode(ThemeMode.SYSTEM)
+            proxy.forEach { (k, v) -> if (v == null) System.clearProperty(k) else System.setProperty(k, v) }
+        }
+    }
+
     @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
     @Test fun setupLight() = captureSetup("light", ThemeMode.LIGHT)
@@ -3551,6 +3704,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun copiesSpanishDark() = captureCopies("es-dark", ThemeMode.DARK, short = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun copiesTabletLight() = captureCopies("tablet-light", ThemeMode.LIGHT, short = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun copiesTabletDark() = captureCopies("tablet-dark", ThemeMode.DARK, short = true)
+    @Test fun toolsLight() = captureTools("light", ThemeMode.LIGHT)
+    @Test fun toolsDark() = captureTools("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun toolsLowLight() = captureTools("low-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun toolsLowDark() = captureTools("low-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun toolsSpanishLight() = captureTools("es-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun toolsSpanishDark() = captureTools("es-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun toolsTabletLight() = captureTools("tablet-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun toolsTabletDark() = captureTools("tablet-dark", ThemeMode.DARK, short = true)
     @Test fun connectLight() = captureConnect("light", ThemeMode.LIGHT)
     @Test fun connectDark() = captureConnect("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun connectLowLight() = captureConnect("low-light", ThemeMode.LIGHT, low = true)

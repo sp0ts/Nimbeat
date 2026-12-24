@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -77,7 +76,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,8 +94,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import kotlin.math.abs
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import app.nimbeat.ui.components.Banner
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.EmptyState
+import app.nimbeat.ui.components.GlassCard
+import app.nimbeat.ui.components.Pill
+import app.nimbeat.ui.components.SearchField
+import app.nimbeat.ui.components.SecondaryButton
+import app.nimbeat.ui.components.Skeleton
+import app.nimbeat.ui.components.StatusLine
+import app.nimbeat.ui.components.StatusTone
+import app.nimbeat.ui.components.TextLink
 
 /** Las páginas de letras a pantalla completa (D-133), sobre Reproduciendo. Llevan la canción con la que se abrieron. */
 sealed interface LyricsPage {
@@ -409,36 +427,42 @@ private fun LyricsMessage(mark: String, title: String, text: String, actions: @C
 
 // ---------------------------------------------------------------- buscar otra letra
 
+/** Lo encontrado y a qué responde: hasta que llega lo de ahora, no se puede decir que no hay nada. */
+private class LyricsFound(val query: String, val result: Result<List<LyricsCandidate>>)
+
+private fun songOf(r: LyricsRequest) = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")
+
 @Composable
 internal fun LyricsSearchPage(library: Library, page: LyricsPage.Search, onBack: () -> Unit) {
     val r = page.request
     var query by remember { mutableStateOf(listOf(r.artist, r.title).filter { it.isNotBlank() }.joinToString(" ")) }
-    var results by remember { mutableStateOf<List<LyricsCandidate>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<LyricsFound?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(query) {
-        if (query.isBlank()) { results = emptyList(); return@LaunchedEffect }
+        if (query.isBlank()) { found = null; return@LaunchedEffect }
         delay(450)
-        results = null
-        error = null
-        results = runCatching { library.lyrics.search(query) }.getOrElse { error = str(R.string.ly_search_failed); emptyList() }
+        found = LyricsFound(query, attempt { library.lyrics.search(query) })
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SubpageHeader(str(R.string.ly_search_title), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · ")) }
-        item { SearchField(query, { query = it }, str(R.string.ly_artist_title)) }
-        item { Text(str(R.string.ly_results_note),
-            fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft) }
-        val list = results
+    // Lo anterior sigue a la vista mientras se busca con lo que se acaba de escribir, si había algo.
+    val shown = found?.takeIf { it.query == query || !it.result.getOrNull().isNullOrEmpty() }?.result
+    val list = shown?.getOrNull()
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // La cabecera ya trae su separación de abajo: con el campo van juntos.
+        item {
+            SubpageHeader(str(R.string.ly_search_title), onBack, subtitle = songOf(r))
+            SearchField(query, { query = it }, placeholder = str(R.string.ly_artist_title), clearLabel = str(R.string.delete), iconSize = 18.dp, endPadding = 7.dp, form = true)
+        }
+        item { Text(str(R.string.ly_results_note), style = NbType.sub, modifier = Modifier.padding(horizontal = 6.dp)) }
         when {
-            list == null -> item { LyricsLoadingRow() }
-            error != null -> item { Banner(error!!) }
-            list.isEmpty() -> item {
-                NbCard(spacing = 6.dp) {
-                    Text(str(R.string.ly_no_results), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-                    Text(str(R.string.ly_no_results_body), fontSize = 12.sp, color = Nb.soft)
+            query.isBlank() -> { }
+            shown == null -> item {
+                val label = str(R.string.searching)
+                Column(Modifier.semantics { contentDescription = label }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    repeat(3) { Skeleton(Modifier.fillMaxWidth().height(104.dp), RoundedCornerShape(22.dp)) }
                 }
             }
+            list == null -> item { Banner(str(R.string.ly_check_connection), title = str(R.string.ly_search_failed_title), tone = BannerTone.Bad, icon = LineIcons.Info) }
+            list.isEmpty() -> item { EmptyState(str(R.string.ly_no_results), body = str(R.string.ly_no_results_body)) }
             else -> list.forEach { c ->
                 item(key = c.id) {
                     CandidateCard(c, r.durationMs) {
@@ -450,31 +474,26 @@ internal fun LyricsSearchPage(library: Library, page: LyricsPage.Search, onBack:
     }
 }
 
-@Composable
-private fun LyricsLoadingRow() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(8.dp)) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(Nb.accent))
-        Text(str(R.string.searching), fontSize = 13.sp, color = Nb.soft)
-    }
-}
-
+/** Una letra encontrada: título, si trae tiempos, de qué versión es y sus dos primeras líneas. */
 @Composable
 private fun CandidateCard(c: LyricsCandidate, durationMs: Long, onPick: () -> Unit) {
     val diff = if (durationMs > 0) abs(c.durationSec - durationMs / 1000.0) else -1.0
-    NbCard(onClick = onPick, spacing = 6.dp, padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(c.title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(if (c.hasSync) "SINCRONIZADA" else "SIN TIEMPOS", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
-                color = if (c.hasSync) Nb.onAccent else Nb.soft,
-                modifier = Modifier.background(if (c.hasSync) Nb.accent else Nb.surface2, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 3.dp))
+    val shape = RoundedCornerShape(22.dp)
+    GlassCard(Modifier.fillMaxWidth().clip(shape).clickable(role = Role.Button, onClick = onPick), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(c.title, style = NbType.optionTitle, color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (c.hasSync) Pill(str(R.string.ly_synced)) else Text(str(R.string.ly_no_timing), style = NbType.sub)
         }
-        Text(listOf(c.artist, c.album).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Nb.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(Player.time(c.durationSec), fontSize = 11.sp, fontFamily = Mono, color = if (diff in 0.0..2.0) Nb.good else Nb.muted)
-            if (diff in 0.0..2.0) Text(str(R.string.ly_same_duration), fontSize = 11.sp, color = Nb.good)
+        // Si no cabe se corta el álbum, nunca la duración.
+        val version = listOf(c.artist, c.album).filter { it.isNotBlank() }.joinToString(" · ")
+        Row {
+            if (version.isNotEmpty()) Text(version, style = NbType.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text((if (version.isEmpty()) "" else " · ") + Player.time(c.durationSec) + if (diff in 0.0..2.0) " · " else "", style = NbType.sub.tabular(), maxLines = 1)
+            if (diff in 0.0..2.0) Text(str(R.string.ly_same_duration), style = NbType.sub.copy(fontWeight = FontWeight.Bold), color = Nb.good, maxLines = 1)
         }
-        Lrc.parse(c.best.orEmpty()).lines.filter { it.text.isNotBlank() }.take(2).forEach {
-            Text(it.text, fontSize = 13.sp, color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val first = Lrc.parse(c.best.orEmpty()).lines.filter { it.text.isNotBlank() }.take(2)
+        if (first.isNotEmpty()) Column(Modifier.padding(top = 4.dp)) {
+            first.forEach { Text(it.text, style = NbType.body.copy(fontSize = 13.5.sp), color = Nb.ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -495,40 +514,80 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
                 runCatching { context.contentResolver.openInputStream(uri)?.use { String(it.readBytes().take(512 * 1024).toByteArray(), Charsets.UTF_8) } }.getOrNull()
             }
             if (read.isNullOrBlank()) Toast.makeText(context, str(R.string.ly_cant_read_file), Toast.LENGTH_SHORT).show()
-            else text = read.trimStart('﻿')
+            else text = read.trimStart('\uFEFF')
         }
     }
     val r = page.request
-    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SubpageHeader(str(R.string.ly_edit), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · "))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(str(R.string.paste), null, { clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it } }, filled = false, modifier = Modifier.weight(1f))
-            PillButton(str(R.string.ly_import_lrc), null, { importer.launch(arrayOf("*/*")) }, filled = false, modifier = Modifier.weight(1f))
+    val count = parsed.lines.count { it.text.isNotBlank() }
+    // Con el teclado abierto termina encima de él: la cuenta, Sincronizar y Guardar quedan siempre a la vista.
+    Column(Modifier.fillMaxSize().imePadding().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val room = maxHeight
+            FillWithLast(Modifier.verticalScroll(rememberScrollState()).heightIn(min = room), min = 112.dp, top = {
+                Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SubpageHeader(str(R.string.ly_edit), onBack, subtitle = songOf(r))
+                    ButtonPair {
+                        SecondaryButton(str(R.string.paste), { clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it } }, Modifier.weight(1f))
+                        SecondaryButton(str(R.string.ly_import_lrc), { importer.launch(arrayOf("*/*")) }, Modifier.weight(1f))
+                    }
+                }
+            }) { LyricsArea(text) { text = it } }
         }
-        Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Nb.surface)
-                .border(1.dp, Nb.selected.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(14.dp),
-        ) {
-            if (text.isEmpty()) Text(str(R.string.ly_editor_hint),
-                fontSize = 14.sp, lineHeight = 20.sp, color = Nb.muted)
-            BasicTextField(text, { text = it }, textStyle = TextStyle(fontFamily = UiFont, fontSize = 15.sp, lineHeight = 22.sp, color = Nb.text),
-                cursorBrush = SolidColor(Nb.accent), modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .semantics { contentDescription = str(R.string.ly_text) })
+        Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (count == 0) Text(str(R.string.ly_empty), style = NbType.sub, modifier = Modifier.weight(1f))
+            else StatusLine(qty(R.plurals.lines, count, thousands(count)) + str(if (parsed.synced) R.string.ly_dot_synced else R.string.ly_dot_unsynced),
+                Modifier.weight(1f), if (parsed.synced) StatusTone.Ok else StatusTone.Warn)
+            if (text.isNotEmpty()) TextLink(str(R.string.ly_clear_all), { text = "" })
         }
-        val count = parsed.lines.count { it.text.isNotBlank() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (count == 0) str(R.string.ly_empty) else qty(R.plurals.lines, count, thousands(count)) + if (parsed.synced) str(R.string.ly_dot_synced) else str(R.string.ly_dot_unsynced),
-                fontSize = 12.sp, fontFamily = Mono, color = if (parsed.synced) Nb.good else Nb.soft, modifier = Modifier.weight(1f))
-            if (text.isNotEmpty()) TextAction(str(R.string.ly_clear_all), { text = "" }, color = Nb.soft)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton(str(R.string.ly_sync), null, { onSync(LyricsPage.Sync(r, text)) }, filled = false, enabled = count > 0, modifier = Modifier.weight(1f))
-            PillButton(str(R.string.save), LineIcons.Check, {
-                scope.launch { library.lyrics.saveOwn(r, text); onBack() }
-            }, enabled = count > 0, modifier = Modifier.weight(1f))
+        ButtonPair {
+            SheetButton(str(R.string.ly_sync), { onSync(LyricsPage.Sync(r, text)) }, Modifier.weight(1f), enabled = count > 0, secondary = true)
+            SheetButton(str(R.string.save), { scope.launch { library.lyrics.saveOwn(r, text); onBack() } }, Modifier.weight(1f), enabled = count > 0, icon = LineIcons.Check)
         }
     }
 }
+
+/** [top] y, debajo, [last] con todo el alto que queda (el mínimo que recibe), pero nunca menos de [min]: entonces crece y se desplaza. */
+@Composable
+private fun FillWithLast(modifier: Modifier, min: Dp, top: @Composable () -> Unit, last: @Composable () -> Unit) =
+    Layout(listOf(top, last), modifier) { (above, below), limits ->
+        val wide = limits.copy(minHeight = 0)
+        val head = above.map { it.measure(wide) }
+        val used = head.sumOf { it.height }
+        val rest = maxOf(min.roundToPx(), limits.minHeight - used)
+        val body = below.map { it.measure(wide.copy(minHeight = rest, maxHeight = rest)) }
+        layout(limits.maxWidth, used + rest) {
+            var y = 0
+            head.forEach { it.place(0, y); y += it.height }
+            body.forEach { it.place(0, y) }
+        }
+    }
+
+/** El campo de la letra (`.area`), que se desplaza por dentro; los tiempos `[mm:ss.xx]` van en gris. */
+@Composable
+private fun LyricsArea(text: String, onChange: (String) -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    var focused by remember { mutableStateOf(false) }
+    val style = NbType.body.copy(lineHeight = 22.5.sp, color = Nb.ink)
+    val muted = Nb.muted
+    val stamps = remember(muted) {
+        VisualTransformation { t ->
+            TransformedText(AnnotatedString(t.text, STAMP.findAll(t.text).map { AnnotatedString.Range(SpanStyle(color = muted), it.range.first, it.range.last + 1) }.toList()), OffsetMapping.Identity)
+        }
+    }
+    Box(Modifier.fillMaxSize().clip(shape).background(Nb.glass, shape).border(1.dp, if (focused) Nb.ink else Nb.glassLine, shape).padding(horizontal = 17.dp)) {
+        BasicTextField(text, onChange, textStyle = style.tabular(), cursorBrush = SolidColor(Nb.accent), visualTransformation = stamps,
+            modifier = Modifier.fillMaxSize().onFocusChanged { focused = it.hasFocus }.verticalScroll(rememberScrollState()).padding(vertical = 13.dp)
+                .semantics { contentDescription = str(R.string.ly_text) },
+            decorationBox = { field ->
+                Box {
+                    if (text.isEmpty()) Text(str(R.string.ly_editor_hint), style = style, color = muted)
+                    field()
+                }
+            })
+    }
+}
+
+private val STAMP = Regex("""\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?]""")
 
 // ---------------------------------------------------------------- sincronizar a mano
 
@@ -546,60 +605,77 @@ internal fun LyricsSyncPage(player: Player, library: Library, page: LyricsPage.S
     val sameSong = player.current?.let { lyricsRequestOf(player, it).uri } == r.uri
     val list = rememberLazyListState()
     val next = marks.size
-    LaunchedEffect(next) { if (lines.isNotEmpty()) list.centerOn(next.coerceAtMost(lines.lastIndex)) }
-    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SubpageHeader(str(R.string.ly_sync_by_hand), onBack, subtitle = listOf(r.title, r.artist).filter { it.isNotBlank() }.joinToString(" · "))
-        if (!sameSong) Banner(str(R.string.ly_other_song, r.title))
-        NbCard(padding = 12.dp, spacing = 4.dp, color = Nb.surface2) {
-            Text(str(R.string.ly_sync_hint), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Nb.text)
-            Text(str(R.string.ly_sync_body),
-                fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(lines) { i, l ->
-                val done = i < marks.size
-                val now = i == marks.size
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (now) Nb.surface2 else Nb.bg).padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (done) Lrc.stamp(marks[i]) else "--:--.--", fontSize = 11.sp, fontFamily = Mono,
-                        color = if (done) Nb.good else Nb.muted, modifier = Modifier.width(72.dp))
-                    Text(l, fontSize = if (now) 17.sp else 15.sp, fontWeight = if (now) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        color = when { now -> Nb.text; done -> Nb.soft; else -> Nb.muted }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // En una pantalla baja, la explicación se desplaza con las líneas para no dejarlas sin lugar.
+        val low = maxHeight < 600.dp
+        LaunchedEffect(next) { if (lines.isNotEmpty()) list.centerOn((if (low) 1 else 0) + next.coerceAtMost(lines.lastIndex)) }
+        Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp)) {
+            SubpageHeader(str(R.string.ly_sync_by_hand), onBack, subtitle = songOf(r))
+            Column(Modifier.weight(1f).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (!sameSong) Banner(str(R.string.ly_other_song_body, r.title), title = str(R.string.ly_other_song_title), icon = LineIcons.Info)
+                if (!low) SyncHint()
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (low) item { Box(Modifier.padding(bottom = 10.dp)) { SyncHint() } }
+                    itemsIndexed(lines) { i, l -> SyncRow(l, marks.getOrNull(i), now = i == marks.size) }
+                }
+                Text(str(R.string.ly_progress, marks.size, lines.size) + " · ${Lrc.stamp(position.coerceAtLeast(0))}", style = NbType.sub.tabular(),
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                ButtonPair {
+                    SheetButton(str(R.string.ly_to_start), {
+                        marks.clear()
+                        if (sameSong) { player.seek(0.0); if (player.paused) player.togglePause() }
+                    }, Modifier.weight(1f), enabled = sameSong, icon = LineIcons.Refresh, secondary = true)
+                    SheetButton(str(R.string.undo), {
+                        if (marks.isNotEmpty()) {
+                            marks.removeAt(marks.lastIndex)
+                            if (sameSong) player.seek(((marks.lastOrNull() ?: 0L) - 1_000).coerceAtLeast(0) / 1000.0)
+                        }
+                    }, Modifier.weight(1f), enabled = marks.isNotEmpty(), secondary = true)
+                }
+                if (marks.size < lines.size) BigButton(str(R.string.ly_mark_line_n, marks.size + 1), enabled = sameSong, clickLabel = str(R.string.ly_mark_line)) {
+                    marks += position.coerceAtLeast((marks.lastOrNull() ?: -1L) + 1)
+                } else BigButton(str(R.string.ly_save_synced), size = 17.sp, icon = LineIcons.Check) {
+                    scope.launch {
+                        library.lyrics.saveOwn(r, Lrc.format(lines.mapIndexed { i, l -> LyricLine(marks[i], l) }))
+                        onDone()
+                    }
                 }
             }
         }
-        Text(str(R.string.ly_progress, marks.size, lines.size) + " · ${Lrc.stamp(position.coerceAtLeast(0))}", fontSize = 12.sp, fontFamily = Mono, color = Nb.soft,
-            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PillButton(str(R.string.ly_to_start), LineIcons.Refresh, {
-                marks.clear()
-                if (sameSong) { player.seek(0.0); if (player.paused) player.togglePause() }
-            }, filled = false, enabled = sameSong, modifier = Modifier.weight(1f))
-            PillButton(str(R.string.undo), null, {
-                if (marks.isNotEmpty()) {
-                    marks.removeAt(marks.lastIndex)
-                    if (sameSong) player.seek(((marks.lastOrNull() ?: 0L) - 1_000).coerceAtLeast(0) / 1000.0)
-                }
-            }, filled = false, enabled = marks.isNotEmpty(), modifier = Modifier.weight(1f))
-        }
-        if (marks.size < lines.size) {
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).background(if (sameSong) Nb.accent else Nb.surface2)
-                    .clickable(enabled = sameSong, onClickLabel = str(R.string.ly_mark_line)) { marks += position.coerceAtLeast((marks.lastOrNull() ?: -1L) + 1) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(str(R.string.ly_mark_line_n, marks.size + 1), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = if (sameSong) Nb.onAccent else Nb.muted)
-            }
-        } else {
-            PillButton(str(R.string.ly_save_synced), LineIcons.Check, {
-                scope.launch {
-                    library.lyrics.saveOwn(r, Lrc.format(lines.mapIndexed { i, l -> LyricLine(marks[i], l) }))
-                    onDone()
-                }
-            }, modifier = Modifier.fillMaxWidth().height(56.dp))
-        }
+    }
+}
+
+@Composable
+private fun SyncHint() = GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(str(R.string.ly_sync_hint), style = NbType.optionTitle, color = Nb.ink)
+    Text(str(R.string.ly_sync_body), style = NbType.sub)
+}
+
+/** Una línea por sincronizar (`.lrow`): su tiempo, en verde si ya se marcó, y el texto; la que sigue va destacada. */
+@Composable
+private fun SyncRow(text: String, mark: Long?, now: Boolean) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().then(if (now) Modifier.background(Nb.glass, shape).border(1.dp, Nb.glassLine, shape).padding(1.dp) else Modifier)
+            .heightIn(min = if (now) 38.dp else 40.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(if (mark != null) Lrc.stamp(mark) else "--:--.--", fontSize = 12.sp, fontFamily = Mono, color = if (mark != null) Nb.good else Nb.muted, maxLines = 1,
+            modifier = Modifier.widthIn(min = 74.dp))
+        Text(text, style = NbType.body.copy(fontSize = if (now) 18.sp else 15.sp, fontWeight = if (now) FontWeight.ExtraBold else FontWeight.SemiBold),
+            color = if (now) Nb.ink else Nb.muted, modifier = Modifier.weight(1f))
+    }
+}
+
+/** El botón que se toca sin mirar: 64 de alto, radio 32. */
+@Composable
+private fun BigButton(text: String, enabled: Boolean = true, size: TextUnit = 18.sp, icon: ImageVector? = null, clickLabel: String? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(32.dp)
+    Row(Modifier.fillMaxWidth().dimmed(!enabled).heightIn(min = 64.dp).clip(shape).background(Nb.primary, shape)
+        .clickable(enabled = enabled, onClickLabel = clickLabel, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        if (icon != null) Icon(icon, null, tint = Nb.onPrimary, modifier = Modifier.size(20.dp))
+        Text(text, style = NbType.button.copy(fontSize = size), color = Nb.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

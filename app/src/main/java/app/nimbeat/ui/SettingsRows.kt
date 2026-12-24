@@ -44,20 +44,23 @@ import app.nimbeat.ui.components.ToggleTrack
 
 /**
  * Una fila de ajustes que abre algo (`.li`): título, una línea con la explicación corta ([note]) y el valor de ahora
- * ([value], en negrita), y la flecha. [state] es lo que dice el lector de pantalla si la fila despliega algo. Con [onClick] null solo informa; con [enabled] false además va atenuada.
+ * ([value], en negrita), y la flecha. [state] es lo que dice el lector de pantalla si la fila despliega algo. Con [onClick] null solo informa;
+ * con [enabled] false además va atenuada. [padding] es el de arriba y abajo: 8 en las que llevan una explicación larga. [action] es un
+ * enlace en vez de la flecha.
  */
 @Composable
 internal fun SettingRow(
     title: String, note: String? = null, value: String? = null, first: Boolean = false, enabled: Boolean = true,
-    end: ImageVector = LineIcons.Chevron, state: String? = null, onClick: (() -> Unit)?,
+    end: ImageVector = LineIcons.Chevron, state: String? = null, padding: Dp = 4.dp, action: String? = null, onClick: (() -> Unit)?,
 ) {
     if (!first) GroupDivider()
     val tap = if (onClick != null && enabled) Modifier.clickable(role = Role.Button, onClick = onClick).semantics { if (state != null) stateDescription = state }
         else Modifier.semantics(mergeDescendants = true) { if (!enabled) disabled() }
-    Row(Modifier.fillMaxWidth().heightIn(min = if (first) 56.dp else 55.dp).then(tap).padding(vertical = 4.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = if (first) 56.dp else 55.dp).then(tap).padding(vertical = padding),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingText(title, note, value, enabled, Modifier.weight(1f))
-        if (onClick != null && enabled) Icon(end, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+        if (action != null) Text(action, style = NbType.chip, color = Nb.ink)
+        else if (onClick != null && enabled) Icon(end, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
     }
 }
 

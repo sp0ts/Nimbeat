@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +55,6 @@ import app.nimbeat.ui.components.GlassGroup
 import app.nimbeat.ui.components.GroupDivider
 import app.nimbeat.ui.components.GroupLabel
 import app.nimbeat.ui.components.RadioRow
-import app.nimbeat.ui.components.TextLink
 
 // Las páginas de Ajustes (`V.setpage`, D-272): un grupo de filas por página; elegir un valor abre una hoja con sus opciones.
 
@@ -451,7 +449,7 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
     SubPage(str(R.string.diagnostics_title), onBack) {
         item {
             GlassGroup {
-                SettingRow(str(R.string.diag_report), str(R.string.diag_report_body), first = true) {
+                SettingRow(str(R.string.diag_report), str(R.string.diag_report_body), first = true, padding = 8.dp) {
                     sheets.show {
                         SheetTitle(str(R.string.diag_report))
                         SheetText(str(R.string.diag_report_body))
@@ -461,37 +459,36 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
                         }
                     }
                 }
-                SettingRow(str(R.string.direct_test), str(R.string.diag_direct_body), onClick = onDirectProbe)
+                SettingRow(str(R.string.direct_test), str(R.string.diag_direct_body), padding = 8.dp, onClick = onDirectProbe)
             }
         }
         player.live?.let { live ->
-            item {
-                GroupLabel(str(R.string.diag_live), Modifier.padding(bottom = 8.dp))
-                MonoBlock(live.line)
-            }
+            item { GroupLabel(str(R.string.diag_live)) }
+            item { MonoBlock(live.line) }
         }
-        log(str(R.string.diag_log), str(R.string.diag_log_body, player.log.size), player.log, showLog) { showLog = !showLog }
-        if (tidalLog.isNotEmpty()) log("Tidal", str(R.string.diag_tidal_body, tidalLog.size), tidalLog, showTidal) { showTidal = !showTidal }
+        item { LogCard(str(R.string.diag_log), str(R.string.diag_log_body, player.log.size), player.log, showLog) { showLog = !showLog } }
+        if (tidalLog.isNotEmpty()) item { LogCard("Tidal", str(R.string.diag_tidal_body, tidalLog.size), tidalLog, showTidal) { showTidal = !showTidal } }
     }
 }
 
-/** Un registro: cuántos eventos tiene y «Ver registro» para desplegar los últimos 40. */
-private fun LazyListScope.log(title: String, body: String, lines: List<String>, shown: Boolean, onToggle: () -> Unit) {
-    item {
-        GlassGroup {
-            SettingRow(title, body, first = true, onClick = null)
+/** Un registro: cuántos eventos tiene y «Ver registro», que abre los últimos 40 (el más nuevo arriba) en la misma tarjeta. */
+@Composable
+private fun LogCard(title: String, body: String, lines: List<String>, shown: Boolean, onToggle: () -> Unit) {
+    GlassGroup {
+        SettingRow(title, body, first = true, action = str(if (shown) R.string.diag_hide_log else R.string.diag_show_log), onClick = onToggle)
+        if (shown && lines.isNotEmpty()) {
             GroupDivider()
-            TextLink(str(if (shown) R.string.diag_hide_log else R.string.diag_show_log), onToggle)
+            Box(Modifier.padding(vertical = 10.dp)) { MonoBlock(lines.asReversed().take(40).joinToString("\n")) }
         }
     }
-    if (shown) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { lines.asReversed().take(40).forEach { MonoBlock(it) } } }
 }
 
+/** Texto técnico (`.mono`), que se puede seleccionar. */
 @Composable
 internal fun MonoBlock(text: String) {
     SelectionContainer {
-        Text(text, fontFamily = Mono, fontSize = 11.sp, lineHeight = 15.sp, color = Nb.text,
-            modifier = Modifier.fillMaxWidth().background(Nb.surface2, RoundedCornerShape(10.dp)).padding(10.dp))
+        Text(text, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.6.sp, color = Nb.ink,
+            modifier = Modifier.fillMaxWidth().background(Nb.chip, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp))
     }
 }
 

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +62,24 @@ import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.EmptyState
+import app.nimbeat.ui.components.GroupDivider
+import app.nimbeat.ui.components.ScreenHeader
+import app.nimbeat.ui.components.SearchField
+import app.nimbeat.ui.components.StatusLine
+import app.nimbeat.ui.components.StatusTone
+import app.nimbeat.ui.components.glassSlice
 
 // ---------------------------------------------------------------- 06 Ecualizador (fase 5, D-126; como `V.eq`, D-273)
 
@@ -434,38 +451,91 @@ private fun BandEditor(p: Eq.Preset, i: Int, b: Eq.Band, onChange: (Eq.Band) -> 
     }
 }
 
-/** Buscar un audífono en AutoEQ: escribir el modelo y elegirlo carga su corrección como preset. */
+// ---------------------------------------------------------------- AutoEQ
+
+/** Lo encontrado y a qué responde: hasta que llega lo de ahora, no se puede decir que no hay nada. */
+private class AutoEqFound(val query: String, val result: Result<List<AutoEq.Entry>>)
+
+/** Buscar un audífono en AutoEQ: escribir el modelo y elegirlo carga su corrección como preset y vuelve al ecualizador. */
 @Composable
 internal fun AutoEqPage(player: Player, onBack: () -> Unit) {
     val context = LocalContext.current
     val auto = remember { AutoEq(java.io.File(context.cacheDir, "autoeq")) }
+    AutoEqPage(player, onBack, search = { auto.search(it) }, load = { auto.load(it) })
+}
+
+@Composable
+internal fun AutoEqPage(player: Player, onBack: () -> Unit, search: suspend (String) -> List<AutoEq.Entry>, load: suspend (AutoEq.Entry) -> Eq.Preset) {
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<AutoEq.Entry>>(emptyList()) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<AutoEqFound?>(null) }
+    /** La corrección que se está bajando, y la que no se pudo bajar con su motivo. */
     var loading by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<Pair<String, Throwable>?>(null) }
     val scope = rememberCoroutineScope()
+    val short = query.trim().length < 2
     LaunchedEffect(query) {
-        if (query.trim().length < 2) { results = emptyList(); status = null; return@LaunchedEffect }
+        failed = null
+        if (short) { found = null; return@LaunchedEffect }
         kotlinx.coroutines.delay(250)
-        status = str(R.string.searching)
-        runCatching { auto.search(query) }
-            .onSuccess { results = it; status = if (it.isEmpty()) str(R.string.eq_no_results, query) else null }
-            .onFailure { status = str(R.string.eq_index_failed, it.message ?: str(R.string.no_connection_lower)) }
+        found = AutoEqFound(query, attempt { search(query) })
     }
-    SubPage("AutoEQ", onBack, subtitle = str(R.string.eq_autoeq_subtitle)) {
-        item { SearchField(query, { query = it }, str(R.string.eq_autoeq_hint)) }
-        status?.let { item { Text(it, fontSize = 13.sp, color = Nb.soft, modifier = Modifier.padding(4.dp)) } }
-        items(results, key = { it.path }) { e ->
-            app.nimbeat.ui.components.GlassGroup {
-                app.nimbeat.ui.components.ListRow(e.name,
-                    secondary = if (loading == e.path) str(R.string.loading) else str(R.string.eq_measured_by, e.source),
-                    trailing = { Text("›", fontSize = 18.sp, color = Nb.muted) },
-                    onClick = { if (loading == null) { loading = e.path; scope.launch {
-                        runCatching { auto.load(e) }.onSuccess { player.addPreset(it); onBack() }
-                            .onFailure { status = str(R.string.eq_fix_failed, e.name, it.message ?: str(R.string.no_connection_lower)) }
-                        loading = null
-                    } } })
+    // Lo anterior sigue a la vista mientras se busca con lo que se acaba de escribir, si había algo.
+    val shown = found?.takeIf { it.query == query || !it.result.getOrNull().isNullOrEmpty() }?.result
+    val list = shown?.getOrNull()
+    fun pick(e: AutoEq.Entry) {
+        if (loading != null) return
+        loading = e.path; failed = null
+        scope.launch {
+            attempt { load(e) }.onSuccess { player.addPreset(it); onBack() }.onFailure { failed = e.name to it }
+            loading = null
+        }
+    }
+    KeyboardPage {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding()) {
+            item(key = "head") { ScreenHeader("AutoEQ", onBack = onBack, subtitle = str(R.string.equalizer)) }
+            item(key = "field") {
+                SearchField(query, { query = it }, Modifier.padding(bottom = 14.dp), placeholder = str(R.string.eq_autoeq_hint),
+                    clearLabel = str(R.string.delete), iconSize = 18.dp, endPadding = 7.dp, form = true)
             }
+            failed?.let { (name, why) -> item(key = "failed") { Problem(str(R.string.eq_fix_failed, name), why, Modifier.padding(bottom = 14.dp)) } }
+            when {
+                short -> item(key = "about") { Text(str(R.string.eq_autoeq_subtitle), style = NbType.sub, modifier = Modifier.padding(horizontal = 6.dp)) }
+                shown == null -> item(key = "loading") { SkeletonRows(5, gap = 14.dp, label = str(R.string.searching)) }
+                list == null -> item(key = "error") { Problem(str(R.string.eq_index_failed), shown.exceptionOrNull()) }
+                list.isEmpty() -> item(key = "none") { EmptyState(str(R.string.no_results), body = str(R.string.eq_no_results, query)) }
+                else -> itemsIndexed(list, key = { _, e -> e.path }) { i, e -> AutoEqRow(e, i == 0, i == list.lastIndex, loading) { pick(e) } }
+            }
+        }
+    }
+}
+
+/** El resultado de [block]; si se canceló (se escribió otra cosa o se salió), no es un error. */
+internal suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+    try { Result.success(block()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { Result.failure(e) }
+
+/** Lo que falló y por qué; sin red, el motivo del sistema viene en inglés y con la dirección. */
+@Composable
+private fun Problem(title: String, why: Throwable?, modifier: Modifier = Modifier) {
+    val offline = why == null || why is java.net.UnknownHostException || why is java.net.SocketException || why is java.net.SocketTimeoutException
+    val text = why?.message?.takeIf { !offline && it.isNotBlank() } ?: str(R.string.no_connection)
+    Banner(text.replaceFirstChar { it.uppercase() }, modifier, title = title, tone = BannerTone.Bad, icon = LineIcons.Info)
+}
+
+/** Un audífono: su nombre y quién lo midió. Mientras baja la corrección de uno, los demás esperan atenuados. */
+@Composable
+private fun AutoEqRow(e: AutoEq.Entry, first: Boolean, last: Boolean, loading: String?, onPick: () -> Unit) {
+    val mine = loading == e.path
+    Column(Modifier.fillMaxWidth().glassSlice(first, last).padding(start = 13.dp, end = 13.dp, top = if (first) 3.dp else 0.dp, bottom = if (last) 3.dp else 0.dp)) {
+        if (!first) GroupDivider()
+        Row(Modifier.fillMaxWidth().dimmed(loading != null && !mine).heightIn(min = if (first) 56.dp else 55.dp)
+            .clickable(enabled = loading == null, role = Role.Button, onClick = onPick).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(e.name, style = NbType.rowTitle, color = Nb.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (mine) StatusLine(str(R.string.loading), tone = StatusTone.Scan, style = NbType.status.copy(fontSize = 12.5.sp))
+                else Text(str(R.string.eq_measured_by, e.source), style = NbType.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(LineIcons.Chevron, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
         }
     }
 }
