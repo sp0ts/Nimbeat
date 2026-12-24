@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.getValue
+import app.nimbeat.ui.FitText
 import app.nimbeat.ui.nbShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,7 +135,8 @@ private fun NavButton(item: NavItem, selected: Boolean, onClick: () -> Unit, mod
         if (rail) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Icon(item.icon, null, tint = contentColor, modifier = Modifier.size(20.dp))
-                Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = contentColor, maxLines = 1)
+                // Con la letra del sistema más grande, «Biblioteca» no entra en los 66 del botón: se achica en vez de cortarse.
+                FitText(item.label, 12.sp, contentColor, FontWeight.ExtraBold, min = 5.sp, modifier = Modifier.padding(vertical = 1.dp))
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

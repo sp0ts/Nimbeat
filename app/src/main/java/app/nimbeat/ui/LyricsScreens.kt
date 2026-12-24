@@ -519,20 +519,7 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
     }
     val r = page.request
     val count = parsed.lines.count { it.text.isNotBlank() }
-    // Con el teclado abierto termina encima de él: la cuenta, Sincronizar y Guardar quedan siempre a la vista.
-    Column(Modifier.fillMaxSize().imePadding().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val room = maxHeight
-            FillWithLast(Modifier.verticalScroll(rememberScrollState()).heightIn(min = room), min = 112.dp, top = {
-                Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SubpageHeader(str(R.string.ly_edit), onBack, subtitle = songOf(r))
-                    ButtonPair {
-                        SecondaryButton(str(R.string.paste), { clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it } }, Modifier.weight(1f))
-                        SecondaryButton(str(R.string.ly_import_lrc), { importer.launch(arrayOf("*/*")) }, Modifier.weight(1f))
-                    }
-                }
-            }) { LyricsArea(text) { text = it } }
-        }
+    val actions: @Composable () -> Unit = {
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (count == 0) Text(str(R.string.ly_empty), style = NbType.sub, modifier = Modifier.weight(1f))
             else StatusLine(qty(R.plurals.lines, count, thousands(count)) + str(if (parsed.synced) R.string.ly_dot_synced else R.string.ly_dot_unsynced),
@@ -544,21 +531,49 @@ internal fun LyricsEditPage(library: Library, page: LyricsPage.Edit, onBack: () 
             SheetButton(str(R.string.save), { scope.launch { library.lyrics.saveOwn(r, text); onBack() } }, Modifier.weight(1f), enabled = count > 0, icon = LineIcons.Check)
         }
     }
+    // Con el teclado abierto termina encima de él: la cuenta, Sincronizar y Guardar quedan siempre a la vista. En un teléfono en
+    // horizontal con teclado no queda lugar para el campo y para ellos: ahí van debajo del campo y se desplaza todo junto.
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val tight = maxHeight < 260.dp
+        Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = if (tight) 0.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val room = maxHeight
+                FillWithLast(Modifier.verticalScroll(rememberScrollState()).heightIn(min = if (tight) 0.dp else room), min = 112.dp, top = {
+                    Column(Modifier.padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SubpageHeader(str(R.string.ly_edit), onBack, subtitle = songOf(r))
+                        ButtonPair {
+                            SecondaryButton(str(R.string.paste), { clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it } }, Modifier.weight(1f))
+                            SecondaryButton(str(R.string.ly_import_lrc), { importer.launch(arrayOf("*/*")) }, Modifier.weight(1f))
+                        }
+                    }
+                }, under = {
+                    if (tight) Column(Modifier.padding(top = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { actions() }
+                }) { LyricsArea(text) { text = it } }
+            }
+            if (!tight) actions()
+        }
+    }
 }
 
-/** [top] y, debajo, [last] con todo el alto que queda (el mínimo que recibe), pero nunca menos de [min]: entonces crece y se desplaza. */
+/**
+ * [top], debajo [last] con todo el alto que queda (el mínimo que recibe) y [under] al final. [last] nunca mide menos de [min]:
+ * entonces crece y se desplaza.
+ */
 @Composable
-private fun FillWithLast(modifier: Modifier, min: Dp, top: @Composable () -> Unit, last: @Composable () -> Unit) =
-    Layout(listOf(top, last), modifier) { (above, below), limits ->
+private fun FillWithLast(modifier: Modifier, min: Dp, top: @Composable () -> Unit, under: @Composable () -> Unit = {}, last: @Composable () -> Unit) =
+    Layout(listOf(top, last, under), modifier) { (above, middle, below), limits ->
         val wide = limits.copy(minHeight = 0)
         val head = above.map { it.measure(wide) }
-        val used = head.sumOf { it.height }
+        val foot = below.map { it.measure(wide) }
+        val used = head.sumOf { it.height } + foot.sumOf { it.height }
         val rest = maxOf(min.roundToPx(), limits.minHeight - used)
-        val body = below.map { it.measure(wide.copy(minHeight = rest, maxHeight = rest)) }
+        val body = middle.map { it.measure(wide.copy(minHeight = rest, maxHeight = rest)) }
         layout(limits.maxWidth, used + rest) {
             var y = 0
             head.forEach { it.place(0, y); y += it.height }
             body.forEach { it.place(0, y) }
+            y += rest
+            foot.forEach { it.place(0, y); y += it.height }
         }
     }
 

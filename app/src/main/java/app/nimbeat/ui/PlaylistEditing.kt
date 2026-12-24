@@ -250,8 +250,11 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
     val leave = { chosen.clear(); albums.clear(); query = ""; mode = SONGS; state.requestScrollToItem(0); onBack() }
     BackHandler(onBack = leave)
 
+    val go = if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size)))
     KeyboardPage {
-        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = screenPadding(extraBottom = 64.dp)) {
+        // Un teléfono en horizontal con el teclado abierto: fijo abajo, el botón tapaba el campo; ahí va debajo de él.
+        val tight = maxHeight < 200.dp
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = screenPadding(extraBottom = if (tight) 0.dp else 64.dp)) {
             item(key = "head") { ScreenHeader(str(R.string.pl_add_songs), onBack = leave, subtitle = playlist?.name?.let { str(R.string.pl_to_x, it) }) }
             item(key = "field") {
                 SearchField(query, { query = it }, placeholder = str(R.string.search_your_library), clearLabel = str(R.string.delete), iconSize = 18.dp, endPadding = 7.dp, form = true)
@@ -260,6 +263,9 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
                 SourceChips(Modifier.padding(vertical = 12.dp)) {
                     listOf(R.string.songs_title, R.string.albums_title, R.string.liked).forEachIndexed { i, label -> Chip(str(label), selected = mode == i, onClick = { mode = i }) }
                 }
+            }
+            if (tight) item(key = "go") {
+                PrimaryButton(go, { pl.add(id, total); leave() }, Modifier.fillMaxWidth().padding(bottom = 12.dp).dimmed(total.isEmpty()), enabled = total.isNotEmpty(), icon = LineIcons.Plus)
             }
             if (list == null) item(key = "loading") { SkeletonRows(6, label = str(R.string.loading)) }
             else if (list.isEmpty()) item(key = "none") {
@@ -273,8 +279,7 @@ internal fun PlaylistAddPage(library: Library, id: Long, onBack: () -> Unit) {
                 items(list, key = { "$mode-${it.id}" }) { p -> PickRow(p, p.id in on, mode != ALBUMS && p.id in inList) { if (!on.remove(p.id)) on.add(p.id) } }
             }
         }
-        BottomButton(if (total.isEmpty()) str(R.string.pl_pick_songs) else str(R.string.pl_add_x, qty(R.plurals.songs, total.size, thousands(total.size))),
-            total.isNotEmpty(), LineIcons.Plus) { pl.add(id, total); leave() }
+        if (!tight) BottomButton(go, total.isNotEmpty(), LineIcons.Plus) { pl.add(id, total); leave() }
     }
 }
 

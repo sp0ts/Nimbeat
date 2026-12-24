@@ -4,8 +4,15 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,11 +26,14 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.nimbeat.R
 import app.nimbeat.player.Player
+import app.nimbeat.ui.components.NavItem
+import app.nimbeat.ui.components.NavRail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -169,6 +179,54 @@ class TabletTest {
         assertTrue("Atrás solo cierra la hoja", has(hasText(r(R.string.lib_playlists))))
     }
 
+    /** Con el teclado en horizontal, el campo de la letra se ve y Guardar se alcanza desplazando (antes el campo quedaba sin alto). */
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysTheLyricsFieldIsVisibleWithTheKeyboard() {
+        val song = player.current!!
+        compose.setContent {
+            NimbeatTheme { Box(Modifier.safeDrawingPadding()) { LyricsEditPage(library, LyricsPage.Edit(lyricsRequestOf(player, song), "One\nTwo\nThree"), {}, {}) } }
+        }
+        bars(status = 24, bottom = 16, cutout = 30, keyboard = 200)
+        val column = SemanticsMatcher("la página") { n -> n.config.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }?.let { it.maxValue() > 0f } == true }
+        compose.onAllNodes(column)[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 90f) }; rest()
+        assertTrue("el campo se ve: ${place(hasSetTextAction())}", place(hasSetTextAction()).height >= 60f)
+        compose.onAllNodes(column)[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }; rest()
+        val save = place(hasText(r(R.string.save)) and hasClickAction())
+        assertTrue("Guardar, sobre el teclado: $save", save.bottom <= 160.5f && save.height >= 44f)
+    }
+
+    /** Agregar canciones, en horizontal y con teclado: el botón de abajo ya no tapa el campo. */
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysTheAddButtonDoesNotCoverTheField() {
+        val id = runBlocking(Dispatchers.IO) { library.dao.playlists().first() }.first { it.name == "Rock nacional" }.id
+        compose.setContent { NimbeatTheme { Box(Modifier.statusBarsPadding()) { PlaylistAddPage(library, id) {} } } }
+        bars(status = 24, bottom = 16, keyboard = 200)
+        assertTrue("el campo, a la vista", place(hasSetTextAction()).bottom <= 160f)
+        val list = SemanticsMatcher("la lista") { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) && it.config.contains(SemanticsActions.ScrollToIndex) }
+        compose.onAllNodes(list)[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 80f) }; rest()
+        val field = place(hasSetTextAction())
+        val go = place(hasText(r(R.string.pl_pick_songs)))
+        assertTrue("el botón va debajo del campo: $field $go", go.top >= field.bottom)
+        bars(status = 24, bottom = 16)
+        val fixed = place(hasText(r(R.string.pl_pick_songs)))
+        assertTrue("sin teclado, fijo abajo: $fixed", fixed.bottom > 200f && fixed.bottom <= 360f)
+    }
+
+    /** Con la letra del sistema más grande, «Biblioteca» entra entera en el botón (desde 1,3 se cortaba). */
+    @Test @Config(qualifiers = "es-w900dp-h800dp-mdpi") fun theMenuNamesAreNeverCut() {
+        var scale by mutableStateOf(1f)
+        val items = listOf(R.string.tab_home, R.string.tab_library, R.string.tab_search, R.string.tab_you).map { NavItem(r(it), LineIcons.Search) }
+        compose.setContent { NimbeatTheme { CompositionLocalProvider(LocalDensity provides Density(1f, scale)) { NavRail(items, 1, {}) } } }
+        for (s in listOf(1f, 1.3f, 2f)) {
+            compose.runOnUiThread { scale = s }; rest()
+            for (item in items) {
+                val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                compose.onNode(hasText(item.label), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(out)
+                val line = out.single()
+                val wide = line.multiParagraph.maxIntrinsicWidth
+                assertTrue("${item.label} con letra x$s: $wide", wide <= 66.5f)
+            }
+        }
+    }
+
     @Test @Config(qualifiers = "en-w699dp-h800dp-mdpi") fun justUnder700TheDesignIsThePhones() {
         app()
         val menu = place("menu")
@@ -204,6 +262,11 @@ class TabletTest {
         val big = SemanticsMatcher("el botón de 72") { it.boundsInRoot.height in 70f..74f && it.boundsInRoot.width in 70f..74f && it.config.contains(SemanticsActions.OnClick) }
         val play = place(big)
         assertTrue("a la vista: $play", play.bottom <= 344f && play.right <= 780f)
+        // Lo de abajo (Letra, En cola, Sonido) llega entero desplazando la columna de los controles.
+        val column = SemanticsMatcher("la columna de los controles") { it.config.getOrElseNullable(SemanticsProperties.VerticalScrollAxisRange) { null }?.let { r -> r.maxValue() > 0f } == true && it.boundsInRoot.left > 380f }
+        compose.onNode(column).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }; rest()
+        val sound = place(hasText(r(R.string.sound)) and hasClickAction())
+        assertTrue("Sonido entero: $sound", sound.bottom <= 344f && sound.height >= 44f)
         val close = place(hasContentDescription(r(R.string.close_playing)))
         assertTrue("cerrar, fuera de la cámara: $close", close.left >= 30f)
     }

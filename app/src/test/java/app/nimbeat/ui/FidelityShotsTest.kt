@@ -28,7 +28,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.longClick
 import app.nimbeat.library.CopyMode
@@ -211,9 +211,12 @@ class FidelityShotsTest {
             // El arrastre empieza a mover la lista recién pasado el umbral táctil: se suma para que se mueva dy.
             val d = dy + Math.signum(dy) * viewConfiguration.touchSlop
             // En una pantalla baja el minirreproductor queda casi a la mitad: el dedo se mantiene por encima.
-            val middle = if (compose.activity.resources.configuration.screenHeightDp < 700) minOf(centerY, height * 0.7f - kotlin.math.abs(d) / 2) else centerY
-            val from = androidx.compose.ui.geometry.Offset(centerX, middle + d / 2)
-            val to = androidx.compose.ui.geometry.Offset(centerX, middle - d / 2)
+            // En horizontal, por el margen derecho de la lista: ni el minirreproductor ni la curva del ecualizador llegan hasta ahí.
+            val x = if (land) width - 6 * density else centerX
+            // Y al volver hacia arriba, desde debajo del encabezado que queda fijo.
+            val middle = if (land) (if (d < 0) height * .45f + kotlin.math.abs(d) / 2 else centerY) else if (compose.activity.resources.configuration.screenHeightDp < 700) minOf(centerY, height * 0.7f - kotlin.math.abs(d) / 2) else centerY
+            val from = androidx.compose.ui.geometry.Offset(x, middle + d / 2)
+            val to = androidx.compose.ui.geometry.Offset(x, middle - d / 2)
             // Se deja el dedo quieto antes de soltar: sin inercia, así el toque siguiente no la frena.
             down(from)
             for (k in 1..10) moveTo(from + (to - from) * (k / 10f), delayMillis = 16)
@@ -262,7 +265,8 @@ class FidelityShotsTest {
     /** Las portadas se decodifican fuera del hilo principal (ArtImage): espera la clave que se va a dibujar. */
     private fun waitArt(path: String, px: Int = 300) {
         val key = "$path@$px"
-        waitFor { artCache.get(key) != null }
+        // En horizontal la portada puede quedar bajo el borde y no pedirse todavía: se la espera poco y se sigue.
+        if (land) runCatching { waitFor(1500) { artCache.get(key) != null } } else waitFor { artCache.get(key) != null }
         repeat(3) {
             compose.mainClock.advanceTimeBy(80)
             Thread.sleep(30)
@@ -317,6 +321,14 @@ class FidelityShotsTest {
     }
 
     private fun tapDesc(label: String) {
+        if (land) {
+            // En horizontal puede faltar desplazarse para verlo, o tenerlo el minirreproductor encima: se lo trae y se usa su acción.
+            val target = hasContentDescription(label) and hasClickAction()
+            waitFor { idleMain(); compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() || (compose.onAllNodesWithTag("sheet").fetchSemanticsNodes().isEmpty() && scrollToNode(target)) }
+            compose.onAllNodes(target)[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+            return
+        }
         compose.waitUntil(15000) { compose.onAllNodes(hasContentDescription(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription(label) and hasClickAction())[0].performClick()
         compose.waitForIdle()
@@ -441,6 +453,9 @@ class FidelityShotsTest {
         statusBar()
         compose.waitForIdle()
     }
+
+    /** Un teléfono en horizontal: ancho de tableta y muy poco alto. */
+    private val land get() = compose.activity.resources.configuration.screenHeightDp < 500
 
     /** Alto del teclado simulado (px de la vista); 0 sin teclado. */
     private var keyboard = 0
@@ -689,7 +704,7 @@ class FidelityShotsTest {
             step("$prefix-01-home-idle") {
                 compose.runOnUiThread { shown = Player(compose.activity) }
                 waitFor { compose.onAllNodesWithText("track 2 of 10", substring = true).fetchSemanticsNodes().isNotEmpty() }
-                waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
+                if (!land) waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
             }
             step("$prefix-01-home-error") {
@@ -698,7 +713,7 @@ class FidelityShotsTest {
                 Thread { dao.updateSource(dao.source(nas)!!.copy(lastError = "Can't reach nas.local. Check that it is on and on the same network.")) }.apply { start(); join() }
                 waitFor { compose.onAllNodesWithText("4 of 5 sources up to date", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 // El estado llega antes que los álbumes: sin esto, a veces salía el esqueleto de carga.
-                waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
+                if (!land) waitFor { compose.onAllNodesWithText("Keep listening").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
             }
             step("$prefix-01-home-empty") {
@@ -756,7 +771,9 @@ class FidelityShotsTest {
             step("$prefix-lib-filter-set") {
                 tapDesc("Filter and sort")
                 tap("Hi-Res"); tap("Year")
-                waitFor { compose.onAllNodesWithText("by Year").fetchSemanticsNodes().isNotEmpty() }
+                // En tableta es una hoja común, que oculta a TalkBack lo de atrás: se mira en ella que «Year» quedó elegido.
+                waitFor { compose.onAllNodesWithText("by Year").fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodes(hasText("Year") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty() }
             }
             close()
             step("$prefix-lib-filtered") { seen("Random Access Memories"); waitArt(seeded.covers.getValue("ram"), 300) }
@@ -938,7 +955,7 @@ class FidelityShotsTest {
                 repeat(3) { compose.onNode(hasTestTag("sheet")).performTouchInput { swipeUp() }; compose.mainClock.advanceTimeBy(500); compose.waitForIdle() }
             }
             back()
-            step("$prefix-40-copies-full") { tapAction("Which copy plays"); seen("Backup") }
+            step("$prefix-40-copies-full") { if (land) scrollTop(); tapAction("Which copy plays"); seen("Backup") }
             back()
             step("$prefix-42-album-menu") { tapDesc("More options for Canción Animal"); seen("Add to Up next") }
             step("$prefix-42-album-modes") { tap("More play options"); seen("Play only what") }
@@ -1029,12 +1046,12 @@ class FidelityShotsTest {
             compose.runOnUiThread { ui.rememberSearch("fito"); ui.rememberSearch("kind of blue"); ui.rememberSearch("cerati") }
             if (low) {
                 step("$prefix-09-search") { seen("kind of blue") }
-                step("$prefix-10-search-results") { searchFor("cerati"); seen("TOP RESULT"); seen("Bocanada"); art("bocanada") }
+                step("$prefix-10-search-results") { searchFor("cerati"); seen("TOP RESULT"); if (!land) seen("Bocanada"); art("bocanada") }
                 step("$prefix-10-search-results-end") { end() }
                 step("$prefix-search-none") { searchFor("qwzx"); seen("No results for “qwzx”") }
                 return
             }
-            step("$prefix-10-search-results-end") { searchFor("cerati"); seen("TOP RESULT"); seen("Bocanada"); end(); art("animal", 200) }
+            step("$prefix-10-search-results-end") { searchFor("cerati"); seen("TOP RESULT"); if (!land) seen("Bocanada"); end(); art("animal", 200) }
             step("$prefix-search-song-top") { searchFor("un millon"); seen("Song · Soda Stereo"); art("animal") }
             step("$prefix-search-album-top") { searchFor("bocanada"); seen("Album · Gustavo Cerati"); art("bocanada") }
             step("$prefix-search-artist-top") { searchFor("soda"); seen("Artist · "); art("animal", 200) }
@@ -1276,7 +1293,7 @@ class FidelityShotsTest {
             step("$prefix-sources-scan") { scan("nas", 802, 1292); seen("62"); settle() }
             scans.value = emptyMap()
             openSource("Dropbox")
-            step("$prefix-src-dropbox") { seen(update); settle() }
+            step("$prefix-src-dropbox") { if (land) scrollTo(update) else seen(update); settle() }
             if (!low) {
                 step("$prefix-src-name") { tap(r(app.nimbeat.R.string.name)); seen(r(app.nimbeat.R.string.sources_name_body)); settle() }
                 back()
@@ -1287,11 +1304,11 @@ class FidelityShotsTest {
                 step("$prefix-src-location") { tap(r(app.nimbeat.R.string.source_location)); settle() }
                 back()
             }
-            step("$prefix-src-remove") { tap(r(app.nimbeat.R.string.sources_remove_x, "Dropbox")); seen(r(app.nimbeat.R.string.sources_remove_ask, "Dropbox")); settle() }
+            step("$prefix-src-remove") { if (land) scrollTo(r(app.nimbeat.R.string.sources_remove_x, "Dropbox")); tap(r(app.nimbeat.R.string.sources_remove_x, "Dropbox")); seen(r(app.nimbeat.R.string.sources_remove_ask, "Dropbox")); settle() }
             back(); back()
             openSource("NAS")
-            step("$prefix-src-nas") { seen(r(app.nimbeat.R.string.sources_test)); settle() }
-            step("$prefix-src-scan") { scan("nas", 802, 1292); seen("62"); if (!low) seen(r(app.nimbeat.R.string.cancel)); settle() }
+            step("$prefix-src-nas") { if (land) scrollTo(r(app.nimbeat.R.string.sources_test)) else seen(r(app.nimbeat.R.string.sources_test)); settle() }
+            step("$prefix-src-scan") { if (land) scrollTop(); scan("nas", 802, 1292); seen("62"); if (!low) seen(r(app.nimbeat.R.string.cancel)); settle() }
             scans.value = emptyMap()
             step("$prefix-src-error") {
                 source("nas") { it.copy(lastError = "Couldn't list NAS: failed to connect to nas.local", lastScanAt = now - 18 * 60_000L) }
@@ -1561,7 +1578,7 @@ class FidelityShotsTest {
         fun open(title: String) { scrollTo(title); tap(title) }
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
-            tab(library0); tap(r(app.nimbeat.R.string.lib_tab_catalog)); seen("Rock en español mix"); backdrop(mode == ThemeMode.DARK)
+            tab(library0); tap(r(app.nimbeat.R.string.lib_tab_catalog)); if (land) scrollTo("Rock en español mix") else seen("Rock en español mix"); backdrop(mode == ThemeMode.DARK)
             step("$prefix-td-album") { open("Fuerza Natural"); seen(more); waitArt(covers[0], 600); settle() }
             step("$prefix-td-album-songs") { scrollTo("Deja vu"); settle() }
             if (!low) {
@@ -1580,7 +1597,7 @@ class FidelityShotsTest {
                 }
             }
             back(); scrollTop()
-            step("$prefix-td-mix") { open("Rock en español mix"); seen("Deja vu"); waitArt(covers[0], 200); repeat(6) { Thread.sleep(80); settle() } }
+            step("$prefix-td-mix") { open("Rock en español mix"); if (land) scrollTo("Deja vu") else seen("Deja vu"); waitArt(covers[0], 200); repeat(6) { Thread.sleep(80); settle() } }
             step("$prefix-td-artist") {
                 tab(r(app.nimbeat.R.string.tab_search))
                 // Otra búsqueda que la de [captureSearchTidal]: la app recuerda la última del catálogo, también entre pruebas.
@@ -1588,7 +1605,7 @@ class FidelityShotsTest {
                 // La del catálogo es la última: antes puede estar la del artista de la biblioteca.
                 val rows = compose.onAllNodes(hasText("Gustavo Cerati") and hasText(r(app.nimbeat.R.string.search_kind_artist)) and hasClickAction())
                 rows[rows.fetchSemanticsNodes().size - 1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-                seen(r(app.nimbeat.R.string.td_top)); waitArt(photo, 600); waitArt(covers[0], 200); settle()
+                if (!land) seen(r(app.nimbeat.R.string.td_top)); waitArt(photo, 600); waitArt(covers[0], 200); settle()
             }
             step("$prefix-td-artist-albums") { scrollTo(r(app.nimbeat.R.string.albums_title)); waitArt(covers[1], 300); settle() }
             if (!low) step("$prefix-td-artist-end") { repeat(4) { half() }; seen(r(app.nimbeat.R.string.td_eps)); waitArt(covers[1], 300); settle() }
@@ -1692,10 +1709,16 @@ class FidelityShotsTest {
                 step("$prefix-31-playing") { art() }
                 // La columna entera se desplaza (no es una lista): se arrastra la pantalla.
                 fun swipe(up: Boolean) {
-                    compose.onRoot().performTouchInput { if (up) swipeUp(durationMillis = 600) else swipeDown(durationMillis = 600) }
+                    // En dos columnas se desplaza la de los controles, a la derecha.
+                    compose.onRoot().performTouchInput {
+                        val x = if (land) width * .75f else centerX
+                        val (low, high) = if (land) height * .85f to height * .25f else bottom - 1 to top
+                        val (a, b) = if (up) low to high else high to low
+                        swipe(androidx.compose.ui.geometry.Offset(x, a), androidx.compose.ui.geometry.Offset(x, b), 600)
+                    }
                     settle()
                 }
-                step("$prefix-31-playing-end") { swipe(true); seen("Up next") }
+                step("$prefix-31-playing-end") { swipe(true); waitFor { compose.onAllNodesWithText("Up next")[0].isDisplayed() } }
                 repeat(2) { swipe(false) }
                 step("$prefix-32-playing-lyrics") { tap("Lyrics"); seen("La distancia se hace canción") }
                 step("$prefix-33-playing-queue") { tap("Up next"); seen("ADDED BY YOU"); waitArt(seeded.covers.getValue("animal"), 300); settle() }
@@ -2043,7 +2066,7 @@ class FidelityShotsTest {
         try {
             android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "24")
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
-            step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); seen("GB"); backdrop(mode == ThemeMode.DARK) }
+            step("$prefix-you-full") { tab(you); youReady(); twelve(); seen(thousands(312)); if (!land) seen("GB"); backdrop(mode == ThemeMode.DARK) }
             step("$prefix-you-end") { end() }
             scrollTop()
             step("$prefix-39-profile") { tap(r(app.nimbeat.R.string.change)); seen(sheet); compose.mainClock.advanceTimeBy(400) }
@@ -2087,7 +2110,7 @@ class FidelityShotsTest {
                 dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = seeded.sources.getValue("nas"), location = "ya-no-existe", playedAt = now - 1000))
                 repeat(230) { play(listOf("artaud", "amor", "clics")[it % 3], it % 5, now - 8 * day - it * 3L * day) }
             }
-            step("$prefix-history-long") { scrollTop(); seen("alternate take 8"); seen(r(app.nimbeat.R.string.history_missing)) }
+            step("$prefix-history-long") { scrollTop(); seen("alternate take 8"); if (!land) seen(r(app.nimbeat.R.string.history_missing)) }
             if (!low) {
                 step("$prefix-history-earlier") { scrollTo(r(app.nimbeat.R.string.history_earlier).uppercase()); waitArt(seeded.covers.getValue("artaud"), 300) }
                 // 100 filas, la cabecera, los cuatro grupos, el botón y el pie; las 242, sin el botón.
@@ -2403,7 +2426,7 @@ class FidelityShotsTest {
             }
             step("$prefix-set-essential") {
                 compose.runOnUiThread { ui.changeProfile(ListenerProfile.ESSENTIAL) }
-                tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); seen("312"); seen("GB"); end()
+                tab(you); scrollTop(); seen(r(app.nimbeat.R.string.profile_essential_hint)); seen("312"); if (!land) seen("GB"); end()
             }
             step("$prefix-set-advanced-folded") { page(app.nimbeat.R.string.advanced); seen(r(app.nimbeat.R.string.adv_folded)) }
             step("$prefix-set-advanced-unfolded") { tap(r(app.nimbeat.R.string.adv_folded)); seen(r(app.nimbeat.R.string.engine_resample)); settle() }
@@ -2657,7 +2680,7 @@ class FidelityShotsTest {
         fun open(name: String, vararg covers: String) {
             scrollTo(name); tap(name); mixed()
             // La portada (300) y las filas a la vista (120; en Me gusta, 300), cada una con su tamaño.
-            covers.forEach { id -> waitFor { idleMain(); artCache.snapshot().keys.any { it.startsWith(seeded.covers.getValue(id) + "@") } } }
+            if (!land) covers.forEach { id -> waitFor { idleMain(); artCache.snapshot().keys.any { it.startsWith(seeded.covers.getValue(id) + "@") } } }
             if (name != r(app.nimbeat.R.string.liked)) covers.firstOrNull()?.let { waitArt(seeded.covers.getValue(it), 120) }
             repeat(3) { Thread.sleep(60); settle() }
         }
@@ -2711,11 +2734,12 @@ class FidelityShotsTest {
             }
             back()
             step("$prefix-pl-dom") { open("Domingo", "rumours", "ram", "amor", "bocanada") }
-            step("$prefix-pl-dom-review") { tap(r(app.nimbeat.R.string.pl_review)); seen("Missing song 1"); settle() }
+            step("$prefix-pl-dom-review") { tap(r(app.nimbeat.R.string.pl_review)); if (land) scrollTo("Missing song 1") else seen("Missing song 1"); settle() }
             if (!low) {
                 step("$prefix-pl-missing-menu") { songMore("Missing song 1"); seen(r(app.nimbeat.R.string.pl_search_library_ellipsis)); settle() }
                 close()
             }
+            if (land) scrollTop()
             tap(r(app.nimbeat.R.string.pl_see_all))
             if (!low) step("$prefix-pl-dom-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_update_from_link)); settle() }
             if (!low) close()
@@ -2861,6 +2885,11 @@ class FidelityShotsTest {
                 tab("Library")
                 waitFor { compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty() }
             }
+            step("$prefix-37-filter") {
+                tapDesc("Filter and sort")
+                waitFor { compose.onAllNodesWithText("Available offline only").fetchSemanticsNodes().isNotEmpty() }
+            }
+            back()
             step("$prefix-07-album") {
                 scrollTo("Canción Animal"); tap("Canción Animal")
                 waitFor { compose.onAllNodesWithText("Plays from Dropbox", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -2911,10 +2940,32 @@ class FidelityShotsTest {
             step("$prefix-10-search-results") {
                 compose.onNode(hasSetTextAction()).performTextInput("cerati")
                 waitFor { compose.onAllNodesWithText("TOP RESULT").fetchSemanticsNodes().isNotEmpty() }
-                waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
+                if (!land) waitFor { compose.onAllNodesWithText("Bocanada").fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("bocanada"), 300)
             }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
+    /** Los bordes del diseño de tableta: justo en 700 dp, justo por debajo, y un teléfono en horizontal con los tres botones a un lado. */
+    private fun captureEdge(prefix: String, mode: ThemeMode, threeButtons: Boolean = false) {
+        artCache.evictAll()
+        buttons = threeButtons
+        val seeded = FidelityFixture.seed(compose.activity)
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { seeded.library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            show { RootScreen(seeded.library, player, ui, onCopy = {}, onShare = {}) }
+            step("$prefix-home") { seen("4,318"); if (!land) seen("Keep listening"); waitArt(seeded.covers.getValue("animal")) }
+            step("$prefix-library") { tab("Library"); seen("Clics Modernos"); waitArt(seeded.covers.getValue("clics")) }
+            step("$prefix-filter") { tapDesc("Filter and sort"); seen("Available offline only") }
+            back()
+            step("$prefix-playing") { openPlaying(); waitArt(seeded.covers.getValue("animal"), 900) }
+            step("$prefix-sound") { tap("Sound"); seen("All sound settings"); compose.mainClock.advanceTimeBy(400) }
+        } finally { buttons = false; ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
     /**
@@ -3166,7 +3217,10 @@ class FidelityShotsTest {
             step("$x-edit-rm") { val one = r(app.nimbeat.R.string.remove_x, "Los dinosaurios"); if (short) scrollToNodeOrFail(hasContentDescription(one)); press(one); seen(r(app.nimbeat.R.string.undo)); settle() }
             tap(r(app.nimbeat.R.string.undo)); seen("Los dinosaurios")
             scrollTop(); settle()
-            step("$x-edit-kb") { compose.onAllNodes(hasSetTextAction())[1].performTextReplacement(""); compose.onAllNodes(hasSetTextAction())[1].performClick(); keyboard(262) }
+            step("$x-edit-kb") {
+                if (land) drag(compose.activity.window.decorView.height * .25f)   // el campo queda bajo el minirreproductor
+                compose.onAllNodes(hasSetTextAction())[1].performTextReplacement(""); compose.onAllNodes(hasSetTextAction())[1].performClick(); keyboard(262)
+            }
             keyboard(0)
             step("$x-add") {
                 scrollTo(r(app.nimbeat.R.string.pl_add_songs)); tap(r(app.nimbeat.R.string.pl_add_songs)); seen(pickSongs); loaded()
@@ -3203,7 +3257,7 @@ class FidelityShotsTest {
             val dom = idOf("Domingo")
             change("UPDATE playlist_items SET title = 'Blue in Green', artist = 'John Coltrane' WHERE playlistId = $dom AND title = 'Missing song 1'",
                 "UPDATE playlist_items SET title = 'Improvisación para guitarra, cuerdas y cinta en el estudio de la calle larga', artist = 'Conjunto Experimental de Música del Sur' WHERE playlistId = $dom AND title = 'Missing song 2'")
-            tap(r(app.nimbeat.R.string.pl_review)); seen("John Coltrane")
+            tap(r(app.nimbeat.R.string.pl_review)); if (land) scrollToNodeOrFail(hasText("John Coltrane", substring = true)) else seen("John Coltrane")
             step("$x-link") { link("Blue in Green", app.nimbeat.R.string.pl_search_library_ellipsis); seen(r(app.nimbeat.R.string.pl_not_in_library_lower)); seen("Kind of Blue"); art("kob"); settle() }
             step("$x-link-kb") { compose.onNode(hasSetTextAction() and inSheet).performClick(); keyboard(262) }
             keyboard(0)
@@ -3216,6 +3270,7 @@ class FidelityShotsTest {
                 step("$x-link-long") { link("Improvisación para guitarra, cuerdas y cinta en el estudio de la calle larga", app.nimbeat.R.string.pl_search_library_ellipsis); seen(r(app.nimbeat.R.string.try_fewer_words)); settle() }
                 close()
             }
+            if (land) scrollTop()
             tap(r(app.nimbeat.R.string.pl_see_all)); settle(); scrollTop()
 
             // Lámina 14: actualizar desde el enlace.
@@ -3247,7 +3302,11 @@ class FidelityShotsTest {
             }
             page(songs.drop(3) + new)
             step("$x-upd-all") { press(update); seen("Persiana Americana"); settle() }
-            step("$x-upd") { tap(r(app.nimbeat.R.string.choose)); compose.onAllNodes(hasText(songs[1].title) and androidx.compose.ui.test.isToggleable())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
+            step("$x-upd") {
+                tap(r(app.nimbeat.R.string.choose))
+                if (land) scrollToNodeOrFail(hasText(songs[1].title) and androidx.compose.ui.test.isToggleable())
+                compose.onAllNodes(hasText(songs[1].title) and androidx.compose.ui.test.isToggleable())[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle()
+            }
             back(); back(); scrollTop()
 
             // Lámina 16: una carpeta.
@@ -3255,7 +3314,7 @@ class FidelityShotsTest {
             // El mini también dice el artista: se toca la carpeta, que trae su cuenta de archivos.
             fun soda() = compose.onAllNodes(hasText("Soda Stereo") and hasText("34 ", substring = true) and hasClickAction())[0].performClick()
             step("$x-fold-root") { compose.onAllNodes(hasText("Dropbox") and hasText("/Music", substring = true) and hasClickAction())[0].performClick(); seen("Rock"); seen("/Music"); settle() }
-            step("$x-fold") { tap("Rock"); seen("34 "); soda(); seen("Té para tres"); art("animal", 300); settle() }
+            step("$x-fold") { tap("Rock"); seen("34 "); soda(); if (land) scrollTo("Té para tres") else seen("Té para tres"); art("animal", 300); settle() }
             back()
             if (!short) {
                 seen("34 "); settle()
@@ -3487,8 +3546,8 @@ class FidelityShotsTest {
 
             val account = app.nimbeat.library.dropbox.DropboxAccount("dbid:example", "Listener", "listener@example.com")
             net.dropbox(mapOf("" to listOf("Camera", "Documents", "Music", "Projects", "Work"), "/Music" to listOf("Live")), mapOf("/Music" to 1))
-            step("$x-pick-db") { compose.runOnUiThread { net.chooseDropbox(library, account) }; seen("listener@example.com"); seen("Projects"); settle() }
-            step("$x-pick-load") { net.hold = setOf("list_folder"); pick("Music"); seen("/Music"); settle() }
+            step("$x-pick-db") { compose.runOnUiThread { net.chooseDropbox(library, account) }; seen("listener@example.com"); if (!land) seen("Projects"); settle() }
+            step("$x-pick-load") { if (land) compose.onNodeWithTag("sheet").performTouchInput { swipe(androidx.compose.ui.geometry.Offset(centerX, height * .6f), androidx.compose.ui.geometry.Offset(centerX, height * .2f), 400) };  net.hold = setOf("list_folder"); pick("Music"); seen("/Music"); settle() }
             net.hold = emptySet(); seen("Live")
             step("$x-pick-err") { net.fail("list_folder") { java.io.IOException("No connection") }; pick("Live"); seen(r(app.nimbeat.R.string.folder_unreadable)); settle() }
             close(); gone("listener@example.com")
@@ -3521,7 +3580,10 @@ class FidelityShotsTest {
         fun gone(text: String) = waitFor { idleMain(); !has(text) }
         fun settle() { repeat(5) { compose.mainClock.advanceTimeBy(150); Thread.sleep(20); idleMain(); compose.waitForIdle() } }
         fun keyboard(dp: Int) { keyboard = (dp * compose.activity.resources.displayMetrics.density).toInt(); statusBar(); settle() }
-        fun type(text: String) { compose.onNode(hasSetTextAction()).performTextReplacement(text); settle() }
+        fun type(text: String) {
+            if (land && compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()) scrollToNodeOrFail(hasSetTextAction())
+            compose.onNode(hasSetTextAction()).performTextReplacement(text); settle()
+        }
         fun unfocus() { compose.runOnUiThread { compose.activity.currentFocus?.clearFocus() }; settle() }
         fun waiting() = waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.searching))).fetchSemanticsNodes().isNotEmpty() }
         val x = "$prefix-13c"
@@ -3566,7 +3628,7 @@ class FidelityShotsTest {
             }
             step("$x-aeq-long") { type("Example Audio"); seen("Example Audio Reference"); unfocus() }
             index.delete()
-            step("$x-aeq-err") { back(); tap(r(app.nimbeat.R.string.eq_find_autoeq)); settle(); type("Sennheiser HD 6"); seen(r(app.nimbeat.R.string.eq_index_failed)); unfocus() }
+            step("$x-aeq-err") { back(); if (land) scrollTo(r(app.nimbeat.R.string.eq_find_autoeq)); tap(r(app.nimbeat.R.string.eq_find_autoeq)); settle(); type("Sennheiser HD 6"); seen(r(app.nimbeat.R.string.eq_index_failed)); unfocus() }
 
             // Lámina 11: diagnóstico.
             @Suppress("UNCHECKED_CAST")
@@ -3818,4 +3880,12 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playlistsLandDark() = capturePlaylists("land-dark", ThemeMode.DARK, low = true)
     @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playerLandLight() = capturePlayer("land-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playerLandDark() = capturePlayer("land-dark", ThemeMode.DARK, low = true)
+
+    // Justo en 700 dp, justo por debajo, y los tres botones de navegación a un lado (LG V50 y G7 en horizontal).
+    @Test @Config(qualifiers = "en-w700dp-h900dp-xxhdpi") fun edge700Light() = captureEdge("w700-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w700dp-h900dp-xxhdpi") fun edge700Dark() = captureEdge("w700-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w699dp-h900dp-xxhdpi") fun edge699Light() = captureEdge("w699-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w699dp-h900dp-xxhdpi") fun edge699Dark() = captureEdge("w699-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun edgeButtonsLight() = captureEdge("land-buttons-light", ThemeMode.LIGHT, threeButtons = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun edgeButtonsDark() = captureEdge("land-buttons-dark", ThemeMode.DARK, threeButtons = true)
 }

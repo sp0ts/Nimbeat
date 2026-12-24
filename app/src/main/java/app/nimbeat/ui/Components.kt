@@ -7,7 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -55,10 +56,10 @@ fun SubpageHeader(title: String, onBack: () -> Unit, subtitle: String? = null, a
  * quedan tapados (`.withkb .scr`). El menú y el minirreproductor quedan detrás del teclado.
  */
 @Composable
-internal fun KeyboardPage(content: @Composable BoxScope.() -> Unit) {
+internal fun KeyboardPage(content: @Composable BoxWithConstraintsScope.() -> Unit) {
     val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val space = if (keyboard > 0.dp) (LocalBottomSpace.current - keyboard).coerceAtLeast(16.dp) else LocalBottomSpace.current
-    CompositionLocalProvider(LocalBottomSpace provides space) { Box(Modifier.fillMaxSize().padding(bottom = keyboard), content = content) }
+    CompositionLocalProvider(LocalBottomSpace provides space) { BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = keyboard), content = content) }
 }
 
 @Composable
