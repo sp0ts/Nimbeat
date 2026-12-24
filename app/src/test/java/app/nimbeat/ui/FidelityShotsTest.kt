@@ -460,6 +460,16 @@ class FidelityShotsTest {
     /** Alto del teclado simulado (px de la vista); 0 sin teclado. */
     private var keyboard = 0
 
+    /** El campo de una hoja con el teclado abierto: la hoja sube y sus botones siguen a la vista. */
+    private fun fieldWithKeyboard(name: String) {
+        fun calm() = repeat(5) { compose.mainClock.advanceTimeBy(200); idleMain(); compose.waitForIdle() }
+        step(name) {
+            keyboard = (262 * compose.activity.resources.displayMetrics.density).toInt()
+            compose.onNode(hasSetTextAction() and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("sheet"))).performClick(); statusBar(); calm()
+        }
+        keyboard = 0; statusBar(); calm()
+    }
+
     /** En horizontal, la barra de navegación de tres botones a un lado (LG V50 y G7) en vez de la de gestos. */
     private var buttons = false
 
@@ -1296,6 +1306,7 @@ class FidelityShotsTest {
             step("$prefix-src-dropbox") { if (land) scrollTo(update) else seen(update); settle() }
             if (!low) {
                 step("$prefix-src-name") { tap(r(app.nimbeat.R.string.name)); seen(r(app.nimbeat.R.string.sources_name_body)); settle() }
+                fieldWithKeyboard("$prefix-src-name-kb")
                 back()
                 step("$prefix-src-organize") { tap(r(app.nimbeat.R.string.sources_organize)); seen(r(app.nimbeat.R.string.sources_options_note)); seen(".flac"); settle() }
                 back()
@@ -2286,7 +2297,8 @@ class FidelityShotsTest {
             if (!low) {
                 fun option(name: String) { sheet(app.nimbeat.R.string.out_each); inSheet(name) }
                 step("$prefix-set-output-dac") { option("FiiO Q11") }
-                step("$prefix-set-output-rename") { tapDesc(r(app.nimbeat.R.string.rename)); settle() }; close()
+                step("$prefix-set-output-rename") { tapDesc(r(app.nimbeat.R.string.rename)); settle() }
+                fieldWithKeyboard("$prefix-set-output-rename-kb"); close()
                 step("$prefix-set-output-speaker") { option("Phone speaker") }; close()
                 // Sin DAC, y con otro conocido y desconectado; un Bluetooth con su códec; buscando en la red.
                 val key = "bt:00:11:22:33:44:55"
@@ -2347,7 +2359,8 @@ class FidelityShotsTest {
                 step("$prefix-set-open") { sheet(app.nimbeat.R.string.lib_on_open) }; close()
                 step("$prefix-set-dup") { sheet(app.nimbeat.R.string.lib_duplicates) }; close()
                 step("$prefix-set-photo") { sheet(app.nimbeat.R.string.lib_artist_image) }; close()
-                step("$prefix-set-fanart") { sheet(app.nimbeat.R.string.lib_fanart_key) }; close()
+                step("$prefix-set-fanart") { sheet(app.nimbeat.R.string.lib_fanart_key) }
+                fieldWithKeyboard("$prefix-set-fanart-kb"); close()
                 push(library, "_artistImages", app.nimbeat.library.Library.ArtistImageState(done = 512, total = 512, found = 298, skipped = 14))
                 step("$prefix-set-images") { sheet(app.nimbeat.R.string.lib_images_again) }; close()
                 push(library, "_artistImages", app.nimbeat.library.Library.ArtistImageState(running = true, done = 120, total = 512, found = 61))
@@ -2564,7 +2577,8 @@ class FidelityShotsTest {
                 on { Player::class.java.getDeclaredMethod("setClips", Long::class.java).apply { isAccessible = true }.invoke(player, 0L) }
                 step("$prefix-eq-own") { scrollTo(r(app.nimbeat.R.string.eq_delete_x, long.name)); settle() }
                 step("$prefix-eq-delete") { sheet(r(app.nimbeat.R.string.eq_delete_x, long.name)) }; close()
-                step("$prefix-eq-save") { sheet(r(app.nimbeat.R.string.eq_save_preset)) }; close()
+                step("$prefix-eq-save") { sheet(r(app.nimbeat.R.string.eq_save_preset)) }
+                fieldWithKeyboard("$prefix-eq-save-kb"); close()
                 step("$prefix-eq-output") { sheet(r(app.nimbeat.R.string.eq_per_output)) }; close()
                 step("$prefix-eq-preamp-manual") { sheet(r(app.nimbeat.R.string.eq_preamp)); inSheet(r(app.nimbeat.R.string.eq_manual)); seen(r(app.nimbeat.R.string.eq_manual_x, "", "").substringBefore(":")) }; close()
                 step("$prefix-eq-crossfeed") { sheet(r(app.nimbeat.R.string.crossfeed)) }
