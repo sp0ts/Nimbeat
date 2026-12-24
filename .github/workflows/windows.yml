@@ -76,3 +76,66 @@ jobs:
           ./motor/capi_tests.exe motor/prueba @extra
           Write-Output "Código de salida: $LASTEXITCODE"
           if ($LASTEXITCODE) { exit 1 }
+
+  app:
+    needs: motor
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-windows
+          path: engine/out/windows-x64
+
+      - name: Compilar la app a código nativo
+        run: dotnet publish windows/Nimbeat.Lab -c Release -p:Platform=x64 -o publicado
+
+      - name: Crear el instalador y el ZIP
+        shell: pwsh
+        run: |
+          Remove-Item publicado/*.pdb, publicado/capi_tests.exe -ErrorAction SilentlyContinue
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc /Q "/DOrigen=$pwd\publicado" /DVersion=0.1.0 windows/instalador.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive publicado/* windows/salida/NimbeatLab-0.1.0-portable.zip
+          Get-ChildItem windows/salida | ForEach-Object { '{0}: {1:0.0} MB' -f $_.Name, ($_.Length / 1MB) }
+          'Instalada: {0:0.0} MB' -f ((Get-ChildItem publicado -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem publicado -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { '{0,8:0.00} MB  {1}' -f ($_.Length / 1MB), $_.Name }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nimbeat-lab-windows
+          path: windows/salida
+
+      - name: Audio virtual
+        id: audio
+        continue-on-error: true
+        shell: pwsh
+        run: windows/ci/audio-virtual.ps1
+
+      - name: Medir arranque, memoria y desplazamiento
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'exclusivo' } else { 'silencio' }
+          windows/ci/medir.ps1 "$pwd\publicado\NimbeatLab.exe" "$pwd\engine\out\windows-x64\prueba" $salida "$pwd\informe.txt"
+
+      - name: Capturas de las pantallas
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: windows/ci/capturas.ps1 "$pwd\publicado\NimbeatLab.exe" "$pwd\capturas"
+
+      - name: Subir capturas e informe
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-windows
+          path: |
+            capturas
+            informe.txt

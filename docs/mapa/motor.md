@@ -62,7 +62,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 ## Antes de tocar
 
-- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`. En Windows, `capi/nimbeat.h` y `capi/capi.cpp`.
+- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`. En Windows, `capi/nimbeat.h`, `capi/capi.cpp` y `Engine/Native.cs`.
 - El motor es el mismo en Android y Windows: un cambio en `decoder/`, `engine/` o `core/` afecta a las dos apps.
 - El hilo que entrega audio no puede esperar ni pedir memoria: un corte ahí se oye.
 - Las etapas y los avisos salen del motor en español y las pantallas los reconocen por el texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).

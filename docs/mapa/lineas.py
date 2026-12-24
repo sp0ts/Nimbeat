@@ -26,11 +26,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAP = ROOT / "docs" / "mapa"
 CODE = (".kt", ".cpp", ".h", ".cs")
-FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|manifest|xml|py|sh|yml|toml|properties|txt|pro)")
+FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|iss|manifest|xml|py|sh|yml|toml|properties|txt|pro)")
 KOTLIN = r"\b(?:fun|class|object|interface|val|var|typealias)\s+(?:<[^>]*>\s+)?(?:[\w<>?, *.]+\.)?{name}\b"
 
 CSHARP_TYPE = r"^\s*(?:\w+\s+)*(?:class|struct|record|interface|enum)\s+{name}\b"
 CSHARP_MEMBER = r"^\s*(?!return\b|await\b|throw\b|new\b|else\b|using\b)(?:[\w.<>?,\[\]*]+\s+)+{name}\s*(?:<[^>]*>)?\s*(?:\(|\{{|=|;|$)"
+
+CSHARP_TUPLE = r"^\s*(?:public|private|internal|protected)\b[^=;{{}}]*[\s>)?]{name}\s*(?:<[^>]*>)?\("   # el tipo lleva paréntesis
 
 
 def is_production(path):
@@ -87,7 +89,7 @@ class Code:
         elif path.endswith(".cs"):
             if owners:
                 start = self.find_symbol(path, ".".join(owners)) + 1
-            patterns = [CSHARP_TYPE.format(name=name), CSHARP_MEMBER.format(name=name)]
+            patterns = [p.format(name=name) for p in (CSHARP_TYPE, CSHARP_MEMBER, CSHARP_TUPLE)]
         else:
             if owners:
                 start = self.find_symbol(path, ".".join(owners)) + (1 if len(lines) > 1 else 0)

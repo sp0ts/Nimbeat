@@ -4,6 +4,30 @@
 
 Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido con Android: [Motor](motor.md)).
 
+## App
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Arranque y opciones de la línea de comandos | `Nimbeat.Lab/Program.cs` | `App`, `Options` | 60-94, 30-57 |
+| Ventana, tema, menú, atajos, abrir y arrastrar archivos | `MainWindow.cs` | `MainWindow`, `UseTheme`, `Menu`, `PickAsync` | 17-216, 89-97, 129-147, 149-161 |
+| Pantalla Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 14-335, 95-141, 260-278 |
+| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 194-205, 219-231, 233-256, 207-217 |
+| Panel de sonido y prueba | `SoundPanel.cs` | `SoundPanel`, `LoadAsync`, `Apply` | 11-122, 66-81, 83-88 |
+| Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 55-70, 85-111 |
+| Lista virtualizada | `SongRows.cs` | `SongRows`, `NewRow` | 14-105, 41-53 |
+| Colores de Ambient y los que salen de la portada | `Ambient.cs` | `Ambient.Use`, `CoverColors`, `Hsl` | 46-61, 97-175, 178-213 |
+| Botones, vidrio, barras, sombra y fondo de color | `Ui/Controls.cs` | `Glass`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 24-31, 87-104, 107-124, 127-148, 170-202 |
+| Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 15-34, 37-48, 52-87 |
+| Íconos | `Ui/Icons.cs` | `Icons` | 9-49 |
+| Cola, reproducir, saltar y cambiar de salida | `LabPlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 62-69, 92-109, 138-144, 213-257 |
+| Ruta de señal | `SignalPath.cs` | `SignalPath.Of` | 16-39 |
+| Mediciones e informe | `Report.cs` | `Report.Text`, `Memory` | 33-51, 57-62 |
+| Hablar con el motor | `AudioEngine.cs` | `AudioEngine`, `Wrap` | 21-118, 92-98 |
+| Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-40 |
+| Datos que informa el motor | `EngineStats.cs` | `EngineStats`, `SongFormat` | 20-34, 6-17 |
+| Red lenta simulada | `SongSource.cs` | `SlowSource` | 21-90 |
+| Versión, paquetes y archivos incluidos | `Nimbeat.Lab.csproj` | `<Version>`, `PackageReference` | 7, 35 |
+
 ## Motor en Windows
 
 | Qué | Archivo | Símbolo | Línea |
@@ -31,10 +55,17 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 
+| Medición automática | `windows/ci/medir.ps1` | `$Report` | |
+| Capturas automáticas | `windows/ci/capturas.ps1` | `$screen` | |
+| Instalador | `windows/instalador.iss` | `[Setup]` | |
+
 Primero, una vez: `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`.
 
 ## Antes de tocar
 
+- La interfaz se escribe en C#, sin XAML. Los colores son pinceles compartidos (`Ambient.Player` y `Ambient.App`) que cambian solos con el tema y la portada: no crees un pincel con un color fijo.
+- Todo lo que puede esperar (abrir, saltar, cambiar de salida) pasa por `LabPlayer.RunAsync`, de a una orden por vez. La interfaz solo lee `Stats`.
+- Una función nueva de la DLL va en `capi/nimbeat.h`, `capi/capi.cpp`, `Engine/Native.cs` y `AudioEngine.cs`.
 - Un archivo `.cpp` nuevo se agrega a `FILES` en `engine/windows.sh`. Si también lo usa Android, además en `engine/src/main/cpp/CMakeLists.txt`.
 - `nb_source.read` corre en el hilo que decodifica y puede esperar a la red. `nb_stop` espera a que termine: la app debe cancelar la descarga antes.
 - **Cómo comprobarlo:** `engine/windows.sh prueba` y, en Windows, `capi_tests.exe prueba --compartido --exclusivo`. GitHub lo hace en cada push con un dispositivo virtual; el Q11 solo se prueba en el PC del usuario.
