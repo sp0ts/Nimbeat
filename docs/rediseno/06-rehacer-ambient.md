@@ -27,7 +27,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 9 | Ecualizador y página del DAC | Listo en la dev54 (D-273); falta que lo apruebe el usuario |
 | 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
 | 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
-| 12 | Asistente | |
+| 12 | Asistente | Listo en la dev58 (D-276); falta que lo apruebe el usuario |
 | 13 | Pantallas sin prototipo: primero se muestra una propuesta | |
 | 14 | Tableta y revisión final | |
 
@@ -60,7 +60,8 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - **8:** resueltas en la dev52 y la dev53.
 - **9:** resueltas en la dev54.
 - **10:** resueltas en la dev55.
-- **12:** «Back» y «Continue» en vez de un solo botón con la flecha arriba; nube sólida en vez de punteada.
+- **11:** resueltas en la dev56.
+- **12:** resueltas en la dev58.
 
 ## Notas del paso 1 para los siguientes
 
@@ -142,6 +143,13 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Diferencias que quedan: el total de canciones cuenta las que faltan (el prototipo no); *Liked songs* sin ⋮ ni asa; el asa queda unos 3 dp más abajo; el campo del enlace lleva «Paste» y su texto de ejemplo se ve algo más oscuro; la fila ya no dice el álbum (está en «Go to album»); en español a 360 dp y con cuatro botones, *Shuffle* queda solo con el ícono.
 - Sin captura: el diálogo «Search your library»; en las pruebas, los diálogos antiguos con campo de texto no terminan de dibujarse.
 
+## Notas del paso 12 para los siguientes
+
+- Todo el asistente y la tarjeta «Finish setting up» de Inicio están en `Setup.kt`; saltar, retomar y repetir, en `UiSettings` (`openSetup`, `resumeSetup`, `pauseSetup`, `finishSetup`).
+- Las páginas para conectar una fuente se abren dentro del asistente y vuelven al paso Fuentes. Lo que el paso 13 cambie en ellas se ve también ahí; su cabecera dice «You › Settings» aunque se abran desde el asistente.
+- Parámetros opcionales nuevos: `AmbientBackground` (`tones`), `SourceCloud` (`grow`), `Chip` (`iconSize`, `gap`), `RowIcon` (`background`) y `PaletteSwatch` (`dot`).
+- Diferencias que quedan: Inicio tras saltar conserva el vacío del paso 1 bajo la tarjeta; las tarjetas de color son unos 2 dp más bajas; Tidal, servidor y carpeta de red abren sus páginas y no las hojas del prototipo. Las demás están en D-276.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** mostraba el identificador interno de la cuenta de Dropbox y la dirección de Android de la carpeta del teléfono. Corregido en la dev57, con prueba, por pedido del usuario.
@@ -181,6 +189,9 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Al ordenar una playlist (o en su editor), la lista no se desplaza sola al llegar al borde.
 - También pierden el lugar al volver con Atrás: una carpeta dentro de Library › Folders, el historial y Search › «Ver todas las canciones» (comprobado con pruebas temporales en la dev57). No se probó el catálogo de Tidal, You ni la página principal de Search.
 - En Folders, una fuente de Dropbox sin nombre propio repite el texto en el título y debajo; si es todo Dropbox, debajo dice solo el nombre de la cuenta y Sources, «cuenta · /».
+- `quadDacCard` (`AppScreensTest`) falló una vez en local con toda la suite; pasó en las repeticiones y en el CI. Parece que busca la fila antes de que You termine de cargar.
+- Con el asistente saltado y sin música, Inicio muestra la tarjeta «Finish setting up» y también «Run the setup assistant».
+- Los nombres de los colores de reposo siguen en inglés con la app en español.
 
 ## Pendiente de decidir
 
@@ -214,3 +225,6 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Sin función todavía (paso 8):** «Download on Wi-Fi only» y filtro/dither se ven como «no disponible». No se agregaron opciones del prototipo que la app no tiene (apagar gapless, letra pequeña, calidad de soxr, límite de descargas y otras).
 - **Clave de firma fija:** cada APK de GitHub sale con otra firma, así que hay que desinstalar para actualizar y se pierden los datos. Se propuso guardar una clave como secreto de GitHub; el usuario no ha respondido.
 - **⋮ en *Liked songs* (paso 11):** el prototipo lo dibuja, con asa para ordenar. La app no ordena ni edita *Liked songs* y ahí no ofrece «a la cola» ni «a otra playlist».
+- **Valores de Audiophile con DAC (paso 12):** el prototipo pone modo Exclusive, volumen en el DAC y DoP. La app no cambia el modo del DAC al elegir perfil (D-167, D-272): Exclusive quita el DAC a las otras apps y, en un DAC sin volumen por USB, «DAC only» deja el volumen fijo al máximo.
+- **«Start over» (paso 12):** vuelve al principio sin borrar lo elegido; en el prototipo lo borra.
+- **«Open Nimbeat when a USB DAC connects» (paso 12):** está en el prototipo, pero la app no tiene ese ajuste; lo pregunta Android.
