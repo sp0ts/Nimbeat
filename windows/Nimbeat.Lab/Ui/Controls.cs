@@ -21,9 +21,10 @@ internal static class Controls
     };
 
     /// <summary>Un botón de vidrio (`.pg`). <paramref name="label"/> es lo que lee el lector de pantalla y el globo.</summary>
-    public static Button Glass(Scheme s, UIElement content, string label, Action click, double height = 44, double? width = null)
+    public static Button Glass(Scheme s, UIElement content, string label, Action click, double height = 44, double? width = null,
+        Brush? fill = null, Brush? hover = null)
     {
-        var b = Bare(content, label, click, height, width, s.Glass, s.GlassHover);
+        var b = Bare(content, label, click, height, width, fill ?? s.Glass, hover ?? s.GlassHover);
         b.BorderThickness = new Thickness(1);
         Recolor(b, "ButtonBorderBrush", s.GlassLine, s.GlassLine);
         b.BorderBrush = s.GlassLine;
@@ -59,7 +60,7 @@ internal static class Controls
         return b;
     }
 
-    // La plantilla de WinUI toma de aquí los colores al pasar el mouse y al presionar.
+    // La plantilla de WinUI toma de aquí los colores al pasar el mouse y al presionar. Solo antes de mostrar el botón.
     private static void Recolor(Button b, string key, Brush rest, Brush hover)
     {
         b.Resources[key] = rest;

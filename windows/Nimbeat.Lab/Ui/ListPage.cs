@@ -21,6 +21,7 @@ internal sealed partial class ListPage : UserControl
     private readonly Button miniPlay;
     private bool? shownPlaying;
     private SongRows? rows;
+    private Task? loading;
 
     public ListPage(LabPlayer player, Action back)
     {
@@ -52,9 +53,10 @@ internal sealed partial class ListPage : UserControl
     }
 
     /// <summary>Crea las portadas la primera vez y muestra la lista.</summary>
-    public async Task LoadAsync()
+    public Task LoadAsync() => loading ??= BuildAsync();
+
+    private async Task BuildAsync()
     {
-        if (rows != null) return;
         var waiting = Controls.Text("Preparando 120 portadas…", 14.5, 500, S.Muted);
         waiting.HorizontalAlignment = HorizontalAlignment.Center;
         waiting.VerticalAlignment = VerticalAlignment.Center;

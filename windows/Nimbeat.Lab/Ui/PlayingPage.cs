@@ -90,7 +90,7 @@ internal sealed partial class PlayingPage : UserControl
 
         seek.ValueChanged += (_, _) => { if (!updating) { seekLater.Stop(); seekLater.Start(); ShowTime(seek.Value, seek.Maximum); } };
         seekLater.Tick += (_, _) => { seekLater.Stop(); player.Seek(seek.Value); };
-        Ambient.Changed += () => { outputDot.Fill = null; Refresh(); };
+        Ambient.Changed += () => { PaintTabs(); Refresh(); };
         ShowPanel(Panel.Cover);
     }
 
@@ -150,24 +150,33 @@ internal sealed partial class PlayingPage : UserControl
         return new Grid { Children = { start, end } };
     }
 
+    /// <summary>
+    /// Los colores de una pestaña. Son pinceles propios que cambian de color: WinUI falla si se reemplazan los recursos de
+    /// un botón que ya está en pantalla.
+    /// </summary>
+    private sealed record TabColors(Panel Panel, SolidColorBrush Fill, SolidColorBrush Hover, SolidColorBrush Ink);
+
     private Button Tab(IconData icon, string label, Panel p)
     {
-        var b = Controls.Glass(S, new Grid(), label, () => ShowPanel(panel == p ? Panel.Cover : p), 48);
-        b.Tag = (icon, label, p);
+        var colors = new TabColors(p, new(), new(), new());
+        var text = Controls.IconText(icon, Controls.Text(label, 13.5, 800, colors.Ink), colors.Ink);
+        var b = Controls.Glass(S, text, label, () => ShowPanel(panel == p ? Panel.Cover : p), 48, fill: colors.Fill, hover: colors.Hover);
+        b.Tag = colors;
         return b;
     }
 
     // La pestaña abierta va rellena de tinta (`.prow [aria-pressed=true]`).
-    private void PaintTab(Button b)
+    private void PaintTabs()
     {
-        var (icon, label, p) = ((IconData, string, Panel))b.Tag;
-        var on = panel == p;
-        var color = on ? S.Base : S.Ink;
-        b.Content = Controls.IconText(icon, Controls.Text(label, 13.5, 800, color), color);
-        foreach (var state in new[] { "", "PointerOver", "Pressed" })
-            b.Resources["ButtonBackground" + state] = on ? S.Ink : state.Length > 0 ? S.GlassHover : S.Glass;
-        b.Background = on ? S.Ink : S.Glass;
-        AutomationProperties.SetItemStatus(b, on ? "abierta" : "");
+        foreach (var b in new[] { queueButton, pathButton })
+        {
+            var colors = (TabColors)b.Tag;
+            var on = panel == colors.Panel;
+            colors.Fill.Color = (on ? S.Ink : S.Glass).Color;
+            colors.Hover.Color = (on ? S.Ink : S.GlassHover).Color;
+            colors.Ink.Color = (on ? S.Base : S.Ink).Color;
+            AutomationProperties.SetItemStatus(b, on ? "abierta" : "");
+        }
     }
 
     public void Open(string screen)
@@ -187,8 +196,7 @@ internal sealed partial class PlayingPage : UserControl
     private void ShowPanel(Panel p)
     {
         panel = p;
-        PaintTab(queueButton);
-        PaintTab(pathButton);
+        PaintTabs();
         shownPath = "";
         side.Children.Clear();
         if (p == Panel.Queue) side.Children.Add(QueueView());
