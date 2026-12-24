@@ -28,7 +28,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
 | 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
 | 12 | Asistente | Listo en la dev58 (D-276); falta que lo apruebe el usuario |
-| 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta en `fidelidad/propuestas/paso-13/`, **aprobada por el usuario** el 2026-12-24 (D-277); en curso |
+| 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta aprobada por el usuario el 2026-12-24 (D-277). Listo en la dev59 (D-278); falta que lo apruebe el usuario |
 | 14 | Tableta y revisión final | |
 
 En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`; el flujo `Android` las saca en cada corrida y las sube como `capturas-fidelidad` (si una no se puede sacar, la corrida falla). El desenfoque no sale en esas capturas; se revisa en el S24.
@@ -150,6 +150,16 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - Parámetros opcionales nuevos: `AmbientBackground` (`tones`), `SourceCloud` (`grow`), `Chip` (`iconSize`, `gap`), `RowIcon` (`background`) y `PaletteSwatch` (`dot`).
 - Diferencias que quedan: Inicio tras saltar conserva el vacío del paso 1 bajo la tarjeta; las tarjetas de color son unos 2 dp más bajas; Tidal, servidor y carpeta de red abren sus páginas y no las hojas del prototipo. Las demás están en D-276.
 
+## Notas del paso 13 para los siguientes
+
+- Hecho en tres partes, en una sola entrega (dev59). Comparaciones en `fidelidad/comparaciones/paso-13/` (`13a`, `13b` y `13c`); en este paso mandan las láminas de `fidelidad/propuestas/paso-13/`.
+- **Conectar fuentes:** `ConnectSheets.kt` (hojas de servidor, Plex, carpeta de red y Dropbox), `TidalSettings.kt` y `SettingsServers.kt`. Lo escrito se recuerda si se cierra la hoja, menos la clave, que nunca se guarda.
+- **Copias, descargas y playlists:** `CopyRules.kt`, `DownloadUi.kt`, `PlaylistEditing.kt` y `FolderPage` (`LibraryScreen.kt`).
+- **Herramientas y letras:** `EqualizerScreen.kt` (AutoEQ), `SettingsDirectProbe.kt`, `DirectProbeText.kt` (traduce al mostrar; el informe sigue en español), `SettingsPages.kt` (diagnóstico) y `LyricsScreens.kt`.
+- Piezas nuevas que se pueden reutilizar: `LongSheet`, `ListSheet`, `SheetSwitch`, `KeyboardPage`, `FormField`, `FormArea`, `ButtonPair`, `SheetButton`, `RadioMark`, `TickMark`, `glassSlice` y `Modifier.dimmed`.
+- En pantalla baja, la explicación de Sincronizar se desplaza con las líneas. Las diferencias con las láminas están en D-278.
+- **Para el paso 14:** ninguna pantalla completa conserva el diseño anterior. Quedan el chip «Tidal · By network» de Search (`RuleChip`), los enlaces `TextAction` del panel de letras, las páginas de letras en tableta (sin menú lateral y a todo el ancho) y el teclado en los campos de nombre de los pasos 8 a 10.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** mostraba el identificador interno de la cuenta de Dropbox y la dirección de Android de la carpeta del teléfono. Corregido en la dev57, con prueba, por pedido del usuario.
@@ -159,7 +169,7 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 ## Encontrado fuera del paso 4 (sin tocar)
 
-- La búsqueda de letras dice «SINCRONIZADA» y «SIN TIEMPOS» con la app en inglés.
+- La búsqueda de letras dice «SINCRONIZADA» y «SIN TIEMPOS» con la app en inglés. Corregido en la dev59.
 - El origen de una letra en la biblioteca («Del archivo», «Tuya») está fijo en español.
 - Las descripciones de TalkBack de los controles de reproducción están fijas en inglés (ya era así).
 - CI: el paso de capturas puede terminar sin generar `capturas-fidelidad` (pasó en `d8c51fd`, probablemente por la caché de Gradle). `FidelityComponentShotsTest` no corre en el CI.
@@ -192,14 +202,24 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - `quadDacCard` (`AppScreensTest`) falló una vez en local con toda la suite; pasó en las repeticiones y en el CI. Parece que busca la fila antes de que You termine de cargar.
 - Con el asistente saltado y sin música, Inicio muestra la tarjeta «Finish setting up» y también «Run the setup assistant».
 - Los nombres de los colores de reposo siguen en inglés con la app en español.
-- `SubPage` no muestra el subtítulo salvo con `subtitleUnderHeader`: no se ven la explicación de AutoEQ (atribución y descarga de 850 KB) ni las de servidor, carpeta de red y salida directa.
-- Teclado: el editor de playlist, «Add songs», AutoEQ, letras, servidor y carpeta de red no le dejan espacio; puede tapar el botón principal. Hay que confirmarlo en el teléfono.
-- La prueba de salida directa tiene los métodos, resultados y datos fijos en español (`DirectProbeRunner`).
+- `SubPage` no muestra el subtítulo salvo con `subtitleUnderHeader`: no se ven la explicación de AutoEQ (atribución y descarga de 850 KB) ni las de servidor, carpeta de red y salida directa. Corregido en la dev59 en esas páginas.
+- Teclado: el editor de playlist, «Add songs», AutoEQ, letras, servidor y carpeta de red no le dejan espacio; puede tapar el botón principal. Hay que confirmarlo en el teléfono. Corregido en la dev59; falta verlo con un teclado real.
+- La prueba de salida directa tiene los métodos, resultados y datos fijos en español (`DirectProbeRunner`). Corregido en la dev59 en la pantalla; el informe sigue en español.
 - `cr_once` dice que una copia se fija tocándola en la playlist; desde el paso 11 está en el ⋮.
 - Una carpeta, «Add songs» y vincular una canción pueden mostrar «Empty folder» o «No results» un instante antes de cargar.
-- AutoEQ y la búsqueda de letras podrían mostrar un error un momento al escribir (atrapan la cancelación); visto en el código, sin reproducir.
+- AutoEQ y la búsqueda de letras podrían mostrar un error un momento al escribir (atrapan la cancelación); visto en el código, sin reproducir. Corregido en la dev59.
 - El chip «Tidal · By network» de Search conserva el estilo antiguo (`RuleChip`).
 - Código sin uso: `QueueModeChip`, `SignalPathCard`, `VolumeSlider`, `ScreenTitle`, `RoundButton`, `OptionCard`, `SwitchLine` y `MonoPill`.
+- Cerrar la hoja durante «Connecting…» puede dejar el servidor guardado sin escanear (biblioteca).
+- Plex entrega códigos largos (unas 25 letras) porque se piden «fuertes»; en la hoja van más chicos.
+- Algunos mensajes sobre la dirección de una carpeta de red salen solo en español. Un nombre `.home` no cuenta como red de casa y muestra el aviso de http.
+- `bytes()` (`SettingsScreen.kt`) usa siempre coma decimal («1,3 GB» en inglés).
+- Los círculos de opción de las hojas de Ajustes miden 60 en vez de 52.
+- Editar o sincronizar letra: Atrás descarta lo no guardado, y lo escrito en Editar se pierde al ir a Sincronizar y volver (ya era así).
+- Sincronizar letra: tras una pausa larga, «To the start» podría no reanudar la canción; un doble toque en «Save» podría volver dos páginas. Vistos en el código, sin reproducir.
+- El informe de Diagnóstico y los registros siguen en español con la app en inglés. El bloque «Live» sale como una franja vacía si no hay datos.
+- Pruebas: Robolectric puede fallar con «Class not found: java/nio/…» si dos hilos leen la primera imagen a la vez; `CopiesSheetsTest` lo evita leyendo una antes.
+- Más código sin uso: `PillButton`, `NbCard`, `SectionLabel`, `Actions`, `AddButton`, `KindDot`, el `Banner` antiguo de `Components.kt` e importaciones en `Components`, `LibraryHome`, `Controls` y `Surfaces`.
 
 ## Pendiente de decidir
 
