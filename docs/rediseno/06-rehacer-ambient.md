@@ -29,7 +29,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
 | 12 | Asistente | Listo en la dev58 (D-276); falta que lo apruebe el usuario |
 | 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta aprobada por el usuario el 2026-12-24 (D-277). Listo en la dev59 (D-278); falta que lo apruebe el usuario |
-| 14 | Tableta y revisión final | |
+| 14 | Tableta y revisión final | Listo en la dev60 (D-279); falta que lo apruebe el usuario |
 
 En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`; el flujo `Android` las saca en cada corrida y las sube como `capturas-fidelidad` (si una no se puede sacar, la corrida falla). El desenfoque no sale en esas capturas; se revisa en el S24.
 
@@ -160,12 +160,24 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - En pantalla baja, la explicación de Sincronizar se desplaza con las líneas. Las diferencias con las láminas están en D-278.
 - **Para el paso 14:** ninguna pantalla completa conserva el diseño anterior. Quedan el chip «Tidal · By network» de Search (`RuleChip`), los enlaces `TextAction` del panel de letras, las páginas de letras en tableta (sin menú lateral y a todo el ancho) y el teclado en los campos de nombre de los pasos 8 a 10.
 
+## Notas del paso 14 (último)
+
+- Comparaciones en `fidelidad/comparaciones/paso-14/`: `14a` tableta (con el prototipo, salvo `14a-10` y `14a-11`), `14b` bordes de 699 y 700 dp y teléfono en horizontal, `14c` teléfono antes y ahora.
+- **Ancho de tableta:** `WIDE` (700 dp), `LocalWide` e `isWide()` (`RootScreen.kt`); lo decide la raíz al medir la ventana, no la configuración. `Modifier.sideInsets()` deja libre la cámara y los tres botones a un lado.
+- **Aviso en tableta:** `SnackOverlay(wide)`: sobre el minirreproductor (552 de ancho), al centro en Reproduciendo (560 como mucho) o dentro de la hoja abierta.
+- **Filtro de Library:** en tableta va en la hoja común; en el teléfono sigue en la suya (`FilterOptions` es común a las dos).
+- **Poco alto:** con el teclado en horizontal, Editar letra y «Add songs» pasan sus botones debajo del campo. Reproduciendo muestra los controles; Lyrics, Up next y Sound quedan más abajo.
+- **Inventario:** las 85 funciones de `inventario-F13.md` siguen en la app. Las que cambiaron de lugar están en el comentario del paso 14 en el PR 8.
+- **Pruebas:** `TabletTest` (23) y 56 más de capturas. En horizontal, los pasos de `FidelityShotsTest` se desplazan hasta lo que buscan (`land`, `reach`). Las capturas de una corrida pesan 2,1 GB y el paso tarda unos 28 minutos.
+- Sin comprobar en un equipo real: teclado, cámara, gestos, girar el teléfono en uso, TalkBack, una tableta y el audio.
+
 ## Encontrado en lo ya aprobado (sin tocar)
 
 - **Library › Folders:** mostraba el identificador interno de la cuenta de Dropbox y la dirección de Android de la carpeta del teléfono. Corregido en la dev57, con prueba, por pedido del usuario.
 - **Álbum y artista (paso 3): perdían el lugar al volver con Atrás** (D-134). Corregido en la dev57, con pruebas (`albumKeepsItsPlace`, `artistKeepsItsPlace`), por pedido del usuario.
 - **Calidad de una descarga en inglés:** las copias de una playlist la mostraban en español. Corregido en la dev56 (paso 11).
 - **Portada del minirreproductor:** quedaba la de la canción anterior. Corregido en la dev47, con prueba (`ArtImageTest`), por pedido del usuario.
+- **«Filter and sort» en el teléfono (paso 2):** el velo oscuro no cubre la franja de la barra de estado. Sin tocar.
 
 ## Encontrado fuera del paso 4 (sin tocar)
 
@@ -193,9 +205,9 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 
 - Mensajes en español con la app en inglés: «No hay sesión guardada» (Dropbox), «el archivo» en el error de importar y «(copia)» al duplicar una playlist.
 - La barra de calidades de una playlist cuenta las canciones de Tidal con la calidad de su catálogo, aunque la fila no la muestre hasta que Tidal la confirme.
-- En tableta, el aviso de abajo ocupa todo el ancho y pasa sobre el menú lateral.
+- En tableta, el aviso de abajo ocupa todo el ancho y pasa sobre el menú lateral. Corregido en la dev60.
 - Library pierde el lugar y la pestaña al cambiar de pestaña del menú y volver; visto en el código, sin comprobar.
-- Los campos de nombre de los pasos 8 a 10 no dejan espacio para el teclado; hay que ver en el teléfono si tapa sus botones.
+- Los campos de nombre de los pasos 8 a 10 no dejan espacio para el teclado; hay que ver en el teléfono si tapa sus botones. Corregido en la dev60; falta verlo con un teclado real.
 - Al ordenar una playlist (o en su editor), la lista no se desplaza sola al llegar al borde.
 - También pierden el lugar al volver con Atrás: una carpeta dentro de Library › Folders, el historial y Search › «Ver todas las canciones» (comprobado con pruebas temporales en la dev57). No se probó el catálogo de Tidal, You ni la página principal de Search.
 - En Folders, una fuente de Dropbox sin nombre propio repite el texto en el título y debajo; si es todo Dropbox, debajo dice solo el nombre de la cuenta y Sources, «cuenta · /».
@@ -208,18 +220,21 @@ Rutas desde `app/src/main/java/app/nimbeat/ui/`. CSS y JS: `fidelidad/prototipo/
 - `cr_once` dice que una copia se fija tocándola en la playlist; desde el paso 11 está en el ⋮.
 - Una carpeta, «Add songs» y vincular una canción pueden mostrar «Empty folder» o «No results» un instante antes de cargar.
 - AutoEQ y la búsqueda de letras podrían mostrar un error un momento al escribir (atrapan la cancelación); visto en el código, sin reproducir. Corregido en la dev59.
-- El chip «Tidal · By network» de Search conserva el estilo antiguo (`RuleChip`).
-- Código sin uso: `QueueModeChip`, `SignalPathCard`, `VolumeSlider`, `ScreenTitle`, `RoundButton`, `OptionCard`, `SwitchLine` y `MonoPill`.
+- El chip «Tidal · By network» de Search conserva el estilo antiguo (`RuleChip`). Corregido en la dev60.
+- Código sin uso: `QueueModeChip`, `SignalPathCard`, `VolumeSlider`, `ScreenTitle`, `RoundButton`, `OptionCard`, `SwitchLine` y `MonoPill`. Quitado en la dev60.
 - Cerrar la hoja durante «Connecting…» puede dejar el servidor guardado sin escanear (biblioteca).
 - Plex entrega códigos largos (unas 25 letras) porque se piden «fuertes»; en la hoja van más chicos.
 - Algunos mensajes sobre la dirección de una carpeta de red salen solo en español. Un nombre `.home` no cuenta como red de casa y muestra el aviso de http.
 - `bytes()` (`SettingsScreen.kt`) usa siempre coma decimal («1,3 GB» en inglés).
-- Los círculos de opción de las hojas de Ajustes miden 60 en vez de 52.
+- Los círculos de opción de las hojas de Ajustes miden 60 en vez de 52. Corregido en la dev60.
 - Editar o sincronizar letra: Atrás descarta lo no guardado, y lo escrito en Editar se pierde al ir a Sincronizar y volver (ya era así).
 - Sincronizar letra: tras una pausa larga, «To the start» podría no reanudar la canción; un doble toque en «Save» podría volver dos páginas. Vistos en el código, sin reproducir.
 - El informe de Diagnóstico y los registros siguen en español con la app en inglés. El bloque «Live» sale como una franja vacía si no hay datos.
 - Pruebas: Robolectric puede fallar con «Class not found: java/nio/…» si dos hilos leen la primera imagen a la vez; `CopiesSheetsTest` lo evita leyendo una antes.
-- Más código sin uso: `PillButton`, `NbCard`, `SectionLabel`, `Actions`, `AddButton`, `KindDot`, el `Banner` antiguo de `Components.kt` e importaciones en `Components`, `LibraryHome`, `Controls` y `Surfaces`.
+- Más código sin uso: `PillButton`, `NbCard`, `SectionLabel`, `Actions`, `AddButton`, `KindDot`, el `Banner` antiguo de `Components.kt` e importaciones en `Components`, `LibraryHome`, `Controls` y `Surfaces`. Quitado en la dev60, también `selectorMenu`.
+- Entre unos 585 y 699 dp de ancho, el minirreproductor queda en 560; el CSS no pone máximo por debajo de 700.
+- Código sin uso que queda: `megabytes`, `kindIcon`, `copyLine`, `CoverBadges`, `ButtonShape`, el `SearchField` antiguo de `HomeScreen.kt` y `FidelityComponentsPreview`.
+- CI: el paso de capturas pasó de unos 19 a unos 28 minutos con las de tableta y horizontal.
 
 ## Pendiente de decidir
 
@@ -256,3 +271,6 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Valores de Audiophile con DAC (paso 12):** el prototipo pone modo Exclusive, volumen en el DAC y DoP. La app no cambia el modo del DAC al elegir perfil (D-167, D-272): Exclusive quita el DAC a las otras apps y, en un DAC sin volumen por USB, «DAC only» deja el volumen fijo al máximo.
 - **«Start over» (paso 12):** vuelve al principio sin borrar lo elegido; en el prototipo lo borra.
 - **«Open Nimbeat when a USB DAC connects» (paso 12):** está en el prototipo, pero la app no tiene ese ajuste; lo pregunta Android.
+- **Páginas de letras en tableta (paso 14):** buscar, editar y sincronizar quedan a todo el ancho y sin menú lateral, porque se abren sobre Reproduciendo. El prototipo no las dibuja.
+- **Reproduciendo en un teléfono en horizontal (paso 14):** los controles se ven sin desplazar; Lyrics, Up next y Sound quedan más abajo. El prototipo no dibuja esa altura.
+- **Interruptor del ecualizador (pasos 9 y 14):** a la derecha de la cabecera; en el prototipo queda a media cabecera por una regla general de su CSS.
