@@ -8,8 +8,8 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 - **Manda el prototipo** (D-259): `fidelidad/prototipo/` (HTML, CSS y JS) y `fidelidad/referencias/`. `05-fidelidad.md` vale en lo que no lo contradiga.
 - No se quita ninguna función del inventario ni se inventa otra. No se cambia el motor de audio.
 - Un paso a la vez: se compila en GitHub y se entrega el APK con qué probar. Desde el 2026-12-23 (D-268) no se espera la aprobación para empezar el siguiente, salvo si algo de la base aprobada está mal, hace falta una decisión que los documentos no toman o un paso falla dos veces seguidas. El CI en verde no es una aprobación.
-- Todo va en la rama `claude/ambient-fidelidad` y el [PR 8](https://github.com/sp0ts/Nimbeat/pull/8), que no se fusiona sin que el usuario lo pida. El [PR 7](https://github.com/sp0ts/Nimbeat/pull/7) no se fusiona nunca: deshace la mezcla de `main`.
-- Guía de archivos y funciones por pantalla: `docs/rediseno/revision/` en la rama `claude/epic-johnson-uzsbpr`.
+- El trabajo se hizo en la rama `claude/ambient-fidelidad` y el [PR 8](https://github.com/sp0ts/Nimbeat/pull/8), fusionado en `main` el 2026-12-24: lo que siga parte de `main`. El [PR 7](https://github.com/sp0ts/Nimbeat/pull/7) no se fusiona nunca: deshace la mezcla de `main`.
+- Guía de archivos y funciones por pantalla: el [mapa del código](../mapa/README.md). Las guías anteriores (`docs/rediseno/revision/`) quedaron en el [PR 6](https://github.com/sp0ts/Nimbeat/pull/6), sin fusionar.
 
 ## Pasos
 
