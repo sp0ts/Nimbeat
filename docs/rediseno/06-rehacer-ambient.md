@@ -28,7 +28,7 @@ Punto de partida para cualquier sesión que siga este trabajo. El plan lo aprob�
 | 10 | Sources y Tidal | Listo en la dev55 (D-274); falta que lo apruebe el usuario |
 | 11 | Playlists e importación | Listo en la dev56 (D-275); falta que lo apruebe el usuario |
 | 12 | Asistente | Listo en la dev58 (D-276); falta que lo apruebe el usuario |
-| 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta lista en `fidelidad/propuestas/paso-13/` (2026-12-24); **esperando la respuesta del usuario**, sin programar |
+| 13 | Pantallas sin prototipo: primero se muestra una propuesta | Propuesta en `fidelidad/propuestas/paso-13/`, **aprobada por el usuario** el 2026-12-24 (D-277); en curso |
 | 14 | Tableta y revisión final | |
 
 En cada paso se entregan también capturas en claro y oscuro junto a las del prototipo. `FidelityShotsTest` las genera en `app/build/fidelity` con `NIMBEAT_SHOTS=1`; el flujo `Android` las saca en cada corrida y las sube como `capturas-fidelidad` (si una no se puede sacar, la corrida falla). El desenfoque no sale en esas capturas; se revisa en el S24.
@@ -236,4 +236,3 @@ El usuario aprobó los pasos 1, 2 y 3 sin responder estos puntos; mientras no di
 - **Valores de Audiophile con DAC (paso 12):** el prototipo pone modo Exclusive, volumen en el DAC y DoP. La app no cambia el modo del DAC al elegir perfil (D-167, D-272): Exclusive quita el DAC a las otras apps y, en un DAC sin volumen por USB, «DAC only» deja el volumen fijo al máximo.
 - **«Start over» (paso 12):** vuelve al principio sin borrar lo elegido; en el prototipo lo borra.
 - **«Open Nimbeat when a USB DAC connects» (paso 12):** está en el prototipo, pero la app no tiene ese ajuste; lo pregunta Android.
-- **Paso 13:** las ocho decisiones están al final de `fidelidad/propuestas/paso-13/propuesta.md`. No se programa nada hasta que el usuario responda.
