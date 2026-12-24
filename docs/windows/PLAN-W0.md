@@ -91,7 +91,7 @@ Sin probar todavía: DoP, el Q11, 10 minutos seguidos, la desconexión del DAC y
 
 - **Aquí y en GitHub Actions:** código, compilación y pruebas del motor. WinUI solo compila en Windows, así que el `.exe` sale de GitHub Actions.
 - **Usuario:** aspecto, fluidez, memoria y sonido en su PC con el Q11.
-- El `.exe` no tendrá firma digital: Windows mostrará una advertencia al abrirlo.
+- El `.exe` no tendrá firma digital: Windows mostrará una advertencia al abrirlo. Con el Control inteligente de aplicaciones activo, lo bloquea ([estado](ESTADO.md)).
 
 ## Fuera de la W0
 

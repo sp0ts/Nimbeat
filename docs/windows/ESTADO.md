@@ -8,6 +8,13 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 |---|---|---|
 | W1 · Maqueta final | 1 | Implementación en curso (`docs/windows/maqueta/`), desde `a28e608` |
 
+## Pendiente del usuario
+
+| Qué | Detalle |
+|---|---|
+| **Firma digital** | El Control inteligente de aplicaciones bloqueó Nimbeat Lab en su PC (2026-12-24), lo que indica Windows 11. No admite excepciones por app y un certificado autofirmado no sirve. Hace falta para probar en su PC y para la W12. Opciones: Microsoft Store (MSIX), SignPath Foundation (hay que confirmar si acepta los binarios de WinUI) o un certificado OV de pago. **La elige el usuario** |
+| Probar la W0 con el Q11 | Espera la firma. Falta saber si tiene el driver de FiiO |
+
 ## Fases cerradas
 
 | Fase | Commit | Comentario de cierre |

@@ -139,6 +139,7 @@ Tres encargos, cada uno con su revisión.
 - **Pruebas:** en GitHub, abrir un archivo con la app cerrada y abierta; DLNA contra un equipo simulado (`RemoteTest`); suspender, retomar y cambiar el dispositivo predeterminado.
 
 ### W12 · Versión final
+- **Antes:** la firma digital que elija el usuario; sin ella, el Control inteligente de aplicaciones de Windows 11 bloquea la app ([estado](ESTADO.md)).
 - **Qué:** instalador con actualización sobre la versión anterior, aviso de versión nueva, accesibilidad, rendimiento, licencias, README y lista de errores menores.
 - **Pruebas:** instalar, actualizar y quitar sin perder datos; 1 hora de reproducción sin que crezca la memoria; lector de pantalla y contraste; metas de la W0 con 10.000 canciones reales en la base.
 - **Revisión final:** un revisor recorre el PR completo contra este plan, la maqueta y el inventario I-01 a I-85, y prueba lo que cruza varias fases. Sus errores siguen el mismo ciclo.

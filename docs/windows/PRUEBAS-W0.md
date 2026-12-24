@@ -5,7 +5,7 @@ Es una app de prueba: sin biblioteca, cuentas ni ecualizador. Sirve para decidir
 ## Instalar
 
 1. Descarga `nimbeat-lab-windows` desde la compilación de GitHub que se indica en el chat y descomprímelo.
-2. Abre `NimbeatLab-0.1.0-instalador.exe`. No pide permisos de administrador. Windows mostrará una advertencia porque la app no tiene firma digital: **Más información › Ejecutar de todas formas**.
+2. Abre `NimbeatLab-0.1.0-instalador.exe`. No pide permisos de administrador. Windows mostrará una advertencia porque la app no tiene firma digital: **Más información › Ejecutar de todas formas**. Si lo bloquea el **Control inteligente de aplicaciones** de Windows 11, ese botón no aparece y no se puede hacer una excepción: la app necesita una firma digital de confianza, todavía pendiente.
 3. Si prefieres no instalar nada, usa el ZIP portable: descomprímelo y abre `NimbeatLab.exe`.
 
 Para quitarla: Configuración › Aplicaciones › Nimbeat Lab.
