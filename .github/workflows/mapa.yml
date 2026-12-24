@@ -1,0 +1,18 @@
+name: Mapa del código
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mapa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Falla si el mapa nombra un archivo o una función que ya no existe. Las líneas movidas solo avisan.
+      - name: Revisar docs/mapa
+        run: python3 docs/mapa/lineas.py --revisar
