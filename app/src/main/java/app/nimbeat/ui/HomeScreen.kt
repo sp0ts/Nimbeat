@@ -447,7 +447,7 @@ private fun greeting(): String = stringResource(when (java.util.Calendar.getInst
 private fun AlbumShelf(title: String, list: List<AlbumRow>, nav: Navigation, actions: SongActions, seeAll: () -> Unit) {
     if (list.isEmpty()) return
     val state = rememberLazyListState()
-    val start = if (LocalConfiguration.current.screenWidthDp >= 700) 18.dp else 0.dp
+    val start = if (isWide()) 18.dp else 0.dp
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(title, Modifier.padding(horizontal = 18.dp), actionLabel = stringResource(R.string.see_all_link), onAction = seeAll)
         // `scroll-snap-type: x mandatory` sin margen: en el teléfono la primera portada queda pegada al
@@ -475,7 +475,7 @@ internal fun HomeShelfPage(library: Library, shelf: HomeShelf, nav: Navigation) 
         else albums.sortedByDescending { lastPlayed[it.id] ?: 0L }.groupBy { playedGroup(lastPlayed[it.id], now) }
     }
     val dots = albumCopyColors(library)
-    val wide = LocalConfiguration.current.screenWidthDp >= 700
+    val wide = isWide()
     LazyVerticalGrid(GridCells.Fixed(if (wide) 4 else 2), Modifier.fillMaxSize(), contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {

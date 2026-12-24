@@ -148,9 +148,10 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
         }
     }
     CompositionLocalProvider(LocalSheets provides sheets) {
-        Box(Modifier.fillMaxSize().testTag("setup")) {
+        BoxWithConstraints(Modifier.fillMaxSize().testTag("setup")) {
+            val wide = maxWidth >= WIDE
             AmbientBackground(Modifier.fillMaxSize().then(if (sheets.open) Modifier.clearAndSetSemantics { } else Modifier), tones = setupMesh()) {
-                Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                Box(Modifier.fillMaxSize().statusBarsPadding().sideInsets()) {
                     val at = page
                     val connect = rememberConnect(library) { page = connectPage(it) }
                     if (at != null) ConnectPage(library, at, connect, onBack = { page = null })
@@ -179,7 +180,7 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
             val login by library.dropbox.state.collectAsState()
             DropboxFolderSheet(library, login)
             SheetOverlay(sheets)
-            SnackOverlay(sheets, player = true)
+            SnackOverlay(sheets, wide, player = true)
         }
     }
 }

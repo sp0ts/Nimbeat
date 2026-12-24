@@ -445,12 +445,22 @@ class FidelityShotsTest {
     /** Alto del teclado simulado (px de la vista); 0 sin teclado. */
     private var keyboard = 0
 
+    /** En horizontal, la barra de navegación de tres botones a un lado (LG V50 y G7) en vez de la de gestos. */
+    private var buttons = false
+
     private fun statusBar() = compose.runOnUiThread {
         val view = compose.activity.window.decorView
-        val top = (30 * view.resources.displayMetrics.density).toInt()
+        val px = view.resources.displayMetrics.density
+        // Teléfono en horizontal: barra de estado de 24, gestos abajo y la cámara a la izquierda; con [buttons], los tres botones a la derecha.
+        val land = view.resources.configuration.screenHeightDp < 500
+        fun dp(n: Int) = (n * px).toInt()
+        val top = dp(if (land) 24 else 30)
+        val nav = if (!land) androidx.core.graphics.Insets.NONE else if (buttons) androidx.core.graphics.Insets.of(0, 0, dp(48), 0) else androidx.core.graphics.Insets.of(0, 0, 0, dp(16))
         val insets = androidx.core.view.WindowInsetsCompat.Builder()
             .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, top, 0, 0))
-            .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, keyboard))
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), nav)
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(), androidx.core.graphics.Insets.of(if (land) dp(30) else 0, 0, 0, 0))
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, if (land) keyboard.coerceAtMost(dp(200)) else keyboard))
             .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), keyboard > 0).build()
         // Directo a la vista de Compose: las de la actividad ya consumieron los suyos.
         val views = ArrayDeque(listOf<android.view.View>(view.findViewById(android.R.id.content)))
@@ -3754,4 +3764,58 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun playerLowDark() = capturePlayer("low-dark", ThemeMode.DARK, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletLight() = captureTablet("tablet-light", ThemeMode.LIGHT)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun tabletDark() = captureTablet("tablet-dark", ThemeMode.DARK)
+
+    // Tableta (≥ 700 dp): lo que no sale en los pasos anteriores.
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun homeTabletLight() = captureHome("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun homeTabletDark() = captureHome("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun libraryTabletLight() = captureLibrary("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun libraryTabletDark() = captureLibrary("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun albumTabletLight() = captureAlbum("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun albumTabletDark() = captureAlbum("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun catalogueTabletLight() = captureCatalogue("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun catalogueTabletDark() = captureCatalogue("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun searchTabletLight() = captureSearch("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun searchTabletDark() = captureSearch("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun searchTidalTabletLight() = captureSearchTidal("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun searchTidalTabletDark() = captureSearchTidal("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun playerTabletLight() = capturePlayer("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun playerTabletDark() = capturePlayer("tablet-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun soundTabletLight() = captureSound("tablet-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun soundTabletDark() = captureSound("tablet-dark", ThemeMode.DARK)
+
+    // Teléfono en horizontal (ancho ≥ 700 y poca altura): diseño de tableta en 360 dp de alto.
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun screensLandLight() = captureTablet("land-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun screensLandDark() = captureTablet("land-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun homeLandLight() = captureHome("land-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun homeLandDark() = captureHome("land-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun libraryLandLight() = captureLibrary("land-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun libraryLandDark() = captureLibrary("land-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun albumLandLight() = captureAlbum("land-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun albumLandDark() = captureAlbum("land-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun setupLandLight() = captureSetup("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun setupLandDark() = captureSetup("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun searchLandLight() = captureSearch("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun searchLandDark() = captureSearch("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun youLandLight() = captureYou("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun youLandDark() = captureYou("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun settingsLandLight() = captureSettings("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun settingsLandDark() = captureSettings("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun eqDacLandLight() = captureEqDac("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun eqDacLandDark() = captureEqDac("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun sourcesLandLight() = captureSources("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun sourcesLandDark() = captureSources("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun copiesLandLight() = captureCopies("land-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun copiesLandDark() = captureCopies("land-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun toolsLandLight() = captureTools("land-light", ThemeMode.LIGHT, short = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun toolsLandDark() = captureTools("land-dark", ThemeMode.DARK, short = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun connectLandLight() = captureConnect("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun connectLandDark() = captureConnect("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun tidalSourceLandLight() = captureTidalSource("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun tidalSourceLandDark() = captureTidalSource("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun tidalPagesLandLight() = captureTidalPages("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun tidalPagesLandDark() = captureTidalPages("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playlistsLandLight() = capturePlaylists("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playlistsLandDark() = capturePlaylists("land-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playerLandLight() = capturePlayer("land-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-xxhdpi") fun playerLandDark() = capturePlayer("land-dark", ThemeMode.DARK, low = true)
 }

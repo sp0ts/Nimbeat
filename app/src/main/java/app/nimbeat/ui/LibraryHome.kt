@@ -138,7 +138,8 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     var onlyOffline by rememberSaveable { mutableStateOf(false) }
     var quality by rememberSaveable { mutableStateOf(QualityFilter.ALL) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(showFilters) { RootModal.open = showFilters }
+    val wide = isWide()
+    LaunchedEffect(showFilters, wide) { RootModal.open = showFilters && !wide }
     DisposableEffect(Unit) { onDispose { RootModal.open = false } }
     val grid = rememberLazyGridState()
     val importPlaylist = rememberPlaylistImport(library, actions.open)
@@ -238,7 +239,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }
 
     val chipsScroll = rememberScrollState()
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 700) 4 else 2
+    val columns = if (wide) 4 else 2
     val sixDp = with(LocalDensity.current) { 6.dp.roundToPx() }
     val pinned by rememberPinned(grid, anchor = "tabs", top = "title", threshold = sixDp)
     val showPinned = pinned && !empty && sources != null
@@ -417,13 +418,26 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
         FastScroller(grid, scrollLabels, Modifier.align(Alignment.TopEnd).padding(top = 120.dp, end = 2.dp, bottom = LocalBottomSpace.current + 14.dp),
             trailing = if (tab == Tab.SONGS) 1 else 0)
         if (showFilters) {
-            BackHandler { showFilters = false }
-            Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showFilters = false }))
-            LibraryFilterSheet(
-                quality = quality, onQuality = { quality = it }, onlyOffline = onlyOffline, onOffline = { onlyOffline = it },
-                tab = tab, albumSort = albumSort, onAlbumSort = { albumSort = it }, songSort = songSort, onSongSort = { songSort = it },
-                artistSort = artistSort, onArtistSort = { artistSort = it }, modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            val options: @Composable () -> Unit = {
+                FilterOptions(
+                    quality = quality, onQuality = { quality = it }, onlyOffline = onlyOffline, onOffline = { onlyOffline = it },
+                    tab = tab, albumSort = albumSort, onAlbumSort = { albumSort = it }, songSort = songSort, onSongSort = { songSort = it },
+                    artistSort = artistSort, onArtistSort = { artistSort = it },
+                )
+            }
+            if (wide) {
+                // En tableta va en la esquina, como las demás hojas, y el velo cubre también el menú.
+                val sheets = LocalSheets.current
+                DisposableEffect(Unit) {
+                    val sheet: @Composable ColumnScope.() -> Unit = { options() }
+                    sheets.show(onClose = { showFilters = false }, sheet = sheet)
+                    onDispose { sheets.dismiss(sheet) }
+                }
+            } else {
+                BackHandler { showFilters = false }
+                Box(Modifier.fillMaxSize().background(Color(0x6B140E12)).clickable(onClick = { showFilters = false }))
+                LibraryFilterSheet(Modifier.align(Alignment.BottomCenter), options)
+            }
         }
     }
 }
@@ -637,51 +651,54 @@ private fun ScanCard(name: String?, st: ScanState) {
     }
 }
 
-/** La hoja «Filter and sort» (`SH.filter`). */
-@OptIn(ExperimentalLayoutApi::class)
+/** La hoja «Filter and sort» (`SH.filter`) en el teléfono; en tableta, [FilterOptions] va en la hoja común. */
 @Composable
-private fun LibraryFilterSheet(
-    quality: QualityFilter, onQuality: (QualityFilter) -> Unit, onlyOffline: Boolean, onOffline: (Boolean) -> Unit,
-    tab: Tab, albumSort: AlbumSort, onAlbumSort: (AlbumSort) -> Unit, songSort: SongSort, onSongSort: (SongSort) -> Unit,
-    artistSort: ArtistSort, onArtistSort: (ArtistSort) -> Unit, modifier: Modifier = Modifier,
-) {
+private fun LibraryFilterSheet(modifier: Modifier, options: @Composable () -> Unit) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // `.sheet`: como mucho el 86 % del alto; si no entra, se desplaza.
         SheetSurface(Modifier.heightIn(max = maxHeight * 0.86f).pointerInput(Unit) { detectTapGestures { } }) {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(str(R.string.lib_filter_sort), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() })
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SheetLabel(str(R.string.lib_quality_header))
-                    // `.chips` dentro de la hoja: conserva su relleno de 2×18.
-                    FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        QualityFilter.entries.forEach { q -> Chip(str(q.label), selected = quality == q, onClick = { onQuality(q) }) }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(str(R.string.lib_offline_only), style = NbType.optionTitle, color = Nb.ink)
-                        Text(str(R.string.lib_offline_only_detail), style = NbType.secondary)
-                    }
-                    Toggle(onlyOffline, onOffline, label = str(R.string.lib_offline_only))
-                }
-                // `.glab` queda a 4 de sus opciones (10 de hueco menos 6 de margen).
-                fun label(id: Int) = @Composable { SheetLabel(str(id)) }
-                when (tab) {
-                    Tab.ALBUMS -> SheetGroup(label(R.string.lib_sort_albums_by)) {
-                        AlbumSort.entries.forEach { o -> RadioRow(str(o.label), albumSort == o, { onAlbumSort(o) }) }
-                    }
-                    Tab.SONGS -> SheetGroup(label(R.string.lib_sort_songs_by)) {
-                        SongSort.entries.forEach { o -> RadioRow(str(o.label), songSort == o, { onSongSort(o) }) }
-                    }
-                    Tab.ARTISTS -> SheetGroup(label(R.string.lib_sort_artists_by)) {
-                        ArtistSort.entries.forEach { o -> RadioRow(str(o.label), artistSort == o, { onArtistSort(o) }) }
-                    }
-                    else -> {}
-                }
-            }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) { options() }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilterOptions(
+    quality: QualityFilter, onQuality: (QualityFilter) -> Unit, onlyOffline: Boolean, onOffline: (Boolean) -> Unit,
+    tab: Tab, albumSort: AlbumSort, onAlbumSort: (AlbumSort) -> Unit, songSort: SongSort, onSongSort: (SongSort) -> Unit,
+    artistSort: ArtistSort, onArtistSort: (ArtistSort) -> Unit,
+) {
+    Text(str(R.string.lib_filter_sort), style = NbType.section, color = Nb.ink, modifier = Modifier.semantics { heading() })
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SheetLabel(str(R.string.lib_quality_header))
+        // `.chips` dentro de la hoja: conserva su relleno de 2×18.
+        FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            QualityFilter.entries.forEach { q -> Chip(str(q.label), selected = quality == q, onClick = { onQuality(q) }) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(str(R.string.lib_offline_only), style = NbType.optionTitle, color = Nb.ink)
+            Text(str(R.string.lib_offline_only_detail), style = NbType.secondary)
+        }
+        Toggle(onlyOffline, onOffline, label = str(R.string.lib_offline_only))
+    }
+    // `.glab` queda a 4 de sus opciones (10 de hueco menos 6 de margen).
+    fun label(id: Int) = @Composable { SheetLabel(str(id)) }
+    when (tab) {
+        Tab.ALBUMS -> SheetGroup(label(R.string.lib_sort_albums_by)) {
+            AlbumSort.entries.forEach { o -> RadioRow(str(o.label), albumSort == o, { onAlbumSort(o) }) }
+        }
+        Tab.SONGS -> SheetGroup(label(R.string.lib_sort_songs_by)) {
+            SongSort.entries.forEach { o -> RadioRow(str(o.label), songSort == o, { onSongSort(o) }) }
+        }
+        Tab.ARTISTS -> SheetGroup(label(R.string.lib_sort_artists_by)) {
+            ArtistSort.entries.forEach { o -> RadioRow(str(o.label), artistSort == o, { onArtistSort(o) }) }
+        }
+        else -> {}
     }
 }
 

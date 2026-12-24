@@ -381,6 +381,7 @@ private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
         SheetOption(how, { sheets.show { InfoSheet(how, str(if (remote.kind == RemoteDevice.Kind.CAST) R.string.out_explain_cast else R.string.out_explain_dlna)) } },
             LineIcons.Info, trailing = LineIcons.Chevron)
     }
+    if (editing) KeyboardSpace()
 }
 
 /** Un nombre como campo de texto, con el teclado abierto: el de una salida o, con [label] y [note], otro. */

@@ -519,6 +519,7 @@ internal fun NameSheet(library: Library, s: SourceRow) {
     SheetTitle(str(R.string.name))
     RenameField(sourceTitle(s), str(R.string.name), str(R.string.sources_name_body), onSave = ::save, onCancel = sheets::close)
     if (!s.label.isNullOrBlank()) SheetOption(str(R.string.restore_original), { save("") }, LineIcons.Refresh, description = own)
+    KeyboardSpace()
 }
 
 /** Por etiquetas o por carpetas (D-122), con una canción suya de ejemplo. Queda abierta para ver el cambio. */

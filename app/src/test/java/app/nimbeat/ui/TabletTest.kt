@@ -1,0 +1,303 @@
+package app.nimbeat.ui
+
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import app.nimbeat.R
+import app.nimbeat.player.Player
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * El diseño desde 700 dp (`@container app (min-width: 700px)`), también en un teléfono en horizontal: medidas del menú, del
+ * minirreproductor, de las hojas y del aviso, y que nada quede bajo la cámara, los tres botones o el teclado.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "en-w900dp-h800dp-mdpi", application = android.app.Application::class)
+class TabletTest {
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(effectContext = kotlinx.coroutines.test.StandardTestDispatcher())
+
+    private lateinit var seeded: FidelityFixture.Seeded
+    private val library get() = seeded.library
+    private lateinit var player: Player
+    private lateinit var ui: UiSettings
+    private val inSheet = hasAnyAncestor(hasTestTag("sheet"))
+
+    @Before fun open() {
+        seeded = FidelityFixture.seed(compose.activity)
+        // Como en CopiesSheetsTest: una imagen leída aquí, antes de que la pantalla pida varias a la vez.
+        val png = java.io.File(compose.activity.cacheDir, "first.png")
+        png.outputStream().use { android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        checkNotNull(android.graphics.BitmapFactory.decodeFile(png.path))
+        player = Player(compose.activity)
+        player.showQueueForTest(runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }, 1)
+        ui = UiSettings(compose.activity).apply { finishSetup(); selectLibrary(0) }
+    }
+
+    private fun app(insets: () -> Unit = { bars(status = 30) }) {
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        compose.waitForIdle(); insets()
+        waitFor("el menú") { has(hasTestTag("menu")) && has(hasTestTag("miniplayer")) }
+    }
+
+    /** Lo que ocupan las barras del sistema, la cámara y el teclado, en dp. */
+    private fun bars(status: Int = 0, bottom: Int = 0, right: Int = 0, cutout: Int = 0, keyboard: Int = 0) {
+        compose.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, status, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, right, bottom))
+                .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(cutout, 0, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
+                .setVisible(WindowInsetsCompat.Type.ime(), keyboard > 0).build()
+            val views = ArrayDeque(listOf<View>(compose.activity.findViewById(android.R.id.content)))
+            while (views.isNotEmpty()) {
+                val v = views.removeFirst()
+                if (v.javaClass.simpleName == "AndroidComposeView") ViewCompat.dispatchApplyWindowInsets(v, insets)
+                else (v as? ViewGroup)?.let { g -> repeat(g.childCount) { views += g.getChildAt(it) } }
+            }
+        }
+        rest()
+    }
+
+    private fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
+    private fun idleMain() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    private fun rest() = repeat(8) { compose.mainClock.advanceTimeBy(100); idleMain(); compose.waitForIdle(); Thread.sleep(10) }
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val until = System.currentTimeMillis() + 15_000
+        while (true) {
+            compose.waitForIdle(); idleMain()
+            if (done()) return
+            if (System.currentTimeMillis() > until) throw AssertionError("No se cumplió: $what")
+            compose.mainClock.advanceTimeBy(50); Thread.sleep(10)
+        }
+    }
+    private fun has(m: SemanticsMatcher) = compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty()
+    private fun click(m: SemanticsMatcher) {
+        waitFor("tocar ${m.description}") { has(m and hasClickAction()) }
+        compose.onAllNodes(m and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick); compose.waitForIdle()
+    }
+    private fun click(text: String) = click(hasText(text))
+    private fun tab(id: Int) = click(hasContentDescription(r(id)) and hasAnyAncestor(hasTestTag("menu")))
+    /** Dónde está, en dp (la prueba corre a 1 px por dp). */
+    private fun place(m: SemanticsMatcher): Rect {
+        waitFor("ver ${m.description}") { has(m) }
+        rest()
+        return compose.onAllNodes(m)[0].fetchSemanticsNode().boundsInRoot
+    }
+    private fun place(tag: String) = place(hasTestTag(tag))
+    private fun near(what: String, expected: Float, actual: Float) = assertEquals(what, expected, actual, 1.01f)
+
+    @Test fun menuAndMiniPlayerMeasureWhatTheCssSays() {
+        app()
+        val menu = place("menu")
+        near("menú, izquierda", 12f, menu.left); near("menú, arriba", 42f, menu.top)
+        near("menú, ancho", 84f, menu.width); near("menú, abajo", 788f, menu.bottom)
+        val item = place(hasContentDescription(r(R.string.tab_you)) and hasAnyAncestor(hasTestTag("menu")))
+        near("botón, alto", 64f, item.height); near("botón, ancho (84 menos relleno y borde)", 66f, item.width)
+        val mini = place("miniplayer")
+        near("mini, izquierda", 108f, mini.left); near("mini, ancho", 560f, mini.width); near("mini, abajo", 788f, mini.bottom)
+    }
+
+    private fun addToQueue() {
+        tab(R.string.tab_library)
+        click(hasText("Canción Animal"))
+        click(hasContentDescription(r(R.string.more_options_x, "(En) el séptimo día")))
+        click(hasText(r(R.string.add_to_queue)) and inSheet)
+    }
+
+    @Test fun theNoticeStaysOffTheMenuAndAboveTheMiniPlayer() {
+        app(); addToQueue()
+        val snack = place("snack"); val menu = place("menu"); val mini = place("miniplayer")
+        assertTrue("el aviso no toca el menú: $snack", snack.left >= menu.right + 12f)
+        near("6 sobre el mini, como en el teléfono", mini.top - 6f, snack.bottom)
+        near("4 más adentro que el mini", mini.left + 4f, snack.left); near("4 más adentro que el mini", mini.right - 4f, snack.right)
+    }
+
+    @Test @Config(qualifiers = "en-w390dp-h1600dp-mdpi") fun onThePhoneTheNoticeKeepsItsPlace() {
+        app(); addToQueue()
+        val snack = place("snack")
+        near("izquierda", 16f, snack.left); near("derecha", 374f, snack.right); near("abajo", 1450f, snack.bottom)
+    }
+
+    @Test fun theLibraryFilterIsACornerSheet() {
+        app()
+        tab(R.string.tab_library)
+        click(hasContentDescription(r(R.string.lib_filter_sort)))
+        val sheet = place("sheet")
+        near("ancho", 420f, sheet.width); near("a 16 de la derecha", 884f, sheet.right); near("a 16 de abajo", 784f, sheet.bottom)
+        assertFalse("el menú sigue detrás del velo", RootModal.open)
+        // Elegir algo se ve al momento en la hoja abierta y se queda al cerrarla.
+        click(hasText(r(R.string.lib_offline_only)) and inSheet or (SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and inSheet))
+        rest()
+        val on = SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On)
+        waitFor("el interruptor encendido") { has(on and inSheet) }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("cerrar la hoja") { !has(hasTestTag("sheet")) }
+        waitFor("el filtro puesto") { has(hasContentDescription(r(R.string.lib_filters_on))) }
+        assertTrue("Atrás solo cierra la hoja", has(hasText(r(R.string.lib_playlists))))
+    }
+
+    @Test @Config(qualifiers = "en-w699dp-h800dp-mdpi") fun justUnder700TheDesignIsThePhones() {
+        app()
+        val menu = place("menu")
+        near("la barra va abajo", 786f, menu.bottom); near("de lado a lado", 675f, menu.width)
+    }
+
+    @Test @Config(qualifiers = "en-w700dp-h800dp-mdpi") fun at700TheMenuGoesToTheSide() {
+        app()
+        near("menú, ancho", 84f, place("menu").width)
+        val mini = place("miniplayer")
+        near("mini, izquierda", 108f, mini.left); assertTrue("el mini cabe: $mini", mini.right <= 688.5f)
+    }
+
+    /** LG V50 y G7 en horizontal: la muesca a la izquierda y los tres botones a la derecha. */
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysNothingGoesUnderTheCameraOrTheButtons() {
+        app { bars(status = 24, right = 48, cutout = 30) }
+        near("menú", 42f, place("menu").left)
+        val title = place(hasText(r(R.string.tab_library)) and hasAnyAncestor(hasTestTag("menu")))
+        assertTrue("el botón entero a la vista: $title", title.bottom <= 348f)
+        val mini = place("miniplayer")
+        near("mini, izquierda", 138f, mini.left); assertTrue("mini, derecha: $mini", mini.right <= 732f)
+        tab(R.string.tab_library)
+        click(hasContentDescription(r(R.string.lib_filter_sort)))
+        val sheet = place("sheet")
+        near("hoja, derecha", 780f - 48f - 16f, sheet.right); near("hoja, abajo", 344f, sheet.bottom)
+        assertTrue("la hoja no pasa sobre la barra de estado: $sheet", sheet.top >= 24f)
+    }
+
+    @Test @Config(qualifiers = "en-w780dp-h360dp-land-mdpi") fun sidewaysThePlayerShowsItsControls() {
+        app { bars(status = 24, bottom = 16, cutout = 30) }
+        click(hasTestTag("miniplayer") or hasAnyAncestor(hasTestTag("miniplayer")))
+        // El botón grande de reproducir o pausar, entero y sin desplazar.
+        val big = SemanticsMatcher("el botón de 72") { it.boundsInRoot.height in 70f..74f && it.boundsInRoot.width in 70f..74f && it.config.contains(SemanticsActions.OnClick) }
+        val play = place(big)
+        assertTrue("a la vista: $play", play.bottom <= 344f && play.right <= 780f)
+        val close = place(hasContentDescription(r(R.string.close_playing)))
+        assertTrue("cerrar, fuera de la cámara: $close", close.left >= 30f)
+    }
+
+    @Test @Config(qualifiers = "en-w780dp-h260dp-land-mdpi") fun aVeryLowMenuScrolls() {
+        app { bars(status = 24) }
+        val you = hasContentDescription(r(R.string.tab_you)) and hasAnyAncestor(hasTestTag("menu"))
+        // performScrollTo no termina con StandardTestDispatcher (ver FidelityShotsTest.scrollToNode).
+        compose.onNodeWithTag("menu").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+        assertTrue("You entero: ${place(you)}", place(you).bottom <= 248f)
+        tab(R.string.tab_you)
+        waitFor("You abierto") { has(you and isSelected()) }
+    }
+
+    // ---------------------------------------------------------------- restos del diseño anterior
+
+    private fun sheet(content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+        val sheets = Sheets()
+        compose.setContent { NimbeatTheme { CompositionLocalProvider(LocalSheets provides sheets) { Box { SheetOverlay(sheets) } } } }
+        sheets.show(sheet = content)
+        waitFor("la hoja") { has(hasTestTag("sheet")) }
+    }
+
+    /** Una página de Ajustes en una pantalla muy alta, para que se vean todas sus filas. */
+    private fun page(at: SettingsPage) {
+        val nav = Navigation().apply { openSettings(at) }
+        val sheets = Sheets()
+        compose.setContent { NimbeatTheme { CompositionLocalProvider(LocalSheets provides sheets) { Box {
+            SettingsHost(library, player, ui, nav, {}, {}, SongActions({ _, _, _ -> }, {}, {}, {}, { _, _ -> }))
+            SheetOverlay(sheets)
+        } } } }
+    }
+
+    /** `.opt`: 52 cada opción, también las que llevan explicación. */
+    @Test @Config(qualifiers = "en-w390dp-h800dp-mdpi") fun optionsMeasure52() {
+        sheet { Choices(listOf(Choice("One"), Choice("Two", "With a note"), Choice("Three", "Another note"), Choice("Four")), 0) {} }
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)
+        rest()
+        val y = compose.onAllNodes(radio and inSheet).fetchSemanticsNodes().map { it.boundsInRoot.center.y }
+        assertEquals(4, y.size)
+        y.zipWithNext().forEach { (a, b) -> near("de una opción a la siguiente", 52f, b - a) }
+    }
+
+    /** Con el teclado abierto, el campo y «Save» quedan por encima. */
+    private fun aboveKeyboard(button: String, keyboard: Int = 262) {
+        waitFor("el campo") { has(hasSetTextAction() and inSheet) }
+        val height = compose.activity.window.decorView.height
+        bars(status = 30, keyboard = keyboard)
+        listOf(hasSetTextAction() and inSheet, hasText(button) and hasClickAction() and inSheet).forEach {
+            val at = place(it)
+            assertTrue("${it.description} sobre el teclado: $at", at.bottom <= height - keyboard && at.height >= 16f)
+        }
+    }
+
+    @Test @Config(qualifiers = "en-w390dp-h800dp-mdpi") fun aSourceNameLeavesRoomForTheKeyboard() {
+        val row = runBlocking(Dispatchers.IO) { library.dao.sourceRows().first().first() }
+        sheet { NameSheet(library, row) }
+        aboveKeyboard(r(R.string.save))
+    }
+
+    @Test @Config(qualifiers = "en-w390dp-h2400dp-mdpi") fun anOutputNameLeavesRoomForTheKeyboard() {
+        player.localOutputs.add(Player.LocalOutput(Player.SPEAKER, Player.LocalKind.SPEAKER, "Phone speaker", 0, true))
+        page(SettingsPage.Outputs())
+        click(r(R.string.out_each))
+        waitFor("las salidas") { has(hasText("Phone speaker", substring = true) and hasClickAction() and inSheet) }
+        click(hasText("Phone speaker", substring = true) and inSheet)
+        click(hasContentDescription(r(R.string.rename)) and inSheet)
+        aboveKeyboard(r(R.string.save))
+    }
+
+    @Test @Config(qualifiers = "en-w390dp-h2400dp-mdpi") fun aPresetNameLeavesRoomForTheKeyboard() {
+        page(SettingsPage.Equalizer)
+        click(r(R.string.eq_save_preset))
+        aboveKeyboard(r(R.string.save))
+    }
+
+    @Test @Config(qualifiers = "en-w390dp-h2400dp-mdpi") fun theFanartKeyLeavesRoomForTheKeyboard() {
+        library.artistWebEnabled = true
+        page(SettingsPage.Library)
+        click(hasText(r(R.string.lib_fanart_key)))
+        aboveKeyboard(r(R.string.save))
+    }
+
+    /** El chip de calidad del catálogo en Search dice la elegida y abre su hoja. */
+    @Test @Config(qualifiers = "en-w390dp-h800dp-mdpi") fun theCatalogueQualityChipOpensItsSheet() {
+        library.tidal.catalogQuality = ""
+        val sheets = Sheets()
+        compose.setContent { NimbeatTheme { CompositionLocalProvider(LocalSheets provides sheets) { Box { TidalQualityChip(library); SheetOverlay(sheets) } } } }
+        val chip = hasText("Tidal · " + r(R.string.cr_by_network))
+        near("alto del chip", 40f, place(chip).height)
+        click(chip)
+        click(hasText(r(R.string.cr_cd)) and inSheet)
+        waitFor("cerrar la hoja") { !has(hasTestTag("sheet")) }
+        assertFalse(has(chip)); assertTrue(library.tidal.catalogQuality.isNotEmpty())
+        library.tidal.catalogQuality = ""
+    }
+}

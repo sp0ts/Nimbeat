@@ -1,5 +1,6 @@
 package app.nimbeat.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -142,12 +143,15 @@ internal fun SheetOverlay(sheets: Sheets) {
     val fade = remember { Animatable(0f) }
     LaunchedEffect(Unit) { focus.clearFocus(); fade.animateTo(1f, tween(200)) }   // sin foco, el teclado de Buscar no tapa la hoja
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 700.dp
+        val wide = maxWidth >= WIDE
         val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val keyboard = if (sheets.aboveKeyboard) (WindowInsets.ime.asPaddingValues().calculateBottomPadding() - systemBottom).coerceAtLeast(0.dp) else 0.dp
         // Sobre el teclado queda poco: en pantallas bajas la hoja puede llegar hasta la barra de estado.
-        val tallest = if (keyboard == 0.dp) maxHeight * 0.86f
-            else maxOf(maxHeight * 0.86f - keyboard, minOf(280.dp, maxHeight - keyboard - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
+        val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // En la esquina, con el teléfono en horizontal, tampoco pasa sobre la barra de estado.
+        val free = maxHeight - statusBar - if (wide) systemBottom + 16.dp else 0.dp
+        val most = if (wide) minOf(maxHeight * 0.86f, free) else maxHeight * 0.86f
+        val tallest = if (keyboard == 0.dp) most else maxOf(most - keyboard, minOf(280.dp, free - keyboard))
         val room = SheetRoom(tallest, if (wide) 0.dp else systemBottom)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(VEIL)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = str(R.string.close)) { sheets.close() }
@@ -161,8 +165,8 @@ internal fun SheetOverlay(sheets: Sheets) {
             LaunchedEffect(keyboard > 0.dp) {
                 if (keyboard > 0.dp) withTimeoutOrNull(500) { snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) } }
             }
-            val place = if (wide) Modifier.align(Alignment.BottomEnd).padding(bottom = keyboard).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp).width(420.dp)
-            else Modifier.align(Alignment.BottomCenter).padding(bottom = keyboard)
+            val place = if (wide) Modifier.align(Alignment.BottomEnd).sideInsets().padding(bottom = keyboard).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp).width(420.dp)
+            else Modifier.align(Alignment.BottomCenter).sideInsets().padding(bottom = keyboard)
             // Sin capa aparte: con ella la sombra saldría recortada mientras aparece.
             CompositionLocalProvider(LocalSheetRoom provides room) { SheetSurface(place.graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -175,17 +179,24 @@ internal fun SheetOverlay(sheets: Sheets) {
 
 /**
  * El aviso de abajo: 150 sobre el borde (encima del mini y del menú), 86 con Reproduciendo abierto ([player]) o 16 si
- * hay una hoja; se va solo.
+ * hay una hoja; se va solo. En tableta ([wide]) el prototipo no lo adapta y pasaría sobre el menú: va igual que en el
+ * teléfono respecto de lo que tiene debajo, 6 sobre el minirreproductor y 4 más adentro, dentro de la hoja, o al centro.
  */
 @Composable
-internal fun BoxScope.SnackOverlay(sheets: Sheets, player: Boolean = false) {
+internal fun BoxScope.SnackOverlay(sheets: Sheets, wide: Boolean = false, player: Boolean = false) {
     val snack = sheets.snack ?: return
     LaunchedEffect(snack) { delay(SNACK_MS); if (sheets.snack === snack) sheets.snack = null }
     key(snack) {
         val rise = remember { Animatable(0f) }
         LaunchedEffect(Unit) { rise.animateTo(1f, tween(220)) }
-        Snackbar(snack.text, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = if (sheets.open) 16.dp else if (player) 86.dp else 150.dp)
+        val place = when {
+            !wide -> Modifier.align(Alignment.BottomCenter).sideInsets().navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = if (sheets.open) 16.dp else if (player) 86.dp else 150.dp)
+            sheets.open -> Modifier.align(Alignment.BottomEnd).sideInsets().navigationBarsPadding().padding(end = 32.dp, bottom = 32.dp).width(388.dp)
+            player -> Modifier.align(Alignment.BottomCenter).sideInsets().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 86.dp).widthIn(max = 560.dp)
+            else -> Modifier.align(Alignment.BottomStart).sideInsets().navigationBarsPadding().padding(start = 112.dp, end = 16.dp, bottom = 78.dp).widthIn(max = 552.dp)
+        }
+        Snackbar(snack.text, place.testTag("snack")
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = rise.value

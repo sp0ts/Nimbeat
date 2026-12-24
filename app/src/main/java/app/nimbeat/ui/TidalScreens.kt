@@ -481,7 +481,7 @@ internal fun TidalArtistPage(library: Library, page: Page.TidalArtist, actions: 
     }
     val (artist, top, all) = loaded.value ?: Triple(null, emptyList(), emptyList())
     val (albums, singles) = all.partition { it.type == "ALBUM" }
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 700) 4 else 2
+    val columns = if (isWide()) 4 else 2
     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), contentPadding = screenPadding(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         fun full(key: String, content: @Composable () -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
         fun tiles(title: String, key: String, list: List<TAlbum>) {

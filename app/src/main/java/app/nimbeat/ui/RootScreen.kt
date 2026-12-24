@@ -1,5 +1,11 @@
 package app.nimbeat.ui
 
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalConfiguration
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -376,7 +382,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     CompositionLocalProvider(LocalArtistArt provides rememberArtistArt(library, ui), LocalTidalLibrary provides library, LocalSheets provides sheets) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Tableta u horizontal (3d): el menú pasa a un riel a la izquierda.
-        val rail = maxWidth >= 700.dp
+        val rail = maxWidth >= WIDE
         val content: @Composable () -> Unit = {
             when (nav.tab) {
                 MainTab.HOME -> when (val shelf = nav.homeShelf) {
@@ -416,7 +422,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         AmbientBackground(Modifier.fillMaxSize().then(if (sheets.open) Modifier.clearAndSetSemantics { } else Modifier), overlay = {
             if (bars) {
                 if (mini) MiniPlayer(player, onPicker = { nav.outputPicker = true }, onShuffleAll = shuffleLibrary,
-                    onOpen = { nav.select(MainTab.PLAYING) }, modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
+                    onOpen = { nav.select(MainTab.PLAYING) }, modifier = Modifier.align(Alignment.BottomStart).sideInsets().navigationBarsPadding()
                         .padding(start = if (rail) 108.dp else 12.dp, end = 12.dp, bottom = if (rail) 12.dp else 84.dp))
                 if (rail) SideRail(nav.tab, nav::select)
                 else BottomBar(nav.tab, nav::select, Modifier.align(Alignment.BottomCenter))
@@ -434,9 +440,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 if (overlay && nav.lyrics.isEmpty()) {
                     if (nav.signalPath) Box(Modifier.fillMaxSize().background(Nb.bg)) else PlayerBackdrop(Modifier.fillMaxSize())
                 }
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !bare) 104.dp else 0.dp)
+                Box(Modifier.fillMaxSize().statusBarsPadding().sideInsets().padding(start = if (rail && !bare) 104.dp else 0.dp)
                     .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
-                    CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
+                    CompositionLocalProvider(LocalBottomSpace provides bottomSpace, LocalWide provides rail) { content() }
                 }
             }
         }
@@ -452,10 +458,23 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
             onDispose { sheets.dismiss(sheet) }
         }
         SheetOverlay(sheets)
-        SnackOverlay(sheets, player = nav.tab == MainTab.PLAYING)
+        SnackOverlay(sheets, wide = rail, player = overlay)
     }
     }
 }
+
+/** Desde este ancho el diseño es el de tableta (`@container app (min-width: 700px)`). */
+internal val WIDE = 700.dp
+
+/** Si la app tiene el ancho de tableta: lo dice la raíz, que mide la ventana entera (la configuración puede descontar las barras). */
+internal val LocalWide = compositionLocalOf<Boolean?> { null }
+
+@Composable
+internal fun isWide(): Boolean = LocalWide.current ?: (LocalConfiguration.current.screenWidthDp.dp >= WIDE)
+
+/** Deja libre lo que ocupan a los lados la cámara y los tres botones con el teléfono en horizontal; en vertical no hay nada. */
+@Composable
+internal fun Modifier.sideInsets(): Modifier = windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
 
 /** Una pista de la cola desde la biblioteca: con sus etiquetas, portada y la copia elegida. */
 internal fun trackOf(p: app.nimbeat.library.Playable) =
@@ -466,7 +485,7 @@ internal fun trackOf(p: app.nimbeat.library.Playable) =
 internal fun SideRail(current: MainTab, onSelect: (MainTab) -> Unit) {
     val tabs = MainTab.entries.filter { it.inMenu }
     val items = tabs.map { NavItem(stringResource(it.label), it.icon) }
-    Box(Modifier.fillMaxHeight().width(96.dp).statusBarsPadding().navigationBarsPadding().padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
+    Box(Modifier.fillMaxHeight().sideInsets().width(96.dp).statusBarsPadding().navigationBarsPadding().padding(start = 12.dp, top = 12.dp, bottom = 12.dp)) {
         NavRail(items, tabs.indexOf(current), { onSelect(tabs[it]) }, Modifier.fillMaxHeight().testTag("menu"))
     }
 }

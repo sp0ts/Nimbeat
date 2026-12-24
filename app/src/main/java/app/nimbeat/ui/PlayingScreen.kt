@@ -229,13 +229,17 @@ private fun NowPlaying(
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         // Pantalla baja o letra grande: se desplaza en vez de aplastar la portada o dejar controles fuera.
         val low = !wide && maxHeight < 600.dp * scale
+        // Un teléfono en horizontal: menos aire arriba, abajo y entre partes, para que los controles queden a la vista sin desplazar.
+        val short = wide && maxHeight < 420.dp * scale
+        val gap = if (short) 6.dp else 12.dp
         when {
-            wide -> Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = 10.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            wide -> Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, top = if (short) 4.dp else 10.dp, bottom = if (short) 8.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)) {
                 top()
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                     stage(Modifier.weight(1f).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) { bottom() }
+                        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) { bottom() }
                     }
                 }
             }

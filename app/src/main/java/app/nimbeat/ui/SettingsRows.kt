@@ -162,7 +162,9 @@ internal fun ChoiceSheet(title: String, options: List<Choice>, selected: Int, bo
 internal fun Choices(options: List<Choice>, selected: Int, onPick: (Int) -> Unit) {
     Column(Modifier.selectableGroup()) {
         options.forEachIndexed { i, o ->
-            RadioRow(o.label, i == selected, { onPick(i) }, if (o.note == null) Modifier else Modifier.padding(vertical = 4.dp), o.note)
+            // `.opt`: 52 en total; con explicación, 4 de aire arriba y abajo por si ocupa varias líneas.
+            if (o.note == null) RadioRow(o.label, i == selected, { onPick(i) })
+            else RadioRow(o.label, i == selected, { onPick(i) }, Modifier.padding(vertical = 4.dp), o.note, minHeight = 44.dp)
         }
     }
 }

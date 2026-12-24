@@ -264,6 +264,7 @@ internal fun EqualizerPage(player: Player, onBack: () -> Unit, onAutoEq: () -> U
                         SheetTitle(str(R.string.eq_save_preset))
                         RenameField(if (own) s.base else "", str(R.string.eq_preset_name), str(R.string.eq_save_note),
                             onSave = { player.savePreset(it); sheets.close() }, onCancel = sheets::close)
+                        KeyboardSpace()
                     }
                 }, icon = LineIcons.Plus)
                 if (own) ActionRow(str(R.string.eq_delete_x, s.base), {

@@ -263,6 +263,7 @@ private fun FanartSheet(library: Library, saved: Boolean, onSaved: (Boolean) -> 
     SheetField(text, { text = it.trim().take(64) }, str(R.string.lib_fanart_hint), str(R.string.lib_fanart_desc), mono = true)
     app.nimbeat.ui.components.PrimaryButton(str(R.string.save), { library.fanartKey = text; onSaved(true); sheets.close() },
         Modifier.fillMaxWidth(), enabled = text.length >= 8)
+    KeyboardSpace()
 }
 
 /** Un campo de texto de una línea dentro de una hoja. */

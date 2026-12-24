@@ -1,5 +1,7 @@
 package app.nimbeat.ui.components
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -178,7 +180,8 @@ fun PillNavBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, mod
 @Composable
 fun NavRail(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(28.dp)
-    Column(modifier.width(84.dp).nbShadow(NbShadows.bar, shape).clip(shape).nbGlass(shape).padding(8.dp),
+    // Si no caben los cuatro (ventana muy baja), se desplaza.
+    Column(modifier.width(84.dp).nbShadow(NbShadows.bar, shape).clip(shape).nbGlass(shape).verticalScroll(rememberScrollState()).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         items.forEachIndexed { i, item -> NavButton(item, i == selected, { onSelect(i) }, Modifier.fillMaxWidth(), rail = true) }
     }

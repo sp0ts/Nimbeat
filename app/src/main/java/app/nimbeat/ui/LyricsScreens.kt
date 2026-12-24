@@ -227,7 +227,7 @@ internal fun LyricsPanel(
             ) {
                 PlayerPill(str(R.string.tab_search), LineIcons.Search) { open(LyricsPage.Search(request)) }
                 PlayerPill(str(R.string.ly_write_or_paste), LineIcons.Edit, filled = false) { open(LyricsPage.Edit(request, "")) }
-                if (s.offline) TextAction(str(R.string.retry), { force++ }, color = c.ink)
+                if (s.offline) TextLink(str(R.string.retry), { force++ }, color = c.ink, inset = 8.dp)
             }
         }
     }
@@ -347,7 +347,7 @@ private fun PlainLyrics(s: LyricsState.Shown, large: Boolean, onSync: () -> Unit
         PlayerCard {
             Text(str(R.string.ly_unsynced_title), style = NbType.rowTitle, color = c.ink)
             Text(str(R.string.ly_unsynced_body), style = NbType.body.copy(fontSize = 12.5.sp), color = c.muted)
-            TextAction(str(R.string.ly_sync_by_hand), onSync, color = c.ink)
+            TextLink(str(R.string.ly_sync_by_hand), onSync, color = c.ink)
         }
         val size = if (large) 19.sp else 15.sp
         s.text.lines.forEach { l ->
@@ -372,7 +372,7 @@ private fun OffsetCard(offset: Long, onChange: (Long) -> Unit, onClose: () -> Un
             PlayerPill(str(R.string.ly_later), null, filled = false, modifier = Modifier.weight(1f)) { onChange(offset - 250) }
             PlayerPill(str(R.string.ly_earlier), null, filled = false, modifier = Modifier.weight(1f)) { onChange(offset + 250) }
         }
-        if (offset != 0L) TextAction(str(R.string.ly_no_offset), { onChange(0) }, color = c.muted)
+        if (offset != 0L) TextLink(str(R.string.ly_no_offset), { onChange(0) }, color = c.muted)
     }
 }
 

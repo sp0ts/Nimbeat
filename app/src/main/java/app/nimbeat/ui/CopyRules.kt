@@ -1,5 +1,7 @@
 package app.nimbeat.ui
 
+import app.nimbeat.ui.components.Chip
+import androidx.compose.ui.semantics.onClick
 import app.nimbeat.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -148,19 +150,6 @@ internal fun CopyModeSheet(
     }
 }
 
-/** Un chip con una etiqueta y su valor, que se toca para cambiarlo. */
-@Composable
-internal fun RuleChip(label: String, value: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.clip(RoundedCornerShape(50)).background(if (active) Nb.accent.copy(alpha = .16f) else Nb.surface2)
-        .clickable(onClickLabel = str(R.string.cr_change_x, label)) { onClick() }.padding(horizontal = 12.dp, vertical = 6.dp)
-        .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, fontSize = 12.sp, color = Nb.soft)
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (active) Nb.accent else Nb.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Icon(LineIcons.Down, null, tint = Nb.muted, modifier = Modifier.size(14.dp))
-    }
-}
-
 /**
  * Elegir otra copia de una canción de la cola (D-147), solo para esta vez (`SH.copies`): las que pueden sonar arriba; las
  * bloqueadas (sin conexión o «Solo en el teléfono»), atenuadas.
@@ -243,7 +232,10 @@ internal fun PlayModesSheet(onPick: (CopyMode) -> Unit) {
 internal fun TidalQualityChip(library: Library, modifier: Modifier = Modifier) {
     val q by library.tidal.catalogQualityFlow.collectAsState()
     val sheets = LocalSheets.current
-    RuleChip("Tidal", if (q.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(q), q.isNotEmpty(), modifier) { sheets.show { CatalogQualitySheet(library) } }
+    val change = { sheets.show { CatalogQualitySheet(library) } }
+    val label = str(R.string.cr_change_x, str(R.string.ts_quality))
+    Chip("Tidal · " + if (q.isEmpty()) str(R.string.cr_by_network) else tidalQualityLabel(q),
+        modifier.semantics { onClick(label) { change(); true } }, trailing = LineIcons.Down, onClick = change)
 }
 
 /** La hoja de esa calidad, también en las páginas de Tidal: según la red (la de su página de fuente) o una fija. */

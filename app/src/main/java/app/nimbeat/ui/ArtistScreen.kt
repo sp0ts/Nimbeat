@@ -65,7 +65,7 @@ internal fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, 
     val loose = loadedSongs.orEmpty().filter { it.albumId !in own }
     val looseIds = loose.map { it.id }
     val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), looseIds) { if (looseIds.isNotEmpty()) value = library.looksOf(looseIds) }
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 700) 4 else 2
+    val columns = if (isWide()) 4 else 2
     // El esqueleto usa otra posición: con la guardada, tan corto, la recortaría y al volver con Atrás la lista quedaría arriba (D-134).
     val state = rememberLazyGridState()
     val skeletonState = remember { LazyGridState() }
