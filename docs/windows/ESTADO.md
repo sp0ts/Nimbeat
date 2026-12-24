@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | — | Por empezar |
+| W1 · Maqueta final | 1 | Implementación en curso (`docs/windows/maqueta/`), desde `a28e608` |
 
 ## Fases cerradas
 
