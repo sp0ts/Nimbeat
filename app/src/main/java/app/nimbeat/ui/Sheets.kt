@@ -57,7 +57,20 @@ import app.nimbeat.R
 import app.nimbeat.ui.components.SheetSurface
 import app.nimbeat.ui.components.Snackbar
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
@@ -68,18 +81,27 @@ import androidx.compose.foundation.layout.height
  * Las hojas de abajo (`st.sheet` del prototipo): una a la vez, sobre toda la pantalla (barra de estado, menú y mini
  * incluidos). Las abre cualquier pantalla y las dibuja [SheetOverlay] en la raíz; abrir otra reemplaza la que había.
  */
-internal class Sheets {
+internal class Sheets(
+    /** Lo escrito en «Conectar un servidor» y «Carpeta de red» cuando se cierran a medias. */
+    val drafts: ConnectDrafts = ConnectDrafts(),
+) {
     var content by mutableStateOf<(@Composable ColumnScope.() -> Unit)?>(null); private set
     var snack by mutableStateOf<Snack?>(null)
+    /** La hoja abierta tiene campos: el teclado la sube en vez de taparla. */
+    var aboveKeyboard by mutableStateOf(false); private set
 
     private var onClose: (() -> Unit)? = null
 
     val open get() = content != null
 
-    /** Abre [sheet]; [onClose] avisa cuando deja de estar (se cerró o la reemplazó otra). */
-    fun show(onClose: (() -> Unit)? = null, sheet: @Composable ColumnScope.() -> Unit) {
+    /**
+     * Abre [sheet]; [onClose] avisa cuando deja de estar (se cerró o la reemplazó otra). Con [aboveKeyboard], el teclado
+     * la sube y se ve su final, con los botones: entonces no lleva [KeyboardSpace].
+     */
+    fun show(onClose: (() -> Unit)? = null, aboveKeyboard: Boolean = false, sheet: @Composable ColumnScope.() -> Unit) {
         val previous = this.onClose.takeIf { content !== sheet }
         content = sheet
+        this.aboveKeyboard = aboveKeyboard
         this.onClose = onClose
         previous?.invoke()
     }
@@ -104,6 +126,11 @@ private val VEIL = Color(0x6B140E12)
 /** Lo que dura un aviso en pantalla (`snack()`). */
 private const val SNACK_MS = 4200L
 
+/** El lugar de la hoja abierta: su alto máximo y lo que la barra del sistema ocupa abajo dentro de ella. */
+internal class SheetRoom(val tallest: Dp, val bottomInset: Dp)
+
+internal val LocalSheetRoom = compositionLocalOf { SheetRoom(560.dp, 0.dp) }
+
 /** El velo y la hoja abierta (`.veil` y `.sheet`): abajo a todo el ancho; desde 700 dp, de 420 en la esquina. */
 @Composable
 internal fun SheetOverlay(sheets: Sheets) {
@@ -114,7 +141,12 @@ internal fun SheetOverlay(sheets: Sheets) {
     LaunchedEffect(Unit) { focus.clearFocus(); fade.animateTo(1f, tween(200)) }   // sin foco, el teclado de Buscar no tapa la hoja
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 700.dp
-        val tallest = maxHeight * 0.86f
+        val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val keyboard = if (sheets.aboveKeyboard) (WindowInsets.ime.asPaddingValues().calculateBottomPadding() - systemBottom).coerceAtLeast(0.dp) else 0.dp
+        // Sobre el teclado queda poco: en pantallas bajas la hoja puede llegar hasta la barra de estado.
+        val tallest = if (keyboard == 0.dp) maxHeight * 0.86f
+            else maxOf(maxHeight * 0.86f - keyboard, minOf(280.dp, maxHeight - keyboard - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
+        val room = SheetRoom(tallest, if (wide) 0.dp else systemBottom)
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(VEIL)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = str(R.string.close)) { sheets.close() }
             .semantics { contentDescription = str(R.string.close) })
@@ -122,14 +154,19 @@ internal fun SheetOverlay(sheets: Sheets) {
             val rise = remember { Animatable(0f) }
             LaunchedEffect(Unit) { rise.animateTo(1f, tween(260, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))) }
             val shape = if (wide) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            val place = if (wide) Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp).width(420.dp)
-            else Modifier.align(Alignment.BottomCenter)
+            val scroll = rememberScrollState()
+            // Al subir el teclado se ve el final de la hoja; el campo donde se escribe se mantiene a la vista solo (FormField).
+            LaunchedEffect(keyboard > 0.dp) {
+                if (keyboard > 0.dp) withTimeoutOrNull(500) { snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) } }
+            }
+            val place = if (wide) Modifier.align(Alignment.BottomEnd).padding(bottom = keyboard).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp).width(420.dp)
+            else Modifier.align(Alignment.BottomCenter).padding(bottom = keyboard)
             // Sin capa aparte: con ella la sombra saldría recortada mientras aparece.
-            SheetSurface(place.graphicsLayer {
+            CompositionLocalProvider(LocalSheetRoom provides room) { SheetSurface(place.graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = rise.value
                 translationY = (1f - rise.value) * 40.dp.toPx()
-            }.nbShadow(NbShadows.sheet, shape).heightIn(max = tallest).pointerInput(Unit) { detectTapGestures { } }.testTag("sheet"), shape, rememberScrollState(), content)
+            }.nbShadow(NbShadows.sheet, shape).heightIn(max = tallest).pointerInput(Unit) { detectTapGestures { } }.testTag("sheet"), shape, scroll, content) }
         }
     }
 }
@@ -180,6 +217,34 @@ internal fun SheetOption(
         if (trailing != null) Icon(trailing, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
     }
 }
+
+/**
+ * El contenido de una hoja larga (`.sheet.long`): ocupa siempre el alto máximo, [content] se desplaza y [footer] (`.sfoot`)
+ * queda fijo abajo, con una línea arriba. Va solo, como único contenido de la hoja: el título es parte de [content], que
+ * separa sus elementos por su cuenta.
+ */
+@Composable
+internal fun LongSheet(footer: @Composable ColumnScope.() -> Unit, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+    val room = LocalSheetRoom.current
+    Column(Modifier.fillMaxWidth().layout { measurable, constraints ->
+        // Sale de los márgenes de la hoja (18 a los lados, 22 abajo) hasta sus bordes; arriba queda el asa.
+        val side = SHEET_SIDE.roundToPx()
+        val below = (SHEET_BOTTOM + room.bottomInset).roundToPx()
+        val height = (room.tallest - SHEET_TOP).roundToPx().coerceAtLeast(below)
+        val body = measurable.measure(Constraints.fixed(constraints.maxWidth + side * 2, height))
+        layout(constraints.maxWidth, height - below) { body.place(-side, 0) }
+    }) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("sheet-list"), state, PaddingValues(start = SHEET_SIDE, end = SHEET_SIDE, bottom = 10.dp), content = content)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Nb.line))
+        Column(Modifier.fillMaxWidth().padding(start = SHEET_SIDE, end = SHEET_SIDE, top = 12.dp, bottom = SHEET_BOTTOM + room.bottomInset),
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = footer)
+    }
+}
+
+/** Los rellenos de la hoja (SheetSurface): a los lados, abajo, y arriba el asa con su separación. */
+private val SHEET_SIDE = 18.dp
+private val SHEET_BOTTOM = 22.dp
+private val SHEET_TOP = 26.dp
 
 /** Al final de una hoja con un campo: deja libre el alto del teclado, para que no tape lo que va debajo del campo. */
 @Composable

@@ -834,11 +834,7 @@
     <string name="sources_cover_embedded">Incrustada</string>
     <string name="sources_cover_embedded_note">La que trae la primera canción de cada álbum. Al cambiar se lee una canción por álbum.</string>
     <string name="sources_cover_folder_note">cover, folder, front o album en la carpeta del álbum. Al cambiar se baja una imagen por álbum.</string>
-    <string name="sources_music_folder">Carpeta de música</string>
     <string name="sources_dropbox_root">/ (todo Dropbox)</string>
-    <string name="sources_up">↑ Subir</string>
-    <string name="sources_no_subfolders">Sin subcarpetas</string>
-    <string name="sources_use_folder">Usar esta carpeta</string>
     <string name="storage_title">Almacenamiento</string>
     <string name="storage_subtitle">Lo que Nimbeat guarda en el teléfono para la música de la nube.</string>
     <string name="storage_quality">Calidad de las descargas</string>
@@ -857,7 +853,6 @@
     <string name="artist">Artista</string>
     <string name="album">Álbum</string>
     <string name="title">Título</string>
-    <string name="sources_folder_unreadable">No se pudo leer la carpeta: %1$s</string>
     <string name="storage_convert_to">Convertir lo descargado a %1$s</string>
     <string name="storage_downloading">Descargando %1$s · faltan %2$d</string>
     <string name="storage_failed">No se pudieron descargar %1$d: %2$s</string>
@@ -866,10 +861,6 @@
     <string name="storage_convert_redo">Se rehacen %1$s descargas en %2$s.\u0020</string>
     <string name="storage_convert_max">Para volver al original hay que bajarlas otra vez de la nube.</string>
     <string name="storage_convert_local">Se convierte desde el archivo que ya está en el teléfono, sin volver a bajarlo, salvo que haga falta más calidad.</string>
-    <plurals name="sources_songs_here">
-        <item quantity="one">%1$d canción directamente aquí (más las de las subcarpetas)</item>
-        <item quantity="other">%1$d canciones directamente aquí (más las de las subcarpetas)</item>
-    </plurals>
     <string name="storage_convert_meanwhile">Mientras tanto se sigue escuchando lo que hay.</string>
     <!-- PlaylistScreens.kt (E9) -->
     <string name="pl_origin_tidal_sync">tu cuenta de Tidal</string>
@@ -1147,6 +1138,9 @@
     <string name="ts_connect_account">Conectar tu cuenta</string>
     <string name="ts_connect_body">Inicias sesión en la página de Tidal: Nimbeat nunca ve tu contraseña. Necesitas una suscripción activa.</string>
     <string name="ts_connect_tidal">Conectar Tidal</string>
+    <string name="ts_use_web">Iniciar sesión en la web</string>
+    <string name="ts_use_code">Usar un código</string>
+    <string name="ts_web_or_code">Con la web tienes hasta Hi-Res. Con un código, la calidad máxima es calidad CD.</string>
     <string name="ts_unofficial">Tidal usa su API no oficial (la de sus apps). Puede cambiar sin aviso y entonces hay que actualizar Nimbeat.</string>
     <string name="ts_web_login">Iniciaste sesión en la página de Tidal. Suena hasta en Hi-Res.</string>
     <string name="ts_code_login">Iniciaste sesión con un código. Con este método la calidad máxima es CD.</string>
@@ -1184,7 +1178,7 @@
     <string name="ts_unliked">Quitaste me gusta</string>
     <string name="ts_connecting">Conectando con tu cuenta de Tidal…</string>
     <string name="ts_not_in_apk">Tidal no está disponible en este APK.</string>
-    <string name="ts_sign_in_page">Inicia sesión en la página de Tidal. Nimbeat no ve tu contraseña.</string>
+    <string name="ts_sign_in_page">Nimbeat no ve tu contraseña</string>
     <string name="ts_not_loading">¿No carga? Conectar con un código</string>
     <string name="ts_connect_code">Conectar con un código</string>
     <string name="ts_code_body">Abre el enlace en cualquier navegador (también en el PC), inicia sesión y confirma este código. Con este método la calidad máxima es calidad CD.</string>
@@ -1194,14 +1188,14 @@
     <string name="ts_copy_code">Copiar código</string>
     <string name="ts_back_web">Volver al inicio de sesión web</string>
     <string name="ts_sync_every">\u0020· cada 15 min con la app abierta, y al abrirla.</string>
-    <string name="ts_page_blocked">No se pudo cargar %1$s. Si usas una VPN o un bloqueador de anuncios, desactívalo y vuelve a intentarlo.</string>
+    <string name="ts_page_blocked">No se pudo cargar %1$s</string>
+    <string name="ts_page_blocked_body">Si usas una VPN o un bloqueador de anuncios, desactívalo y vuelve a intentarlo.</string>
     <string name="ts_not_synced">Elementos no sincronizados (%1$d)</string>
     <string name="ts_show_list">Mostrar lista</string>
     <string name="ts_quality_wifi_body">La más alta que tenga cada canción, hasta este límite.</string>
     <string name="ts_quality_code_max">\u0020Con la cuenta conectada por código, el máximo es calidad CD.</string>
     <string name="ts_dot_waiting">\u0020· esperando conexión</string>
     <string name="ts_dot_rejected">\u0020· Tidal no lo aceptó: %1$s</string>
-    <string name="ts_connect_failed">No se pudo conectar: %1$s</string>
     <!-- TidalScreens.kt (E9) -->
     <string name="td_offline">Sin conexión: el catálogo de Tidal necesita internet.</string>
     <string name="td_expired">La sesión de Tidal caducó. Vuelve a iniciar sesión en Tú › Fuentes.</string>
@@ -1351,10 +1345,9 @@
     <string name="srv_help_subsonic">Navidrome, Airsonic, Gonic, Ampache o cualquier servidor compatible con Subsonic. La dirección es la misma que abres en el navegador.</string>
     <string name="srv_help_jellyfin">La dirección de tu Jellyfin (la que abres en el navegador) y tu usuario.</string>
     <string name="srv_help_plex">Inicias sesión en la página de Plex con tu cuenta; Nimbeat no ve tu contraseña. Después eliges el servidor.</string>
-    <string name="srv_reconnect">Volver a conectar</string>
+    <string name="srv_reconnect_x">Volver a conectar %1$s</string>
+    <string name="srv_address">Dirección</string>
     <string name="srv_connect_server">Conectar un servidor</string>
-    <string name="srv_connect_body">Tu propio servidor de música, en casa o en internet. La música se escucha por streaming y se puede descargar.</string>
-    <string name="srv_server">Servidor</string>
     <string name="srv_user">Usuario</string>
     <string name="srv_password">Clave</string>
     <string name="srv_http_warn">Esta dirección no va cifrada (http). Si el servidor está en internet, conviene usar https.</string>
@@ -1378,15 +1371,18 @@
     <string name="net_help_sftp">Por SSH, en un NAS, un PC con Linux o un servidor. La primera vez se recuerda la huella del servidor; si cambia, Nimbeat no envía la clave.</string>
     <string name="net_help_ftp">FTP o FTPS (ftps://). Sin usuario entra como anónimo.</string>
     <string name="net_help_webdav">Nextcloud, ownCloud, un NAS u otro servidor WebDAV. Usa https si el servidor está en internet.</string>
+    <string name="net_hint_smb">\\\\192.168.1.10\\Musica</string>
+    <string name="net_hint_sftp">sftp://192.168.1.10/home/ana/Musica</string>
+    <string name="net_hint_ftp">ftp://192.168.1.10/Musica</string>
+    <string name="net_hint_webdav">https://nube.casa/remote.php/dav/files/ana/Musica</string>
     <string name="net_reading">Leyendo la carpeta…</string>
     <string name="net_folder">Carpeta de red</string>
-    <string name="net_folder_body">Música en un NAS o un PC de la casa. Se lee como una carpeta más: etiquetas, portadas y letras.</string>
-    <string name="net_where">Dónde está</string>
     <string name="net_user_domain">Usuario (o DOMINIO\\usuario)</string>
     <string name="net_test_pick">Probar y elegir carpeta</string>
     <string name="net_music_folder">Carpeta de música</string>
     <string name="net_music_folder_body">Elige la carpeta donde está tu música; se leen también sus subcarpetas.</string>
-    <string name="net_up">↑ Subir</string>
+    <string name="folder_up">Subir</string>
+    <string name="folder_unreadable">No se pudo leer la carpeta</string>
     <string name="net_no_subfolders">Sin subcarpetas</string>
     <string name="net_use_folder">Usar esta carpeta</string>
     <string name="saving">Guardando…</string>
@@ -1420,8 +1416,8 @@
     <string name="info_mqa_original">\u0020· original %1$s</string>
     <string name="info_channels">%1$d canales</string>
     <plurals name="net_songs_here">
-        <item quantity="one">%1$d canción directamente aquí (más las de las subcarpetas)</item>
-        <item quantity="other">%1$d canciones directamente aquí (más las de las subcarpetas)</item>
+        <item quantity="one">%1$s canción directamente aquí (más las de las subcarpetas)</item>
+        <item quantity="other">%1$s canciones directamente aquí (más las de las subcarpetas)</item>
     </plurals>
     <!-- SettingsScreen.kt (E9) -->
     <string name="idx_one_source">una fuente</string>

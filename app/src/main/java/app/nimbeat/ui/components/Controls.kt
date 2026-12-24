@@ -1,5 +1,19 @@
 package app.nimbeat.ui.components
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -277,6 +291,49 @@ fun SearchField(
             .semantics { contentDescription = clearLabel }, contentAlignment = Alignment.Center) {
             Icon(LineIcons.Close, null, tint = Nb.muted, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/**
+ * Campo de formulario (`.field`): alto 48, radio 24, ícono de 18 en tinta y texto de 16; con el foco, el borde pasa a
+ * tinta. [label] lo nombra para TalkBack y [placeholder] es lo que se ve vacío. Con [onGo], la tecla del teclado termina
+ * el formulario; sin él, pasa al campo siguiente. Con el teclado abierto se mantiene a la vista dentro de lo que lo contiene.
+ */
+@Composable
+fun FormField(
+    value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, placeholder: String = label,
+    icon: ImageVector? = null, password: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text, readOnly: Boolean = false,
+    focusRequester: FocusRequester? = null, onGo: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    var focused by remember { mutableStateOf(false) }
+    val bring = remember { BringIntoViewRequester() }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    LaunchedEffect(focused) {
+        if (focused) snapshotFlow { ime.getBottom(density) }.collectLatest {
+            if (it > 0) { repeat(2) { withFrameNanos { } }; bring.bringIntoView() }   // después de que la hoja se acomode
+        }
+    }
+    val big = password && value.isNotEmpty()
+    Row(modifier.fillMaxWidth().bringIntoViewRequester(bring).height(48.dp).clip(shape).background(Nb.glass, shape)
+        .border(1.dp, if (focused) Nb.ink else Nb.glassLine, shape).padding(start = 15.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (icon != null) Icon(icon, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
+        BasicTextField(value, onValueChange, singleLine = true, readOnly = readOnly,
+            textStyle = TextStyle(fontFamily = UiFont, fontSize = if (big) 18.sp else 16.sp, lineHeight = 22.sp, color = Nb.ink, letterSpacing = if (big) 2.sp else 0.sp),
+            cursorBrush = SolidColor(Nb.accent), visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType, autoCorrectEnabled = false,
+                imeAction = if (onGo != null) ImeAction.Go else ImeAction.Next),
+            keyboardActions = KeyboardActions(onGo = { onGo?.invoke() }),
+            modifier = Modifier.weight(1f).then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = NbType.body.copy(fontSize = 16.sp), color = Nb.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    inner()
+                }
+            })
     }
 }
 

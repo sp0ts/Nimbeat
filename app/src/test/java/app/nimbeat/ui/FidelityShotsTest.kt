@@ -3049,6 +3049,210 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /**
+     * Conectar fuentes (paso 13, láminas 1 a 5): Tidal, servidor, Plex, carpeta de red y elegir la carpeta, en sus hojas.
+     * Todo contra una red simulada ([FakeNet]) y con datos inventados: ninguna cuenta ni dirección es real.
+     */
+    private fun captureConnect(prefix: String, mode: ThemeMode, low: Boolean = false) {
+        artCache.evictAll()
+        val seeded = FidelityFixture.seed(compose.activity)
+        val library = seeded.library
+        val net = FakeNet(library)
+        fun db(block: () -> Unit) {
+            var error: Throwable? = null
+            Thread { runCatching(block).onFailure { error = it } }.apply { start(); join() }
+            error?.let { throw AssertionError("Datos sin preparar", it) }
+        }
+        // Para agregar Tidal no puede estar ya (también en la lámina).
+        db { library.dao.deleteSource(seeded.sources.getValue("tidal")) }
+        val player = Player(compose.activity)
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeThemeMode(mode); selectLibrary(0) }
+        val album = runBlocking { library.playablesOf(seeded.tracks.getValue("animal")).map(::trackOf) }
+        player.showPlayingForTest(album, 1, 161.01, playingSource(), playingPath(), "FiiO Q11")
+        seedOutputs(player)
+        fun r(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun seen(text: String) = waitFor { idleMain(); has(text) }
+        fun gone(text: String) = waitFor { idleMain(); !has(text) }
+        fun settle() { repeat(5) { compose.mainClock.advanceTimeBy(150); idleMain(); compose.waitForIdle() } }
+        fun pick(text: String) = compose.onAllNodes(hasText(text) and hasClickAction() and hasAnyAncestor(hasTestTag("sheet")))[0]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick).also { compose.waitForIdle() }
+        fun close() { repeat(3) { if (compose.onAllNodesWithTag("sheet").fetchSemanticsNodes().isNotEmpty()) back() }; settle() }
+        fun add(row: Int) { tapDesc(r(app.nimbeat.R.string.sources_add)); seen(r(app.nimbeat.R.string.sources_add_server)); pick(r(row)) }
+        fun field(label: Int) = compose.onNode(hasContentDescription(r(label)) and hasSetTextAction())
+        val address = app.nimbeat.R.string.srv_address
+        val user = app.nimbeat.R.string.srv_user
+        val password = app.nimbeat.R.string.srv_password
+        fun write(vararg f: Pair<Int, String>) {
+            f.forEach { (label, text) -> field(label).performTextReplacement(text) }
+            compose.runOnUiThread { compose.activity.currentFocus?.clearFocus() }; settle()
+        }
+        fun keyboard(dp: Int) { keyboard = (dp * compose.activity.resources.displayMetrics.density).toInt(); statusBar(); settle() }
+        /** Lo que se escribió queda recordado entre pasos: se empieza cada uno en blanco. */
+        fun blank(user: Int) = write(address to "", user to "", password to "")
+        val server = app.nimbeat.R.string.sources_add_server
+        val folder = app.nimbeat.R.string.network_folder
+        val connect = app.nimbeat.R.string.srv_connect
+        val x = "$prefix-13"
+        // Lo que no se puede leer en una prueba (SMB, la huella de SFTP) se muestra con la misma pieza, en una hoja aparte.
+        val extra = Sheets()
+        try {
+            show {
+                androidx.compose.foundation.layout.Box {
+                    RootScreen(library, player, ui, onCopy = {}, onShare = {})
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheets provides extra) { SheetOverlay(extra) }
+                }
+            }
+            tab(r(app.nimbeat.R.string.tab_you)); seen(r(app.nimbeat.R.string.you_sources_title)); settle(); backdrop(mode == ThemeMode.DARK)
+            tap(r(app.nimbeat.R.string.you_sources_title)); seen(thousands(1712)); settle()
+
+            // Lámina 1: Tidal.
+            net.hold = setOf("device_authorization")
+            net.on("device_authorization", """{"deviceCode":"dc","userCode":"ABCDE","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/ABCDE","expiresIn":300,"interval":2}""")
+            net.on("oauth2/token", """{"error":"authorization_pending"}""", 400)
+            fun tidal() { tapDesc(r(app.nimbeat.R.string.sources_add)); seen(r(app.nimbeat.R.string.sources_add_server)); pick("Tidal"); seen(r(app.nimbeat.R.string.ts_web_or_code)); settle() }
+            step("$x-tidal") { tidal() }
+            step("$x-tidal-code-load") { pick(r(app.nimbeat.R.string.ts_use_code)); seen(r(app.nimbeat.R.string.ts_connect_code)); settle() }
+            step("$x-tidal-code") { net.hold = emptySet(); seen("ABCDE"); settle() }
+            step("$x-tidal-code-err") {
+                net.on("oauth2/token", """{"error":"expired_token"}""", 400)
+                seen(r(app.nimbeat.R.string.ts_new_code)); settle()
+            }
+            close()
+            step("$x-tidal-web") { tidal(); pick(r(app.nimbeat.R.string.ts_use_web)); seen(r(app.nimbeat.R.string.ts_sign_in_page)); settle() }
+            fun web(): android.webkit.WebView {
+                val all = ArrayDeque(listOf<android.view.View>(compose.activity.window.decorView))
+                while (all.isNotEmpty()) { val v = all.removeFirst(); if (v is android.webkit.WebView) return v; (v as? android.view.ViewGroup)?.let { g -> repeat(g.childCount) { all += g.getChildAt(it) } } }
+                throw AssertionError("Sin vista web")
+            }
+            fun request(url: String) = object : android.webkit.WebResourceRequest {
+                override fun getUrl() = android.net.Uri.parse(url)
+                override fun isForMainFrame() = true
+                override fun isRedirect() = false
+                override fun hasGesture() = false
+                override fun getMethod() = "GET"
+                override fun getRequestHeaders() = emptyMap<String, String>()
+            }
+            step("$x-tidal-web-blocked") {
+                val error = android.webkit.FakeWebError("net::ERR_CONNECTION_REFUSED")
+                compose.runOnUiThread { val v = web(); org.robolectric.Shadows.shadowOf(v).webViewClient.onReceivedError(v, request("https://login.tidal.com/authorize"), error) }
+                seen(r(app.nimbeat.R.string.ts_page_blocked, "login.tidal.com")); settle()
+            }
+            step("$x-tidal-web-wait") {
+                net.hold = setOf("oauth2/token")
+                compose.runOnUiThread { val v = web(); org.robolectric.Shadows.shadowOf(v).webViewClient.shouldOverrideUrlLoading(v, request("https://tidal.com/android/login/auth?code=example")) }
+                seen(r(app.nimbeat.R.string.ts_connecting)); settle()
+            }
+            back(); net.hold = emptySet(); seen(thousands(1712))
+
+            // Lámina 2: un servidor.
+            net.navidrome("music.local:4533", "example12")
+            step("$x-srv") { add(server); seen(r(app.nimbeat.R.string.srv_connect_server)); settle() }
+            step("$x-srv-keyboard") {
+                write(address to "http://music.local:4533", user to "listener", password to "exam")
+                field(password).performClick(); keyboard(262)
+            }
+            keyboard(0)
+            step("$x-srv-bad") { write(password to "example1"); pick(r(connect)); seen(r(app.nimbeat.R.string.srv_bad_login)); settle() }
+            step("$x-srv-ok") { write(password to "example12"); pick(r(app.nimbeat.R.string.srv_test)); seen("Navidrome 0.54"); settle() }
+            step("$x-srv-busy") { net.hold = setOf("rest/ping"); pick(r(connect)); seen(r(app.nimbeat.R.string.srv_connecting)); settle() }
+            close(); net.hold = emptySet()
+            step("$x-srv-http") {
+                add(server); seen(r(app.nimbeat.R.string.srv_connect_server)); pick("Jellyfin")
+                write(address to "http://music.example.com:8096", user to "listener", password to "example12"); seen(r(app.nimbeat.R.string.srv_http_warn))
+            }
+            blank(user); pick("Navidrome / Subsonic"); close()
+            if (!low) {
+                step("$x-srv-long") {
+                    add(server); seen(r(app.nimbeat.R.string.srv_connect_server))
+                    write(address to "https://navidrome.un-dominio-muy-largo.example.com:4533/biblioteca/principal", user to "una.persona.con.nombre.largo@example.com", password to "example12")
+                    net.fail("un-dominio-muy-largo") { java.net.ConnectException() }
+                    pick(r(app.nimbeat.R.string.srv_test)); seen(r(app.nimbeat.R.string.srv_no_answer)); settle()
+                }
+                blank(user); close()
+            }
+            // Volver a conectar: desde el aviso rojo de la fuente.
+            db { library.dao.updateSource(library.dao.source(seeded.sources.getValue("jellyfin"))!!.copy(root = "http://music.local:8096", account = "listener", lastError = "Invalid user or password")) }
+            step("$x-srv-reconnect") { tap(r(app.nimbeat.R.string.reconnect)); seen(r(app.nimbeat.R.string.srv_reconnect_x, "Jellyfin")); settle() }
+            close()
+            db { library.dao.updateSource(library.dao.source(seeded.sources.getValue("jellyfin"))!!.copy(lastError = null)) }
+
+            // Lámina 3: Plex.
+            net.plex("4F7K", listOf("Living room NAS" to true, "Studio" to false))
+            step("$x-plex") { add(server); pick("Plex"); seen(r(app.nimbeat.R.string.srv_plex_sign_in)); settle() }
+            step("$x-plex-pin") { pick(r(app.nimbeat.R.string.srv_plex_sign_in)); seen("4F7K"); settle() }
+            step("$x-plex-pick") { net.approved = true; seen("Studio"); settle() }
+            step("$x-plex-err") { pick("Studio"); seen(r(app.nimbeat.R.string.srv_no_address, "Studio")); settle() }
+            step("$x-plex-busy") { net.hold = setOf("living-room-nas"); pick("Living room NAS"); seen(r(app.nimbeat.R.string.srv_connecting_x, "Living room NAS")); settle() }
+            close(); net.hold = emptySet()
+            step("$x-plex-none") {
+                net.plex("4F7K", emptyList()); add(server); pick(r(app.nimbeat.R.string.srv_plex_sign_in)); seen(r(app.nimbeat.R.string.srv_plex_none)); settle()
+            }
+            step("$x-plex-long") {
+                net.approved = false; net.plex("q7w3hq9x2m5c8v1b4n6k0z9ya", emptyList())
+                pick(r(app.nimbeat.R.string.srv_plex_sign_in)); seen("q7w3hq9x2m5c8v1b4n6k0z9ya"); settle()
+            }
+            pick("Navidrome / Subsonic"); close()
+
+            // Lámina 4: una carpeta de red.
+            val domain = app.nimbeat.R.string.net_user_domain
+            val test = app.nimbeat.R.string.net_test_pick
+            step("$x-net") { add(folder); seen(r(test)); settle() }
+            step("$x-net-keyboard") {
+                pick("SFTP"); write(address to "sftp://nas.local/music", user to "lis"); field(user).performClick(); keyboard(262)
+            }
+            keyboard(0)
+            step("$x-net-dav") {
+                pick("WebDAV"); write(address to "http://files.example.com/dav/Music", user to "listener", password to "example12"); seen(r(app.nimbeat.R.string.srv_http_warn))
+            }
+            net.webdav("https://nas.home/music", listOf("Albums", "Charly García", "Fito Páez", "Miles Davis", "Pescado Rabioso", "Soda Stereo", "Various") + (1..14).map { "Disc %02d".format(it) }, songs = 12)
+            net.webdav("https://nas.home/music/Albums", emptyList(), songs = 48)
+            step("$x-net-err") {
+                net.fail("files.example.com") { java.net.ConnectException() }
+                write(address to "https://files.example.com/dav/Music"); pick(r(test)); seen(r(app.nimbeat.R.string.srv_no_answer)); settle()
+            }
+            step("$x-net-busy") { net.hold = setOf("nas.home"); write(address to "https://nas.home/music"); pick(r(test)); seen(r(app.nimbeat.R.string.net_reading)); settle() }
+
+            // Lámina 5: elegir la carpeta.
+            step("$x-pick-net") { net.hold = emptySet(); seen("Charly García"); settle() }
+            step("$x-pick-net-end") { compose.onNodeWithTag("sheet-list").performScrollToIndex(21); settle() }
+            step("$x-pick-none") { compose.onNodeWithTag("sheet-list").performScrollToIndex(0); settle(); pick("Albums"); seen(r(app.nimbeat.R.string.net_no_subfolders)); settle() }
+            close()
+            step("$x-net-smb") { add(folder); pick("SMB"); write(address to "\\\\nas.local\\music", domain to "listener", password to "example12") }
+            pick("SMB"); blank(domain); close()
+            db { library.dao.updateSource(library.dao.source(seeded.sources.getValue("nas"))!!.copy(root = "smb://nas.local/music", account = "listener", lastError = "Invalid user or password")) }
+            step("$x-net-reconnect") { tap(r(app.nimbeat.R.string.reconnect)); seen(r(app.nimbeat.R.string.srv_reconnect_x, "NAS")); settle() }
+            close()
+            db { library.dao.updateSource(library.dao.source(seeded.sources.getValue("nas"))!!.copy(lastError = null)) }
+            fun folders(path: String, names: List<String>, songs: Int, note: String? = null, saving: Boolean = false) {
+                compose.runOnUiThread {
+                    extra.show {
+                        FolderPicker(str(app.nimbeat.R.string.net_music_folder_body), path, root = false, content = Result.success(FolderContent(names, songs)), onUp = {}, onOpen = {}, note = note, enabled = !saving) {
+                            if (saving) app.nimbeat.ui.components.StatusLine(str(app.nimbeat.R.string.saving), androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally), app.nimbeat.ui.components.StatusTone.Scan)
+                            SheetButton(str(app.nimbeat.R.string.net_use_folder), {}, enabled = !saving)
+                        }
+                    }
+                }
+                seen(path); settle()
+            }
+            step("$x-pick-smb") { folders("smb://nas.local/music", listOf("Albums", "Charly García", "Fito Páez", "Miles Davis", "Pescado Rabioso", "Soda Stereo", "Various"), 12) }
+            step("$x-pick-sftp") { folders("sftp://nas.local/music/Live", emptyList(), 48, r(app.nimbeat.R.string.net_fingerprint, "SHA256:EXAMPLE0a1b2c3d4e5f6g7h8i9j")) }
+            step("$x-pick-saving") { folders("smb://nas.local/music", listOf("Albums", "Charly García", "Fito Páez"), 12, saving = true) }
+            step("$x-pick-long") {
+                folders("smb://nas.local/Biblioteca de música familiar/Ediciones especiales y remasterizadas/Conciertos en vivo", listOf("Soda Stereo - El último concierto (Edición remasterizada 2007, dos discos)", "Spinetta y las bandas eternas - Estadio José Amalfitani, 4 de diciembre de 2009", "Vivo"), 1204)
+            }
+            compose.runOnUiThread { extra.close() }; settle()
+
+            val account = app.nimbeat.library.dropbox.DropboxAccount("dbid:example", "Listener", "listener@example.com")
+            net.dropbox(mapOf("" to listOf("Camera", "Documents", "Music", "Projects", "Work"), "/Music" to listOf("Live")), mapOf("/Music" to 1))
+            step("$x-pick-db") { compose.runOnUiThread { net.chooseDropbox(library, account) }; seen("listener@example.com"); seen("Projects"); settle() }
+            step("$x-pick-load") { net.hold = setOf("list_folder"); pick("Music"); seen("/Music"); settle() }
+            net.hold = emptySet(); seen("Live")
+            step("$x-pick-err") { net.fail("list_folder") { java.io.IOException("No connection") }; pick("Live"); seen(r(app.nimbeat.R.string.folder_unreadable)); settle() }
+            close(); gone("listener@example.com")
+        } finally { keyboard = 0; net.hold = emptySet(); ui.changeThemeMode(ThemeMode.SYSTEM) }
+    }
+
     @Test fun shotsLight() = capture("light", ThemeMode.LIGHT)
     @Test fun shotsDark() = capture("dark", ThemeMode.DARK)
     @Test fun setupLight() = captureSetup("light", ThemeMode.LIGHT)
@@ -3107,6 +3311,14 @@ class FidelityShotsTest {
     @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun sourcesSpanishDark() = captureSources("es-dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletLight() = captureSources("tablet-light", ThemeMode.LIGHT, low = true)
     @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun sourcesTabletDark() = captureSources("tablet-dark", ThemeMode.DARK, low = true)
+    @Test fun connectLight() = captureConnect("light", ThemeMode.LIGHT)
+    @Test fun connectDark() = captureConnect("dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun connectLowLight() = captureConnect("low-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun connectLowDark() = captureConnect("low-dark", ThemeMode.DARK, low = true)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun connectSpanishLight() = captureConnect("es-light", ThemeMode.LIGHT)
+    @Test @Config(qualifiers = "es-w360dp-h740dp-xxhdpi") fun connectSpanishDark() = captureConnect("es-dark", ThemeMode.DARK)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun connectTabletLight() = captureConnect("tablet-light", ThemeMode.LIGHT, low = true)
+    @Test @Config(qualifiers = "en-w900dp-h800dp-xxhdpi") fun connectTabletDark() = captureConnect("tablet-dark", ThemeMode.DARK, low = true)
     @Test fun tidalSourceLight() = captureTidalSource("light", ThemeMode.LIGHT)
     @Test fun tidalSourceDark() = captureTidalSource("dark", ThemeMode.DARK)
     @Test @Config(qualifiers = "en-w360dp-h560dp-xxhdpi") fun tidalSourceLowLight() = captureTidalSource("low-light", ThemeMode.LIGHT, low = true)

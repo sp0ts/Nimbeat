@@ -152,7 +152,8 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
             AmbientBackground(Modifier.fillMaxSize().then(if (sheets.open) Modifier.clearAndSetSemantics { } else Modifier), tones = setupMesh()) {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) {
                     val at = page
-                    if (at != null) ConnectPage(library, at, open = { page = it }, onBack = { page = null })
+                    val connect = rememberConnect(library) { page = connectPage(it) }
+                    if (at != null) ConnectPage(library, at, connect, onBack = { page = null })
                     else Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
                         when {
                             ui.setupResume -> Resume(ui, step, scroll)
@@ -162,7 +163,7 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
                                 Body(scroll) {
                                     when (step) {
                                         1 -> ProfileStep(player, ui)
-                                        2 -> SourcesStep(library, cloud) { page = it }
+                                        2 -> SourcesStep(library, cloud, connect::open)
                                         3 -> SoundStep(player, ui)
                                         4 -> LookStep(ui)
                                         else -> Summary(library, player, ui)
@@ -176,7 +177,7 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
             }
             // La vuelta del navegador puede llegar con cualquier paso a la vista, o con la app recién abierta.
             val login by library.dropbox.state.collectAsState()
-            (login as? DropboxConnector.State.Choose)?.let { DropboxFolderDialog(library, it.account) }
+            DropboxFolderSheet(library, login)
             SheetOverlay(sheets)
             SnackOverlay(sheets, player = true)
         }
@@ -478,7 +479,7 @@ private class CloudMemory { var seen: Set<Long>? = null }
 private val SOURCE_ROWS = listOf(setOf(SourceKind.LOCAL), setOf(SourceKind.DROPBOX), SourceKind.NETWORK.toSet(), SourceKind.SERVERS.toSet(), setOf(SourceKind.TIDAL))
 
 @Composable
-private fun SourcesStep(library: Library, cloud: CloudMemory, open: (String) -> Unit) {
+private fun SourcesStep(library: Library, cloud: CloudMemory, open: (SettingsPage) -> Unit) {
     val rows by remember { library.dao.sourceRows() }.collectAsState(null)
     val songs by remember { library.dao.trackCount() }.collectAsState(null)
     val shared by remember { library.dao.duplicateTrackCount() }.collectAsState(0)
@@ -500,9 +501,9 @@ private fun SourcesStep(library: Library, cloud: CloudMemory, open: (String) -> 
     fun add(row: Int) = when (row) {
         0 -> phone()
         1 -> dropbox()
-        2 -> open(connectPage(SettingsPage.AddNetwork()))
-        3 -> open(connectPage(SettingsPage.ConnectServer()))
-        else -> open(connectPage(if (tidal.available) SettingsPage.TidalLogin else SettingsPage.Tidal))
+        2 -> open(SettingsPage.AddNetwork())
+        3 -> open(SettingsPage.ConnectServer())
+        else -> open(if (tidal.available) SettingsPage.TidalLogin else SettingsPage.Tidal)
     }
 
     StepTitle(str(R.string.setup_sources_title), str(R.string.setup_sources_body))
@@ -535,14 +536,14 @@ private fun SourcesStep(library: Library, cloud: CloudMemory, open: (String) -> 
                     onPick = { if (i == 0) phone(s) else add(i) },
                     onReconnect = {
                         if (s.kind == SourceKind.DROPBOX) openDropbox(context, library, list)
-                        else reconnect(context, library, list, s) { page -> open(connectPage(page)) }
+                        else reconnect(context, library, list, s, open)
                     })
             }
         }
     }
     if (list.isNotEmpty()) TextLink(str(R.string.setup_sources_add_more), {
         sheets.show {
-            AddSourceSheet(tidal, onPhone = { sheets.close(); phone() }, onDropbox = { dropbox() }, onOpen = { page -> sheets.close(); open(connectPage(page)) })
+            AddSourceSheet(tidal, onPhone = { sheets.close(); phone() }, onDropbox = { dropbox() }, onOpen = { page -> sheets.close(); open(page) })
         }
     })
     Text(str(R.string.setup_sources_scan_note), style = NbType.sub)
@@ -651,27 +652,17 @@ private fun DropboxSheet(onOpen: () -> Unit) {
     SecondaryButton(str(R.string.cancel), { sheets.close() }, Modifier.fillMaxWidth())
 }
 
-/** La página para conectar [page], como texto para que sobreviva a que Android vuelva a crear la pantalla. */
-private fun connectPage(page: SettingsPage): String = when (page) {
-    is SettingsPage.ConnectServer -> "server:${page.sourceId ?: ""}"
-    is SettingsPage.AddNetwork -> "network:${page.sourceId ?: ""}"
-    SettingsPage.Tidal -> "tidal"
-    else -> "tidal-login"
-}
+/** La página de Tidal abierta en el asistente, como texto para que sobreviva a que Android vuelva a crear la pantalla. */
+private fun connectPage(page: SettingsPage): String = if (page == SettingsPage.TidalWeb) "tidal-web" else "tidal"
 
-/** Las páginas de Sources para iniciar sesión o conectar, dentro del asistente: al terminar o con Atrás se vuelve al paso. */
+/** Las páginas de Sources que se abren dentro del asistente (lo demás son hojas): al terminar o con Atrás se vuelve al paso. */
 @Composable
-private fun ConnectPage(library: Library, page: String, open: (String) -> Unit, onBack: () -> Unit) {
+private fun ConnectPage(library: Library, page: String, connect: Connect, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val id = page.substringAfter(':', "").toLongOrNull()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(LocalTidalLibrary provides library, LocalBottomSpace provides 24.dp + bottom) {
-        when (page.substringBefore(':')) {
-            "server" -> ConnectServerPage(library, null, id, onBack, onDone = onBack)
-            "network" -> AddNetworkPage(library, id, onBack, onDone = onBack)
-            "tidal" -> TidalSettingsPage(library, onBack, onLogin = { open(connectPage(SettingsPage.TidalLogin)) })
-            else -> TidalLoginPage(library, onBack, onDone = onBack)
-        }
+        if (page == "tidal-web") TidalWebPage(library, onBack, onDone = onBack, onCode = { onBack(); connect.tidalCode() })
+        else TidalSettingsPage(library, onBack, onLogin = { connect.open(SettingsPage.TidalLogin) }, onWeb = { connect.open(SettingsPage.TidalWeb) })
     }
 }
 

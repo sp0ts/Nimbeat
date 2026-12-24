@@ -12,6 +12,18 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.draw.clip
+import app.nimbeat.ui.components.BannerTone
+import app.nimbeat.ui.components.StatusLine
+import app.nimbeat.ui.components.StatusTone
+import app.nimbeat.ui.components.TextLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,10 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.nimbeat.library.Library
 import app.nimbeat.library.db.SourceKind
@@ -63,24 +72,13 @@ import java.util.Date
 
 // Ajustes › Fuentes y cuentas › Tidal y su inicio de sesión (D-132, ronda 3 de la maqueta de Tidal).
 
-@Composable
-private fun TidalCodeSection(title: String, help: String? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    app.nimbeat.ui.components.GlassGroup {
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Nb.text)
-            if (help != null) Text(help, fontSize = 12.sp, lineHeight = 17.sp, color = Nb.soft)
-            content()
-        }
-    }
-}
-
 /**
  * La página de Tidal (`V.srcpage` de Tidal): cuántas canciones trae y su estado, el nombre, la calidad, qué entra, qué pasa
  * al seguir un artista y la cuenta. Debajo, lo que el prototipo no dibuja: me gusta en las dos direcciones, qué copia suena
  * y sin conexión.
  */
 @Composable
-internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: () -> Unit) {
+internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: () -> Unit, onWeb: () -> Unit) {
     val tidal = library.tidal
     val sheets = LocalSheets.current
     val s by tidal.state.collectAsState()
@@ -140,7 +138,7 @@ internal fun TidalSettingsPage(library: Library, onBack: () -> Unit, onLogin: ()
                         }
                     }
                     SettingRow(str(R.string.ts_account), str(if (s.hiRes) R.string.ts_signed_in_web else R.string.ts_signed_in_code)) {
-                        sheets.show { TidalAccountSheet(library, onUpgrade = { sheets.close(); onLogin() }) }
+                        sheets.show { TidalAccountSheet(library, onUpgrade = { sheets.close(); onWeb() }) }
                     }
                 }
             }
@@ -268,69 +266,82 @@ private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {
 // ---------------------------------------------------------------- inicio de sesión
 
 /**
- * Conectar Tidal. Principal: la página de inicio de sesión de Tidal dentro de la app (hasta Hi-Res); Nimbeat solo
- * recibe el código de vuelta, nunca la contraseña. Respaldo discreto: un código para confirmar en link.tidal.com.
+ * Conectar Tidal, en una hoja: primero se elige entre la página web de Tidal (hasta Hi-Res) y un código para confirmar en
+ * cualquier navegador (calidad CD). Con [startCode] va directo al código. [onWeb] abre la página web.
  */
 @Composable
-internal fun TidalLoginPage(library: Library, onBack: () -> Unit, onDone: () -> Unit) {
+internal fun ColumnScope.TidalConnectSheet(library: Library, startCode: Boolean, onWeb: () -> Unit) {
+    val sheets = LocalSheets.current
     val tidal = library.tidal
-    var useCode by remember(tidal) { mutableStateOf(!tidal.pkceAvailable && tidal.deviceAvailable) }
+    var useCode by remember { mutableStateOf(startCode) }
+    when {
+        !tidal.pkceAvailable && !tidal.deviceAvailable -> {
+            SheetTitle(str(R.string.ts_connect_tidal))
+            app.nimbeat.ui.components.Banner(str(R.string.ts_not_in_apk), icon = LineIcons.Info)
+        }
+        useCode && tidal.deviceAvailable -> DeviceCodeLogin(library, onDone = sheets::close, onWeb = onWeb)
+        else -> {
+            SheetTitle(str(R.string.ts_connect_tidal))
+            SheetText(str(R.string.ts_connect_body))
+            SheetButton(str(R.string.ts_use_web), onWeb)
+            SheetButton(str(R.string.ts_use_code), { useCode = true }, secondary = true)
+            SheetText(str(R.string.ts_web_or_code))
+        }
+    }
+}
+
+/**
+ * La página de inicio de sesión de Tidal dentro de la app, a pantalla completa: sin menú ni minirreproductor (D-277).
+ * Nimbeat solo recibe el código de vuelta, nunca la contraseña. Si no carga, [onCode] ofrece el código.
+ */
+@Composable
+internal fun TidalWebPage(library: Library, onBack: () -> Unit, onDone: () -> Unit, onCode: () -> Unit) {
+    val tidal = library.tidal
+    var blocked by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val web = remember(tidal, useCode) { if (!useCode && tidal.pkceAvailable) tidal.startPkceLogin() else null }
-    // La página web termina donde empieza el minirreproductor: sus botones quedarían debajo.
-    Column(Modifier.fillMaxSize().padding(bottom = anchoredBottomSpace())) {
+    val web = remember(tidal) { if (tidal.pkceAvailable) tidal.startPkceLogin() else null }
+    // La página de Tidal termina sobre la barra del sistema o el teclado: sus botones no quedan debajo.
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
-            SubpageHeader(str(R.string.ts_connect_tidal), onBack)
+            SubpageHeader(str(R.string.ts_connect_tidal), onBack, str(R.string.ts_sign_in_page))
+            val space = Modifier.padding(top = 14.dp)
+            if (web == null) app.nimbeat.ui.components.Banner(str(R.string.ts_not_in_apk), space, icon = LineIcons.Info)
+            if (!working) {
+                error?.let { app.nimbeat.ui.components.Banner(it, space, title = str(R.string.srv_cant_connect), tone = BannerTone.Bad, icon = LineIcons.Info) }
+                blocked?.let { app.nimbeat.ui.components.Banner(str(R.string.ts_page_blocked_body), space, title = str(R.string.ts_page_blocked, it), icon = LineIcons.Info) }
+                if (tidal.deviceAvailable) TextLink(str(R.string.ts_not_loading), onCode, Modifier.padding(top = 6.dp))
+            }
         }
-        when {
-            working -> Busy(str(R.string.ts_connecting))
-            useCode -> DeviceCodeLogin(library, onDone) { useCode = false }
-            web == null -> Box(Modifier.padding(16.dp)) { Banner(str(R.string.ts_not_in_apk)) }
-            else -> {
-                error?.let { Box(Modifier.padding(horizontal = 16.dp)) { Banner(it) } }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(str(R.string.ts_sign_in_page), fontSize = 12.sp, color = Nb.muted,
-                        modifier = Modifier.padding(start = 12.dp))
-                    if (tidal.deviceAvailable) TextAction(str(R.string.ts_not_loading), { useCode = true }, color = Nb.soft)
-                }
-                LoginWebView(web, onProblem = { address, what, blocking ->
-                    tidal.noteLoginPage("$address → $what")
-                    if (blocking) error = str(R.string.ts_page_blocked, address.substringBefore('/'))
-                }) { redirect ->
-                    working = true
-                    scope.launch {
-                        try {
-                            library.tidal.finishPkceLogin(web, redirect)
-                            onDone()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            working = false
-                            error = str(R.string.ts_connect_failed, tidalError(e))
-                        }
-                    }
+        if (working) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { StatusLine(str(R.string.ts_connecting), tone = StatusTone.Scan) }
+        else if (web != null) LoginWebView(web, Modifier.padding(top = 4.dp).weight(1f).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+            onProblem = { address, what, blocking ->
+                tidal.noteLoginPage("$address → $what")
+                if (blocking) blocked = address.substringBefore('/')
+            }) { redirect ->
+            working = true
+            scope.launch {
+                try {
+                    tidal.finishPkceLogin(web, redirect)
+                    onDone()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    working = false
+                    error = tidalError(e)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun Busy(text: String) {
-    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircularProgressIndicator(Modifier.size(20.dp), color = Nb.tidal, strokeWidth = 2.dp)
-        Text(text, fontSize = 14.sp, color = Nb.soft)
-    }
-}
-
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LoginWebView(login: PkceLogin, onProblem: (address: String, what: String, blocking: Boolean) -> Unit, onRedirect: (String) -> Unit) {
+private fun LoginWebView(login: PkceLogin, modifier: Modifier, onProblem: (address: String, what: String, blocking: Boolean) -> Unit, onRedirect: (String) -> Unit) {
     var done by remember { mutableStateOf(false) }
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
                 // Con el alto por defecto (WRAP_CONTENT) la vista web calcula 100vh como 0: la verificación antirrobots que
@@ -368,9 +379,12 @@ private fun LoginWebView(login: PkceLogin, onProblem: (address: String, what: St
     )
 }
 
-/** Respaldo: un código que confirmas en link.tidal.com desde cualquier navegador (hasta calidad CD). */
+/**
+ * Un código que confirmas en link.tidal.com desde cualquier navegador (hasta calidad CD). La espera vive con la hoja: al
+ * cerrarla o pasar a la web se cancela, y no estorba al otro inicio de sesión.
+ */
 @Composable
-private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> Unit) {
+private fun ColumnScope.DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> Unit) {
     var login by remember { mutableStateOf<DeviceLogin?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
@@ -390,31 +404,29 @@ private fun DeviceCodeLogin(library: Library, onDone: () -> Unit, onWeb: () -> U
             error = tidalError(e)
         }
     }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TidalCodeSection(str(R.string.ts_connect_code), str(R.string.ts_code_body)) {
-            val l = login
-            when {
-                error != null -> {
-                    Banner(error.orEmpty())
-                    Actions { TextAction(str(R.string.ts_new_code), { attempt++ }) }
-                }
-                l == null -> ThinProgress(null, color = Nb.tidal)
-                else -> {
-                    Text(l.userCode, fontFamily = Mono, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Nb.text, letterSpacing = 4.sp)
-                    Text(l.url, fontFamily = Mono, fontSize = 13.sp, color = Nb.accent)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = Nb.tidal, strokeWidth = 2.dp)
-                        Text(str(R.string.ts_waiting), fontSize = 13.sp, color = Nb.soft)
-                    }
-                    Actions {
-                        TextAction(str(R.string.ts_open_link), {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (l.url.startsWith("http")) l.url else "https://${l.url}"))) }
-                        })
-                        TextAction(str(R.string.ts_copy_code), { clipboard.setText(AnnotatedString(l.userCode)) })
-                    }
+    SheetTitle(str(R.string.ts_connect_code))
+    SheetText(str(R.string.ts_code_body))
+    val l = login
+    if (error != null) {
+        app.nimbeat.ui.components.Banner(error.orEmpty(), title = str(R.string.srv_cant_connect), tone = BannerTone.Bad, icon = LineIcons.Info)
+        SheetButton(str(R.string.ts_new_code), { attempt++ }, icon = LineIcons.Refresh)
+    } else {
+        GlassCard(Modifier.fillMaxWidth(), PaddingValues(if (l != null) 16.dp else 18.dp)) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(if (l != null) 6.dp else 10.dp), Alignment.CenterHorizontally) {
+                if (l != null) {
+                    BigCode(l.userCode)
+                    // La dirección a mano, sin el código que lleva detrás: es para escribirla en otro equipo.
+                    Text(Uri.parse(l.url).host ?: l.url, style = NbType.sub)
+                } else {
+                    Skeleton(Modifier.width(150.dp).height(30.dp), RoundedCornerShape(10.dp))
+                    Skeleton(Modifier.width(110.dp).height(12.dp), RoundedCornerShape(6.dp))
                 }
             }
         }
-        if (library.tidal.pkceAvailable) Actions { TextAction(str(R.string.ts_back_web), onWeb, color = Nb.soft) }
+        if (l != null) StatusLine(str(R.string.ts_waiting), Modifier.align(Alignment.CenterHorizontally), StatusTone.Scan)
+        SheetButton(str(R.string.ts_open_link), { l?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it.url))) } } },
+            enabled = l != null, icon = LineIcons.Globe)
+        SheetButton(str(R.string.ts_copy_code), { l?.let { clipboard.setText(AnnotatedString(it.userCode)) } }, enabled = l != null, secondary = true)
     }
+    if (library.tidal.pkceAvailable) TextLink(str(R.string.ts_back_web), onWeb, Modifier.align(Alignment.CenterHorizontally))
 }

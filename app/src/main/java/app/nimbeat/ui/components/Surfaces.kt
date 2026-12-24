@@ -220,6 +220,8 @@ fun Banner(
     icon: ImageVector? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null,
     /** Con una acción de texto largo, va debajo del mensaje en vez de a la derecha. */
     stacked: Boolean = false,
+    /** El mensaje va en negrita, como un título: para un aviso de una sola frase, sin explicación. */
+    strong: Boolean = false,
     /** Otra cosa debajo del mensaje, alineada con él (varias acciones); recibe el color del tono. */
     below: (@Composable (Color) -> Unit)? = null,
 ) {
@@ -230,7 +232,7 @@ fun Banner(
         if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             if (title != null) Text(title, style = NbType.chip, color = fg)
-            Text(text, style = NbType.chip.copy(fontWeight = FontWeight.Normal), color = fg)
+            Text(text, style = if (strong) NbType.chip else NbType.chip.copy(fontWeight = FontWeight.Normal), color = fg)
             if (stacked && actionLabel != null && onAction != null) TextLink(actionLabel, onAction, color = fg)
             below?.invoke(fg)
         }

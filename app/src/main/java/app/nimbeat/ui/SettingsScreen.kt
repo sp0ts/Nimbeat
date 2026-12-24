@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,7 +24,10 @@ sealed interface SettingsPage {
     data class Source(val id: Long) : SettingsPage
     /** 01 › Tidal (D-132) y su inicio de sesión. */
     data object Tidal : SettingsPage
+    /** Una hoja, no una página: la abre [Connect], como [ConnectServer] y [AddNetwork]. */
     data object TidalLogin : SettingsPage
+    /** La página web de Tidal, a pantalla completa (D-277). */
+    data object TidalWeb : SettingsPage
     /** 01 › Conectar un servidor (D-135); con [sourceId], volver a iniciar sesión en uno ya agregado. */
     data class ConnectServer(val sourceId: Long? = null) : SettingsPage
     /** 01 › Agregar carpeta de red (D-135); con [sourceId], volver a pedir la clave. */
@@ -49,7 +53,8 @@ sealed interface SettingsPage {
 
 @Composable
 fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigation, onCopy: () -> Unit, onShare: () -> Unit, actions: SongActions) {
-    val open: (SettingsPage) -> Unit = nav::pushSettings
+    val connect = rememberConnect(library, nav::pushSettings)
+    val open: (SettingsPage) -> Unit = connect::open
     val back: () -> Unit = { nav.back() }
     // You guarda su lugar (desplazamiento y búsqueda) mientras se está en una de sus páginas: «Atrás» vuelve igual (D-134).
     val saved = rememberSaveableStateHolder()
@@ -63,10 +68,10 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         }
         SettingsPage.Sources -> SourcesPage(library, back, open, onSetup = ui::openSetup)
         is SettingsPage.Source -> SourcePage(library, page.id, back, open)
-        SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) })
-        SettingsPage.TidalLogin -> TidalLoginPage(library, back, onDone = back)
-        is SettingsPage.ConnectServer -> ConnectServerPage(library, null, page.sourceId, back, onDone = back)
-        is SettingsPage.AddNetwork -> AddNetworkPage(library, page.sourceId, back, onDone = back)
+        SettingsPage.Tidal -> TidalSettingsPage(library, back, onLogin = { open(SettingsPage.TidalLogin) }, onWeb = { open(SettingsPage.TidalWeb) })
+        SettingsPage.TidalWeb -> TidalWebPage(library, back, onDone = back, onCode = { back(); connect.tidalCode() })
+        // Son hojas: nunca quedan como página. Si algo las abriera así, se muestra la hoja sobre la página anterior.
+        SettingsPage.TidalLogin, is SettingsPage.ConnectServer, is SettingsPage.AddNetwork -> LaunchedEffect(page) { back(); open(page) }
         SettingsPage.Library -> LibrarySettingsPage(library, ui, back, onSources = { open(SettingsPage.Sources) })
         SettingsPage.Storage -> StoragePage(library, back)
         SettingsPage.Playback -> PlaybackPage(library, player, back)

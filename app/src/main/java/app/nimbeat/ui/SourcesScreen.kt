@@ -200,7 +200,7 @@ internal fun SourcesPage(library: Library, onBack: () -> Unit, open: (SettingsPa
             onOpen = { page -> sheets.close(); open(page) })
     }
 
-    (login as? DropboxConnector.State.Choose)?.let { DropboxFolderDialog(library, it.account) }
+    DropboxFolderSheet(library, login)
     val title = str(R.string.you_sources_title)
     val list = rows
     val total = songs

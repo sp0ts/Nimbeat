@@ -2109,7 +2109,7 @@ class AppScreensTest {
     /** La página de Tidal mide su verificación en 100vh: con otro alto que MATCH_PARENT la vista web la deja en 0. */
     @Test fun tidalLoginPageFillsItsSpace() {
         val library = Library(compose.activity, "clave", MemoryCredentials(), tidalKeys = app.nimbeat.library.tidal.TidalKeys("d", "ds", "p", "ps"))
-        compose.setContent { NimbeatTheme { TidalLoginPage(library, onBack = {}, onDone = {}) } }
+        compose.setContent { NimbeatTheme { TidalWebPage(library, onBack = {}, onDone = {}, onCode = {}) } }
         compose.waitForIdle()
         fun find(v: android.view.View): android.webkit.WebView? = v as? android.webkit.WebView
             ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
@@ -2159,7 +2159,7 @@ class AppScreensTest {
         library.dropbox.reset()
         // La carpeta de red vuelve a pedir la clave, con su dirección ya puesta.
         compose.onAllNodes(reconnect)[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        see("Volver a conectar")
+        see("Volver a conectar NAS")
         seeSome("smb://nas/musica")
         back()
         waitFor { idleMain(); compose.onAllNodes(reconnect).fetchSemanticsNodes().size == 2 }

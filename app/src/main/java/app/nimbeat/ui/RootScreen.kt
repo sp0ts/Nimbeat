@@ -224,7 +224,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val tracksOf: suspend (List<Long>) -> List<Player.Track> = { ids -> library.playablesOf(ids).map(::trackOf) }
-    val sheets = remember { Sheets() }
+    // Con las hojas se recuerda lo escrito al conectar una fuente, también si Android vuelve a crear la pantalla. Nunca la clave.
+    val drafts = rememberSaveable(saver = ConnectDrafts.Saver) { ConnectDrafts() }
+    val sheets = remember { Sheets(drafts) }
     // Agrega a la cola y avisa abajo con «Deshacer», que quita solo lo recién agregado.
     val enqueue: (List<Long>, String, (List<Player.Track>) -> Unit) -> Unit = { ids, text, add ->
         scope.launch {
@@ -401,7 +403,9 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         }
         // Reproduciendo cubre todo, sin menú ni minirreproductor (D-153).
         val overlay = nav.tab == MainTab.PLAYING
-        val bars = !overlay && !RootModal.open
+        // La página web de Tidal, tampoco (D-277).
+        val bare = overlay || nav.tab == MainTab.SETTINGS && nav.settings.last() == SettingsPage.TidalWeb
+        val bars = !bare && !RootModal.open
         // Sin nada sonando, el minirreproductor ofrece qué escuchar (I-49); sin música en la biblioteca no hay qué ofrecer.
         val hasMusic by remember { library.dao.trackCount() }.collectAsState(1)
         val mini = player.current != null || hasMusic > 0
@@ -430,7 +434,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                 if (overlay && nav.lyrics.isEmpty()) {
                     if (nav.signalPath) Box(Modifier.fillMaxSize().background(Nb.bg)) else PlayerBackdrop(Modifier.fillMaxSize())
                 }
-                Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !overlay) 104.dp else 0.dp)
+                Box(Modifier.fillMaxSize().statusBarsPadding().padding(start = if (rail && !bare) 104.dp else 0.dp)
                     .then(if (overlay) Modifier.navigationBarsPadding() else Modifier)) {
                     CompositionLocalProvider(LocalBottomSpace provides bottomSpace) { content() }
                 }
