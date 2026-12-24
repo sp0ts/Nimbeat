@@ -612,12 +612,7 @@ private fun SourceFolders(sources: List<SourceRow>, actions: SongActions) {
         sources.forEachIndexed { index, s ->
             if (index > 0) GroupDivider()
             val hasFolders = !hasNoFolders(s.kind)
-            val detail = when {
-                !hasFolders -> str(R.string.lib_no_folders_short)
-                s.kind == SourceKind.LOCAL -> "Internal storage › " + s.root.substringAfterLast(':').ifEmpty { s.root }
-                s.kind == SourceKind.DROPBOX -> listOf(s.account, s.root).filter { it.isNotBlank() }.joinToString(" · ")
-                else -> s.root.ifBlank { s.name }
-            }
+            val detail = if (hasFolders) sourceDetail(s).ifBlank { s.name } else str(R.string.lib_no_folders_short)
             ListRow(sourceName(s), secondary = detail, secondaryLines = if (hasFolders) 1 else 2,
                 leading = { RowIcon(if (hasFolders) LineIcons.Folder else LineIcons.Info, iconSize = 18.dp) },
                 trailing = if (!hasFolders) null else {

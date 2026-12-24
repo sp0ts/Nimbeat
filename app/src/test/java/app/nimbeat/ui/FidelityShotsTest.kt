@@ -704,6 +704,14 @@ class FidelityShotsTest {
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 
+    /** Dropbox y el teléfono como los guarda la app: el identificador de la cuenta y la dirección de Android (inventados), y no los textos del prototipo. */
+    private fun realAccounts(dao: app.nimbeat.library.db.LibraryDao, person: String) = dao.sources().forEach { s ->
+        when (s.kind) {
+            SourceKind.DROPBOX -> dao.updateSource(s.copy(name = "$person · /Music", account = "dbid:AAAinventado-0123"))
+            SourceKind.LOCAL -> dao.updateSource(s.copy(name = "Music", root = "content://com.android.externalstorage.documents/tree/primary%3AMusic"))
+        }
+    }
+
     /** Toca un chip de fuente o de calidad (también si quedó fuera de la pantalla), no un texto igual de una portada. */
     private fun chip(label: String) {
         val m = hasText(label) and androidx.compose.ui.test.isSelectable()
@@ -767,10 +775,19 @@ class FidelityShotsTest {
                 waitArt(seeded.covers.getValue("clics"), 300)
             }
             db { dao.updateSource(dao.source(seeded.sources.getValue("nas"))!!.copy(lastError = null)) }
+            var sampleAccounts = emptyList<SourceEntity>()
+            db { sampleAccounts = dao.sources() }
             step("$prefix-lib-folders-one") {
                 chip("Dropbox"); tap("Folders")
                 seen("Personal account")
             }
+            step("$prefix-lib-folders-accounts") {
+                db { realAccounts(dao, "Ana") }
+                chip("All"); tap("Folders")
+                seen("Internal storage › Music"); seen("Ana · /Music")
+                assertEquals(0, compose.onAllNodesWithText("dbid:", substring = true).fetchSemanticsNodes().size)
+            }
+            db { sampleAccounts.forEach(dao::updateSource) }
             step("$prefix-lib-tidal") {
                 chip("Tidal"); tap("Albums")
                 seen("Catalogue")
@@ -1622,6 +1639,11 @@ class FidelityShotsTest {
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen("para “a”") }
             back()
             step("$prefix-search-none") { searchFor("qwzx"); seen("Sin resultados para “qwzx”") }
+            step("$prefix-lib-folders-accounts") {
+                Thread { realAccounts(library.dao, "Ana") }.apply { start(); join() }
+                tab("Biblioteca"); tap("Carpetas")
+                seen("Almacenamiento interno › Music"); seen("Ana · /Music")
+            }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }
     }
 

@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -113,9 +115,13 @@ internal fun AlbumPage(library: Library, id: Long, actions: SongActions, onBack:
     }
 
     if (downloadAsk) DownloadDialogHost(library, str(R.string.lib_download_album), cloudIds, library.downloadQuality, onClose = { downloadAsk = false })
-    LazyColumn(contentPadding = screenPadding(), modifier = Modifier.fillMaxSize()) {
+    val loading = loaded == null || loadedSongs == null
+    // El esqueleto usa otra posición: con la guardada, tan corto, la recortaría y al volver con Atrás la lista quedaría arriba (D-134).
+    val state = rememberLazyListState()
+    val skeletonState = remember { LazyListState() }
+    LazyColumn(state = if (loading) skeletonState else state, contentPadding = screenPadding(), modifier = Modifier.fillMaxSize()) {
         item(key = "back") { ScreenHeader("", onBack = onBack) }
-        if (loaded == null || loadedSongs == null) {
+        if (loading) {
             item(key = "loading") { AlbumSkeleton() }
             return@LazyColumn
         }

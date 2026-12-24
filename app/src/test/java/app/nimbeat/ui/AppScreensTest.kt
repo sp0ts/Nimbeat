@@ -1797,6 +1797,90 @@ class AppScreensTest {
         see("Canción número 39")
     }
 
+    /** Escanea [files] en una fuente nueva de [library]. */
+    private fun addMusic(library: Library, files: Map<String, ByteArray>) {
+        val art = ArtStore(compose.activity)   // la actividad solo se puede pedir en el hilo de la prueba
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val id = library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Otra", root = "/Otra", account = "b"))
+            Scanner(library.db, art).scan(id, Fake(files)) {}
+        }
+    }
+
+    /** Dónde está [text] en la pantalla (el borde de arriba, en px). */
+    private fun topOf(text: String): Float {
+        val all = compose.onAllNodesWithText(text)
+        return all.fetchSemanticsNodes().indices.first { all[it].isDisplayed() }.let { all[it].fetchSemanticsNode().boundsInRoot.top }
+    }
+
+    /** Al volver a un álbum largo, queda donde estaba (D-134). */
+    @Test fun albumKeepsItsPlace() {
+        val library = sampleLibrary()
+        addMusic(library, (1..40).associate { "Largo/$it.flac" to flac("TITLE=Pista $it", "ARTIST=Nadie", "ALBUM=Disco largo", "TRACKNUMBER=$it") })
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Álbumes")
+        scrollTo("Disco largo"); tap("Disco largo")
+        scrollTo("Pista 25")
+        val before = topOf("Pista 25")
+        tapDesc("Más opciones de Pista 25"); tap("Ir al artista")
+        seeSome("1 álbum")
+        back()
+        see("Pista 25")
+        assertEquals(before, topOf("Pista 25"), 1f)
+    }
+
+    /** Al volver a un artista, queda donde estaba (D-134): entre sus álbumes y entre sus canciones en otros álbumes, que llegan aparte. */
+    @Test fun artistKeepsItsPlace() {
+        val library = sampleLibrary()
+        addMusic(library, (1..12).associate { "Nadie/$it.flac" to flac("TITLE=Tema $it", "ARTIST=Nadie", "ALBUM=Disco %02d".format(it), "TRACKNUMBER=1") } +
+            (1..30).associate { "Varios/$it.flac" to flac("TITLE=Suelta $it", "ARTIST=Nadie", "ALBUMARTIST=Compilado", "ALBUM=Reunión", "TRACKNUMBER=$it") })
+        val ui = UiSettings(compose.activity).apply { finishSetup(); changeArtistsPerTrack(true) }
+        val player = Player(compose.activity)
+        try {
+            compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+            tab("Biblioteca"); tap("Artistas")
+            scrollTo("Nadie"); tap("Nadie")
+            scrollTo("Disco 09")
+            val album = topOf("Disco 09")
+            tap("Disco 09")
+            seeSome("Suena desde")
+            back()
+            see("Disco 09")
+            assertEquals(album, topOf("Disco 09"), 1f)
+            scrollTo("Suelta 20")
+            val song = topOf("Suelta 20")
+            tapDesc("Más opciones de Suelta 20"); tap("Ir al álbum")
+            seeSome("Suena desde")
+            back()
+            see("Suelta 20")
+            assertEquals(song, topOf("Suelta 20"), 1f)
+        } finally { ui.changeArtistsPerTrack(false) }
+    }
+
+    /** Biblioteca › Carpetas dice la cuenta y la carpeta como las lee una persona, no el identificador de Dropbox ni la dirección de Android. */
+    @Test fun foldersShowReadableNames() {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            library.dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Ana · /Discos", root = "/Discos", account = "dbid:AAAinventado-0123"))
+            library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Music", root = "content://com.android.externalstorage.documents/tree/primary%3AMusic"))
+            library.dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Jazz", root = "content://com.android.externalstorage.documents/tree/0000-1111%3AMusic%2FJazz"))
+        }
+        val ui = UiSettings(compose.activity).apply { finishSetup() }
+        val player = Player(compose.activity)
+        compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
+        tab("Biblioteca"); tap("Carpetas")
+        // Cada fila: el nombre de la fuente y, debajo, su cuenta y su carpeta.
+        fun row(name: String): List<String> {
+            val m = hasText(name) and hasClickAction() and !androidx.compose.ui.test.isSelectable()
+            waitFor { idleMain(); compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+            return compose.onAllNodes(m)[0].fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        }
+        assertEquals(listOf("Ana · /Discos", "Ana · /Discos"), row("Ana · /Discos"))
+        assertEquals(listOf("Music", "Almacenamiento interno › Music"), row("Music"))
+        assertEquals(listOf("Jazz", "Tarjeta SD › Music/Jazz"), row("Jazz"))
+    }
+
     /** Importar (paso 11): el enlace compartido desde otra app abre la hoja y se importa solo; desde la pestaña, la hoja se cierra y el avance queda en ella. */
     @Test fun importsFromSheetAndShare() {
         val library = sampleLibrary()

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -53,19 +55,22 @@ import kotlinx.coroutines.withContext
 internal fun ArtistPage(library: Library, page: Page.Artist, perTrack: Boolean, actions: SongActions, onBack: () -> Unit) {
     val loadedAlbums by remember(page.id) { library.dao.albumsBy(page.id) }.collectAsState(null)
     val loadedAppears by remember(page.id) { library.dao.appearsOn(page.id) }.collectAsState(null)
-    val songs by remember(page.id, perTrack) { if (perTrack) library.dao.tracksBy(page.id) else flowOf(emptyList()) }.collectAsState(emptyList())
+    val loadedSongs by remember(page.id, perTrack) { if (perTrack) library.dao.tracksBy(page.id) else flowOf(emptyList()) }.collectAsState(null)
     val row by remember(page.id) { library.dao.artistRow(page.id) }.collectAsState(null)
     val dots = albumCopyColors(library)
-    val loading = loadedAlbums == null || loadedAppears == null
+    val loading = loadedAlbums == null || loadedAppears == null || loadedSongs == null
     val albums = loadedAlbums.orEmpty()
     val appears = loadedAppears.orEmpty()
     val own = remember(albums) { albums.map { it.id }.toSet() }
-    val loose = songs.filter { it.albumId !in own }
+    val loose = loadedSongs.orEmpty().filter { it.albumId !in own }
     val looseIds = loose.map { it.id }
     val looks by produceState<Map<Long, Library.TrackLook>>(emptyMap(), looseIds) { if (looseIds.isNotEmpty()) value = library.looksOf(looseIds) }
     val columns = if (LocalConfiguration.current.screenWidthDp >= 700) 4 else 2
-    LazyVerticalGrid(GridCells.Fixed(columns), contentPadding = screenPadding(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()) {
+    // El esqueleto usa otra posición: con la guardada, tan corto, la recortaría y al volver con Atrás la lista quedaría arriba (D-134).
+    val state = rememberLazyGridState()
+    val skeletonState = remember { LazyGridState() }
+    LazyVerticalGrid(GridCells.Fixed(columns), state = if (loading) skeletonState else state, contentPadding = screenPadding(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
         full { ScreenHeader("", onBack = onBack) }
         full {
             val tracks = albums.sumOf { it.tracks }
