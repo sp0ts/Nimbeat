@@ -1,6 +1,6 @@
 # Nimbeat para Windows: plan de la W0 (prueba técnica)
 
-**Estado: propuesto, falta la aprobación del usuario.** No se escribe código de la W0 antes. La tecnología ya está decidida: C# con WinUI 3 compilado a nativo y el motor en C++ (D-281).
+**Estado: en curso.** Plan aprobado por el usuario el 2026-12-24 (D-284). C# con WinUI 3 compilado a nativo y el motor en C++ (D-281).
 
 ## Objetivo
 
@@ -96,5 +96,5 @@ Biblioteca, base de datos, cuentas, ecualizador en pantalla, teclas multimedia, 
 |---|---|---|
 | ¿Windows 10 u 11? ¿Está instalado el driver de FiiO? | Windows 11 de 64 bits como base; probar el Q11 con y sin el driver | Antes de probar la W0 |
 | ¿Sincronizar playlists, Me gusta e historial con el teléfono? | Decidirlo aparte: también cambia Android | Antes de la W3 |
-| ¿Con qué licencia se usa ASIO? El SDK es GPLv3 o propietario gratuito, y Nimbeat es Apache 2.0 | Dejarlo para la W5 | Antes de la W5 |
+| ¿Acepta Steinberg un proyecto con código público en su licencia propietaria? (D-283) | Preguntarlo al enviar el contrato firmado, si la W0 sale bien | Antes de distribuir ASIO |
 | ¿Qué dice la ruta de señal en exclusivo? WASAPI no confirma la frecuencia real del DAC como el USB directo (D-73) | «Bit-perfect solicitado», y «verificado» si el DAC reconoce DoP | Con los resultados de la W0 |

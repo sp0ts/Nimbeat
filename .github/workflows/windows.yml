@@ -1,0 +1,77 @@
+name: Windows
+
+# La app de Windows (D-281). El motor se compila en Linux, igual que el de Android; la app y las pruebas de sonido
+# necesitan Windows.
+on:
+  push:
+    paths: &windows
+      - 'windows/**'
+      - 'engine/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths: *windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  motor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar MinGW, nasm y ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix nasm ffmpeg
+
+      - name: Caché de FFmpeg y libsoxr
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/ffmpeg/out
+            engine/soxr/out
+          key: windows-x64-${{ hashFiles('engine/ffmpeg/build.sh', 'engine/soxr/build.sh') }}
+
+      - name: Compilar FFmpeg y libsoxr
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          engine/ffmpeg/build.sh windows
+          engine/soxr/build.sh windows
+
+      - name: Compilar el motor y sus pruebas
+        run: engine/windows.sh prueba
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motor-windows
+          path: engine/out/windows-x64
+          retention-days: 3
+
+  sonido:
+    needs: motor
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-windows
+          path: motor
+
+      # Las máquinas de GitHub no tienen salida de audio: se instala una virtual. Si falla la descarga o el driver,
+      # las pruebas sin sonido corren igual y WASAPI queda sin probar, con un aviso.
+      - name: Instalar un dispositivo de audio virtual
+        id: audio
+        continue-on-error: true
+        shell: pwsh
+        run: windows/ci/audio-virtual.ps1
+
+      - name: Pruebas del motor en Windows
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ('${{ steps.audio.outcome }}' -eq 'success') { $extra = '--compartido', '--exclusivo' }
+          else { Write-Output '::warning::Sin dispositivo de audio virtual: WASAPI no se probó' }
+          ./motor/capi_tests.exe motor/prueba @extra
+          exit $LASTEXITCODE

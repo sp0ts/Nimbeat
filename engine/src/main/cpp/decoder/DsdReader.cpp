@@ -107,8 +107,8 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Decoder> openDsf(int fd, std::string& error) {
-    auto src = std::make_unique<FileSource>(fd);
+std::unique_ptr<Decoder> openDsf(std::shared_ptr<ByteSource> bytes, std::string& error) {
+    auto src = std::make_unique<FileSource>(std::move(bytes));
     uint8_t h[28], f[52];
     if (src->read(h, 28) != 28 || memcmp(h, "DSD ", 4) != 0) return nullptr;
     if (src->read(f, 52) != 52 || memcmp(f, "fmt ", 4) != 0) { error = "DSF sin bloque fmt"; return nullptr; }
@@ -131,8 +131,8 @@ std::unique_ptr<Decoder> openDsf(int fd, std::string& error) {
     return std::make_unique<DsfDecoder>(std::move(src), fmt, fmtEnd + 12, block, bits == 1);
 }
 
-std::unique_ptr<Decoder> openDff(int fd, std::string& error) {
-    auto src = std::make_unique<FileSource>(fd);
+std::unique_ptr<Decoder> openDff(std::shared_ptr<ByteSource> bytes, std::string& error) {
+    auto src = std::make_unique<FileSource>(std::move(bytes));
     uint8_t h[16];
     if (src->read(h, 16) != 16 || memcmp(h, "FRM8", 4) != 0 || memcmp(h + 12, "DSD ", 4) != 0) return nullptr;
     SourceFormat fmt;

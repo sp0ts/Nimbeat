@@ -4,7 +4,8 @@
 # Licencia: LGPL 2.1+ (sin --enable-gpl ni --enable-nonfree). En Android se enlaza de forma dinámica.
 # libopus (BSD) se compila estática y queda dentro de libavcodec.
 #
-# Uso:   engine/ffmpeg/build.sh [android|host|all]     (por defecto: all)
+# Uso:   engine/ffmpeg/build.sh [android|host|windows|all]     (por defecto: all, que es android y host)
+# windows: DLL de 64 bits con MinGW desde Linux (paquete g++-mingw-w64-x86-64-posix) y nasm (D-281).
 # Requiere: ANDROID_NDK_HOME (o ANDROID_HOME/ndk/<versión>), git, make y un compilador para el host.
 # Resultado: engine/ffmpeg/out/<abi>/{include,lib}  (no se sube al repositorio).
 set -euo pipefail
@@ -112,11 +113,26 @@ build_host() {
     echo "FFmpeg $FFMPEG_TAG para el host (pruebas): listo"
 }
 
+build_windows() {
+    local tool=x86_64-w64-mingw32 opus
+    opus="$(build_opus windows-x64 -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER="$tool-gcc-posix" \
+        -DCMAKE_C_FLAGS="-U_FORTIFY_SOURCE" -DOPUS_STACK_PROTECTOR=OFF -DOPUS_FORTIFY_SOURCE=OFF)"
+    local build="$WORK/windows-x64" prefix="$OUT/windows-x64"
+    rm -rf "$build" "$prefix"; mkdir -p "$build"
+    (cd "$build" && PKG_CONFIG_LIBDIR="$opus/lib/pkgconfig" "$SRC/configure" --prefix="$prefix" --pkg-config=pkg-config --pkg-config-flags=--static \
+        --target-os=mingw32 --enable-cross-compile --arch=x86_64 --cross-prefix="$tool-" --cc="$tool-gcc-posix" --cxx="$tool-g++-posix" \
+        --enable-w32threads --disable-pthreads --enable-shared --disable-static --extra-ldflags="-static-libgcc" --extra-libs="-Wl,-Bstatic -lwinpthread" "${COMMON[@]}" > configure.log)
+    make -C "$build" -j"$JOBS" install > "$build/make.log"
+    rm -rf "$prefix/lib/pkgconfig" "$prefix/share"
+    echo "FFmpeg $FFMPEG_TAG para windows-x64: $(du -ch "$prefix"/bin/*.dll | tail -1 | cut -f1)"
+}
+
 fetch
 case "$TARGET" in
     android) for abi in "${ABIS[@]}"; do build_android "$abi"; done ;;
     host) build_host ;;
+    windows) build_windows ;;
     all) for abi in "${ABIS[@]}"; do build_android "$abi"; done; build_host ;;
-    *) echo "Uso: $0 [android|host|all]" >&2; exit 1 ;;
+    *) echo "Uso: $0 [android|host|windows|all]" >&2; exit 1 ;;
 esac
 echo "$FFMPEG_TAG + opus $OPUS_TAG" > "$OUT/VERSION"

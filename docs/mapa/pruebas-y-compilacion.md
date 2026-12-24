@@ -32,7 +32,7 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 | Módulos del proyecto | `settings.gradle.kts` | `include(` | 17 |
 | Versiones de las bibliotecas | `gradle/libs.versions.toml` | `[versions]` | 1 |
 | Permisos y componentes de Android | `app/src/main/AndroidManifest.xml` | `<application` | 29 |
-| Revisión automática y APK en GitHub | `.github/workflows/android.yml` | `Pruebas de la biblioteca` | 70 |
+| Revisión automática y APK en GitHub | `.github/workflows/android.yml` | `Pruebas de la biblioteca` | 79 |
 | Revisión de este mapa en GitHub | `.github/workflows/mapa.yml` | `lineas.py --revisar` | 18 |
 | Compilar FFmpeg | `engine/ffmpeg/build.sh` | `#!/usr/bin/env bash` | 1 |
 | Compilar libsoxr | `engine/soxr/build.sh` | `#!/usr/bin/env bash` | 1 |

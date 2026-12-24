@@ -39,7 +39,9 @@ class Engine {
 public:
     ~Engine();
 
-    std::string openFile(int fd, int trackId = 0);      // pista actual. JSON con el formato o {"error":...}
+    // Pista actual. JSON con el formato o {"error":...}
+    std::string openFile(std::shared_ptr<ByteSource> src, int trackId = 0);
+    std::string openFile(int fd, int trackId = 0) { return openFile(fdSource(fd), trackId); }
     // Arranca el decodificador y pre-carga la cola. caps: lo que acepta la salida que se va a abrir.
     bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
     bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }

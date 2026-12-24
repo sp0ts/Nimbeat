@@ -29,6 +29,7 @@ Las decisiones se citan por su número (D-xx) y están en [`DECISIONS.md`](../DE
 | Base de datos, etiquetas, agrupar copias, caché o descargas por dentro | [Biblioteca por dentro](biblioteca-datos.md) |
 | Dropbox, servidores, carpetas de red o Tidal por dentro | [Fuentes por dentro](fuentes-datos.md) |
 | Decodificar, procesar o entregar el audio | [Motor](motor.md) |
+| La app de Windows | [Windows](windows.md) |
 | Pruebas, versión, compilación o GitHub | [Pruebas y compilación](pruebas-y-compilacion.md) |
 
 ## Cambios frecuentes
@@ -51,6 +52,7 @@ Las decisiones se citan por su número (D-xx) y están en [`DECISIONS.md`](../DE
 | `library` | Fuentes, base de datos, copias, playlists, letras, caché y descargas. Sin pantallas | |
 | `engine` | Motor de audio en C++ y su puente en Kotlin | |
 | `lab` | Otra app, solo para probar el motor y el DAC | `engine` |
+| `windows` | La app de Windows, en C# con WinUI 3 (D-281). Hoy, solo la prueba técnica W0 | `engine` |
 
 `NimbeatApp` crea una sola `Library` y un solo `Player`, que viven mientras vive la app. Las pantallas leen de ellos y les dan órdenes.
 
