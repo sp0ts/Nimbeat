@@ -52,6 +52,7 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 |---|---|---|---|
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
 | Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 188-212 |
+| Ver desde Linux si el C# compila | `windows/revisar.sh` | `dotnet build` | 14 |
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Medición automática | `windows/ci/medir.ps1` | `$Report` | 2 |

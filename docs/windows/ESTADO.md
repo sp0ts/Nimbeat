@@ -1,0 +1,35 @@
+# Windows: estado del trabajo
+
+Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan está en [`PLAN-COMPLETO.md`](PLAN-COMPLETO.md).
+
+## Ahora
+
+| Fase | Ronda | Estado |
+|---|---|---|
+| W1 · Maqueta final | — | Por empezar |
+
+## Fases cerradas
+
+| Fase | Commit | Comentario de cierre |
+|---|---|---|
+| W0 · Prueba técnica | `c5a591c` | Programada y verde en GitHub. El usuario todavía no prueba Nimbeat Lab en su PC con el Q11 |
+
+## Herramientas para trabajar desde Linux
+
+| Qué | Cómo |
+|---|---|
+| Instalar | `apt-get install -y dotnet-sdk-10.0 g++-mingw-w64-x86-64-posix nasm wine64 wine ffmpeg` |
+| Ver si el C# compila | `windows/revisar.sh`, en segundos |
+| Compilar el motor para Windows | Una vez `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`; después `engine/windows.sh prueba` |
+| Probar la DLL en Wine | `mkdir -p /run/user/0` (sin esa carpeta Wine se cae) y, en `engine/out/windows-x64`, `LC_ALL=C.UTF-8 XDG_RUNTIME_DIR=/run/user/0 WINEDEBUG=-all wine capi_tests.exe prueba` |
+| Pruebas del motor en Linux | `engine/src/test/cpp/run.sh`, con FFmpeg y soxr `host` |
+| La app de verdad | Solo en GitHub: compila, mide y captura. Artefactos `nimbeat-lab-windows` y `capturas-windows` |
+
+## Lo aprendido en la W0
+
+- **Wine perdona errores de memoria que Windows no:** una DLL que pasa en Wine igual tiene que pasar en GitHub.
+- **Nada de `thread_local` con destructor en el motor:** MinGW los destruye mal al cerrar el hilo.
+- **No reemplazar los recursos de un botón que ya está en pantalla:** WinUI cierra la app. Se usan pinceles propios que cambian de color.
+- **`EnableMsixTooling` tiene que seguir en el proyecto:** sin él, al publicar faltan los estilos de WinUI.
+- **Una excepción después de un `await` cierra la app sin explicación:** queda en `%TEMP%\nimbeat-lab-error.txt` gracias a `UiContext`.
+- **El audio virtual de GitHub no llega a 176,4 kHz**, no hay tarjeta gráfica y el vidrio sale sin desenfoque: DoP, fluidez y desenfoque se comprueban en el PC del usuario.

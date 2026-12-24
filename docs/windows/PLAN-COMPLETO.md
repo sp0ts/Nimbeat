@@ -1,6 +1,6 @@
 # Nimbeat para Windows: plan completo hasta la versión final
 
-**Estado: propuesto, en conversación con el usuario.** No se escribe código de estas fases hasta que lo apruebe. Reemplaza las fases W1 a W5 de [`PLAN-W0.md`](PLAN-W0.md).
+**Estado: aprobado por el usuario el 2026-12-24 (D-286), con todas sus fases.** La única parada es la aprobación de la maqueta, en W1. Reemplaza las fases W1 a W5 de [`PLAN-W0.md`](PLAN-W0.md).
 
 ## 1. Qué es la «versión final»
 
@@ -20,7 +20,7 @@ Nimbeat para Windows con las funciones de la app de Android que tienen sentido e
 
 | Papel | Quién | Qué hace |
 |---|---|---|
-| **Coordinador** | La sesión nueva | Prepara cada encargo, lanza los subagentes, comprueba lo que entregan, cierra la fase y lleva `ESTADO.md` (se crea al empezar) |
+| **Coordinador** | La sesión nueva | Prepara cada encargo, lanza los subagentes, comprueba lo que entregan, cierra la fase y lleva [`ESTADO.md`](ESTADO.md) |
 | **Implementador** | Subagente nuevo, Opus 5.6, esfuerzo alto | Programa una fase, escribe sus pruebas y actualiza el mapa |
 | **Revisor** | Otro subagente nuevo, Opus 5.6, esfuerzo alto | Revisa sin haber visto el trabajo anterior. No modifica código |
 | **Corrector** | Otro subagente nuevo, Opus 5.6, esfuerzo alto | Corrige lo que el revisor dejó en el comentario del PR |
