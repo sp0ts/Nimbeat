@@ -12,14 +12,14 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Qué | Detalle |
 |---|---|
-| **Firma digital** | El Control inteligente de aplicaciones bloqueó Nimbeat Lab en su PC (2026-12-24), lo que indica Windows 11. No admite excepciones por app y un certificado autofirmado no sirve. Hace falta para probar en su PC y para la W12. Opciones: Microsoft Store (MSIX), SignPath Foundation (hay que confirmar si acepta los binarios de WinUI) o un certificado OV de pago. **La elige el usuario** |
-| Probar la W0 con el Q11 | Espera la firma. Falta saber si tiene el driver de FiiO |
+| **Firma digital** | El Control inteligente de aplicaciones bloqueó Nimbeat Lab en su PC (2026-12-24), lo que indica Windows 11. No admite excepciones por app y un certificado autofirmado no sirve. Hace falta para la W12. Opciones: Microsoft Store (MSIX), SignPath Foundation (hay que confirmar si acepta los binarios de WinUI) o un certificado OV de pago. **La elige el usuario** |
+| Detalles de la W0 | El 2026-12-24 informó que Nimbeat Lab abre en su PC, reproduce música y WASAPI funciona sin problemas. Falta saber si fue con el Q11 y en exclusivo, cómo pasó el bloqueo de Windows, y qué le parecieron DSD, aspecto y fluidez |
 
 ## Fases cerradas
 
 | Fase | Commit | Comentario de cierre |
 |---|---|---|
-| W0 · Prueba técnica | `c5a591c` | Programada y verde en GitHub. El usuario todavía no prueba Nimbeat Lab en su PC con el Q11 |
+| W0 · Prueba técnica | `c5a591c` | Programada y verde en GitHub. El usuario la probó en su PC: reproduce y WASAPI funciona (detalles pendientes, arriba) |
 
 ## Herramientas para trabajar desde Linux
 
