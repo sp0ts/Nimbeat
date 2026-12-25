@@ -56,6 +56,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Menú de clic derecho y ⋮, con submenú y teclas | `MenuFlyout`, `MenuFlyoutSubItem`, `KeyboardAcceleratorTextOverride`; en la fila, `ContextRequested` | `MainWindow.Menu` |
 | Panel de Sonido, volumen y filtros | `Flyout` con `FlyoutPresenter` propio | `SoundPanel` |
 | Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |
+| Página de Tidal para iniciar sesión, `#conectar-tidal-web` | `WebView2` dentro del `ContentDialog`, con una carpeta de datos propia que se borra al empezar. La maqueta pone un marcador neutro: la página la dibuja Tidal. `NavigationStarting` espera la vuelta a `TidalApi.PKCE_REDIRECT` y la cancela: de ahí sale el código, y Nimbeat nunca ve la contraseña. **Cargando:** hasta `NavigationCompleted`. **Error:** `NavigationCompleted` con `IsSuccess` en falso, con Reintentar y el inicio con código. **Sin WebView2:** `CoreWebView2Environment.GetAvailableBrowserVersionString` falla, no se abre la página y queda el inicio con código, `#conectar-tidal-sin-webview`. Windows 11 lo trae; en Windows 10 puede faltar, y el instalador lo ofrece | – |
 | Barra de progreso, volumen, balance | `Slider` | `Controls.Bar` |
 | Lista de canciones con columnas, orden y selección | `ItemsRepeater` o `ListView` virtualizado, con cabecera propia; selección con `SelectionModel` o la del `ListView` | `SongRows` |
 | Cuadrículas | `ItemsRepeater` con `UniformGridLayout` | – |

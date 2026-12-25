@@ -42,11 +42,11 @@ function drawDialog() {
   if (!d) { paint("#over", ""); if (shownDialog) { shownDialog = ""; restoreFocus(S.dialogFrom); } return; }
   const cancel = d.cancel === undefined ? t("cancel") : d.cancel, own = S.dialog.id ? ` data-id="${esc(S.dialog.id)}"` : "";
   const button = (b, kind) => b ? `<button class="btn ${kind}" ${act(b[1], b[2], (typeof b[3] === "string" ? b[3] : "") + own)}${b[3] === true ? " disabled" : ""}><span>${b[0]}</span></button>` : "";
-  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg">${d.body}</div><footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok, d.danger ? "dangerb" : "")}</footer></div>`);
+  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg">${d.body}</div><footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok && [d.ok[0], d.ok[1], d.ok[2], d.ok[3] === true ? true : (d.ok[3] || "") + " data-ok"], d.danger ? "dangerb" : "")}</footer></div>`);
   if (shownDialog !== S.dialog.k) {
     shownDialog = S.dialog.k;
     const el = $(".dlg");
-    (el.querySelector("input") || el.querySelector('[aria-checked="true"]') || el.querySelector("footer .btn:not(:disabled):last-child"))?.focus({ preventScroll: true });
+    (el.querySelector("input") || el.querySelector('[aria-checked="true"]') || !d.ok && el.querySelector(".dbody button:not(:disabled)") || el.querySelector("footer .btn:not(:disabled):last-child"))?.focus({ preventScroll: true });
   }
 }
 function restoreFocus(from) {

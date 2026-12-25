@@ -324,7 +324,7 @@ async function use(browser) {
   await test("el asistente, de principio a fin y con teclado", async () => {
     await show("asistente-bienvenida"); const nextB = page.locator("#setup footer .btn").last();
     await nextB.click(); await page.locator("#setup .choice").nth(1).click(); is(await st(() => S.profile), "essential"); await nextB.click();
-    await page.locator("#setup .srow .btn").first().click(); await page.locator("#over footer .btn:last-child").click(); await page.waitForTimeout(1900); is(await st(() => S.wz.added), ["pc"]);
+    await page.locator("#setup .srow .btn").first().click(); await page.locator("#over footer .btn:last-child").click(); await page.waitForTimeout(1900); is(await st(() => S.sources.map(s => s.kind)), ["pc"]);
     for (let i = 0; i < 3; i++) await nextB.focus(), await page.keyboard.press("Enter"); is(await st(() => S.setup.step), 5); await nextB.click(); is(await st(() => [S.setup, S.sources.length]), [null, 1]);
   });
   await test("los diálogos atrapan el foco y lo devuelven", async () => {

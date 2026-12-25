@@ -27,7 +27,11 @@ PAGES.fuentes = { tab: "tu", html: () => {
   ib("refresh", t("update_all"), "note", "updating_all") + addSource());
 } };
 
-DIALOG["agregar-fuente"] = () => ({ wide: true, big: true, title: t("add_source"), body: `<p>${t("add_intro")}</p>${[["this_pc", ["pc"]], ["kind_cloud_l", ["dropbox", "tidal"]], ["kind_servers", ["subsonic", "jellyfin", "plex"]], ["kind_networks", ["smb", "sftp", "ftp", "webdav"]]].map(([label, kinds]) => `<h3 class="glab">${t(label)}</h3><div class="kinds">${kinds.map(k => `<button class="kind" ${act("dialog", DIALOG_OF[k])}><span class="ico">${ic(KINDS[k].icon)}</span><span class="tx"><b>${kindName(k)}</b><span>${t(KINDS[k].note)}</span></span></button>`).join("")}</div>`).join("")}`, ok: null, cancel: t("cancel") });
+const kindButton = k => { const off = k === "tidal" && S.nokeys; return `<button class="kind" ${act("dialog", DIALOG_OF[k])}${off ? " disabled" : ""}><span class="ico">${ic(KINDS[k].icon)}</span><span class="tx"><b>${kindName(k)}</b><span>${t(off ? "tidal_no_keys" : KINDS[k].note)}</span></span></button>`; };
+DIALOG["agregar-fuente"] = () => ({ wide: true, big: true, title: t("add_source"), body: `<p>${t("add_intro")}</p>${[["this_pc", ["pc"]], ["kind_cloud_l", ["dropbox", "tidal"]], ["kind_servers", ["subsonic", "jellyfin", "plex"]], ["kind_networks", ["smb", "sftp", "ftp", "webdav"]]].map(([label, kinds]) => `<h3 class="glab">${t(label)}</h3><div class="kinds">${kinds.map(kindButton).join("")}</div>`).join("")}`, ok: null, cancel: t("cancel") });
+
+/** Navidrome, Jellyfin y Plex se conectan distinto: primero se elige cuál. */
+DIALOG["elegir-servidor"] = () => ({ title: t("server_pick"), body: `<div class="kinds one">${["subsonic", "jellyfin", "plex"].map(kindButton).join("")}</div>`, ok: null, cancel: t("cancel") });
 
 // ---------------------------------------------------------------- una fuente
 
@@ -79,6 +83,15 @@ const networkDialog = kind => ({ id } = {}) => ({ wide: true, title: id ? t("rec
 ["smb", "sftp", "ftp", "webdav"].forEach(k => { DIALOG[DIALOG_OF[k]] = networkDialog(k); });
 DIALOG["huella-servidor"] = ({ changed }) => ({ title: t(changed ? "fp_changed" : "fp_title"), body: `<p>${t(changed ? "fp_changed_body" : "fp_body", "192.168.1.10")}</p><p class="mono boxed">SHA256:u7VqL0m2x9Yt4Pz1Kd8sWf3Hb6NcJ5eQa7TgR2kE</p>${changed ? "" : `<p class="hint">${t("fp_hint")}</p>`}`, ok: changed ? [t("fp_forget"), "notedlg", "fp_forgotten"] : [t("fp_trust"), "dialog", "elegir-carpeta", `data-kind="sftp"`], danger: !!changed });
 
-DIALOG["conectar-tidal"] = () => ({ wide: true, title: t("connect_x", "Tidal"), body: `<p>${t("tidal_body")}</p><div class="choices">${[["conectar-tidal-web", "tidal_web", "tidal_web_note", "globe"], ["conectar-tidal-codigo", "tidal_code", "tidal_code_note", "keyboard"]].map(([d, a, b, icon]) => `<button class="choice" ${act("dialog", d)}><span class="ico">${ic(icon)}</span><span class="tx"><b>${t(a)}</b><span>${t(b)}</span></span>${ic("chev", 16)}</button>`).join("")}</div><p class="hint">${t("tidal_unofficial")}</p>`, ok: null, cancel: t("cancel") });
-DIALOG["conectar-tidal-web"] = () => ({ title: t("tidal_web"), body: `<div class="waiting" role="status">${ic("external", 28)}<b>${t("tidal_web_wait")}</b><p>${t("tidal_web_body")}</p></div>${formError()}`, ok: [t("open_again"), "note", "opens_browser"] });
+DIALOG["conectar-tidal"] = () => S.nokeys ? { title: t("connect_x", "Tidal"), body: banner("neutral", "info", t("tidal_no_keys"), t("tidal_no_keys_body")), ok: [t("got_it"), "closedialog"], cancel: null } : ({ wide: true, title: t("connect_x", "Tidal"), body: `<p>${t("tidal_body")}</p><div class="choices">${[["conectar-tidal-web", "tidal_web", "tidal_web_note", "globe"], ["conectar-tidal-codigo", "tidal_code", "tidal_code_note", "keyboard"]].map(([d, a, b, icon]) => `<button class="choice" ${act("dialog", d)}><span class="ico">${ic(icon)}</span><span class="tx"><b>${t(a)}</b><span>${t(b)}</span></span>${ic("chev", 16)}</button>`).join("")}</div><p class="hint">${t("tidal_unofficial")}</p>`, ok: null, cancel: t("cancel") });
+/** La página de Tidal dentro de la ventana (D-132). En la app es un WebView2: aquí va un marcador neutro, que no imita la página. */
+DIALOG["conectar-tidal-web"] = () => {
+  const { step, missing } = S.form, code = link(t("tidal_web_code"), "dialog", "conectar-tidal-codigo", { icon: "chev" });
+  const waiting = text => `<div class="webwait" role="status"><b>${text}</b><span class="load"><i style="width:45%"></i></span></div>`;
+  const inside = missing ? "" : S.demo === "error" ? banner("bad", "globe", t("tidal_web_blocked"), t("tidal_web_blocked_body"), link(t("retry"), "retry"), "alert")
+    : step === "connecting" ? waiting(t("tidal_web_connecting")) : S.demo === "loading" || step === "loading" ? waiting(t("tidal_web_loading"))
+    : `<div class="webpage"><b class="webname">Tidal</b><p>${t("tidal_web_here")}</p><p class="hint">${t("tidal_web_here_body")}</p>${btn(t("tidal_web_go"), "tidalweb", "connecting", { kind: "sec small" })}</div>`;
+  return { wide: true, big: !missing, title: t("connect_x", "Tidal"), body: missing ? banner("warn", "info", t("tidal_web_missing"), t("tidal_web_missing_body")) + `<div class="linkrow">${link(t("tidal_web_install"), "note", "opens_browser", { icon: "external" })}</div>`
+    : `<p>${t("tidal_web_sub")}</p><div class="webview">${inside}</div>${step === "connecting" ? "" : `<div class="linkrow">${code}</div>`}`, ok: missing ? [t("tidal_code"), "dialog", "conectar-tidal-codigo"] : null };
+};
 DIALOG["conectar-tidal-codigo"] = () => ({ title: t("tidal_code"), body: `<p>${t("tidal_code_body")}</p><div class="code"><span class="mono">link.tidal.com</span><b class="mono">BKZDR</b></div><p class="hint" role="status"><i class="st scan"></i> ${t("tidal_code_wait", "4:52")}</p>`, ok: [t("open_link"), "note", "opens_browser"] });

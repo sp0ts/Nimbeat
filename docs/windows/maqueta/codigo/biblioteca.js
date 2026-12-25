@@ -16,7 +16,7 @@ function sortedSongs() {
   const val = { title: s => s.t, artist: s => s.a.a + s.a.y + String(s.i).padStart(2, "0"), album: s => s.a.t + String(s.i).padStart(2, "0"), quality: s => kbps(s.a), added: s => s.a.added, time: s => s.d }[by];
   return allSongs().map(songOf).filter(s => inFilter(s.a)).sort((x, y) => dir * (typeof val(x) === "number" ? val(x) - val(y) : val(x).localeCompare(val(y)))).map(s => [s.a.id, s.i]);
 }
-const sortedAlbums = () => ALBUMS.filter(inFilter).sort((x, y) => ({ artist: x.a.localeCompare(y.a) || x.y - y.y, title: x.t.localeCompare(y.t), year: y.y - x.y, added: x.added - y.added })[S.lib.albums]);
+const sortedAlbums = () => owned().filter(inFilter).sort((x, y) => ({ artist: x.a.localeCompare(y.a) || x.y - y.y, title: x.t.localeCompare(y.t), year: y.y - x.y, added: x.added - y.added })[S.lib.albums]);
 
 const nothingMatches = () => {
   const what = S.lib.offline && S.lib.q === "all" ? t("nothing_offline", S.lib.src === "all" ? t("your_library_lc") : src(S.lib.src).name) : t("nothing_quality", t("q_" + S.lib.q), S.lib.src === "all" ? t("your_library_lc") : src(S.lib.src).name);
@@ -37,9 +37,10 @@ function library(tab) {
   if (S.demo === "empty" || !S.sources.length) return page(top + emptyLibrary());
   const tools = tab === "playlists" ? btn(t("import"), "dialog", "importar", { kind: "sec small", icon: "link" }) + btn(t("new_playlist"), "dialog", "playlist-nueva", { kind: "small", icon: "plus" })
     : tab === "carpetas" || tab === "catalogo" ? "" : `${key ? `<button class="pick wide" ${act("fly", "ordenar", `data-p='{"key":"${key}"}'`)} aria-haspopup="menu" aria-label="${esc(t("sort_by") + ": " + t("sort_" + S.lib[key]))}"><span>${t("by_x", t("sort_" + S.lib[key]).toLowerCase())}</span>${ic("down", 14)}</button>` : ""}<button class="pick icon${filterCount() ? " on" : ""}" ${act("fly", "filtrar")} aria-haspopup="dialog" aria-label="${esc(t(filterCount() ? "filters_on" : "filter"))}">${ic("filter", 16)}<span>${t("filter")}</span>${filterCount() ? `<em>${filterCount()}</em>` : ""}</button>`;
+  if (S.sel.scope === "albumes") S.sel.ids = new Set([...S.sel.ids].filter(id => inFilter(album(id))));
+  const { body, rail = "" } = S.demo === "loading" ? { body: ["canciones", "carpetas"].includes(tab) ? skRows(10) : skGrid(12) } : LIBRARY[tab]();   // antes que la barra: puede cambiar la selección
   const bar = `<div class="libbar">${selecting() ? selectionBar() : `${tabs(t("lib_views"), libTabs().map(x => [x, t("lib_" + x)]), tab, "go")}<div class="right">${tools}</div>`}</div>`;
   const active = filterCount() && !["playlists", "carpetas", "catalogo"].includes(tab) ? `<div class="chips tight">${S.lib.q !== "all" ? `<button class="fchip" aria-pressed="true" ${act("setq", "all")} aria-label="${esc(t("remove_filter", t("q_" + S.lib.q)))}">${t("q_" + S.lib.q)}${ic("x", 13)}</button>` : ""}${S.lib.offline ? `<button class="fchip" aria-pressed="true" ${act("setoffline")} aria-label="${esc(t("remove_filter", t("offline_ready")))}">${t("offline_ready")}${ic("x", 13)}</button>` : ""}</div>` : "";
-  const { body, rail = "" } = S.demo === "loading" ? { body: ["canciones", "carpetas"].includes(tab) ? skRows(10) : skGrid(12) } : LIBRARY[tab]();
   return `<div class="libtop">${top}${sourceChips(S.lib.src, "filter", true)}${bar}${active}${S.demo === "error" ? nasBanner() : ""}</div><div class="libbody"><div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner">${body}</div></div>${rail}</div>`;
 }
 
@@ -48,14 +49,14 @@ const LIBRARY = {
     const list = sortedAlbums();
     if (!list.length) return { body: nothingMatches() };
     const by = S.lib.albums, letter = a => initial(by === "title" ? a.t : a.a);
-    return { body: `<div class="tiles" data-tiles="albumes">${list.map(a => albumTile(a, { scope: "albumes", sub: tileMeta(a) })).join("").replace(/data-tile /g, (m => { let k = 0; return () => `data-tile data-letter="${letter(list[k++])}" `; })())}</div>`, rail: by === "artist" || by === "title" ? jumpRail([...new Set(list.map(letter))]) : "" };
+    return { body: `<div class="tiles" data-rove="grid" data-tiles="albumes">${list.map(a => albumTile(a, { scope: "albumes", sub: tileMeta(a) })).join("").replace(/data-tile /g, (m => { let k = 0; return () => `data-tile data-letter="${letter(list[k++])}" `; })())}</div>`, rail: by === "artist" || by === "title" ? jumpRail([...new Set(list.map(letter))]) : "" };
   },
   artistas() {
     let list = artists().filter(x => albumsBy(x).some(inFilter));
     if (!list.length) return { body: nothingMatches() };
     const songs = x => albumsBy(x).reduce((n, a) => n + a.tr.length, 0);
     if (S.lib.artists === "songs") list = list.sort((x, y) => songs(y) - songs(x));
-    return { body: `<div class="tiles people">${list.map(x => `<div class="tile" data-tile data-letter="${initial(x)}" data-ctx="artist" data-id="${esc(x)}"><button class="cvw round" ${act("go", "artista", `data-id="${esc(x)}"`)} tabindex="-1" aria-hidden="true">${avatar(x)}</button><button class="name" ${act("go", "artista", `data-id="${esc(x)}"`)}>${esc(x)}</button><span class="sub">${count("albums", albumsBy(x).length)} · ${count("songs", songs(x))}</span></div>`).join("")}</div>`, rail: S.lib.artists === "name" ? jumpRail([...new Set(list.map(initial))]) : "" };
+    return { body: `<div class="tiles people" data-rove="grid">${list.map(x => `<div class="tile" data-tile data-letter="${initial(x)}" data-ctx="artist" data-id="${esc(x)}"><button class="cvw round" ${act("go", "artista", `data-id="${esc(x)}"`)} tabindex="-1" aria-hidden="true">${avatar(x)}</button><button class="name" ${act("go", "artista", `data-id="${esc(x)}"`)}>${esc(x)}</button><span class="sub">${count("albums", albumsBy(x).length)} · ${count("songs", songs(x))}</span></div>`).join("")}</div>`, rail: S.lib.artists === "name" ? jumpRail([...new Set(list.map(initial))]) : "" };
   },
   canciones() {
     const list = sortedSongs(), [by] = S.lib.songs;
@@ -123,5 +124,5 @@ PAGES.artista = { tab: "biblioteca", html: ({ id }) => {
   if (S.demo === "loading") return page(`<div class="hero">${sk(168, 168, 84)}<div class="col grow">${sk("40%", 28)}${sk("25%", 14)}</div></div>${skGrid(6)}`);
   const list = albumsBy(id), songs = list.flatMap(a => a.tr.map((_, i) => [a.id, i])), guest = id === "Gustavo Cerati" ? [album("animal")] : id === "Marea Alta" ? [album("atlas")] : [];
   return page(`<div class="hero">${avatar(id, 168)}<div class="tx"><h1>${esc(id)}</h1><p>${count("albums", list.length)} · ${count("songs", songs.length)}</p>${playButtons("playartist", "shuffleartist", id, ib("more", t("more_x", id), "ctxartist", id), true)}</div></div>
-${section(t("lib_albumes"))}<div class="tiles">${list.map(a => albumTile(a, { sub: `<span class="cut num">${a.y} · ${dec(a.q)}</span>` })).join("")}</div>${guest.length ? `${section(t("appears_on"))}<div class="tiles">${guest.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}${section(t("lib_canciones"))}${songTable("artist:" + id, songs, { from: { k: "artist", name: id } })}`);
+${section(t("lib_albumes"))}<div class="tiles" data-rove="grid">${list.map(a => albumTile(a, { sub: `<span class="cut num">${a.y} · ${dec(a.q)}</span>` })).join("")}</div>${guest.length ? `${section(t("appears_on"))}<div class="tiles" data-rove="grid">${guest.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}${section(t("lib_canciones"))}${songTable("artist:" + id, songs, { from: { k: "artist", name: id } })}`);
 } };

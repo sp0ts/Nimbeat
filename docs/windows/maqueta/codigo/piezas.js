@@ -68,6 +68,19 @@ const choiceLabel = (key, v = choiceGet(key)) => key === "lang" ? { es: "Españo
 // ---------------------------------------------------------------- listas de canciones y cuadrículas
 
 const LISTS = {};
+/**
+ * Las filas se eligen por su posición. Si la lista cambia (filtro, orden, algo que se quita o se mueve), la selección sigue
+ * a sus canciones; las que ya no se ven dejan de estar elegidas.
+ */
+function keepSelection(scope, songs) {
+  const old = LISTS[scope]?.songs, { sel } = S;
+  if (sel.scope !== scope || !sel.ids.size || !old || JSON.stringify(old) === JSON.stringify(songs)) return;
+  const names = list => { const seen = {}; return list.map(s => { const k = s[0] + ":" + s[1]; seen[k] = (seen[k] || 0) + 1; return k + "#" + seen[k]; }); };   // la misma canción puede estar dos veces
+  const before = names(old), after = new Map(names(songs).map((k, n) => [k, String(n)]));
+  const move = n => after.get(before[+n]);
+  sel.anchor = sel.anchor === null ? null : move(sel.anchor) ?? null;
+  sel.ids = new Set([...sel.ids].map(move).filter(n => n !== undefined));
+}
 const selected = (scope, key) => S.sel.scope === scope && S.sel.ids.has(String(key));
 const likeButton = (alb, i) => { const on = S.liked.has(alb + ":" + i); return ib(on ? "heartf" : "heart", on ? t("unlike") : t("like"), "like", alb + ":" + i, { kind: "plain small like", size: 16, on }); };
 
@@ -79,6 +92,7 @@ const sortHead = (key, cls) => { const [by, dir] = S.lib.songs; const on = by ==
  * Los clics, la selección y el menú se resuelven con `scope` y la posición en la lista.
  */
 function songTable(scope, songs, { kind = "pl", from, heads = false, drag = false, extra = {}, usual } = {}) {
+  keepSelection(scope, songs);
   LISTS[scope] = { songs, from };
   const rows = songs.map((s, n) => {
     const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x));

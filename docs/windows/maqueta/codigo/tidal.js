@@ -5,8 +5,8 @@ const catalogTile = c => `<div class="tile" data-tile data-ctx="catalog" data-id
 const tidalDown = () => banner("bad", "cloud", t("tidal_down"), t("tidal_down_body"), link(t("retry"), "retry"));
 
 const tidalCatalog = () => S.demo === "error" ? tidalDown() : `${row(t("td_card"), t("td_card_note", t("min_ago", 12)), `${btn(t("td_settings"), "go", "fuente", { kind: "sec small", more: `data-id="tidal"` })}`, { icon: "wave" }).replace("srow", "srow card")}
-${section(t("td_for_you"))}<div class="tiles">${MIXES.map(m => `<div class="tile" data-tile><span class="cvw"><button class="cv" ${act("go", "tidal-mix", `data-id="${m.id}"`)} tabindex="-1" aria-hidden="true">${art(m.cover)}</button>${ib("play", t("play_x", L(m.t)), "playmix", m.id, { kind: "playover", size: 18 })}</span><button class="name" ${act("go", "tidal-mix", `data-id="${m.id}"`)}>${esc(L(m.t))}</button><span class="sub">${t("td_mix_sub")}</span></div>`).join("")}</div>
-${section(t("td_new"), `<span class="hint">${t("td_new_note")}</span>`)}<div class="tiles">${CATALOG.map(catalogTile).join("")}</div>`;
+${section(t("td_for_you"))}<div class="tiles" data-rove="grid">${MIXES.map(m => `<div class="tile" data-tile><span class="cvw"><button class="cv" ${act("go", "tidal-mix", `data-id="${m.id}"`)} tabindex="-1" aria-hidden="true">${art(m.cover)}</button>${ib("play", t("play_x", L(m.t)), "playmix", m.id, { kind: "playover", size: 18 })}</span><button class="name" ${act("go", "tidal-mix", `data-id="${m.id}"`)}>${esc(L(m.t))}</button><span class="sub">${t("td_mix_sub")}</span></div>`).join("")}</div>
+${section(t("td_new"), `<span class="hint">${t("td_new_note")}</span>`)}<div class="tiles" data-rove="grid">${CATALOG.map(catalogTile).join("")}</div>`;
 
 PAGES["tidal-album"] = { tab: "biblioteca", html: ({ id }) => {
   const c = album(id) || CATALOG[0], on = S.kept.has(c.id), min = Math.round(c.d.reduce((x, y) => x + y) / 60);
@@ -23,7 +23,7 @@ PAGES["tidal-artista"] = { tab: "biblioteca", html: ({ id }) => {
   if (S.demo === "error") return page(tidalDown());
   if (S.demo === "loading") return page(`<div class="hero">${sk(168, 168, 84)}<div class="col grow">${sk("40%", 28)}${sk("25%", 14)}</div></div>${skGrid(5)}`);
   return page(`<div class="hero"><span class="cv round" style="width:168px;height:168px">${art((list[0] || CATALOG[0]).id)}</span><div class="tx"><p class="kicker">${t("td_artist")}</p><h1>${esc(id)}</h1><p>${count("albums", list.length)} · ${t(on ? "td_following_note" : "td_not_following")}</p><div class="row acts">${btn(t("play"), "playalbum", (list[0] || CATALOG[0]).id, { icon: "play" })}${btn(t(on ? "td_following" : "td_follow"), "follow", id, { kind: on ? "sec on" : "sec", icon: on ? "check" : "plus" })}</div></div></div>
-${section(t("td_top"))}${songTable("tdtop:" + id, top, { from: { k: "artist", name: id } })}${section(t("lib_albumes"))}<div class="tiles">${list.map(catalogTile).join("")}</div>`);
+${section(t("td_top"))}${songTable("tdtop:" + id, top, { from: { k: "artist", name: id } })}${section(t("lib_albumes"))}<div class="tiles" data-rove="grid">${list.map(catalogTile).join("")}</div>`);
 } };
 
 PAGES["tidal-mix"] = { tab: "biblioteca", html: ({ id }) => {

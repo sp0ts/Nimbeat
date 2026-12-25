@@ -5,7 +5,7 @@ function results() {
   const words = plain(S.search.q).split(/\s+/).filter(Boolean), scope = S.search.scope;
   const has = text => words.every(w => plain(text).includes(w)), where = a => scope === "all" || a.src.includes(scope);
   if (!words.length || S.demo === "empty") return { none: true, ar: [], al: [], so: [], cat: [], top: null };
-  const pool = ALBUMS.filter(where), ar = artists().filter(x => has(x) && pool.some(a => a.a === x)), al = pool.filter(a => has(a.t + " " + a.a));
+  const pool = owned().filter(where), ar = artists().filter(x => has(x) && pool.some(a => a.a === x)), al = pool.filter(a => has(a.t + " " + a.a));
   const so = pool.flatMap(a => a.tr.map((title, i) => has(title + " " + a.a) ? [a.id, i] : null).filter(Boolean));
   const cat = S.demo !== "error" && ["all", "tidal"].includes(scope) && S.sources.some(s => s.kind === "tidal") ? CATALOG.filter(c => has(c.t + " " + c.a)) : [];
   const starts = text => plain(text).split(/\s+/).some(w => words.some(x => w.startsWith(x)));
@@ -34,13 +34,13 @@ PAGES.buscar = { tab: "buscar", html: () => {
     const ar = r.ar.filter(x => !(r.top?.[0] === "artist" && r.top[1] === x));
     body = `${S.demo === "error" ? nasBanner() : ""}<div class="found"><div>${r.top ? `<h2 class="glab">${t("top_result")}</h2>${topResult(r.top)}` : ""}${ar.length ? `${section(t("lib_artistas"), all(ar.length, "artists"))}<div class="stack">${ar.slice(0, 3).map(artistRow).join("")}</div>` : ""}</div>
 <div>${r.so.length ? `${section(t("lib_canciones"), all(r.so.length, "songs"))}${songTable("search", r.so.slice(0, 5), { kind: "pl", from: { k: "search", name: q } })}` : ""}</div></div>
-${r.al.length ? `${section(t("lib_albumes"), all(r.al.length, "albums"))}<div class="shelf">${r.al.slice(0, 8).map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}
-${S.demo === "error" && ["all", "tidal"].includes(S.search.scope) ? tidalDown() : r.cat.length ? `${section(t("search_tidal"), `<span class="hint">${t("search_tidal_note")}</span>`)}<div class="shelf">${r.cat.map(catalogTile).join("")}</div>` : ""}`;
+${r.al.length ? `${section(t("lib_albumes"), all(r.al.length, "albums"))}<div class="shelf" data-rove="grid">${r.al.slice(0, 8).map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}
+${S.demo === "error" && ["all", "tidal"].includes(S.search.scope) ? tidalDown() : r.cat.length ? `${section(t("search_tidal"), `<span class="hint">${t("search_tidal_note")}</span>`)}<div class="shelf" data-rove="grid">${r.cat.map(catalogTile).join("")}</div>` : ""}`;
   }
   return `<div class="libtop">${searchHead()}</div><div class="libbody"><div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner">${body}</div></div></div>`;
 } };
 PAGES["buscar-todo"] = { tab: "buscar", html: ({ id = "songs" }) => {
   const r = results(), n = { artists: r.ar.length, albums: r.al.length, songs: r.so.length }[id];
-  const body = id === "artists" ? `<div class="stack">${r.ar.map(artistRow).join("")}</div>` : id === "albums" ? `<div class="tiles">${r.al.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : songTable("searchall", r.so, { from: { k: "search", name: S.search.q } });
+  const body = id === "artists" ? `<div class="stack">${r.ar.map(artistRow).join("")}</div>` : id === "albums" ? `<div class="tiles" data-rove="grid">${r.al.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : songTable("searchall", r.so, { from: { k: "search", name: S.search.q } });
   return page(head(t({ artists: "lib_artistas", albums: "lib_albumes", songs: "lib_canciones" }[id]), t("n_for", n, esc(S.search.q))) + (S.demo === "loading" ? skRows(8) : body));
 } };

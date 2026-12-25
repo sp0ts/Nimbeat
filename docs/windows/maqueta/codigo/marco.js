@@ -15,32 +15,51 @@ const tabOf = e => PAGES[e.p].tab;
 // ---------------------------------------------------------------- navegación
 
 const closeLayers = () => Object.assign(S, { player: null, dialog: null, fly: [], shell: null });
+const plainEntry = ({ over, ...e }) => e;
+/** Cada lugar visitado guarda en `over` el panel de Reproduciendo que tenía encima, para volver ahí (D-134). */
 function go(p, params = {}) {
+  const over = S.player;
   closeLayers();
   if (p === "biblioteca") p = S.last.libtab || "albumes";
   const e = { p, ...params };
   if (LIB_TABS.includes(p)) S.last.libtab = p;
-  if (JSON.stringify({ ...here(), top: undefined }) === JSON.stringify(e)) return;
+  if (!over && JSON.stringify(plainEntry(here())) === JSON.stringify(e)) return;
+  if (over) here().over = over; else delete here().over;
   S.hist = [...S.hist.slice(0, S.at + 1), e];
   S.at++;
   Object.keys(scrolls).filter(k => +k.split(":")[1] >= S.at).forEach(k => delete scrolls[k]);
   S.last[tabOf(e)] = e;
-  S.sel = { scope: "", ids: new Set(), anchor: null };
+  clearSelection();
 }
-function back(step = 1) {
+function back() {
   if (S.fly.length) { S.fly = []; return; }
   if (S.dialog) { S.dialog = null; return; }
   if (S.player) { S.player = PLAYER[S.player].parent || null; return; }
-  if (!S.hist[S.at - step]) return;
-  S.at -= step;
+  moveTo(S.at - 1);
+}
+function moveTo(at) {
+  if (!S.hist[at]) return;
+  const over = S.player;
+  closeLayers();
+  if (over) here().over = over;
+  S.at = at;
+  S.player = here().over || null;
   S.last[tabOf(here())] = here();
-  S.sel = { scope: "", ids: new Set(), anchor: null };
+  clearSelection();
+}
+/** Saca del historial lo que ya no existe (una playlist borrada, una fuente quitada), para que Volver no pase por ahí. */
+function dropFromHistory(gone) {
+  const now = here();
+  S.hist = S.hist.filter((e, i, all) => e === now || !gone(e)).filter((e, i, all) => !i || e === now || JSON.stringify(plainEntry(e)) !== JSON.stringify(plainEntry(all[i - 1])));
+  S.at = S.hist.indexOf(now);
+  for (const [k, e] of Object.entries(S.last)) if (e?.p && gone(e)) delete S.last[k];
+  Object.keys(scrolls).filter(k => k.startsWith("main:")).forEach(k => delete scrolls[k]);
 }
 /** Tocar un destino lleva a donde quedó esa pestaña; tocarlo otra vez, a su comienzo. */
 function selectTab(tab) {
   const same = tabOf(here()) === tab && !S.player;
   const last = S.last[tab];
-  if (same || !last) go(tab); else { const { p, ...rest } = last; go(p, rest); }
+  if (same || !last) go(tab); else { const { p, ...rest } = plainEntry(last); go(p, rest); }
 }
 
 /** El cuerpo de una pantalla, que se desplaza y recuerda dónde quedó. */
@@ -105,8 +124,10 @@ function focusKey(el) {
   return { q, n: Math.max(0, [...root.querySelectorAll(q)].indexOf(el)) };
 }
 
-let shownPage = "", shownMesh = "";
+let shownPage = "", shownMesh = "", shownSources = "";
 function draw() {
+  const ids = S.sources.map(s => s.id);
+  if (ids.join() !== shownSources) { shownSources = ids.join(); matchSources(ids); }
   const win = $("#win"), dark = isDark(), c = cur(), e = here();
   win.classList.toggle("dark", dark);
   win.classList.toggle("solid", !S.acrylic);
@@ -128,7 +149,7 @@ function draw() {
   }
   paint("#title", titleBar());
   paint("#pane", S.setup ? "" : sidebar());
-  const key = JSON.stringify(e) + S.at;
+  const key = JSON.stringify(plainEntry(e)) + S.at;
   const changed = paint("#main", S.setup ? "" : PAGES[e.p].html(e));
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
   shownPage = key;
@@ -170,7 +191,7 @@ function tick() {
 let dragging = null;
 const fillRange = e => e.style.setProperty("--f", (e.value - e.min) / (e.max - e.min) * 100 + "%");
 
-/** Deja un solo control de cada lista en el orden de Tab; con las flechas se llega al resto. */
+/** Deja un solo control de cada lista en el orden de Tab; con las flechas se llega al resto. En una cuadrícula, una portada. */
 function rove() {
   document.querySelectorAll("#stage [data-rove]").forEach(box => {
     const items = roveItems(box);
@@ -179,13 +200,24 @@ function rove() {
     setActive(items, active);
   });
 }
-const roveItems = box => [...box.querySelectorAll("[data-row],button")].filter(e => e.closest("[data-rove]") === box && (e.matches("[data-row]") || !e.closest("[data-row]")) && !e.disabled && !e.matches(".norove"));
+const roveItems = box => box.dataset.rove === "grid" ? [...box.querySelectorAll("[data-tile]")].filter(e => e.offsetWidth) : [...box.querySelectorAll("[data-row],button")].filter(e => e.closest("[data-rove]") === box && (e.matches("[data-row]") || !e.closest("[data-row]")) && !e.disabled && !e.matches(".norove"));
 function setActive(items, active) {
   for (const e of items) {
     const on = e === active;
+    if (e.matches("[data-tile]")) { e.querySelectorAll("button:not([aria-hidden])").forEach(b => { b.tabIndex = on ? 0 : -1; }); continue; }
     e.tabIndex = on ? 0 : -1;
     if (e.matches("[data-row]")) e.querySelectorAll("button").forEach(b => { b.tabIndex = on ? 0 : -1; });
   }
+}
+/** La portada que queda al lado, arriba o abajo de otra. */
+function nextTile(items, from, k) {
+  const n = items.indexOf(from), r = from.getBoundingClientRect();
+  if (k === "Home" || k === "End") return items.at(k === "Home" ? 0 : -1);
+  if (k === "ArrowLeft" || k === "ArrowRight") return items[n + (k === "ArrowRight" ? 1 : -1)];
+  const rows = items.map(e => [e, e.getBoundingClientRect()]).filter(([, b]) => k === "ArrowDown" ? b.top > r.top + 4 : b.top < r.top - 4);
+  if (!rows.length) return;
+  const top = k === "ArrowDown" ? Math.min(...rows.map(([, b]) => b.top)) : Math.max(...rows.map(([, b]) => b.top));
+  return rows.filter(([, b]) => Math.abs(b.top - top) < 4).sort((x, y) => Math.abs(x[1].left - r.left) - Math.abs(y[1].left - r.left))[0][0];
 }
 
 function notify(m, undo) {

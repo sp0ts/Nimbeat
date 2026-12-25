@@ -72,8 +72,11 @@ const isDark = () => S.theme === "system" ? matchMedia("(prefers-color-scheme: d
 
 const src = id => S.sources.find(s => s.id === id) || SOURCES.find(s => s.id === id);
 const srcColor = id => { const s = src(id); return isDark() ? s.cd : s.c; };
-const total = () => Math.max(0, S.sources.reduce((n, s) => n + s.n, 0) - (S.sources.length > 1 ? SHARED : 0));
-const sharedCount = () => S.sources.length > 1 ? SHARED : 0;
+/** Las canciones que están en más de una fuente se cuentan una vez. */
+const sharedCount = () => S.sources.length > 1 ? Math.min(SHARED, 123 * S.sources.length) : 0;
+const total = () => Math.max(0, S.sources.reduce((n, s) => n + s.n, 0) - sharedCount());
+/** Todavía no hay historial ni descargas: sin música, o Nimbeat recién instalado. */
+const nothingYet = () => S.demo === "empty" || !!S.fresh;
 const offline = id => S.demo === "error" && id === "nas";
 const signedOut = id => S.demo === "error" && id === "dropbox";
 /** Si la copia de esa fuente no puede sonar ahora. La primera copia de un álbum descargado siempre puede. */
@@ -85,7 +88,7 @@ const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.incl
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
 const hiRes = a => a.badge === "HI-RES" || a.badge === "DSD";
 const songOf = ([alb, i]) => ({ a: album(alb), i, t: album(alb).tr[i], d: album(alb).d[i] });
-const allSongs = () => ALBUMS.flatMap(a => a.tr.map((_, i) => [a.id, i]));
+const allSongs = () => owned().flatMap(a => a.tr.map((_, i) => [a.id, i]));
 const inFilter = a => (S.lib.src === "all" || a.src.includes(S.lib.src)) && (!S.lib.offline || S.downloaded.has(a.id) || a.src.includes("pc")) &&
   (S.lib.q === "all" || (S.lib.q === "hires" ? a.badge === "HI-RES" : S.lib.q === "dsd" ? a.badge === "DSD" : S.lib.q === "cd" && a.badge === "CD"));
 

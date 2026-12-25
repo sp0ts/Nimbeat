@@ -109,6 +109,9 @@ const PLAYLISTS = [
     songs: [["paloma", 0], ["ram", 0], ["norte", 1], ["faros", 1], ["paloma", 3], ["ram", 11], ["marea", 4], ["norte", 0]] },
 ];
 
+/** Lo que cambió en el enlace de «Domingo»: canciones nuevas y quitadas. */
+const UPDATE = { fresh: [["marea", 4], ["paloma", 2]], gone: [["tomas", 2]] };
+
 /** Lo que sonó: álbum, canción y hora, por grupo. */
 const HISTORY = [
   ["today", [["animal", 1, "21:31"], ["animal", 0, "21:27"], ["kob", 1, "19:02"], ["kob", 0, "18:53"], ["paloma", 1, "09:14"], ["paloma", 0, "09:11"]]],
@@ -153,5 +156,12 @@ const LYRICS = [[8, "Dejé la radio encendida en el pasillo"], [15, "y una lámp
   [184, "Súbele un poco, que no se oye el mar"], [193, "súbele un poco más"], [203, "que la ciudad duerme del lado del jardín"], [214, "y aquí nadie se quiere acostar"], [236, "Nadie se quiere acostar"]];
 
 function album(id) { return ALBUMS.find(a => a.id === id) || (typeof CATALOG === "undefined" ? undefined : CATALOG.find(a => a.id === id)); }
-const artists = () => [...new Set(ALBUMS.map(a => a.a))].sort((a, b) => a.localeCompare(b));
-const albumsBy = artist => ALBUMS.filter(a => a.a === artist).sort((a, b) => b.y - a.y);
+/** Los álbumes de las fuentes conectadas. Si ninguna de las conectadas trae datos de ejemplo, todos pasan a ser suyos. */
+const owned = () => ALBUMS.filter(a => !a.hidden);
+function matchSources(ids) {
+  for (const a of ALBUMS) { a.all = a.all || a.src; a.src = a.all.filter(id => ids.includes(id)); a.hidden = !a.src.length; }
+  const none = ids.length && ALBUMS.every(a => a.hidden);
+  for (const a of ALBUMS) if (a.hidden) { a.src = none ? [ids[0]] : a.all; a.hidden = !none; }
+}
+const artists = () => [...new Set(owned().map(a => a.a))].sort((a, b) => a.localeCompare(b));
+const albumsBy = artist => { const mine = owned().filter(a => a.a === artist); return (mine.length ? mine : ALBUMS.filter(a => a.a === artist)).sort((a, b) => b.y - a.y); };

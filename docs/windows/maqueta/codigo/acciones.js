@@ -9,16 +9,18 @@ const data = el => el?.dataset || {};
 Object.assign(ACT, {
   none() {}, browseup: () => { S.form.up = !S.form.up; },
   // navegación
-  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => { if (S.hist[S.at + 1]) { closeLayers(); S.at++; S.last[tabOf(here())] = here(); } },
+  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => moveTo(S.at + 1),
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
   panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
   dock: () => { S.dock = !S.dock; }, jump: v => { const box = $("#main .libbody .scr"), e = box.querySelector(`[data-letter="${v}"]`); if (e) box.scrollTo({ top: e.offsetTop - 44, behavior: calm() ? "auto" : "smooth" }); },
-  minimize: () => { S.shell = "miniatura"; }, closewin: () => { S.shell = "bandeja"; if (S.set.closetray === "tray") done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; }, shell: v => { S.shell = S.shell === v ? "miniatura" : v; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { S.playing = false; S.shell = "abrir-con"; done("sh_quitted"); },
-  setup: v => { closeLayers(); S.setup = { step: Math.min(5, +v), again: S.setup ? S.setup.again : S.demo !== "empty" && +v > 0 }; }, setupskip: () => { S.unfinished = Math.max(0, S.setup.step - 1); S.setup = null; S.dialog = null; go("inicio"); }, setupclose: () => { S.setup = null; done("w_closed"); }, setupdone: () => { const again = S.setup.again; if (!again && wzSources().length) S.sources = S.sources.filter(s => S.wz.added.includes(s.kind)); S.setup = null; S.unfinished = null; go("inicio"); if (again) done("w_saved"); }, dismisssetup: () => { S.unfinished = null; done("card_dismissed"); },
+  minimize: () => { S.shell = "miniatura"; }, closewin: () => { if (S.set.closetray === "quit") { ACT.quit(); return; } S.shell = "bandeja"; done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; S.closed = false; }, shell: v => { S.shell = S.shell !== v ? v : S.closed ? "cerrada" : "miniatura"; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { closeLayers(); Object.assign(S, { playing: false, closed: true, shell: "cerrada", snack: null }); },
+  setup: v => { closeLayers(); S.setup = { step: Math.min(5, +v), again: S.setup ? S.setup.again : S.demo !== "empty" && S.sources.length > 0 && S.unfinished == null && +v > 0 }; if (!S.setup.again && S.unfinished == null && !S.fresh) firstRun(); }, setupskip: () => { S.unfinished = Math.max(0, S.setup.step - 1); S.setup = null; S.dialog = null; leaveSetup(); }, setupclose: () => { S.setup = null; done("w_closed"); }, setupdone: () => { const again = S.setup.again; S.setup = null; S.unfinished = null; leaveSetup(); if (again) done("w_saved"); }, dismisssetup: () => { S.unfinished = null; done("card_dismissed"); },
 
   // capas
   dialog: (v, d) => { const n = d.n !== undefined ? +d.n : undefined; const keep = S.dialog && DIALOG_OF[S.dialog.kind || "x"]; if (!keep) S.form = {}; const from = document.activeElement?.closest?.("[data-part]"); if (!S.dialog) S.dialogFrom = S.fly.length ? S.flyFrom : from ? { part: from.id, ...focusKey(document.activeElement) } : null; S.fly = []; S.dialog = { k: v, id: d.id || undefined, kind: d.kind, n };
-    if (v === "conectar-tidal-web" || v === "conectar-tidal-codigo") { const mine = S.dialog; later(3200, () => { if (S.dialog === mine) ACT.connect("tidal"); }); } },
+    if (v === "conectar-tidal-web") { S.form = { step: "loading" }; const mine = S.dialog; later(1100, () => { if (S.dialog === mine) S.form.step = ""; }); }
+    if (v === "conectar-tidal-codigo") { const mine = S.dialog; later(3200, () => { if (S.dialog === mine) ACT.connect("tidal"); }); } },
+  tidalweb: v => { S.form.step = v; const mine = S.dialog; later(1200, () => { if (S.dialog === mine) ACT.connect("tidal"); }); },
   closedialog: () => { S.dialog = null; }, closefly: () => { S.fly = []; restoreFocus(S.flyFrom); }, info: (v, d, el) => openFly("info", { key: v }, el), notedlg: v => { S.dialog = null; done(v); }, note: v => { S.fly = []; done(v); },
   fly: (v, d, el) => { if (S.fly[0]?.k === v) { S.fly = []; return; } openFly(v, d.p ? JSON.parse(d.p) : {}, el); }, submenu: (v, d, el) => openFly(v, d.p ? JSON.parse(d.p) : {}, el, null, true),
   undo: () => { const u = S.snack?.undo; S.snack = null; u?.(); }, form: (v, d) => { S.form[d.k] = d.num ? +v : v; }, formset: v => { S.form[v] = 1; if (S.dialog?.k === "conectar-dropbox") { const mine = S.dialog; later(2600, () => { if (S.dialog === mine) { S.form = {}; S.dialog = { k: "elegir-carpeta", kind: "dropbox" }; } }); } },
@@ -42,14 +44,14 @@ Object.assign(ACT, {
   qplay: v => { const n = +v; S.past.push([S.now.alb, S.now.i]); const [alb, i] = S.queue[n]; S.queue = S.queue.filter((q, k) => k > n || (q[2] && k !== n)); Object.assign(S, { now: { alb, i }, pos: 0, playing: true, outside: null }); }, qremove: v => { const [q] = S.queue.splice(+v, 1); S.fly = []; undoable(t("q_removed"), () => S.queue.splice(+v, 0, q)); }, qclear: () => { const old = S.queue; S.queue = []; undoable(t("q_cleared"), () => { S.queue = old; }); }, qmove: (v, d) => { S.fly = []; REORDER.queue(+v, +v + +d.d); },
 
   // biblioteca
-  filter: v => { S.lib.src = v; const p = here().p; if (!LIB_TABS.includes(p)) go("biblioteca"); if (v !== "tidal" && here().p === "catalogo") go("carpetas"); if (v === "tidal" && here().p === "carpetas") go("catalogo"); S.fly = []; }, setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; clearSelection(); }, folder: (v, d) => { S.folder = { src: v, path: d.path ? JSON.parse(d.path) : [] }; },
+  filter: v => { S.lib.src = v; const p = here().p; if (!LIB_TABS.includes(p)) go("biblioteca"); if (v !== "tidal" && here().p === "catalogo") go("carpetas"); if (v === "tidal" && here().p === "carpetas") go("catalogo"); S.fly = []; }, setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; }, folder: (v, d) => { S.folder = { src: v, path: d.path ? JSON.parse(d.path) : [] }; },
 
   // playlists
-  plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
+  plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
   plmove: (v, d) => REORDER["playlist:" + d.id](+v, +v + +d.d), plremove: (v, d) => { S.fly = []; const p = playlist(d.id), [s] = p.songs.splice(+v, 1); p.n--; undoable(t("pl_removed_song", songOf(s).t), () => { p.songs.splice(+v, 0, s); p.n++; }); }, duplicate: v => { S.fly = []; const p = playlist(v), id = "p" + S.playlists.length, name = `${plName(p)} (${t("copy_lc")})`; S.playlists = [...S.playlists, { ...p, id, t: name, readOnly: false, from: null, songs: [...p.songs] }]; go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
   pickadd: v => { const list = S.form.picked || []; S.form.picked = list.includes(v) ? list.filter(x => x !== v) : [...list, v]; }, pladd: v => { const list = (S.form.picked || []).map(k => [k.split(":")[0], +k.split(":")[1]]); S.dialog = null; addToPlaylist(v, list); }, addqclear: () => { S.form.addq = ""; }, linkqclear: () => { S.form.linkq = ""; }, linksong: (v, d) => { const p = playlist(d.id), old = [...p.missing], [m] = p.missing.splice(+d.n, 1); p.songs.push([v.split(":")[0], +v.split(":")[1]]); p.n++; S.dialog = null; undoable(t("linked", m[0]), () => { p.missing = old; p.songs.pop(); p.n--; }); },
-  importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: /\./.test(v) ? v.replace(/\.\w+$/, "") : "Domingo" }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); }; later(260, run); }, updapply: v => { const p = playlist(v); p.songs.push(["marea", 4], ["paloma", 2]); p.n += 2; go("playlist", { id: v }); done("upd_done"); },
-  pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt" }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; done("queued_file", v); },
+  importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: /\./.test(v) ? v.replace(/\.\w+$/, "") : "Domingo" }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); }; later(260, run); }, updapply: v => { const p = playlist(v), old = p.songs, n = p.n, off = S.form.updkeep ? [] : UPDATE.gone, has = s => off.some(x => x[0] === s[0] && x[1] === s[1]); p.songs = [...old.filter(s => !has(s)), ...UPDATE.fresh]; p.n = n + UPDATE.fresh.length - off.length; go("playlist", { id: v }); undoable(t("upd_done"), () => { p.songs = old; p.n = n; }); },
+  pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt" }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; S.closed = false; done("queued_file", v); },
 
   // buscar
   clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, scope: v => { S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; go(v); },
@@ -60,7 +62,7 @@ Object.assign(ACT, {
   dlpause: () => { S.dlpaused = !S.dlpaused; }, dlstop: () => { const old = S.dl; S.dl = []; undoable(t("dl_stopped"), () => { S.dl = old; }); }, dlcancel: v => { const [x] = S.dl.splice(+v, 1); undoable(t("dl_cancelled"), () => S.dl.splice(+v, 0, x)); },
 
   // sonido
-  output: v => { const old = S.out; S.fly = S.fly.filter(x => x.k === "sonido"); if (v === "dc03" || v === old) return; S.out = v; undoable(t("playing_on", outName(output(v))), () => { S.out = old; }); }, outmode: (v, d) => { snd(d.id).mode = v; }, volmode: (v, d) => { snd(d.id).volmode = v; }, dsdmode: (v, d) => { snd(d.id).dsd = v; }, outpcm: (v, d) => { snd(d.id).pcm = !!v; done("next_song"); }, rgset: v => { S.set.rg = v; }, balcenter: v => { snd(v).bal = 0; }, bitperfect: () => { const undo = makeBitPerfect(); S.fly = S.fly.filter(x => x.k === "sonido"); undoable(t("bp_done"), undo); }, renameout: v => { const n = (S.form.outname ?? "").trim(); if (n) S.names[v] = n; else if (S.form.outname !== undefined) delete S.names[v]; S.dialog = null; done("saved"); }, forgetout: v => { S.forgotten.add(v); S.dialog = null; go("salidas"); undoable(t("forgotten", outName(output(v))), () => S.forgotten.delete(v)); },
+  output: v => { const old = S.out; S.fly = S.fly.filter(x => x.k === "sonido"); if (v === "dc03" || v === old) return; S.out = v; undoable(t("playing_on", outName(output(v))), () => { S.out = old; }); }, outmode: (v, d) => { snd(d.id).mode = v; }, volmode: (v, d) => { snd(d.id).volmode = v; }, dsdmode: (v, d) => { snd(d.id).dsd = v; }, outpcm: (v, d) => { snd(d.id).pcm = !!v; done("next_song"); }, rgset: v => { S.set.rg = v; }, balcenter: v => { snd(v).bal = 0; }, bitperfect: () => { const undo = makeBitPerfect(); S.fly = S.fly.filter(x => x.k === "sonido"); undoable(t("bp_done"), undo); }, renameout: v => { const n = (S.form.outname ?? "").trim(); if (n) S.names[v] = n; else if (S.form.outname !== undefined) delete S.names[v]; S.dialog = null; done("saved"); }, forgetout: v => { S.forgotten.add(v); S.dialog = null; go("salidas"); dropFromHistory(e => e.p === "salida" && e.id === v); undoable(t("forgotten", outName(output(v))), () => S.forgotten.delete(v)); },
   eqof: v => { if (v === S.out || v === "dc03") go("ecualizador"); else { ACT.output(v); go("ecualizador"); } }, eqtoggle: () => { const e = snd().eq; e.on = !e.on; }, eqkind: v => { const e = snd().eq; if (v !== "para" && e.kind !== v) { const base = [...PRESETS, ...(S.set.presets || [])].find(p => p[0] === e.preset); if (base) e.g = spread(base[1], v); else e.g = spread(spread(e.g, e.kind === "para" ? 10 : 10), v); } e.kind = v; }, preset: v => { S.fly = []; const e = snd().eq, p = [...PRESETS, ...(S.set.presets || [])].find(x => x[0] === v); if (e.kind === "para") e.kind = "10"; Object.assign(e, { preset: v, g: spread(p[1], e.kind), on: true }); }, presetsave: () => { const n = (S.form.presetname || "").trim(); if (!n) { S.form.bad = "presetname"; return; } S.set.presets = [...(S.set.presets || []).filter(p => p[0] !== n), [n, spread(snd().eq.g, 10)]]; snd().eq.preset = n; S.dialog = null; done("eq_saved", n); }, presetdelete: v => { S.fly = []; const old = S.set.presets; S.set.presets = old.filter(p => p[0] !== v); undoable(t("deleted"), () => { S.set.presets = old; }); }, preauto: () => { snd().eq.pre = null; }, bandadd: () => { snd().eq.para.push(["peak", 1000, 0, 1]); }, bandremove: v => { const e = snd().eq, [b] = e.para.splice(+v, 1); undoable(t("eq_band_removed"), () => e.para.splice(+v, 0, b)); }, bandtype: (v, d) => { S.fly = []; snd().eq.para[+d.i][0] = v; },
   autoeq: v => { const e = snd().eq; Object.assign(e, { kind: "para", on: true, preset: v + " (AutoEQ)", pre: null }); go("ecualizador"); done("eq_applied", v); }, autoeqclear: () => { S.form.autoeq = ""; },
 
@@ -69,7 +71,7 @@ Object.assign(ACT, {
 
   // fuentes
   tryconnect: (v, d) => { const f = S.form; f.error = f.bad = ""; f.works = false; const need = (id, k) => { f.bad = id; f.why = t(k); }; if (!(f.addr || "").trim()) return need("addr", "needs_address"); if (["subsonic", "jellyfin", "sftp"].includes(v) && !(f.user || "").trim()) return need("user", "needs_user"); f.busy = true; const mine = S.dialog; later(900, () => { if (S.dialog !== mine) return; f.busy = false; if (S.demo === "error" || /^(mala|bad|1234)$/i.test(f.pass || "")) { f.error = t(S.demo === "error" ? "err_no_answer" : "err_login"); if (S.demo !== "error") { f.bad = "pass"; f.why = t("err_login"); } } else if (d.test) f.works = true; else if (S.dialog.id) ACT.notedlg("reconnected"); else if (["subsonic", "jellyfin"].includes(v)) ACT.connect(v); else S.dialog = { k: v === "sftp" ? "huella-servidor" : "elegir-carpeta", kind: v }; }); },
-  connect: v => connectSource(v), removesource: v => { const old = S.sources, s = src(v); S.sources = old.filter(x => x.id !== v); if (S.lib.src === v) S.lib.src = "all"; go("fuentes"); undoable(t("source_removed", s.name), () => { S.sources = old; }); }, renamesource: v => { const s = src(v), n = (S.form.srcname ?? s.name).trim(); if (n) s.name = n; S.dialog = null; done("saved"); }, setsource: (v, d) => { S.fly = []; src(d.id)[d.k] = v; done("regrouping"); }, update: v => { S.fly = []; const s = src(v); s.busy = true; done("updating_x", s.name); later(2600, () => { s.busy = false; done("up_to_date", s.name); }); }, test: v => done(offline(v) ? "err_no_answer" : "works"),
+  connect: v => connectSource(v), removesource: v => { const old = S.sources, s = src(v); S.sources = old.filter(x => x.id !== v); if (S.lib.src === v) S.lib.src = "all"; if (S.search.scope === v) S.search.scope = "all"; go("fuentes"); dropFromHistory(e => e.p === "fuente" && e.id === v); undoable(t("source_removed", s.name), () => { S.sources = old; }); }, renamesource: v => { const s = src(v), n = (S.form.srcname ?? s.name).trim(); if (n) s.name = n; S.dialog = null; done("saved"); }, setsource: (v, d) => { S.fly = []; src(d.id)[d.k] = v; done("regrouping"); }, update: v => { S.fly = []; const s = src(v); s.busy = true; done("updating_x", s.name); later(2600, () => { s.busy = false; done("up_to_date", s.name); }); }, test: v => done(offline(v) ? "err_no_answer" : "works"),
 });
 
 const artistSongs = v => albumsBy(v).flatMap(a => a.tr.map((_, i) => [a.id, i]));
@@ -86,26 +88,38 @@ function addToPlaylist(id, songs) {
   if (!p.covers.length) p.covers = songs.slice(0, 4).map(s => s[0]);
   undoable(t("added_to", plName(p)), () => { p.songs = old; p.n -= songs.length; });
 }
+/** Una fuente recién conectada, con la dirección que se escribió. La primera de cada tipo es la de los datos; las demás, otra parecida. */
+function newSource(kind, at) {
+  const own = SOURCES.find(s => s.kind === kind && !S.sources.some(x => x.id === s.id)), used = S.sources.filter(s => !SOURCES.some(x => x.id === s.id)).length;
+  const [c, cd] = SPARE_COLORS[used % SPARE_COLORS.length], [x, y, r] = SPARE_SPOTS[used % SPARE_SPOTS.length];
+  const s = { ...(own || { id: kind + S.sources.length, kind, ...MORE_SOURCES[kind], c, cd, x, y, r }), organize: "tags", cover: "folder", user: "ana" };
+  if (at) s.at = at;
+  return s;
+}
 function connectSource(kind) {
+  const at = ["pc", "dropbox", "plex", "tidal"].includes(kind) ? "" : (S.form.addr || "").trim();
   S.dialog = null;
+  if (S.demo === "error" && kind === "dropbox" && !S.setup) { S.demo = "ok"; syncTools(); done("reconnected"); return; }
+  if (S.demo === "empty") { S.demo = "ok"; syncTools(); }
+  const s = newSource(kind, at);
+  S.sources = [...S.sources, s];
   if (S.setup) {
-    const wanted = { subsonic: "jellyfin", plex: "jellyfin", sftp: "smb", ftp: "smb", webdav: "smb" }[kind] || kind;
-    if (!S.wz.added.includes(wanted)) S.wz.added.push(wanted);
-    S.wz.scan[wanted] = .1;
-    const step = () => { S.wz.scan[wanted] += .18; if (S.wz.scan[wanted] >= 1) delete S.wz.scan[wanted]; else later(260, step); };
+    S.wz.scan[s.id] = .1;
+    const step = () => { S.wz.scan[s.id] += .18; if (S.wz.scan[s.id] >= 1) delete S.wz.scan[s.id]; else later(260, step); };
     later(260, step);
     return;
   }
-  if (S.demo === "error" && kind === "dropbox") { S.demo = "ok"; syncTools(); done("reconnected"); return; }
-  if (S.demo === "empty") { S.demo = "ok"; syncTools(); }
-  const free = S.sources.length - SOURCES.length, n = Math.max(0, free) % SPARE_COLORS.length, [c, cd] = SPARE_COLORS[n], [x, y, r] = SPARE_SPOTS[Math.max(0, free) % SPARE_SPOTS.length], id = kind + S.sources.length, extra = MORE_SOURCES[kind];
-  S.sources = [...S.sources, { id, kind, ...extra, c, cd, x, y, r, busy: true, organize: "tags", cover: "folder", user: "ana" }];
+  s.busy = true;
   go("fuentes");
-  done("source_added", extra.name);
-  later(3200, () => { const s = src(id); if (s) s.busy = false; });
+  done("source_added", s.name);
+  later(3200, () => { s.busy = false; });
 }
+/** Nimbeat recién instalado: sin fuentes, sin playlists y sin nada que retomar. */
+function firstRun() { Object.assign(S, { fresh: true, sources: [], playlists: S.playlists.filter(p => p.id === "liked").map(p => ({ ...p, n: 0, mix: [0, 0, 0], covers: [], songs: [] })), liked: new Set(), downloaded: new Set(), dl: [], now: null, queue: [], past: [], playing: false }); }
+function leaveSetup() { if (S.demo === "empty" && S.sources.length) { S.demo = "ok"; syncTools(); } go("inicio"); }
 function outside(names) {
   closeLayers();
+  S.closed = false;
   Object.assign(S, { outside: "C:\\Descargas\\" + names[0], now: { alb: "tren", i: 2 }, pos: 0, playing: true, player: "reproduciendo", dropping: false });
 }
 
@@ -124,6 +138,13 @@ function select(el, ev) {
   }
   if (ev.ctrlKey || ev.metaKey) S.sel.ids.has(key) ? S.sel.ids.delete(key) : S.sel.ids.add(key); else S.sel.ids = new Set([key]);
   S.sel.anchor = key;
+}
+/** Ctrl + A: toda la lista donde está el foco; si no está en ninguna, la de la pantalla. */
+function selectAll(from) {
+  const tiles = from.closest?.("[data-tile][data-scope]:not([data-scope=''])") || !from.closest?.("[data-row]") && $("#main [data-tile][data-scope]:not([data-scope=''])");
+  if (tiles) { const ids = sortedAlbums().map(a => a.id); S.sel = { scope: tiles.dataset.scope, ids: new Set(ids), anchor: ids[0] }; return; }
+  const row = from.closest?.("[data-row][data-ctx=song]") || $("#main [data-row][data-ctx=song]");
+  if (row) S.sel = { scope: row.dataset.scope, ids: new Set(LISTS[row.dataset.scope].songs.map((_, n) => String(n))), anchor: "0" };
 }
 function rowMenu(el, from, point) {
   const { ctx, id } = el.dataset;
@@ -239,7 +260,7 @@ function events() {
   });
   stage.addEventListener("contextmenu", ev => {
     ev.preventDefault();
-    if (S.shell) { if (ev.target.closest(".run,.tray")) { S.shell = "bandeja"; draw(); } return; }
+    if (S.shell) { if (ev.target.closest(".run,.tray")) { S.shell = S.closed ? S.shell : "bandeja"; draw(); } return; }
     const el = ev.target.closest("[data-ctx]");
     if (!el) return;
     const keyboard = !ev.clientX && !ev.clientY || ev.button !== 2 && ev.pointerType === "";
@@ -323,12 +344,25 @@ function keys(ev) {
   if (k === "Tab" && modal) { const box = S.fly.length ? $(`[data-fly="${S.fly.length - 1}"]`) : $(".dlg"), list = [...box.querySelectorAll("button,input,textarea,summary")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent); const n = list.indexOf(e); if (ev.shiftKey ? n <= 0 : n === list.length - 1) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus(); } return; }
   if (e?.matches(".pt") && k.startsWith("Arrow")) return doIt(() => { const i = +e.dataset.eq, q = snd().eq, b = eqBands(q)[i], up = { ArrowUp: .5, ArrowDown: -.5 }[k] || 0; if (up || q.kind === "para") moveBand(i, b[2] + up, up ? 0 : b[1] * (k === "ArrowRight" ? 1.06 : 1 / 1.06)); });
   if (ctrl && !modal && !S.setup) {
-    const map = { f: () => { closeLayers(); if (here().p !== "buscar") go("buscar"); draw(); $("#q")?.select(); }, ArrowRight: () => next(), ArrowLeft: () => previous(), ArrowUp: () => bumpVolume(5), ArrowDown: () => bumpVolume(-5), m: () => ACT.mute(), s: () => toggleShuffle(), p: () => { S.player = S.player ? null : "reproduciendo"; }, j: () => { if (S.player) ACT.panel("cola"); else S.dock = !S.dock; }, o: () => ACT.openfile(), 1: () => selectTab("inicio"), 2: () => selectTab("biblioteca"), 3: () => selectTab("buscar"), 4: () => selectTab("tu"), a: () => { const row = e.closest?.("[data-row][data-ctx=song]"); if (row) { S.sel = { scope: row.dataset.scope, ids: new Set(LISTS[row.dataset.scope].songs.map((_, n) => String(n))), anchor: "0" }; } } };
+    const map = { f: () => { closeLayers(); if (here().p !== "buscar") go("buscar"); draw(); $("#q")?.select(); }, ArrowRight: () => next(), ArrowLeft: () => previous(), ArrowUp: () => bumpVolume(5), ArrowDown: () => bumpVolume(-5), m: () => ACT.mute(), s: () => toggleShuffle(), p: () => { S.player = S.player ? null : "reproduciendo"; }, j: () => { if (S.player) ACT.panel("cola"); else S.dock = !S.dock; }, o: () => ACT.openfile(), 1: () => selectTab("inicio"), 2: () => selectTab("biblioteca"), 3: () => selectTab("buscar"), 4: () => selectTab("tu"), a: () => selectAll(e) };
     const f = map[k.length === 1 ? k.toLowerCase() : k];
     if (f && !(typing && ["a", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k))) return doIt(f);
   }
   if (ev.altKey && (k === "ArrowLeft" || k === "ArrowRight")) return doIt(() => k === "ArrowLeft" ? back() : ACT.forward());
+  // En un diálogo, Entrar en un campo es lo mismo que su botón principal. En un buscador, no.
+  if (k === "Enter" && S.dialog && !S.fly.length && e.matches("input:not([role=searchbox])")) { const ok = $(".dlg footer .btn[data-ok]:not(:disabled)"); if (ok) doIt(() => run(ok)); return; }
   if (typing) return;
+  const tile = e?.closest?.("[data-tile]"), grid = tile?.closest('[data-rove="grid"]');
+  if (grid && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k) && !ev.altKey && !ctrl) {
+    const to = nextTile(roveItems(grid), tile, k);
+    ev.preventDefault();
+    if (!to) return;
+    to.querySelector(".name").focus();
+    to.scrollIntoView({ block: "nearest" });
+    if (ev.shiftKey && to.dataset.scope) { if (S.sel.anchor === null) select(tile, {}); select(to, { shiftKey: true }); draw(); }
+    return;
+  }
+  if (ctrl && k === " ") { const it = e?.closest?.("[data-tile][data-scope]:not([data-scope=''])") || e?.closest?.("[data-row][data-ctx=song]"); if (it) doIt(() => select(it, { ctrlKey: true })); return; }
   const row = e?.closest?.("[data-row]");
   if (ev.altKey && row && (k === "ArrowUp" || k === "ArrowDown")) { const box = row.closest("[data-reorder]"); if (box) { const n = +row.dataset.key, to = n + (k === "ArrowUp" ? -1 : 1); doIt(() => REORDER[box.dataset.reorder](n, to)); document.querySelector(`#stage [data-scope="${CSS.escape(row.dataset.scope)}"][data-key="${to}"]`)?.focus(); } return; }
   if (e === row && row) {
