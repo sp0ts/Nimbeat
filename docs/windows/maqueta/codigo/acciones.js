@@ -7,7 +7,7 @@ const later = (ms, fn) => { const id = setTimeout(() => { fn(); draw(); }, ms); 
 const data = el => el?.dataset || {};
 
 Object.assign(ACT, {
-  none() {},
+  none() {}, browseup: () => { S.form.up = !S.form.up; },
   // navegación
   go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => { if (S.hist[S.at + 1]) { closeLayers(); S.at++; } },
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },

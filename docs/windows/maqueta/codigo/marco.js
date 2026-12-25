@@ -61,7 +61,7 @@ const sidebar = () => {
   const tab = tabOf(here()), [k, text] = statusLine(), lists = S.demo === "empty" ? [] : S.playlists;
   return `<div class="dest" data-rove="y">${TABS.map(([id, icon, label]) => `<button class="nv" ${act("tab", id)} ${tab === id && !S.player ? `aria-current="page"` : ""}>${ic(icon, 20)}<span>${t(label)}</span></button>`).join("")}</div>
 <div class="nvpl"><div class="nvh"><span>${t("playlists")}</span>${ib("plus", t("new_playlist"), "dialog", "playlist-nueva", { kind: "plain small", size: 15 })}</div>
-<div class="nvlist" data-scroll="nvlist" data-rove="y">${lists.length ? lists.map(p => `<button class="nvp" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}" ${here().id === p.id && !S.player ? `aria-current="page"` : ""}>${plArt(p, "mini")}<span class="cut">${esc(plName(p))}</span>${p.missing ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") : `<p class="hint">${t("pl_none_short")}</p>`}</div></div>
+<div class="nvlist" data-scroll="nvlist" data-rove="y">${lists.length ? lists.map(p => `<button class="nvp" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}" ${here().id === p.id && !S.player ? `aria-current="page"` : ""}>${plArt(p, "tiny")}<span class="cut">${esc(plName(p))}</span>${p.missing ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") : `<p class="hint">${t("pl_none_short")}</p>`}</div></div>
 <button class="nvs" ${act("go", "fuentes")} data-tip="${esc(text)}" aria-label="${esc(t("sources") + ": " + text)}"><i class="st ${k}"></i><span class="cut">${text}</span></button>`;
 };
 
@@ -74,7 +74,7 @@ function miniPlayer() {
   const c = cur(), p = snd();
   if (!c) return `<div class="mini idle"><button class="open" ${act("player", "nada-sonando")}><span class="cv likedart">${ic("note", 22)}</span><span class="tx"><b>${t("nothing_playing")}</b><span>${t("what_shall")}</span></span></button><div class="end">${chip()}</div></div>`;
   const loading = S.demo === "loading";
-  return `<div class="mini"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 12)}<span class="tx"><b>${esc(c.t)}</b><span>${loading ? t("buffering", src(playsFrom(c.a)).name) : esc(c.a.a)}</span></span></button>${likeButton(c.a.id, c.i)}
+  return `<div class="mini"><div class="nowp"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 12)}<span class="tx"><b>${esc(c.t)}</b><span>${loading ? t("buffering", src(playsFrom(c.a)).name) : esc(c.a.a)}</span></span></button>${likeButton(c.a.id, c.i)}</div>
 <div class="mid">${transport(17, 18)}<div class="seekrow num"><span data-pos></span>${seekBar(c.d)}<span data-left></span></div></div>
 <div class="end">${chip()}<span class="volw">${ib(p.muted || p.vol === 0 ? "mute" : "volume", t(p.muted ? "unmute" : "mute"), "mute", undefined, { kind: "plain", size: 18 })}${volumeBar()}</span><button class="ib plain volb" ${act("fly", "volumen")} aria-haspopup="dialog" aria-label="${esc(t("volume"))}">${ic(p.muted ? "mute" : "volume")}</button>${ib("queue", t(S.dock ? "queue_hide" : "queue_show"), "dock", undefined, { kind: "plain", on: S.dock })}</div><span class="miniprog" aria-hidden="true"><i></i></span></div>`;
 }

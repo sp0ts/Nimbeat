@@ -12,7 +12,7 @@ function t(key, ...args) {
 const count = (key, n) => t(key + (n === 1 ? "_1" : "_n"), n);
 
 const act = (a, v, more = "") => `data-a="${a}"${v !== undefined ? ` data-v="${esc(v)}"` : ""}${more ? " " + more : ""}`;
-const btn = (label, a, v, { kind = "", icon, more = "", tip } = {}) => `<button class="btn ${kind}" ${act(a, v, more)}${tip ? ` data-tip="${esc(tip)}"` : ""}>${icon ? ic(icon, 16) : ""}<span>${label}</span></button>`;
+const btn = (label, a, v, { kind = "", icon, more = "", tip } = {}) => `<button class="btn ${kind}" ${act(a, v, more)}${tip ? ` data-tip="${esc(tip)}" aria-label="${esc(tip)}"` : ""}>${icon ? ic(icon, 16) : ""}<span>${label}</span></button>`;
 const ib = (icon, label, a, v, { kind = "", more = "", size = 18, on } = {}) => `<button class="ib ${kind}" ${act(a, v, more)} aria-label="${esc(label)}"${on === undefined ? "" : ` aria-pressed="${on}"`}>${ic(icon, size)}</button>`;
 const link = (label, a, v, { icon, more = "" } = {}) => `<button class="link" ${act(a, v, more)}>${label}${icon ? ic(icon, 14) : ""}</button>`;
 const picker = (label, value, fly, more = "") => `<button class="pick" ${act("fly", fly, more)} aria-haspopup="menu" aria-label="${esc(label)}: ${esc(value)}"><span>${esc(value)}</span>${ic("down", 14)}</button>`;
@@ -86,7 +86,7 @@ function songTable(scope, songs, { kind = "pl", from, heads = false, drag = fals
     return `<div class="tr${on ? " on" : ""}${off ? " off" : ""}" role="row" data-row data-ctx="song" data-scope="${esc(scope)}" data-n="${n}" data-key="${n}" aria-selected="${selected(scope, n)}">
 ${kind === "alb" ? `<span class="c-n num" role="gridcell"><em>${on ? ic("wave", 16) : i + 1}</em>${ib("play", t("play_x", title), "playrow", undefined, { kind: "plain small", size: 14 })}</span>`
       : `<span class="c-cv" role="gridcell">${cv(a.id, 40)}${ib(on && S.playing ? "pause" : "play", t(on && S.playing ? "pause" : "play_x", title), "playrow", undefined, { kind: "over", size: 14 })}</span>`}
-<span class="c-t" role="gridcell"><b>${esc(title)}</b>${kind === "alb" ? off ? `<span>${t("no_copy_now")}</span>` : "" : `<button class="who" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>`}${extra[n] ? `<span class="note">${extra[n]}</span>` : ""}</span>
+<span class="c-t" role="gridcell"><b>${esc(title)}</b>${kind === "alb" ? off ? `<span>${t("no_copy_now")}</span>` : "" : `<span class="subl"><button class="who" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>${extra[n] ? `<span class="note num">${extra[n]}</span>` : ""}</span>`}</span>
 ${kind === "alb" ? `<span class="c-q num" role="gridcell">${unusual ? `<span class="odd">${dec(q)}</span>` : ""}${S.downloaded.has(a.id) ? `<i class="down" role="img" aria-label="${esc(t("downloaded"))}" data-tip="${esc(t("downloaded"))}">${ic("download", 14)}</i>` : ""}</span>`
       : `<span class="c-ar" role="gridcell"><button class="cell" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button></span><span class="c-al" role="gridcell"><button class="cell" ${act("go", "album", `data-id="${a.id}"`)}>${esc(a.t)}</button></span><span class="c-q num" role="gridcell">${quality(a)}</span><span class="c-s" role="gridcell">${srcDots(a.src)}</span>`}
 <span class="c-d num" role="gridcell">${mmss(d)}</span><span class="c-x" role="gridcell">${likeButton(a.id, i)}${ib("more", t("more_x", title), "ctx", undefined, { kind: "plain small", size: 16 })}</span>${drag ? `<span class="c-g" role="gridcell"><span class="grip" data-grip data-tip="${esc(t("drag_tip"))}">${ic("drag", 16)}</span></span>` : ""}</div>`;
@@ -98,7 +98,7 @@ ${kind === "alb" ? `<span class="c-q num" role="gridcell">${unusual ? `<span cla
 const albumTile = (a, { scope = "", sub, ctx = "album", go = "album" } = {}) => `<div class="tile" data-tile data-ctx="${ctx}" data-id="${a.id}" data-scope="${scope}" data-key="${a.id}" aria-selected="${selected(scope, a.id)}">
 <span class="cvw">${`<button class="cv" ${act("go", go, `data-id="${a.id}"`)} tabindex="-1" aria-hidden="true">${art(a.id)}</button>`}${seal(a)}${ib("play", t("play_x", a.t), "playalbum", a.id, { kind: "playover", size: 18 })}${scope ? ib("check", t("select_x", a.t), "pickone", undefined, { kind: "tick", size: 14, on: selected(scope, a.id) }) : ""}</span>
 <button class="name" ${act("go", go, `data-id="${a.id}"`)}>${esc(a.t)}</button><span class="sub">${sub ?? `<span class="cut">${esc(a.a)}</span>`}</span></div>`;
-const tileMeta = a => `<span class="cut">${esc(a.a)}</span><span class="meta num">${dec(a.q)}${a.src.length > 1 ? " · " + srcDots(a.src) : ""}</span>`;
+const tileMeta = a => `<span class="cut">${esc(a.a)}</span><span class="tmeta num">${dec(a.q)}${a.src.length > 1 ? " · " + srcDots(a.src) : ""}</span>`;
 const avatar = (artist, size) => { const [a, b] = albumsBy(artist); return `<span class="cv round" style="${size ? `width:${size}px;height:${size}px` : ""}">${art((a || CATALOG.find(c => c.a === artist) || ALBUMS[0]).id)}</span>`; };
 
 /** La nube de fuentes: un círculo por fuente, según sus canciones. Sin modos de mezcla, que WinUI no tiene: solo transparencia. */
@@ -108,6 +108,6 @@ function cloud(cls = "", { names = false, sources = S.sources, scan = "" } = {})
   return `<svg class="cloud ${cls}" viewBox="36 14 214 136" role="img" aria-label="${esc(t("cloud_x", say))}">${sources.map(s => {
     const c = isDark() ? s.cd : s.c, off = offline(s.id);
     const ring = scan === s.id ? `<circle class="scan" cx="${s.x}" cy="${s.y}" r="${s.r + 4}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * (s.r + 4) * .62).toFixed(1)} 999" transform="rotate(-90 ${s.x} ${s.y})"/>` : "";
-    return `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" ${off ? `fill="none" stroke="currentColor" opacity=".6" stroke-width="1.6" stroke-dasharray="5 5"` : `fill="${c}" fill-opacity="${isDark() ? .5 : .56}"`}/>${ring}`;
+    return `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" ${off ? `fill="none" stroke="currentColor" opacity=".6" stroke-width="1.6" stroke-dasharray="5 5"` : `fill="${c}" fill-opacity="${isDark() ? .42 : .52}"`}/>${ring}`;
   }).join("")}${names ? sources.filter(s => s.r >= 30).map(s => `<text x="${s.x + (s.id === "pc" ? 10 : s.id === "dropbox" ? -10 : 0)}" y="${s.y + (s.id === "nas" ? 12 : 0)}" text-anchor="middle">${esc(s.name)}</text>`).join("") : ""}</svg>`;
 }

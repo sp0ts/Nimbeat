@@ -41,7 +41,7 @@ PAGES.salida = { tab: "tu", html: ({ id = "q11" }) => {
   const state = away ? banner("neutral", "usb", t("not_connected"), t("applies_connect")) : !here ? banner("neutral", o.icon, t("connected"), t("applies_choose"), link(t("play_here"), "output", id)) : signalPath() ? pathBanner(signalPath()) : banner("neutral", "info", t("nothing_playing"), t("sound_nothing"));
   const parts = [state];
   if (canExclusive(o)) parts.push(helpSegment(t("mode"), [["excl", t("exclusive")], ["shared", t("shared")]], p.mode, "outmode", id, t(p.mode === "excl" ? "mode_excl" : "mode_shared")));
-  if (o.kind === "usb") parts.push(helpSegment(t("volume"), [["auto", t("automatic")], ["dac", t("vol_only_dac")], ["soft", t("software")]], p.volmode, "volmode", id, t("volmode_" + p.volmode)),
+  if (o.kind === "usb") parts.push(helpSegment(t("vol_control"), [["auto", t("automatic")], ["dac", t("vol_only_dac")], ["soft", t("software")]], p.volmode, "volmode", id, t("volmode_" + p.volmode)),
     helpSegment("DSD", [["dop", "DoP"], ["pcm", t("to_pcm")]], p.dsd, "dsdmode", id, t(p.mode === "shared" ? "dsd_shared" : "dsd_" + p.dsd)));
   if (o.kind === "bt") parts.push(banner("bad", "bt", t("bt_title"), t("bt_body")));
   if (o.kind === "dlna") parts.push(helpSegment(t("format"), [["", t("fmt_original")], ["1", t("fmt_pcm")]], p.pcm ? "1" : "", "outpcm", id, t("fmt_note")), group(t("how_here"), [row(t("accepts"), "FLAC, WAV, MP3, AAC · 24 bit / 192 kHz"), row(t("between_songs"), t("gapless_remote")), row(t("connection"), "192.168.1.31 · DLNA")]));

@@ -26,7 +26,7 @@ const nothingMatches = () => {
 /** La barra que reemplaza a los filtros mientras hay varias cosas elegidas. */
 const selectionBar = () => {
   const n = S.sel.ids.size;
-  return `<div class="selbar" role="toolbar" aria-label="${esc(t("selection"))}"><b>${count("selected", n)}</b>${btn(t("play"), "selplay", undefined, { icon: "play", kind: "small" })}${btn(t("play_next"), "selnext", undefined, { kind: "sec small", icon: "next" })}${btn(t("add_queue"), "selqueue", undefined, { kind: "sec small", icon: "queue" })}${btn(t("add_playlist"), "selplaylist", undefined, { kind: "sec small", icon: "plus" })}${btn(t("download"), "seldownload", undefined, { kind: "sec small", icon: "download" })}${ib("x", t("clear_selection"), "selclear", undefined, { kind: "plain", size: 16 })}</div>`;
+  return `<div class="selbar" role="toolbar" aria-label="${esc(t("selection"))}"><b>${count("selected", n)}</b>${btn(t("play"), "selplay", undefined, { icon: "play", kind: "small" })}${btn(t("play_next"), "selnext", undefined, { tip: t("play_next"), kind: "sec small", icon: "next" })}${btn(t("add_queue"), "selqueue", undefined, { tip: t("add_queue"), kind: "sec small", icon: "queue" })}${btn(t("add_playlist"), "selplaylist", undefined, { tip: t("add_playlist"), kind: "sec small", icon: "plus" })}${btn(t("download"), "seldownload", undefined, { tip: t("download"), kind: "sec small", icon: "download" })}${ib("x", t("clear_selection"), "selclear", undefined, { kind: "plain", size: 16 })}</div>`;
 };
 const selecting = () => S.sel.ids.size > 1;
 
@@ -101,7 +101,7 @@ function folders() {
 // ---------------------------------------------------------------- álbum y artista
 
 const playsFromText = a => `${srcDots(a.src)}<span>${t("plays_from", `<b>${esc(src(playsFrom(a)).name)}</b>`)} · <span class="num">${quality(a)}</span>${a.src.length > 1 ? " · " + count("copies", a.src.length) : ""}</span>${ic("chev", 14)}`;
-const playButtons = (play, shuffle, v, more = "") => `<div class="row acts"><span class="splitbtn">${btn(t("play"), play, v, { icon: "play" })}<button class="btn arrow" ${act("fly", "modos", `data-p='${JSON.stringify({ play, v })}'`)} aria-haspopup="menu" aria-label="${esc(t("more_play"))}">${ic("down", 14)}</button></span>${btn(t("shuffle"), shuffle, v, { icon: "shuffle", kind: "sec" })}${more}</div>`;
+const playButtons = (play, shuffle, v, more = "", wide = false) => `<div class="row acts"><span class="splitbtn">${btn(t("play"), play, v, { icon: "play" })}<button class="btn arrow" ${act("fly", "modos", `data-p='${JSON.stringify({ play, v })}'`)} aria-haspopup="menu" aria-label="${esc(t("more_play"))}">${ic("down", 14)}</button></span>${wide ? btn(t("shuffle"), shuffle, v, { icon: "shuffle", kind: "sec" }) : ib("shuffle", t("shuffle"), shuffle, v)}${more}</div>`;
 const megas = (a, i, scale = 1) => dec((a.d[i] * kbps(a) / 8000 * scale * (a.badge === "DSD" || a.badge === "MP3" ? 1 : .6)).toFixed(1)) + " MB";
 const copyCards = (a, i) => a.src.map((id, k) => {
   const off = offline(id) || signedOut(id), plays = playsFrom(a) === id, [fmt, q] = copyOf(a, k);
@@ -122,6 +122,6 @@ PAGES.album = { tab: "biblioteca", html: ({ id }) => {
 PAGES.artista = { tab: "biblioteca", html: ({ id }) => {
   if (S.demo === "loading") return page(`<div class="hero">${sk(168, 168, 84)}<div class="col grow">${sk("40%", 28)}${sk("25%", 14)}</div></div>${skGrid(6)}`);
   const list = albumsBy(id), songs = list.flatMap(a => a.tr.map((_, i) => [a.id, i])), guest = id === "Gustavo Cerati" ? [album("animal")] : id === "Marea Alta" ? [album("atlas")] : [];
-  return page(`<div class="hero">${avatar(id, 168)}<div class="tx"><h1>${esc(id)}</h1><p>${count("albums", list.length)} · ${count("songs", songs.length)}</p>${playButtons("playartist", "shuffleartist", id, ib("more", t("more_x", id), "ctxartist", id))}</div></div>
+  return page(`<div class="hero">${avatar(id, 168)}<div class="tx"><h1>${esc(id)}</h1><p>${count("albums", list.length)} · ${count("songs", songs.length)}</p>${playButtons("playartist", "shuffleartist", id, ib("more", t("more_x", id), "ctxartist", id), true)}</div></div>
 ${section(t("lib_albumes"))}<div class="tiles">${list.map(a => albumTile(a, { sub: `<span class="cut num">${a.y} · ${dec(a.q)}</span>` })).join("")}</div>${guest.length ? `${section(t("appears_on"))}<div class="tiles">${guest.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}${section(t("lib_canciones"))}${songTable("artist:" + id, songs, { from: { k: "artist", name: id } })}`);
 } };

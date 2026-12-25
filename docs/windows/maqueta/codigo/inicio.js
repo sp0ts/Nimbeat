@@ -1,6 +1,6 @@
 // Inicio, las vistas de «Ver todo» y el historial de escucha.
 
-const greeting = () => t("greeting_afternoon");
+const greeting = () => { const h = TOOL.frozen ? 21 : new Date().getHours(); return t(h < 12 ? "greeting_morning" : h < 19 ? "greeting_afternoon" : "greeting_evening"); };
 const nasBanner = () => banner("warn", "info", t("nas_off"), t("nas_off_body", 112, 1180), link(t("retry"), "retry"));
 const dropboxBanner = () => banner("bad", "cloud", t("sign_in_again_x", "Dropbox"), t("songs_paused", 1712), link(t("reconnect"), "dialog", "conectar-dropbox"));
 const addSource = () => btn(t("add_source"), "dialog", "agregar-fuente", { icon: "plus" });

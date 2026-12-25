@@ -68,7 +68,7 @@ const ALBUMS = [
   "Corona de papel|Rey de nada|Mudanza|Fiesta en casa ajena|Bajo perfil|Cuentas claras|El trono y la silla", [201, 217, 188, 232, 209, 195, 268]],
   ["nara", "Quinteto en azul", "Nara Quinteto", 1968, "DSD64", "DSF", "DSD", ["nas"], ["#1F4F8C", "#E8C15A"], "Jazz", 21, 9,
   "Azul de Nara|Contratiempo|Balada para dos vientos|Quinta esquina|Humo", [488, 392, 531, 447, 609]],
-  ["atlas", "Atlas de sonidos", "Varios artistas", 2017, "24/44.1", "FLAC", "HI-RES", ["dropbox", "tidal"], ["#C2452D", "#2E7F8A"], "Electrónica", 14, 95,
+  ["atlas", "Atlas de sonidos", "Varios artistas", 2017, "24/44.1", "FLAC", "HI-RES", ["dropbox", "tidal"], ["#C2452D", "#2E7F8A"], "Electrónica", 14, 195,
   "Norte|Meridiano|Isla flotante|Trópico|Fosa|Latitud cero|Polos|Deriva", [241, 266, 312, 223, 354, 287, 249, 301]],
   ["cobre", "Cobre", "Marea Alta", 2017, "24/44.1", "FLAC", "HI-RES", ["dropbox"], ["#B3623A", "#223A40"], "Indie", 44, 320,
   "Alambre|Cobre|Taller|Chispa|Turno de noche|Hilo a tierra|Pátina", [196, 238, 217, 203, 279, 254, 288]],
