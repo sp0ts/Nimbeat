@@ -19,17 +19,22 @@ function drawFlies() {
     return d.items ? `<div class="flyout menu" role="menu" data-fly="${i}" data-rove="y" aria-label="${esc(d.label || t("menu"))}">${d.head || ""}${d.items.filter(Boolean).map(it => menuItem(it, i)).join("")}</div>`
       : `<div class="flyout ${d.cls || ""}" role="dialog" data-fly="${i}" aria-label="${esc(d.label)}" style="width:${d.w}px">${d.html}</div>`;
   }).join("");
+  const inside = $("#fly").contains(document.activeElement);
   const changed = paint("#fly", html ? `<div class="flyback" data-a="closefly"></div>${html}` : "");
-  if (!html) return;
+  if (!html) { if (inside && !S.dialog) restoreFocus(S.flyFrom); return; }
   const W = $("#win").offsetWidth, H = $("#win").offsetHeight;
   S.fly.forEach((fl, i) => {
     const el = $(`[data-fly="${i}"]`), r = fl.r;
     el.style.maxHeight = "";
-    const h = el.offsetHeight, w = el.offsetWidth, below = H - r.y - r.h - 16, above = r.y - 52;
+    el.querySelectorAll("[data-more]").forEach(box => { box.style.maxHeight = ""; box.classList.remove("cutoff"); });
+    const full = el.offsetHeight, w = el.offsetWidth, below = H - r.y - r.h - 16, above = r.y - 52, up = r.w && !fl.deep && full > below && above > below;
+    el.style.maxHeight = (up ? above : r.w && !fl.deep ? below : H - 60) + "px";
+    fitPanels(el);
+    const h = el.offsetHeight;
     let x, y;
     if (fl.deep) { x = r.x + r.w + w + 8 < W ? r.x + r.w - 4 : r.x - w + 4; y = Math.min(r.y - 6, H - h - 8); }
     else if (!r.w) { x = r.x + w + 8 > W ? r.x - w : r.x; y = Math.min(r.y, H - h - 8); }
-    else { x = r.x + r.w / 2 > W / 2 ? r.x + r.w - w : r.x; const up = h > below && above > below; const max = up ? above : below; if (h > max) el.style.maxHeight = max + "px"; y = up ? r.y - Math.min(h, max) - 8 : r.y + r.h + 8; el.classList.toggle("up", up); }
+    else { x = r.x + r.w / 2 > W / 2 ? r.x + r.w - w : r.x; y = up ? r.y - h - 8 : r.y + r.h + 8; el.classList.toggle("up", up); }
     el.style.left = Math.max(8, Math.min(x, W - w - 8)) + "px";
     el.style.top = Math.max(8, y) + "px";
   });
@@ -42,7 +47,7 @@ function drawDialog() {
   if (!d) { paint("#over", ""); if (shownDialog) { shownDialog = ""; restoreFocus(S.dialogFrom); } return; }
   const cancel = d.cancel === undefined ? t("cancel") : d.cancel, own = S.dialog.id ? ` data-id="${esc(S.dialog.id)}"` : "";
   const button = (b, kind) => b ? `<button class="btn ${kind}" ${act(b[1], b[2], (typeof b[3] === "string" ? b[3] : "") + own)}${b[3] === true ? " disabled" : ""}><span>${b[0]}</span></button>` : "";
-  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg">${d.body}</div><footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok && [d.ok[0], d.ok[1], d.ok[2], d.ok[3] === true ? true : (d.ok[3] || "") + " data-ok"], d.danger ? "dangerb" : "")}</footer></div>`);
+  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg" data-more>${d.body}</div>${moreLine()}<footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok && [d.ok[0], d.ok[1], d.ok[2], d.ok[3] === true ? true : (d.ok[3] || "") + " data-ok"], d.danger ? "dangerb" : "")}</footer></div>`);
   if (shownDialog !== S.dialog.k) {
     shownDialog = S.dialog.k;
     const el = $(".dlg");

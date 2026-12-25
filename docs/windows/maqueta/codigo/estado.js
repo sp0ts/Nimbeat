@@ -19,9 +19,9 @@ const S = {
   following: new Set(["Gustavo Cerati"]), kept: new Set(), order: null,
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
   lyr: { offset: 0, state: "synced", from: "LRCLIB", marks: [] }, form: {}, fmt: new Set(["FLAC", "DSF", "DFF", "ALAC", "APE", "WavPack", "WAV", "AIFF", "MP3", "AAC", "Ogg", "Opus"]),
-  set: { cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "10", dacopen: false, dsdproc: "native",
+  set: { cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",
     artists: "album", onopen: "all", dup: "merge", mqa: true, images: true, noimage: "last", fanart: "", history: true,
-    cache: "5", dlq: "max", metered: true, lrclib: true, lyrtidal: true, lyrsize: "normal", filter: "linear", autostart: false, starttray: true, closetray: "tray", mediakeys: true,
+    cache: "5", dlq: "max", metered: true, lrclib: true, lyrtidal: true, lyrsize: "normal", autostart: false, starttray: true, closetray: "tray", mediakeys: true,
     tquality: "hires", tfollow: "artist", townd: "mine", update: true },
 };
 

@@ -81,7 +81,7 @@ const sidebar = () => {
   return `<div class="dest" data-rove="y">${TABS.map(([id, icon, label]) => `<button class="nv" ${act("tab", id)} ${tab === id && !S.player ? `aria-current="page"` : ""}>${ic(icon, 20)}<span>${t(label)}</span></button>`).join("")}</div>
 <div class="nvpl"><div class="nvh"><span>${t("playlists")}</span>${ib("plus", t("new_playlist"), "dialog", "playlist-nueva", { kind: "plain small", size: 15 })}</div>
 <div class="nvlist" data-scroll="nvlist" data-rove="y">${lists.length ? lists.map(p => `<button class="nvp" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}" ${here().id === p.id && !S.player ? `aria-current="page"` : ""}>${plArt(p, "tiny")}<span class="cut">${esc(plName(p))}</span>${p.missing ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") : `<p class="hint">${t("pl_none_short")}</p>`}</div></div>
-<button class="nvs" ${act("go", "fuentes")} data-tip="${esc(text)}" aria-label="${esc(t("sources") + ": " + text)}"><i class="st ${k}"></i><span class="cut">${text}</span></button>`;
+<button class="nvs" ${act("go", "fuentes")} data-tip="${esc(text)}" aria-label="${esc(t("sources") + ": " + text)}"><i class="st ${k}"></i><span class="cut">${k === "none" ? t("src_none_short") : text}</span></button>`;
 };
 
 const chip = (cls = "") => { const p = signalPath(), o = output(); return `<button class="chip ${cls}" ${act("fly", "sonido")} aria-haspopup="dialog" aria-label="${esc(t("sound_chip", outName(o), p ? p.title : t("nothing_playing")))}">${ic(o.icon, 16)}<span class="cut">${esc(cls ? outName(o) : outShort(o))}</span>${levelDot(p ? p.level : "off")}</button>`; };
@@ -151,6 +151,7 @@ function draw() {
   paint("#pane", S.setup ? "" : sidebar());
   const key = JSON.stringify(plainEntry(e)) + S.at;
   const changed = paint("#main", S.setup ? "" : PAGES[e.p].html(e));
+  if (key !== shownPage && changed && document.activeElement === document.body) $("#main .scr")?.focus({ preventScroll: true });   // el teclado sigue en la pantalla nueva
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
   shownPage = key;
   paint("#dock", S.dock && c && !S.setup ? queuePanel(true) : "");
@@ -171,6 +172,7 @@ function draw() {
   paint("#shell", S.shell ? shellView() : "");
   win.hidden = !!S.shell;
   $("#shell").hidden = !S.shell;
+  fitPanels();
   rove();
   tick();
   afterDraw();
@@ -219,6 +221,34 @@ function nextTile(items, from, k) {
   const top = k === "ArrowDown" ? Math.min(...rows.map(([, b]) => b.top)) : Math.max(...rows.map(([, b]) => b.top));
   return rows.filter(([, b]) => Math.abs(b.top - top) < 4).sort((x, y) => Math.abs(x[1].left - r.left) - Math.abs(y[1].left - r.left))[0][0];
 }
+
+/**
+ * Un panel que no cabe termina en una fila entera, nunca a mitad de una línea, y muestra la flecha de `moreLine`. En la app es
+ * lo mismo: el alto del ScrollViewer se ajusta a la última fila completa cuando cambia el tamaño.
+ */
+function fitPanels(root = $("#stage")) {
+  root.querySelectorAll("[data-more]").forEach(box => {
+    if (root.id === "stage" && box.closest(".flyout")) return;   // los que flotan se ajustan al ubicarlos
+    box.style.maxHeight = "";
+    box.classList.remove("cutoff");
+    if (box.scrollHeight - box.clientHeight > 4) {
+      box.classList.add("cutoff");   // guarda el lugar de la flecha
+      const z = scale(), top = box.getBoundingClientRect().top - box.scrollTop * z, room = box.clientHeight, pieces = [];
+      const add = r => { if (r.height) pieces.push([(r.top - top) / z, (r.bottom - top) / z]); };
+      box.querySelectorAll(".srow,.opt,.kind,.copy,.banner,.btn,.tabs,.choice,.erow,.pickrow,.field,.out,.theme,.card,summary,li,.check,dl > div").forEach(e => add(e.getBoundingClientRect()));
+      box.querySelectorAll(".glab").forEach(e => { const r = e.getBoundingClientRect(), after = e.nextElementSibling?.getBoundingClientRect(); if (after) add({ height: 1, top: r.top, bottom: after.top + 24 * z }); });   // un título no queda solo al final
+      const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), range = document.createRange();
+      while (walk.nextNode()) if (walk.currentNode.data.trim()) { range.selectNodeContents(walk.currentNode); [...range.getClientRects()].forEach(add); }
+      const small = pieces.filter(([a, b]) => b - a < room * .6);
+      let end = room;
+      for (let cut; (cut = small.filter(([a, b]) => a < end - 1 && b > end - 1).sort((x, y) => x[0] - y[0])[0]);) end = cut[0];
+      const last = Math.max(0, ...small.map(([, b]) => b).filter(b => b <= end + 1));
+      if (last > room * .45) box.style.maxHeight = Math.min(room, last + 3) + "px";
+    }
+    showMore(box);
+  });
+}
+const showMore = box => box.classList.toggle("hasmore", box.scrollHeight - box.clientHeight - box.scrollTop > 6);
 
 function notify(m, undo) {
   S.snack = { m, undo };

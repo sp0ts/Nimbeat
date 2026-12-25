@@ -1,20 +1,20 @@
 // Sonido: el panel rápido, las salidas, la página de cada una y el ecualizador.
 
 const kindOf = o => t("out_" + o.kind);
-const outNow = o => { const p = snd(o.id); return o.kind === "usb" ? `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}` : o.kind === "bt" ? `${kindOf(o)} · ${t("lossy_lc")}` : o.kind === "dlna" ? `DLNA · ${t("on_network")}` : `${o.device} · ${t(p.mode === "excl" ? "exclusive" : "shared")}`; };
+const outNow = o => { const p = snd(o.id); return o.kind === "usb" ? `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}` : o.kind === "bt" ? `${kindOf(o)} · ${t("lossy_lc")}` : o.kind === "dlna" ? `DLNA · ${t("on_network")}` : `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}`; };
 const canExclusive = o => ["usb", "jack", "spk"].includes(o.kind);
 const eqSummary = (id = S.out) => { const e = snd(id).eq; return `${t(e.on ? "on" : "off")} · ${presetName(e)}`; };
 const presetName = e => { const n = e.preset; return ["flat", "warm", "bass", "vocal", "treble"].includes(n) ? t("eq_" + n) : n === "*" ? t("eq_custom") : n; };
 
+/** El panel rápido: el volumen queda siempre a la vista, abajo; lo demás se desplaza si no cabe. */
 FLY.sonido = () => {
   const p = signalPath(), o = output(), s = snd(), list = OUTPUTS.filter(x => x.kind !== "dlna"), net = OUTPUTS.filter(x => x.kind === "dlna");
-  const option = x => `<button class="opt" role="radio" aria-checked="${S.out === x.id}" ${act("output", x.id)}>${ic(x.icon, 20)}<span class="tx"><b>${esc(outName(x))}</b><span>${outNow(x)}</span></span><i class="radio"></i></button>`;
-  return { w: 380, cls: "soundfly", label: t("sound"), html: `<div class="flyhead"><h2>${t("sound")}</h2>${link(t("sound_all"), "go", "salidas", { icon: "chev" })}</div><div class="scroll" data-scroll="sound">
-${p ? `${pathBanner(p, true)}${p.level === "ok" ? link(t("see_path"), "path", undefined, { icon: "chev" }) : `${bitPerfectButton(p)}`}` : `<p class="hint">${t("sound_nothing")}</p>`}
-<div role="radiogroup" aria-label="${esc(t("output"))}" data-rove="y"><h3 class="glab">${t("this_pc")}</h3>${list.map(option).join("")}<h3 class="glab">${t("on_network")}</h3>${S.demo === "error" ? `<p class="hint">${t("net_none")}</p>` : net.map(option).join("")}</div>
+  const option = x => `<button class="opt" role="radio" aria-checked="${S.out === x.id}" ${act("output", x.id)}>${ic(x.icon, 20)}<span class="tx"><b class="cut">${esc(outName(x))}</b><span class="cut">${outNow(x)}</span></span></button>`;
+  return { w: 440, cls: "soundfly", label: t("sound"), html: `<div class="flyhead"><h2>${t("sound")}</h2>${link(t("sound_all"), "go", "salidas", { icon: "chev" })}</div><div class="scroll" data-scroll="sound" data-more>
+${p ? `${pathBanner(p, true, link(t("path"), "path", undefined, { icon: "chev", more: `aria-label="${esc(t("see_path"))}"` }))}${bitPerfectButton(p)}` : `<p class="hint">${t("sound_nothing")}</p>`}
+<div role="radiogroup" aria-label="${esc(t("output"))}" data-rove="xy"><h3 class="glab">${t("output")}</h3><div class="optg">${[...list, ...(S.demo === "error" ? [] : net)].map(option).join("")}</div></div>${S.demo === "error" ? `<p class="hint">${t("net_none")}</p>` : ""}
 ${canExclusive(o) ? `<h3 class="glab">${t("mode")}</h3>${segment(t("mode"), [["excl", t("exclusive")], ["shared", t("shared")]], s.mode, "outmode", `data-id="${o.id}"`)}<p class="hint">${t(s.mode === "excl" ? "mode_excl_short" : "mode_shared_short")}</p>` : ""}
-<h3 class="glab">${t("volume")}</h3>${volumeRow(o)}
-<div class="srow sw" ${act("rowtoggle")}>${rowText(t("equalizer"), presetName(s.eq))}${ib("edit", t("eq_open"), "go", "ecualizador", { kind: "plain small", size: 16 })}${toggle(s.eq.on, "eqtoggle", undefined, t("equalizer"))}</div>${rowPick("Crossfeed", t("xf_note"), "xf")}</div>` };
+<div class="flyrows"><div class="srow sw" ${act("rowtoggle")}>${rowText(t("equalizer"), presetName(s.eq))}${ib("edit", t("eq_open"), "go", "ecualizador", { kind: "plain small", size: 16 })}${toggle(s.eq.on, "eqtoggle", undefined, t("equalizer"))}</div>${rowPick("Crossfeed", t("xf_note"), "xf")}</div></div>${moreLine()}<div class="flyfoot"><h3 class="glab">${t("volume")}</h3>${volumeRow(o)}</div>` };
 };
 FLY.volumen = () => ({ w: 280, cls: "volfly", label: t("volume"), html: `<div class="volcol"><b>${esc(outName(output()))}</b>${volumeRow(output())}</div>` });
 const volumeRow = o => {

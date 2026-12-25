@@ -7,7 +7,7 @@ const later = (ms, fn) => { const id = setTimeout(() => { fn(); draw(); }, ms); 
 const data = el => el?.dataset || {};
 
 Object.assign(ACT, {
-  none() {}, browseup: () => { S.form.up = !S.form.up; },
+  none() {}, more: (v, d, el) => { const box = el.closest(".moreline").previousElementSibling; box.scrollBy({ top: box.clientHeight * .8, behavior: calm() ? "auto" : "smooth" }); }, browseup: () => { S.form.up = !S.form.up; },
   // navegación
   go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => moveTo(S.at + 1),
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
@@ -54,7 +54,7 @@ Object.assign(ACT, {
   pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt" }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; S.closed = false; done("queued_file", v); },
 
   // buscar
-  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, scope: v => { S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; go(v); },
+  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, scope: v => { S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; if (v === "ajustes-avanzado") S.advopen = true; if (v.startsWith("dlg:")) { go("tu"); S.dialog = { k: v.slice(4) }; } else go(v); },
   keep: v => { S.fly = []; const on = S.kept.has(v); on ? S.kept.delete(v) : S.kept.add(v); undoable(t(on ? "td_removed" : "td_added"), () => { on ? S.kept.add(v) : S.kept.delete(v); }); }, follow: v => { const on = S.following.has(v); on ? S.following.delete(v) : S.following.add(v); undoable(t(on ? "td_unfollowed" : "td_followed", v), () => { on ? S.following.add(v) : S.following.delete(v); }); },
 
   // ajustes
@@ -263,9 +263,11 @@ function events() {
     if (S.shell) { if (ev.target.closest(".run,.tray")) { S.shell = S.closed ? S.shell : "bandeja"; draw(); } return; }
     const el = ev.target.closest("[data-ctx]");
     if (!el) return;
-    const keyboard = !ev.clientX && !ev.clientY || ev.button !== 2 && ev.pointerType === "";
+    const keyboard = menuKey || !ev.clientX && !ev.clientY;
+    menuKey = false;
     rowMenu(el, keyboard ? (el.matches("[data-row]") ? el.querySelector("b") || el : el) : null, keyboard ? null : { x: ev.clientX, y: ev.clientY });
-    if (keyboard && S.fly[0]) S.flyFrom = { part: el.closest("[data-part]").id, ...focusKey(el) };
+    const back = el.matches("[data-row],button") ? el : el.contains(document.activeElement) ? document.activeElement : el.querySelector(".name,button");
+    if (S.fly[0] && back) S.flyFrom = { part: el.closest("[data-part]").id, ...focusKey(back) };   // el foco vuelve aquí al cerrar el menú o lo que abra
     draw();
   });
   stage.addEventListener("input", ev => {
@@ -294,6 +296,7 @@ function events() {
   addEventListener("mouseup", ev => { if (ev.button === 3) { ev.preventDefault(); back(); draw(); } if (ev.button === 4) { ACT.forward(); draw(); } });
   stage.addEventListener("wheel", ev => { if (ev.target.closest("#lyrics") && !S.lyrfree) { S.lyrfree = true; draw(); } }, { passive: true });
   stage.addEventListener("focusin", ev => { const box = ev.target.closest("[data-rove]"); if (box) { const items = roveItems(box), item = items.find(e => e === ev.target || e.contains(ev.target)); if (item) setActive(items, item); } });
+  stage.addEventListener("scroll", ev => { if (ev.target.matches?.("[data-more]")) showMore(ev.target); }, true);
   dropEvents(stage);
   tooltips(stage);
 }
@@ -334,7 +337,9 @@ function tooltips(stage) {
   stage.addEventListener("pointerleave", hide);
 }
 
+let menuKey = false;   // el menú se pidió con Mayús + F10 o con la tecla de menú
 function keys(ev) {
+  menuKey = ev.key === "ContextMenu" || ev.key === "F10" && ev.shiftKey;
   const e = document.activeElement, typing = e?.matches("input[type=text],input[type=password],textarea"), stage = $("#stage"), inside = e === document.body || stage.contains(e), k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
   if (!inside) return;
   const doIt = f => { ev.preventDefault(); f(); draw(); };

@@ -139,10 +139,11 @@ function boot() {
   document.addEventListener("keydown", ev => { if (TOOL.index && ev.key === "Escape") { TOOL.index = false; drawBar(); ev.stopImmediatePropagation(); } }, true);
   document.addEventListener("keydown", keys);
   events();
-  addEventListener("resize", () => { fit(); if (S.fly.length) draw(); });
+  addEventListener("resize", () => { fit(); draw(); });
   addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id !== TOOL.now && FLAT.some(x => x[0] === id)) show(id); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => draw());
   fit();
   show(FLAT.some(x => x[0] === location.hash.slice(1)) ? location.hash.slice(1) : "inicio");
+  document.fonts?.ready.then(() => draw());   // las medidas cambian al llegar la letra
   if (!TOOL.frozen) setInterval(clock, 1000);
 }

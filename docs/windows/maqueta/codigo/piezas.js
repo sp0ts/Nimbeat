@@ -5,7 +5,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 function t(key, ...args) {
   const pair = TX[key];
   if (!pair) { console.error("Falta el texto " + key); return key; }
-  const text = pair[S.lang === "en" ? 1 : 0].replace(/\{(\d)\}/g, (_, i) => typeof args[i] === "number" ? num(args[i]) : args[i] ?? "").replace(/(\d) (?=(kHz|Hz|bit|kbps|MB|GB|dB|min|ms|%)(?![\wÀ-ÿ]))/g, "$1\u00a0");   // el número y su unidad van juntos
+  const text = pair[S.lang === "en" ? 1 : 0].replace(/\{(\d)\}/g, (_, i) => typeof args[i] === "number" ? num(args[i]) : args[i] ?? "").replace(/(\d) (?=(kHz|Hz|bit|kbps|MB|GB|dB|min|ms|%)(?![\wÀ-ÿ]))/g, "$1\u00a0").replace(/(\S)»/g, "$1\u202f»");   // el número y su unidad van juntos; en Hanken Grotesk, » se monta sobre la última letra sin un espacio fino
   return S.lang === "zz" ? "⟦" + text.replace(/[⟦⟧]/g, "") + "⟧" : text;
 }
 /** `count("songs", 3)` usa songs_1 o songs_n. */
@@ -33,6 +33,9 @@ const sk = (w, h, r = 8, cls = "") => `<span class="sk ${cls}" style="width:${ty
 const skRows = n => `<div class="skrows" aria-label="${esc(t("loading"))}" role="status">${Array.from({ length: n }, (_, i) => `<div class="skrow">${sk(40, 40)}<span>${sk(38 + (i * 17) % 30 + "%", 12)}${sk(22 + (i * 11) % 18 + "%", 10)}</span>${sk(48, 10)}</div>`).join("")}</div>`;
 const skGrid = n => `<div class="tiles" aria-label="${esc(t("loading"))}" role="status">${`<div class="tile">${sk("100%", 0, 14, "square")}${sk("72%", 12)}${sk("48%", 10)}</div>`.repeat(n)}</div>`;
 
+/** Va después de algo que se desplaza: aparece si queda contenido abajo. */
+const moreLine = () => `<div class="moreline"><button class="moreb" ${act("more")} aria-label="${esc(t("see_more"))}">${ic("down", 15)}</button></div>`;
+
 const head = (title, sub = "", right = "", back = "") => `<header class="head">${back}<div class="tx"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div><div class="right">${right}</div></header>`;
 const section = (title, right = "") => `<div class="sect"><h2>${title}</h2>${right}</div>`;
 const tabs = (label, items, value, a, more = "") => `<div class="tabs" role="tablist" aria-label="${esc(label)}" data-rove="x">${items.map(([v, text]) => `<button role="tab" aria-selected="${v === value}" ${act(a, v, more)}>${text}</button>`).join("")}</div>`;
@@ -55,8 +58,8 @@ const rowPick = (title, sub, key, { info = "", icon = "" } = {}) => row(title, s
 
 /** Las opciones con lista: nombre, explicación de cada valor y dónde se guarda. */
 const CHOICES = {
-  copy: ["best", "device"], rg: ["off", "track", "album", "auto"], untagged: ["0", "3", "6"], call: ["resume", "pause", "keep"], longpause: ["5", "10", "30", "never"], artists: ["album", "track"], onopen: ["all", "last"], dup: ["merge", "all"],
-  noimage: ["last", "two", "four"], cache: ["1", "2", "5", "10", "25"], dlq: ["max", "mid", "low"], lyrsize: ["normal", "large"], filter: ["linear", "minimum"], closetray: ["tray", "quit"], dsdproc: ["native", "pcm"],
+  copy: ["best", "device"], rg: ["off", "track", "album", "auto"], untagged: ["0", "3", "6", "9"], call: ["resume", "pause", "keep"], longpause: ["5", "15", "30", "never"], artists: ["album", "track"], onopen: ["all", "last"], dup: ["merge", "all"],
+  noimage: ["last", "two", "four"], cache: ["1", "2", "5", "10", "25"], dlq: ["max", "mid", "low"], lyrsize: ["normal", "large"], closetray: ["tray", "quit"], dsdproc: ["native", "pcm"],
   tquality: ["hires", "cd", "aac"], tfollow: ["artist", "albums"], townd: ["mine", "tidal"], xf: [0, 1, 2, 3], theme: ["system", "light", "dark"], lang: ["es", "en"],
 };
 const choiceGet = key => key === "theme" ? S.theme : key === "lang" ? S.lang : key === "xf" ? snd().xf : S.set[key];

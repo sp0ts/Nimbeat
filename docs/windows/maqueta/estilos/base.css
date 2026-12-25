@@ -137,7 +137,7 @@ button.card:hover { background: var(--hover); }
 .group > * + * { border-top: 1px solid var(--line); }
 .group.pad { padding: 10px 16px 14px; }
 .group.pad > * + * { border: 0; }
-:is(.foot, .field) + .group { margin-top: 14px; }
+:is(.foot, .field) + :is(.group, .banner, .skrows) { margin-top: 14px; }
 .srow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 9px 16px; }
 .srow.go, .srow.sw { transition: background .15s; }
 .srow.go:hover, .srow.sw:hover { background: var(--chip); }
