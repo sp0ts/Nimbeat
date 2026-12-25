@@ -28,8 +28,8 @@ internal class SoundGate(private val out: Out) {
     var paused by mutableStateOf(false)
     /** Callada hasta [release]. */
     var held = true; private set
-    /** La salida abierta ya tiene su volumen. */
-    var agreed = false; private set
+    /** La salida abierta ya tiene su volumen (sin salida abierta no falta nada: [arm] lo borra en cada apertura). */
+    var agreed = true; private set
 
     private var connection = 0
     private var wanted: Double? = null   // dB pedidos al DAC; null: el volumen no lo lleva el DAC
