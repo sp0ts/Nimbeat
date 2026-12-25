@@ -38,7 +38,7 @@ Con el ajuste de seguir después de una interrupción encendido (viene así).
 
 1. Con música sonando, pide que te llamen. Se pausa, y al colgar sigue sola al mismo volumen.
 2. Otra vez, pero durante la llamada toca Reproducir en Nimbeat. Lo esperado es que siga en pausa y diga «Android no deja reproducir ahora». Al colgar sigue sola y el aviso se quita.
-3. Otra vez, pero durante la llamada pausa desde los audífonos. Al colgar se queda en pausa.
+3. Pon la música en pausa y pide que te llamen. Al colgar se queda en pausa.
 4. **Detén** Nimbeat, espera a que la llamada esté en curso y empieza una canción: queda en pausa con el mismo aviso. En este caso Android no le avisa a Nimbeat cuando termina la llamada: toca Reproducir al colgar.
 5. Con Nimbeat en pausa, reproduce un video en otra app y después elige otra canción en Nimbeat. El video se detiene y la canción empieza.
 

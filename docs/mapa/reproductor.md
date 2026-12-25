@@ -11,7 +11,7 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Poner una cola | `Player.kt` | `setQueue` | 621-641 |
 | Reproducir a continuación y agregar a la cola | `Player.kt` | `playNext`, `addToQueue` | 770-774, 777-785 |
 | Editar la cola mientras suena | `Player.kt` | `editQueue`, `relinkNext` | 819-838, 841-860 |
-| Pasar a otra canción | `Player.kt` | `playIndex`, `next`, `previous`, `nextOf` | 871-879, 939-941, 966-969, 920 |
+| Pasar a otra canción | `Player.kt` | `playIndex`, `startInTurn`, `startAt`, `next`, `previous`, `nextOf` | 871-879, 885-889, 892-917, 939-941, 966-969, 920 |
 | Reproducir, pausar y saltar a un punto | `Player.kt` | `togglePause`, `play`, `pause`, `seek` | 971, 974-988, 1014-1020, 1074-1095 |
 | Repetir y aleatorio | `Player.kt` | `cycleRepeat`, `toggleShuffle` | 943-947, 949-964 |
 | Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1097-1111, 2823-2835 |
@@ -95,6 +95,6 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 
 - Los botones de la app, la notificación, el auto y el widget terminan en las mismas funciones de `Player`: el cambio se hace ahí, una sola vez.
 - La reproducción sin pausas depende de `queueNext`, `editQueue` y `relinkNext`: después de tocarlas, prueba un disco sin pausas en el teléfono.
-- La única forma de que salga música es `letSound` (D-288): quitar la pausa con `setPausedState` no la suelta. Un camino de arranque nuevo pasa por `began`. Mientras `letSound` espera al DAC se ve reproduciendo (`paused` en falso y `SoundGate.held` en verdadero); una pausa o un Detener de mientras tanto mandan.
+- La única forma de que salga música es `letSound` (D-288): quitar la pausa con `setPausedState` no la suelta. Un camino de arranque nuevo pasa por `began`. Mientras `letSound` espera al DAC se ve reproduciendo (`paused` en falso y `SoundGate.held` en verdadero); una pausa o un Detener de mientras tanto mandan. La última orden de la persona está en `halted`: un inicio que ella pide pasa por `startInTurn`, que la borra al tocar y no cuando llega su turno; lo que reabre solo no la toca, y `began` la respeta.
 - En exclusivo, el DAC tiene que volver a Android al terminar: no quites las llamadas a `releaseDac`.
 - **Cómo comprobarlo:** `SoundGateTest.kt` y `PlayerStartTest.kt` (arranque, volumen y foco, con un motor de mentira), `EqTest.kt`, `BtPlanTest.kt`, `DirectProbeRunnerTest.kt`, `AutoBrowserTest.kt` y `WidgetsTest.kt`. El sonido, el DAC, el Bluetooth y el auto solo se comprueban en tus dispositivos.
