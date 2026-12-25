@@ -82,7 +82,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Ruta de navegación | `BreadcrumbBar` | – |
 | Información al pasar el mouse | `ToolTipService` | `Controls.Bare` |
 | Explicación tras el botón «i» | `Flyout` o `TeachingTip` | – |
-| Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting` | – |
+| Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting`. Si ahí hay un panel o un diálogo abierto, se corre al lado libre o sube bajo la barra de título, `placeSnack`. Va en un `Popup` para quedar encima de los que flotan | – |
 | Avisos de color | `Border` propio o `InfoBar` con recursos | `PlayingPage.PathView` |
 | Buscador de la barra de título, con lo reciente o los primeros resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo; `AutoSuggestBox` solo da una lista simple. `Enter` abre la página con todos los resultados. El foco que vuelve al redibujar no lo despliega | – |
 | Curva del ecualizador, con los presets en una lista al lado | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control cuyo `AutomationPeer` implementa `IRangeValueProvider`. Los presets, `ListView` | – |
@@ -90,7 +90,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Buscar, editar y sincronizar letras: ocupan el panel derecho de Reproduciendo, con la portada y el reproductor a la vista | El mismo `Grid`, con otro contenido en esa columna; `TextBox` de varias líneas para editar | – |
 | Artistas: lista y, al lado, la discografía del elegido | `Grid` de dos columnas con dos listas virtualizadas | – |
 | Ajustes: secciones y buscador a la izquierda, detalle a la derecha con un ancho de lectura de 940 px | `Grid` de dos columnas; no hace falta otro `NavigationView` dentro del primero | – |
-| Panel Sonando de 300 o 340 px | `SplitView` con `PanePlacement = Right`: `Inline`, y `Overlay` bajo 1100 px | – |
+| Panel Sonando de 300 o 340 px | `SplitView` con `PanePlacement = Right`: `Inline`, y `Overlay` bajo 1100 px. En `Overlay` toma el foco al abrirse, y se cierra con `Esc`, con un clic afuera (que no hace nada más) o al ir a otra pantalla; `PaneClosing` devuelve el foco | – |
 | Barra de estado: fuentes y lo elegido a la izquierda; lo que suena, con sus seis pasos, a la derecha | `Grid` propio con dos `Button` | – |
 
 ## Movimiento

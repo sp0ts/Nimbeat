@@ -110,6 +110,8 @@
 /* letra */
 .lyr { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; justify-content: center; gap: 14px; }
 .lyrbar { position: absolute; right: 0; top: 0; z-index: 2; display: flex; gap: 8px; }
+.lyrback { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 2; display: flex; justify-content: center; pointer-events: none; }   /* abajo al centro: arriba taparía el final de las líneas */
+.lyrback .btn { pointer-events: auto; box-shadow: 0 4px 14px var(--shadow); }
 .lyr .scroll { position: relative; flex: 1; min-height: 0; padding: 0 44px 0 6px; }
 #lyrics::before, #lyrics::after { content: ""; display: block; height: 42cqh; }
 #lyrics { scrollbar-width: none; }

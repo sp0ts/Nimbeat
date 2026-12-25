@@ -13,7 +13,7 @@ function lyricsPanel() {
   if (l.state === "none") return message(t("ly_none"), t("ly_none_body"), search + write);
   const foot = `<p class="lyrfoot">${t(l.state === "plain" ? "ly_foot_plain" : "ly_foot_synced", l.from)}${l.offset ? " · " + t("ly_offset_x", offsetText()) : ""}</p>`;
   if (l.state === "plain") return `<div class="lyr plain"><div class="lyrbar">${lyricsOptions()}</div>${banner("glass", "info", t("ly_plain_title"), t("ly_plain_body"), link(t("ly_sync"), "panel", "letra-sincronizar"))}<div class="scroll" data-scroll="lyr">${LYRICS.map(([, line]) => `<p lang="es" data-lyric>${esc(line)}</p>`).join("")}${foot}</div></div>`;
-  return `<div class="lyr"><div class="lyrbar">${S.lyrfree ? btn(t("ly_back"), "lyrback", undefined, { kind: "sec small", icon: "up" }) : ""}${lyricsOptions()}</div><div class="scroll" id="lyrics" data-rove="y">${LYRICS.map(([s, line], i) => `<button lang="es" data-lyric data-line="${i}" ${act("seekto", s + l.offset)} aria-label="${esc(line)}"><span>${esc(line)}</span></button>`).join("")}${foot}</div></div>`;
+  return `<div class="lyr"><div class="lyrbar">${lyricsOptions()}</div>${S.lyrfree ? `<div class="lyrback">${btn(t("ly_back"), "lyrback", undefined, { kind: "small", icon: "up" })}</div>` : ""}<div class="scroll" id="lyrics" data-rove="y">${LYRICS.map(([s, line], i) => `<button lang="es" data-lyric data-line="${i}" ${act("seekto", s + l.offset)} aria-label="${esc(line)}"><span>${esc(line)}</span></button>`).join("")}${foot}</div></div>`;
 }
 const offsetText = () => (S.lyr.offset > 0 ? "+" : "−") + dec(Math.abs(S.lyr.offset).toFixed(1)) + " s";
 

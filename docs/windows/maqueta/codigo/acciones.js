@@ -391,7 +391,7 @@ function keys(ev) {
   const e = document.activeElement, typing = e?.matches("input[type=text],input[type=password],textarea"), stage = $("#stage"), inside = e === document.body || stage.contains(e), k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
   if (!inside) return;
   const doIt = f => { ev.preventDefault(); f(); draw(); };
-  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (carry?.on) carryCancel(); else if (S.ui.find) { openFind(); S.ui.find = false; } else if (e.id === "q" && !S.fly.length && !S.dialog) e.blur(); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
+  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (carry?.on) carryCancel(); else if (S.ui.find) { openFind(); S.ui.find = false; } else if (e.id === "q" && !S.fly.length && !S.dialog) e.blur(); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? closeSubmenu() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (floating()) S.ui.panel = false; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
   if (S.shell) return;
   const modal = S.dialog || S.fly.length;
   if (k === "Tab" && modal) { const box = S.fly.length ? $(`[data-fly="${S.fly.length - 1}"]`) : $(".dlg"), list = [...box.querySelectorAll("button,input,textarea,summary")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent); const n = list.indexOf(e); if (ev.shiftKey ? n <= 0 : n === list.length - 1) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus(); } return; }
@@ -431,7 +431,7 @@ function keys(ev) {
   if (box && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) {
     const items = roveItems(box), n = items.findIndex(x => x === e || x.contains(e)), step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[k];
     if (box.closest(".menu") && k === "ArrowRight" && e.dataset.a === "submenu") return doIt(() => run(e));
-    if (box.closest(".menu") && k === "ArrowLeft" && S.fly.length > 1) return doIt(() => S.fly.pop());
+    if (box.closest(".menu") && k === "ArrowLeft" && S.fly.length > 1) return doIt(closeSubmenu);
     if (box.dataset.rove === "y" && (k === "ArrowLeft" || k === "ArrowRight")) return;
     ev.preventDefault();
     const to = items[k === "Home" ? 0 : k === "End" ? items.length - 1 : Math.max(0, Math.min(items.length - 1, n + step))];

@@ -170,6 +170,8 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .dock { position: absolute; right: 0; top: var(--top); bottom: var(--foot); width: 300px; border-radius: 0; padding: 0; background: var(--surf); border: 0; z-index: 4; border-left: 1px solid var(--edge); box-shadow: none; }
 .dock:empty { display: none; }
 .win.over1 .dock { background: var(--sheet); box-shadow: 0 0 34px var(--shadow); }
+/* Lo que queda fuera del panel cuando se abre encima: un clic ahí lo cierra. */
+.dback { position: absolute; top: 0; bottom: 0; right: 100%; width: 100cqw; opacity: 0; }
 .dside { height: 100%; display: flex; flex-direction: column; container: side / size; }
 .dsh { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px 0 14px; }
 .dsh h2 { flex: 1; font-size: 13.5px; font-weight: 700; }
@@ -191,7 +193,8 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .stabs [aria-selected=true] { color: var(--ink); font-weight: 700; }
 .stabs [aria-selected=true]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--ink); }
 .dsbody { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 4px 0 14px; container-type: size; }
-.dsbody .lyr .scroll { padding: 0 6px 0 0; }
+.dsbody .lyr .scroll { padding: 0 34px 0 0; }   /* la letra termina antes de ⋮ */
+.dsbody .lyr.plain .scroll { padding: 0 6px 0 0; }
 .dsbody #lyrics button { font-size: 17px; line-height: 23px; padding: 5px 6px; border-radius: 4px; }
 .dsbody #lyrics .cur { font-size: 19px; line-height: 25px; }
 .dsbody .plain .scroll p[data-lyric] { font-size: 14px; line-height: 24px; }
@@ -293,8 +296,8 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .dlg .btn.sec { background: var(--chip); }
 
 /* avisos, ayudas y soltar archivos */
-.snackw { position: absolute; left: 0; right: 0; bottom: calc(var(--foot) + 12px); display: flex; justify-content: center; z-index: 40; pointer-events: none; }
-.snack { display: flex; align-items: center; gap: 6px; max-width: 80%; min-height: 38px; padding: 2px 14px; border-radius: 6px; pointer-events: auto; background: var(--pri); color: var(--onpri); font-weight: 600; box-shadow: 0 10px 30px var(--shadow); animation: enter .2s; }
+.snackw { position: absolute; left: 0; right: 0; bottom: calc(var(--foot) + 12px); display: flex; justify-content: center; padding: 0 12px; z-index: 40; pointer-events: none; }
+.snack { display: flex; align-items: center; gap: 6px; max-width: min(80cqw, 100%); min-height: 38px; padding: 4px 14px; border-radius: 6px; pointer-events: auto; background: var(--pri); color: var(--onpri); font-weight: 600; box-shadow: 0 10px 30px var(--shadow); animation: enter .2s; }
 .snack button { padding: 0 12px; height: 30px; margin-right: -8px; border-radius: 4px; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 .snack button:focus-visible { outline-color: var(--onpri); outline-offset: -2px; }
 .tip { position: absolute; z-index: 60; max-width: 300px; padding: 5px 10px; border-radius: 4px; font-size: 12.5px; line-height: 17px; font-weight: 600; background: var(--solid); border: 1px solid var(--line); box-shadow: 0 4px 14px var(--shadow); pointer-events: none; }

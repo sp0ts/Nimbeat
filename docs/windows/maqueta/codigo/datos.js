@@ -82,13 +82,14 @@ album("ram").other = { 12: "16/44.1" };
 album("animal").pending = [8, 9];   // todavía sin descargar
 album("faros").mqa = { from: "96" };   // la búsqueda en segundo plano encontró MQA
 
-/** Álbumes que solo existen en el catálogo de Tidal. `known`: no es una novedad, sale en mixes y playlists. */
+/** Álbumes que solo existen en el catálogo de Tidal. `fresh`: hace cuántos días salió, si es una novedad. */
 const CATALOG = [
   { id: "c1", t: "Ahí vamos", a: "Gustavo Cerati", y: 2006, q: "24/44.1" }, { id: "c2", t: "Siempre es hoy", a: "Gustavo Cerati", y: 2002, q: "16/44.1" },
-  { id: "c3", t: "Fuerza natural", a: "Gustavo Cerati", y: 2009, q: "24/96" }, { id: "c4", t: "Plaza vacía", a: "Clara Vidal", y: 2025, q: "24/96" },
-  { id: "c5", t: "Señales de humo", a: "Radio Norte", y: 2025, q: "24/48" }, { id: "c6", t: "Islas", a: "Marea Alta", y: 2025, q: "24/96" },
-  { id: "c7", t: "Humo azul", a: "Trío Ribera", y: 2019, q: "24/96", known: true, tr: ["Entrada tarde", "Humo azul", "Mesa del fondo", "Balada sin prisa", "Última ronda"], d: [318, 402, 287, 366, 431] },
-  { id: "c8", t: "Sesión del sótano", a: "Nara Quinteto", y: 2022, q: "24/48", known: true, tr: ["Prueba de sonido", "Escalera abajo", "Nudo", "Luz de una lámpara"], d: [204, 345, 298, 377] },
+  { id: "c3", t: "Fuerza natural", a: "Gustavo Cerati", y: 2009, q: "24/96" }, { id: "c4", t: "Plaza vacía", a: "Clara Vidal", y: 2026, q: "24/96", fresh: 20 },
+  { id: "c5", t: "Señales de humo", a: "Radio Norte", y: 2026, q: "24/48", fresh: 41 }, { id: "c6", t: "Islas", a: "Marea Alta", y: 2026, q: "24/96", fresh: 6 },
+  { id: "c9", t: "Doble fondo", a: "Paloma Ruiz", y: 2026, q: "24/96", fresh: 83 }, { id: "c10", t: "Vísperas", a: "Las Horas", y: 2026, q: "24/88.2", fresh: 118 }, { id: "c11", t: "Cuarto turno", a: "Nara Quinteto", y: 2026, q: "24/192", fresh: 160 },
+  { id: "c7", t: "Humo azul", a: "Trío Ribera", y: 2019, q: "24/96", tr: ["Entrada tarde", "Humo azul", "Mesa del fondo", "Balada sin prisa", "Última ronda"], d: [318, 402, 287, 366, 431] },
+  { id: "c8", t: "Sesión del sótano", a: "Nara Quinteto", y: 2022, q: "24/48", tr: ["Prueba de sonido", "Escalera abajo", "Nudo", "Luz de una lámpara"], d: [204, 345, 298, 377] },
 ].map(c => ({ src: ["tidal"], fmt: "FLAC", badge: c.q.startsWith("24") ? "HI-RES" : "CD", colors: ["#3B2F5C"],
   tr: ["Apertura", "Calle larga", "Dos veces", "Interludio", "Contraluz", "La parte de atrás", "Final"], d: [212, 245, 198, 96, 267, 231, 304], ...c }));
 const MIXES = [

@@ -7,9 +7,11 @@ function openFly(k, params = {}, from = null, point = null, deep = false) {
   const anchor = from && $("#win").contains(from) && from.closest("[data-part]") ? { part: from.closest("[data-part]").id, ...focusKey(from) } : null;
   const fly = { k, params, r, deep, anchor };
   if (!deep) S.flyFrom = anchor;
-  S.fly = deep ? [S.fly[0], fly] : [fly];
+  S.fly = deep ? [...S.fly.slice(0, +from.closest("[data-fly]").dataset.fly + 1), fly] : [fly];   // junto a su opción, con los menús que llevan a ella
   S.flyfocus = true;
 }
+/** Cierra el último submenú: el teclado vuelve a la opción que lo abrió. */
+function closeSubmenu() { S.flyback = S.fly.pop().anchor; }
 /** El elemento que guardó `focusKey`, si sigue ahí. */
 const findKey = from => from && (from.id ? document.getElementById(from.id) : document.getElementById(from.part)?.querySelectorAll(from.q)[from.n]);
 const scale = () => $("#win").getBoundingClientRect().width / $("#win").offsetWidth || 1;
@@ -43,7 +45,20 @@ function drawFlies() {
     el.style.left = Math.max(8, Math.min(x, W - w - 8)) + "px";
     el.style.top = Math.max(8, y) + "px";
   });
+  if (S.flyback) { restoreFocus(S.flyback); S.flyback = null; }
   if (changed && S.flyfocus) { S.flyfocus = false; const last = $(`[data-fly="${S.fly.length - 1}"]`); (last.querySelector('[aria-checked="true"]:not(:disabled)') || last.querySelector("button:not(:disabled)"))?.focus({ preventScroll: true }); }
+}
+
+/** El aviso va abajo al centro. Si ahí hay un panel abierto, se corre al lado libre; si no hay lado, sube bajo la barra de título. */
+function placeSnack() {
+  const holder = $("#snack"), box = holder.firstElementChild;
+  Object.assign(holder.style, { left: "", right: "", top: "", bottom: "" });
+  if (!box) return;
+  const win = $("#win").getBoundingClientRect(), z = scale(), W = $("#win").offsetWidth, rect = e => { const r = e.getBoundingClientRect(); return { l: (r.left - win.left) / z, r: (r.right - win.left) / z, t: (r.top - win.top) / z, b: (r.bottom - win.top) / z }; };
+  const hits = list => { const a = rect(box); return list.find(b => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t); }, over = [...document.querySelectorAll(".flyout,.dlg")].map(rect), hit = hits(over);
+  if (!hit) return;
+  if (Math.max(hit.l, W - hit.r) >= 260) Object.assign(holder.style, hit.l > W - hit.r ? { right: W - hit.l + "px" } : { left: hit.r + "px" });
+  if (hits(over)) Object.assign(holder.style, { left: "", right: "", bottom: "auto", top: "47px" });
 }
 
 let shownDialog = "";
@@ -140,7 +155,7 @@ DIALOG["elegir-copia"] = () => {
 };
 DIALOG["copias-album"] = ({ id }) => { const a = album(id || "animal"); return { wide: true, title: t("info_copies"), body: `<div class="shead">${cv(a.id, 64, 12)}<span class="tx"><b>${esc(a.t)}</b><span>${count("in_n_sources", a.src.length)}${a.src.length > 1 ? " " + t("best_first") : ""}</span></span></div><div class="stack">${copyCards(a)}</div><div class="group">${rowGo(t("pb_copy"), t("copy_order_hint"), "go", "ajustes-reproduccion")}</div>`, ok: [t("close"), "closedialog"], cancel: null }; };
 DIALOG.descargar = () => {
-  const list = S.ctx?.songs || [["ram", 0]], mb = list.reduce((n, s) => { const { a, d } = songOf(s); return n + d * kbps(a) / 8000 * .6; }, 0), size = { max: mb, mid: list.reduce((n, s) => n + songOf(s).d * .11, 0), low: list.reduce((n, s) => n + songOf(s).d * .02, 0) }, say = v => v > 1000 ? dec((v / 1000).toFixed(1)) + " GB" : num(Math.max(1, Math.round(v))) + " MB", value = S.form.dlq || S.set.dlq;
+  const list = S.ctx?.songs || [["ram", 0]], mb = list.reduce((n, s) => { return n + sizeOf(album(s[0]), s[1]); }, 0), size = { max: mb, mid: list.reduce((n, s) => n + songOf(s).d * .11, 0), low: list.reduce((n, s) => n + songOf(s).d * .02, 0) }, say = v => v > 1000 ? dec((v / 1000).toFixed(1)) + " GB" : num(Math.max(1, Math.round(v))) + " MB", value = S.form.dlq || S.set.dlq;
   return { wide: true, title: t("dl_title"), body: `<p>${count("to_download", list.length)}</p><div class="group radios" role="radiogroup" aria-label="${esc(t("st_quality"))}" data-rove="y">${["max", "mid", "low"].map(v => `<button class="opt" role="radio" aria-checked="${v === value}" ${act("form", v, `data-k="dlq"`)}><span class="tx"><b>${t("c_dlq_" + v)}${S.set.dlq === v ? ` <span class="soft">· ${t("by_default")}</span>` : ""}</b><span>${t(`c_dlq_${v}_note`)}</span></span><span class="num">≈ ${say(size[v])}</span><i class="radio"></i></button>`).join("")}</div><p class="hint">${t("dl_where")}</p>`, ok: [t("download"), "download"] };
 };
 DIALOG["imagen-artista"] = ({ id }) => ({ wide: true, title: t("image_of", esc(id || "Soda Stereo")), body: `<p>${t("img_album_body")}</p><div class="covers">${albumsBy(id || "Soda Stereo").map(a => `<button ${act("notedlg", "img_done")} aria-label="${esc(t("use_x", a.t))}"><span class="cv">${art(a.id)}</span><span class="cut">${esc(a.t)}</span></button>`).join("")}</div>`, ok: null, cancel: t("cancel") });

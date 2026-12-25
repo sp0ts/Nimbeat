@@ -72,7 +72,7 @@ settings("ajustes-almacenamiento", "set_storage", "st_sub", () => {
   const used = Math.min(1.4, +S.set.cache);
   return storageCard()
     + group(t("st_cache_word"), [rowPick(t("st_cache"), t("st_cache_note"), "cache", { info: "st_cache_body" }), rowGo(t("st_clear"), S.cacheempty ? t("st_cleared") : dec(used) + " GB", S.cacheempty ? "note" : "clearcache", "st_cleared")])
-    + group(t("st_downloads"), [rowGo(t("downloaded_music"), `${count("songs", 312)} · ${dec("2.1")} GB`, "go", "descargas"), rowPick(t("st_quality"), t("st_quality_note"), "dlq", { info: "st_quality_body" }), rowSwitch(t("st_metered"), t("st_metered_note"), "metered"), rowGo(t("dl_convert"), t("st_convert_note"), "dialog", "convertir")]) + `<p class="foot">${t("st_foot")}</p>`;
+    + group(t("st_downloads"), [rowGo(t("downloaded_music"), savedLine(), "go", "descargas"), rowPick(t("st_quality"), t("st_quality_note"), "dlq", { info: "st_quality_body" }), rowSwitch(t("st_metered"), t("st_metered_note"), "metered"), rowGo(t("dl_convert"), t("st_convert_note"), "dialog", "convertir")]) + `<p class="foot">${t("st_foot")}</p>`;
 });
 
 settings("ajustes-letras", "set_lyrics", "set_lyrics_sub", () => group(t("ly_search_online"), [rowSwitch(t("ly_lrclib"), t("ly_lrclib_note"), "lrclib", { info: "ly_lrclib_body" }), S.sources.some(s => s.kind === "tidal") ? rowSwitch(t("ly_tidal"), t("ly_tidal_note"), "lyrtidal") : row(t("ly_tidal"), t(S.nokeys ? "tidal_no_keys" : "ly_tidal_off"), `<span class="tag">${t("off")}</span>`)])

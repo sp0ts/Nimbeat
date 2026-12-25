@@ -278,7 +278,7 @@ async function oneRun(browser, size, w, h, theme, lang, profile) {
 
 async function use(browser) {
   const page = await openPage(browser, 1180, 780, "dark", "es");
-  const st = f => page.evaluate(f), show = id => page.evaluate(id => show(id), id), $ = s => page.locator("#stage " + s);
+  const st = (f, x) => page.evaluate(f, x), show = id => page.evaluate(id => show(id), id), $ = s => page.locator("#stage " + s);
   let n = 0;
   const test = async (name, f) => { if (arg("prueba") && !name.includes(arg("prueba"))) return; page.where = "uso"; n++; try { await f(); } catch (e) { fail("uso", `${name}: ${e.message.split("\n")[0]}`); } };
   const is = (a, b, what = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what} se esperaba ${JSON.stringify(b)} y salió ${JSON.stringify(a)}`); };
@@ -693,6 +693,41 @@ async function use(browser) {
     await show("columnas"); for (const name of ["Año", "Género", "Llegada", "Última vez"]) await mark(name); const all = await shown(), out = await said(); is(all.slice(1).concat(out).sort(), ["Artista", "Calidad", "Duración", "Fuentes", "Género", "Llegada", "Última vez", "Álbum", "Año"].sort(), "todas las marcadas están a la vista o en el aviso:"); if (!all.includes("Última vez")) throw new Error("la última marcada no se ve");
     await page.keyboard.press("Escape"); await page.keyboard.press("Control+j"); if ((await shown()).length <= all.length) throw new Error("no vuelven al cerrar el panel");
     await $("#main [data-v=columnas]").click(); await page.locator("#fly .btn").click(); is(await st(() => [S.ui.cols, S.ui.picked]), [["artist", "album", "quality", "src", "time"], []], "dejar como venían:");
+  });
+  await test("W1-40: una sola marca en el menú, y la barra cuenta lo que se ve", async () => {
+    const marks = () => page.locator("#pane .dn.on, #pane [aria-current]").count(), what = () => $("#mini .sb.what").textContent().then(x => x.replace(/\u00a0/g, " "));
+    await show("catalogo"); is(await marks(), 1); is(await what(), "4 mixes · 6 álbumes nuevos"); await show("inicio"); await $("#pane button:has-text('Catálogo de Tidal')").click(); is([await marks(), await what()], [1, "4 mixes · 6 álbumes nuevos"], "desde el menú:");
+    await show("albumes"); await $(SRC("pc")).click(); is([await marks(), await what()], [2, "1.204 canciones"], "en Álbumes la fuente sí filtra:"); await $("#pane button:has-text('Playlists')").first().click(); is([await marks(), await what()], [1, "5 playlists"], "en Playlists no:");
+    await $(SRC("pc")).click(); is(await st(() => [here().p, S.lib.src]), ["albumes", "pc"], "tocar la fuente lleva a donde filtra:"); await show("carpeta"); if (!(await what()).startsWith("10 canciones")) throw new Error("dentro de una carpeta: " + await what()); await show("filtro-activo"); is(await what(), await st(() => count("songs", sortedSongs().length)), "con filtros:");
+  });
+  const small = async f => { await page.setViewportSize({ width: 844, height: 604 }); try { await f(); } finally { await page.setViewportSize({ width: 1204, height: 804 }); } };
+  await test("W1-41: el panel que se abre encima se cierra con Esc y con un clic afuera", () => small(async () => {
+    const open = () => st(() => panelOpen());
+    await show("canciones"); await $("#main [data-key='1']").focus(); await page.keyboard.press("Control+j"); is([await open(), await st(() => !!document.activeElement.closest("#dock"))], [true, true]); await page.keyboard.press("Escape"); is([await open(), await st(() => document.activeElement.dataset.key)], [false, "1"], "Esc, y el foco vuelve:");
+    await page.keyboard.press("Control+j"); const song = await st(() => S.now.i); await page.mouse.click(300, 300); is([await open(), await st(() => [S.sel.ids.size, S.now.i])], [false, [0, song]], "un clic afuera solo lo cierra:");
+    await page.keyboard.press("Control+j"); await $("#dock .dsnow .link").first().click(); is([await p(), await open()], ["artista", false], "al ir a otro lugar:"); await page.keyboard.press("Control+j"); await $("#dock [role=tab]:has-text('Ruta')").click(); is(await open(), true, "un clic adentro no lo cierra:");
+  }));
+  await test("W1-41: con lugar al lado, el panel no se cierra solo", async () => { await show("canciones"); await page.keyboard.press("Escape"); await page.mouse.click(400, 95); is(await st(() => panelOpen()), true); });
+  await test("W1-42: los tres niveles del menú quedan a la vista, y ← devuelve el foco", async () => {
+    const said = () => st(() => document.activeElement.textContent.trim());
+    await small(async () => {
+      await show("inicio"); await $("#title [data-v=menu-todo]").click(); await page.locator("#fly button:has-text('Ver')").click();
+      for (const [name, n] of [["Tema", 3], ["Idioma", 2]]) {
+        await page.locator(`#fly [data-fly='1'] button:has-text('${name}')`).click(); is(await page.locator("#fly .flyout").count(), 3, name + ":");
+        const r = await st(() => [...document.querySelectorAll("#fly .flyout")].map(e => { const b = e.getBoundingClientRect(); return [b.left, b.right, b.top, b.bottom]; })), from = await page.locator(`#fly [data-fly='1'] button:has-text('${name}')`).boundingBox(); if (r[2][0] < r[1][1] - 12 && r[2][1] > r[1][0] + 12) throw new Error("se monta sobre el del medio"); if (r[2][2] > from.y + from.height || r[2][3] < from.y) throw new Error("queda lejos de su opción"); if (r.some(b => b[0] < 12 || b[1] > 833)) throw new Error("se sale de la ventana");
+        await page.keyboard.press("ArrowLeft"); is([await page.locator("#fly .flyout").count(), await said()], [2, name], "← en " + name + ":");
+      }
+      await page.keyboard.press("ArrowLeft"); is([await page.locator("#fly .flyout").count(), await said()], [1, "Ver"]);
+    });
+    await show("canciones"); await $("#main [data-key='3']").click({ button: "right" }); for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown"); const name = await said(); await page.keyboard.press("ArrowRight"); is(await st(() => S.fly.length), 2); await page.keyboard.press("ArrowLeft"); is(await said(), name, "clic derecho, ←:"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Escape"); is([await st(() => S.fly.length), await said()], [1, name], "clic derecho, Esc:"); await page.keyboard.press("ArrowDown"); if (await said() === name) throw new Error("las flechas no siguen");
+  });
+  await test("W1-43: el aviso no tapa el panel abierto", async () => {
+    const apart = () => st(() => { const a = document.querySelector("#snack .snack").getBoundingClientRect(), win = document.querySelector("#win").getBoundingClientRect(); return a.left >= win.left && a.right <= win.right && a.top >= win.top && [...document.querySelectorAll(".flyout,.dlg")].every(e => { const b = e.getBoundingClientRect(); return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom; }); });
+    for (const id of ["sonido-mini", "sonido"]) { await show(id); await page.locator("#fly [data-a=output][data-v=xm5]").click(); is(await apart(), true, id + ":"); await page.locator("#fly .flyfoot [data-a=mute]").click(); is(await st(() => snd("xm5").muted), true); }
+    await small(async () => { for (const id of ["sonido-mini", "conectar-tidal-codigo", "conectar-plex-elegir"]) { await show(id); await st(() => { ACT.output("xm5"); done("opens_browser"); draw(); }); is(await apart(), true, id + ", ventana mínima:"); } });
+  });
+  await test("W1-44: la letra termina antes del botón de opciones", async () => {
+    for (const size of ["normal", "large"]) for (const id of ["panel-letra", "letras"]) { await show(id); is(await st(size => { S.set.lyrsize = size; draw(); const b = document.querySelector(".lyrbar .ib").getBoundingClientRect(), g = document.createRange(); return [...document.querySelectorAll("#lyrics [data-lyric] span")].filter(e => { g.selectNodeContents(e); return [...g.getClientRects()].some(r => r.right > b.left); }).length; }, size), 0, `${id}, ${size}:`); }
   });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {

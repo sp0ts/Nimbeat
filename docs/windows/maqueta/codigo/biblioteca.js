@@ -31,7 +31,7 @@ const sourcePick = (value, a) => `<button class="pick" ${act("fly", "elegir-orig
 FLY["elegir-origen"] = ({ a }) => { const value = a === "scope" ? S.search.scope : S.lib.src; return { label: t("filter_source"), items: [{ t: t("ui_all_sources"), sub: count("songs", total()), a, v: "all", on: value === "all" }, ...S.sources.map(s => ({ art: `<i class="dot${offline(s.id) ? " off" : ""}"${offline(s.id) ? "" : ` style="background:${srcColor(s.id)}"`}></i>`, t: esc(s.name), sub: offline(s.id) ? t("offline_short") : count("songs", s.n), a, v: s.id, on: value === s.id }))] }; };
 
 function library(tab, e) {
-  const n = S.lib.src === "all" ? total() : src(S.lib.src).n, key = sortKey(tab), title = t(tab === "catalogo" ? "ui_catalog" : "lib_" + tab);
+  const n = S.demo === "empty" || !S.sources.length ? 0 : libraryCount(), key = sortKey(tab), title = t(tab === "catalogo" ? "ui_catalog" : "lib_" + tab);
   const sub = S.demo === "empty" || !S.sources.length ? t("lib_empty_sub") : tab === "playlists" ? `${count("pl_count", S.playlists.length)} · ${count("songs", S.playlists.reduce((n, p) => n + p.n, 0))}` : tab === "catalogo" ? t("td_card_note", t("min_ago", 12)) : S.lib.src === "all" ? `${count("songs", n)} ${count("from_sources", S.sources.length)}` : `${count("songs", n)} ${t("in_x", src(S.lib.src).name)}`;
   if (S.demo === "empty" || !S.sources.length) return page(head(title, sub) + emptyLibrary());
   if (S.sel.scope === "albumes") S.sel.ids = new Set([...S.sel.ids].filter(id => inFilter(album(id))));
@@ -122,7 +122,9 @@ function folders(e) {
 
 const playsFromText = a => `${srcDots(a.src)}<span>${t("plays_from", `<b>${esc(src(playsFrom(a)).name)}</b>`)} · <span class="num">${quality(a)}</span>${a.src.length > 1 ? " · " + count("copies", a.src.length) : ""}</span>${ic("chev", 14)}`;
 const playButtons = (play, shuffle, v, more = "", wide = false) => `<div class="row acts"><span class="splitbtn">${btn(t("play"), play, v, { icon: "play" })}<button class="btn arrow" ${act("fly", "modos", `data-p='${JSON.stringify({ play, v })}'`)} aria-haspopup="menu" aria-label="${esc(t("more_play"))}">${ic("down", 14)}</button></span>${wide ? btn(t("shuffle"), shuffle, v, { icon: "shuffle", kind: "sec" }) : ib("shuffle", t("shuffle"), shuffle, v)}${more}</div>`;
-const megas = (a, i, scale = 1) => dec((a.d[i] * kbps(a) / 8000 * scale * (a.badge === "DSD" || a.badge === "MP3" ? 1 : .6)).toFixed(1)) + " MB";
+/** Lo que pesa una canción, en MB: el FLAC ocupa cerca del 60 % de la señal; el DSD y el MP3, todo. */
+const sizeOf = (a, i) => a.d[i] * kbps(a) / 8000 * (a.badge === "DSD" || a.badge === "MP3" ? 1 : .6);
+const megas = (a, i, scale = 1) => dec((sizeOf(a, i) * scale).toFixed(1)) + " MB";
 const copyCards = (a, i) => a.src.map((id, k) => {
   const off = gone(a, id), plays = playsFrom(a) === id, [fmt, q] = copyOf(a, k);
   return `<div class="copy${off ? " off" : ""}"><div class="top">${dot(id)}<b>${esc(src(id).name)}</b><span class="tag ${off ? "bad" : plays ? "ok" : ""}">${t(off ? "cant_play" : plays ? i === undefined ? "plays_first" : "plays_this" : "backup")}</span></div><span class="num">${fmt} · ${dec(q)}${i === undefined ? "" : " · " + megas(a, i, k ? .5 : 1)}</span><span class="mono path">${id === "tidal" ? t("streams") : esc(folderOf(src(id), a) + (i === undefined ? "" : (src(id).at.includes("\\") ? "\\" : "/") + String(i + 1).padStart(2, "0") + "." + a.fmt.toLowerCase()))}</span>${i !== undefined ? `<span>${t(id === "pc" ? "in_this_pc" : localCopy(a, id, i) ? "downloaded" : "streams")}</span>` : ""}</div>`;

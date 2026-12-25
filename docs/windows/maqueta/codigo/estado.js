@@ -17,8 +17,8 @@ const S = {
   names: {}, forgotten: new Set(), winvol: 64,
   lib: { src: "all", q: "all", offline: false, albums: "artist", artists: "name", songs: ["artist", 1] },
   sel: { scope: "", ids: new Set(), anchor: null },
-  sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "horas2", "clara", "marea", "bocanada"]),
-  following: new Set(["Gustavo Cerati"]), kept: new Set(), order: null,
+  sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "clics", "rumours", "faros2", "tomas"]),
+  following: new Set(["Gustavo Cerati", "Clara Vidal", "Radio Norte", "Marea Alta", "Paloma Ruiz", "Las Horas", "Nara Quinteto"]), kept: new Set(), order: null,
   // Lo que la persona ajusta en la ventana. `panel` y `slim` sin elegir (`null`) dependen del ancho; `find` es el buscador desplegado.
   ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], picked: [], widths: {}, view: { albumes: "grid", artistas: "split", playlists: "list", agregados: "grid", redescubrir: "grid", descargas: "list" } },
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
