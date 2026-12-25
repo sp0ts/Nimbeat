@@ -104,7 +104,7 @@ const playsFromText = a => `${srcDots(a.src)}<span>${t("plays_from", `<b>${esc(s
 const playButtons = (play, shuffle, v, more = "", wide = false) => `<div class="row acts"><span class="splitbtn">${btn(t("play"), play, v, { icon: "play" })}<button class="btn arrow" ${act("fly", "modos", `data-p='${JSON.stringify({ play, v })}'`)} aria-haspopup="menu" aria-label="${esc(t("more_play"))}">${ic("down", 14)}</button></span>${wide ? btn(t("shuffle"), shuffle, v, { icon: "shuffle", kind: "sec" }) : ib("shuffle", t("shuffle"), shuffle, v)}${more}</div>`;
 const megas = (a, i, scale = 1) => dec((a.d[i] * kbps(a) / 8000 * scale * (a.badge === "DSD" || a.badge === "MP3" ? 1 : .6)).toFixed(1)) + " MB";
 const copyCards = (a, i) => a.src.map((id, k) => {
-  const off = offline(id) || signedOut(id), plays = playsFrom(a) === id, [fmt, q] = copyOf(a, k);
+  const off = gone(a, id), plays = playsFrom(a) === id, [fmt, q] = copyOf(a, k);
   return `<div class="copy${off ? " off" : ""}"><div class="top">${dot(id)}<b>${esc(src(id).name)}</b><span class="tag ${off ? "bad" : plays ? "ok" : ""}">${t(off ? "cant_play" : plays ? i === undefined ? "plays_first" : "plays_this" : "backup")}</span></div><span class="num">${fmt} · ${dec(q)}${i === undefined ? "" : " · " + megas(a, i, k ? .5 : 1)}</span><span class="mono path">${id === "tidal" ? t("streams") : esc(folderOf(src(id), a) + (i === undefined ? "" : (src(id).at.includes("\\") ? "\\" : "/") + String(i + 1).padStart(2, "0") + "." + a.fmt.toLowerCase()))}</span>${i !== undefined ? `<span>${t(id === "pc" ? "in_this_pc" : S.downloaded.has(a.id) && k === 0 ? "downloaded" : "streams")}</span>` : ""}</div>`;
 }).join("");
 const copyOf = (a, k) => k === 0 || !a.q.startsWith("24") ? [a.fmt, a.q] : ["FLAC", "16/44.1"];

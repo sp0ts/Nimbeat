@@ -81,7 +81,7 @@ const sortHead = (key, cls) => { const [by, dir] = S.lib.songs; const on = by ==
 function songTable(scope, songs, { kind = "pl", from, heads = false, drag = false, extra = {}, usual } = {}) {
   LISTS[scope] = { songs, from };
   const rows = songs.map((s, n) => {
-    const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => offline(x) || signedOut(x));
+    const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x));
     const q = a.other?.[i] || a.q, unusual = usual && q !== usual;
     return `<div class="tr${on ? " on" : ""}${off ? " off" : ""}" role="row" data-row data-ctx="song" data-scope="${esc(scope)}" data-n="${n}" data-key="${n}" aria-selected="${selected(scope, n)}">
 ${kind === "alb" ? `<span class="c-n num" role="gridcell"><em>${on ? ic("wave", 16) : i + 1}</em>${ib("play", t("play_x", title), "playrow", undefined, { kind: "plain small", size: 14 })}</span>`

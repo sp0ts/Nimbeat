@@ -62,6 +62,49 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 
 Primero, una vez: `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`.
 
+## Maqueta
+
+La maqueta navegable de la fase W1: todas las pantallas de escritorio con su aspecto final, en HTML, CSS y JavaScript sin compilar. Se abre [`index.html`](../windows/maqueta/index.html) en el navegador. Cuando el usuario la apruebe, manda sobre el aspecto de la app.
+
+Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `#` de la dirección; la lista completa es `SCREENS`, en `maqueta.js`.
+
+| Pantalla | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Barra de afuera, índice de pantallas, tamaños y nombre en el # | `codigo/maqueta.js` | `const SCREENS`, `const SIZES`, `function drawBar`, `function whereAmI` | 32, 4, 89, 74 |
+| Ventana: barra de título, menú lateral, minirreproductor | `codigo/marco.js` | `const titleBar`, `const sidebar`, `function miniPlayer` | 51, 60, 73 |
+| Navegar, volver y dibujar | `codigo/marco.js` | `function go(`, `function back(`, `function draw(`, `function paint(` | 18, 30, 108, 86 |
+| Inicio, «Ver todo» e historial | `codigo/inicio.js` | `PAGES.inicio`, `PAGES.agregados`, `PAGES.redescubrir`, `PAGES.historial` | 20, 36, 41, 46 |
+| Biblioteca: vistas, filtros, selección y salto por letra | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `const selectionBar`, `const jumpRail` | 33, 46, 27, 11 |
+| Carpetas, álbum y artista | `codigo/biblioteca.js` | `function folders(`, `PAGES.album`, `PAGES.artista`, `const copyCards` | 84, 112, 122, 106 |
+| Playlists: ver, editar, revisar y actualizar | `codigo/playlists.js` | `function playlistPage(`, `PAGES["playlist-editar"]`, `PAGES["revisar-coincidencias"]`, `PAGES["actualizar-enlace"]` | 12, 27, 34, 41 |
+| Catálogo de Tidal | `codigo/tidal.js` | `const tidalCatalog`, `PAGES["tidal-album"]`, `PAGES["tidal-artista"]`, `PAGES["tidal-mix"]` | 7, 11, 21, 29 |
+| Buscar | `codigo/buscar.js` | `PAGES.buscar`, `function results(`, `function topResult(` | 25, 4, 18 |
+| Reproduciendo, cola, ruta de señal y nada sonando | `codigo/reproduciendo.js` | `function playerView(`, `function queuePanel(`, `function pathPanel(`, `PLAYER["nada-sonando"]` | 18, 43, 60, 33 |
+| Letras: panel, buscar, editar y sincronizar | `codigo/letras.js` | `function lyricsPanel(`, `PLAYER["letra-buscar"]`, `PLAYER["letra-editar"]`, `PLAYER["letra-sincronizar"]` | 6, 44, 49, 53 |
+| Panel de Sonido, salidas y página de cada una | `codigo/sonido.js` | `FLY.sonido`, `PAGES.salidas`, `PAGES.salida `, `DIALOG["ayuda-dac"]` | 9, 27, 39, 54 |
+| Ecualizador y AutoEQ | `codigo/sonido.js` | `PAGES.ecualizador`, `function response(`, `PAGES.autoeq` | 78, 62, 95 |
+| Tú, buscador de ajustes y descargas | `codigo/tu.js` | `function you(`, `PAGES.tu`, `const SETTINGS_INDEX`, `PAGES.descargas` | 20, 36, 8, 51 |
+| Páginas de ajustes | `codigo/tu.js` | `settings("ajustes-reproduccion"`, `settings("ajustes-biblioteca"`, `settings("ajustes-almacenamiento"`, `settings("ajustes-letras"`, `settings("ajustes-apariencia"`, `settings("ajustes-windows"`, `settings("ajustes-avanzado"`, `settings("ajustes-acerca"` | 66, 70, 76, 83, 87, 92, 104, 117 |
+| Diagnóstico, licencias, atajos y archivos asociados | `codigo/tu.js` | `PAGES.diagnostico`, `PAGES.licencias`, `DIALOG.atajos`, `DIALOG["archivos-asociados"]` | 113, 121, 102, 97 |
+| Fuentes: lista, página de una y quitarla | `codigo/fuentes.js` | `PAGES.fuentes`, `PAGES.fuente `, `DIALOG["quitar-fuente"]` | 20, 34, 45 |
+| Agregar y conectar una fuente | `codigo/fuentes.js` | `DIALOG["agregar-fuente"]`, `const serverDialog`, `const networkDialog`, `DIALOG["huella-servidor"]`, `DIALOG["conectar-tidal"]` | 30, 70, 78, 80, 82 |
+| Asistente de primer inicio | `codigo/asistente.js` | `function setupView(`, `const WIZARD` | 9, 19 |
+| Bandeja, miniatura, panel multimedia, Explorador y soltar archivos | `codigo/windows.js` | `const SHELL`, `const dropView` | 10, 18 |
+| Menús, paneles que flotan y diálogos de canciones y playlists | `codigo/menus.js` | `FLY["menu-cancion"]`, `function drawFlies(`, `function drawDialog(`, `DIALOG.informacion`, `DIALOG.vincular`, `DIALOG.importar ` | 67, 15, 40, 91, 114, 118 |
+| Piezas: tabla de canciones, portada, filas de ajustes, nube | `codigo/piezas.js` | `function songTable(`, `const albumTile`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 81, 98, 52, 57, 105 |
+| Qué hace cada botón, atajos, selección y arrastre | `codigo/acciones.js` | `Object.assign(ACT`, `function keys(`, `function select(`, `const REORDER` | 9, 316, 117, 153 |
+| Estado, colores de la portada y ruta de señal | `codigo/estado.js` | `const S =`, `function meshes(`, `function signalPath(` | 7, 53, 145 |
+| Todos los textos, en español e inglés | `codigo/textos.js` | `const TX` | 3 |
+| Datos inventados | `codigo/datos.js` | `const ALBUMS`, `const SOURCES`, `const OUTPUTS` | 30, 4, 129 |
+| Íconos y portadas dibujadas | `codigo/iconos.js` | `const ICONS`, `const COVERS` | 2, 65 |
+| Prueba de todas las pantallas y de uso | `pruebas/probar.js` | `function inspect(`, `async function screens(`, `async function use(` | 21, 125, 158 |
+
+Los estilos están en `docs/windows/maqueta/estilos/`: `base.css` (colores, letra y piezas), `marco.css`, `pantallas.css`, `reproduciendo.css` y `maqueta.css` (la barra de afuera).
+
+- Equivalencias con WinUI: [`WINUI.md`](../windows/maqueta/WINUI.md). Funciones I-01 a I-85: [`INVENTARIO.md`](../windows/maqueta/INVENTARIO.md).
+- Una pantalla nueva se agrega en `PAGES`, `DIALOG`, `FLY` o `PLAYER`, en `SCREENS`, y sus textos en `TX`, con su nombre `p_…`.
+- **Cómo comprobarlo:** `node docs/windows/maqueta/pruebas/probar.js`. Con `--capturas carpeta` guarda además las capturas de referencia.
+
 ## Antes de tocar
 
 - La interfaz se escribe en C#, sin XAML. Los colores son pinceles compartidos (`Ambient.Player` y `Ambient.App`) que cambian solos con el tema y la portada: no crees un pincel con un color fijo.

@@ -77,7 +77,7 @@ function textBoxes() {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const n = walk.currentNode, e = n.parentElement;
-    if (!n.data.trim() || e.closest(".sprite,.vh,style,textarea,#ghost,[disabled],.off .c-t") || !e.checkVisibility({ opacityProperty: true })) continue;
+    if (!n.data.trim() || e.closest(".sprite,.vh,style,textarea,#ghost,[disabled]") || !e.checkVisibility({ opacityProperty: true })) continue;
     if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock")) continue;
     const range = document.createRange(); range.selectNodeContents(n);
     const r = range.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -226,8 +226,8 @@ async function use(browser) {
     is(await st(() => signalPath().level), "ok");
     await page.keyboard.press("Control+ArrowDown"); is(await st(() => [signalPath().level, signalPath().steps[4].c]), ["warn", 1]);
     if (!(await $("#player .path").textContent()).includes("Digital al 95")) throw new Error("la ruta no muestra el volumen");
-    await $("#player .path .bp .btn").click(); is(await st(() => signalPath().level), "ok");
-    await $("#snack button").click(); is(await st(() => S.sound.q11.vol), 95, "deshacer:");
+    await show("ruta-procesada"); await $("#player .path .bp .btn").click(); is(await st(() => [signalPath().steps[3].c, S.sound.q11.vol]), [0, 72], "el volumen no sube solo:");
+    await $("#snack button").click(); is(await st(() => signalPath().steps[3].c), 1, "deshacer:");
   });
   await test("arrastrar en la cola", async () => {
     await show("cola");

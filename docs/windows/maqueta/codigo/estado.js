@@ -76,8 +76,10 @@ const total = () => Math.max(0, S.sources.reduce((n, s) => n + s.n, 0) - (S.sour
 const sharedCount = () => S.sources.length > 1 ? SHARED : 0;
 const offline = id => S.demo === "error" && id === "nas";
 const signedOut = id => S.demo === "error" && id === "dropbox";
+/** Si la copia de esa fuente no puede sonar ahora. La primera copia de un álbum descargado siempre puede. */
+const gone = (a, id) => (offline(id) || signedOut(id)) && !(S.downloaded.has(a.id) && a.src[0] === id);
 /** La fuente desde la que suena un álbum ahora: si la primera no está disponible, la siguiente. */
-const playsFrom = a => a.src.find(id => !offline(id) && !signedOut(id)) || a.src[0];
+const playsFrom = a => a.src.find(id => !gone(a, id)) || a.src[0];
 const quality = a => a.fmt + " " + dec(a.q);
 const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.includes("/") ? `${a.fmt} · ${dec(a.q.replace("/", " bit / "))} kHz` : `${a.fmt} · ${a.q} kbps`;
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
@@ -172,12 +174,11 @@ function signalPath() {
 }
 const folderOf = (s, a) => { const sep = s.at.includes("\\") ? "\\" : "/"; return [s.at, a.a, a.t].join(sep); };
 
-/** Lo que habría que cambiar para que Nimbeat no toque la señal. */
+/** Lo que habría que cambiar para que Nimbeat no toque la señal. El volumen no se sube solo: se avisa. */
 function bitPerfectChanges() {
   const p = snd(), list = processing(p).map(k => t("bp_" + k));
   if (S.out !== "q11") list.push(t("bp_out", outName(output("q11"))));
   if (snd("q11").mode !== "excl") list.push(t("bp_excl"));
-  if (!volumeFixed() && (p.vol < 100 || p.muted) && S.out === "q11") list.push(t("bp_vol"));
   if (cur()?.a.badge === "DSD" && p.dsd === "pcm") list.push(t("bp_dsd"));
   return list;
 }
@@ -185,7 +186,7 @@ function makeBitPerfect() {
   const before = JSON.stringify([S.out, S.set.rg, S.sound.q11]);
   const q = S.sound.q11;
   S.out = "q11"; S.set.rg = "off";
-  Object.assign(q, { mode: "excl", vol: 100, muted: false, xf: 0, bal: 0, dsd: "dop" });
+  Object.assign(q, { mode: "excl", xf: 0, bal: 0, dsd: "dop" });
   if (q.volmode === "soft") q.volmode = "auto";
   q.eq.on = false;
   return () => { const [out, rg, sound] = JSON.parse(before); S.out = out; S.set.rg = rg; S.sound.q11 = sound; };

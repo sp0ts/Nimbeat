@@ -16,7 +16,7 @@
 }
 .win.dark, .dark + .shell {
   --bg: #140E12; --ink: #F5EEF2; --mut: #C9B8C2; --glass: rgba(255,255,255,.07); --hover: rgba(255,255,255,.14); --gline: rgba(255,255,255,.11); --line: rgba(255,255,255,.12); --field: rgba(255,255,255,.5);
-  --chip: rgba(255,255,255,.08); --press: rgba(255,255,255,.12); --pri: #F5EEF2; --onpri: #140E12; --sk: rgba(255,255,255,.08); --sheet: #211820; --track: rgba(255,255,255,.22);
+  --chip: rgba(255,255,255,.08); --press: rgba(255,255,255,.12); --pri: #F5EEF2; --onpri: #140E12; --sk: rgba(255,255,255,.12); --sheet: #211820; --track: rgba(255,255,255,.22);
   --ok: #7FDCA4; --okbg: rgba(111,211,155,.14); --warn: #F2C08A; --warnbg: rgba(240,184,110,.14); --bad: #FF9E92; --badbg: rgba(255,120,110,.14); --lvok: #6FD39B; --lvwarn: #F0B86E; --lvbad: #FF9E92;
   --float: rgba(38,28,34,.86); --solid: #211820; --shadow: rgba(0,0,0,.4);
 }
@@ -195,6 +195,8 @@ button.card:hover { background: var(--hover); }
 .cv.hug { width: 120px; height: 120px; border-radius: 24px; }
 .cv.tiny { width: 26px; height: 26px; border-radius: 7px; }
 .sk { display: block; background: var(--sk); animation: pulse2 1.6s ease-in-out infinite; }
+.tile .sk + .sk { margin-top: 10px; }
+.tile .sk + .sk + .sk { margin-top: 7px; }
 .sk.square { height: auto !important; aspect-ratio: 1; }
 @keyframes pulse2 { 50% { opacity: .45; } }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 7vh 20px 40px; }

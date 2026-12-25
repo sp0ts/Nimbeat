@@ -12,7 +12,7 @@ function results() {
   const top = ar[0] && starts(ar[0]) ? ["artist", ar[0]] : al[0] ? ["album", al[0].id] : so[0] ? ["song", so[0]] : null;
   return { ar, al, so, cat, top, none: !ar.length && !al.length && !so.length && !cat.length };
 }
-const searchHead = () => `<div class="searchtop">${head(t("tab_search"))}${searchField("q", t("search_hint"), S.search.q, "clearq")}${sourceChips(S.search.scope, "scope", false)}</div>`;
+const searchHead = () => `<div class="searchtop">${head(t("tab_search"))}${searchField("q", t("search_hint"), S.search.q, "clearq")}${S.demo === "empty" || !S.sources.length ? "" : sourceChips(S.search.scope, "scope", false)}</div>`;
 const artistRow = x => `<button class="dir" ${act("go", "artista", `data-id="${esc(x)}"`)} data-ctx="artist" data-id="${esc(x)}">${avatar(x, 44)}<span class="tx"><b>${esc(x)}</b><span>${t("kind_artist")} · ${count("albums", albumsBy(x).length)}</span></span>${ic("chev", 16)}</button>`;
 
 function topResult([kind, v]) {

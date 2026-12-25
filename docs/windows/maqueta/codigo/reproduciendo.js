@@ -54,7 +54,8 @@ function queuePanel(dock) {
 const pathBanner = (p, small = false) => banner({ ok: "ok", warn: "warn", bad: "bad", remote: "neutral" }[p.level], p.level === "ok" ? "check" : p.level === "remote" ? "network" : "info", p.title, small ? p.what.join(" · ") || p.summary : p.note);
 function bitPerfectButton(p) {
   const list = bitPerfectChanges();
-  return p.level === "ok" || !list.length ? "" : `<div class="bp">${btn(t("bp_title"), "bitperfect", undefined, { icon: "check" })}<p>${t("bp_this", list.join(", "))}</p></div>`;
+  const q = snd("q11"), low = q.volmode !== "dac" && (q.vol < 100 || q.muted);
+  return p.level === "ok" ? "" : `<div class="bp">${list.length ? `${btn(t("bp_title"), "bitperfect", undefined, { icon: "check" })}<p>${t("bp_this", list.join(", "))}</p>` : ""}${low ? `<p>${t("bp_volume")}</p>` : ""}</div>`;
 }
 function pathPanel() {
   const p = signalPath();

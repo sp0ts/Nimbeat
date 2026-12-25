@@ -30,6 +30,7 @@ Las decisiones se citan por su número (D-xx) y están en [`DECISIONS.md`](../DE
 | Dropbox, servidores, carpetas de red o Tidal por dentro | [Fuentes por dentro](fuentes-datos.md) |
 | Decodificar, procesar o entregar el audio | [Motor](motor.md) |
 | La app de Windows | [Windows](windows.md) |
+| La maqueta de Windows, que define su aspecto | [Windows: maqueta](windows.md#maqueta) |
 | Pruebas, versión, compilación o GitHub | [Pruebas y compilación](pruebas-y-compilacion.md) |
 
 ## Cambios frecuentes

@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAP = ROOT / "docs" / "mapa"
 CODE = (".kt", ".cpp", ".h", ".cs")
-FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|iss|manifest|xml|py|sh|yml|toml|properties|txt|pro)")
+FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|iss|manifest|xml|py|js|sh|yml|toml|properties|txt|pro)")
 KOTLIN = r"\b(?:fun|class|object|interface|val|var|typealias)\s+(?:<[^>]*>\s+)?(?:[\w<>?, *.]+\.)?{name}\b"
 
 CSHARP_TYPE = r"^\s*(?:\w+\s+)*(?:class|struct|record|interface|enum)\s+{name}\b"
