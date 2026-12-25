@@ -804,6 +804,39 @@ static void testClockGuess() {
     printf("  Terminal inexistente: se deduce el reloj de la reproducción (27), no el del micrófono\n");
 }
 
+// Volumen del DAC (D-26): el motor dice si el DAC aceptó la orden (D-288) y nunca pide más de 0 dB.
+static void testUsbVolume() {
+    auto d = uac2Dac({
+        8, 0x24, 0x0A, 0x10, 0x03, 0x07, 0, 0,
+        18, 0x24, 0x06, 0x0A, 0x02, 0x0F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    }, 0x10, 0x02, true);
+    bool accepts = true;
+    int16_t now = 0;
+    auto fake = [&](uint8_t type, uint8_t req, uint16_t, uint16_t index, void* data, uint16_t len) {
+        if (index >> 8 != 0x0A) return -1;
+        auto* b = static_cast<uint8_t*>(data);
+        if (type == 0xA1 && req == 0x02) {   // un rango: de −100 dB a +10 dB, de a 0,5 dB
+            const int16_t v[4] = {1, -100 * 256, 10 * 256, 128};
+            memcpy(b, v, sizeof v);
+            return (int)sizeof v;
+        }
+        if (type == 0xA1) { memcpy(b, &now, 2); return 2; }
+        if (!accepts) return -1;
+        memcpy(&now, b, 2);
+        return (int)len;
+    };
+    UsbAudioOutput out(-1, d.data(), d.size(), fake);
+    CHECK(out.hasVolume());
+    CHECK(out.setVolumeDb(-30) && now == -30 * 256);
+    accepts = false;
+    CHECK(!out.setVolumeDb(-20) && now == -30 * 256);
+    CHECK(out.volumeJson().find("\"currentDb\":-30") != std::string::npos);
+    accepts = true;
+    CHECK(out.setVolumeDb(6) && now == 0);
+    CHECK(out.setVolumeDb(-200) && now == -100 * 256);
+    printf("  Volumen del DAC: se sabe si aceptó la orden; tope de 0 dB\n");
+}
+
 // ---------------------------------------------------------------- 1c: conversión y volumen
 
 // Ajuste por mínimos cuadrados de a·sin + b·cos + c a la frecuencia f: amplitud, fase y SNR del residuo.
@@ -1669,6 +1702,7 @@ int main() {
     testDescriptorsWithMic();
     testClockSelector();
     testClockGuess();
+    testUsbVolume();
     testElfSymbols();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
