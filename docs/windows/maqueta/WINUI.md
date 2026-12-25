@@ -4,6 +4,8 @@ Cada efecto, medida, control y animación de la maqueta con su equivalente en Wi
 
 Los estilos están en `estilos/`, una regla por línea: cada medida se copia de ahí. Las clases `slim`, `panel`, `over1`, `big`, `dense` y `playing` de la ventana son estados que en la app calcula `SizeChanged`.
 
+**Nombres comprobados.** Cada tipo, propiedad, método y evento de WinUI que se cita aquí existe en los paquetes del proyecto (`Microsoft.WindowsAppSDK.WinUI` 2.7.2 y los que trae: `InteractiveExperiences` 2.7.2 y `Microsoft.Web.WebView2` 1.0.3719.77) o en el SDK de Windows; los recursos `ContentDialogSmokeFill` y `ContentDialogMaxWidth`, en el `generic.xaml` del mismo paquete. Lo que hacen al usarlos está **sin comprobar** hasta compilar la app en Windows. No están en esos paquetes, porque son de Win32: `Shell_NotifyIcon` e `ITaskbarList3`.
+
 Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, filtros, desenfoques animados y degradados en bordes.
 
 ## Ventana
@@ -42,7 +44,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 |---|---|---|
 | Hanken Grotesk 400 a 800 y JetBrains Mono | `FontFamily` con `ms-appx:///Assets/Fonts/…`, un archivo por grosor | `Ambient.Font` |
 | Título de pantalla 22/28, de álbum o playlist 26/32, sección 15/22, texto 13,5/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
-| Cifras tabulares en tiempos y tablas | `Typography.NumeralAlignment = Tabular`. **Comprobar** que la letra las traiga; la maqueta las pide igual | – |
+| Cifras del mismo ancho en tiempos y tablas | Las de Hanken Grotesk ya miden todas lo mismo: no hace falta `Typography.NumeralAlignment` | – |
 | Comillas « » | En Hanken Grotesk, » se monta sobre la última letra desde el grosor 500. La función que entrega los textos pone un espacio fino que no se corta (U+202F) antes de », y uno normal que no se corta (U+00A0) entre un número y su unidad | – |
 | Texto cortado con puntos suspensivos | `TextTrimming.CharacterEllipsis` | `Controls.Text` |
 | Íconos de trazo de 24 × 24 | `Path` dentro de `Viewbox`. Los nuevos están en `codigo/iconos.js` | `Icons.Draw` |
@@ -68,7 +70,9 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |
 | Página de Tidal para iniciar sesión, `#conectar-tidal-web` | `WebView2` dentro del `ContentDialog`, con una carpeta de datos propia que se borra al empezar. La maqueta pone un marcador neutro: la página la dibuja Tidal. `NavigationStarting` espera la vuelta a `TidalApi.PKCE_REDIRECT` y la cancela: de ahí sale el código, y Nimbeat nunca ve la contraseña. **Cargando:** hasta `NavigationCompleted`. **Error:** `NavigationCompleted` con `IsSuccess` en falso, con Reintentar y el inicio con código. **Sin WebView2:** `CoreWebView2Environment.GetAvailableBrowserVersionString` falla, no se abre la página y queda el inicio con código, `#conectar-tidal-sin-webview`. Windows 11 lo trae; en Windows 10 puede faltar, y el instalador lo ofrece | – |
 | Avance, volumen, balance | `Slider` | `Controls.Bar` |
-| Lista de canciones, `songTable`: filas de 34 px (48 sin Filas compactas), encabezado de 32 px fijo, orden y selección | Encabezado propio en un `Grid`, fuera del `ScrollViewer`, y filas en `ItemsRepeater` con altura fija. En álbum y playlist queda pegado arriba: `ScrollViewer.TopHeader` con `AcrylicBrush`. Selección con `SelectionModel` | `SongRows` |
+| Lista de canciones, `songTable`: filas de 34 px (48 sin Filas compactas), encabezado de 32 px fijo, orden y selección | Encabezado propio en un `Grid`, fuera del `ScrollViewer`, y filas en `ItemsRepeater` con altura fija. En álbum y playlist va después de la portada y queda pegado arriba al pasarla: el mismo encabezado, repetido sobre el `ScrollViewer` con `AcrylicBrush`, que `ViewChanged` muestra desde ese punto. `ScrollViewer.TopHeader` no sirve: queda fijo desde el comienzo, sobre la portada | `SongRows` |
+| Selección de filas y portadas, `select`, `selectAll` y `keepSelection`: un clic elige una; `Ctrl` suma o quita; `Mayús` toma hasta la última; `Ctrl + A`, todo; al filtrar u ordenar, sigue a sus canciones | **Lógica propia** de Nimbeat sobre `ItemsRepeater`, que no trae ninguna: un conjunto de canciones elegidas y la última que se tocó. Actúa con `PointerPressed`, `KeyDown` y `VirtualKeyModifiers`, y pinta cada fila en `ElementPrepared`. Para el lector de pantalla, cada fila tiene un `AutomationPeer` con `ISelectionItemProvider`, y la lista, uno con `ISelectionProvider`. `ItemsView` con `SelectionMode` `Extended` ya trae la selección, pero no los títulos de grupo entre filas (discos, días) ni la fila que ya no está: sirve solo para las cuadrículas | – |
+| El foco sigue en su fila o en su botón cuando algo cambia, `focusKey` y `sameSpot` | En la app las filas no se vuelven a crear: se actualizan sus datos y conservan el foco. Si la fila se quita, `ItemsRepeater.GetOrCreateElement` y `Focus` en la que ocupa su lugar | – |
 | Columnas que se eligen, se ajustan y se van solas si no caben, `COLS` y `fitCols` | `Thumb` en cada borde y `ColumnDefinition.Width` compartidos por el encabezado y las filas; `Flyout` con `CheckBox`. `keep` dice cuáles se van primero | – |
 | Las demás listas en columnas (playlists, descargas, carpetas, fuentes, coincidencias, licencias, AutoEQ), `columns`, `reviewTable`, `playlistTable`, `albumTable` | La misma pieza, con sus propias columnas: un `Grid` por fila, con las medidas de `--c` | – |
 | Álbumes y playlists en cuadrícula o en lista, `gridOrList` | Dos `RadioButton` de ícono que cambian el `Layout` del `ItemsRepeater`: `UniformGridLayout` o `StackLayout` | – |
@@ -81,7 +85,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting` | – |
 | Avisos de color | `Border` propio o `InfoBar` con recursos | `PlayingPage.PathView` |
 | Buscador de la barra de título, con lo reciente o los primeros resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo; `AutoSuggestBox` solo da una lista simple. `Enter` abre la página con todos los resultados. El foco que vuelve al redibujar no lo despliega | – |
-| Curva del ecualizador, con los presets en una lista al lado | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control con `RangeValuePattern`. Los presets, `ListView` | – |
+| Curva del ecualizador, con los presets en una lista al lado | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control cuyo `AutomationPeer` implementa `IRangeValueProvider`. Los presets, `ListView` | – |
 | Letra sincronizada | `ItemsRepeater` en `ScrollViewer`, con `ChangeView` para centrar la línea | – |
 | Buscar, editar y sincronizar letras: ocupan el panel derecho de Reproduciendo, con la portada y el reproductor a la vista | El mismo `Grid`, con otro contenido en esa columna; `TextBox` de varias líneas para editar | – |
 | Artistas: lista y, al lado, la discografía del elegido | `Grid` de dos columnas con dos listas virtualizadas | – |
