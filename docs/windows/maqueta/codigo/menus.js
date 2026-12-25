@@ -25,7 +25,7 @@ function drawFlies() {
   S.fly.forEach((fl, i) => {
     const el = $(`[data-fly="${i}"]`), r = fl.r;
     el.style.maxHeight = "";
-    const h = el.offsetHeight, w = el.offsetWidth, below = H - r.y - r.h - 16, above = r.y - 16;
+    const h = el.offsetHeight, w = el.offsetWidth, below = H - r.y - r.h - 16, above = r.y - 52;
     let x, y;
     if (fl.deep) { x = r.x + r.w + w + 8 < W ? r.x + r.w - 4 : r.x - w + 4; y = Math.min(r.y - 6, H - h - 8); }
     else if (!r.w) { x = r.x + w + 8 > W ? r.x - w : r.x; y = Math.min(r.y, H - h - 8); }
