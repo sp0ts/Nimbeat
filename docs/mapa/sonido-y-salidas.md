@@ -26,11 +26,11 @@
 | La página | `Outputs.kt` | `DacPage` | 427-532 |
 | Cómo está ahora | `Outputs.kt` | `DacState` | 536-557 |
 | Modo (automático, exclusivo, compartido, sistema) | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_mode))` | 457 |
-| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1179-1199, 1603-1609 |
+| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1179-1199, 1604-1610 |
 | Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 573-581 |
 | → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1239-1252, 1324-1342, 1257-1276 |
 | DSD | `Outputs.kt` | `DacPage` › `Player.DsdPref.AUTO` | 501 |
-| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1210-1213, 1796-1804 |
+| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1210-1213, 1797-1805 |
 | Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 510 |
 | → qué hace | `Player.kt` | `selectClock` | 1221-1236 |
 | Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 585-595 |
@@ -70,7 +70,7 @@
 | Bandas de cada tipo y presets incluidos | `Eq.kt` | `Eq.Kind`, `Eq.BUILT_IN` | 41-50, 72-79 |
 | Leer un archivo de AutoEQ o Equalizer APO | `Eq.kt` | `Eq.parse` | 201-259 |
 | Preamplificación automática | `Eq.kt` | `Eq.autoPreamp` | 169-172 |
-| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2617-2626, 2634-2640, 2643-2648, 2650-2653 |
+| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2618-2627, 2635-2641, 2644-2649, 2651-2654 |
 | El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-83 |
 
 ## Antes de tocar

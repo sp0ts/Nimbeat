@@ -14,28 +14,28 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Pasar a otra canción | `Player.kt` | `playIndex`, `next`, `previous`, `nextOf` | 871-879, 939-941, 966-969, 920 |
 | Reproducir, pausar y saltar a un punto | `Player.kt` | `togglePause`, `play`, `pause`, `seek` | 971, 974-988, 1014-1020, 1074-1095 |
 | Repetir y aleatorio | `Player.kt` | `cycleRepeat`, `toggleShuffle` | 943-947, 949-964 |
-| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1097-1111, 2822-2834 |
+| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1097-1111, 2823-2835 |
 | Retomar la última cola al abrir | `Player.kt` | `saveSession`, `restoreSession` | 646-652, 661-670 |
 | Pausa larga: cerrar la salida | `Player.kt` | `suspendOutput` | 1046-1054 |
-| Qué copia suena en la cola | `Player.kt` | `setQueueMode`, `useCopy`, `reresolve` | 1858-1862, 1891-1898, 1864-1878 |
-| Si una copia falla, probar otra | `Player.kt` | `openWithFallback` | 1827-1844 |
+| Qué copia suena en la cola | `Player.kt` | `setQueueMode`, `useCopy`, `reresolve` | 1859-1863, 1892-1899, 1865-1879 |
+| Si una copia falla, probar otra | `Player.kt` | `openWithFallback` | 1828-1845 |
 
 ## Del archivo a la salida
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Arranque completo de una canción | `Player.kt` | `fullStart` | 1406-1437 |
-| Elegir la salida | `Player.kt` | `startOutput` | 1440-1458 |
-| Altavoz y audífonos con cable | `Player.kt` | `startPhone` | 1464-1496 |
-| Bluetooth | `Player.kt` | `startBluetooth`, `setBtProfile` | 1552-1588, 1506-1510 |
-| DAC USB en automático | `Player.kt` | `startAuto`, `exclusiveReason` | 1591-1601, 1603-1609 |
-| DAC USB en exclusivo | `Player.kt` | `attachDac`, `startExclusive`, `releaseDac` | 1371-1398, 1624-1656, 1358-1368 |
-| Salida normal de Android | `Player.kt` | `startAndroid` | 1663-1702 |
-| Preparar el motor para esa salida | `Player.kt` | `prepare` | 1704-1708 |
-| Aplicar el volumen y pedir el foco antes de que salga música | `Player.kt` | `began`, `letSound`, `resume` | 1712-1728, 998-1007, 991-995 |
+| Elegir la salida | `Player.kt` | `startOutput` | 1440-1459 |
+| Altavoz y audífonos con cable | `Player.kt` | `startPhone` | 1465-1497 |
+| Bluetooth | `Player.kt` | `startBluetooth`, `setBtProfile` | 1553-1589, 1507-1511 |
+| DAC USB en automático | `Player.kt` | `startAuto`, `exclusiveReason` | 1592-1602, 1604-1610 |
+| DAC USB en exclusivo | `Player.kt` | `attachDac`, `startExclusive`, `releaseDac` | 1371-1398, 1625-1657, 1358-1368 |
+| Salida normal de Android | `Player.kt` | `startAndroid` | 1664-1703 |
+| Preparar el motor para esa salida | `Player.kt` | `prepare` | 1705-1709 |
+| Aplicar el volumen y pedir el foco antes de que salga música | `Player.kt` | `began`, `letSound`, `resume` | 1713-1729, 998-1007, 991-995 |
 | → la regla: quién puede soltar la música | `SoundGate.kt` | `SoundGate` | 14-124 |
-| Encadenar la siguiente sin pausa | `Player.kt` | `queueNext`, `onOutputEnded` | 1731-1744, 1747-1780 |
-| Seguir lo que informa el motor | `Player.kt` | `pollStats` | 2016-2114 |
+| Encadenar la siguiente sin pausa | `Player.kt` | `queueNext`, `onOutputEnded` | 1732-1745, 1748-1781 |
+| Seguir lo que informa el motor | `Player.kt` | `pollStats` | 2017-2115 |
 
 ## Salidas, volumen y sonido
 
@@ -45,16 +45,16 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Perfil guardado de cada salida | `Player.kt` | `Profile`, `profileOf`, `editProfile` | 151, 554-555, 590-596 |
 | Volumen en exclusivo | `Player.kt` | `setupVolume`, `setVolume`, `applyVolume`, `pushVolume` | 1324-1342, 1257-1276, 1345-1352, 1354-1356 |
 | Botones de volumen del teléfono | `Player.kt` | `onVolumeKey` | 1297-1311 |
-| Ecualizador, crossfeed y balance | `Player.kt` | `updateDsp`, `pushDsp`, `syncDsp` | 2617-2626, 2628-2632, 2602-2608 |
-| ReplayGain | `Player.kt` | `changeReplayGain`, `replayGainFor`, `pushRg` | 2659-2665, 2689-2702, 2682-2686 |
-| Etapas de la ruta de señal | `Player.kt` | `buildPath`, `processingStages`, `remotePath` | 2132-2240, 2705-2716, 2560-2591 |
+| Ecualizador, crossfeed y balance | `Player.kt` | `updateDsp`, `pushDsp`, `syncDsp` | 2618-2627, 2629-2633, 2603-2609 |
+| ReplayGain | `Player.kt` | `changeReplayGain`, `replayGainFor`, `pushRg` | 2660-2666, 2690-2703, 2683-2687 |
+| Etapas de la ruta de señal | `Player.kt` | `buildPath`, `processingStages`, `remotePath` | 2133-2241, 2706-2717, 2561-2592 |
 
 ## Avisos del sistema
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Otra app suena o entra una llamada | `Player.kt` | `requestFocus`, `onFocusChange` | 1135-1144, 1152-1175 |
-| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 2802-2806 |
+| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 2803-2807 |
 | Notificación, pantalla de bloqueo y segundo plano | `PlaybackService.kt` | `PlaybackService` | 28-106 |
 | Me gusta en la notificación | `PlaybackService.kt` | `PlaybackService` › `val toggleLike` | 52 |
 | Órdenes que llegan del sistema o del Bluetooth | `SessionPlayer.kt` | `SessionPlayer` | 29-162 |

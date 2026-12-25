@@ -852,6 +852,21 @@ class PlayerStartTest {
         assertEquals(message, player.message)
     }
 
+    // ---------------------------------------------- la posición
+
+    @Test fun aSongWaitingForTheDacIsAtItsOwnPosition() {
+        Bench.gapless = false
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("la posición de la primera") { player.positionSeconds() == 1.0 }
+        val slow = slowDac()
+        player.playIndex(1)
+        until("la orden") { Bench.orders == 2 }
+        assertEquals(1, player.index)
+        assertEquals(0.0, player.positionSeconds(), 0.0)   // lo que guarda la sesión si se pausa ahora
+        player.pause()
+        slow.countDown()
+    }
+
     // ---------------------------------------------- interrupciones y avisos
 
     @Test fun playDeniedDuringACallResumesWhenItEnds() {

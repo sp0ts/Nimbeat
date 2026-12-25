@@ -1429,7 +1429,7 @@ class Player(private val context: Context) {
             loadMeta(i)
             add("Pista ${i + 1}: ${queue[i].name}", info.toString(2))
             if (at > 0) engine.seek(i, at)
-            startOutput(src)
+            startOutput(src, at)
         } finally {
             busy = false
             if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
@@ -1437,7 +1437,8 @@ class Player(private val context: Context) {
     }
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
-    private suspend fun startOutput(src: Source): Boolean {
+    private suspend fun startOutput(src: Source, at: Double = 0.0): Boolean {
+        live = Live(at, src.seconds, 0, 0, "")   // mientras espera al DAC no queda la posición de la anterior
         engineUsed = true
         gate.arm()   // la salida arranca callada: la suelta began()
         engine.setDsp(dsp.engineConfig())
