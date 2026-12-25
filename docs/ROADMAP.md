@@ -169,5 +169,8 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 
-## Futuro
-- **Windows:** reutilizar el núcleo en Kotlin y el motor en C++, con salida WASAPI en modo exclusivo y ASIO.
+## Windows 🟦 (D-281 a D-284)
+App nueva en C# con WinUI 3, compilada a nativo, y el mismo motor en C++ con salida WASAPI; ASIO al final. Avanza en paralelo a Android.
+
+- **W0. Prueba técnica 🟦 (aprobada el 2026-12-24; programada, por probar en el PC del usuario):** peso, memoria, aspecto Ambient y sonido en el Q11. Plan y metas: [`windows/PLAN-W0.md`](windows/PLAN-W0.md). Guía: [`windows/PRUEBAS-W0.md`](windows/PRUEBAS-W0.md).
+- **W1 a W12 🟦 (aprobadas el 2026-12-24, D-286):** hasta la versión final. Plan: [`windows/PLAN-COMPLETO.md`](windows/PLAN-COMPLETO.md). Avance: [`windows/ESTADO.md`](windows/ESTADO.md).

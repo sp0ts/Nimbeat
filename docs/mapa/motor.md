@@ -1,6 +1,6 @@
 # Motor de audio
 
-**Qué hace:** decodifica, procesa y entrega el audio al DAC o a Android. Está en C++; Kotlin le habla por `NativeEngine`.
+**Qué hace:** decodifica, procesa y entrega el audio al DAC, a Android o a Windows. Está en C++; Kotlin le habla por `NativeEngine`, y la app de Windows por una API en C ([Windows](windows.md)).
 
 Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/main/cpp/` (C++).
 
@@ -10,17 +10,17 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 |---|---|---|---|
 | Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-102 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 53-58 |
-| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 13-19 |
+| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-18 |
 | FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 40-279 |
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-81, 84-106 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 22-50, 119-157 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 117-138, 91-109 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 203-220, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 664-669, 678-702 |
-| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 600, 604-662 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 665-670, 679-703 |
+| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 601, 605-663 |
 | Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 212-228, 317-325 |
 | Saltar a un punto | `Engine.cpp` | `Engine::seek` | 270-285 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 740-778 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 741-779 |
 
 ## Salidas
 
@@ -52,7 +52,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Archivo | Contenido |
 |---|---|
-| `FileSource.cpp` | Lee el archivo abierto por la app |
+| `FileSource.cpp` | De dónde salen los bytes de una canción (`ByteSource`): un archivo o algo que va llegando |
 | `Format.h` | Formatos de origen y de salida |
 | `RingBuffer.h` | Búfer entre el decodificador y la salida |
 | `Json.h`, `Log.h` | Informes y registro |
@@ -62,7 +62,8 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 ## Antes de tocar
 
-- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`.
+- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`. En Windows, `capi/nimbeat.h`, `capi/capi.cpp` y `Engine/Native.cs`.
+- El motor es el mismo en Android y Windows: un cambio en `decoder/`, `engine/` o `core/` afecta a las dos apps.
 - El hilo que entrega audio no puede esperar ni pedir memoria: un corte ahí se oye.
 - Las etapas y los avisos salen del motor en español y las pantallas los reconocen por el texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).
 - **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.

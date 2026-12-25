@@ -25,9 +25,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP = ROOT / "docs" / "mapa"
-CODE = (".kt", ".cpp", ".h")
-FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|xml|py|sh|yml|toml|properties|txt|pro)")
+CODE = (".kt", ".cpp", ".h", ".cs")
+FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|iss|manifest|xml|py|js|sh|yml|toml|properties|txt|pro)")
 KOTLIN = r"\b(?:fun|class|object|interface|val|var|typealias)\s+(?:<[^>]*>\s+)?(?:[\w<>?, *.]+\.)?{name}\b"
+
+CSHARP_TYPE = r"^\s*(?:\w+\s+)*(?:class|struct|record|interface|enum)\s+{name}\b"
+CSHARP_MEMBER = r"^\s*(?!return\b|await\b|throw\b|new\b|else\b|using\b)(?:[\w.<>?,\[\]*]+\s+)+{name}\s*(?:<[^>]*>)?\s*(?:\(|\{{|=|;|$)"
+
+CSHARP_TUPLE = r"^\s*(?:public|private|internal|protected)\b[^=;{{}}]*[\s>)?]{name}\s*(?:<[^>]*>)?\("   # el tipo lleva paréntesis
+
+
+def is_production(path):
+    """El código de las apps y del motor, sin las pruebas. El de Windows no tiene la carpeta src/main."""
+    return "/src/main/" in path or path.startswith("windows/")
 
 
 class Ambiguous(LookupError):
@@ -55,7 +65,7 @@ class Code:
         """La ruta que termina en [name]. Si hay varias, vale la única de producción; si no, es ambiguo."""
         found = [f for f in self.files if f == name or f.endswith("/" + name)]
         if len(found) > 1:
-            found = [f for f in found if "/src/main/" in f] or found
+            found = [f for f in found if is_production(f)] or found
         if not found:
             raise LookupError(f"no existe el archivo `{name}`")
         if len(found) > 1:
@@ -76,6 +86,10 @@ class Code:
             patterns = [rf"^(?:(?:struct|class|union|enum(?: class)?|namespace)\s+|#define\s+|using\s+){name}\b(?!.*;\s*$)",
                         rf"^(?!\s)(?!.*;\s*$)[\w:<>*&,\s\[\]\"]*\b{name}\s*\(",
                         rf"^\s*(?!return\b|if\b|else\b)(?:struct|class|enum(?: class)?|[\w:<>*&,\[\]]+)\s[\w:<>*&,\s\[\]]*?\b{name}\s*[({{;=:]"]
+        elif path.endswith(".cs"):
+            if owners:
+                start = self.find_symbol(path, ".".join(owners)) + 1
+            patterns = [p.format(name=name) for p in (CSHARP_TYPE, CSHARP_MEMBER, CSHARP_TUPLE)]
         else:
             if owners:
                 start = self.find_symbol(path, ".".join(owners)) + (1 if len(lines) > 1 else 0)
@@ -245,7 +259,7 @@ def main():
         if not check:
             doc.write_text("\n".join(rows), encoding="utf-8")
     for f in code.files:
-        if f.endswith(CODE) and "/src/main/" in f and f not in named:
+        if f.endswith(CODE) and is_production(f) and f not in named:
             report.warn(MAP / "README.md", 1, f"el mapa no nombra {f}")
     print(f"{count} referencias, {report.errors} errores.")
     if check and report.errors:

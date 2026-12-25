@@ -1,5 +1,5 @@
 // Decodificador PCM con FFmpeg (D-12): FLAC, ALAC, WAV, AIFF, W64, CAF, APE, WavPack, TTA, MP3, AAC, Opus y Vorbis.
-// Lee el archivo con un AVIOContext propio sobre FileSource (pread), así funciona con descriptores de SAF.
+// Lee el archivo con un AVIOContext propio sobre FileSource: sirve igual para un archivo que para el streaming.
 // Entrega int32 entrelazado y justificado a la izquierda, igual que el resto del motor.
 #include <algorithm>
 #include <cmath>
@@ -39,7 +39,7 @@ int32_t fromFloat(double v) {
 
 class FfmpegDecoder final : public Decoder {
 public:
-    explicit FfmpegDecoder(int fd) : file_(fd) {}
+    explicit FfmpegDecoder(std::shared_ptr<ByteSource> src) : file_(std::move(src)) {}
 
     ~FfmpegDecoder() override {
         av_frame_free(&frame_);
@@ -280,9 +280,9 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Decoder> openFfmpeg(int fd, std::string& error) {
+std::unique_ptr<Decoder> openFfmpeg(std::shared_ptr<ByteSource> src, std::string& error) {
     av_log_set_level(AV_LOG_ERROR);
-    auto d = std::make_unique<FfmpegDecoder>(fd);
+    auto d = std::make_unique<FfmpegDecoder>(std::move(src));
     if (!d->open(error)) return nullptr;
     return d;
 }

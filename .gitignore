@@ -13,3 +13,4 @@ captures/
 /engine/ffmpeg/.build/
 /engine/soxr/out/
 /engine/soxr/.build/
+/engine/out/

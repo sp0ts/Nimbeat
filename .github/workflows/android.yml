@@ -1,8 +1,17 @@
 name: Android
 
+# Un cambio que solo toca Windows o los documentos no compila Android (D-282).
 on:
   push:
+    paths-ignore: &solo-windows
+      - 'windows/**'
+      - 'docs/**'
+      - '*.md'
+      - '.github/workflows/windows.yml'
+      - 'engine/windows.sh'
+      - 'engine/src/test/cpp/capi_tests.cpp'
   pull_request:
+    paths-ignore: *solo-windows
   workflow_dispatch:
 
 jobs:

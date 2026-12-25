@@ -85,14 +85,14 @@ std::string Engine::analysisJson(int trackId) const {
     return it == analyses_.end() ? std::string() : it->second;
 }
 
-std::string Engine::openFile(int fd, int trackId) {
+std::string Engine::openFile(std::shared_ptr<ByteSource> src, int trackId) {
     stop();
     {
         std::lock_guard<std::mutex> g(anMu_);
         analyses_.clear();
     }
     std::string err;
-    cur_ = openDecoder(fd, err);
+    cur_ = openDecoder(std::move(src), err);
     prev_.reset();
     prevId_ = -1;
     {
@@ -379,8 +379,9 @@ void Engine::handleCommand() {
 size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
     const SourceFormat& s = d.format();
     const uint32_t ch = s.channels;
-    thread_local std::vector<int32_t> pcm, st;
-    thread_local std::vector<uint8_t> dsd;
+    auto& pcm = pcmBuf_;
+    auto& st = stereoBuf_;
+    auto& dsd = dsdBuf_;
     out.clear();
     eof = false;
     size_t got = 0;
