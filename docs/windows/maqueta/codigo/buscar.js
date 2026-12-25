@@ -19,7 +19,7 @@ function topResult([kind, v]) {
   const title = kind === "artist" ? v : kind === "album" ? a.t : a.tr[v[1]];
   const sub = kind === "artist" ? `${t("kind_artist")} · ${count("albums", albumsBy(v).length)} · ${count("songs", albumsBy(v).reduce((n, x) => n + x.tr.length, 0))}` : kind === "album" ? `${t("kind_album")} · ${esc(a.a)} · ${a.y}` : `${t("kind_song")} · ${esc(a.a)} · ${quality(a)}`;
   const goTo = kind === "artist" ? act("go", "artista", `data-id="${esc(v)}"`) : act("go", "album", `data-id="${a.id}"`);
-  return `<div class="card top"><button class="open" ${goTo}>${kind === "artist" ? avatar(v, 76) : cv(a.id, 76, 6)}<span class="tx"><b>${esc(title)}</b><span class="num">${sub}</span></span></button><button class="pp big" ${kind === "artist" ? act("playartist", v) : act("playalbum", a.id, kind === "song" ? `data-n="${v[1]}"` : "")} aria-label="${esc(t("play_x", title))}">${ic("play", 24)}</button></div>`;
+  return `<div class="card top" data-ctx="${{ artist: "artist", album: "album", song: "track" }[kind]}" data-id="${esc(kind === "song" ? v.join(":") : v)}"><button class="open" ${goTo}>${kind === "artist" ? avatar(v, 76) : cv(a.id, 76, 6)}<span class="tx"><b>${esc(title)}</b><span class="num">${sub}</span></span></button><button class="pp big" ${kind === "artist" ? act("playartist", v) : act("playalbum", a.id, kind === "song" ? `data-n="${v[1]}"` : "")} aria-label="${esc(t("play_x", title))}">${ic("play", 24)}</button></div>`;
 }
 /** Lo que cae del buscador: lo reciente, o los primeros resultados de cada tipo. */
 function findList() {
@@ -29,8 +29,8 @@ function findList() {
   if (S.demo === "loading" && q) body = `<p class="flab" role="status">${t("loading")}</p>`;
   else if (!q) body = S.search.recent.length ? `<div class="flab two"><span>${t("search_recent")}</span>${link(t("search_clear"), "clearrecent")}</div>${S.search.recent.map(x => item("findrecent", x, "", `<span class="ico">${ic("clock", 15)}</span>`, x, "")).join("")}` : `<p class="flab">${t("search_no_recent")}</p>`;
   else if (r.none) body = `<p class="fnone"><b>${t("search_none", esc(q))}</b><span>${t(S.demo === "empty" ? "home_empty_body" : "search_none_body")}</span></p>`;
-  else body = part("lib_artistas", r.ar.slice(0, 2).map(x => item("go", "artista", `data-id="${esc(x)}"`, avatar(x, 32), x, count("albums", albumsBy(x).length)))) + part("lib_albumes", r.al.slice(0, 3).map(a => item("go", "album", `data-id="${a.id}"`, cv(a.id, 32, 4), a.t, `${esc(a.a)} · ${a.y}`, `<span class="num fq">${dec(a.q)}</span>`)))
-    + part("lib_canciones", r.so.slice(0, 4).map((s, n) => { const { a, t: title, d } = songOf(s); return item("findsong", n, "", cv(a.id, 32, 4), title, `${esc(a.a)} · ${esc(a.t)}`, `<span class="num fq">${mmss(d)}</span>`); })) + part("search_tidal", r.cat.slice(0, 2).map(c => item("go", "tidal-album", `data-id="${c.id}"`, cv(c.id, 32, 4), c.t, `${esc(c.a)} · ${c.y}`)));
+  else body = part("lib_artistas", r.ar.slice(0, 2).map(x => item("go", "artista", `data-id="${esc(x)}" data-ctx="artist"`, avatar(x, 32), x, count("albums", albumsBy(x).length)))) + part("lib_albumes", r.al.slice(0, 3).map(a => item("go", "album", `data-id="${a.id}" data-ctx="album"`, cv(a.id, 32, 4), a.t, `${esc(a.a)} · ${a.y}`, `<span class="num fq">${dec(a.q)}</span>`)))
+    + part("lib_canciones", r.so.slice(0, 4).map((s, n) => { const { a, t: title, d } = songOf(s); return item("findsong", n, `data-id="${s.join(":")}" data-ctx="track"`, cv(a.id, 32, 4), title, `${esc(a.a)} · ${esc(a.t)}`, `<span class="num fq">${mmss(d)}</span>`); })) + part("search_tidal", r.cat.slice(0, 2).map(c => item("go", "tidal-album", `data-id="${c.id}" data-ctx="catalog"`, cv(c.id, 32, 4), c.t, `${esc(c.a)} · ${c.y}`)));
   return `<div class="finder" data-rove="y">${body}${q && !r.none && S.demo !== "loading" ? `<button class="fall" ${act("findall")}><span>${t("ui_find_all")}</span><kbd>${t("key_enter")}</kbd></button>` : ""}</div>`;
 }
 

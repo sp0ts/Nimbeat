@@ -183,7 +183,7 @@ const stopped = () => `<div class="mini idle"><button class="open" ${act("player
 function playerBar() {
   if (S.setup) return "";
   const c = cur(), p = snd();
-  const bar = !c ? stopped() : `<div class="mini"><div class="nowp"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 4)}</button><span class="tx"><button class="now1 cut" ${act("go", CATALOG.includes(c.a) ? "tidal-album" : "album", `data-id="${c.a.id}"`)}>${esc(c.t)}</button>${S.demo === "loading" ? `<span class="cut">${t("buffering", src(nowCopy().id).name)}</span>` : `<button class="now2 cut" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}>${esc(c.a.a)}</button>`}</span>${likeButton(c.a.id, c.i)}</div>
+  const bar = !c ? stopped() : `<div class="mini"><div class="nowp" data-ctx="now"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 4)}</button><span class="tx"><button class="now1 cut" ${act("go", CATALOG.includes(c.a) ? "tidal-album" : "album", `data-id="${c.a.id}"`)}>${esc(c.t)}</button>${S.demo === "loading" ? `<span class="cut">${t("buffering", src(nowCopy().id).name)}</span>` : `<button class="now2 cut" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}>${esc(c.a.a)}</button>`}</span>${likeButton(c.a.id, c.i)}</div>
 <div class="mid">${transport(17, 18)}<div class="seekrow num"><span data-pos></span>${seekBar(c.d)}<span data-left></span></div></div>
 <div class="end">${chip()}<span class="volw">${muteButton()}${volumeBar()}</span><button class="ib plain volb" ${act("fly", "volumen")} aria-haspopup="dialog" aria-label="${esc(t("volume"))}">${ic(!volumeFixed() && p.muted ? "mute" : "volume")}</button><i class="vline"></i>${ib("side", t(panelOpen() ? "ui_panel_hide" : "ui_panel_show"), "dock", undefined, { kind: "plain", on: panelOpen() && !S.player, more: S.player ? "disabled" : "" })}${S.player ? ib("down", t("close_playing"), "closeplayer", undefined, { kind: "plain" }) : ib("full", t("ui_full"), "player", "reproduciendo", { kind: "plain", size: 17 })}</div></div>`;
   return bar + (S.ui.status ? statusBar() : "");
@@ -206,7 +206,7 @@ function nowPanel() {
   if (!panelOpen() || S.player) return "";
   const c = cur(), tab = S.ui.tab, f = nowFile();
   return `<div class="dside"><div class="dsh"><h2>${t("ui_now")}</h2>${ib("full", t("ui_full"), "player", "reproduciendo", { kind: "plain small", size: 15 })}${ib("x", t("ui_panel_hide"), "dock", undefined, { kind: "plain small", size: 15 })}</div>
-<div class="dsnow"><button class="cvb" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now"><span class="cv">${art(c.a.id)}</span></button><div class="tx"><h3 class="cut">${esc(c.t)}</h3>${songLinks(c)}<span class="num dq">${fullQuality(f)}</span></div></div>
+<div class="dsnow" data-ctx="now"><button class="cvb" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now"><span class="cv">${art(c.a.id)}</span></button><div class="tx"><h3 class="cut">${esc(c.t)}</h3>${songLinks(c)}<span class="num dq">${fullQuality(f)}</span></div></div>
 ${sideTabs([["cola", "queue"], ["letra", "lyrics"], ["ruta", "path"]], tab, "sidetab")}<div class="dsbody t-${tab}">${tab === "cola" ? queuePanel() : tab === "letra" ? lyricsPanel() : pathPanel()}</div></div>`;
 }
 

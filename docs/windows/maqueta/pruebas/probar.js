@@ -659,6 +659,23 @@ async function use(browser) {
     await show("tu"); await $("#setq").fill("crossfeed"); await $("#main .ydetail .srow").first().click(); is(await p(), "salidas"); await back(); is([await p(), await page.locator("#setq").inputValue()], ["tu", "crossfeed"], "la búsqueda de Ajustes:");
     await show("albumes"); await $("#main .tile .name").nth(5).focus(); const name = await st(() => document.activeElement.textContent); await page.keyboard.press("Enter"); is(await p(), "album"); await back(); is(await st(() => document.activeElement.textContent), name, "el foco vuelve a la misma portada:");
   });
+  const menuPlay = () => page.locator("#fly button:has-text('Reproducir')").first().click(), now = () => st(() => [S.now.alb, S.now.i, S.queue.length, S.playing]);
+  await test("W1-36: reproducir desde el menú de la cola salta a la canción y conserva lo que sigue", async () => {
+    for (const [id, row] of [["inicio", "#dock [data-row][data-key='4']"], ["cola", "#player [data-row][data-key='4']"], ["reproduciendo", "#player .sumw .stack .dir >> nth=4"]]) {
+      await show(id); const [alb, i] = await st(() => S.queue[4]); await st(() => ACT.qplay(4)); const want = await now(); is(want.slice(0, 2), [alb, i]);
+      await show(id); await $(row).click({ button: "right" }); await menuPlay(); is(await now(), want, `${id}, igual que el doble clic:`);
+    }
+    await show("reproduciendo"); const a = await now(); await st(() => { S.playing = false; draw(); }); await $("#player .ptitle [data-a=ctxnow]").click(); await menuPlay(); is([await now(), await st(() => S.pos)], [a, 0], "la que suena:");
+    await show("inicio"); await $("#mini .nowp").click({ button: "right", position: { x: 100, y: 12 } }); await menuPlay(); is(await now(), a, "desde el reproductor:");
+    await show("canciones"); await $(`#main [data-key='6'] ${CELL}`).click({ button: "right" }); await menuPlay(); is(await st(() => S.queue.filter(q => !q[2]).length), await st(() => LISTS.canciones.songs.length - 7), "en una lista, sigue con ella:");
+  });
+  await test("W1-47: el clic derecho actúa sobre lo que se tocó", async () => {
+    const songs = async q => { await $(q).first().click({ button: "right" }); if (!await st(() => S.fly.length)) throw new Error("sin menú: " + q); const n = await st(() => S.ctx.songs.length); await page.keyboard.press("Escape"); return n; };
+    await show("carpetas"); await $(SRC("nas")).click(); is(await songs("#main .files .dr:has-text('Los Faros')"), 7, "Los Faros en el NAS:"); is(await songs("#main .tree .sub:has-text('Los Faros')"), 7, "en el árbol:"); is(await songs("#main .tree .node:has-text('NAS')"), await st(() => FOLDERS.nas.reduce((n, id) => n + album(id).tr.length, 0)), "la fuente entera:");
+    await $("#main .files .dr:has-text('Los Faros')").click({ button: "right" }); if (/imagen|Elegir una foto/i.test(await page.locator("#fly").textContent())) throw new Error("ofrece la imagen del artista"); await menuPlay(); is(await st(() => S.queue.filter(q => !q[2]).length), 6);
+    for (const [id, q, n] of [["catalogo", "#main .qk", 6], ["tidal-mix", "#main .dextra .dir", 6], ["buscar-resultados", "#main .card.top", 15], ["playlist-editar", "#main .editlist [data-row] >> nth=2", 1], ["reproduciendo", "#player .sumw .stack .dir", 1], ["reproduciendo", "#player .ptitle h1", 1], ["inicio", "#mini .now1", 1], ["inicio", "#dock .dsnow h3", 1], ["buscador", ".finder .fi", 15]]) { await show(id); is(await songs(q), n, `${id} ${q}:`); }
+    await show("playlist-editar"); const len = await st(() => playlist("rock").songs.length); await $("#main .editlist [data-row] >> nth=2").click({ button: "right" }); await page.locator("#fly button:has-text('Quitar de la playlist')").click(); is(await st(() => playlist("rock").songs.length), len - 1);
+  });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
     const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");
