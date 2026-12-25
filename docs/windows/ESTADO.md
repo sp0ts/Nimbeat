@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684) y [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724) hechas: 28 de 28 corregidos (`677413f`). A pedido del usuario hay una **variante de escritorio** para comparar, con el botón «Diseño: Actual, Escritorio» (`codigo/escritorio.js`, `estilos/escritorio.css`). **Espera que el usuario elija**; después, la que no quede se quita y sigue la revisión 2. [Borrador](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) del 24 de diciembre, sin las correcciones |
+| W1 · Maqueta final | 2 | El usuario eligió el diseño **Escritorio** (D-287). En curso: dejarlo como único diseño y terminar las pantallas que solo cambiaron de marco. Después, revisión 2 y entrega. Antes: [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684), [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724). [Maqueta con los dos diseños](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) (`2327a54`) |
 
 ## Pendiente del usuario
 
@@ -14,7 +14,6 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 |---|---|
 | **Firma digital** | El Control inteligente de aplicaciones bloqueó Nimbeat Lab en su PC (2026-12-24), lo que indica Windows 11. No admite excepciones por app y un certificado autofirmado no sirve. Hace falta para la W12. Opciones: Microsoft Store (MSIX), SignPath Foundation (hay que confirmar si acepta los binarios de WinUI) o un certificado OV de pago. Confirmó que hay que resolverlo sí o sí. **La elige el usuario** |
 | Detalles de la W0 | El 2026-12-24 el usuario informó: Nimbeat Lab suena bien por el Q11 en exclusivo y en compartido. DSD sin probar. Para abrirla **desactivó** el Control inteligente de aplicaciones |
-| **Rumbo del aspecto** | De Nimbeat Lab dijo: «se parece, pero siento que es muy aplicación de Android portada; buscaría algo más completo, tipo aplicación de Windows de escritorio». La maqueta tiene que responder a eso, y él la juzga |
 
 ## Fases cerradas
 
