@@ -115,7 +115,6 @@ button.node:hover { background: var(--chip); }
 .abh { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 4px; }
 .abh .link { font-size: 15px; flex: 0 1 auto; }
 .abh .num { flex: 1; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
-.abody .dt { --c: 22px minmax(0,1fr) 40px 52px !important; }
 .abody .dr { height: 30px; column-gap: 8px; }
 .abody .dx .ib { width: 26px; height: 26px; }
 .dsplit.folders { grid-template-columns: 200px minmax(0,1fr); }
@@ -148,7 +147,7 @@ button.node:hover { background: var(--chip); }
 .mix .ok, .mixw .ok { background: var(--lvok); }
 .mix .mid, .mixw .mid { background: var(--mut); }
 .mix .low, .mixw .low { background: var(--lvwarn); }
-.erow .likedart { width: 40px; height: 40px; border-radius: 8px; }
+.erow .likedart { width: 40px; height: 40px; border-radius: 4px; }
 .erow .likedart svg { width: 18px; }
 .dhero { display: flex; align-items: center; gap: 20px; margin-bottom: 14px; }
 .dhero > .cv.big { flex: none; width: 148px; border-radius: 6px; box-shadow: 0 6px 18px var(--shadow); }
@@ -194,8 +193,6 @@ button.node:hover { background: var(--chip); }
 .dfound > :only-child { grid-column: 1 / -1; }
 .dfound.one { grid-template-columns: 1fr; gap: 0; }
 .dfound .glab { margin-top: 12px; }
-.top .open > .cv { width: 76px !important; height: 76px !important; }
-.top .open > .cv:not(.round) { border-radius: 6px !important; }
 .recent .tip.card { margin-top: 12px; border-radius: 8px; padding: 12px 14px; font-size: 13px; }
 .recent .dir { min-height: 34px; }
 .recent .stack { gap: 1px; }
@@ -288,7 +285,7 @@ pre.card { margin: 10px 0 0; line-height: 20px; white-space: pre-wrap; }
 .srccloud .cloud.full { width: 200px; }
 .srccloud .tx b { font-size: 18px; line-height: 26px; }
 .scanline { display: block; margin-top: 8px; max-width: 360px; }
-.scanline b { display: block; font-size: 13px !important; line-height: 18px !important; color: var(--ink); }
+.srccloud .scanline b { display: block; font-size: 13px; line-height: 18px; color: var(--ink); }
 .kinds.three { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .kind .tx > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kinds.names .kind { min-height: 44px; padding: 5px 10px; }
@@ -423,7 +420,8 @@ dd { font-weight: 600; text-align: right; }
 .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .wzcloud { width: 100%; max-width: 330px; max-height: 100%; }
 .wz ol { display: flex; flex-direction: column; gap: 2px; }
-.wz ol button { display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; padding: 0 10px; border-radius: 4px; font-weight: 600; color: var(--mut); opacity: 1 !important; }
+.wz ol button { display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; padding: 0 10px; border-radius: 4px; font-weight: 600; color: var(--mut); }
+.wz ol button:disabled { opacity: 1; }
 .wz ol button:hover:not(:disabled) { background: var(--chip); }
 .wz ol i { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--field); display: flex; align-items: center; justify-content: center; font: 700 12px/1 "Hanken Grotesk"; }
 .wz .cur button { color: var(--ink); font-weight: 800; }

@@ -47,7 +47,7 @@
 .dx .grip { width: 24px; height: 28px; }
 .dt + .banner { margin-top: 18px; }
 .ahead + .skrows { margin-top: 8px; }
-.dgroup { padding: 16px 8px 5px; font-size: 12.5px; line-height: 18px; font-weight: 700; color: var(--ink); border-bottom: 1px solid var(--edge); margin-bottom: 3px !important; }
+.dgroup { padding: 16px 8px 5px; font-size: 12.5px; line-height: 18px; font-weight: 700; color: var(--ink); border-bottom: 1px solid var(--edge); margin-bottom: 3px; }
 .dgroup:first-child { padding-top: 8px; }
 .k-src .dr { width: 100%; height: 40px; }
 .k-src .d1 svg { width: 18px; }
@@ -74,7 +74,7 @@
 .plain .dr .load { flex: 1; margin: 0; }
 .plain .dr .load + .num { flex: none; min-width: 34px; text-align: right; }
 .plain .dr .tag { flex: none; }
-.plain .tx { justify-content: center; align-items: flex-start !important; flex-direction: column; gap: 0 !important; }
+.plain .dr > .tx { justify-content: center; align-items: flex-start; flex-direction: column; gap: 0; }
 .plain .tx .name { max-width: 100%; font-weight: 600; line-height: 18px; border-radius: 4px; }
 .plain .tx .name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .plain .tx > span { max-width: 100%; font-size: 12.5px; line-height: 16px; color: var(--mut); }
@@ -98,7 +98,6 @@
 .sorting [data-divider], .sorting [data-row]:not(.dragging) { transition: transform .15s; }
 .skrow { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 8px; }
 .skrow > span:nth-child(2) { flex: 1; display: flex; flex-direction: row; gap: 12%; align-items: center; }
-.skrow > .sk:first-child { width: 26px !important; height: 26px !important; border-radius: 3px !important; }
 .tracks, .files { container: page / inline-size; }
 .tracks .selbar { margin-bottom: 8px; }
 .editlist .dr { height: 36px; }

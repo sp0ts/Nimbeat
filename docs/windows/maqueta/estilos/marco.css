@@ -177,8 +177,8 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .dsnow .tx { align-items: flex-start; }
 .dsnow h3 { max-width: 100%; font-size: 15px; line-height: 20px; font-weight: 700; }
 .dsnow .link { max-width: 100%; min-height: 18px; font-weight: 600; }
-.soft1 { color: var(--mut); font-weight: 500 !important; }
-.dq { font-size: 12px !important; line-height: 16px !important; margin-top: 4px; }
+.link.soft1 { color: var(--mut); font-weight: 500; }
+.tx > .dq { font-size: 12px; line-height: 16px; margin-top: 4px; }
 @container side (min-height: 700px) {
   .dsnow { grid-template-columns: minmax(0,1fr); gap: 10px; }
   .dsnow h3 { font-size: 17px; line-height: 23px; }

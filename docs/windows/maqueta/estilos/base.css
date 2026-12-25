@@ -173,7 +173,7 @@ button.card:hover { background: var(--hover); }
 .cv.likedart { display: flex; align-items: center; justify-content: center; background: var(--chip); color: var(--ink); }
 .cv.likedart svg { width: 34%; height: auto; aspect-ratio: 1; }
 .cv.hug { width: 120px; height: 120px; border-radius: 24px; }
-.cv.tiny { width: 26px; height: 26px; border-radius: 4px !important; }
+.cv.tiny { width: 26px; height: 26px; border-radius: 4px; }
 .sk { display: block; background: var(--sk); animation: pulse2 1.6s ease-in-out infinite; }
 .tile .sk + .sk { margin-top: 10px; }
 .tile .sk + .sk + .sk { margin-top: 7px; }
@@ -205,4 +205,4 @@ details .lv { margin-top: 5px; }
 /* tarjetas, grupos y avisos */
 .dir .tx b { line-height: 18px; }
 .dir .tx span { font-size: 12.5px; line-height: 16px; }
-.erow > .cv { border-radius: 4px !important; }
+.erow > .cv { border-radius: 4px; }

@@ -19,7 +19,7 @@ function topResult([kind, v]) {
   const title = kind === "artist" ? v : kind === "album" ? a.t : a.tr[v[1]];
   const sub = kind === "artist" ? `${t("kind_artist")} · ${count("albums", albumsBy(v).length)} · ${count("songs", albumsBy(v).reduce((n, x) => n + x.tr.length, 0))}` : kind === "album" ? `${t("kind_album")} · ${esc(a.a)} · ${a.y}` : `${t("kind_song")} · ${esc(a.a)} · ${quality(a)}`;
   const goTo = kind === "artist" ? act("go", "artista", `data-id="${esc(v)}"`) : act("go", "album", `data-id="${a.id}"`);
-  return `<div class="card top"><button class="open" ${goTo}>${kind === "artist" ? avatar(v, 112) : cv(a.id, 112, 16)}<span class="tx"><b>${esc(title)}</b><span class="num">${sub}</span></span></button><button class="pp big" ${kind === "artist" ? act("playartist", v) : act("playalbum", a.id, kind === "song" ? `data-n="${v[1]}"` : "")} aria-label="${esc(t("play_x", title))}">${ic("play", 24)}</button></div>`;
+  return `<div class="card top"><button class="open" ${goTo}>${kind === "artist" ? avatar(v, 76) : cv(a.id, 76, 6)}<span class="tx"><b>${esc(title)}</b><span class="num">${sub}</span></span></button><button class="pp big" ${kind === "artist" ? act("playartist", v) : act("playalbum", a.id, kind === "song" ? `data-n="${v[1]}"` : "")} aria-label="${esc(t("play_x", title))}">${ic("play", 24)}</button></div>`;
 }
 /** Lo que cae del buscador: lo reciente, o los primeros resultados de cada tipo. */
 function findList() {

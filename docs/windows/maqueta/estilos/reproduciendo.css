@@ -30,7 +30,8 @@
 .pill:first-child { margin-left: -10px; }
 .pill[aria-pressed=true]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--ink); }
 .pill:focus-visible { outline-offset: -3px; }
-.pfrom1 { display: flex; gap: 5px; flex: 0 1 auto; font-size: 12.5px; line-height: 18px; color: var(--mut); border-radius: 4px; white-space: nowrap; opacity: 1 !important; }
+.pfrom1 { display: flex; gap: 5px; flex: 0 1 auto; font-size: 12.5px; line-height: 18px; color: var(--mut); border-radius: 4px; white-space: nowrap; }
+.dpt button.pfrom1:disabled { opacity: 1; }
 .pfrom1 b { color: var(--ink); font-weight: 700; }
 .pfrom1:not(:disabled):hover b { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -84,7 +85,6 @@
 .qrow .ib.small { opacity: 0; }
 .qrow:hover .ib.small, .qrow:focus-within .ib.small { opacity: 1; }
 .player .dragging { background: var(--pc); }
-.qrow > .cv { width: 30px !important; height: 30px !important; border-radius: 3px !important; }
 .qrow .open b { font-weight: 600; }
 .qrow .grip svg { width: 14px; }
 .qrow:focus-visible { outline-offset: -2px; border-radius: 12px; }
