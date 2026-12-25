@@ -87,6 +87,7 @@
 .qrow > .cv { width: 30px !important; height: 30px !important; border-radius: 3px !important; }
 .qrow .open b { font-weight: 600; }
 .qrow .grip svg { width: 14px; }
+.qrow:focus-visible { outline-offset: -2px; border-radius: 12px; }
 
 /* ruta */
 .path { max-height: 100%; padding-right: 12px; }
@@ -153,6 +154,8 @@
 .cand .scroll p { font-size: 15px; line-height: 25px; font-weight: 600; }
 .cand .row .hint { margin: 0; }
 .lyrtool .syncl { margin-right: -8px; padding-right: 8px; }
+.toolh { display: flex; align-items: center; gap: 6px; margin-left: -6px; }
+.toolh h2 { font-size: 15px; line-height: 22px; font-weight: 700; }
 
 /* nada sonando */
 .start:hover { background: var(--hover); }
@@ -162,8 +165,10 @@
 .pnothing .lead { font-size: 14px; line-height: 21px; margin-top: 4px; }
 .starts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
 .start { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: 8px; background: var(--glass); border: 1px solid var(--gline); }
+.again .sect { margin-top: 0; }
+.again .dir { min-height: 50px; }
 
-/* ventana angosta */
+/* cortes por ancho y alto */
 @container win (max-width: 1000px) {
   .pill { gap: 6px; }
 }
@@ -172,18 +177,20 @@
   .ptitle h1 { font-size: 21px; line-height: 26px; }
   .pfrom1 { display: none; }
 }
-.toolh { display: flex; align-items: center; gap: 6px; margin-left: -6px; }
-.toolh h2 { font-size: 15px; line-height: 22px; font-weight: 700; }
-.again .sect { margin-top: 0; }
-.again .dir { min-height: 50px; }
 @container win (max-width: 1099px) {
   .dplay:has(.lyrtool) { grid-template-columns: minmax(0,.62fr) minmax(0,1fr); }
   .sl p { font-size: 15px; line-height: 21px; }
   .sl.cur p { font-size: 17px; line-height: 23px; }
   .cands .dr { height: 30px; }
+  .lyrtool #lyrcount { display: none; }
   .pnothing { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 28px; padding: 12px 24px; }
   .pnothing > section > .mark { display: none; }
   .pnothing h1 { margin-top: 0; font-size: 24px; line-height: 30px; }
   .start .ico { display: none; }
   .again .dir:nth-child(n+7) { display: none; }
+}
+@container (max-height: 400px) {
+  .lyrtool > .hint { display: none; }
+  .lyrtool { gap: 6px; }
+  .cand { padding: 8px 12px; gap: 6px; }
 }

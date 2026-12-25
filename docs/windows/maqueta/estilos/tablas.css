@@ -67,20 +67,6 @@
 .dt.tall .dr > span { height: auto; }
 .dt.tall .dc { white-space: normal; line-height: 18px; }
 .roomy .cv.row1 { width: 38px; height: 38px; border-radius: 4px; }
-
-/* arrastrar y esqueletos */
-.editlist .erow { min-height: 42px; }
-.grip { display: flex; align-items: center; justify-content: center; width: 26px; height: 36px; color: var(--mut); cursor: grab; flex: none; }
-.dragging { position: relative; z-index: 5; background: var(--sheet); box-shadow: 0 8px 26px var(--shadow); opacity: .97; cursor: grabbing; }
-.sorting [data-divider], .sorting [data-row]:not(.dragging) { transition: transform .15s; }
-.skrow { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 8px; }
-.skrow > span:nth-child(2) { flex: 1; display: flex; flex-direction: row; gap: 12%; align-items: center; }
-.skrow > .sk:first-child { width: 26px !important; height: 26px !important; border-radius: 3px !important; }
-.tracks, .files { container: page / inline-size; }
-.tracks .selbar { margin-bottom: 8px; }
-.editlist .dr { height: 36px; }
-.editlist .dx.on { gap: 2px; }
-.tracks > .hint { margin: 0 0 8px; }
 .plain .dr { width: 100%; }
 .plain .dr:not(button):hover { background: var(--chip); }
 .plain .dr > span { gap: 9px; }
@@ -104,3 +90,17 @@
 .review .dgroup { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 .review .dr { height: 40px; }
 .review .dgroup:first-child { padding-top: 4px; }
+
+/* arrastrar y esqueletos */
+.editlist .erow { min-height: 42px; }
+.grip { display: flex; align-items: center; justify-content: center; width: 26px; height: 36px; color: var(--mut); cursor: grab; flex: none; }
+.dragging { position: relative; z-index: 5; background: var(--sheet); box-shadow: 0 8px 26px var(--shadow); opacity: .97; cursor: grabbing; }
+.sorting [data-divider], .sorting [data-row]:not(.dragging) { transition: transform .15s; }
+.skrow { display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 8px; }
+.skrow > span:nth-child(2) { flex: 1; display: flex; flex-direction: row; gap: 12%; align-items: center; }
+.skrow > .sk:first-child { width: 26px !important; height: 26px !important; border-radius: 3px !important; }
+.tracks, .files { container: page / inline-size; }
+.tracks .selbar { margin-bottom: 8px; }
+.editlist .dr { height: 36px; }
+.editlist .dx.on { gap: 2px; }
+.tracks > .hint { margin: 0 0 8px; }
