@@ -1070,6 +1070,105 @@ static void testVolume() {
     printf("  Volumen al 50 %%: error máximo %.0f LSB con dither, medio %.3f; al volver al 100 %% es bit a bit\n", worst, sum / half.size());
 }
 
+// D-288: la salida se abre callada (en pausa), se decide el volumen y recién entonces se suelta la música. El primer
+// cuadro ya va con la ganancia pedida, aunque la salida anterior sonara a 0 dB o a otro volumen.
+static void testArmedStart(int dsf) {
+    const int rate = 48000;
+    const size_t burst = 480;   // 10 ms, lo que antes sonaba al volumen viejo
+    const double gain = pow(10.0, -30.0 / 20);
+    auto tone = sine(rate, rate, 1000, 0.8, 24);
+    std::string path = makeFlac("armed", tone, rate, 24), err;
+    auto peak = [](const std::vector<int32_t>& v) {
+        double m = 0;
+        for (int32_t x : v) m = std::max(m, fabs(x / 2147483648.0));
+        return m;
+    };
+    auto isZero = [](const std::vector<int32_t>& v) { return std::all_of(v.begin(), v.end(), [](int32_t x) { return x == 0; }); };
+    auto openArmed = [&](Engine& e, int fd, DsdMode mode) {
+        e.setPaused(true);
+        e.openFile(fd, 1);
+        CHECK(e.prepare(mode, err));
+        e.setOutputBits(24);
+    };
+    std::vector<int32_t> buf(burst * 2, 1);
+    int fd = open(path.c_str(), O_RDONLY);
+
+    // De 0 dB (la pista anterior) a −30 dB, y al revés: de −30 dB a −6 dB. Ni un cuadro de música antes de soltar.
+    for (const auto& [before, after] : {std::pair{1.0, gain}, std::pair{gain, 0.5}}) {
+        Engine e;
+        e.setVolume(before);
+        lseek(fd, 0, SEEK_SET);
+        openArmed(e, fd, DsdMode::DoP);
+        for (int i = 0; i < 5; ++i) CHECK(e.pull(buf.data(), burst) == 0 && isZero(buf));
+        CHECK(statNum(stats(e), "framesReal") == 0);
+        e.setVolume(after);
+        CHECK(e.pull(buf.data(), burst) == 0 && isZero(buf));   // ajustar el volumen no la suelta
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), burst) == burst);
+        double worst = 0;
+        for (size_t i = 0; i < buf.size(); ++i) worst = std::max(worst, fabs((buf[i] >> 8) - tone[i] * after));
+        CHECK(worst <= 2.0);   // dither: ±2 LSB de 24 bits desde el primer cuadro
+        printf("  Arranque armado: volumen anterior %.4f, pedido %.4f → pico de los primeros 10 ms %.4f (error máximo %.0f LSB)\n",
+               before, after, peak(buf), worst);
+    }
+    // Al 100 % y sin procesamiento sigue siendo bit a bit desde la primera muestra: soltar no agrega un fundido.
+    {
+        Engine e;
+        e.setVolume(gain);
+        lseek(fd, 0, SEEK_SET);
+        openArmed(e, fd, DsdMode::DoP);
+        e.pull(buf.data(), burst);
+        e.setVolume(1.0);
+        e.setPaused(false);
+        CHECK(sameWire(drain(e, rate), tone, 24, 0, "Arranque armado al 100 %"));
+    }
+    // Bajar el volumen en pausa: al reanudar no se oye el anterior (la reanudación conserva su fundido de 10 ms, D-29).
+    {
+        Engine e;
+        lseek(fd, 0, SEEK_SET);
+        e.openFile(fd, 1);
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4800);
+        e.setPaused(true);
+        for (int i = 0; i < 3; ++i) e.pull(buf.data(), burst);
+        e.setVolume(gain);
+        e.pull(buf.data(), burst);
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), burst) == burst);
+        CHECK(peak(buf) <= 0.8 * gain + 1e-6);
+        printf("  Volumen bajado en pausa → al reanudar, pico %.4f (tope %.4f)\n", peak(buf), 0.8 * gain);
+    }
+    close(fd);
+    // DoP: silencio 0x69 con los marcadores alternados, que siguen sin saltos al soltar. DSD nativo: 0x69.
+    {
+        Engine e;
+        openArmed(e, dsf, DsdMode::DoP);
+        auto all = std::vector<int32_t>();
+        for (int i = 0; i < 3; ++i) {
+            CHECK(e.pull(buf.data(), burst - 1) == 0);   // impar: el marcador no vuelve a empezar en cada pedido
+            all.insert(all.end(), buf.begin(), buf.begin() + (burst - 1) * 2);
+        }
+        bool quiet = true, marks = true;
+        for (int32_t x : all) quiet &= (x & 0x00FFFFFF) == 0x00696900;
+        const size_t silent = all.size();
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), burst) == burst);
+        all.insert(all.end(), buf.begin(), buf.end());
+        for (size_t i = 0; i < all.size(); ++i) marks &= ((uint32_t)all[i] >> 24) == (i / 2 % 2 ? 0xFAu : 0x05u);
+        CHECK(quiet && marks);
+        CHECK((((uint32_t)all[silent] >> 16) & 0xFF) == dsdByte(0, 0) && (((uint32_t)all[silent] >> 8) & 0xFF) == dsdByte(0, 1));
+    }
+    {
+        Engine e;
+        openArmed(e, dsf, DsdMode::NativeMsbFirst);
+        CHECK(e.pull(buf.data(), burst) == 0);
+        CHECK(std::all_of(buf.begin(), buf.end(), [](int32_t x) { return x == 0x69696969; }));
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), burst) == burst && ((uint32_t)buf[0] & 0xFF) == dsdByte(0, 0));
+        printf("  Armado en DoP y DSD nativo → silencio 0x69 (con marcadores en DoP) y la música entra desde su primer byte\n");
+    }
+}
+
 // Posición que ve la app (D-11): siempre en tiempo de la pista, aunque el cable vaya a otra frecuencia
 // (remuestreo, DSD → PCM), al pasar a la siguiente pista sin pausa, tras un seek y descontando la latencia de la salida.
 static double posAfter(Engine& e, size_t frames, int64_t latency = 0) {
@@ -1557,6 +1656,7 @@ int main() {
     testPcmThenDsdSameWire();
     testPosition();
     testVolume();
+    testArmedStart(dsf);
     testEqResponse();
     testEqFlatIsBitPerfect();
     testEqChangeWithoutClick();
