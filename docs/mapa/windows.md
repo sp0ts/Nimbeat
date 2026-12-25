@@ -76,8 +76,8 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Panel «Sonando»: cola, letra y ruta al lado de la página | `codigo/marco.js` | `function nowPanel` | 149 |
 | Medidas según el ancho de la ventana: menú angosto, panel y lugar para la página | `codigo/marco.js` | `const slim`, `const panelOpen`, `const room` | 17, 19, 21 |
 | Navegar, volver (también a Reproduciendo), sacar del historial lo borrado y dibujar | `codigo/marco.js` | `function go(`, `function back(`, `function moveTo(`, `function dropFromHistory(`, `function draw(`, `function paint(` | 28, 43, 49, 59, 186, 162 |
-| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 285, 312 |
-| Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 253, 271 |
+| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 286, 313 |
+| Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 254, 272 |
 | Menús Archivo, Reproducción, Ver y Ayuda | `codigo/menus.js` | `const MENUS`, `const MENU_DO`, `FLY["menu-archivo"]`, `FLY["menu-todo"]` | 101, 102, 108, 118 |
 | Inicio, «Ver todo» e historial | `codigo/inicio.js` | `PAGES.inicio`, `PAGES.agregados`, `PAGES.redescubrir`, `PAGES.historial` | 17, 35, 39, 48 |
 | Biblioteca: vistas, filtros y selección | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `function albumTable(`, `function albumGroups(`, `const selectionBar` | 33, 44, 70, 78, 22 |

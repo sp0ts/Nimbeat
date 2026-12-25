@@ -37,7 +37,7 @@ DIALOG["elegir-servidor"] = () => ({ title: t("server_pick"), body: `<div class=
 
 PAGES.fuente = ({ id }) => {
   const s = src(id) || S.sources[0], [k, state] = sourceState(s), tidal = s.kind === "tidal", server = ["subsonic", "jellyfin", "plex"].includes(s.kind), files = !tidal && !server;
-  const mine = owned().filter(a => a.src.includes(s.id)).sort((a, b) => a.added - b.added), beside = room() >= 900, fact = (label, value) => `<div><span>${label}</span><b class="num">${value}</b></div>`;
+  const own = owned().filter(a => a.src.includes(s.id)).sort((a, b) => a.added - b.added), mine = own.length ? own : byAdded().slice(4, 12), beside = room() >= 900, fact = (label, value) => `<div><span>${label}</span><b class="num">${value}</b></div>`;
   const top = `<div class="card facts">${fact(t("ui_col_state"), `<i class="st ${k}"></i>${state}`)}${fact(t("songs"), num(s.n))}${fact(t("lib_albumes"), num(Math.round(s.n / 11)))}${fact(t("src_last_new"), mine.length ? ago(mine[0].added) : "–")}</div>`;
   const latest = mine.length ? `<section><h2 class="glab">${t("src_latest")}</h2>${beside ? `<div class="stack">${mine.slice(0, 7).map(a => `<button class="dir" ${act("go", "album", `data-id="${a.id}"`)} data-ctx="album" data-id="${a.id}">${cv(a.id, 36, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span></button>`).join("")}</div>` : `<div class="shelf" data-rove="grid">${mine.slice(0, 8).map(a => albumTile(a)).join("")}</div>`}</section>` : "";
   const problem = offline(id) ? nasBanner() : signedOut(id) ? dropboxBanner() : tidal && S.demo === "error" ? banner("warn", "info", t("ts_not_synced", TIDAL_ISSUES.length), t("ts_incomplete"), link(t("ts_show_list"), "dialog", "tidal-no-sincronizado")) : "";

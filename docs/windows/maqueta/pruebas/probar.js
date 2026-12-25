@@ -358,8 +358,8 @@ async function use(browser) {
   });
   await test("arrastrar en una playlist", async () => {
     await show("playlist-editar");
-    const first = await st(() => playlist("rock").songs[0]), g = await $(".editlist [data-grip]").first().boundingBox();
-    await page.mouse.move(g.x + 8, g.y + 10); await page.mouse.down(); await page.mouse.move(g.x + 8, g.y + 80, { steps: 5 }); await page.mouse.move(g.x + 8, g.y + 130, { steps: 5 }); await page.mouse.up();
+    const first = await st(() => playlist("rock").songs[0]), g = await $(".editlist [data-grip]").first().boundingBox(), { height } = await $(".editlist [data-row]").first().boundingBox();
+    await page.mouse.move(g.x + 8, g.y + 10); await page.mouse.down(); await page.mouse.move(g.x + 8, g.y + 10 + height, { steps: 5 }); await page.mouse.move(g.x + 8, g.y + 10 + 2 * height, { steps: 5 }); await page.mouse.up();
     is(await st(() => playlist("rock").songs[2]), first);
   });
   await test("llevar una canción a una playlist", async () => {
@@ -599,6 +599,21 @@ async function use(browser) {
     await $("#mini .route").click(); is(await st(() => S.ui.tab), "ruta"); await page.keyboard.press("Control+b"); is(await st(() => document.querySelector("#pane").offsetWidth), 52); await page.keyboard.press("Control+2"); await $("#main [data-a=view][data-v=list]").click(); is(await $("#main .k-albs .dr").count(), await st(() => sortedAlbums().length));
     await page.keyboard.press("Control+3"); await $("#main .alist .dir").nth(3).click(); is(await $("#main .alist [aria-current]").count(), 1); await page.keyboard.press("l"); is(await p(), "artista");
     await page.keyboard.press("Control+p"); is(await $("#mini .pp").isEnabled(), true); await $("#mini .pp").click(); is(await st(() => [S.playing, S.player]), [false, "reproduciendo"], "el reproductor de abajo sigue activo:");
+  });
+  await test("«Tú» y Buscar ya no son destinos: todo lleva al lugar nuevo", async () => {
+    await show("inicio"); const pane = await $("#pane").textContent(); if (/Tú|Buscar/.test(pane)) throw new Error("siguen en el menú lateral");
+    is(await st(() => Object.entries(TX).filter(([, [es, en]]) => /(^|\W)Tú( ›|$)/.test(es) || /\bYou ›/.test(en)).map(x => x[0])), [], "textos que los nombran:");
+    await page.keyboard.press("Control+,"); is(await p(), "tu"); is(await $("#main .head h1").textContent(), "General"); await $("#main .profile").click(); is(await st(() => S.dialog.k), "perfil"); await page.keyboard.press("Escape");
+    for (const [word, id] of [["historial", "historial"], ["avión", "descargas"], ["github", "ajustes-acerca"]]) { await show("tu"); await $("#setq").fill(word); await $("#main .ydetail .srow").first().click(); const to = await p(); if (word !== "historial") is(to, id, word + ":"); is(await st(() => S.setq), "", "el buscador se vacía:"); }
+    is(await st(() => { show("tu"); return [panelOpen(), (go("albumes"), draw(), panelOpen())]; }), [false, true], "en Ajustes el panel Sonando da su lugar:"); await show("tu"); await $("#mini [aria-label='Mostrar el panel Sonando']").click(); is(await $("#dock .dside").count(), 1, "si se pide, se abre:");
+  });
+  await test("cuadrícula o lista: la vista elegida se conserva", async () => {
+    for (const id of ["playlists", "agregados", "redescubrir", "descargas"]) for (const v of ["grid", "list"]) { await show(id); await $(`#main [data-a=view][data-v=${v}]`).click(); is(await st(() => [document.querySelectorAll("#main .tiles").length > 0, !!document.querySelector("#main .dt [data-tile]")]), [v === "grid", v === "list"], `${id}, ${v}:`); await st(() => { go("inicio"); draw(); back(); draw(); }); is(await $(`#main [data-a=view][data-v=${v}]`).getAttribute("aria-checked"), "true", id + ", al volver:"); }
+    await show("playlists"); await $("#main .dr[data-id=bici] .name").focus(); await page.keyboard.press("ArrowUp"); await page.keyboard.press("Enter"); is(await st(() => [here().p, here().id]), ["playlist", "dom"], "con el teclado:");
+  });
+  await test("buscar una letra: se elige y se ve antes de usarla", async () => {
+    await show("letra-buscar"); await $("#player .cands .dr").nth(2).click(); is(await $("#player .cands [aria-checked=true]").count(), 1); await $("#player .cand .btn").click(); is(await st(() => [S.player, S.lyr.state]), ["letras", "plain"]);
+    await show("letra-editar"); await $("#player [aria-label=Volver]").click(); is(await st(() => S.player), "letras");
   });
   await test("ningún botón muerto", async () => {
     let count = 0; const dead = [], free = await st(() => FLAT.map(x => x[0]));

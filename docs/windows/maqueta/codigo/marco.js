@@ -13,7 +13,7 @@ const here = () => S.hist[S.at];
 // ---------------------------------------------------------------- medidas que dependen del ancho de la ventana
 
 const LAT = 216, SLIM = 52;
-const winW = () => $("#win").offsetWidth, wide = () => winW() >= 1100;
+const winW = () => $("#frame").offsetWidth, wide = () => winW() >= 1100;
 const slim = () => S.ui.slim ?? !wide();
 /** El panel «Sonando»: como lo dejó la persona o, si no lo ha tocado, a la vista cuando cabe. Ajustes tiene su propia lista al lado: ahí pide más ancho. */
 const panelOpen = () => !S.setup && !!cur() && (S.ui.panel ?? winW() >= (placeOf() === "ajustes" ? 1500 : 1100));
@@ -210,6 +210,7 @@ function draw() {
   const changed = paint("#main", setup ? "" : PAGES[e.p](e));
   if (key !== shownPage && changed && document.activeElement === document.body) $("#main .scr")?.focus({ preventScroll: true });   // el teclado sigue en la pantalla nueva
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
+  if (key !== shownPage) $("#pane [aria-current]")?.scrollIntoView({ block: "nearest" });   // lo marcado se ve en el menú lateral
   shownPage = key;
   paint("#dock", nowPanel());
   paint("#mini", playerBar());
