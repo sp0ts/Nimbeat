@@ -91,6 +91,7 @@
 .menu button { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 6px 12px; border-radius: 10px; font-weight: 600; }
 .menu button:hover:not(:disabled), .menu button:focus { background: var(--press); }
 .menu button:focus-visible { outline-offset: -2px; }
+.menu button .tx > span { font-size: 14px; line-height: 20px; color: inherit; }
 .menu button .tx small { font-size: 12.5px; line-height: 16px; font-weight: 500; color: var(--mut); }
 .menu .danger { color: var(--bad); }
 .menu hr, .osmenu hr { width: auto; margin: 5px 10px; border: 0; border-top: 1px solid var(--line); }

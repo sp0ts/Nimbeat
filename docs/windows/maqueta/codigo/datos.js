@@ -79,35 +79,42 @@ const ALBUMS = [
 ].map(([id, t, a, y, q, fmt, badge, src, colors, genre, added, played, names, secs]) =>
   ({ id, t, a, y, q, fmt, badge, src, colors, genre, added, played, tr: names.split("|"), d: secs }));
 album("ram").other = { 12: "16/44.1" };
+album("animal").pending = [8, 9];   // todavía sin descargar
+album("faros").mqa = { from: "96" };   // la búsqueda en segundo plano encontró MQA
 
-/** Portadas que solo existen en el catálogo de Tidal. */
+/** Álbumes que solo existen en el catálogo de Tidal. `known`: no es una novedad, sale en mixes y playlists. */
 const CATALOG = [
   { id: "c1", t: "Ahí vamos", a: "Gustavo Cerati", y: 2006, q: "24/44.1" }, { id: "c2", t: "Siempre es hoy", a: "Gustavo Cerati", y: 2002, q: "16/44.1" },
   { id: "c3", t: "Fuerza natural", a: "Gustavo Cerati", y: 2009, q: "24/96" }, { id: "c4", t: "Plaza vacía", a: "Clara Vidal", y: 2025, q: "24/96" },
   { id: "c5", t: "Señales de humo", a: "Radio Norte", y: 2025, q: "24/48" }, { id: "c6", t: "Islas", a: "Marea Alta", y: 2025, q: "24/96" },
-].map(c => ({ ...c, src: ["tidal"], fmt: "FLAC", badge: c.q.startsWith("24") ? "HI-RES" : "CD", colors: ["#3B2F5C"],
-  tr: ["Apertura", "Calle larga", "Dos veces", "Interludio", "Contraluz", "La parte de atrás", "Final"], d: [212, 245, 198, 96, 267, 231, 304] }));
+  { id: "c7", t: "Humo azul", a: "Trío Ribera", y: 2019, q: "24/96", known: true, tr: ["Entrada tarde", "Humo azul", "Mesa del fondo", "Balada sin prisa", "Última ronda"], d: [318, 402, 287, 366, 431] },
+  { id: "c8", t: "Sesión del sótano", a: "Nara Quinteto", y: 2022, q: "24/48", known: true, tr: ["Prueba de sonido", "Escalera abajo", "Nudo", "Luz de una lámpara"], d: [204, 345, 298, 377] },
+].map(c => ({ src: ["tidal"], fmt: "FLAC", badge: c.q.startsWith("24") ? "HI-RES" : "CD", colors: ["#3B2F5C"],
+  tr: ["Apertura", "Calle larga", "Dos veces", "Interludio", "Contraluz", "La parte de atrás", "Final"], d: [212, 245, 198, 96, 267, 231, 304], ...c }));
 const MIXES = [
-  { id: "m1", t: ["Mix de jazz", "Jazz mix"], cover: "train", songs: [["train", 0], ["kob", 0], ["nara", 1], ["kob", 2], ["nara", 4], ["train", 3]] },
+  { id: "m1", t: ["Mix de jazz", "Jazz mix"], cover: "train", songs: [["train", 0], ["c7", 1], ["c8", 1], ["train", 3], ["c7", 3], ["c8", 3]] },
   { id: "m2", t: ["Mix de rock en español", "Rock en español mix"], cover: "animal", songs: [["animal", 9], ["clics", 2], ["amor", 8], ["faros", 2], ["artaud", 1], ["norte", 4]] },
   { id: "m3", t: ["Descubrimiento diario", "Daily discovery"], cover: "paloma", songs: [["paloma", 1], ["clara2", 2], ["marea", 6], ["tomas", 1], ["atlas", 2], ["cobre", 4]] },
-  { id: "m4", t: ["Mix para la noche", "Night mix"], cover: "horas2", songs: [["horas2", 2], ["horas", 5], ["bocanada", 7], ["clara", 5], ["ram", 3], ["atlas", 7]] },
+  { id: "m4", t: ["Mix para la noche", "Night mix"], cover: "c7", songs: [["c7", 4], ["horas", 5], ["bocanada", 7], ["clara", 5], ["ram", 3], ["atlas", 7]] },
 ];
 
 /** `mix`: cuántas canciones hay en Hi-Res, en calidad CD y con pérdida. `missing`: las que no se encontraron. */
 const PLAYLISTS = [
   { id: "liked", mix: [38, 40, 6], n: 84, covers: ["animal", "kob", "bocanada", "amor"],
     songs: [["animal", 1], ["kob", 0], ["bocanada", 7], ["amor", 8], ["marea", 6], ["clics", 2], ["nara", 0], ["paloma", 1], ["faros", 2], ["ram", 4], ["horas2", 2], ["artaud", 0]] },
-  { id: "rock", t: "Rock nacional", desc: ["Los domingos, fuerte", "Sundays, loud"], mix: [16, 24, 2], n: 42, covers: ["clics", "artaud", "animal", "amor"],
+  { id: "rock", t: "Rock nacional", pins: { "artaud:1": "dropbox" }, desc: ["Los domingos, fuerte", "Sundays, loud"], mix: [16, 24, 2], n: 42, covers: ["clics", "artaud", "animal", "amor"],
     songs: [["animal", 1], ["clics", 2], ["bocanada", 0], ["amor", 0], ["artaud", 1], ["norte", 0], ["animal", 6], ["faros", 2], ["clics", 5], ["amor", 9]] },
-  { id: "jazz", t: "Late night jazz", from: "tidal", readOnly: true, mix: [20, 8, 0], n: 28, covers: ["kob", "train", "nara", "kob"],
-    songs: [["kob", 0], ["train", 0], ["nara", 2], ["kob", 2], ["train", 3], ["nara", 4], ["kob", 4]] },
+  { id: "jazz", t: "Late night jazz", from: "tidal", readOnly: true, mix: [20, 8, 0], n: 28, covers: ["train", "c7", "c8", "train"],
+    songs: [["train", 0], ["c7", 0], ["c8", 1], ["train", 2], ["c7", 3], ["c8", 3], ["train", 3]] },
   { id: "dom", t: "Domingo", from: "spotify", mix: [12, 22, 2], n: 36, covers: ["rumours", "ram", "amor", "bocanada"],
     missing: [["La siesta", "Otoño Eléctrico", 214], ["Pan y café", "Marta Sol", 187], ["Balcón (en vivo)", "Los Faros", 243], ["Lunes no", "Trío Ribera", 201]],
     songs: [["rumours", 1], ["ram", 4], ["clara", 3], ["amor", 4], ["bocanada", 2], ["rumours", 6], ["tomas", 2], ["puente", 1]] },
   { id: "bici", t: "Para salir en bici", desc: ["Rápidas y sin baladas", "Fast ones, no ballads"], mix: [9, 11, 1], n: 21, covers: ["paloma", "norte", "faros", "ram"],
     songs: [["paloma", 0], ["ram", 0], ["norte", 1], ["faros", 1], ["paloma", 3], ["ram", 11], ["marea", 4], ["norte", 0]] },
 ];
+
+/** Lo que Tidal no entregó entero en la última sincronización: tipo, nombre y motivo. */
+const TIDAL_ISSUES = [["kind_album", "Señales de humo", "ts_r_partial"], ["kind_song", "Contraluz", "ts_r_unavailable"], ["kind_artist", "Radio Norte", "ts_r_data"]];
 
 /** Lo que cambió en el enlace de «Domingo»: canciones nuevas y quitadas. */
 const UPDATE = { fresh: [["marea", 4], ["paloma", 2]], gone: [["tomas", 2]] };

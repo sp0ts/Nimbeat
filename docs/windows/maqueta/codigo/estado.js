@@ -1,7 +1,7 @@
 // Lo que la app sabe en cada momento y las cuentas que salen de ahí: canción, cola, salida y ruta de señal.
 
 const flatEq = () => ({ on: false, kind: "10", preset: "HD 650 (AutoEQ)", g: [...PRESETS[0][1]], pre: null,
-  para: [["low", 60, 3.2, .7], ["peak", 250, -1.6, 1.1], ["peak", 3200, 3.4, 1.8], ["peak", 6800, -2.8, 3.2], ["high", 11000, 1.4, .7]] });
+  para: [["low", 60, 3.2, .7], ["peak", 250, -1.6, 1.1], ["peak", 3200, 3.4, 1.8], ["peak", 6800, -2.8, 3.2], ["high", 11000, 1.4, .7], ["hp", 24, 0, .7]] });
 const device = (mode, vol, more = {}) => ({ mode, vol, muted: false, volmode: "auto", dsd: "dop", pcm: false, xf: 0, bal: 0, eq: flatEq(), ...more });
 
 const S = {
@@ -81,8 +81,36 @@ const offline = id => S.demo === "error" && id === "nas";
 const signedOut = id => S.demo === "error" && id === "dropbox";
 /** Si la copia de esa fuente no puede sonar ahora. La primera copia de un álbum descargado siempre puede. */
 const gone = (a, id) => (offline(id) || signedOut(id)) && !(S.downloaded.has(a.id) && a.src[0] === id);
+/** Si suena sin red: está en este PC o descargada. */
+const isDown = (a, i) => S.downloaded.has(a.id) && a.src[0] !== "pc" && !(i !== undefined && a.pending?.includes(i));
+const localCopy = (a, id, i) => id === "pc" || isDown(a, i) && a.src[0] === id;
+/** Las copias de un álbum en el orden de una regla (D-147). `a.src` va de mejor a peor calidad. */
+function copyOrder(a, { mode, order = [] } = {}, i) {
+  const local = a.src.filter(id => localCopy(a, id, i)), rest = a.src.filter(id => !localCopy(a, id, i));
+  if (mode === "pconly") return local;
+  if (mode === "pc") return [...local, ...rest];
+  if (mode === "save") return [...local, ...rest.reverse()];
+  if (mode === "order") return [...a.src].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+  return mode === "quality" || S.set.copy === "best" ? a.src : [...local, ...rest];
+}
 /** La fuente desde la que suena un álbum ahora: si la primera no está disponible, la siguiente. */
-const playsFrom = a => a.src.find(id => !gone(a, id)) || a.src[0];
+const playsFrom = a => copyOrder(a).find(id => !gone(a, id)) || a.src[0];
+/**
+ * Qué copia de una canción suena en la cola. Manda, en este orden: la elegida para esta vez, la fijada en la playlist, la
+ * calidad de esta cola, la regla de la playlist y Ajustes. `null` si no puede sonar ninguna.
+ */
+function queueCopy(a, i) {
+  const key = a.id + ":" + i, list = S.from.k === "playlist" && playlist(S.from.id), ok = id => a.src.includes(id) && !gone(a, id);
+  const once = S.once?.[key], pin = list?.pins?.[key];
+  if (ok(once)) return { id: once, why: "once" };
+  if (ok(pin)) return { id: pin, why: "pinned" };
+  const rule = S.queueMode || (list?.rule && list.rule !== "settings" ? { mode: list.rule, order: S.order || [] } : {});
+  const id = copyOrder(a, rule, i).find(ok);
+  return id ? { id, why: "" } : rule.mode === "pconly" ? null : { id: a.src[0], why: "" };
+}
+const nowCopy = () => queueCopy(cur().a, cur().i) || { id: playsFrom(cur().a), why: "" };
+/** El formato y la calidad de una copia: la primera es la del álbum. */
+const copyFile = (a, id) => { const [fmt, q] = copyOf(a, Math.max(0, a.src.indexOf(id))); return { fmt, q }; };
 const quality = a => a.fmt + " " + dec(a.q);
 const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.includes("/") ? `${a.fmt} · ${dec(a.q.replace("/", " bit / "))} kHz` : `${a.fmt} · ${a.q} kbps`;
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
@@ -105,7 +133,7 @@ function playSongs(songs, start, from, shuffle = false) {
   S.past = shuffle ? [] : list.slice(0, start);
   S.now = { alb: first[0], i: first[1] };
   S.queue = [...S.queue.filter(q => q[2]), ...rest];
-  Object.assign(S, { pos: 0, playing: true, from, shuffle, outside: null });
+  Object.assign(S, { pos: 0, playing: true, from, shuffle, outside: null, once: {}, queueMode: null });   // la calidad elegida dura solo esa cola
 }
 const playAlbum = (id, start = 0, shuffle = false) => playSongs(album(id).tr.map((_, i) => [id, i]), start, { k: "album", id }, shuffle);
 /** Un orden al azar que siempre es el mismo, para que las capturas no cambien. */
@@ -114,6 +142,8 @@ const mix = list => list.map((v, k) => [v, (k * 7919 + 13) % 101]).sort((x, y) =
 function next(auto = false) {
   if (!cur()) return;
   if (auto && S.rep === 2) { S.pos = 0; return; }
+  const skipped = S.queue.findIndex(([alb, i]) => queueCopy(album(alb), i));
+  if (skipped > 0) S.queue.splice(0, skipped);   // las que no tienen copia en este PC se saltan
   if (!S.queue.length) {
     if (S.rep !== 1) { S.playing = false; S.pos = 0; return; }
     S.queue = [...S.past, [S.now.alb, S.now.i]]; S.past = [];
@@ -157,7 +187,8 @@ const MIXER_RATE = 48;
 function signalPath() {
   const c = cur();
   if (!c) return null;
-  const o = output(), p = snd(), a = c.a, from = src(playsFrom(a)), dsd = a.badge === "DSD", lossy = a.badge === "MP3", raw = processing(p);
+  const copy = nowCopy(), file = copyFile(c.a, copy.id), a = { ...c.a, ...file }, mqa = c.a.mqa && c.a.src[0] === copy.id && c.a.mqa;
+  const o = output(), p = snd(), from = src(copy.id), dsd = a.badge === "DSD", lossy = a.badge === "MP3", raw = processing(p);
   const bt = o.kind === "bt", remote = o.kind === "dlna", mixed = !bt && !remote && p.mode === "shared", dop = sendsDop(), toPcm = dsd && !dop;
   const names = (dop ? [] : raw).map(k => t("proc_" + k));
   const volume = p.muted ? 0 : p.vol, lowered = !remote && !volumeFixed() && volume < 100;
@@ -169,8 +200,8 @@ function signalPath() {
     : [0, t("path_out_pcm", say(khz), lossy && o.kind === "usb" ? 32 : 24), t(bits === "16" ? "path_out_excl_16" : "path_out_excl_note")];
   const decode = dop ? ["path_dec_dop", "path_dec_dop_note"] : toPcm ? ["path_dec_pcm", remote ? "path_dec_pcm_remote" : mixed || bt ? "path_dec_pcm_mix" : o.dop ? "path_dec_pcm_choice" : "path_dec_pcm_note"] : remote && !p.pcm && !names.length ? ["path_dec_remote", "path_dec_remote_note"] : lossy ? ["path_dec_lossy", "path_dec_lossy_note"] : ["path_dec_exact", "path_dec_note"];
   const steps = [
-    { k: "source", v: S.outside ? t("path_src_file") : from.name + (a.src.length > 1 ? " · " + t("path_best_of", a.src.length) : ""), d: S.outside || (from.kind === "tidal" ? t("path_src_stream") : folderOf(from, a)), c: 0 },
-    { k: "file", v: fullQuality(a) + " · " + t("info_stereo"), d: lossy ? t("path_file_lossy") : dsd ? t("path_file_dsd") : t("path_file_note"), c: 0 },
+    { k: "source", v: S.outside ? t("path_src_file") : from.name + (a.src.length > 1 ? " · " + (copy.why ? t("path_copy_" + copy.why) : t(a.src[0] === copy.id ? "path_best_of" : "path_copy_of", a.src.length)) : ""), d: S.outside || (from.kind === "tidal" ? t("path_src_stream") : folderOf(from, a)), c: 0 },
+    { k: "file", v: fullQuality(a) + " · " + t("info_stereo"), name: mqa ? t("step_file_mqa") : "", d: mqa ? t("mqa_studio", dec(mqa.from)) : lossy ? t("path_file_lossy") : dsd ? t("path_file_dsd") : t("path_file_note"), c: 0 },
     { k: "decode", v: t(decode[0]), d: t(decode[1]), c: toPcm ? 1 : 0 },
     { k: "process", v: names.length ? names.join(" · ") : t("path_nothing"), d: names.length ? t("path_proc_on") : dop && raw.length ? t("path_proc_dsd") : t("path_proc_off"), c: names.length ? 1 : 0 },
     { k: "volume", v: remote ? t("path_vol_remote", volume) : dop ? t("path_vol_dop") : volumeFixed() ? t("path_vol_dac") : t("path_vol_digital", volume), d: remote ? t("path_vol_remote_note") : dop ? t("path_vol_dop_note") : volumeFixed() ? t("path_vol_dac_note") : lowered ? t("path_vol_dither") : t("path_vol_intact"), c: lowered ? 1 : 0 },

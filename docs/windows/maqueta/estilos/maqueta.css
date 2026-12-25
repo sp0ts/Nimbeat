@@ -1,9 +1,8 @@
 /* La barra de la maqueta. Va fuera de la ventana y con otro aspecto, para que no se confunda con la app. */
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; overflow: hidden; background: #3B3F45; }
-.bar { flex: none; display: flex; align-items: center; gap: 6px 8px; min-height: 40px; padding: 5px 12px; overflow-x: auto; scrollbar-width: none; background: #1E2124; color: #E4E7EA; font: 500 12px/16px "Hanken Grotesk", sans-serif; white-space: nowrap; }
-.bar > * { flex: none; }
-@media (min-width: 900px) { .bar { flex-wrap: wrap; } }
+.bar { flex: none; display: flex; align-items: center; gap: 6px 8px; min-height: 40px; padding: 5px 12px; flex-wrap: wrap; background: #1E2124; color: #E4E7EA; font: 500 12px/16px "Hanken Grotesk", sans-serif; white-space: nowrap; }
+.bar > * { flex: none; }   /* si no caben en una línea, bajan a otra: todas quedan a la vista */
 .bare .bar { display: none; }
 .bar strong { font-weight: 800; color: #FFD166; }
 .bar button { font: inherit; color: inherit; border: 0; cursor: pointer; background: none; }
@@ -16,9 +15,9 @@ body { display: flex; flex-direction: column; overflow: hidden; background: #3B3
 .ts button { height: 26px; padding: 0 7px; }
 .ts button:nth-of-type(1) { border-radius: 6px 0 0 6px; } .ts button:last-child { border-radius: 0 6px 6px 0; } .ts button:only-child { border-radius: 6px; }
 .ts button { background: #2A2E32; }
-.ts [aria-pressed=true] { background: #FFD166 !important; color: #1E2124; font-weight: 700; }
+.ts [aria-pressed=true], .ts [aria-pressed=true]:hover { background: #FFD166 !important; color: #1E2124; font-weight: 700; }
 .bar :focus-visible, .mindex :focus-visible { outline: 2px solid #FFD166; outline-offset: 1px; }
-.mindex { position: fixed; z-index: 100; left: 12px; right: 12px; top: 46px; max-height: calc(100% - 60px); display: flex; flex-direction: column; border-radius: 10px; background: #1E2124; color: #E4E7EA; box-shadow: 0 16px 50px rgba(0,0,0,.5); font: 500 13px/18px "Hanken Grotesk", sans-serif; }
+.mindex { position: fixed; z-index: 100; left: 12px; right: 12px; top: calc(var(--bar, 40px) + 6px); max-height: calc(100% - var(--bar, 40px) - 18px); display: flex; flex-direction: column; border-radius: 10px; background: #1E2124; color: #E4E7EA; box-shadow: 0 16px 50px rgba(0,0,0,.5); font: 500 13px/18px "Hanken Grotesk", sans-serif; }
 .mindex input { margin: 12px 14px 4px; height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid #6E767E; background: #2A2E32; color: inherit; font: inherit; max-width: 340px; }
 .mcols { overflow-y: auto; columns: 230px; column-gap: 20px; padding: 8px 14px 16px; }
 .mcols section { break-inside: avoid; margin-bottom: 14px; } .mcols h2 { font-size: 12px; margin: 0 0 3px; color: #FFD166; }

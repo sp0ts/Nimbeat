@@ -87,6 +87,12 @@ function keepSelection(scope, songs) {
 const selected = (scope, key) => S.sel.scope === scope && S.sel.ids.has(String(key));
 const likeButton = (alb, i) => { const on = S.liked.has(alb + ":" + i); return ib(on ? "heartf" : "heart", on ? t("unlike") : t("like"), "like", alb + ":" + i, { kind: "plain small like", size: 16, on }); };
 
+/** Sello propio, no el logo de MQA: el archivo se revisó y lo es. */
+const mqaTag = `<em class="mqa">MQA</em>`;
+
+/** El título de una fila, con el candado de la copia fijada y el sello MQA. */
+const songTitle = (title, pin, mqa) => pin || mqa ? `<span class="tline"><b class="cut">${esc(title)}</b>${mqa ? mqaTag : ""}${pin ? `<i class="pinned" role="img" aria-label="${esc(t("pl_pinned_x", src(pin).name))}" data-tip="${esc(t("pl_pinned_x", src(pin).name))}">${ic("lock", 13)}</i>` : ""}</span>` : `<b>${esc(title)}</b>`;
+
 const COLS = { title: "sort_title", artist: "sort_artist", album: "sort_album", quality: "col_quality", added: "col_added", time: "col_time" };
 const sortHead = (key, cls) => { const [by, dir] = S.lib.songs; const on = by === key; return `<span role="columnheader" aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}" class="${cls}"><button ${act("sortsongs", key)}>${t(COLS[key])}${on ? ic(dir > 0 ? "up" : "down", 12) : ""}</button></span>`; };
 
@@ -94,18 +100,18 @@ const sortHead = (key, cls) => { const [by, dir] = S.lib.songs; const on = by ==
  * La tabla de canciones de toda la app. `kind`: lib (biblioteca), alb (álbum, con número) o pl (playlist y resultados).
  * Los clics, la selección y el menú se resuelven con `scope` y la posición en la lista.
  */
-function songTable(scope, songs, { kind = "pl", from, heads = false, drag = false, extra = {}, usual } = {}) {
+function songTable(scope, songs, { kind = "pl", from, heads = false, drag = false, extra = {}, usual, pins = {}, tidal = false } = {}) {
   keepSelection(scope, songs);
   LISTS[scope] = { songs, from };
   const rows = songs.map((s, n) => {
     const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x));
-    const q = a.other?.[i] || a.q, unusual = usual && q !== usual;
+    const who = CATALOG.includes(a) && !albumsBy(a.a).some(x => owned().includes(x)) ? "tidal-artista" : "artista", pin = a.src.includes(pins[a.id + ":" + i]) && pins[a.id + ":" + i], q = a.other?.[i] || a.q, unusual = usual && q !== usual;
     return `<div class="tr${on ? " on" : ""}${off ? " off" : ""}" role="row" data-row data-ctx="song" data-scope="${esc(scope)}" data-n="${n}" data-key="${n}" aria-selected="${selected(scope, n)}">
 ${kind === "alb" ? `<span class="c-n num" role="gridcell"><em>${on ? ic("wave", 16) : i + 1}</em>${ib("play", t("play_x", title), "playrow", undefined, { kind: "plain small", size: 14 })}</span>`
       : `<span class="c-cv" role="gridcell">${cv(a.id, 40)}${ib(on && S.playing ? "pause" : "play", t(on && S.playing ? "pause" : "play_x", title), "playrow", undefined, { kind: "over", size: 14 })}</span>`}
-<span class="c-t" role="gridcell"><b>${esc(title)}</b>${kind === "alb" ? off ? `<span>${t("no_copy_now")}</span>` : "" : `<span class="subl"><button class="who" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>${extra[n] ? `<span class="note num">${extra[n]}</span>` : ""}</span>`}</span>
-${kind === "alb" ? `<span class="c-q num" role="gridcell">${unusual ? `<span class="odd">${dec(q)}</span>` : ""}${S.downloaded.has(a.id) ? `<i class="down" role="img" aria-label="${esc(t("downloaded"))}" data-tip="${esc(t("downloaded"))}">${ic("download", 14)}</i>` : ""}</span>`
-      : `<span class="c-ar" role="gridcell"><button class="cell" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button></span><span class="c-al" role="gridcell"><button class="cell" ${act("go", "album", `data-id="${a.id}"`)}>${esc(a.t)}</button></span><span class="c-q num" role="gridcell">${quality(a)}</span><span class="c-s" role="gridcell">${srcDots(a.src)}</span>`}
+<span class="c-t" role="gridcell">${songTitle(title, pin, a.mqa && !tidal && kind !== "alb")}${kind === "alb" ? off ? `<span>${t("no_copy_now")}</span>` : "" : `<span class="subl"><button class="who" ${act("go", who, `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>${extra[n] ? `<span class="note num">${extra[n]}</span>` : ""}</span>`}</span>
+${kind === "alb" ? `<span class="c-q num" role="gridcell">${a.mqa ? mqaTag : ""}${unusual ? `<span class="odd">${dec(q)}</span>` : ""}${isDown(a, i) ? `<i class="down" role="img" aria-label="${esc(t("downloaded"))}" data-tip="${esc(t("downloaded"))}">${ic("download", 14)}</i>` : ""}</span>`
+      : `<span class="c-ar" role="gridcell"><button class="cell" ${act("go", who, `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button></span><span class="c-al" role="gridcell"><button class="cell" ${act("go", CATALOG.includes(a) ? "tidal-album" : "album", `data-id="${a.id}"`)}>${esc(a.t)}</button></span><span class="c-q num" role="gridcell">${quality(tidal ? { fmt: "FLAC", q: a.q } : pin ? copyFile(a, pin) : a)}</span><span class="c-s" role="gridcell">${srcDots(tidal ? ["tidal"] : pin ? [pin] : a.src)}</span>`}
 <span class="c-d num" role="gridcell">${mmss(d)}</span><span class="c-x" role="gridcell">${likeButton(a.id, i)}${ib("more", t("more_x", title), "ctx", undefined, { kind: "plain small", size: 16 })}</span>${drag ? `<span class="c-g" role="gridcell"><span class="grip" data-grip data-tip="${esc(t("drag_tip"))}">${ic("drag", 16)}</span></span>` : ""}</div>`;
   }).join("");
   const headRow = heads ? `<div class="tr th" role="row"><span role="columnheader" class="c-cv"><span class="vh">${t("col_cover")}</span></span>${sortHead("title", "c-t")}${sortHead("artist", "c-ar")}${sortHead("album", "c-al")}${sortHead("quality", "c-q")}<span class="c-s" role="columnheader">${t("sources")}</span>${sortHead("time", "c-d")}<span class="c-x" role="columnheader"><span class="vh">${t("more_options")}</span></span></div>` : "";

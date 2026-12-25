@@ -1,8 +1,9 @@
 // Biblioteca: álbumes, artistas, canciones, playlists, carpetas y catálogo, con filtros, orden, salto por letra y selección.
 
 const filterCount = () => (S.lib.q !== "all" ? 1 : 0) + (S.lib.offline ? 1 : 0);
-const sortKey = p => p === "albumes" ? "albums" : p === "artistas" ? "artists" : null;
-const SORTS = { albums: ["artist", "title", "year", "added"], artists: ["name", "songs"] };
+const sortKey = p => ({ albumes: "albums", artistas: "artists", canciones: "songs" })[p];
+const sortNow = key => key === "songs" ? S.lib.songs[0] : S.lib[key];
+const SORTS = { albums: ["artist", "title", "year", "added"], artists: ["name", "songs"], songs: ["title", "artist", "album", "added", "quality", "time"] };
 const libTabs = () => ["albumes", "artistas", "canciones", "playlists", S.lib.src === "tidal" ? "catalogo" : "carpetas"];
 
 const sourceChips = (value, a, withCount) => `<div class="chips" role="group" aria-label="${esc(t("filter_source"))}"><button class="fchip" ${act(a, "all")} aria-pressed="${value === "all"}">${t("all")}${withCount ? ` <span class="num">${num(total())}</span>` : ""}</button>${S.sources.map(s => offline(s.id) ? `<button class="fchip off" ${act(a, s.id)} aria-pressed="${value === s.id}"><i class="dot off"></i>${esc(s.name)} <span>${t("offline_short")}</span></button>` : `<button class="fchip" ${act(a, s.id)} aria-pressed="${value === s.id}">${dot(s.id)}${esc(s.name)}${withCount ? ` <span class="num">${num(s.n)}</span>` : ""}</button>`).join("")}</div>`;
@@ -36,7 +37,7 @@ function library(tab) {
   const top = head(t("tab_library"), sub);
   if (S.demo === "empty" || !S.sources.length) return page(top + emptyLibrary());
   const tools = tab === "playlists" ? btn(t("import"), "dialog", "importar", { kind: "sec small", icon: "link" }) + btn(t("new_playlist"), "dialog", "playlist-nueva", { kind: "small", icon: "plus" })
-    : tab === "carpetas" || tab === "catalogo" ? "" : `${key ? `<button class="pick wide" ${act("fly", "ordenar", `data-p='{"key":"${key}"}'`)} aria-haspopup="menu" aria-label="${esc(t("sort_by") + ": " + t("sort_" + S.lib[key]))}"><span>${t("by_x", t("sort_" + S.lib[key]).toLowerCase())}</span>${ic("down", 14)}</button>` : ""}<button class="pick icon${filterCount() ? " on" : ""}" ${act("fly", "filtrar")} aria-haspopup="dialog" aria-label="${esc(t(filterCount() ? "filters_on" : "filter"))}">${ic("filter", 16)}<span>${t("filter")}</span>${filterCount() ? `<em>${filterCount()}</em>` : ""}</button>`;
+    : tab === "carpetas" || tab === "catalogo" ? "" : `${key ? `<button class="pick wide" ${act("fly", "ordenar", `data-p='{"key":"${key}"}'`)} aria-haspopup="menu" aria-label="${esc(t("sort_by") + ": " + t("sort_" + sortNow(key)))}"><span>${t("by_x", t("sort_" + sortNow(key)).toLowerCase())}</span>${ic("down", 14)}</button>` : ""}<button class="pick icon${filterCount() ? " on" : ""}" ${act("fly", "filtrar")} aria-haspopup="dialog" aria-label="${esc(t(filterCount() ? "filters_on" : "filter"))}">${ic("filter", 16)}<span>${t("filter")}</span>${filterCount() ? `<em>${filterCount()}</em>` : ""}</button>`;
   if (S.sel.scope === "albumes") S.sel.ids = new Set([...S.sel.ids].filter(id => inFilter(album(id))));
   const { body, rail = "" } = S.demo === "loading" ? { body: ["canciones", "carpetas"].includes(tab) ? skRows(10) : skGrid(12) } : LIBRARY[tab]();   // antes que la barra: puede cambiar la selección
   const bar = `<div class="libbar">${selecting() ? selectionBar() : `${tabs(t("lib_views"), libTabs().map(x => [x, t("lib_" + x)]), tab, "go")}<div class="right">${tools}</div>`}</div>`;
@@ -106,7 +107,7 @@ const playButtons = (play, shuffle, v, more = "", wide = false) => `<div class="
 const megas = (a, i, scale = 1) => dec((a.d[i] * kbps(a) / 8000 * scale * (a.badge === "DSD" || a.badge === "MP3" ? 1 : .6)).toFixed(1)) + " MB";
 const copyCards = (a, i) => a.src.map((id, k) => {
   const off = gone(a, id), plays = playsFrom(a) === id, [fmt, q] = copyOf(a, k);
-  return `<div class="copy${off ? " off" : ""}"><div class="top">${dot(id)}<b>${esc(src(id).name)}</b><span class="tag ${off ? "bad" : plays ? "ok" : ""}">${t(off ? "cant_play" : plays ? i === undefined ? "plays_first" : "plays_this" : "backup")}</span></div><span class="num">${fmt} · ${dec(q)}${i === undefined ? "" : " · " + megas(a, i, k ? .5 : 1)}</span><span class="mono path">${id === "tidal" ? t("streams") : esc(folderOf(src(id), a) + (i === undefined ? "" : (src(id).at.includes("\\") ? "\\" : "/") + String(i + 1).padStart(2, "0") + "." + a.fmt.toLowerCase()))}</span>${i !== undefined ? `<span>${t(id === "pc" ? "in_this_pc" : S.downloaded.has(a.id) && k === 0 ? "downloaded" : "streams")}</span>` : ""}</div>`;
+  return `<div class="copy${off ? " off" : ""}"><div class="top">${dot(id)}<b>${esc(src(id).name)}</b><span class="tag ${off ? "bad" : plays ? "ok" : ""}">${t(off ? "cant_play" : plays ? i === undefined ? "plays_first" : "plays_this" : "backup")}</span></div><span class="num">${fmt} · ${dec(q)}${i === undefined ? "" : " · " + megas(a, i, k ? .5 : 1)}</span><span class="mono path">${id === "tidal" ? t("streams") : esc(folderOf(src(id), a) + (i === undefined ? "" : (src(id).at.includes("\\") ? "\\" : "/") + String(i + 1).padStart(2, "0") + "." + a.fmt.toLowerCase()))}</span>${i !== undefined ? `<span>${t(id === "pc" ? "in_this_pc" : localCopy(a, id, i) ? "downloaded" : "streams")}</span>` : ""}</div>`;
 }).join("");
 const copyOf = (a, k) => k === 0 || !a.q.startsWith("24") ? [a.fmt, a.q] : ["FLAC", "16/44.1"];
 
@@ -115,7 +116,7 @@ PAGES.album = { tab: "biblioteca", html: ({ id }) => {
   if (S.demo === "loading") return page(`<div class="split alb"><div class="side">${sk("100%", 0, 20, "square")}${sk("70%", 22)}${sk("45%", 14)}</div><div>${skRows(9)}</div></div>`);
   const more = albumsBy(a.a).filter(x => x !== a);
   return page(`${S.demo === "error" && a.src.some(offline) ? nasBanner() : ""}<div class="split alb"><div class="side"><span class="cv big">${art(a.id)}</span><div class="meta"><h1>${esc(a.t)}</h1><button class="link strong" ${act("go", "artista", `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button><p class="num">${a.y} · ${count("songs", a.tr.length)} · ${min} min</p>
-<button class="from" ${act("dialog", "copias-album", `data-id="${a.id}"`)}>${playsFromText(a)}</button>${playButtons("playalbum", "shufflealbum", a.id, ib("more", t("more_x", a.t), "ctxalbum", a.id))}${S.downloaded.has(a.id) ? `<p class="foot downl">${ic("download", 14)}${t(a.src[0] === "pc" ? "in_this_pc" : "n_downloaded", a.tr.length - 2, a.tr.length)}</p>` : ""}</div></div>
+<button class="from" ${act("dialog", "copias-album", `data-id="${a.id}"`)}>${playsFromText(a)}</button>${playButtons("playalbum", "shufflealbum", a.id, ib("more", t("more_x", a.t), "ctxalbum", a.id))}${S.downloaded.has(a.id) || a.src[0] === "pc" ? `<p class="foot downl">${ic("download", 14)}${t(a.src[0] === "pc" ? "in_this_pc" : "n_downloaded", a.tr.filter((_, i) => isDown(a, i)).length, a.tr.length)}</p>` : ""}</div></div>
 <div class="tracks">${selecting() ? selectionBar() : ""}${songTable("album:" + a.id, list, { kind: "alb", from: { k: "album", id: a.id }, usual: a.q })}<p class="foot">${esc(a.genre)} · ${t("added_x", t("days_ago", a.added))}</p></div>
 <aside class="aside"><h2 class="glab">${t("copies")}</h2><div class="stack">${copyCards(a)}</div>${more.length ? `<h2 class="glab">${t("more_from", esc(a.a))}</h2><div class="stack">${more.slice(0, 3).map(x => `<button class="dir" ${act("go", "album", `data-id="${x.id}"`)}>${cv(x.id, 44)}<span class="tx"><b>${esc(x.t)}</b><span class="num">${x.y}</span></span></button>`).join("")}</div>` : ""}</aside></div>`);
 } };
