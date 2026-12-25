@@ -275,7 +275,7 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .dlg { position: relative; display: flex; flex-direction: column; width: 440px; max-width: 100%; max-height: 100%; border-radius: 8px; background: var(--sheet); border: 1px solid var(--gline); box-shadow: 0 24px 70px rgba(0,0,0,.34); animation: dlg .18s cubic-bezier(.2,.8,.2,1); --glass: var(--chip); --gline: transparent; }
 @keyframes dlg { from { opacity: 0; transform: scale(.97); } }
 .dlg.wide { width: 540px; }
-.dlg.big { width: 680px; }
+.dlg.big { width: 720px; }
 .dlg h2#dlgt { font-size: 19px; line-height: 25px; font-weight: 800; letter-spacing: -.3px; padding: 20px 24px 0; }
 .dbody { flex: 0 1 auto; min-height: 0; padding: 8px 24px 20px; }
 .dbody > p { color: var(--mut); }

@@ -10,28 +10,28 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-01 | Cuatro destinos; Reproduciendo es una capa y Ajustes va en Tú | `#inicio` (menú lateral), `#reproduciendo` |
-| I-02 | Minirreproductor con chip de salida | `#inicio`, abajo; `#sonido-mini` |
+| I-01 | Cuatro destinos; Reproduciendo es una capa y Ajustes va en Tú | Cambia en Windows (D-287): todo está en el menú lateral, sin «Tú» ni una pantalla Buscar. `#inicio`, la biblioteca por partes, playlists, fuentes y Ajustes, abajo. Reproduciendo, `#reproduciendo`, ocupa la ventana y deja a la vista el reproductor |
+| I-02 | Minirreproductor con chip de salida | El reproductor de abajo, en todas las pantallas; `#sonido-mini` |
 | I-03 | Atrás con historial entre pestañas | Todas: botón Volver, `Alt + ←`, botón lateral del mouse. Vuelve también a Reproduciendo, en el panel donde estaba (D-134), y se salta lo que ya se borró |
-| I-04 | Cada pestaña recuerda su estado | Todas: tocar un destino vuelve a donde quedó |
-| I-05 | Reproduciendo en dos columnas | `#reproduciendo`; con 1360 px o más, tres: `#cola` |
+| I-04 | Cada pestaña recuerda su estado | No hay pestañas. Volver y Adelante regresan a cada lugar con su desplazamiento; la vista, el orden, las columnas y los filtros de cada lista se conservan |
+| I-05 | Reproduciendo en dos columnas | `#reproduciendo`: portada, y a la derecha Resumen, Cola, Letra o Ruta. Sin salir de la página, el panel Sonando: `#cola-lateral`, `#panel-letra`, `#panel-ruta`, `#panel-cerrado` |
 | I-06 | Saludo y línea de estado de las fuentes | `#inicio` |
 | I-07 | Retomar, solo si no hay cola | `#inicio-sin-cola` |
 | I-08 | Tu biblioteca, con la nube de fuentes | `#inicio` |
-| I-09 | Estantes, y «Ver todo» a su vista | `#inicio`, `#agregados`, `#redescubrir`, `#historial` |
-| I-10 | Inicio sin música | `#inicio`, estado Vacío |
+| I-09 | Estantes, y «Ver todo» a su vista | `#inicio`, `#agregados`, `#redescubrir`, `#historial`. Las dos primeras, en cuadrícula o en lista; el historial trae al lado lo más escuchado del mes |
+| I-10 | Inicio sin música | `#inicio`, estado Vacío: las formas de agregar música, a la vista |
 
 ## Biblioteca
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-11 | Filtros por fuente | `#albumes` |
+| I-11 | Filtros por fuente | Una fuente del menú lateral, o «Todas las fuentes» sobre cada lista: `#albumes` |
 | I-12 | Cuenta de canciones y fuentes | `#albumes` |
-| I-13 | Pestañas, con Catálogo si se elige Tidal | `#albumes`, `#artistas`, `#canciones`, `#playlists`, `#carpetas`, `#catalogo` |
-| I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en canciones se ordena por columna o con `#ordenar-canciones`, que incluye Llegada |
-| I-16, I-17, I-18, I-19, I-20 | Solo el rango: «Library, sin cambio de función; desplazamiento rápido nuevo» | Cuadrícula de álbumes `#albumes`, artistas `#artistas`, canciones `#canciones`, carpetas `#carpetas` y `#carpeta`, salto por letra al costado, avance de lectura y sin conexión (estados Cargando y Error) |
+| I-13 | Pestañas, con Catálogo si se elige Tidal | Cada una es una opción del menú lateral: `#albumes`, `#artistas`, `#canciones`, `#carpetas`, `#catalogo` si hay Tidal, y `#playlists` |
+| I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en las listas se ordena por columna o con `#ordenar-canciones`, que incluye Llegada. Las columnas se eligen y se ajustan: `#columnas` |
+| I-16, I-17, I-18, I-19, I-20 | Solo el rango: «Library, sin cambio de función; desplazamiento rápido nuevo» | Álbumes en cuadrícula `#albumes` o en lista `#albumes-lista`; artistas con su discografía al lado `#artistas` o en cuadrícula `#artistas-cuadricula`; canciones `#canciones`, con filas compactas o cómodas `#canciones-comoda`; carpetas `#carpetas` y `#carpeta`. Salto por letra: con el foco en la lista, se escribe la letra. Avance de lectura y sin conexión, en los estados Cargando y Error |
 | I-21 | «Suena desde…» en el álbum, y sus copias | `#album`, `#copias-album`, `#informacion` (con MQA si el archivo lo es) |
-| I-22, I-23, I-24 | Solo el rango: «Detalles, sin cambio» | `#album`, `#artista` (con «Aparece en» y canciones), `#imagen-artista`, `#carpeta` |
+| I-22, I-23, I-24 | Solo el rango: «Detalles, sin cambio» | `#album`, `#artista` (con «Aparece en» y las canciones de cada álbum), `#imagen-artista`, `#carpeta` |
 | I-25 | Punto de calidad y sellos | Sello en las portadas; punto con forma distinta por nivel en el chip y en `#ruta` |
 | I-26, I-27, I-28 | Menú ⋮, Información y Me gusta | `#menu-cancion`, `#menu-album`, `#informacion`, `#elegir-copia`, `#descargar`; el corazón en cada fila y en `#reproduciendo` |
 
@@ -41,21 +41,21 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 |---|---|---|
 | I-30 | Editar: arrastrar, quitar con Deshacer, nombre e imagen | `#playlist-editar`; también se arrastra en `#playlist` |
 | I-33, I-34 | Revisar coincidencias y vincular a mano | `#revisar-coincidencias`, `#vincular` |
-| I-29, I-31, I-32, I-35 | Solo el rango: «Playlists, aviso de parcial» | Ver y Me gusta `#playlist`, `#me-gusta`; crear `#playlist-nueva`; agregar `#agregar-canciones`, `#agregar-a-playlist`; solo lectura `#playlist-lectura`; parcial `#playlist-parcial`; importar `#importar`, `#importar-enlace`, `#importar-dropbox`, `#importando`, `#importada`; actualizar `#actualizar-enlace`; regla de copias `#regla-copias`; fijar la copia de una canción `#fijar-copia` (D-147), con un candado en su fila |
+| I-29, I-31, I-32, I-35 | Solo el rango: «Playlists, aviso de parcial» | Todas `#playlists`, en lista o cuadrícula; ver y Me gusta `#playlist`, `#me-gusta`; crear `#playlist-nueva`; agregar `#agregar-canciones`, `#agregar-a-playlist` o arrastrando al menú lateral; solo lectura `#playlist-lectura`; parcial `#playlist-parcial`; importar `#importar`, `#importar-enlace`, `#importar-dropbox`, `#importando`, `#importada`; actualizar `#actualizar-enlace`; regla de copias `#regla-copias`; fijar la copia de una canción `#fijar-copia` (D-147), con un candado en su fila |
 
 ## Tidal y Buscar
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
 | I-36, I-37, I-38 | Solo el rango: «Library › Tidal» | `#catalogo` (mixes y novedades), `#tidal-album`, `#tidal-artista` (seguir), `#tidal-mix`, `#calidad-tidal`; agregar con + y Me gusta por separado. Lo que Tidal no entregó entero: `#fuente-tidal` en estado Error y `#tidal-no-sincronizado` |
-| I-39, I-40, I-41 | Solo el rango: «Search», con mejor resultado, filtros, tres por sección y recientes | `#buscar`, `#buscar-resultados`, `#buscar-tidal`, `#buscar-sin-resultados`, `#buscar-todo`. En escritorio se muestran hasta cinco canciones |
+| I-39, I-40, I-41 | Solo el rango: «Search», con mejor resultado, filtros, tres por sección y recientes | El buscador está siempre arriba: `#buscador`, `#buscador-recientes`. Con Entrar, la página de resultados: `#buscar-resultados`, `#buscar-tidal`, `#buscar-sin-resultados`, `#buscar-todo`; `#buscar` es esa página sin texto. Se muestran hasta ocho canciones |
 
 ## Reproduciendo
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-42, I-43, I-44, I-45, I-46, I-47, I-48 | Solo el rango: «Now Playing» | `#reproduciendo` (de dónde viene, título, corazón, menú, franja de calidad, avance, aleatorio, anterior, pausa, siguiente, repetir), `#cola`, `#menu-cola`, `#cola-lateral`, y la calidad de esa cola en `#calidad-cola` (D-147). Deslizar la portada es un gesto táctil: en Windows se cambia con los botones o `Ctrl + ← →` |
-| I-49 | Nada sonando, con sugerencias | `#nada-sonando`; en el minirreproductor, «Nada sonando» y el aleatorio de toda la biblioteca |
+| I-42, I-43, I-44, I-45, I-46, I-47, I-48 | Solo el rango: «Now Playing» | `#reproduciendo` (de dónde viene, título, corazón, menú, los seis pasos y lo que sigue), con el avance, aleatorio, anterior, pausa, siguiente y repetir en el reproductor de abajo; `#cola`, `#menu-cola`, `#cola-lateral`, y la calidad de esa cola en `#calidad-cola` (D-147). Deslizar la portada es un gesto táctil: en Windows se cambia con los botones o `Ctrl + ← →` |
+| I-49 | Nada sonando, con sugerencias | `#nada-sonando`, con lo escuchado hace poco al lado; en el reproductor, «Nada sonando» y el aleatorio de toda la biblioteca |
 | I-50 | Solo el rango: «Now Playing / Home, sin cambio» | `#reproduciendo` y `#inicio` |
 | I-51 | Está en Inicio y en Reproduciendo; sin descripción propia | `#inicio-sin-cola`, `#nada-sonando` (la última cola vuelve en pausa) |
 | I-52, I-53, I-54 | Editor de letras | `#letras`, `#letras-sin-tiempos`, `#letra-opciones`, `#letra-desfase`, `#letra-buscar`, `#letra-editar`, `#letra-sincronizar` |
@@ -69,11 +69,11 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | I-58, I-59, I-60, I-62, I-63 | Solo el rango: «Hoja de Sonido y salidas» | `#sonido`, `#salidas`, `#dac` (exclusivo o compartido, volumen, DSD por DoP o convertido; con DoP, volumen fijo), `#salida-bluetooth`, `#salida-altavoces`, `#salida-guardada`, `#nombre-salida`, `#olvidar-salida`, `#ayuda-dac`. **No entran:** USB directo, modo Sistema, reloj del DAC, DSD nativo, códec Bluetooth y Quad DAC, que dependen de Android |
 | I-64, I-65, I-66, I-67 | Solo el rango: «Ecualizador, sin cambio de función» | `#ecualizador` (5, 10 y 15 bandas, presets), `#ecualizador-parametrico` (los siete filtros de `Eq.Type`), `#ecualizador-satura`, `#guardar-preset`, `#autoeq`, importar un archivo; crossfeed, balance y ReplayGain en `#salidas` |
 
-## Tú, fuentes y ajustes
+## Fuentes y ajustes
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-68 | Ajustes agrupados en Tú | `#tu`, `#buscar-ajustes`, `#perfil` |
+| I-68 | Ajustes agrupados en Tú | Ajustes, abajo en el menú lateral: `#tu` es General, con lo que más se cambia; `#buscar-ajustes`, `#perfil`. Lo demás que tenía «Tú» está en el menú lateral: `#fuentes`, `#descargas`, `#historial` |
 | I-69 | Inicio de sesión en Tidal, dentro de Fuentes | `#conectar-tidal`, `#conectar-tidal-web` (la página, dentro de la ventana), `#conectar-tidal-sin-webview`, `#conectar-tidal-codigo`, `#fuente-tidal`. Sin claves de Tidal en la compilación: `#tidal-sin-claves` |
 | I-70, I-71, I-72, I-73, I-74 | Solo el rango: «Sources / Library / Storage / Sound» | `#fuentes`, `#agregar-fuente`, `#elegir-servidor`, las páginas `#fuente-…` y diálogos `#conectar-…`, `#quitar-fuente`, `#ajustes-reproduccion`, `#ajustes-biblioteca`, `#ajustes-almacenamiento`, `#ajustes-letras`, `#descargas`, `#convertir` |
 | I-75 | Tema, color de la portada, color de reposo e idioma | `#ajustes-apariencia` |
@@ -89,7 +89,7 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | I-80 | Android Auto | **No aplica** (PLAN-COMPLETO) |
 | I-81 | Abrir con Nimbeat | `#abrir-con`, `#abrir-archivo`, `#soltar-archivos`, `#archivos-asociados` |
 | I-82 | Solo el rango: «Fuera de la app, sin cambio» | Sin descripción propia. Lo que Windows tiene fuera de la ventana está en `#bandeja`, `#miniatura`, `#panel-multimedia` y, si se eligió salir al cerrar, `#cerrada` |
-| I-83 | Descargas en segundo plano, con avance y Detener | `#descargas` |
+| I-83 | Descargas en segundo plano, con avance y Detener | `#descargas`: lo que baja, con su avance, y lo ya guardado, con su tamaño |
 | I-84 | Abrir al conectar el DAC | `#salidas` y `#ajustes-windows`: «Mostrar Nimbeat al conectar un DAC USB» |
 | I-85 | Permisos | **No aplica** así: Windows no pide permiso para leer carpetas ni usar el DAC. El aviso del firewall al usar DLNA lo muestra Windows |
 
@@ -106,5 +106,7 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | Buscador de ajustes con Chromecast, códec Bluetooth, reloj del DAC, Quad DAC y prueba directa | Sin esas entradas | Son funciones que no entran (PLAN-COMPLETO) |
 | Informar el avance de la búsqueda de MQA con Wi-Fi | Solo cuántas encontró | Un PC no distingue Wi-Fi de datos; se respeta la red de uso medido |
 | Hojas inferiores | Menús, paneles y diálogos | Es la forma de escritorio |
+| «Tú» y Buscar como destinos | Menú lateral con todo a la vista, Ajustes abajo y el buscador siempre arriba | D-287 |
+| Barra de letras al costado | Escribir la letra con el foco en la lista | Es como funciona el Explorador |
 
-Pantallas nuevas, propias de Windows: `#ajustes-windows`, `#atajos`, `#archivos-asociados`, `#bandeja`, `#miniatura`, `#cerrada`, `#soltar-archivos` y `#seleccion`.
+Pantallas propias de Windows: `#ajustes-windows`, `#atajos`, `#archivos-asociados`, `#bandeja`, `#miniatura`, `#cerrada`, `#soltar-archivos` y `#seleccion`. Las de la ventana de escritorio: `#buscador`, `#buscador-recientes`, `#menu-archivo`, `#menu-reproduccion`, `#menu-ver`, `#menu-ayuda`, `#columnas`, `#canciones-comoda`, `#albumes-lista`, `#artistas-cuadricula`, `#panel-letra`, `#panel-ruta` y `#panel-cerrado`.

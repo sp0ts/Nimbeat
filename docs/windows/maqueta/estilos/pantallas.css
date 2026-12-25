@@ -544,9 +544,6 @@ button.tk:hover { background: var(--press); }
 .lyrshow .cur { font-size: 20px; line-height: 31px; font-weight: 800; color: var(--ink); }
 .lyrshow.large p { font-size: 21px; line-height: 33px; }
 .lyrshow.large .cur { font-size: 26px; line-height: 39px; }
-.logt { margin-top: 6px; padding: 10px 16px; }
-.logt p { display: grid; grid-template-columns: 70px 64px minmax(0,1fr); gap: 10px; line-height: 21px; }
-.logt span:nth-child(-n+2) { color: var(--mut); }
 .plist { flex: 1; display: flex; flex-direction: column; gap: 1px; margin-bottom: 10px; }
 .plist button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 4px; font-size: 13.5px; }
 .plist .cut { flex: 1; }

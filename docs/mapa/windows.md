@@ -80,14 +80,14 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 253, 271 |
 | Menús Archivo, Reproducción, Ver y Ayuda | `codigo/menus.js` | `const MENUS`, `const MENU_DO`, `FLY["menu-archivo"]`, `FLY["menu-todo"]` | 101, 102, 108, 118 |
 | Inicio, «Ver todo» e historial | `codigo/inicio.js` | `PAGES.inicio`, `PAGES.agregados`, `PAGES.redescubrir`, `PAGES.historial` | 17, 35, 39, 48 |
-| Biblioteca: vistas, filtros y selección | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `function albumTable(`, `const selectionBar` | 33, 44, 70, 22 |
+| Biblioteca: vistas, filtros y selección | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `function albumTable(`, `function albumGroups(`, `const selectionBar` | 33, 44, 70, 78, 22 |
 | Carpetas, álbum y artista | `codigo/biblioteca.js` | `function folders(`, `PAGES.album`, `PAGES.artista`, `function artistBody(`, `const copyCards` | 95, 125, 146, 139, 119 |
 | Tabla de canciones: columnas que se eligen, se ajustan y se van si no caben | `codigo/piezas.js` | `const COLS`, `function fitCols(`, `function songTable(` | 101, 108, 120 |
-| Playlists: ver, editar, revisar y actualizar | `codigo/playlists.js` | `function playlistPage(`, `PAGES["playlist-editar"]`, `PAGES["revisar-coincidencias"]`, `PAGES["actualizar-enlace"]` | 23, 36, 52, 63 |
+| Playlists: ver, editar, revisar y actualizar | `codigo/playlists.js` | `function playlistTable(`, `function playlistPage(`, `PAGES["playlist-editar"]`, `function reviewTable(`, `PAGES["revisar-coincidencias"]`, `PAGES["actualizar-enlace"]` | 11, 23, 36, 48, 52, 63 |
 | Catálogo de Tidal | `codigo/tidal.js` | `const tidalCatalog`, `PAGES["tidal-album"]`, `PAGES["tidal-artista"]`, `PAGES["tidal-mix"]` | 6, 16, 25, 33 |
 | Buscar: lo que cae del buscador y la página de resultados | `codigo/buscar.js` | `function findList(`, `PAGES.buscar`, `function results(`, `function topResult(` | 25, 37, 4, 17 |
 | Reproduciendo, cola, ruta de señal y nada sonando | `codigo/reproduciendo.js` | `function playerView(`, `function summary(`, `function queuePanel(`, `function pathPanel(`, `PLAYER["nada-sonando"]` | 16, 23, 46, 63, 36 |
-| Letras: panel, buscar, editar y sincronizar | `codigo/letras.js` | `function lyricsPanel(`, `PLAYER["letra-buscar"]`, `PLAYER["letra-editar"]`, `PLAYER["letra-sincronizar"]` | 6, 42, 50, 54 |
+| Letras: panel, buscar, editar y sincronizar | `codigo/letras.js` | `function lyricsPanel(`, `const lyrTool`, `PLAYER["letra-buscar"]`, `PLAYER["letra-editar"]`, `PLAYER["letra-sincronizar"]` | 6, 41, 42, 50, 54 |
 | Qué copia suena en la cola, y la regla de cada playlist | `codigo/estado.js` | `function queueCopy(`, `function copyOrder(` | 106, 92 |
 | DoP y volumen fijo | `codigo/estado.js` | `function sendsDop(`, `const volumeFixed` | 181, 186 |
 | Panel de Sonido, salidas y página de cada una | `codigo/sonido.js` | `FLY.sonido`, `PAGES.salidas`, `PAGES.salida `, `DIALOG["ayuda-dac"]` | 10, 31, 42, 60 |
@@ -104,7 +104,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Menús, paneles que flotan y diálogos de canciones y playlists | `codigo/menus.js` | `FLY["menu-cancion"]`, `function drawFlies(`, `function drawDialog(`, `DIALOG.informacion`, `DIALOG.vincular`, `DIALOG.importar ` | 79, 18, 50, 124, 160, 164 |
 | Calidad de la cola, fijar una copia y orden propio | `codigo/menus.js` | `DIALOG["calidad-cola"]`, `DIALOG["fijar-copia"]`, `const sourceOrder`, `FLY["menu-cola"]` | 150, 155, 147, 72 |
 | Selección que sigue a sus canciones | `codigo/piezas.js` | `function keepSelection(` | 85 |
-| Piezas: portada, filas de ajustes, nube | `codigo/piezas.js` | `const albumTile`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 140, 62, 67, 147 |
+| Piezas: portada, listas en columnas, filas de ajustes, nube | `codigo/piezas.js` | `const albumTile`, `const columns`, `const rowSeg`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 140, 37, 59, 62, 67, 147 |
 | Qué hace cada botón, atajos, selección y arrastre | `codigo/acciones.js` | `Object.assign(ACT`, `function keys(`, `function select(`, `const REORDER` | 9, 360, 135, 179 |
 | Teclas del buscador y ancho de las columnas con el mouse | `codigo/acciones.js` | `function findKeys(`, `function findEvents(`, `function sizeStart(` | 427, 317, 439 |
 | Conectar una fuente, primer inicio y salir del asistente | `codigo/acciones.js` | `function connectSource(`, `function newSource(`, `function firstRun(` | 103, 96, 122 |

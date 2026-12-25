@@ -2,6 +2,8 @@
 
 Cada efecto, medida, control y animación de la maqueta con su equivalente en WinUI, y la pieza de `windows/Nimbeat.Lab` que ya lo hace. La interfaz se escribe en C#, sin XAML (D-285).
 
+Los estilos están en `estilos/`, una regla por línea: cada medida se copia de ahí. Las clases `slim`, `panel`, `over1`, `big`, `dense` y `playing` de la ventana son estados que en la app calcula `SizeChanged`.
+
 Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, filtros, desenfoques animados y degradados en bordes.
 
 ## Ventana
@@ -10,11 +12,12 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 |---|---|---|
 | Tamaño inicial 1180 × 780 | `AppWindow.Resize`, por la escala de la pantalla | `MainWindow` |
 | **Mínimo 820 × 580** | `OverlappedPresenter.PreferredMinimumWidth` y `PreferredMinimumHeight`. Lab usa hoy 860 × 640: cambiarlo | `MainWindow` |
-| Barra de título de 48 px sobre el fondo, con Volver, logo y nombre | `ExtendsContentIntoTitleBar`, `SetTitleBar` para la zona de arrastre | `MainWindow` |
+| Barra de título de 44 px con logo, menús, Volver, Adelante y buscador | `ExtendsContentIntoTitleBar` con controles dentro. Las zonas que reciben clics se declaran con `InputNonClientPointerSource.SetRegionRects`; el resto arrastra la ventana | `MainWindow`, sin los controles |
+| El marco va de borde a borde: menú lateral, página, panel Sonando, reproductor de 72 px y barra de estado de 26 px, separados por una línea de 1 px | `Grid` de tres filas y tres columnas | – |
 | Minimizar, maximizar y cerrar, de 46 × 32 | Los dibuja Windows: `TitleBarHeightOption.Standard` y colores en `AppWindow.TitleBar` | `UseTheme` |
 | Esquinas de la ventana | Las pone Windows 11; en Windows 10 quedan rectas | – |
-| Minirreproductor que flota sobre el fondo, sin nada por debajo ni a los lados | La página termina 40 px antes del borde de la ventana y 12 px antes del costado: `Margin="0,48,12,40"` en su `Grid`, con el minirreproductor encima. Lo que pasa por detrás se corta tapado por él, sin máscaras. La última fila deja 84 px libres (`Padding` del contenido) y la barra de desplazamiento termina 56 px antes (`Margin` de `VerticalScrollBar` en la plantilla del `ScrollViewer`) | – |
-| Cortes por ancho: 1100 (menú angosto, un panel en Tú), 1360 (tres columnas en Reproduciendo) | `SizeChanged` de cada página, que cambia las columnas de su `Grid` | `PlayingPage` ya se adapta |
+| Cortes por ancho de la ventana. **1100:** menú lateral de 52 px, panel Sonando encima de la página y los cuatro menús en un botón. **1500:** panel de 340 px en vez de 300. En Ajustes, el panel se muestra solo desde 1500, porque la lista de secciones ocupa su lugar | `SizeChanged` de la ventana. Lo que la persona elige (panel, menú lateral) manda sobre el ancho | `PlayingPage` ya se adapta |
+| Cortes por ancho de la página, `@container page` | `SizeChanged` de cada página, que cambia las columnas de su `Grid` | – |
 
 ## Color y materiales
 
@@ -25,10 +28,11 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Fondo de Reproduciendo: dos manchas | Lo mismo, con los colores de la portada | `MeshBackground(player: true)` |
 | Colores sacados de la portada, con contraste de 4,5:1 | El mismo cálculo | `CoverColors`, `Hsl` |
 | Cambio de fondo en 300 ms | Una capa nueva sube su opacidad sobre la anterior | `MeshBackground.Refresh`, `Controls.Fade` |
-| Vidrio de tarjetas, menú lateral y píldoras: blanco translúcido con borde de 1 px, **sin** desenfoque | `Border` con pincel translúcido y `CornerRadius` | `Controls.Card`, `Controls.Glass` |
-| Acrílico del minirreproductor, menús y panel de Sonido: tinte al 84 % en claro y 90 % en oscuro, y desenfoque de 24 px | `AcrylicBrush` dentro de la ventana. Con ese tinte el texto cumple AA sobre cualquier portada; Lab usa uno más claro: ajustarlo | `Controls.Floating` |
+| Superficies del marco, tarjetas y botones: blanco translúcido con borde de 1 px, **sin** desenfoque | `Border` con pincel translúcido. `CornerRadius` de 4 px en controles y 8 en lo que contiene, como Windows 11 | `Controls.Card`, `Controls.Glass`, con radios más grandes: ajustarlos |
+| Acrílico de menús, buscador desplegado, panel de Sonido y encabezado de las tablas: tinte al 84 % en claro y 90 % en oscuro, y desenfoque de 24 px | `AcrylicBrush` dentro de la ventana. Con ese tinte el texto cumple AA sobre cualquier portada; Lab usa uno más claro: ajustarlo | `Controls.Floating` |
+| En Reproduciendo, la barra de título, el reproductor y la barra de estado usan la tinta de la portada (`--ink`, `--mut`) y no la de la app | Los mismos pinceles de `Ambient.Player` en esas tres partes mientras la vista está abierta. Es lo que asegura el 4,5:1 con cualquier portada | `Ambient.Player` |
 | Sin transparencia (barra de la maqueta: Transparencia, Apagado) | `AcrylicBrush.FallbackColor`: `#F4EEEF` claro, `#211820` oscuro. Windows lo pone solo si la persona la apaga o en ahorro de energía | `Controls.Floating` |
-| Sombra de portadas, minirreproductor, menús y diálogos: una sola sombra difusa | `DropShadow` de composición con máscara; en menús y diálogos, la del propio control | `Controls.Shadow` |
+| Sombra de portadas, menús y diálogos: una sola sombra difusa | `DropShadow` de composición con máscara; en menús y diálogos, la del propio control | `Controls.Shadow` |
 | Velo detrás de un diálogo | Recurso `ContentDialogSmokeFill` | – |
 | Nube de fuentes: círculos translúcidos encimados, punteado si no hay conexión | `Canvas` con `Ellipse`; el punteado, con `StrokeDashArray` | – |
 
@@ -37,7 +41,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | En la maqueta | En WinUI 3 | Ya está en Lab |
 |---|---|---|
 | Hanken Grotesk 400 a 800 y JetBrains Mono | `FontFamily` con `ms-appx:///Assets/Fonts/…`, un archivo por grosor | `Ambient.Font` |
-| Título de pantalla 30/36, de detalle 26/32, sección 18/24, texto 14/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
+| Título de pantalla 22/28, de álbum o playlist 26/32, sección 15/22, texto 13,5/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
 | Cifras tabulares en tiempos y tablas | `Typography.NumeralAlignment = Tabular`. **Comprobar** que la letra las traiga; la maqueta las pide igual | – |
 | Comillas « » | En Hanken Grotesk, » se monta sobre la última letra desde el grosor 500. La función que entrega los textos pone un espacio fino que no se corta (U+202F) antes de », y uno normal que no se corta (U+00A0) entre un número y su unidad | – |
 | Texto cortado con puntos suspensivos | `TextTrimming.CharacterEllipsis` | `Controls.Text` |
@@ -48,32 +52,42 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 | En la maqueta | En WinUI 3 | Ya está en Lab |
 |---|---|---|
-| Menú lateral en vidrio, 208 px o 76 px | Panel propio con botones y `AutomationProperties`. `NavigationView` no permite esta forma | – |
+| Menú lateral de 216 px con Biblioteca, Playlists y Fuentes en una sola lista, o de 52 px con íconos; Ajustes, abajo | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` `Left` y `LeftCompact`, plantillas propias, `PaneFooter` y `ItemInvoked` | – |
+| Archivo, Reproducción, Ver y Ayuda; un solo botón bajo 1100 px. `F10` los abre y con uno abierto las flechas y el mouse pasan al de al lado | `MenuBar` con `MenuBarItem`; `Button` con `MenuFlyout` y `MenuFlyoutSubItem` | – |
 | Botón lleno, de vidrio, sin fondo, de ícono | `Button` con sus recursos de color | `Controls.Solid`, `Glass`, `Plain` |
 | Reproducir con flecha | `SplitButton` con `MenuFlyout` | – |
-| Pestañas y opciones en píldora | `RadioButton` con plantilla propia dentro de un `Border`, o `SelectorBar` | – |
-| Interruptor de 44 × 24 | `ToggleSwitch` sin textos, con recursos propios | `SoundPanel` |
+| Pocas opciones a la vista (`rowSeg`): Modo, Volumen, DSD, Formato, tipo de ecualizador | `RadioButton` con plantilla propia dentro de un `Border`. Van a la derecha de su fila, con la explicación a la izquierda | – |
+| Cola, Letra y Ruta; Resumen, Cola, Letra y Ruta | `SelectorBar` | – |
+| Interruptor de 40 × 20 | `ToggleSwitch` sin textos: es la medida de Windows 11 | `SoundPanel` |
 | Lista de opciones | `DropDownButton` con `MenuFlyout` de `RadioMenuFlyoutItem`. La línea de explicación necesita una plantilla propia | – |
 | Menú de clic derecho y ⋮, con submenú y teclas | `MenuFlyout`, `MenuFlyoutSubItem`, `KeyboardAcceleratorTextOverride`; en la fila, `ContextRequested` | `MainWindow.Menu` |
 | Panel que no cabe (Sonido, Ruta, diálogos, asistente) | `ScrollViewer` cuyo `MaxHeight` se ajusta en `SizeChanged` a la última fila completa, para no partir una línea. Si queda algo abajo, una flecha sobre la línea final lo dice y baja (`ViewChanged`, `ChangeView`). En Sonido, el volumen va fuera del `ScrollViewer` y siempre se ve | – |
-| Salidas en el panel de Sonido, en dos columnas | `RadioButton` con plantilla propia en un `Grid` | – |
+| Salidas: en el panel de Sonido, en dos columnas; en Ajustes, una por fila con sus opciones al final | `RadioButton` con plantilla propia en un `Grid` | – |
 | Panel de Sonido, volumen y filtros | `Flyout` con `FlyoutPresenter` propio | `SoundPanel` |
 | Entrar en el campo de un diálogo | `DefaultButton = Primary`; en un campo de búsqueda, no | – |
 | Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |
 | Página de Tidal para iniciar sesión, `#conectar-tidal-web` | `WebView2` dentro del `ContentDialog`, con una carpeta de datos propia que se borra al empezar. La maqueta pone un marcador neutro: la página la dibuja Tidal. `NavigationStarting` espera la vuelta a `TidalApi.PKCE_REDIRECT` y la cancela: de ahí sale el código, y Nimbeat nunca ve la contraseña. **Cargando:** hasta `NavigationCompleted`. **Error:** `NavigationCompleted` con `IsSuccess` en falso, con Reintentar y el inicio con código. **Sin WebView2:** `CoreWebView2Environment.GetAvailableBrowserVersionString` falla, no se abre la página y queda el inicio con código, `#conectar-tidal-sin-webview`. Windows 11 lo trae; en Windows 10 puede faltar, y el instalador lo ofrece | – |
-| Barra de progreso, volumen, balance | `Slider` | `Controls.Bar` |
-| Lista de canciones con columnas, orden y selección | `ItemsRepeater` o `ListView` virtualizado, con cabecera propia; selección con `SelectionModel` o la del `ListView` | `SongRows` |
+| Avance, volumen, balance | `Slider` | `Controls.Bar` |
+| Lista de canciones, `songTable`: filas de 34 px (48 sin Filas compactas), encabezado de 32 px fijo, orden y selección | Encabezado propio en un `Grid`, fuera del `ScrollViewer`, y filas en `ItemsRepeater` con altura fija. En álbum y playlist queda pegado arriba: `ScrollViewer.TopHeader` con `AcrylicBrush`. Selección con `SelectionModel` | `SongRows` |
+| Columnas que se eligen, se ajustan y se van solas si no caben, `COLS` y `fitCols` | `Thumb` en cada borde y `ColumnDefinition.Width` compartidos por el encabezado y las filas; `Flyout` con `CheckBox`. `keep` dice cuáles se van primero | – |
+| Las demás listas en columnas (playlists, descargas, carpetas, fuentes, coincidencias, licencias, AutoEQ), `columns`, `reviewTable`, `playlistTable`, `albumTable` | La misma pieza, con sus propias columnas: un `Grid` por fila, con las medidas de `--c` | – |
+| Álbumes y playlists en cuadrícula o en lista, `gridOrList` | Dos `RadioButton` de ícono que cambian el `Layout` del `ItemsRepeater`: `UniformGridLayout` o `StackLayout` | – |
 | Cuadrículas, que se recorren con flechas, `Ctrl + A` y `Ctrl + Espacio` | `ItemsRepeater` con `UniformGridLayout`, `XYFocusKeyboardNavigation` y una sola parada de Tab; o `GridView` | – |
-| Salto por letra | `AnnotatedScrollBar`, o la columna de letras propia de la maqueta | – |
-| Árbol de carpetas | `TreeView` | – |
+| Una letra lleva a la primera fila que empieza con ella, como en el Explorador | `CharacterReceived` en la lista y `ChangeView` | – |
+| Carpetas: árbol a la izquierda; a la derecha, la ruta y el contenido en columnas | `TreeView` en un `Grid` de dos columnas, con `BreadcrumbBar` y botón Subir | – |
 | Ruta de navegación | `BreadcrumbBar` | – |
 | Información al pasar el mouse | `ToolTipService` | `Controls.Bare` |
 | Explicación tras el botón «i» | `Flyout` o `TeachingTip` | – |
 | Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting` | – |
 | Avisos de color | `Border` propio o `InfoBar` con recursos | `PlayingPage.PathView` |
-| Buscar | `TextBox` (el resultado va en la página, no en una lista que cae) | – |
-| Curva del ecualizador | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control con `RangeValuePattern` | – |
+| Buscador de la barra de título, con lo reciente o los primeros resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo; `AutoSuggestBox` solo da una lista simple. `Enter` abre la página con todos los resultados. El foco que vuelve al redibujar no lo despliega | – |
+| Curva del ecualizador, con los presets en una lista al lado | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control con `RangeValuePattern`. Los presets, `ListView` | – |
 | Letra sincronizada | `ItemsRepeater` en `ScrollViewer`, con `ChangeView` para centrar la línea | – |
+| Buscar, editar y sincronizar letras: ocupan el panel derecho de Reproduciendo, con la portada y el reproductor a la vista | El mismo `Grid`, con otro contenido en esa columna; `TextBox` de varias líneas para editar | – |
+| Artistas: lista y, al lado, la discografía del elegido | `Grid` de dos columnas con dos listas virtualizadas | – |
+| Ajustes: secciones y buscador a la izquierda, detalle a la derecha con un ancho de lectura de 940 px | `Grid` de dos columnas; no hace falta otro `NavigationView` dentro del primero | – |
+| Panel Sonando de 300 o 340 px | `SplitView` con `PanePlacement = Right`: `Inline`, y `Overlay` bajo 1100 px | – |
+| Barra de estado: fuentes y lo elegido a la izquierda; lo que suena, con sus seis pasos, a la derecha | `Grid` propio con dos `Button` | – |
 
 ## Movimiento
 
@@ -107,21 +121,4 @@ Lo que está alrededor de la ventana en `#bandeja`, `#miniatura`, `#panel-multim
 
 - El desenfoque del acrílico y las sombras no salen idénticos: WinUI usa otro cálculo. Se comparan forma, tinte y contraste, no cada píxel.
 - La barra de desplazamiento es la de Windows.
-- En la maqueta, `Ctrl + 1` a `4` puede tomarlos el navegador. En la app funcionan.
-
-## Ventana de escritorio (D-287)
-
-| En la maqueta | En WinUI 3 |
-|---|---|
-| Barra de título de 44 px con menús, Volver, Adelante y buscador | `ExtendsContentIntoTitleBar` con controles dentro. Las zonas que reciben clics se declaran con `InputNonClientPointerSource.SetRegionRects` |
-| Archivo, Reproducción, Ver y Ayuda; un solo botón bajo 1100 px | `MenuBar`; `Button` con `MenuFlyout` |
-| Buscador con resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo. `AutoSuggestBox` solo da una lista simple |
-| Menú lateral de 216 px, o de 52 px con íconos | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` y plantillas |
-| Superficies del marco: blanco translúcido y línea de 1 px, sin desenfoque | `Border` con pincel translúcido |
-| Tabla con encabezado fijo | Encabezado propio en un `Grid`, fuera del `ScrollViewer`, y filas en `ItemsRepeater` con altura fija. En álbum y playlist queda pegado arriba: `ScrollViewer.TopHeader` con `AcrylicBrush` |
-| Ancho y elección de columnas | `Thumb` en cada borde y `ColumnDefinition.Width` compartidos; `Flyout` con `CheckBox` |
-| Panel Sonando de 300 o 340 px | `SplitView` con `PanePlacement = Right`: `Inline`, y `Overlay` bajo 1100 px |
-| Cola, Letra y Ruta; Resumen, Cola, Letra y Ruta | `SelectorBar` |
-| Barra de estado de 26 px con los seis pasos | `Grid` propio |
-| Una letra lleva a la primera fila que empieza con ella | `CharacterReceived` en la lista |
-| Artistas: lista y discografía al lado | `Grid` de dos columnas con dos listas virtualizadas |
+- En la maqueta, `Ctrl + 1` a `4`, `Ctrl + N` y `F10` puede tomarlos el navegador. En la app funcionan.

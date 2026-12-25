@@ -46,7 +46,7 @@ PAGES["playlist-editar"] = ({ id }) => {
 const missingRow = (m, n, right) => `<div class="erow"><span class="cv likedart">${ic("note", 18)}</span><span class="tx"><b>${esc(m[0])}</b><span>${esc(m[1])} · <span class="num">${mmss(m[2])}</span></span></span>${right}</div>`;
 /** Filas de una revisión, en una sola tabla con un título por grupo: [título, filas]. Cada fila: portada, título, detalle, duración, estado y botones. */
 function reviewTable(label, groups, acts = "") {
-  const wide = room() >= 620, grid = `26px minmax(120px,1.2fr) minmax(110px,1.3fr) ${wide ? "52px " : ""}minmax(88px,.6fr) ${acts}`;
+  const wide = room() >= 620, grid = `26px minmax(120px,1.2fr) minmax(110px,1.3fr) ${wide ? "52px " : ""}minmax(${acts ? 88 : 118}px,.6fr) ${acts}`;
   return `<div class="dt plain review" style="--c:${grid}" role="group" aria-label="${esc(label)}">${groups.filter(g => g[1].length).map(([title, rows, right = ""]) => `<div class="dgroup"><span>${title}</span>${right}</div>${rows.map(([pic, title, detail, d, state, own = ""]) => `<div class="dr"><span>${pic}</span><b class="cut">${esc(title)}</b><span class="dc"><span class="cut">${detail}</span></span>${wide ? `<span class="dc nr num">${mmss(d)}</span>` : ""}<span class="dc">${state}</span>${acts ? `<span class="dx on">${own}</span>` : ""}</div>`).join("")}`).join("")}</div>`;
 }
 PAGES["revisar-coincidencias"] = ({ id }) => {
@@ -54,7 +54,7 @@ PAGES["revisar-coincidencias"] = ({ id }) => {
   const found = p.songs.filter(s => s[0] !== "clara").map(s => { const { a, t: title, d } = songOf(s); return [cv(a.id, 26, 3), title, `${esc(a.a)} · ${esc(a.t)}`, d, `<span class="okt">${ic("check", 13)}${t("rev_same")}</span>`]; });
   return titled(t("rev_title"), `${esc(p.t)} · ${t("from_x", originName(p) || "Spotify")}`, `<div class="card revsum"><b class="num">${t("pl_matched", p.n, matched(p))}</b><span class="load"><i style="width:${p.n / matched(p) * 100}%"></i></span><p>${t("rev_foot")}</p></div>
 ${left.length ? "" : banner("ok", "check", t("rev_all_done"), "")}${reviewTable(t("rev_title"), [[t("rev_missing", left.length), left.map((m, n) => [missingArt(), m[0], esc(m[1]), m[2], `<span class="cut">${n === 2 ? t("rev_candidates", 2) : t("rev_none")}</span>`, btn(t("rev_link"), "dialog", "vincular", { ...own(n), icon: "link" })])],
-    [t("rev_fuzzy"), [[cv("clara", 26, 3), of.t, t("rev_fuzzy_note", "Domingo entero (demo)"), of.d, `<span class="cut">${t("rev_similar")}</span>`, ib("edit", t("rev_change"), "dialog", "vincular", { kind: "small", size: 15, more: `data-id="${p.id}" data-n="0"` }) + btn(t("rev_ok"), "note", "rev_ok_note", { kind: "sec small", icon: "check" })]]], [t("rev_exact", p.n - 1), found]], "112px")}<p class="foot">${t("sample_of", found.length + 1, p.n)}</p>`,
+    [t("rev_fuzzy"), [[cv("clara", 26, 3), of.t, t("rev_fuzzy_note", "Domingo entero (demo)"), of.d, `<span class="cut">${t("rev_similar")}</span>`, ib("edit", t("rev_change"), "dialog", "vincular", { kind: "small", size: 15, more: `data-id="${p.id}" data-n="0"` }) + btn(t("rev_ok"), "note", "rev_ok_note", { kind: "sec small", icon: "check" })]]], [t("rev_exact", p.n - 1), found]], "124px")}<p class="foot">${t("sample_of", found.length + 1, p.n)}</p>`,
     S.sources.some(s => s.kind === "tidal") && left.length ? btn(t("rev_tidal"), "note", "rev_tidal_note", { kind: "sec small", icon: "wave" }) : "", backToList(p));
 };
 const missingArt = () => `<span class="cv likedart row1">${ic("note", 14)}</span>`;
