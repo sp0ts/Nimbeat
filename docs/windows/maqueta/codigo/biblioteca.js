@@ -30,12 +30,12 @@ const denseButton = () => ib("rows", t(S.ui.dense ? "ui_dense_on" : "ui_dense_of
 const sourcePick = (value, a) => `<button class="pick" ${act("fly", "elegir-origen", `data-p='${JSON.stringify({ a })}'`)} aria-haspopup="menu" aria-label="${esc(t("filter_source"))}: ${esc(value === "all" ? t("ui_all_sources") : src(value).name)}">${value === "all" ? "" : dot(value)}<span>${value === "all" ? t("ui_all_sources") : esc(src(value).name)}</span>${ic("down", 13)}</button>`;
 FLY["elegir-origen"] = ({ a }) => { const value = a === "scope" ? S.search.scope : S.lib.src; return { label: t("filter_source"), items: [{ t: t("ui_all_sources"), sub: count("songs", total()), a, v: "all", on: value === "all" }, ...S.sources.map(s => ({ art: `<i class="dot${offline(s.id) ? " off" : ""}"${offline(s.id) ? "" : ` style="background:${srcColor(s.id)}"`}></i>`, t: esc(s.name), sub: offline(s.id) ? t("offline_short") : count("songs", s.n), a, v: s.id, on: value === s.id }))] }; };
 
-function library(tab) {
+function library(tab, e) {
   const n = S.lib.src === "all" ? total() : src(S.lib.src).n, key = sortKey(tab), title = t(tab === "catalogo" ? "ui_catalog" : "lib_" + tab);
   const sub = S.demo === "empty" || !S.sources.length ? t("lib_empty_sub") : tab === "playlists" ? `${count("pl_count", S.playlists.length)} · ${count("songs", S.playlists.reduce((n, p) => n + p.n, 0))}` : tab === "catalogo" ? t("td_card_note", t("min_ago", 12)) : S.lib.src === "all" ? `${count("songs", n)} ${count("from_sources", S.sources.length)}` : `${count("songs", n)} ${t("in_x", src(S.lib.src).name)}`;
   if (S.demo === "empty" || !S.sources.length) return page(head(title, sub) + emptyLibrary());
   if (S.sel.scope === "albumes") S.sel.ids = new Set([...S.sel.ids].filter(id => inFilter(album(id))));
-  const { body, split } = S.demo === "loading" ? { body: ["canciones", "carpetas"].includes(tab) || S.ui.view[tab] === "list" ? skRows(16) : skGrid(18) } : LIBRARY[tab]();
+  const { body, split } = S.demo === "loading" ? { body: ["canciones", "carpetas"].includes(tab) || S.ui.view[tab] === "list" ? skRows(16) : skGrid(18) } : LIBRARY[tab](e);
   const list = tab === "canciones", plays = list && S.demo !== "loading" && LISTS.canciones?.songs.length;
   const right = plays ? btn(t("play_all"), "playlist-all", "canciones", { icon: "play", kind: "small" }) + btn(t("shuffle"), "shuffle-all", "canciones", { icon: "shuffle", kind: "sec small" }) : tab === "playlists" ? btn(t("import"), "dialog", "importar", { kind: "sec small", icon: "link" }) + btn(t("new_playlist"), "dialog", "playlist-nueva", { kind: "small", icon: "plus" }) : tab === "catalogo" ? btn(t("td_quality_short"), "dialog", "calidad-tidal", { kind: "sec small", icon: "star" }) + btn(t("td_settings"), "go", "fuente", { kind: "sec small", icon: "gear", more: `data-id="tidal"` }) : ["albumes", "artistas"].includes(tab) ? btn(t("shuffle"), "shuffleeverything", undefined, { icon: "shuffle", kind: "sec small" }) : "";
   const quick = tab === "catalogo" ? "" : `<div class="dcmd">${selecting() ? selectionBar() : `${tab === "playlists" ? `<span class="hint">${t("pl_page_note")}</span>` : sourcePick(S.lib.src, "filter")}${["carpetas", "playlists"].includes(tab) ? "" : `<button class="pick icon${filterCount() ? " on" : ""}" ${act("fly", "filtrar")} aria-haspopup="dialog" aria-label="${esc(t(filterCount() ? "filters_on" : "filter"))}">${ic("filter", 15)}<span>${t("filter")}</span>${filterCount() ? `<em>${filterCount()}</em>` : ""}</button>${S.lib.q !== "all" ? `<button class="fchip" aria-pressed="true" ${act("setq", "all")} aria-label="${esc(t("remove_filter", t("q_" + S.lib.q)))}">${t("q_" + S.lib.q)}${ic("x", 12)}</button>` : ""}${S.lib.offline ? `<button class="fchip" aria-pressed="true" ${act("setoffline")} aria-label="${esc(t("remove_filter", t("offline_ready")))}">${t("offline_ready")}${ic("x", 12)}</button>` : ""}`}<span class="grow"></span>${key ? `<button class="pick wide" ${act("fly", "ordenar", `data-p='{"key":"${key}"}'`)} aria-haspopup="menu" aria-label="${esc(t("sort_by") + ": " + t("sort_" + sortNow(key)))}"><span>${t("by_x", lower(t("sort_" + sortNow(key))))}</span>${ic("down", 13)}</button>` : ""}${["albumes", "playlists"].includes(tab) ? gridOrList(tab) : tab === "artistas" ? views("artistas", [["split", "side", "ui_split"], ["grid", "grid", "ui_grid"]]) : ""}${list ? denseButton() : ""}`}</div>`;
@@ -59,9 +59,9 @@ const LIBRARY = {
     const letter = s => initial(by === "artist" ? album(s[0]).a : by === "album" ? album(s[0]).t : songOf(s).t);
     return { body: songTable("canciones", list, { kind: "lib", from: { k: "library" }, letter }) + `<p class="foot center">${t("long_lists")}</p>` };
   },
-  playlists: () => ({ body: playlistsBody() }), carpetas: () => ({ split: true, body: folders() }), catalogo: () => ({ body: tidalCatalog() }),
+  playlists: () => ({ body: playlistsBody() }), carpetas: e => ({ split: true, body: folders(e) }), catalogo: () => ({ body: tidalCatalog() }),
 };
-LIB_TABS.forEach(p => { PAGES[p] = () => library(p); });
+LIB_TABS.forEach(p => { PAGES[p] = e => library(p, e); });
 
 /**
  * Álbumes en lista, una fila cada uno. `groups` pone un título antes de la fila de ese número; `sort`, los encabezados que ordenan
@@ -92,9 +92,14 @@ function folderItems({ src: id, path }) {
   if (path.length === 1) return { dirs: list.filter(a => a.a === path[0]).map(a => ({ name: a.t, n: a.tr.length, id: a.id })) };
   return { album: list.find(a => a.a === path[0] && a.t === path[1]) };
 }
-function folders() {
-  const list = S.sources.filter(s => S.lib.src === "all" || s.id === S.lib.src), f = S.folder;
-  if (!list.some(s => s.id === f.src)) Object.assign(f, { src: (list.find(s => FOLDERS[s.id]) || list[0]).id, path: [] });
+/** La carpeta que se ve: la última abierta o, si es de una fuente que el filtro deja fuera, la primera que tenga carpetas. */
+function folderSpot({ src: id, path }) {
+  const list = S.sources.filter(s => S.lib.src === "all" || s.id === S.lib.src);
+  return list.some(s => s.id === id) || !list.length ? { src: id, path } : { src: (list.find(s => FOLDERS[s.id]) || list[0]).id, path: [] };
+}
+/** Cada carpeta abierta es un lugar del historial: `src` es la fuente y `path`, las carpetas desde su raíz. */
+function folders(e) {
+  const list = S.sources.filter(s => S.lib.src === "all" || s.id === S.lib.src), f = folderSpot(e);
   const none = list.filter(s => !FOLDERS[s.id]), at = src(f.src);
   const tree = list.filter(s => FOLDERS[s.id]).map(s => {
     const open = s.id === f.src;
@@ -105,7 +110,7 @@ function folders() {
   const bar = `<nav class="crumbs" aria-label="${esc(t("folder_path"))}">${crumbs.map(([name, path], i) => i === crumbs.length - 1 ? `<b class="mono cut" aria-current="page">${esc(name)}</b>` : `<button class="mono" ${act("folder", f.src, `data-path="${esc(JSON.stringify(path))}"`)}>${esc(name)}</button>${ic("chev", 14)}`).join("")}</nav>`;
   const space = room() - 222, path = p => `data-path="${esc(JSON.stringify(p))}"`;
   const content = !FOLDERS[f.src] ? emptyState(t("no_folders_title", at.name), t(at.kind === "tidal" ? "no_folders_tidal" : "no_folders_server"))
-    : items.album ? songTable("folder", artAlbum(items.album.id), { kind: "alb", from: { k: "folder", name: f.path.at(-1) }, usual: items.album.q, space })
+    : items.album ? songTable("folder", artAlbum(items.album.id), { kind: "alb", from: { k: "folder", name: f.path.at(-1), src: f.src, path: f.path }, usual: items.album.q, space })
     : columns(t("lib_carpetas"), [[t("name"), "minmax(140px,1.6fr)"], ...(space > 460 ? [[t("fo_kind"), "minmax(80px,.8fr)"]] : []), [t("songs"), "76px", "nr"], [t("col_time"), "80px", "nr"]], items.dirs.map(d => { const time = d.id ? minutesOf(artAlbum(d.id)) : minutesOf((FOLDERS[f.src] || []).map(album).filter(a => a.a === d.name).flatMap(a => artAlbum(a.id))); return [`${act("folder", f.src, path([...f.path, d.name]))} data-ctx="folder" data-id="${esc(d.id || d.name)}"`, [`${d.id ? cv(d.id, 26, 3) : `<i class="fico">${ic("folder", 18)}</i>`}<b class="cut">${esc(d.name)}</b>`, ...(space > 460 ? [t("folder")] : []), num(d.n), time]]; }));
   const plays = !items.album ? "" : space > 560 ? btn(t("play_all"), "playalbum", items.album.id, { icon: "play", kind: "small" }) + btn(t("shuffle"), "shufflealbum", items.album.id, { icon: "shuffle", kind: "sec small" }) : ib("play", t("play_all"), "playalbum", items.album.id, { size: 16 }) + ib("shuffle", t("shuffle"), "shufflealbum", items.album.id, { size: 16 });
   return `<div class="dsplit folders"><div class="ylist tree" data-scroll="tree" role="navigation" aria-label="${esc(t("lib_carpetas"))}" data-rove="y">${tree}${none.map(s => `<p class="node none">${dot(s.id)}<span class="cut">${esc(s.name)} · ${t("no_folders_short")}</span></p>`).join("")}</div><div class="files"><div class="fbar">${ib("up", t("folder_up"), "folder", f.src, { kind: "plain small", size: 16, more: f.path.length ? path(f.path.slice(0, -1)) : "disabled" })}${bar}<span class="grow"></span>${plays}</div><div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner">${content}</div></div></div></div>`;

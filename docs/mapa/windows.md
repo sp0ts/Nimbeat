@@ -71,22 +71,22 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 
 | Pantalla | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Barra de afuera, índice de pantallas, tamaños y nombre en el # | `codigo/maqueta.js` | `const SCREENS`, `const SIZES`, `function drawBar`, `function whereAmI` | 35, 4, 93, 78 |
-| Barra de título, buscador, menú lateral, reproductor y barra de estado | `codigo/marco.js` | `function titleBar`, `function sidebar`, `function playerBar`, `function statusBar` | 75, 103, 127, 137 |
-| Panel «Sonando»: cola, letra y ruta al lado de la página | `codigo/marco.js` | `function nowPanel` | 149 |
-| Medidas según el ancho de la ventana: menú angosto, panel y lugar para la página | `codigo/marco.js` | `const slim`, `const panelOpen`, `const room` | 17, 19, 21 |
-| Navegar, volver (también a Reproduciendo), sacar del historial lo borrado y dibujar | `codigo/marco.js` | `function go(`, `function back(`, `function moveTo(`, `function dropFromHistory(`, `function draw(`, `function paint(` | 28, 43, 49, 59, 203, 163 |
-| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 307, 334 |
-| Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 275, 293 |
+| Barra de afuera, índice de pantallas, tamaños y nombre en el # | `codigo/maqueta.js` | `const SCREENS`, `const SIZES`, `function drawBar`, `function whereAmI` | 36, 4, 94, 79 |
+| Barra de título, buscador, menú lateral, reproductor y barra de estado | `codigo/marco.js` | `function titleBar`, `function sidebar`, `function playerBar`, `function statusBar` | 131, 159, 183, 193 |
+| Panel «Sonando»: cola, letra y ruta al lado de la página | `codigo/marco.js` | `function nowPanel` | 205 |
+| Medidas según el ancho de la ventana: menú angosto, panel y lugar para la página | `codigo/marco.js` | `const slim`, `const panelOpen`, `const room` | 19, 21, 23 |
+| Navegar, volver (también a Reproduciendo), sacar del historial lo borrado y dibujar | `codigo/marco.js` | `function go(`, `function back(`, `function moveTo(`, `function dropFromHistory(`, `function draw(`, `function paint(` | 61, 87, 95, 114, 259, 219 |
+| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 366, 393 |
+| Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 334, 352 |
 | Menús Archivo, Reproducción, Ver y Ayuda | `codigo/menus.js` | `const MENUS`, `const MENU_DO`, `FLY["menu-archivo"]`, `FLY["menu-todo"]` | 101, 102, 108, 118 |
 | Inicio, «Ver todo» e historial | `codigo/inicio.js` | `PAGES.inicio`, `PAGES.agregados`, `PAGES.redescubrir`, `PAGES.historial` | 17, 35, 39, 48 |
 | Biblioteca: vistas, filtros y selección | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `function albumTable(`, `function albumGroups(`, `const selectionBar` | 33, 44, 70, 78, 22 |
-| Carpetas, álbum y artista | `codigo/biblioteca.js` | `function folders(`, `PAGES.album`, `PAGES.artista`, `function artistBody(`, `const copyCards` | 95, 125, 146, 139, 119 |
+| Carpetas, álbum y artista | `codigo/biblioteca.js` | `function folders(`, `PAGES.album`, `PAGES.artista`, `function artistBody(`, `const copyCards` | 101, 130, 151, 144, 124 |
 | Tabla de canciones: columnas que se eligen, se ajustan y se van si no caben | `codigo/piezas.js` | `const COLS`, `function fitCols(`, `function songTable(` | 101, 108, 120 |
 | Playlists: ver, editar, revisar y actualizar | `codigo/playlists.js` | `function playlistTable(`, `function playlistPage(`, `PAGES["playlist-editar"]`, `function reviewTable(`, `PAGES["revisar-coincidencias"]`, `PAGES["actualizar-enlace"]` | 11, 23, 36, 48, 52, 63 |
 | Catálogo de Tidal | `codigo/tidal.js` | `const tidalCatalog`, `PAGES["tidal-album"]`, `PAGES["tidal-artista"]`, `PAGES["tidal-mix"]` | 6, 16, 25, 33 |
 | Buscar: lo que cae del buscador y la página de resultados | `codigo/buscar.js` | `function findList(`, `PAGES.buscar`, `function results(`, `function topResult(` | 25, 37, 4, 17 |
-| Reproduciendo, cola, ruta de señal y nada sonando | `codigo/reproduciendo.js` | `function playerView(`, `function summary(`, `function queuePanel(`, `function pathPanel(`, `PLAYER["nada-sonando"]` | 16, 23, 46, 63, 36 |
+| Reproduciendo, cola, ruta de señal y nada sonando | `codigo/reproduciendo.js` | `function playerView(`, `function summary(`, `function queuePanel(`, `function pathPanel(`, `PLAYER["nada-sonando"]` | 18, 25, 48, 65, 38 |
 | Letras: panel, buscar, editar y sincronizar | `codigo/letras.js` | `function lyricsPanel(`, `const lyrTool`, `PLAYER["letra-buscar"]`, `PLAYER["letra-editar"]`, `PLAYER["letra-sincronizar"]` | 6, 41, 42, 50, 54 |
 | Qué copia suena en la cola, y la regla de cada playlist | `codigo/estado.js` | `function queueCopy(`, `function copyOrder(` | 106, 92 |
 | Con qué frecuencia y formato sale lo que suena: el único cálculo, igual al del motor. DoP y volumen fijo | `codigo/estado.js` | `function wire(`, `function pickRate(`, `const pcmRateForDsd`, `const sendsDop`, `const volumeFixed` | 202, 190, 186, 211, 213 |
@@ -105,9 +105,9 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Calidad de la cola, fijar una copia y orden propio | `codigo/menus.js` | `DIALOG["calidad-cola"]`, `DIALOG["fijar-copia"]`, `const sourceOrder`, `FLY["menu-cola"]` | 150, 155, 147, 72 |
 | Selección que sigue a sus canciones | `codigo/piezas.js` | `function keepSelection(` | 85 |
 | Piezas: portada, listas en columnas, filas de ajustes, nube | `codigo/piezas.js` | `const albumTile`, `const columns`, `const rowSeg`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 140, 37, 59, 62, 67, 147 |
-| Qué hace cada botón, atajos, selección y arrastre | `codigo/acciones.js` | `Object.assign(ACT`, `function keys(`, `function select(`, `const REORDER` | 9, 364, 135, 179 |
-| Teclas del buscador y ancho de las columnas con el mouse | `codigo/acciones.js` | `function findKeys(`, `function findEvents(`, `function sizeStart(` | 431, 321, 443 |
-| Conectar una fuente, primer inicio y salir del asistente | `codigo/acciones.js` | `function connectSource(`, `function newSource(`, `function firstRun(` | 103, 96, 122 |
+| Qué hace cada botón, atajos, selección y arrastre | `codigo/acciones.js` | `Object.assign(ACT`, `function keys(`, `function select(`, `const REORDER` | 9, 370, 141, 185 |
+| Teclas del buscador y ancho de las columnas con el mouse | `codigo/acciones.js` | `function findKeys(`, `function findEvents(`, `function sizeStart(` | 437, 327, 449 |
+| Conectar una fuente, primer inicio y salir del asistente | `codigo/acciones.js` | `function connectSource(`, `function newSource(`, `function firstRun(` | 109, 102, 128 |
 | Estado, colores de la portada y ruta de señal | `codigo/estado.js` | `const S =`, `function meshes(`, `function signalPath(` | 9, 57, 216 |
 | Todos los textos, en español e inglés | `codigo/textos.js` | `const TX` | 3 |
 | Datos inventados | `codigo/datos.js` | `const ALBUMS`, `const SOURCES`, `const OUTPUTS` | 30, 4, 144 |

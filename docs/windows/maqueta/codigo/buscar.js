@@ -1,8 +1,8 @@
 // Buscar: lo que cae del buscador de la barra de título, y la página con todos los resultados.
 
 const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-function results() {
-  const words = plain(S.search.q).split(/\s+/).filter(Boolean), scope = S.search.scope;
+function results(q = S.search.q) {
+  const words = plain(q).split(/\s+/).filter(Boolean), scope = S.search.scope;
   const has = text => words.every(w => plain(text).includes(w)), where = a => scope === "all" || a.src.includes(scope);
   if (!words.length || S.demo === "empty") return { none: true, ar: [], al: [], so: [], cat: [], top: null };
   const pool = owned().filter(where), ar = artists().filter(x => has(x) && pool.some(a => a.a === x)), al = pool.filter(a => has(a.t + " " + a.a));
@@ -49,8 +49,8 @@ ${r.so.length ? `${section(t("lib_canciones"), all(r.so.length, "songs", 8))}${s
 ${r.al.length && !few.length ? `${section(t("lib_albumes"), all(r.al.length, "albums", 6))}<div class="shelf" data-rove="grid">${r.al.slice(0, 8).map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : ""}
 ${S.demo === "error" && ["all", "tidal"].includes(S.search.scope) ? tidalDown() : r.cat.length ? `${section(t("search_tidal"), `<span class="hint">${t("search_tidal_note")}</span>`)}<div class="shelf" data-rove="grid">${r.cat.map(catalogTile).join("")}</div>` : ""}</div></div></div>`;
 };
-PAGES["buscar-todo"] = ({ id = "songs" }) => {
-  const r = results(), n = { artists: r.ar.length, albums: r.al.length, songs: r.so.length }[id];
-  const body = id === "artists" ? `<div class="stack people2">${r.ar.map(artistRow).join("")}</div>` : id === "albums" ? `<div class="tiles" data-rove="grid">${r.al.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : songTable("searchall", r.so, { from: { k: "search", name: S.search.q } });
-  return page(head(t({ artists: "lib_artistas", albums: "lib_albumes", songs: "lib_canciones" }[id]), t("n_for", n, esc(S.search.q))) + (S.demo === "loading" ? skRows(8) : body));
+PAGES["buscar-todo"] = ({ id = "songs", q }) => {
+  const r = results(q), n = { artists: r.ar.length, albums: r.al.length, songs: r.so.length }[id];
+  const body = id === "artists" ? `<div class="stack people2">${r.ar.map(artistRow).join("")}</div>` : id === "albums" ? `<div class="tiles" data-rove="grid">${r.al.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>` : songTable("searchall", r.so, { from: { k: "search", name: q } });
+  return page(head(t({ artists: "lib_artistas", albums: "lib_albumes", songs: "lib_canciones" }[id]), t("n_for", n, esc(q))) + (S.demo === "loading" ? skRows(8) : body));
 };

@@ -6,7 +6,9 @@ function originOf() {
   if (f.k === "album" || f.k === "catalog") return [album(f.id).t, act("go", f.k === "album" ? "album" : "tidal-album", `data-id="${f.id}"`)];
   if (f.k === "playlist") return [plName(playlist(f.id) || playlist("liked")), act("go", f.id === "liked" ? "me-gusta" : "playlist", `data-id="${f.id}"`)];
   if (f.k === "artist") return [f.name, act("go", "artista", `data-id="${esc(f.name)}"`)];
-  return [{ library: t("your_library"), history: t("history"), search: t("tab_search"), folder: f.name, mix: f.name }[f.k] || c.a.t, act("go", { library: "canciones", history: "historial", search: "buscar", folder: "carpetas" }[f.k] || "catalogo")];
+  if (f.k === "folder" && f.src) return [f.name, act("folder", f.src, `data-path="${esc(JSON.stringify(f.path))}"`)];
+  if (f.k === "search") return [t("tab_search"), act("go", "buscar", `data-q="${esc(f.name || "")}"`)];
+  return [{ library: t("your_library"), history: t("history"), folder: f.name, mix: f.name }[f.k] || c.a.t, act("go", { library: "canciones", history: "historial", folder: "carpetas" }[f.k] || "catalogo")];
 }
 
 /** Mientras llega la canción: cuánto falta y de dónde viene. */

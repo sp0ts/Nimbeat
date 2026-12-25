@@ -8,6 +8,8 @@ const DIALOG = {};  // diálogos en el centro de la ventana
 const ACT = {};     // lo que hace cada `data-a`
 
 const LIB_TABS = ["albumes", "artistas", "canciones", "playlists", "carpetas", "catalogo"];
+/** Las partes de la biblioteca que se filtran por fuente. */
+const FILTERED = ["albumes", "artistas", "canciones", "carpetas"];
 const here = () => S.hist[S.at];
 
 // ---------------------------------------------------------------- medidas que dependen del ancho de la ventana
@@ -23,22 +25,64 @@ const room = () => winW() - (slim() ? SLIM : LAT) - (panelOpen() && wide() ? (wi
 // ---------------------------------------------------------------- navegación
 
 const closeLayers = () => Object.assign(S, { player: null, dialog: null, fly: [], shell: null });
-const plainEntry = ({ over, ...e }) => e;
-/** Cada lugar visitado guarda en `over` el panel de Reproduciendo que tenía encima, para volver ahí (D-134). */
-function go(p, params = {}) {
+const plainEntry = ({ over, ...e }) => e, sameEntry = (a, b) => JSON.stringify(plainEntry(a)) === JSON.stringify(plainEntry(b));
+/** Lo que cada lugar del historial tenía puesto al salir de él: filtros, búsqueda de Ajustes y de AutoEQ, y el foco. */
+const spots = {};
+const leave = () => { spots[S.at] = { lib: { src: S.lib.src, q: S.lib.q, offline: S.lib.offline }, scope: S.search.scope, setq: S.setq, autoeq: S.form.autoeq, focus: $("#main").contains(document.activeElement) ? focusKey(document.activeElement) : null }; };
+/** Borra lo recordado desde un lugar en adelante. */
+const forgetFrom = at => { Object.keys(scrolls).filter(k => +k.split(":")[1] >= at).forEach(k => delete scrolls[k]); Object.keys(spots).filter(k => +k >= at).forEach(k => delete spots[k]); };
+/** Lo que falta para que una pantalla sea un lugar exacto: qué carpeta, o qué búsqueda. «Carpetas», desde una carpeta, vuelve a su raíz. */
+function complete(p, params) {
+  if (p === "carpetas") return params.src ? { src: params.src, path: params.path || [] } : here().p === "carpetas" ? { src: here().src, path: [] } : folderSpot(S.folder);
+  if (p === "buscar") return { q: (params.q ?? S.search.q).trim() };
+  return p === "buscar-todo" ? { ...params, q: here().q ?? S.search.q.trim() } : params;
+}
+/** Al llegar a un lugar, el buscador y las carpetas quedan como en él. */
+function arrive(e) {
+  if (LIB_TABS.includes(e.p)) S.libtab = e.p;
+  if (FILTERED.includes(e.p)) S.filtertab = e.p;
+  if (e.p === "carpetas") S.folder = { src: e.src, path: e.path };
+  if (e.p.startsWith("buscar")) S.search.q = e.q;
+}
+/** Lo que se escribió en la página de resultados también es una búsqueda: al salir de ella queda como un paso más. */
+function keepSearch() {
+  const e = here(), q = S.search.q.trim();
+  if (e.p !== "buscar" || S.player || !q || q === e.q) return;
+  if (!e.q) { e.q = q; return; }
+  forgetFrom(S.at + 1);
+  S.hist = [...S.hist.slice(0, S.at + 1), { p: "buscar", q }];
+  S.at++;
+  const box = $("#main .scr"); if (box) box.dataset.scroll = "main:" + S.at;   // lo que se ve ahora es de esa búsqueda
+}
+/**
+ * Va a una pantalla. Cada lugar visitado guarda en `over` el panel de Reproduciendo que tenía encima, para volver ahí (D-134).
+ * `change` es lo que cambia al llegar, como el filtro.
+ */
+function go(p, params = {}, change) {
   const over = S.player;
+  keepSearch();
   closeLayers();
   S.ui.find = false;
   if (document.activeElement?.id === "q") document.activeElement.blur();   // el teclado sigue en la página, no en el buscador
   if (p === "biblioteca") p = S.libtab;
-  const e = { p, ...params };
-  if (LIB_TABS.includes(p)) S.libtab = p;
-  if (!over && JSON.stringify(plainEntry(here())) === JSON.stringify(e)) return;
+  const e = { p, ...complete(p, params) };
+  if (!over && sameEntry(here(), e)) { change?.(); arrive(e); return; }
+  leave();
   if (over) here().over = over; else delete here().over;
   S.hist = [...S.hist.slice(0, S.at + 1), e];
   S.at++;
-  Object.keys(scrolls).filter(k => +k.split(":")[1] >= S.at).forEach(k => delete scrolls[k]);
+  forgetFrom(S.at);
   clearSelection();
+  S.setq = "";
+  change?.();
+  arrive(e);
+}
+/** Termina una pantalla de paso (editar una playlist, actualizarla, elegir audífonos): Volver ya no pasa por ella. */
+function finish(p, params = {}) {
+  const e = { p, ...params }, back = S.hist[S.at - 1];
+  if (back && sameEntry(back, e)) { moveTo(S.at - 1); S.player = null; } else { closeLayers(); clearSelection(); S.hist[S.at] = e; delete scrolls["main:" + S.at]; arrive(e); }
+  S.hist = S.hist.slice(0, S.at + 1);
+  forgetFrom(S.at + 1);
 }
 function back() {
   if (S.fly.length) { S.fly = []; return; }
@@ -46,21 +90,33 @@ function back() {
   if (S.player) { S.player = PLAYER[S.player].parent || null; return; }
   moveTo(S.at - 1);
 }
+let comeBack = null;
+/** Vuelve o avanza a un lugar del historial, tal como quedó. */
 function moveTo(at) {
+  const was = S.at;
+  keepSearch();
+  at += S.at - was;
   if (!S.hist[at]) return;
   const over = S.player;
+  leave();
   closeLayers();
   if (over) here().over = over;
   S.at = at;
   S.player = here().over || null;
   clearSelection();
+  arrive(here());
+  const { lib, scope, setq = "", autoeq, focus } = spots[at] || {};
+  if (lib) { Object.assign(S.lib, lib, lib.src === "all" || S.sources.some(s => s.id === lib.src) ? {} : { src: "all" }); S.search.scope = scope; S.form.autoeq = autoeq; }
+  S.setq = setq;
+  comeBack = focus;
 }
 /** Saca del historial lo que ya no existe (una playlist borrada, una fuente quitada), para que Volver no pase por ahí. */
 function dropFromHistory(gone) {
-  const now = here();
-  S.hist = S.hist.filter((e, i, all) => e === now || !gone(e)).filter((e, i, all) => !i || e === now || JSON.stringify(plainEntry(e)) !== JSON.stringify(plainEntry(all[i - 1])));
+  const now = here(), old = S.hist, tops = { ...scrolls }, had = { ...spots };
+  S.hist = old.filter(e => e === now || !gone(e)).filter((e, i, all) => !i || e === now || !sameEntry(e, all[i - 1]));
   S.at = S.hist.indexOf(now);
-  Object.keys(scrolls).filter(k => k.startsWith("main:")).forEach(k => delete scrolls[k]);
+  forgetFrom(0);
+  S.hist.forEach((e, i) => { const was = old.indexOf(e); if (tops["main:" + was] !== undefined) scrolls["main:" + i] = tops["main:" + was]; if (had[was]) spots[i] = had[was]; });   // cada lugar conserva lo suyo
 }
 /** El cuerpo de una pantalla, que se desplaza y recuerda dónde quedó. */
 const page = (html, cls = "") => `<div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner${cls && " " + cls}">${html}</div></div>`;
@@ -226,7 +282,8 @@ function draw() {
   const key = JSON.stringify(plainEntry(e)) + S.at;
   const had = $("#stage").contains(document.activeElement);
   const changed = paint("#main", setup ? "" : PAGES[e.p](e), key !== shownPage);
-  if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
+  const inside = ["carpetas", "buscar"].includes(e.p) && shownPage.startsWith(`{"p":"${e.p}"`);   // otra carpeta u otra búsqueda: la misma pantalla, sin volver a entrar
+  if (key !== shownPage && changed && !inside) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
   if (key !== shownPage) $("#pane [aria-current]")?.scrollIntoView({ block: "nearest" });   // lo marcado se ve en el menú lateral
   shownPage = key;
   paint("#dock", nowPanel());
@@ -248,6 +305,8 @@ function draw() {
   $("#shell").hidden = !S.shell;
   fitPanels();
   rove();
+  if (comeBack && document.activeElement === document.body) sameSpot($("#main"), comeBack)?.focus({ preventScroll: true });   // al volver, el teclado sigue donde estaba
+  comeBack = null;
   if (hiddenYet) { if (document.activeElement === document.body) hiddenYet.focus({ preventScroll: true }); hiddenYet = null; }
   // Lo que tenía el foco ya no está: el teclado sigue en lo que se ve, no se pierde.
   if ((had || key !== shownFocus) && document.activeElement === document.body) (S.shell ? null : $(".dlg") || S.setup && $("#setup .scroll") || S.player && $("#player .ppanel") || $("#main .scr"))?.focus({ preventScroll: true });
