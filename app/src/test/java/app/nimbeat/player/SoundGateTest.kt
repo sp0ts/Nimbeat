@@ -234,4 +234,54 @@ class SoundGateTest {
         second.join()
         assertFalse(out.silent)
     }
+
+    @Test fun aPendingOrderDoesNotCountAsApplied() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-5.0) } }
+        answer(0, true)
+        start.join()
+        now { gate.dac(-45.0) }
+        assertFalse(out.silent)             // mientras suena, bajar el volumen no la calla
+        gate.pause(true)
+        assertFalse(gate.agreed || gate.release())   // en pausa, el volumen de antes ya no basta
+        assertTrue(out.silent)
+        gate.pause(false)
+        val play = now { if (gate.agree()) gate.release() }
+        assertTrue(out.silent)
+        assertEquals(2, out.orders.size)    // espera la que está en vuelo, no pide otra
+        answer(1, true)
+        play.join()
+        assertFalse(out.silent)
+    }
+
+    @Test fun softwareWhileWaitingDoesNotNeedTheDac() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-30.0) } }
+        gate.digital(0.03)
+        assertTrue(gate.agreed && gate.release())
+        answer(0, false)                    // el rechazo de una orden que ya no manda
+        start.join()
+        assertFalse(out.silent || gate.paused)
+        assertEquals(0, out.refusals)
+        assertEquals(0.03, out.gain, 0.0)
+    }
+
+    @Test fun whoeverWaitsFollowsTheNewDac() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-10.0) } }
+        answer(0, false)
+        start.join()
+        gate.pause(false)
+        val waiting = now { if (gate.agree()) gate.release() }   // Reproducir, y el DAC se va sin contestar
+        gate.connected(0)
+        gate.connected(2)
+        gate.arm()
+        now { gate.dac(-40.0) }
+        answer(1, true)
+        assertTrue(out.silent && !gate.paused)
+        answer(2, true)
+        waiting.join()
+        assertFalse(out.silent || gate.paused)
+        assertEquals(2 to -40.0, out.orders.last().let { it.connection to it.db })
+    }
 }

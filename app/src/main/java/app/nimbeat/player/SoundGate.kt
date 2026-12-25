@@ -26,31 +26,33 @@ internal class SoundGate(private val out: Out) {
 
     /** La pausa que se ve: la del usuario, la del foco o la de un volumen rechazado. */
     var paused by mutableStateOf(false)
-    /** Callada hasta [release]. */
+    /** Callada hasta [release]. Es lo único que decide si sale música. */
     var held = true; private set
-    /** La salida abierta ya tiene su volumen (sin salida abierta no falta nada: [arm] lo borra en cada apertura). */
-    var agreed = true; private set
+    /** La salida tiene puesto el último volumen pedido: con una orden al DAC sin responder, no (sin salida abierta no falta nada). */
+    val agreed get() = applied && settled == asked
 
+    private var applied = true           // la salida abierta ya recibió un volumen (el de antes, si hay otro pedido)
     private var connection = 0
     private var wanted: Double? = null   // dB pedidos al DAC; null: el volumen no lo lleva el DAC
-    private var asked = 0                // número de la última orden pedida
-    private var settled = 0              // hasta qué orden respondió el DAC
+    private var asked = 0                // número del último volumen pedido
+    private var settled = 0              // hasta cuál se resolvió (aplicado, rechazado o ya sin efecto)
     private val line = Mutex()
 
-    private fun update() = out.silence(held || !agreed)
+    private fun hold() {
+        held = true
+        out.silence(true)
+    }
 
     /** Antes de preparar una salida: arranca callada y sin volumen aplicado. */
     fun arm() {
-        held = true
-        agreed = false
-        update()
+        applied = false
+        hold()
     }
 
     /** Pausar calla. Quitar la pausa no suelta la música: eso lo hace [release]. */
     fun pause(p: Boolean) {
         paused = p
-        if (p) held = true
-        update()
+        if (p) hold()
     }
 
     /** Se abrió ([id]) o se cerró (0) la conexión con un DAC: lo pendiente del anterior ya no vale. */
@@ -58,34 +60,46 @@ internal class SoundGate(private val out: Out) {
         connection = id
         if (wanted == null) return
         wanted = null
-        agreed = false
-        update()
+        settled = ++asked
+        arm()
     }
 
-    /** Volumen en el motor, fijo o de Android: vale en el acto. */
+    /** Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. */
     fun digital(gain: Double) {
         wanted = null
+        settled = ++asked
         out.gain(gain)
-        agreed = true
+        applied = true
     }
 
     /**
      * Volumen en el DAC. Hasta que lo acepta, el motor conserva la ganancia que tenía (al pasar de software a hardware no
-     * sube); si lo rechaza, queda en pausa. Devuelve [agreed].
+     * sube) y, si la música está callada, sigue callada; si lo rechaza, queda en pausa. Devuelve [agreed].
      */
     suspend fun dac(db: Double): Boolean {
         wanted = db
-        val mine = ++asked
+        asked++
+        return settle()
+    }
+
+    /** Espera a que el DAC responda lo pendiente. Si ya había rechazado el volumen, se lo vuelve a pedir. */
+    suspend fun agree(): Boolean {
+        if (settled == asked && !applied && wanted != null) asked++
+        while (settled != asked) settle()   // otra vuelta solo si mientras tanto se cambió de DAC
+        return agreed
+    }
+
+    /** Resuelve lo pendiente con el DAC conectado ahora; termina también si ese DAC se va. */
+    private suspend fun settle(): Boolean {
         val dac = connection
         line.withLock {
-            while (dac == connection && mine > settled) {
+            while (dac == connection && settled != asked) {
                 val now = wanted ?: break
                 val upTo = asked
                 val ok = out.order(dac, now)
-                if (dac != connection || wanted == null) break
-                if (upTo != asked) continue   // la barra se movió mientras tanto: vale la última
+                if (upTo != asked) continue   // mientras tanto se movió la barra, se pasó a Software o se fue el DAC
                 settled = upTo
-                agreed = ok
+                applied = ok
                 if (ok) out.gain(1.0) else {
                     pause(true)
                     out.refused()
@@ -95,15 +109,12 @@ internal class SoundGate(private val out: Out) {
         return agreed
     }
 
-    /** Si el DAC rechazó el volumen, se lo vuelve a pedir. */
-    suspend fun agree(): Boolean = agreed || wanted?.let { dac(it) } ?: false
-
     /** Suelta la música. Sin volumen aplicado o sin foco, queda en pausa. */
     fun release(): Boolean {
         val go = agreed && out.focus()
         paused = !go
         held = !go
-        update()
+        out.silence(held)
         return go
     }
 }
