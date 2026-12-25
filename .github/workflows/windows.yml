@@ -77,6 +77,12 @@ jobs:
           Write-Output "Código de salida: $LASTEXITCODE"
           if ($LASTEXITCODE) { exit 1 }
 
+      - name: Repetir las pruebas con sonido
+        if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 100
+
   app:
     needs: motor
     runs-on: windows-latest
