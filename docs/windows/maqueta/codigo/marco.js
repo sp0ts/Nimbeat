@@ -153,6 +153,7 @@ function draw() {
   const changed = paint("#main", S.setup ? "" : PAGES[e.p].html(e));
   if (key !== shownPage && changed && document.activeElement === document.body) $("#main .scr")?.focus({ preventScroll: true });   // el teclado sigue en la pantalla nueva
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
+  if (key !== shownPage) $("#main .yi[aria-current]")?.scrollIntoView({ block: "nearest" });   // el ajuste abierto se ve en la lista
   shownPage = key;
   paint("#dock", S.dock && c && !S.setup ? queuePanel(true) : "");
   paint("#mini", S.setup ? "" : miniPlayer());
