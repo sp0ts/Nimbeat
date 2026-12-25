@@ -29,7 +29,7 @@ ${shelf(t("recently_added"), byAdded().slice(0, 8), "agregados")}${S.fresh ? "" 
 
 /** Una vista de «Ver todo»: álbumes por grupos, en cuadrícula o en lista. */
 const seeAll = (view, title, sub, cols, groups) => {
-  const some = S.demo !== "empty" && S.sources.length, body = !some ? emptyLibrary() : S.demo === "loading" ? skGrid(18) : albumGroups(view, groups(), cols);
+  const some = S.demo !== "empty" && S.sources.length, body = !some ? emptyLibrary() : S.demo === "loading" ? S.ui.view[view] === "list" ? skRows(16) : skGrid(18) : albumGroups(view, groups(), cols);
   return titled(title, sub, body, some ? gridOrList(view) : "");
 };
 PAGES.agregados = () => seeAll("agregados", t("recently_added"), t("added_sub"), ["artist", "added", "tracks", "quality", "src", "time"], () => {
