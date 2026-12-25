@@ -98,10 +98,10 @@ const likeButton = (alb, i) => { const on = S.liked.has(alb + ":" + i); return i
 const mqaTag = `<em class="mqa">MQA</em>`;
 
 /** Las columnas que se pueden elegir. `keep` ordena cuáles se van primero cuando no caben, después de las que se marcaron a mano. */
-const COLS = { artist: { w: 84, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 90, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 96, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
+const COLS = { artist: { w: 84, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 90, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 104, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
 /** Las de una lista de álbumes, que no se eligen. */
 const ALBUM_COLS = { artist: "sort_artist", year: "sort_year", genre: "info_genre", tracks: "songs", quality: "col_quality", src: "sources", added: "col_added", played: "ui_col_played", time: "col_time", saved: "dl_col_saved", size: "dl_col_size" };
-const WIDTHS = { ...COLS, artist: { ...COLS.artist, w: 96 }, album: { ...COLS.album, w: 110 }, quality: { ...COLS.quality, w: 104 }, tracks: { w: 76, keep: 6 }, saved: { w: 150, keep: 8 }, size: { w: 72, keep: 7 } }, NUMERIC = ["year", "time", "when", "tracks", "size"];
+const WIDTHS = { ...COLS, artist: { ...COLS.artist, w: 96 }, album: { ...COLS.album, w: 110 }, tracks: { w: 76, keep: 6 }, saved: { w: 150, keep: 8 }, size: { w: 72, keep: 7 } }, NUMERIC = ["year", "time", "when", "tracks", "size"];
 const ago = d => d > 1 ? t("days_ago", d) : t(d ? "day_yesterday" : "day_today");
 /**
  * Las columnas que caben, con su ancho. El título, el artista y el álbum se reparten lo que sobra; una columna ajustada a mano queda
@@ -125,7 +125,7 @@ function songTable(scope, songs, { kind = "pl", from, heads = true, drag = false
   LISTS[scope] = { songs, from };
   const alb = kind === "alb", lib = kind === "lib", [by, dir] = S.lib.songs, dense = S.ui.dense, size = dense ? 26 : 38;
   const wanted = cols || (alb ? ["quality", "time"] : [...S.ui.cols.slice(0, -1), ...(Object.keys(extra).length ? ["when"] : []), ...S.ui.cols.slice(-1)]);
-  const { list, grid, hidden } = fitCols(wanted, space, { first: tight ? 22 : alb ? 30 : size, last: drag ? 88 : tight ? 52 : 60, ...(alb ? {} : { title: 120, widths: COLS }) });
+  const { list, grid, hidden } = fitCols(wanted, space, { first: tight ? 22 : alb ? 30 : size, last: drag ? 88 : tight ? 52 : 60, ...(alb ? {} : { title: 116, widths: COLS }) });
   LISTS[scope].hidden = hidden;
   // Lo que va antes de una fila: el título de un grupo (un día, un disco) o una canción que ya no está en la biblioteca.
   const blank = { src: x => srcDots([x.src]), when: x => x.when };
