@@ -10,6 +10,7 @@ const legend = () => {
   const list = [...S.sources].sort((a, b) => b.n - a.n), shown = list.length > 5 ? list.slice(0, 4) : list, rest = list.slice(shown.length);
   return `<div class="legend">${shown.map(s => `<button ${act("filter", s.id)} aria-label="${esc(t("see_source", s.name))}">${offline(s.id) ? `<i class="dot off"></i>` : dot(s.id)}<span class="cut">${esc(s.name)}</span>${offline(s.id) ? `<em>${t("offline_short")}</em>` : ""}<span class="num">${num(s.n)}</span></button>`).join("")}${rest.length ? `<button ${act("go", "fuentes")}><i class="dot rest"></i><span>${t("n_more", rest.length)}</span><span class="num">${num(rest.reduce((n, s) => n + s.n, 0))}</span></button>` : ""}</div>`;
 };
+const finishCard = () => S.unfinished == null ? "" : `<div class="card finish"><div class="tx"><b>${t("card_title")}</b><span>${t("card_body", S.unfinished, 4)}</span><span class="load"><i style="width:${S.unfinished * 25}%"></i></span></div>${btn(t("card_continue"), "setup", Math.max(1, S.unfinished + 1), { kind: "small" })}${btn(t("not_now"), "dismisssetup", undefined, { kind: "sec small" })}</div>`;
 const byPlayed = () => [...ALBUMS].sort((a, b) => a.played - b.played);
 const byAdded = () => [...ALBUMS].sort((a, b) => a.added - b.added);
 const forgotten = () => ALBUMS.filter(a => a.played > 180).sort((a, b) => a.played - b.played);
@@ -23,7 +24,7 @@ PAGES.inicio = { tab: "inicio", html: () => {
   const a = ALBUMS[0];
   const resume = !S.now ? `<button class="card resume" ${act("resume")}>${cv(a.id, 72, 14)}<span class="tx"><span>${t("resume_title")}</span><b>${esc(a.tr[1])}</b><span>${esc(a.a)} · ${t("track_of", 2, a.tr.length)} · ${t("yesterday_lc")}</span></span><i class="pp">${ic("play", 20)}</i></button>` : "";
   const quick = byPlayed().slice(0, 6);
-  return page(`${hello}${S.demo === "error" ? nasBanner() : ""}${resume}
+  return page(`${hello}${S.demo === "error" ? nasBanner() : ""}${finishCard()}${resume}
 <div class="hometop"><section class="card lib">${section(t("your_library"), link(t("sources"), "go", "fuentes", { icon: "chev" }))}<div class="cloudrow">${cloud("home", { names: true })}${legend()}</div><p class="foot"><b>${count("songs", total())}</b>${sharedCount() ? " · " + t("shared_summary", sharedCount()) : ""}</p></section>
 <section class="keep">${section(t("keep_listening"), link(t("see_all"), "go", "historial", { icon: "chev", more: `aria-label="${esc(t("see_all_of", t("keep_listening")))}"` }))}<div class="quick">${quick.map(x => `<div class="qk" data-ctx="album" data-id="${x.id}"><button class="open" ${act("go", "album", `data-id="${x.id}"`)}>${cv(x.id, 60, 12)}<span class="tx"><b>${esc(x.t)}</b><span>${esc(x.a)}</span></span></button>${ib("play", t("play_x", x.t), "playalbum", x.id, { kind: "playover", size: 16 })}</div>`).join("")}</div></section></div>
 ${shelf(t("recently_added"), byAdded().slice(0, 8), "agregados")}${shelf(t("rediscover"), forgotten().slice(0, 8), "redescubrir")}`, "home");
@@ -42,5 +43,5 @@ PAGES.redescubrir = { tab: "inicio", html: () => page(head(t("rediscover"), t("r
   return groupedTiles([[t("not_since", t("month_june")), at(180, 230)], [t("not_since", t("month_march")), at(230, 365)], [t("not_year"), at(365, 999)]]);
 })) };
 
-PAGES.historial = { tab: "tu", html: () => page(head(t("history"), t("history_sub"), S.demo === "ok" || S.demo === "error" ? btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec", icon: "trash" }) : "") + (!S.set.history ? emptyState(t("history_off"), t("history_off_body"), btn(t("turn_on"), "set", "history")) : S.demo === "empty" ? emptyState(t("history_empty"), t("history_empty_body")) : S.demo === "loading" ? skRows(9)
-  : HISTORY.map(([day, rows]) => `<h2 class="glab">${t("day_" + day)}</h2>${songTable("hist-" + day, rows.map(r => [r[0], r[1]]), { from: { k: "history" }, extra: rows.map(r => r[2]) })}`).join("") + `<p class="foot">${t("history_foot")}</p>`), "narrow") };
+PAGES.historial = { tab: "tu", html: () => you("historial", t("history"), t("history_sub"), !S.set.history ? emptyState(t("history_off"), t("history_off_body"), btn(t("turn_on"), "set", "history")) : S.demo === "empty" ? emptyState(t("history_empty"), t("history_empty_body")) : S.demo === "loading" ? skRows(9)
+  : HISTORY.map(([day, rows]) => `<h2 class="glab">${t("day_" + day)}</h2>${songTable("hist-" + day, rows.map(r => [r[0], r[1]]), { from: { k: "history" }, extra: rows.map(r => r[2]) })}`).join("") + `<p class="foot">${t("history_foot")}</p>`, S.demo === "ok" || S.demo === "error" ? btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec", icon: "trash" }) : "") };

@@ -112,7 +112,7 @@ function draw() {
   win.classList.toggle("docked", S.dock && !!c);
   win.lang = S.lang === "en" ? "en" : "es";
   document.documentElement.lang = win.lang;
-  const colors = c && S.set.cover && !S.outside && !S.setup ? c.a.colors : [RESTING[S.set.resting][1]];
+  const colors = c && S.set.cover && !S.setup ? c.a.colors : [RESTING[S.set.resting][1]];
   const m = meshes(colors[0], colors[1], dark);
   "abc".split("").forEach((k, i) => { win.style.setProperty("--p" + k, m.player[i]); });
   const base = dark ? "#140E12" : "#F7F4F3";

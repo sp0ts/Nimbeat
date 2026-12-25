@@ -1,0 +1,84 @@
+// Fuentes: la lista con su estado, agregar, conectar, administrar y quitar cada una.
+
+const KINDS = {
+  pc: { icon: "folder", name: "k_pc", note: "add_pc_note" }, dropbox: { icon: "cloud", name: "Dropbox", note: "add_dropbox_note" }, tidal: { icon: "wave", name: "Tidal", note: "add_tidal_note" },
+  subsonic: { icon: "server", name: "Navidrome / Subsonic", note: "add_subsonic_note", hint: "http://192.168.1.10:4533", help: "help_subsonic" }, jellyfin: { icon: "server", name: "Jellyfin", note: "add_jellyfin_note", hint: "http://192.168.1.10:8096", help: "help_jellyfin" }, plex: { icon: "server", name: "Plex", note: "add_plex_note" },
+  smb: { icon: "drive", name: "SMB", note: "add_smb_note", hint: "\\\\192.168.1.10\\Musica", help: "help_smb" }, sftp: { icon: "lock", name: "SFTP", note: "add_sftp_note", hint: "sftp://192.168.1.10/srv/musica", help: "help_sftp" },
+  ftp: { icon: "drive", name: "FTP", note: "add_ftp_note", hint: "ftp://192.168.1.10/musica", help: "help_ftp" }, webdav: { icon: "globe", name: "WebDAV", note: "add_webdav_note", hint: "https://nube.casa/remote.php/dav/musica", help: "help_webdav" },
+};
+const kindName = k => TX[KINDS[k].name] ? t(KINDS[k].name) : KINDS[k].name;
+const DIALOG_OF = { pc: "conectar-carpeta", dropbox: "conectar-dropbox", subsonic: "conectar-navidrome", jellyfin: "conectar-jellyfin", plex: "conectar-plex", smb: "conectar-smb", sftp: "conectar-sftp", ftp: "conectar-ftp", webdav: "conectar-webdav", tidal: "conectar-tidal" };
+const kindGroup = k => ["dropbox", "tidal"].includes(k) ? t("kind_cloud") : ["subsonic", "jellyfin", "plex"].includes(k) ? t("kind_server") : k === "pc" ? t("k_pc") : t("kind_network");
+
+function sourceState(s) {
+  if (offline(s.id)) return ["warn", t("st_offline", 18), 1];
+  if (signedOut(s.id)) return ["bad", t("sign_in_again"), 2];
+  if (S.demo === "loading" && s.id === "nas" || s.busy) return ["scan", t("updating_pct", 62), 0];
+  return ["ok", { dropbox: t("synced_min", 5), smb: t("updated_today", "09:12"), pc: t("watching"), tidal: t("synced_min", 12), jellyfin: t("server_ok") }[s.kind] || t("synced_min", 1), 0];
+}
+
+PAGES.fuentes = { tab: "tu", html: () => {
+  const list = [...S.sources].sort((a, b) => sourceState(b)[2] - sourceState(a)[2]);
+  if (S.demo === "empty" || !list.length) return you("fuentes", t("sources"), t("src_none_yet"), emptyLibrary());
+  const scan = S.demo === "loading" ? "nas" : "";
+  return you("fuentes", t("sources"), t("src_counts", total(), sharedCount()), `${S.demo === "error" ? dropboxBanner() + nasBanner() : ""}${scan ? banner("neutral", "refresh", t("status_updating", "NAS", 62), t("reading_n", 801, 1292)) : ""}
+<div class="card srccloud">${cloud("full", { names: true, scan })}<p>${t("overlap_note")}</p></div>
+<div class="group">${list.map(s => { const [k, text] = sourceState(s); return rowGo(`${esc(s.name)} <span class="num soft">${num(s.n)}</span>`, `<i class="st ${k}"></i>${text}`, "go", "fuente", { more: `data-id="${s.id}" data-ctx="source"`, lead: `<span class="ico" style="color:${srcColor(s.id)}">${ic(KINDS[s.kind].icon)}</span>`, right: `<span class="hint">${kindGroup(s.kind)}</span>` }); }).join("")}</div>`,
+  ib("refresh", t("update_all"), "note", "updating_all") + addSource());
+} };
+
+DIALOG["agregar-fuente"] = () => ({ wide: true, big: true, title: t("add_source"), body: `<p>${t("add_intro")}</p>${[["this_pc", ["pc"]], ["kind_cloud_l", ["dropbox", "tidal"]], ["kind_servers", ["subsonic", "jellyfin", "plex"]], ["kind_networks", ["smb", "sftp", "ftp", "webdav"]]].map(([label, kinds]) => `<h3 class="glab">${t(label)}</h3><div class="kinds">${kinds.map(k => `<button class="kind" ${act("dialog", DIALOG_OF[k])}><span class="ico">${ic(KINDS[k].icon)}</span><span class="tx"><b>${kindName(k)}</b><span>${t(KINDS[k].note)}</span></span></button>`).join("")}</div>`).join("")}`, ok: null, cancel: t("cancel") });
+
+// ---------------------------------------------------------------- una fuente
+
+PAGES.fuente = { tab: "tu", html: ({ id }) => {
+  const s = src(id) || S.sources[0], [k, state] = sourceState(s), tidal = s.kind === "tidal", server = ["subsonic", "jellyfin", "plex"].includes(s.kind), files = !tidal && !server;
+  const top = `<div class="card srchead"><span class="ico big" style="color:${srcColor(s.id)}">${ic(KINDS[s.kind].icon, 26)}</span><div class="tx"><b class="num">${count("songs", s.n)}</b><span><i class="st ${k}"></i>${state}</span></div>${btn(t("update_now"), "update", s.id, { kind: "sec small", icon: "refresh" })}${s.kind === "pc" || tidal || s.kind === "dropbox" ? "" : btn(t("test"), "test", s.id, { kind: "sec small" })}</div>`;
+  const problem = offline(id) ? nasBanner() : signedOut(id) ? dropboxBanner() : "";
+  const pickOf = (title, sub, key, info) => row(title, sub, picker(title, t(`src_${key}_${s[key]}`), "elegir-fuente", `data-p='${JSON.stringify({ key, id: s.id })}'`), { info });
+  const body = tidal ? group("", [rowPick(t("tq_title"), t("tq_note"), "tquality", { info: "tq_body" }), rowGo(t("tw_title"), t("tw_note"), "dialog", "que-entra"), rowPick(t("tf_title"), t("tf_note"), "tfollow", { info: "tf_body" }), rowPick(t("to_title"), t("to_note"), "townd", { info: "to_body" })]) + group("", [rowGo(t("t2_title"), t("t2_note"), "dialog", "dos-direcciones"), rowGo(t("account"), t("account_note"), "dialog", "cuenta-tidal", { icon: "user" })]) + `<p class="foot">${t("tidal_unofficial")}</p>`
+    : group("", [rowGo(t("name"), esc(s.name), "dialog", "nombre-fuente", { more: `data-id="${s.id}"` }), files ? pickOf(t("organize"), t("organize_note"), "organize", "organize_body") : "", files ? pickOf(t("covers"), t("covers_note"), "cover", "covers_body") : "", rowGo(t(server ? "address" : s.kind === "dropbox" || s.kind === "pc" ? "folder" : "location"), `<span class="mono">${esc(s.at)}</span>`, "dialog", s.kind === "pc" || s.kind === "dropbox" ? "elegir-carpeta" : "ubicacion", { more: `data-id="${s.id}"` }), s.kind === "pc" || s.kind === "dropbox" ? "" : rowGo(t("change_login"), t("signed_as", esc(s.user || "ana")), "dialog", DIALOG_OF[s.kind], { more: `data-id="${s.id}"` }), s.kind === "sftp" ? row(t("fingerprint"), `<span class="mono">SHA256:u7Vq…R2kE</span>`, `<span class="tag ok">${t("trusted")}</span>`) : ""]) + (server ? `<p class="foot">${t("server_note")}</p>` : `<p class="foot">${t("options_note")}</p>`);
+  return you("fuentes", esc(s.name), kindName(s.kind) + " · " + kindGroup(s.kind), problem + top + body + group("", [rowGo(t("remove_source", esc(s.name)), t("remove_source_note"), "dialog", "quitar-fuente", { danger: true, icon: "trash", more: `data-id="${s.id}"` })]), "", ["fuentes", t("sources")]);
+} };
+FLY["elegir-fuente"] = ({ key, id }) => ({ items: { organize: ["tags", "folders"], cover: ["folder", "embedded"] }[key].map(v => ({ t: t(`src_${key}_${v}`), sub: t(`src_${key}_${v}_note`), a: "setsource", v, more: `data-k="${key}" data-id="${id}"`, on: src(id)[key] === v })) });
+
+DIALOG["quitar-fuente"] = ({ id }) => ({ title: t("remove_ask", esc(src(id).name)), body: `<p>${t("remove_body", esc(src(id).name))}</p>`, ok: [t("remove"), "removesource", id], danger: true });
+DIALOG["nombre-fuente"] = ({ id }) => ({ title: t("rename"), body: field("srcname", t("name"), S.form.srcname ?? src(id).name) + `<p class="hint">${t("name_body")}</p>`, ok: [t("save"), "renamesource", id] });
+DIALOG.ubicacion = ({ id }) => ({ title: t("location"), body: `<p class="mono boxed">${esc(src(id).at)}</p><p>${t("location_body")}</p>`, ok: [t("change_login"), "dialog", DIALOG_OF[src(id).kind]] });
+DIALOG["que-entra"] = () => ({ title: t("tw_title"), body: `<p>${t("tw_body")}</p><div class="group">${row(t("tw_songs"), "", `<b class="num">312</b>`)}${row(t("tw_albums"), "", `<b class="num">14</b>`)}${row(t("tw_artists"), "", `<b class="num">22</b>`)}${row(t("tw_playlists"), t("tw_playlists_note"), `<b class="num">5</b>`)}</div>`, ok: [t("done"), "closedialog"], cancel: null });
+DIALOG["dos-direcciones"] = () => ({ wide: true, title: t("t2_title"), body: `<p>${t("t2_body")}</p><div class="group">${[["→", "Un vestido y un amor", "t2_liked", "21:40"], ["←", "Clara Vidal", "td_following", "20:12"], ["→", "Fuerza natural", "t2_unliked", "18:05"]].map(([d, n, k, at]) => `<div class="srow"><b class="dirn">${d}</b>${rowText(esc(n), t(k))}<span class="num">${at}</span></div>`).join("")}</div><p class="hint">${t("t2_legend")}</p>`, ok: [t("done"), "closedialog"], cancel: null });
+DIALOG["cuenta-tidal"] = () => ({ title: t("account"), body: `<p>${t("account_body")}</p>`, ok: [t("sign_out"), "notedlg", "signed_out_done"], danger: true });
+DIALOG["calidad-tidal"] = () => ({ title: t("cr_queue_quality"), body: radios("tquality", ["hires", "cd", "aac"], S.set.tquality), ok: [t("done"), "closedialog"], cancel: null });
+
+// ---------------------------------------------------------------- conectar
+
+const f = (id, label, hint = "", more = {}) => field(id, label, S.form[id] ?? "", { hint, bad: S.form.bad === id ? S.form.why : "", ...more });
+const formError = () => S.form.error ? banner("bad", "info", t("cant_connect"), S.form.error, "", "alert") : "";
+/** Los botones de un diálogo mientras se prueba la conexión. */
+const connectOk = (label, a, v) => S.form.busy ? [`${t("connecting")}`, "none", "", true] : [label, a, v];
+
+DIALOG["conectar-carpeta"] = () => ({ title: t("k_pc"), body: `<p>${t("pc_body")}</p>${browser([["Este PC", "This PC"], "C:"], [["Descargas", "Downloads"], ["Documentos", "Documents"], ["Música", "Music"], ["Videos", "Videos"]], 2)}<p class="hint">${t("songs_here", 640)}</p>`, ok: [t("use_folder"), "connect", "pc"], wide: true });
+/** Un explorador de carpetas con la carpeta elegida marcada. */
+const browser = (path, dirs, on) => `<div class="browser"><div class="crumbs">${ib("up", t("folder_up"), "browseup", undefined, { kind: "plain small", size: 15 })}${path.map(p => `<span class="mono">${esc(L(p))}</span>`).join(ic("chev", 13))}</div><div class="list" role="radiogroup" aria-label="${esc(t("music_folder"))}" data-rove="y">${dirs.map((d, i) => `<button role="radio" aria-checked="${(S.form.dir ?? on) === i}" ${act("form", i, `data-k="dir" data-num="1"`)}>${ic("folder", 17)}<span>${esc(L(d))}</span>${(S.form.dir ?? on) === i ? ic("check", 16) : ""}</button>`).join("")}</div></div>`;
+DIALOG["elegir-carpeta"] = ({ kind, id }) => {
+  const k = kind || src(id)?.kind || "smb", server = MORE_SOURCES[k];
+  return { wide: true, title: t("music_folder"), body: `<p>${t("music_folder_body")}</p>${browser(k === "dropbox" ? ["Dropbox"] : k === "pc" ? ["C:"] : [server.at.split(/[\\/]+/).filter(x => x && !x.endsWith(":"))[0]], [["Copias", "Backups"], ["Fotos", "Photos"], ["Musica", "Music"], ["Videos", "Videos"]], 2)}<p class="hint">${t("songs_here", server.n)}</p>`, ok: [t("use_folder"), id && !kind ? "notedlg" : "connect", id && !kind ? "folder_changed" : k] };
+};
+DIALOG["conectar-dropbox"] = () => S.form.wait ? { title: t("dropbox_title"), body: `<div class="waiting" role="status">${ic("external", 28)}<b>${t("dropbox_wait")}</b><p>${t("dropbox_wait_body")}</p></div>`, ok: [t("open_again"), "note", "opens_browser"] }
+  : { title: t("dropbox_title"), body: `<p>${t("dropbox_body")}</p>${formError()}`, ok: [t("dropbox_open"), "formset", "wait"] };
+
+const serverDialog = kind => ({ id } = {}) => {
+  const k = KINDS[kind], http = (S.form.addr ?? "").startsWith("http://") && !/192\.168|\.casa|local/.test(S.form.addr);
+  return { wide: true, title: id ? t("reconnect_x", src(id).name) : t("connect_x", k.name), body: `<p>${t(k.help)}</p>${f("addr", t("address"), k.hint, { icon: "server" })}${http ? `<p class="hint warnt">${ic("info", 14)} ${t("http_warn")}</p>` : ""}<div class="two">${f("user", t("user"), "", { icon: "user" })}${f("pass", t("password"), "", { type: "password", icon: "lock" })}</div>${formError()}${S.form.works ? banner("ok", "check", t("works"), `${k.name} · ${count("songs", MORE_SOURCES[kind].n)}`) : ""}`, ok: connectOk(t("connect"), "tryconnect", kind), extra: [t("test"), "tryconnect", kind, `data-test="1"`] };
+};
+DIALOG["conectar-navidrome"] = serverDialog("subsonic");
+DIALOG["conectar-jellyfin"] = serverDialog("jellyfin");
+DIALOG["conectar-plex"] = () => S.form.wait ? { wide: true, title: t("plex_pick"), body: `<div class="group radios" role="radiogroup" aria-label="${esc(t("plex_pick"))}" data-rove="y">${[["Plex · Salón", "plex_home_net"], ["Plex · Oficina", "plex_net"]].map(([n, k], i) => `<button class="opt" role="radio" aria-checked="${(S.form.dir || 0) === i}" ${act("form", i, `data-k="dir" data-num="1"`)}>${ic("server")}<span class="tx"><b>${esc(n)}</b><span>${t(k)}</span></span><i class="radio"></i></button>`).join("")}</div><p class="hint">${t("plex_order")}</p>`, ok: [t("connect"), "connect", "plex"] }
+  : { title: t("connect_x", "Plex"), body: `<p>${t("help_plex")}</p><div class="code"><span>${t("plex_code")}</span><b class="mono">K7QF</b></div>${formError()}`, ok: [t("plex_open"), "formset", "wait"] };
+const networkDialog = kind => ({ id } = {}) => ({ wide: true, title: id ? t("reconnect_x", src(id).name) : t("connect_x", t("kind_network") + " · " + KINDS[kind].name), body: `${id ? "" : segment(t("protocol"), ["smb", "sftp", "ftp", "webdav"].map(k => [DIALOG_OF[k], KINDS[k].name]), DIALOG_OF[kind], "dialog")}<p>${t(KINDS[kind].help)}</p>${f("addr", t("address"), KINDS[kind].hint, { icon: "server" })}<div class="two">${f("user", t(kind === "smb" ? "user_domain" : "user"), t(kind === "sftp" ? "required" : "optional"), { icon: "user" })}${f("pass", t("password"), "", { type: "password", icon: "lock" })}</div>${formError()}`, ok: connectOk(t("test_pick"), "tryconnect", kind) });
+["smb", "sftp", "ftp", "webdav"].forEach(k => { DIALOG[DIALOG_OF[k]] = networkDialog(k); });
+DIALOG["huella-servidor"] = ({ changed }) => ({ title: t(changed ? "fp_changed" : "fp_title"), body: `<p>${t(changed ? "fp_changed_body" : "fp_body", "192.168.1.10")}</p><p class="mono boxed">SHA256:u7VqL0m2x9Yt4Pz1Kd8sWf3Hb6NcJ5eQa7TgR2kE</p>${changed ? "" : `<p class="hint">${t("fp_hint")}</p>`}`, ok: changed ? [t("fp_forget"), "notedlg", "fp_forgotten"] : [t("fp_trust"), "dialog", "elegir-carpeta", `data-kind="sftp"`], danger: !!changed });
+
+DIALOG["conectar-tidal"] = () => ({ wide: true, title: t("connect_x", "Tidal"), body: `<p>${t("tidal_body")}</p><div class="choices">${[["conectar-tidal-web", "tidal_web", "tidal_web_note", "globe"], ["conectar-tidal-codigo", "tidal_code", "tidal_code_note", "keyboard"]].map(([d, a, b, icon]) => `<button class="choice" ${act("dialog", d)}><span class="ico">${ic(icon)}</span><span class="tx"><b>${t(a)}</b><span>${t(b)}</span></span>${ic("chev", 16)}</button>`).join("")}</div><p class="hint">${t("tidal_unofficial")}</p>`, ok: null, cancel: t("cancel") });
+DIALOG["conectar-tidal-web"] = () => ({ title: t("tidal_web"), body: `<div class="waiting" role="status">${ic("external", 28)}<b>${t("tidal_web_wait")}</b><p>${t("tidal_web_body")}</p></div>${formError()}`, ok: [t("open_again"), "note", "opens_browser"] });
+DIALOG["conectar-tidal-codigo"] = () => ({ title: t("tidal_code"), body: `<p>${t("tidal_code_body")}</p><div class="code"><span class="mono">link.tidal.com</span><b class="mono">BKZDR</b></div><p class="hint" role="status"><i class="st scan"></i> ${t("tidal_code_wait", "4:52")}</p>`, ok: [t("open_link"), "note", "opens_browser"] });

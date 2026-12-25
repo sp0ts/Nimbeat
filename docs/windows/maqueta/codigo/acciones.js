@@ -1,0 +1,359 @@
+// Lo que hace cada botón, los atajos, la selección, arrastrar y los tiempos simulados.
+
+const done = (key, ...args) => notify(t(key, ...args));
+/** Aplica un cambio que se puede deshacer y avisa. */
+function undoable(message, undo) { notify(message, () => { undo(); }); }
+const later = (ms, fn) => { const id = setTimeout(() => { fn(); draw(); }, ms); return id; };
+const data = el => el?.dataset || {};
+
+Object.assign(ACT, {
+  none() {},
+  // navegación
+  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => { if (S.hist[S.at + 1]) { closeLayers(); S.at++; } },
+  player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
+  panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
+  dock: () => { S.dock = !S.dock; }, jump: v => { const box = $("#main .libbody .scr"), e = box.querySelector(`[data-letter="${v}"]`); if (e) box.scrollTo({ top: e.offsetTop - 44, behavior: calm() ? "auto" : "smooth" }); },
+  minimize: () => { S.shell = "miniatura"; }, closewin: () => { S.shell = "bandeja"; if (S.set.closetray === "tray") done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; }, shell: v => { S.shell = v; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { S.playing = false; S.shell = "abrir-con"; done("sh_quitted"); },
+  setup: v => { closeLayers(); S.setup = { step: Math.min(5, +v), again: S.setup ? S.setup.again : S.demo !== "empty" && +v > 0 }; }, setupskip: () => { S.unfinished = Math.max(0, S.setup.step - 1); S.setup = null; S.dialog = null; go("inicio"); }, setupclose: () => { S.setup = null; done("w_closed"); }, setupdone: () => { const again = S.setup.again; if (!again && wzSources().length) S.sources = S.sources.filter(s => S.wz.added.includes(s.kind)); S.setup = null; S.unfinished = null; go("inicio"); if (again) done("w_saved"); }, dismisssetup: () => { S.unfinished = null; done("card_dismissed"); },
+
+  // capas
+  dialog: (v, d) => { const n = d.n !== undefined ? +d.n : undefined; const keep = S.dialog && DIALOG_OF[S.dialog.kind || "x"]; if (!keep) S.form = {}; const from = document.activeElement?.closest?.("[data-part]"); if (!S.dialog) S.dialogFrom = S.fly.length ? S.flyFrom : from ? { part: from.id, ...focusKey(document.activeElement) } : null; S.fly = []; S.dialog = { k: v, id: d.id || undefined, kind: d.kind, n };
+    if (v === "conectar-tidal-web" || v === "conectar-tidal-codigo") { const mine = S.dialog; later(3200, () => { if (S.dialog === mine) ACT.connect("tidal"); }); } },
+  closedialog: () => { S.dialog = null; }, closefly: () => { S.fly = []; restoreFocus(S.flyFrom); }, info: (v, d, el) => openFly("info", { key: v }, el), notedlg: v => { S.dialog = null; done(v); }, note: v => { S.fly = []; done(v); },
+  fly: (v, d, el) => { if (S.fly[0]?.k === v) { S.fly = []; return; } openFly(v, d.p ? JSON.parse(d.p) : {}, el); }, submenu: (v, d, el) => openFly(v, d.p ? JSON.parse(d.p) : {}, el, null, true),
+  undo: () => { const u = S.snack?.undo; S.snack = null; u?.(); }, form: (v, d) => { S.form[d.k] = d.num ? +v : v; }, formset: v => { S.form[v] = 1; if (S.dialog?.k === "conectar-dropbox") { const mine = S.dialog; later(2600, () => { if (S.dialog === mine) { S.form = {}; S.dialog = { k: "elegir-carpeta", kind: "dropbox" }; } }); } },
+  retry: () => { if (S.demo === "error") { S.demo = "ok"; syncTools(); done("retry_ok"); } else done("retrying"); },
+
+  // reproducción
+  pp: () => { if (cur()) S.playing = !S.playing; else S.player = "nada-sonando"; }, next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => { S.rep = (S.rep + 1) % 3; }, seekto: v => { S.pos = Math.max(0, +v); S.playing = true; S.lyrfree = false; }, resume: () => { S.now = { alb: "animal", i: 1 }; S.playing = true; },
+  mute: v => { const p = snd(v || S.out); p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
+  playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
+  "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
+  playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
+  like: v => { S.fly = []; const on = S.liked.has(v); on ? S.liked.delete(v) : S.liked.add(v); undoable(t(on ? "unliked" : "liked_done"), () => { on ? S.liked.add(v) : S.liked.delete(v); }); },
+
+  // canciones del menú y de la selección
+  songplay: () => { S.fly = []; const { songs, scope, n } = S.ctx; if (songs.length === 1 && LISTS[scope]) playSongs(LISTS[scope].songs, n, LISTS[scope].from); else playSongs(songs, 0, S.from); }, songnext: () => { S.fly = []; enqueue(ctxSongs(), true); }, songqueue: () => { S.fly = []; enqueue(ctxSongs(), false); }, addto: v => { S.fly = []; addToPlaylist(v, ctxSongs()); },
+  selplay: () => { playSongs(pickedSongs(), 0, S.from); clearSelection(); }, selnext: () => { enqueue(pickedSongs(), true); clearSelection(); }, selqueue: () => { enqueue(pickedSongs(), false); clearSelection(); }, selplaylist: (v, d, el) => { S.ctx = { songs: pickedSongs() }; openFly("a-playlist", {}, el); }, seldownload: () => { S.ctx = { songs: pickedSongs() }; ACT.dialog("descargar", {}); }, selclear: () => clearSelection(), pickone: (v, d, el) => select(el.closest("[data-key]"), { ctrlKey: true }),
+  ctx: (v, d, el) => rowMenu(el.closest("[data-ctx]"), el), ctxnow: (v, d, el) => { S.ctx = { songs: [[S.now.alb, S.now.i]] }; openFly("menu-cancion", {}, el); }, ctxalbum: (v, d, el) => { S.ctx = { songs: album(v).tr.map((_, i) => [v, i]) }; openFly("menu-album", { id: v }, el); }, ctxartist: (v, d, el) => { S.ctx = { songs: artistSongs(v) }; openFly("menu-artista", { id: v }, el); }, ctxplaylist: (v, d, el) => { S.ctx = { songs: playlist(v).songs }; openFly("menu-playlist", { id: v }, el); }, ctxcatalog: (v, d, el) => { S.ctx = { songs: album(v).tr.map((_, i) => [v, i]) }; openFly("menu-catalogo", { id: v }, el); }, ctxoutput: (v, d, el) => openFly("menu-salida", { id: v }, el),
+  download: () => { const list = S.ctx?.songs || []; S.dialog = null; list.forEach(([a]) => { if (S.dl?.every(x => x[0] !== a)) S.dl.push([a, 0, 0]); }); undoable(t("dl_started", count("songs", list.length || 1)), () => { S.dl = (S.dl || []).filter(x => !list.some(s => s[0] === x[0] && x[2] === 0)); }); }, undownload: v => { S.fly = []; S.downloaded.delete(v); undoable(t("dl_removed"), () => S.downloaded.add(v)); }, usecopy: v => { S.dialog = null; done("copy_using", src(v).name); },
+
+  // cola
+  qplay: v => { const n = +v; S.past.push([S.now.alb, S.now.i]); const [alb, i] = S.queue[n]; S.queue = S.queue.filter((q, k) => k > n || (q[2] && k !== n)); Object.assign(S, { now: { alb, i }, pos: 0, playing: true, outside: null }); }, qremove: v => { const [q] = S.queue.splice(+v, 1); S.fly = []; undoable(t("q_removed"), () => S.queue.splice(+v, 0, q)); }, qclear: () => { const old = S.queue; S.queue = []; undoable(t("q_cleared"), () => { S.queue = old; }); }, qmove: (v, d) => { S.fly = []; REORDER.queue(+v, +v + +d.d); },
+
+  // biblioteca
+  filter: v => { S.lib.src = v; const p = here().p; if (!LIB_TABS.includes(p)) go("biblioteca"); if (v !== "tidal" && here().p === "catalogo") go("carpetas"); if (v === "tidal" && here().p === "carpetas") go("catalogo"); S.fly = []; }, setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; clearSelection(); }, folder: (v, d) => { S.folder = { src: v, path: d.path ? JSON.parse(d.path) : [] }; },
+
+  // playlists
+  plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
+  plmove: (v, d) => REORDER["playlist:" + d.id](+v, +v + +d.d), plremove: (v, d) => { S.fly = []; const p = playlist(d.id), [s] = p.songs.splice(+v, 1); p.n--; undoable(t("pl_removed_song", songOf(s).t), () => { p.songs.splice(+v, 0, s); p.n++; }); }, duplicate: v => { S.fly = []; const p = playlist(v), id = "p" + S.playlists.length, name = `${plName(p)} (${t("copy_lc")})`; S.playlists = [...S.playlists, { ...p, id, t: name, readOnly: false, from: null, songs: [...p.songs] }]; go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
+  pickadd: v => { const list = S.form.picked || []; S.form.picked = list.includes(v) ? list.filter(x => x !== v) : [...list, v]; }, pladd: v => { const list = (S.form.picked || []).map(k => [k.split(":")[0], +k.split(":")[1]]); S.dialog = null; addToPlaylist(v, list); }, addqclear: () => { S.form.addq = ""; }, linkqclear: () => { S.form.linkq = ""; }, linksong: (v, d) => { const p = playlist(d.id), old = [...p.missing], [m] = p.missing.splice(+d.n, 1); p.songs.push([v.split(":")[0], +v.split(":")[1]]); p.n++; S.dialog = null; undoable(t("linked", m[0]), () => { p.missing = old; p.songs.pop(); p.n--; }); },
+  importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: /\./.test(v) ? v.replace(/\.\w+$/, "") : "Domingo" }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); }; later(260, run); }, updapply: v => { const p = playlist(v); p.songs.push(["marea", 4], ["paloma", 2]); p.n += 2; go("playlist", { id: v }); done("upd_done"); },
+  pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt" }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; done("queued_file", v); },
+
+  // buscar
+  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, scope: v => { S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; go(v); },
+  keep: v => { S.fly = []; const on = S.kept.has(v); on ? S.kept.delete(v) : S.kept.add(v); undoable(t(on ? "td_removed" : "td_added"), () => { on ? S.kept.add(v) : S.kept.delete(v); }); }, follow: v => { const on = S.following.has(v); on ? S.following.delete(v) : S.following.add(v); undoable(t(on ? "td_unfollowed" : "td_followed", v), () => { on ? S.following.add(v) : S.following.delete(v); }); },
+
+  // ajustes
+  rowtoggle: (v, d, el) => { const b = el.querySelector(".tog"); run(b); }, set: (v, d) => { S.set[v] = d.to !== undefined ? d.to : !S.set[v]; }, choose: (v, d) => { S.fly = []; if (d.of) S.sound[d.of].xf = +v; else choiceSet(d.k, v); if (d.k === "theme" || d.k === "lang") syncTools(); restoreFocus(S.flyFrom); }, theme: v => { S.theme = v; syncTools(); }, resting: v => { S.set.resting = +v; }, profile: v => { S.profile = v; S.advopen = false; S.set.rg = v === "essential" ? "album" : "off"; syncTools(); if (!S.setup) done("profile_on", t("profile_" + v)); }, advopen: () => { S.advopen = true; }, logopen: () => { S.logopen = !S.logopen; }, fmt: v => { S.fmt.has(v) ? S.fmt.delete(v) : S.fmt.add(v); }, clearcache: () => { S.cacheempty = true; done("st_cleared"); }, checkupdate: () => { S.set.update = true; done("upd_found", "1.1.0"); }, fanartsave: () => { S.set.fanart = (S.form.fanart || "").trim(); S.dialog = null; done("saved"); },
+  dlpause: () => { S.dlpaused = !S.dlpaused; }, dlstop: () => { const old = S.dl; S.dl = []; undoable(t("dl_stopped"), () => { S.dl = old; }); }, dlcancel: v => { const [x] = S.dl.splice(+v, 1); undoable(t("dl_cancelled"), () => S.dl.splice(+v, 0, x)); },
+
+  // sonido
+  output: v => { const old = S.out; S.fly = S.fly.filter(x => x.k === "sonido"); if (v === "dc03" || v === old) return; S.out = v; undoable(t("playing_on", outName(output(v))), () => { S.out = old; }); }, outmode: (v, d) => { snd(d.id).mode = v; }, volmode: (v, d) => { snd(d.id).volmode = v; }, dsdmode: (v, d) => { snd(d.id).dsd = v; }, outpcm: (v, d) => { snd(d.id).pcm = !!v; done("next_song"); }, rgset: v => { S.set.rg = v; }, balcenter: v => { snd(v).bal = 0; }, bitperfect: () => { const undo = makeBitPerfect(); S.fly = S.fly.filter(x => x.k === "sonido"); undoable(t("bp_done"), undo); }, renameout: v => { const n = (S.form.outname ?? "").trim(); if (n) S.names[v] = n; else if (S.form.outname !== undefined) delete S.names[v]; S.dialog = null; done("saved"); }, forgetout: v => { S.forgotten.add(v); S.dialog = null; go("salidas"); undoable(t("forgotten", outName(output(v))), () => S.forgotten.delete(v)); },
+  eqof: v => { if (v === S.out || v === "dc03") go("ecualizador"); else { ACT.output(v); go("ecualizador"); } }, eqtoggle: () => { const e = snd().eq; e.on = !e.on; }, eqkind: v => { const e = snd().eq; if (v !== "para" && e.kind !== v) { const base = [...PRESETS, ...(S.set.presets || [])].find(p => p[0] === e.preset); if (base) e.g = spread(base[1], v); else e.g = spread(spread(e.g, e.kind === "para" ? 10 : 10), v); } e.kind = v; }, preset: v => { S.fly = []; const e = snd().eq, p = [...PRESETS, ...(S.set.presets || [])].find(x => x[0] === v); if (e.kind === "para") e.kind = "10"; Object.assign(e, { preset: v, g: spread(p[1], e.kind), on: true }); }, presetsave: () => { const n = (S.form.presetname || "").trim(); if (!n) { S.form.bad = "presetname"; return; } S.set.presets = [...(S.set.presets || []).filter(p => p[0] !== n), [n, spread(snd().eq.g, 10)]]; snd().eq.preset = n; S.dialog = null; done("eq_saved", n); }, presetdelete: v => { S.fly = []; const old = S.set.presets; S.set.presets = old.filter(p => p[0] !== v); undoable(t("deleted"), () => { S.set.presets = old; }); }, preauto: () => { snd().eq.pre = null; }, bandadd: () => { snd().eq.para.push(["peak", 1000, 0, 1]); }, bandremove: v => { const e = snd().eq, [b] = e.para.splice(+v, 1); undoable(t("eq_band_removed"), () => e.para.splice(+v, 0, b)); }, bandtype: (v, d) => { S.fly = []; snd().eq.para[+d.i][0] = v; },
+  autoeq: v => { const e = snd().eq; Object.assign(e, { kind: "para", on: true, preset: v + " (AutoEQ)", pre: null }); go("ecualizador"); done("eq_applied", v); }, autoeqclear: () => { S.form.autoeq = ""; },
+
+  // letras
+  lyrstate: v => { S.fly = []; const old = S.lyr.state; S.lyr.state = v; undoable(t("ly_changed"), () => { S.lyr.state = old; }); }, lyroffset: v => { S.lyr.offset = Math.max(-10, Math.min(10, S.lyr.offset + +v)); shownLine = -3; }, lyrback: () => { S.lyrfree = false; shownLine = -3; }, lyrclear: () => { S.form.lyrq = ""; }, lyruse: v => { Object.assign(S.lyr, { state: v, from: "LRCLIB" }); S.player = "letras"; done("ly_changed"); }, lyrsave: () => { const timed = /\[\d+:\d+/.test(S.form.lyrtext ?? "[0:00]"); Object.assign(S.lyr, { state: timed ? "synced" : "plain", from: t("ly_from_you") }); S.player = "letras"; done("saved"); }, lyrwipe: () => { S.form.lyrtext = ""; }, syncmark: () => { if (S.lyr.marks.length < LYRICS.length) S.lyr.marks.push(S.pos); }, syncundo: () => { const p = S.lyr.marks.pop(); S.pos = Math.max(0, (p || 0) - 3); }, syncreset: () => { S.lyr.marks = []; S.pos = 0; }, syncsave: () => { Object.assign(S.lyr, { state: "synced", from: t("ly_from_you") }); S.player = "letras"; done("saved"); },
+
+  // fuentes
+  tryconnect: (v, d) => { const f = S.form; f.error = f.bad = ""; f.works = false; const need = (id, k) => { f.bad = id; f.why = t(k); }; if (!(f.addr || "").trim()) return need("addr", "needs_address"); if (["subsonic", "jellyfin", "sftp"].includes(v) && !(f.user || "").trim()) return need("user", "needs_user"); f.busy = true; const mine = S.dialog; later(900, () => { if (S.dialog !== mine) return; f.busy = false; if (S.demo === "error" || /^(mala|bad|1234)$/i.test(f.pass || "")) { f.error = t(S.demo === "error" ? "err_no_answer" : "err_login"); if (S.demo !== "error") { f.bad = "pass"; f.why = t("err_login"); } } else if (d.test) f.works = true; else if (S.dialog.id) ACT.notedlg("reconnected"); else if (["subsonic", "jellyfin"].includes(v)) ACT.connect(v); else S.dialog = { k: v === "sftp" ? "huella-servidor" : "elegir-carpeta", kind: v }; }); },
+  connect: v => connectSource(v), removesource: v => { const old = S.sources, s = src(v); S.sources = old.filter(x => x.id !== v); if (S.lib.src === v) S.lib.src = "all"; go("fuentes"); undoable(t("source_removed", s.name), () => { S.sources = old; }); }, renamesource: v => { const s = src(v), n = (S.form.srcname ?? s.name).trim(); if (n) s.name = n; S.dialog = null; done("saved"); }, setsource: (v, d) => { S.fly = []; src(d.id)[d.k] = v; done("regrouping"); }, update: v => { S.fly = []; const s = src(v); s.busy = true; done("updating_x", s.name); later(2600, () => { s.busy = false; done("up_to_date", s.name); }); }, test: v => done(offline(v) ? "err_no_answer" : "works"),
+});
+
+const artistSongs = v => albumsBy(v).flatMap(a => a.tr.map((_, i) => [a.id, i]));
+function enqueue(songs, first) {
+  const list = songs.map(s => [s[0], s[1], 1]), mine = S.queue.filter(q => q[2]).length;
+  if (!cur()) { playSongs(songs, 0, S.from); return; }
+  const at = first ? 0 : mine;
+  S.queue.splice(at, 0, ...list);
+  undoable(songs.length === 1 ? t(first ? "plays_next" : "added_queue") : t(first ? "n_play_next" : "n_added_queue", songs.length), () => { S.queue = S.queue.filter(q => !list.includes(q)); });
+}
+function addToPlaylist(id, songs) {
+  const p = playlist(id), old = p.songs;
+  p.songs = [...old, ...songs.map(s => [s[0], s[1]])]; p.n += songs.length;
+  if (!p.covers.length) p.covers = songs.slice(0, 4).map(s => s[0]);
+  undoable(t("added_to", plName(p)), () => { p.songs = old; p.n -= songs.length; });
+}
+function connectSource(kind) {
+  S.dialog = null;
+  if (S.setup) {
+    const wanted = { subsonic: "jellyfin", plex: "jellyfin", sftp: "smb", ftp: "smb", webdav: "smb" }[kind] || kind;
+    if (!S.wz.added.includes(wanted)) S.wz.added.push(wanted);
+    S.wz.scan[wanted] = .1;
+    const step = () => { S.wz.scan[wanted] += .18; if (S.wz.scan[wanted] >= 1) delete S.wz.scan[wanted]; else later(260, step); };
+    later(260, step);
+    return;
+  }
+  if (S.demo === "error" && kind === "dropbox") { S.demo = "ok"; syncTools(); done("reconnected"); return; }
+  if (S.demo === "empty") { S.demo = "ok"; syncTools(); }
+  const free = S.sources.length - SOURCES.length, n = Math.max(0, free) % SPARE_COLORS.length, [c, cd] = SPARE_COLORS[n], [x, y, r] = SPARE_SPOTS[Math.max(0, free) % SPARE_SPOTS.length], id = kind + S.sources.length, extra = MORE_SOURCES[kind];
+  S.sources = [...S.sources, { id, kind, ...extra, c, cd, x, y, r, busy: true, organize: "tags", cover: "folder", user: "ana" }];
+  go("fuentes");
+  done("source_added", extra.name);
+  later(3200, () => { const s = src(id); if (s) s.busy = false; });
+}
+function outside(names) {
+  closeLayers();
+  Object.assign(S, { outside: "C:\\Descargas\\" + names[0], now: { alb: "tren", i: 2 }, pos: 0, playing: true, player: "reproduciendo", dropping: false });
+}
+
+// ---------------------------------------------------------------- selección y menú de clic derecho
+
+const clearSelection = () => { S.sel = { scope: "", ids: new Set(), anchor: null }; };
+const pickedSongs = () => S.sel.scope === "albumes" ? [...S.sel.ids].flatMap(id => album(id).tr.map((_, i) => [id, i])) : [...S.sel.ids].map(Number).sort((a, b) => a - b).map(n => LISTS[S.sel.scope].songs[n]);
+/** Elige una fila o portada: sola, con Ctrl se suma o se quita, y con Mayús se toma todo hasta la última. */
+function select(el, ev) {
+  const { scope, key } = el.dataset;
+  if (S.sel.scope !== scope) S.sel = { scope, ids: new Set(), anchor: null };
+  if (ev.shiftKey && S.sel.anchor !== null) {
+    const keys = [...document.querySelectorAll(`#stage [data-key][data-scope="${CSS.escape(scope)}"]`)].map(e => e.dataset.key), [a, b] = [keys.indexOf(S.sel.anchor), keys.indexOf(key)].sort((x, y) => x - y);
+    S.sel.ids = new Set(keys.slice(a, b + 1));
+    return;
+  }
+  if (ev.ctrlKey || ev.metaKey) S.sel.ids.has(key) ? S.sel.ids.delete(key) : S.sel.ids.add(key); else S.sel.ids = new Set([key]);
+  S.sel.anchor = key;
+}
+function rowMenu(el, from, point) {
+  const { ctx, id } = el.dataset;
+  if (ctx === "none") return;
+  if (ctx === "song") {
+    const { scope } = el.dataset, n = +el.dataset.n;
+    if (!(selected(scope, n) && S.sel.ids.size > 1)) select(el, {});
+    const many = S.sel.ids.size > 1, pl = scope.startsWith("pl:") && playlist(scope.slice(3));
+    S.ctx = { scope, n, songs: many ? pickedSongs() : [LISTS[scope].songs[n]], extra: pl && !pl.readOnly && pl.id !== "liked" && !many ? [{ icon: "x", t: t("pl_remove_from"), a: "plremove", v: n, more: `data-id="${pl.id}"` }] : [] };
+    return openFly("menu-cancion", {}, from, point);
+  }
+  if (ctx === "queue") {
+    const n = +el.dataset.n;
+    S.ctx = { songs: [S.queue[n]], extra: [{ icon: "up", t: t("move_up"), a: "qmove", v: n, more: `data-d="-1"`, off: n === 0 }, { icon: "down", t: t("move_down"), a: "qmove", v: n, more: `data-d="1"`, off: n === S.queue.length - 1 }, { icon: "x", t: t("q_remove"), a: "qremove", v: n }] };
+    return openFly("menu-cancion", {}, from, point);
+  }
+  if (ctx === "now") { S.ctx = { songs: [[S.now.alb, S.now.i]] }; return openFly("menu-cancion", {}, from, point); }
+  if (ctx === "album" && selected("albumes", id) && S.sel.ids.size > 1) { S.ctx = { songs: pickedSongs() }; return openFly("menu-cancion", {}, from, point); }
+  if (ctx === "folder" && !album(id)) { S.ctx = { songs: artistSongs(id) }; return openFly("menu-artista", { id }, from, point); }
+  const map = { album: ["menu-album", () => artAlbum(id)], folder: ["menu-album", () => artAlbum(id)], artist: ["menu-artista", () => artistSongs(id)], playlist: ["menu-playlist", () => playlist(id).songs], catalog: ["menu-catalogo", () => artAlbum(id)], output: ["menu-salida", () => []], source: ["menu-fuente", () => []], preset: ["menu-preset", () => []] }[ctx];
+  if (map) { S.ctx = { songs: map[1]() }; openFly(map[0], { id }, from, point); }
+}
+const artAlbum = id => album(id).tr.map((_, i) => [id, i]);
+
+// ---------------------------------------------------------------- arrastrar para ordenar
+
+const REORDER = new Proxy({}, { get: (_, name) => (from, to) => {
+  if (name === "queue") {
+    if (to < 0 || to >= S.queue.length || from === to) return;
+    const old = S.queue, list = [...old], [q] = list.splice(from, 1), near = list[Math.min(to, list.length - 1)] || q;
+    list.splice(to, 0, to === 0 || list[to - 1]?.[2] && (list[to]?.[2] || near[2]) ? [q[0], q[1], 1] : [q[0], q[1]]);
+    S.queue = [...list.filter(x => x[2]), ...list.filter(x => !x[2])];
+    undoable(t("q_moved"), () => { S.queue = old; });
+  } else if (name.startsWith("playlist:")) {
+    const p = playlist(name.slice(9));
+    if (to < 0 || to >= p.songs.length || from === to) return;
+    const old = p.songs, list = [...old], [s] = list.splice(from, 1);
+    list.splice(to, 0, s); p.songs = list;
+    undoable(t("pl_moved"), () => { p.songs = old; });
+  }
+} });
+let drag = null;
+function dragStart(ev) {
+  const grip = ev.target.closest("[data-grip]"), box = grip?.closest("[data-reorder]");
+  if (!box || ev.button) return;
+  ev.preventDefault();
+  const row = grip.closest("[data-row]"), rows = [...box.querySelectorAll("[data-row]")], tops = rows.map(r => r.getBoundingClientRect());
+  drag = { box, row, rows, tops, from: rows.indexOf(row), to: rows.indexOf(row), y: ev.clientY, z: scale() };
+  row.classList.add("dragging"); box.classList.add("sorting");
+}
+function dragMove(ev) {
+  if (!drag) return;
+  const dy = ev.clientY - drag.y, mid = drag.tops[drag.from].top + drag.tops[drag.from].height / 2 + dy;
+  let to = drag.tops.findIndex(r => mid < r.top + r.height / 2 + (dy > 0 ? r.height / 2 : 0));
+  if (to < 0) to = drag.rows.length - 1;
+  drag.to = to;
+  drag.row.style.transform = `translateY(${dy / drag.z}px)`;
+  const h = drag.tops[drag.from].height / drag.z;
+  drag.rows.forEach((r, i) => { if (r !== drag.row) r.style.transform = i > drag.from && i <= to ? `translateY(${-h}px)` : i < drag.from && i >= to ? `translateY(${h}px)` : ""; });
+}
+function dragEnd(cancel) {
+  if (!drag) return;
+  const { box, rows, from, to } = drag;
+  rows.forEach(r => { r.style.transform = ""; r.classList.remove("dragging"); });
+  box.classList.remove("sorting");
+  drag = null;
+  if (cancel !== true && from !== to) { REORDER[box.dataset.reorder](from, to); draw(); }
+}
+
+/** Llevar canciones a una playlist de la izquierda. */
+let carry = null;
+function carryMove(ev) {
+  if (!carry) return;
+  if (!carry.on && Math.hypot(ev.clientX - carry.x, ev.clientY - carry.y) < 8) return;
+  if (!carry.on) { carry.on = true; const n = +carry.row.dataset.n, { scope } = carry.row.dataset; carry.songs = selected(scope, n) ? pickedSongs() : [LISTS[scope].songs[n]]; $("#ghost").textContent = carry.songs.length === 1 ? songOf(carry.songs[0]).t : count("songs", carry.songs.length); $("#ghost").hidden = false; }
+  const box = $("#win").getBoundingClientRect(), z = scale(), over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-droppl]");
+  $("#ghost").style.transform = `translate(${(ev.clientX - box.left) / z + 12}px,${(ev.clientY - box.top) / z + 10}px)`;
+  document.querySelectorAll("[data-droppl]").forEach(e => e.classList.toggle("over", e === over && !playlist(e.dataset.droppl).readOnly));
+}
+function carryEnd() {
+  if (!carry) return;
+  const over = $("[data-droppl].over");
+  if (carry.on && over) { addToPlaylist(over.dataset.droppl, carry.songs); over.classList.remove("over"); }
+  if (carry.on) { $("#ghost").hidden = true; draw(); }
+  carry = null;
+}
+
+/** Mueve un punto del ecualizador con el mouse. */
+let point = null;
+function moveBand(i, gain, freq) {
+  const e = snd().eq, b = Math.max(-12, Math.min(12, Math.round(gain * 10) / 10));
+  if (e.kind === "para") { e.para[i][2] = b; if (freq) e.para[i][1] = Math.round(Math.max(20, Math.min(20000, freq))); } else e.g[i] = b;
+  if (e.preset !== "*") e.preset = "*";
+}
+
+// ---------------------------------------------------------------- eventos
+
+function run(el, ev) {
+  const f = ACT[el.dataset.a];
+  if (!f) { console.error("Falta la acción " + el.dataset.a); return; }
+  f(el.dataset.v, data(el), el, ev);
+  draw();
+}
+function events() {
+  const stage = $("#stage");
+  stage.addEventListener("click", ev => {
+    const el = ev.target.closest("[data-a]"), tile = ev.target.closest("[data-tile][data-scope]"), row = ev.target.closest("[data-row][data-scope]");
+    if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && tile?.dataset.scope) { select(tile, ev); draw(); return; }
+    if (el && !(row && (ev.ctrlKey || ev.shiftKey) && !el.closest("button"))) { if (!el.disabled) run(el, ev); return; }
+    if (row && row.dataset.ctx === "song") { select(row, ev); row.focus({ preventScroll: true }); draw(); }
+    else if (S.sel.ids.size && ev.target.closest("#main") && !ev.target.closest("button")) { clearSelection(); draw(); }
+  });
+  stage.addEventListener("dblclick", ev => { const row = ev.target.closest("[data-row]"); if (row && !ev.target.closest("button,[data-grip]")) activate(row); });
+  stage.addEventListener("contextmenu", ev => {
+    ev.preventDefault();
+    if (S.shell) { if (ev.target.closest(".run,.tray")) { S.shell = "bandeja"; draw(); } return; }
+    const el = ev.target.closest("[data-ctx]");
+    if (!el) return;
+    const keyboard = !ev.clientX && !ev.clientY || ev.button !== 2 && ev.pointerType === "";
+    rowMenu(el, keyboard ? (el.matches("[data-row]") ? el.querySelector("b") || el : el) : null, keyboard ? null : { x: ev.clientX, y: ev.clientY });
+    if (keyboard && S.fly[0]) S.flyFrom = { part: el.closest("[data-part]").id, ...focusKey(el) };
+    draw();
+  });
+  stage.addEventListener("input", ev => {
+    const e = ev.target, k = e.dataset.r;
+    if (e.id === "q") { S.search.q = e.value; draw(); } else if (e.id === "setq") { S.setq = e.value; draw(); } else if (["addq", "linkq", "lyrq", "autoeq", "url", "addr"].includes(e.id)) { S.form[e.id] = e.value; draw(); }
+    else if (e.id === "lyrtext") { S.form.lyrtext = e.value; $("#lyrcount").textContent = count("lines", e.value.split("\n").filter(x => x.trim()).length); }
+    else if (k === "seek") { dragging = e; S.pos = +e.value; tick(); } else if (k === "vol") { const p = snd(e.dataset.v); p.vol = +e.value; p.muted = false; draw(); } else if (k === "bal") { const v = +e.value; snd(e.dataset.v).bal = Math.abs(v) < 3 ? 0 : v; draw(); } else if (k === "pre") { snd().eq.pre = +e.value; draw(); }
+    else if (k === "plname") { playlist(e.dataset.v).t = e.value || "–"; paint("#pane", sidebar()); } else if (k === "pldesc") playlist(e.dataset.v).desc = [e.value, e.value];
+    else if (e.id) S.form[e.id] = e.value;
+  });
+  stage.addEventListener("change", ev => {
+    const e = ev.target;
+    dragging = null;
+    if (e.dataset.r === "band") { const v = parseFloat(e.value.replace(",", ".").replace("−", "-")), k = +e.dataset.k, [min, max] = [0, [20, 20000], [-12, 12], [.1, 10]][k]; if (!isNaN(v)) { snd().eq.para[+e.dataset.i][k] = Math.max(min, Math.min(max, v)); snd().eq.preset = "*"; } painted["#main"] = ""; draw(); }
+  });
+  stage.addEventListener("pointerdown", ev => {
+    dragStart(ev);
+    const song = ev.target.closest("[data-row][data-ctx=song]");
+    if (song && !ev.button && ev.pointerType === "mouse" && !ev.target.closest("button,[data-grip]")) carry = { row: song, x: ev.clientX, y: ev.clientY };
+    const pt = ev.target.closest(".pt");
+    if (pt) { point = { i: +pt.dataset.eq, box: $("#eqg").getBoundingClientRect() }; pt.focus(); ev.preventDefault(); }
+  });
+  addEventListener("pointermove", ev => { dragMove(ev); carryMove(ev); if (point) { const { i, box } = point; moveBand(i, (.5 - (ev.clientY - box.top) / box.height) * 30, snd().eq.kind === "para" ? eqF((ev.clientX - box.left) / box.width * 100) : 0); draw(); } });
+  addEventListener("pointerup", () => { dragEnd(); carryEnd(); point = null; });
+  addEventListener("pointercancel", () => { dragEnd(true); point = null; });
+  addEventListener("mouseup", ev => { if (ev.button === 3) { ev.preventDefault(); back(); draw(); } if (ev.button === 4) { ACT.forward(); draw(); } });
+  stage.addEventListener("wheel", ev => { if (ev.target.closest("#lyrics") && !S.lyrfree) { S.lyrfree = true; draw(); } }, { passive: true });
+  stage.addEventListener("focusin", ev => { const box = ev.target.closest("[data-rove]"); if (box) { const items = roveItems(box), item = items.find(e => e === ev.target || e.contains(ev.target)); if (item) setActive(items, item); } });
+  dropEvents(stage);
+  tooltips(stage);
+}
+const activate = row => { if (row.dataset.ctx === "queue") { ACT.qplay(row.dataset.n); draw(); } else if (LISTS[row.dataset.scope]) { const { songs, from } = LISTS[row.dataset.scope]; playSongs(songs, +row.dataset.n, from); draw(); } };
+
+/** Soltar archivos del Explorador en la ventana, y canciones de una lista en una playlist de la izquierda. */
+function dropEvents(stage) {
+  const files = ev => [...(ev.dataTransfer?.types || [])].includes("Files");
+  stage.addEventListener("dragover", ev => { if (!files(ev)) return; ev.preventDefault(); if (!S.dropping) { S.dropping = true; draw(); } document.querySelectorAll(".dz").forEach(z => z.classList.toggle("over", z === ev.target.closest(".dz"))); });
+  stage.addEventListener("dragleave", ev => { if (S.dropping && !stage.contains(ev.relatedTarget)) { S.dropping = false; draw(); } });
+  stage.addEventListener("drop", ev => { if (!files(ev)) return; ev.preventDefault(); drop(ev.target.closest(".dz")?.dataset.drop || "play", [...ev.dataTransfer.files].map(x => x.name)); });
+  stage.addEventListener("click", ev => { const z = ev.target.closest(".dz"); if (z) drop(z.dataset.drop, [EXPLORER[0][0]]); });
+}
+function drop(where, names) {
+  S.dropping = false;
+  if (where === "folder") ACT.connect("pc"); else if (where === "queue") done("queued_file", names[0] || ""); else outside(names.length ? names : [EXPLORER[0][0]]);
+  draw();
+}
+
+function tooltips(stage) {
+  let timer = 0;
+  const hide = () => { clearTimeout(timer); $("#tip").hidden = true; };
+  stage.addEventListener("pointerover", ev => {
+    const el = ev.target.closest("[data-tip],.ib[aria-label],.caption button,.chip");
+    hide();
+    if (!el || ev.pointerType === "touch") return;
+    timer = setTimeout(() => {
+      if (!el.isConnected || S.shell) return;
+      const tip = $("#tip"), box = $("#win").getBoundingClientRect(), z = scale(), r = el.getBoundingClientRect();
+      tip.textContent = el.dataset.tip || el.getAttribute("aria-label");
+      tip.hidden = false;
+      const x = (r.left + r.width / 2 - box.left) / z - tip.offsetWidth / 2, y = (r.top - box.top) / z - tip.offsetHeight - 6;
+      tip.style.left = Math.max(6, Math.min(x, $("#win").offsetWidth - tip.offsetWidth - 6)) + "px";
+      tip.style.top = (y < 4 ? (r.bottom - box.top) / z + 6 : y) + "px";
+    }, 550);
+  });
+  stage.addEventListener("pointerdown", hide);
+  stage.addEventListener("pointerleave", hide);
+}
+
+function keys(ev) {
+  const e = document.activeElement, typing = e?.matches("input[type=text],input[type=password],textarea"), stage = $("#stage"), inside = e === document.body || stage.contains(e), k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
+  if (!inside) return;
+  const doIt = f => { ev.preventDefault(); f(); draw(); };
+  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
+  if (S.shell) return;
+  const modal = S.dialog || S.fly.length;
+  if (k === "Tab" && modal) { const box = S.fly.length ? $(`[data-fly="${S.fly.length - 1}"]`) : $(".dlg"), list = [...box.querySelectorAll("button,input,textarea,summary")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent); const n = list.indexOf(e); if (ev.shiftKey ? n <= 0 : n === list.length - 1) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus(); } return; }
+  if (e?.matches(".pt") && k.startsWith("Arrow")) return doIt(() => { const i = +e.dataset.eq, q = snd().eq, b = eqBands(q)[i], up = { ArrowUp: .5, ArrowDown: -.5 }[k] || 0; if (up || q.kind === "para") moveBand(i, b[2] + up, up ? 0 : b[1] * (k === "ArrowRight" ? 1.06 : 1 / 1.06)); });
+  if (ctrl && !modal && !S.setup) {
+    const map = { f: () => { closeLayers(); if (here().p !== "buscar") go("buscar"); draw(); $("#q")?.select(); }, ArrowRight: () => next(), ArrowLeft: () => previous(), ArrowUp: () => bumpVolume(5), ArrowDown: () => bumpVolume(-5), m: () => ACT.mute(), s: () => toggleShuffle(), p: () => { S.player = S.player ? null : "reproduciendo"; }, j: () => { if (S.player) ACT.panel("cola"); else S.dock = !S.dock; }, o: () => ACT.openfile(), 1: () => selectTab("inicio"), 2: () => selectTab("biblioteca"), 3: () => selectTab("buscar"), 4: () => selectTab("tu"), a: () => { const row = e.closest?.("[data-row][data-ctx=song]"); if (row) { S.sel = { scope: row.dataset.scope, ids: new Set(LISTS[row.dataset.scope].songs.map((_, n) => String(n))), anchor: "0" }; } } };
+    const f = map[k.length === 1 ? k.toLowerCase() : k];
+    if (f && !(typing && ["a", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k))) return doIt(f);
+  }
+  if (ev.altKey && (k === "ArrowLeft" || k === "ArrowRight")) return doIt(() => k === "ArrowLeft" ? back() : ACT.forward());
+  if (typing) return;
+  const row = e?.closest?.("[data-row]");
+  if (ev.altKey && row && (k === "ArrowUp" || k === "ArrowDown")) { const box = row.closest("[data-reorder]"); if (box) { const n = +row.dataset.key, to = n + (k === "ArrowUp" ? -1 : 1); doIt(() => REORDER[box.dataset.reorder](n, to)); document.querySelector(`#stage [data-scope="${CSS.escape(row.dataset.scope)}"][data-key="${to}"]`)?.focus(); } return; }
+  if (e === row && row) {
+    if (k === "Enter") return doIt(() => activate(row));
+    if (k === "Delete") { const x = row.querySelector('[data-a="qremove"],[data-a="plremove"]'); if (x) return doIt(() => run(x)); const pl = row.dataset.scope.startsWith("pl:") && playlist(row.dataset.scope.slice(3)); if (pl && !pl.readOnly && pl.id !== "liked") return doIt(() => ACT.plremove(row.dataset.n, { id: pl.id })); }
+  }
+  const box = e?.closest?.("[data-rove]");
+  if (box && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) {
+    const items = roveItems(box), n = items.findIndex(x => x === e || x.contains(e)), step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[k];
+    if (box.closest(".menu") && k === "ArrowRight" && e.dataset.a === "submenu") return doIt(() => run(e));
+    if (box.closest(".menu") && k === "ArrowLeft" && S.fly.length > 1) return doIt(() => S.fly.pop());
+    if (box.dataset.rove === "y" && (k === "ArrowLeft" || k === "ArrowRight")) return;
+    ev.preventDefault();
+    const to = items[k === "Home" ? 0 : k === "End" ? items.length - 1 : Math.max(0, Math.min(items.length - 1, n + step))];
+    to?.focus();
+    if (ev.shiftKey && to?.matches("[data-row][data-ctx=song]")) { if (S.sel.anchor === null) select(row, {}); select(to, { shiftKey: true }); draw(); }
+    else if (to?.matches('[role="tab"],[role="radio"]') && !box.closest(".radios,.menu,.browser")) { run(to); }
+    return;
+  }
+  if (k === " " && !(e?.matches("button,summary,input") && e.matches(":focus-visible"))) return doIt(() => ACT.pp());
+}
+function bumpVolume(by) { const p = snd(); if (volumeFixed()) { done("vol_knob", outName(output())); return; } p.vol = Math.max(0, Math.min(100, p.vol + by)); p.muted = false; notify(t("volume") + ": " + p.vol + " %"); }
+
+/** El reloj de la maqueta: avanza la canción y la descarga en curso. */
+function clock() {
+  const c = cur();
+  if (c && S.playing && S.demo !== "loading" && !dragging) { S.pos++; if (S.pos >= c.d) { next(true); draw(); } else tick(); }
+}

@@ -1,0 +1,63 @@
+// Reproduciendo: portada, letra, cola y ruta de señal. Parte de windows/Nimbeat.Lab/Ui/PlayingPage.cs.
+
+function originOf() {
+  const f = S.from, c = cur();
+  if (S.outside) return [t("from_file"), null];
+  if (f.k === "album" || f.k === "catalog") return [album(f.id).t, act("go", f.k === "album" ? "album" : "tidal-album", `data-id="${f.id}"`)];
+  if (f.k === "playlist") return [plName(playlist(f.id) || playlist("liked")), act("go", f.id === "liked" ? "me-gusta" : "playlist", `data-id="${f.id}"`)];
+  if (f.k === "artist") return [f.name, act("go", "artista", `data-id="${esc(f.name)}"`)];
+  return [{ library: t("your_library"), history: t("history"), search: t("tab_search"), folder: f.name, mix: f.name }[f.k] || c.a.t, act("go", { library: "canciones", history: "historial", search: "buscar", folder: "carpetas" }[f.k] || "catalogo")];
+}
+
+const strip = () => {
+  const p = signalPath(), a = cur().a;
+  if (S.demo === "loading") return `<div class="strip" role="status"><div class="load"><i style="width:38%"></i></div><p><b>${t("buffering", src(playsFrom(a)).name)}</b><span class="num">38 %</span></p><p class="num"><span>${fullQuality(a)}</span></p></div>`;
+  return `<button class="strip" ${act("panel", "ruta")} aria-label="${esc(t("signal_path") + ": " + p.title + ", " + p.summary)}"><span class="stepsline" aria-hidden="true">${p.steps.map(s => `<i class="${["", "warn", "bad"][s.c]}"></i>`).join("")}</span><p><b>${p.title}</b><span>${p.what.length ? p.what[0] + (p.what.length > 1 ? " · " + t("n_more", p.what.length - 1) : "") : p.level === "remote" ? t("device_decides") : p.summary}</span></p><p class="num"><span>${fullQuality(a)}</span><span>${num(kbps(a))} kbps</span></p></button>`;
+};
+
+function playerView(panel, stage) {
+  const c = cur(), [origin, goTo] = originOf(), o = output();
+  const tabsRow = [["letras", "lyrics", "lyrics"], ["cola", "queue", "queue"], ["ruta", "wave", "path"]].map(([k, icon, label]) => `<button class="pill" ${act("panel", k)} aria-pressed="${panel === k}">${ic(icon, 18)}<span>${t(label)}</span></button>`).join("");
+  const problem = S.demo === "error" ? banner("glass", "info", t("np_other_copy"), t("np_other_copy_body", src(playsFrom(c.a)).name), "") : "";
+  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div class="pfrom"><span>${t("playing_from")}</span>${goTo ? `<button ${goTo}><b class="cut">${esc(origin)}</b>${ic("chev", 14)}</button>` : `<b class="cut">${esc(origin)}</b>`}</div><div>${chip("large")}${ib("more", t("song_options"), "ctxnow")}</div></div>
+<div class="pbody${stage ? " withpanel" : ""}"><div class="pcover"><span class="cv" id="pcv" data-ctx="now">${art(c.a.id)}</span></div>${stage ? `<div class="ppanel p-${panel}">${stage}</div>` : ""}
+<div class="pctl">${problem}${S.outside ? banner("glass", "folder", t("outside_title"), `<span class="mono">${esc(S.outside)}</span>`, btn(t("outside_add"), "dialog", "conectar-carpeta", { kind: "sec small" })) : ""}<div class="ptitle"><div class="tx"><h1>${esc(c.t)}</h1><p><button class="link" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}>${esc(c.a.a)}</button><span class="num"> · ${c.a.y}</span></p></div>${ib(S.liked.has(c.a.id + ":" + c.i) ? "heartf" : "heart", t(S.liked.has(c.a.id + ":" + c.i) ? "unlike" : "like"), "like", c.a.id + ":" + c.i, { kind: "plain", size: 22, on: S.liked.has(c.a.id + ":" + c.i) })}</div>
+${strip()}<div class="pseek">${seekBar(c.d)}<div class="num"><span data-pos></span><span data-left></span></div></div>${transport(22, 28)}
+<div class="pills">${tabsRow}<button class="pill" ${act("fly", "sonido")} aria-haspopup="dialog">${ic("sliders", 18)}<span>${t("sound")}</span></button></div></div></div>`;
+}
+PLAYER.reproduciendo = { html: () => playerView("reproduciendo", "") };
+PLAYER.cola = { html: () => playerView("cola", queuePanel(false)) };
+PLAYER.letras = { html: () => playerView("letras", lyricsPanel()) };
+PLAYER.ruta = { html: () => playerView("ruta", pathPanel()) };
+
+PLAYER["nada-sonando"] = { empty: true, html: () => {
+  const has = S.sources.length && S.demo !== "empty";
+  const start = (icon, title, sub, a, v) => `<button class="start" ${act(a, v)}><span class="ico">${ic(icon, 20)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span></button>`;
+  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div></div><div>${chip("large")}</div></div>
+<div class="pnothing">${mark(84, "breathe")}<h1>${t("what_shall")}</h1><p>${t(has ? "np_resume_note" : "home_empty_body")}</p><div class="starts">${has ? start("shuffle", t("st_shuffle"), count("songs", total()), "shuffleeverything") + start("clock", t("st_last"), "El amor después del amor", "playalbum", "amor") + start("lib", t("st_random"), t("st_random_note", num(ALBUMS.length)), "randomalbum") + start("plus", t("recently_added"), t("st_recent_note"), "playrecent") + start("heart", t("liked"), count("songs", 84), "playlist", "liked") + start("folder", t("st_open"), t("st_open_note"), "openfile")
+    : start("folder", t("k_pc"), t("add_pc_note"), "dialog", "conectar-carpeta") + start("cloud", "Dropbox", t("add_dropbox_note"), "dialog", "conectar-dropbox") + start("server", t("add_server"), t("add_server_note"), "dialog", "conectar-navidrome") + start("folder", t("st_open"), t("st_open_note"), "openfile")}</div></div>`;
+} };
+
+// ---------------------------------------------------------------- cola
+
+function queuePanel(dock) {
+  const c = cur(), mine = S.queue.filter(q => q[2]).length;
+  const line = (q, n) => { const { a, t: title, d } = songOf(q); return `<div class="qrow" data-row data-ctx="queue" data-scope="queue" data-key="${n}" data-n="${n}"><span class="grip" data-grip>${ic("drag", 16)}</span>${cv(a.id, 40)}<button class="open norove" ${act("qplay", n)} aria-label="${esc(t("play_x", title))}"><b>${esc(title)}</b><span>${esc(a.a)}</span></button><span class="num">${mmss(d)}</span>${ib("x", t("remove_x", title), "qremove", n, { kind: "plain small", size: 15 })}</div>`; };
+  const secs = c.d - S.pos + S.queue.reduce((n, q) => n + songOf(q).d, 0);
+  const titleRow = `<div class="qtitle"><h2>${t("queue")}</h2><span class="num">${count("songs", S.queue.length)} · ${t("minutes", Math.round(secs / 60))}</span>${S.queue.length ? btn(t("queue_clear"), "qclear", undefined, { kind: "text small" }) : ""}${dock ? ib("x", t("queue_hide"), "dock", undefined, { kind: "plain small", size: 16 }) : ""}</div>`;
+  return `<div class="queue">${titleRow}<div class="scroll" data-scroll="queue"><h3 class="glab">${t("queue_now")}</h3><div class="qrow now" data-ctx="now"><span class="grip">${ic("wave", 16)}</span>${cv(c.a.id, 40)}<span class="open"><b>${esc(c.t)}</b><span>${esc(c.a.a)}</span></span><span class="num">${mmss(c.d)}</span></div>
+<div data-rove="y" data-reorder="queue"><h3 class="glab">${t("queue_yours")}</h3>${mine ? S.queue.slice(0, mine).map(line).join("") : `<p class="hint">${t("queue_yours_none")}</p>`}<h3 class="glab" data-divider>${t("queue_from", esc(originOf()[0]))}</h3>${S.queue.length > mine ? S.queue.slice(mine).map((q, k) => line(q, k + mine)).join("") : `<p class="hint">${t("queue_none")}</p>`}</div></div></div>`;
+}
+
+// ---------------------------------------------------------------- ruta de señal
+
+const pathBanner = (p, small = false) => banner({ ok: "ok", warn: "warn", bad: "bad", remote: "neutral" }[p.level], p.level === "ok" ? "check" : p.level === "remote" ? "network" : "info", p.title, small ? p.what.join(" · ") || p.summary : p.note);
+function bitPerfectButton(p) {
+  const list = bitPerfectChanges();
+  return p.level === "ok" || !list.length ? "" : `<div class="bp">${btn(t("bp_title"), "bitperfect", undefined, { icon: "check" })}<p>${t("bp_this", list.join(", "))}</p></div>`;
+}
+function pathPanel() {
+  const p = signalPath();
+  return `<div class="scroll path" data-scroll="path"><h2>${t("signal_path")}</h2><p class="lead">${t("path_sub")}</p>${pathBanner(p)}<ol class="steps">${p.steps.map((s, i) => `<li class="${["", "warn", "bad"][s.c]}"><i>${s.c ? "!" : i + 1}</i><div><b>${t("step_" + s.k)}${s.c ? ` <em>${t(s.c === 2 ? "step_lossy" : "step_changes")}</em>` : ""}</b><p>${esc(s.v)}</p><p class="mut${s.k === "source" && !S.outside && src(playsFrom(cur().a)).kind !== "tidal" ? " mono" : ""}">${esc(s.d)}</p></div></li>`).join("")}</ol>
+${bitPerfectButton(p)}<details><summary>${t("path_meaning")}</summary>${[["ok", "level_requested", "mean_requested"], ["ok", "level_verified", "mean_verified"], ["warn", "level_processed", "mean_processed"], ["bad", "level_altered", "mean_altered"], ["remote", "level_remote", "mean_remote"]].map(([k, name, body]) => `<p>${levelDot(k)}<span><b>${t(name)}.</b> ${t(body)}</span></p>`).join("")}</details></div>`;
+}
