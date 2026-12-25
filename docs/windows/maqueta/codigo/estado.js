@@ -113,8 +113,10 @@ function queueCopy(a, i) {
   return id ? { id, why: "" } : rule.mode === "pconly" ? null : { id: a.src[0], why: "" };
 }
 const nowCopy = () => queueCopy(cur().a, cur().i) || { id: playsFrom(cur().a), why: "" };
-/** El formato y la calidad de una copia: la primera es la del álbum. */
-const copyFile = (a, id) => { const [fmt, q] = copyOf(a, Math.max(0, a.src.indexOf(id))); return { fmt, q }; };
+/** El formato y la calidad de una copia: la primera es la del álbum, salvo la canción que tenga otra propia. */
+const copyFile = (a, id, i) => { const k = Math.max(0, a.src.indexOf(id)), [fmt, q] = copyOf(a, k); return { fmt, q: !k && a.other?.[i] || q }; };
+/** El archivo que suena ahora. */
+const nowFile = () => copyFile(cur().a, nowCopy().id, cur().i);
 const quality = a => a.fmt + " " + dec(a.q);
 const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.includes("/") ? `${a.fmt} · ${dec(a.q.replace("/", " bit / "))} kHz` : `${a.fmt} · ${a.q} kbps`;
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
@@ -177,46 +179,72 @@ const snd = (id = S.out) => S.sound[id];
 const processing = p => [eqActive(p.eq) && "eq", p.xf && "xf", p.bal && "bal", S.set.rg !== "off" && "rg"].filter(Boolean);
 /** Un ecualizador encendido pero plano no toca la señal. */
 const eqActive = e => e.on && (e.pre || curve(e).some(v => Math.abs(v) > .05));
-/** Si el DSD que suena sale por DoP: solo en un DAC USB que lo acepta, en exclusivo, sin nada que lo obligue a pasar a PCM (D-73). */
-function sendsDop(id = S.out) {
-  const p = snd(id), o = output(id);
-  return !!cur() && cur().a.badge === "DSD" && id === S.out && o.kind === "usb" && !!o.dop && p.mode === "excl" && p.dsd === "dop" && p.volmode !== "soft" && !(processing(p).length && S.set.dsdproc === "pcm");
+/** La única frecuencia del mezclador de Windows, la de su Configuración de sonido. Es lo que entrega `wasapiCaps` en Compartido. */
+const MIXER_RATE = 48;
+const FAMILY = 44.1, dsdTimes = q => +String(q).slice(3), isDsd = q => String(q).startsWith("DSD");
+/** La frecuencia PCM a la que se convierte un DSD: 88,2 kHz hasta DSD128 y 176,4 desde DSD256 (`pcmRateForDsd` en Converter.cpp). */
+const pcmRateForDsd = times => FAMILY * (times / 64 >= 4 ? 4 : 2);
+/** La frecuencia PCM que ocupa un DSD por DoP: 16 bits por muestra (`wireFor` en Engine.cpp). */
+const dopRate = times => +(FAMILY * times / 16).toFixed(1);
+/** La frecuencia que se usa si la salida no acepta la del archivo: un múltiplo exacto, la siguiente más alta o la mayor (`pickRate`). */
+function pickRate(rate, accepted) {
+  if (accepted.includes(rate)) return rate;
+  const up = accepted.filter(r => r > rate).sort((a, b) => a - b);
+  return up.find(r => Math.abs(r / rate - Math.round(r / rate)) < 1e-6) || up[0] || Math.max(...accepted);
 }
+/** Los DSD que un DAC puede recibir por DoP, según sus frecuencias. */
+const dopTimes = o => o.dop ? [64, 128, 256].filter(n => o.rates.includes(dopRate(n))) : [];
+/**
+ * Con qué formato sale lo que suena: el único cálculo de frecuencias de la maqueta, igual al del motor (`wireFor` y `nb_start`).
+ * De aquí salen la ruta, el informe, el registro y lo que explica cada ajuste. `from` es la frecuencia del archivo, `rate` la de la
+ * salida; `resampled`: Nimbeat la cambió con soxr.
+ */
+function wire(id = S.out) {
+  const c = cur(), o = output(id), p = snd(id), q = c ? nowFile().q : "24/96", dsd = isDsd(q), lossy = !q.includes("/") && !dsd;
+  const from = dsd ? 0 : lossy ? 44.1 : +q.split("/")[1], direct = o.kind === "dlna", shared = !direct && (o.kind === "bt" || p.mode === "shared"), rates = shared ? [MIXER_RATE] : o.rates;
+  const dop = dsd && !direct && !shared && o.kind === "usb" && p.dsd === "dop" && p.volmode !== "soft" && dopTimes(o).includes(dsdTimes(q)) && !(processing(p).length && S.set.dsdproc === "pcm");
+  if (dop) return { from, dsd, dop, lossy, shared, rate: dopRate(dsdTimes(q)), bits: 24 };
+  const rate = pickRate(dsd ? pcmRateForDsd(dsdTimes(q)) : from, rates);
+  return { from, dsd, lossy, shared, rate, toPcm: dsd, resampled: !dsd && rate !== from, bits: lossy && o.kind === "usb" ? 32 : 24 };
+}
+/** Si el DSD que suena sale por DoP: solo en un DAC USB que lo acepta, en exclusivo, sin nada que lo obligue a pasar a PCM (D-73). */
+const sendsDop = (id = S.out) => !!cur() && id === S.out && !!wire(id).dop;
 /** El volumen de Nimbeat no actúa: lo lleva la perilla del DAC, o sale DSD por DoP, que no se puede escalar. */
 const volumeFixed = (id = S.out) => snd(id).volmode === "dac" && snd(id).mode === "excl" || sendsDop(id);
-const MIXER_RATE = 48;
 
 /** Los seis pasos desde el archivo hasta la salida, y qué se puede afirmar (D-73): en exclusivo nunca más que «solicitado». */
 function signalPath() {
   const c = cur();
   if (!c) return null;
-  const copy = nowCopy(), file = copyFile(c.a, copy.id), a = { ...c.a, ...file }, mqa = c.a.mqa && c.a.src[0] === copy.id && c.a.mqa;
-  const o = output(), p = snd(), from = src(copy.id), dsd = a.badge === "DSD", lossy = a.badge === "MP3", raw = processing(p);
-  const bt = o.kind === "bt", remote = o.kind === "dlna", mixed = !bt && !remote && p.mode === "shared", dop = sendsDop(), toPcm = dsd && !dop;
-  const names = (dop ? [] : raw).map(k => t("proc_" + k));
+  const copy = nowCopy(), a = { ...c.a, ...nowFile() }, mqa = c.a.mqa && c.a.src[0] === copy.id && c.a.mqa, w = wire();
+  const o = output(), p = snd(), from = src(copy.id), { dsd, lossy } = w, raw = processing(p);
+  const bt = o.kind === "bt", remote = o.kind === "dlna", mixed = !bt && w.shared, dop = !!w.dop, toPcm = !!w.toPcm;
+  const effects = (dop ? [] : raw).map(k => t("proc_" + k));
+  // Quien cambia la frecuencia es Nimbeat, con soxr: Windows solo mezcla. El DSD llega a la suya en el mismo paso que lo pasa a PCM.
+  const names = w.resampled ? [t("proc_rate", dec(w.from), dec(w.rate)), ...effects] : effects;
   const volume = p.muted ? 0 : p.vol, lowered = !remote && !volumeFixed() && volume < 100;
-  const khz = toPcm ? 176.4 : lossy ? 44.1 : +a.q.split("/")[1], bits = a.q.split("/")[0], say = n => dec(n) + " kHz";
+  const bits = a.q.split("/")[0], say = n => dec(n) + " kHz";
   const out = bt ? [2, t("path_out_bt"), t("path_out_bt_note")]
-    : remote ? [0, t(toPcm || names.length ? "path_out_wav" : p.pcm ? "path_out_pcm_remote" : "path_out_original"), t("path_out_remote_note")]
-    : mixed ? [1, t("path_out_mixer", MIXER_RATE), khz === MIXER_RATE ? t("path_out_mixer_note") : t("path_out_mixer_rate", dec(khz))]
-    : dop ? [0, t("path_out_dop", dec(a.q === "DSD128" ? "352.8" : "176.4")), t("path_out_excl_note")]
-    : [0, t("path_out_pcm", say(khz), lossy && o.kind === "usb" ? 32 : 24), t(bits === "16" ? "path_out_excl_16" : "path_out_excl_note")];
+    : remote ? [0, toPcm || names.length ? t("path_out_wav", dec(w.rate)) : t(p.pcm ? "path_out_pcm_remote" : "path_out_original"), t("path_out_remote_note")]
+    : mixed ? [1, t("path_out_mixer", dec(w.rate)), t("path_out_mixer_note")]
+    : dop ? [0, t("path_out_dop", dec(w.rate)), t("path_out_excl_note")]
+    : [0, t("path_out_pcm", say(w.rate), w.bits), t(bits === "16" ? "path_out_excl_16" : "path_out_excl_note")];
   const decode = dop ? ["path_dec_dop", "path_dec_dop_note"] : toPcm ? ["path_dec_pcm", remote ? "path_dec_pcm_remote" : mixed || bt ? "path_dec_pcm_mix" : o.dop ? "path_dec_pcm_choice" : "path_dec_pcm_note"] : remote && !p.pcm && !names.length ? ["path_dec_remote", "path_dec_remote_note"] : lossy ? ["path_dec_lossy", "path_dec_lossy_note"] : ["path_dec_exact", "path_dec_note"];
   const steps = [
     { k: "source", v: S.outside ? t("path_src_file") : from.name + (a.src.length > 1 ? " · " + (copy.why ? t("path_copy_" + copy.why) : t(a.src[0] === copy.id ? "path_best_of" : "path_copy_of", a.src.length)) : ""), d: S.outside || (from.kind === "tidal" ? t("path_src_stream") : folderOf(from, a)), c: 0 },
     { k: "file", v: fullQuality(a) + " · " + t("info_stereo"), name: mqa ? t("step_file_mqa") : "", d: mqa ? t("mqa_studio", dec(mqa.from)) : lossy ? t("path_file_lossy") : dsd ? t("path_file_dsd") : t("path_file_note"), c: 0 },
-    { k: "decode", v: t(decode[0]), d: t(decode[1]), c: toPcm ? 1 : 0 },
-    { k: "process", v: names.length ? names.join(" · ") : t("path_nothing"), d: names.length ? t("path_proc_on") : dop && raw.length ? t("path_proc_dsd") : t("path_proc_off"), c: names.length ? 1 : 0 },
+    { k: "decode", v: t(decode[0], dec(w.rate)), d: t(decode[1]), c: toPcm ? 1 : 0 },
+    { k: "process", v: names.length ? names.join(" · ") : t("path_nothing"), d: w.resampled ? t(w.shared ? "path_proc_rate" : "path_proc_rate_excl", dec(w.from)) : names.length ? t("path_proc_on") : dop && raw.length ? t("path_proc_dsd") : t("path_proc_off"), c: names.length ? 1 : 0 },
     { k: "volume", v: remote ? t("path_vol_remote", volume) : dop ? t("path_vol_dop") : volumeFixed() ? t("path_vol_dac") : t("path_vol_digital", volume), d: remote ? t("path_vol_remote_note") : dop ? t("path_vol_dop_note") : volumeFixed() ? t("path_vol_dac_note") : lowered ? t("path_vol_dither") : t("path_vol_intact"), c: lowered ? 1 : 0 },
     { k: "output", v: outName(o) + " · " + out[1], d: out[2], c: out[0] },
   ];
   const n = steps.filter(s => s.c).length;
-  // `level` es el color; `says`, lo que se afirma. Compartido nunca es «sin pérdida»: el mezclador puede remuestrear.
+  // `level` es el color; `says`, lo que se afirma. Compartido nunca es «sin pérdida»: la música se mezcla con lo de otras apps.
   const level = bt ? "bad" : remote && !n ? "remote" : n ? "warn" : "ok";
   const says = bt ? "altered" : remote ? n ? "converted" : p.pcm ? "remote_pcm" : "remote" : mixed ? "mixed" : toPcm ? "dsd_pcm" : n ? lossy ? "lossy_processed" : "processed" : "requested";
-  const what = [names.length && t("strip_processing", names.join(", ")), toPcm && says !== "dsd_pcm" && t("strip_dsd"), lowered && t("strip_volume"), mixed && t("strip_mixer"), bt && t("strip_bt")].filter(Boolean);
+  const what = [w.resampled && !remote && t("proc_rate", dec(w.from), dec(w.rate)), effects.length && t("strip_processing", effects.join(", ")), toPcm && says !== "dsd_pcm" && t("strip_dsd"), lowered && t("strip_volume"), mixed && t("strip_mixer"), bt && t("strip_bt")].filter(Boolean);
   const which = steps.map((s, i) => s.c ? i + 1 : 0).filter(Boolean);
-  const note = level === "ok" ? t(lossy ? "path_banner_ok_lossy" : "path_banner_ok") : level === "remote" ? t(p.pcm ? "path_banner_remote_pcm" : "path_banner_remote") : bt ? t("path_banner_bt") : mixed ? khz === MIXER_RATE ? t("path_banner_mixed") : t(khz > MIXER_RATE ? "path_banner_mixed_rate" : "path_banner_mixed_up", dec(khz), MIXER_RATE)
+  const note = level === "ok" ? t(lossy ? "path_banner_ok_lossy" : "path_banner_ok") : level === "remote" ? t(p.pcm ? "path_banner_remote_pcm" : "path_banner_remote") : bt ? t("path_banner_bt") : mixed ? !w.resampled ? t("path_banner_mixed") : t(w.from > w.rate ? "path_banner_mixed_rate" : "path_banner_mixed_up", dec(w.from), dec(w.rate))
     : which.length === 1 ? t("path_banner_one", which[0]) : t("path_banner_many", which.slice(0, -1).join(", "), which.at(-1));
   return { steps, level, says, title: t("level_" + says), note, what, n, dop, summary: n ? t(n === 1 ? "path_changed_1" : "path_changed_n", n) : t("path_unchanged") };
 }

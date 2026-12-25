@@ -4,6 +4,8 @@ const kindOf = o => t("out_" + o.kind);
 const outNow = o => { const p = snd(o.id); return o.kind === "usb" ? `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}` : o.kind === "bt" ? `${kindOf(o)} · ${t("lossy_lc")}` : o.kind === "dlna" ? `DLNA · ${t("on_network")}` : `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}`; };
 const canExclusive = o => ["usb", "jack", "spk"].includes(o.kind);
 const eqSummary = (id = S.out) => { const e = snd(id).eq; return `${t(e.on ? "on" : "off")} · ${presetName(e)}`; };
+/** Las dos frecuencias a las que se convierte el DSD, para explicar la regla: la de DSD64 y DSD128, y la de DSD256 en adelante. */
+const DSD_RULE = () => [64, 256].map(n => dec(pcmRateForDsd(n)));
 const presetName = e => { const n = e.preset; return ["flat", "warm", "bass", "vocal", "treble"].includes(n) ? t("eq_" + n) : n === "*" ? t("eq_custom") : n; };
 
 /** El panel rápido: el volumen queda siempre a la vista, abajo; lo demás se desplaza si no cabe. */
@@ -43,17 +45,17 @@ PAGES.salida = ({ id = "q11" }) => {
   const o = output(id), p = snd(id), here = S.out === id, away = id === "dc03";
   const state = away ? banner("neutral", "usb", t("not_connected"), t("applies_connect")) : !here ? banner("neutral", o.icon, t("connected"), t("applies_choose"), link(t("play_here"), "output", id)) : signalPath() ? pathBanner(signalPath()) : banner("neutral", "info", t("nothing_playing"), t("sound_nothing"));
   const parts = [state], own = `data-id="${id}"`, how = [];
-  if (canExclusive(o)) how.push(rowSeg(t("mode"), t(p.mode === "excl" ? "mode_excl" : "mode_shared"), [["excl", t("exclusive")], ["shared", t("shared")]], p.mode, "outmode", own));
+  if (canExclusive(o)) how.push(rowSeg(t("mode"), t(p.mode === "excl" ? "mode_excl" : "mode_shared", dec(MIXER_RATE)), [["excl", t("exclusive")], ["shared", t("shared")]], p.mode, "outmode", own));
   if (o.kind === "usb") how.push(rowSeg(t("vol_control"), t("volmode_" + (p.mode === "shared" ? "shared" : p.volmode)), [["auto", t("automatic")], ["dac", t("vol_only_dac")], ["soft", t("software")]], p.volmode, "volmode", own),
-    rowSeg("DSD", t(p.mode === "shared" ? "dsd_shared" : "dsd_" + p.dsd), [["dop", "DoP"], ["pcm", t("to_pcm")]], p.dsd, "dsdmode", own));
+    rowSeg("DSD", t(p.mode === "shared" ? "dsd_shared" : "dsd_" + p.dsd, ...DSD_RULE()), [["dop", "DoP"], ["pcm", t("to_pcm")]], p.dsd, "dsdmode", own));
   else if (canExclusive(o)) how.push(row("DSD", t("dsd_nodop"), `<span class="tag">${t("to_pcm")}</span>`));
   if (o.kind === "bt") parts.push(banner("bad", "bt", t("bt_title"), t("bt_body")));
   if (o.kind === "dlna") how.push(rowSeg(t("format"), t("fmt_note"), [["", t("fmt_original")], ["1", t("fmt_pcm")]], p.pcm ? "1" : "", "outpcm", own));
   if (!away) how.push(`<div class="srow volr"><span class="tx"><b>${t("volume")}</b></span><div class="grow">${volumeRow(o)}</div></div>`);
   parts.push(group(t("how_plays"), how));
-  if (o.kind === "dlna") parts.push(group(t("how_here"), [row(t("accepts"), "FLAC, WAV, MP3, AAC · 24 bit / 192 kHz"), row(t("between_songs"), t("gapless_remote")), row(t("connection"), "192.168.1.31 · DLNA")]));
+  if (o.kind === "dlna") parts.push(group(t("how_here"), [row(t("accepts"), `FLAC, WAV, MP3, AAC · 24 bit / ${dec(Math.max(...o.rates))} kHz`), row(t("between_songs"), t("gapless_remote")), row(t("connection"), o.at + " · DLNA")]));
   parts.push(group(t("out_profile"), [rowGo(t("equalizer"), eqSummary(id), "eqof", id, { icon: "sliders" }), row("Crossfeed", t("xf_note"), picker("Crossfeed", t("c_xf_" + p.xf), "elegir", `data-p='{"key":"xf","of":"${id}"}'`), { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(id), { icon: "volume" })]));
-  if (o.kind === "usb") parts.push(group(t("what_accepts"), [row(t("dac_rates"), `<span class="num">44${S.lang === "en" ? "." : ","}1 – 768 kHz · 16, 24, 32 bit</span>`), row(t("dac_dop"), "DSD64, DSD128, DSD256"), rowGo(t("what_mean"), t("what_mean_note"), "dialog", "ayuda-dac")]));
+  if (o.kind === "usb") parts.push(group(t("what_accepts"), [row(t("dac_rates"), `<span class="num">${dec(Math.min(...o.rates))} – ${dec(Math.max(...o.rates))} kHz · 16, 24, 32 bit</span>`), row(t("dac_dop"), dopTimes(o).map(n => "DSD" + n).join(", ")), rowGo(t("what_mean"), t("what_mean_note"), "dialog", "ayuda-dac")]));
   parts.push(group("", [rowGo(t("rename"), esc(outName(o)), "dialog", "nombre-salida", { icon: "edit", more: `data-id="${id}"` }), o.kind === "usb" ? rowGo(t("forget"), t(here ? "forget_unplug" : "forget_note"), here ? "note" : "dialog", here ? "forget_unplug" : "olvidar-salida", { danger: true, icon: "trash", more: `data-id="${id}"` }) : ""]));
   return settingsPage("ajustes-sonido", esc(outName(o)), kindOf(o) + (o.device ? " · " + o.device : ""), parts.join(""), "", ["salidas", t("set_sound")]);
 };

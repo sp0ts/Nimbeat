@@ -102,7 +102,7 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | Si suena otra app | Durante una llamada | Windows avisa de las llamadas, no de que otra app suena |
 | Descargar solo con Wi-Fi | No descargar en redes de uso medido | Es como Windows distingue las redes |
 | Calidad de Tidal con Wi-Fi y con datos | Una sola calidad | Un PC no tiene «datos móviles» |
-| «Mezclado por Android» y «Android remuestrea» | Un nivel, «Mezclado por Windows» | El mezclador de Windows trabaja a una sola frecuencia: la ruta dice de cuál a cuál pasa la canción |
+| «Mezclado por Android» y «Android remuestrea» | Un nivel, «Mezclado por Windows» | El mezclador de Windows trabaja a una sola frecuencia, y el motor le entrega la música ya convertida: si no es la del archivo, el cambio lo hace Nimbeat y la ruta lo muestra en Procesamiento. Windows solo mezcla |
 | Buscador de ajustes con Chromecast, códec Bluetooth, reloj del DAC, Quad DAC y prueba directa | Sin esas entradas | Son funciones que no entran (PLAN-COMPLETO) |
 | Informar el avance de la búsqueda de MQA con Wi-Fi | Solo cuántas encontró | Un PC no distingue Wi-Fi de datos; se respeta la red de uso medido |
 | Hojas inferiores | Menús, paneles y diálogos | Es la forma de escritorio |

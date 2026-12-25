@@ -625,6 +625,25 @@ async function use(browser) {
     }
     console.log(`  ${count} controles enfocados y redibujados`); if (lost.length) throw new Error(`${lost.length} pantallas: ` + lost.slice(0, 8).join(" / "));
   });
+  await test("W1-31: en Compartido, la frecuencia la cambia Nimbeat en el paso 4, y Windows solo mezcla", async () => {
+    for (const [alb, change, c] of [["animal", "De 96 a 48 kHz", 1], ["clara", "De 44,1 a 48 kHz", 1], ["puente", "De 44,1 a 48 kHz", 1], ["amor", "Nada aplicado", 0]]) {
+      const r = await st(`(() => { show("ruta-compartida"); S.now = { alb: "${alb}", i: 0 }; S.sound.spk.vol = 100; draw(); const r = signalPath(); return { v: r.steps[3].v, c: r.steps[3].c, d: r.steps[3].d, out: r.steps[5].v + r.steps[5].d, note: r.note, page: document.querySelector("#player").textContent.replace(/\\u00a0/g, " ") }; })()`);
+      is([r.v.replace(/\u00a0/g, " "), r.c], [change, c], alb + ":"); if (c && !/Nimbeat, con soxr/.test(r.d)) throw new Error("no dice quién la cambia: " + r.d); if (/remuestrea|\bde \d/i.test(r.out)) throw new Error("el paso 6 habla de frecuencias: " + r.out); if (!r.page.includes(change)) throw new Error("no se ve en la ruta");
+    }
+    is(await st(() => Object.entries(TX).filter(([, v]) => /Windows[^.]*(remuestrea|convierte|cambia la frecuencia)|Windows[^.]*(resample|converts)/i.test(v.join(" · ").replace(/Nimbeat[^.]*/g, ""))).map(x => x[0])), [], "textos que dicen que lo hace Windows:");
+    is(await st(() => { S.sound.spk.mode = "excl"; S.now = { alb: "animal", i: 0 }; const a = signalPath().steps[3].c; S.now = { alb: "horas", i: 0 }; return [a, signalPath().steps[3].v.replace(/\u00a0/g, " ")]; }), [0, "De 88,2 a 96 kHz"], "en exclusivo, solo si la salida no la acepta:");
+  });
+  await test("W1-32 y W1-33: las frecuencias son las del motor", async () => {
+    is(await st(() => [64, 128, 256, 512].map(pcmRateForDsd)), [88.2, 88.2, 176.4, 176.4], "pcmRateForDsd:"); is(await st(() => [[96, [48]], [44.1, [48, 96]], [44.1, [48, 88.2]], [192, [48, 96]], [88.2, [44.1, 48, 96, 192]]].map(x => pickRate(...x))), [48, 48, 88.2, 96, 96], "pickRate:");
+    const text = q => $(q).textContent().then(x => x.replace(/\u00a0/g, " "));
+    for (const [alb, dsd, hertz, khz] of [["kob", "pcm", "88200 Hz", "88,2 kHz"], ["horas2", "pcm", "88200 Hz", "88,2 kHz"], ["kob", "dop", "176400 Hz", "176,4 kHz"], ["horas2", "dop", "352800 Hz", "352,8 kHz"]]) {
+      await st(`(() => { show("ruta"); S.sound.q11.dsd = "${dsd}"; S.now = { alb: "${alb}", i: 0 }; draw(); })()`); if (!(await text("#player .path")).includes(khz)) throw new Error(`la ruta de ${alb} (${dsd}) no dice ${khz}`);
+      await st(() => { go("diagnostico"); draw(); }); for (const s of ["#main pre >> nth=0", "#main pre >> nth=1"]) if (!(await text(s)).includes(hertz)) throw new Error(`el informe o el registro de ${alb} (${dsd}) no dice ${hertz}`);
+    }
+    await show("ajustes-avanzado"); const adv = await text("#main .ydetail"); if (!adv.includes("88,2 kHz para DSD64 y DSD128; 176,4 kHz desde DSD256")) throw new Error("Avanzado no dice la regla");
+    await show("dac"); const q11 = await text("#main .ydetail"); if (!q11.includes("44,1 – 384 kHz") || !q11.includes("DSD64, DSD128") || q11.includes("DSD256") || q11.includes("768")) throw new Error("el Q11 no dice hasta 384 kHz y DSD128");
+    is(await st(() => reportLines()[2].includes("ms") && (S.out = "spk", reportLines()[2].includes("100 ms"))), true, "búfer en Compartido:");
+  });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
     const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");

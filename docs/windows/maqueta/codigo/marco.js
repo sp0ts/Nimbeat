@@ -138,7 +138,7 @@ function statusBar() {
   const [k, text] = statusLine(), e = here(), c = cur(), path = signalPath(), o = output();
   const list = e.p === "album" ? artAlbum(e.id) : e.p === "artista" ? artistSongs(e.id) : null, chosen = S.sel.ids.size ? pickedSongs() : [];
   const what = S.demo === "empty" || S.player ? "" : chosen.length ? `${S.sel.scope === "albumes" ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : list ? `${count("songs", list.length)} · ${minutesOf(list)}` : e.p === "playlists" ? count("pl_count", S.playlists.length) : LIB_TABS.includes(e.p) ? count("songs", S.lib.src === "all" ? total() : src(S.lib.src).n) : "";
-  const f = c && copyFile(c.a, nowCopy().id);
+  const f = c && nowFile();
   return `<div class="dstat"><button class="sb" ${act("go", "fuentes")}><i class="st ${k}"></i><span class="cut">${text}</span></button>${what ? `<span class="sb num what">${what}</span>` : ""}<span class="grow"></span>${c ? `<button class="sb route" ${act("sidetab", "ruta")} aria-label="${esc(t("signal_path") + ": " + path.title + ", " + path.summary)}"><span class="num from1">${esc(S.outside ? t("path_src_file") : src(nowCopy().id).name)}</span><span class="num">${quality(f)}</span>${stepDots(path)}<span class="to1">${esc(outShort(o))}${canExclusive(o) ? " · " + t(snd().mode === "excl" ? "exclusive" : "shared") : ""}</span><b class="${path.level}">${path.title}</b></button>` : `<span class="sb">${t("nothing_playing")}</span>`}</div>`;
 }
 
@@ -148,7 +148,7 @@ const sideTabs = (list, value, a) => `<div class="stabs" role="tablist" aria-lab
 const songLinks = c => `<button class="link" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}><span class="cut">${esc(c.a.a)}</span></button><button class="link soft1" ${act("go", CATALOG.includes(c.a) ? "tidal-album" : "album", `data-id="${c.a.id}"`)}><span class="cut">${esc(c.a.t)}</span></button>`;
 function nowPanel() {
   if (!panelOpen() || S.player) return "";
-  const c = cur(), tab = S.ui.tab, f = copyFile(c.a, nowCopy().id);
+  const c = cur(), tab = S.ui.tab, f = nowFile();
   return `<div class="dside"><div class="dsh"><h2>${t("ui_now")}</h2>${ib("full", t("ui_full"), "player", "reproduciendo", { kind: "plain small", size: 15 })}${ib("x", t("ui_panel_hide"), "dock", undefined, { kind: "plain small", size: 15 })}</div>
 <div class="dsnow"><button class="cvb" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now"><span class="cv">${art(c.a.id)}</span></button><div class="tx"><h3 class="cut">${esc(c.t)}</h3>${songLinks(c)}<span class="num dq">${fullQuality(f)}</span></div></div>
 ${sideTabs([["cola", "queue"], ["letra", "lyrics"], ["ruta", "path"]], tab, "sidetab")}<div class="dsbody t-${tab}">${tab === "cola" ? queuePanel() : tab === "letra" ? lyricsPanel() : pathPanel()}</div></div>`;

@@ -98,24 +98,23 @@ const SHORTCUTS = [["sc_play", [["Space", "Espacio"], "sc_pp"], [["Ctrl", "→"]
 const keyName = k => ({ Space: t("key_space"), click: t("key_click"), Del: t("key_del"), Enter: t("key_enter"), Shift: t("key_shift") })[k] || k;
 DIALOG.atajos = () => ({ wide: true, big: true, title: t("w_shortcuts"), body: `<div class="keys">${SHORTCUTS.map(([title, ...list]) => `<section><h3 class="glab">${t(title)}</h3>${list.map(([keys, what]) => `<p><span>${t(what)}</span><span class="kbds">${(keys[0] === "Space" ? ["Space"] : keys).map(k => `<kbd>${keyName(k)}</kbd>`).join("")}</span></p>`).join("")}</section>`).join("")}</div>`, ok: [t("close"), "closedialog"], cancel: null });
 
-settings("ajustes-avanzado", "set_advanced", "adv_sub", () => (S.profile === "essential" && !S.advopen ? group(t("adv_engine"), [`<button class="srow go" ${act("advopen")} aria-expanded="false">${rowText(t("adv_show"), t("adv_folded_body"))}${ic("down", 16)}</button>`]) : group(t("adv_engine"), [row(t("ad_resample"), t("ad_resample_note"), `<span class="tag">soxr · ${t("ad_very_high")}</span>`, { info: "ad_resample_body" }), row(t("ad_filter"), t("ad_filter_note"), `<span class="tag">soxr · ${t("filter_fixed")}</span>`), row(t("ad_dsd"), t("ad_dsd_note"), `<span class="tag num">${dec("176.4")} kHz</span>`, { info: "ad_dsd_body" }), row(t("ad_volume"), t("ad_volume_note"), `<span class="tag">64 bit</span>`, { info: "ad_volume_body" })]))
+settings("ajustes-avanzado", "set_advanced", "adv_sub", () => (S.profile === "essential" && !S.advopen ? group(t("adv_engine"), [`<button class="srow go" ${act("advopen")} aria-expanded="false">${rowText(t("adv_show"), t("adv_folded_body"))}${ic("down", 16)}</button>`]) : group(t("adv_engine"), [row(t("ad_resample"), t("ad_resample_note"), `<span class="tag">soxr · ${t("ad_very_high")}</span>`, { info: "ad_resample_body" }), row(t("ad_filter"), t("ad_filter_note"), `<span class="tag">soxr · ${t("filter_fixed")}</span>`), row(t("ad_dsd"), t("ad_dsd_note", ...DSD_RULE()), `<span class="tag num">${DSD_RULE().join(" · ")} kHz</span>`, { info: "ad_dsd_body" }), row(t("ad_volume"), t("ad_volume_note"), `<span class="tag">64 bit</span>`, { info: "ad_volume_body" })]))
   + `<h2 class="glab">${t("adv_now")}</h2>${engineStats()}` + group("", [rowGo(t("diagnostics"), t("diag_note"), "go", "diagnostico", { icon: "wave" }), rowGo(t("profile_title"), t("profile_" + S.profile), "dialog", "perfil", { icon: "user" })]));
 
 /** Cómo va el motor en este momento. */
 const engineStats = () => `<div class="card facts">${[["cuts", "0"], ["buffer", "98 %"], ["diag_cpu", dec("0.8") + " %"], ["diag_mem", "112 MB"]].map(([k, v]) => `<div><span>${t(k)}</span><b class="num">${v}</b></div>`).join("")}</div>`;
-/** Cómo quedó abierta la salida. Sale de lo mismo que la ruta: en Compartido manda la frecuencia de Windows. */
+/** Cómo quedó abierta la salida, con el mismo cálculo de la ruta. Los milisegundos son el búfer que pide `WasapiOutput::run`. */
 const openedAs = () => {
-  const p = snd(), o = output(), a = cur()?.a;
-  if (o.kind === "dlna") return p.pcm ? "DLNA · WAV" : "DLNA";
-  if (p.mode === "shared") return `WASAPI shared · ${MIXER_RATE * 1000} Hz · float 32 bit · 10 ms`;
-  if (!a) return "WASAPI exclusive";
-  const dop = sendsDop(), rate = a.badge === "DSD" ? dop && a.q === "DSD128" ? 352800 : 176400 : a.badge === "MP3" ? 44100 : Math.round(a.q.split("/")[1] * 1000);
-  return `WASAPI exclusive · ${rate} Hz · ${a.badge === "MP3" && o.kind === "usb" ? 32 : 24} bit${dop ? " · DoP" : ""} · 30 ms`;
+  const p = snd(), o = output(), w = wire(), hertz = Math.round(w.rate * 1000);
+  if (o.kind === "dlna") return cur() && (p.pcm || w.toPcm || processing(p).length) ? `DLNA · WAV · ${hertz} Hz` : "DLNA";
+  if (w.shared) return `WASAPI shared · ${hertz} Hz · float 32 bit · 100 ms`;
+  if (!cur()) return "WASAPI exclusive";
+  return `WASAPI exclusive · ${hertz} Hz · ${w.bits} bit${w.dop ? " · DoP" : ""} · 30 ms`;
 };
 const reportLines = () => {
   const p = signalPath(), o = output(), c = cur();
   return [`Nimbeat 1.0.0 · Windows 11 24H2 (26100)`, `${t("output")}: ${outName(o)} · ${kindOf(o)}`, `${t("mode")}: ${openedAs()}`,
-    ...(c ? [`${t("file")}: ${quality(c.a)}`, ...p.steps.map((s, i) => `${i + 1}. ${t("step_" + s.k)}: ${s.v}`), `${t("level")}: ${p.title}`] : [t("nothing_playing")]), `${t("cuts")}: 0 · ${t("buffer")}: 98 %`];
+    ...(c ? [`${t("file")}: ${quality(nowFile())}`, ...p.steps.map((s, i) => `${i + 1}. ${t("step_" + s.k)}: ${s.v}`), `${t("level")}: ${p.title}`] : [t("nothing_playing")]), `${t("cuts")}: 0 · ${t("buffer")}: 98 %`];
 };
 const LOG = () => [["21:31:04", "output", openedAs()], ...(cur() ? [["21:31:04", "track", `${cur().a.t}/${String(cur().i + 1).padStart(2, "0")}.${cur().a.fmt.toLowerCase()}`]] : []), ["21:29:50", "scan", "Dropbox +3 ~0 -0"], ["21:12:18", "device", "FiiO Q11 connected"], ["21:12:02", "app", "start 1.4 s"]];
 PAGES.diagnostico = () => settingsPage("ajustes-avanzado", t("diagnostics"), t("diag_sub"), `${engineStats()}
