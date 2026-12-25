@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 1 | Maqueta construida (`9a06294`, 170 pantallas). Revisión 1 en curso |
+| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684): 16 bloquean y 12 menores. Corrección en curso |
 
 ## Pendiente del usuario
 
