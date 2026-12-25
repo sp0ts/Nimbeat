@@ -25,7 +25,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Colores sacados de la portada, con contraste de 4,5:1 | El mismo cálculo | `CoverColors`, `Hsl` |
 | Cambio de fondo en 300 ms | Una capa nueva sube su opacidad sobre la anterior | `MeshBackground.Refresh`, `Controls.Fade` |
 | Vidrio de tarjetas, menú lateral y píldoras: blanco translúcido con borde de 1 px, **sin** desenfoque | `Border` con pincel translúcido y `CornerRadius` | `Controls.Card`, `Controls.Glass` |
-| Acrílico del minirreproductor, menús y panel de Sonido: tinte al 84-86 % y desenfoque de 24 px | `AcrylicBrush` dentro de la ventana. Con ese tinte el texto cumple AA sobre cualquier portada; Lab usa uno más claro: ajustarlo | `Controls.Floating` |
+| Acrílico del minirreproductor, menús y panel de Sonido: tinte al 84 % en claro y 90 % en oscuro, y desenfoque de 24 px | `AcrylicBrush` dentro de la ventana. Con ese tinte el texto cumple AA sobre cualquier portada; Lab usa uno más claro: ajustarlo | `Controls.Floating` |
 | Sin transparencia (barra de la maqueta: Transparencia, Apagado) | `AcrylicBrush.FallbackColor`: `#F4EEEF` claro, `#211820` oscuro. Windows lo pone solo si la persona la apaga o en ahorro de energía | `Controls.Floating` |
 | Sombra de portadas, minirreproductor, menús y diálogos: una sola sombra difusa | `DropShadow` de composición con máscara; en menús y diálogos, la del propio control | `Controls.Shadow` |
 | Velo detrás de un diálogo | Recurso `ContentDialogSmokeFill` | – |

@@ -18,7 +18,7 @@
   --bg: #140E12; --ink: #F5EEF2; --mut: #C9B8C2; --glass: rgba(255,255,255,.07); --hover: rgba(255,255,255,.14); --gline: rgba(255,255,255,.11); --line: rgba(255,255,255,.12); --field: rgba(255,255,255,.5);
   --chip: rgba(255,255,255,.08); --press: rgba(255,255,255,.12); --pri: #F5EEF2; --onpri: #140E12; --sk: rgba(255,255,255,.12); --sheet: #211820; --track: rgba(255,255,255,.22);
   --ok: #7FDCA4; --okbg: rgba(111,211,155,.14); --warn: #F2C08A; --warnbg: rgba(240,184,110,.14); --bad: #FF9E92; --badbg: rgba(255,120,110,.14); --lvok: #6FD39B; --lvwarn: #F0B86E; --lvbad: #FF9E92;
-  --float: rgba(38,28,34,.86); --solid: #211820; --shadow: rgba(0,0,0,.4);
+  --float: rgba(38,28,34,.9); --solid: #211820; --shadow: rgba(0,0,0,.4);
 }
 :where(.win button, .win input, .win textarea, .shell button) { font: inherit; color: inherit; letter-spacing: inherit; }
 :where(.win button, .shell button) { background: none; border: 0; padding: 0; cursor: default; text-align: left; }

@@ -1,16 +1,20 @@
 /* La barra de la maqueta. Va fuera de la ventana y con otro aspecto, para que no se confunda con la app. */
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; overflow: hidden; background: #3B3F45; }
-.bar { flex: none; display: flex; align-items: center; gap: 6px 10px; min-height: 40px; padding: 5px 12px; overflow-x: auto; scrollbar-width: none; background: #1E2124; color: #E4E7EA; font: 500 12px/16px "Hanken Grotesk", sans-serif; white-space: nowrap; }
+.bar { flex: none; display: flex; align-items: center; gap: 6px 8px; min-height: 40px; padding: 5px 12px; overflow-x: auto; scrollbar-width: none; background: #1E2124; color: #E4E7EA; font: 500 12px/16px "Hanken Grotesk", sans-serif; white-space: nowrap; }
+.bar > * { flex: none; }
+@media (min-width: 900px) { .bar { flex-wrap: wrap; } }
+.bare .bar { display: none; }
 .bar strong { font-weight: 800; color: #FFD166; }
 .bar button { font: inherit; color: inherit; border: 0; cursor: pointer; background: none; }
 .tb { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 6px; background: #33383D !important; font-weight: 600 !important; flex: none; }
 .tb.icon { padding: 0 6px; margin-left: -6px; }
+.tb.alone { margin: 0; }
 .tb:hover, .ts button:hover { background: #454B52 !important; }
 .ts { display: inline-flex; align-items: center; gap: 1px; flex: none; }
 .ts span { margin-right: 5px; color: #AEB5BC; }
-.ts button { height: 26px; padding: 0 8px; }
-.ts button:nth-of-type(1) { border-radius: 6px 0 0 6px; } .ts button:last-child { border-radius: 0 6px 6px 0; }
+.ts button { height: 26px; padding: 0 7px; }
+.ts button:nth-of-type(1) { border-radius: 6px 0 0 6px; } .ts button:last-child { border-radius: 0 6px 6px 0; } .ts button:only-child { border-radius: 6px; }
 .ts button { background: #2A2E32; }
 .ts [aria-pressed=true] { background: #FFD166 !important; color: #1E2124; font-weight: 700; }
 .bar :focus-visible, .mindex :focus-visible { outline: 2px solid #FFD166; outline-offset: 1px; }

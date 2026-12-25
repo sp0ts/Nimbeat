@@ -2,11 +2,11 @@
 
 const MIN = [820, 580];
 const SIZES = { min: MIN, normal: [1180, 780], grande: [1600, 900], llenar: null };
-const TOOL = { size: "normal", index: false, find: "" };
+const TOOL = { profile: "audiophile", size: "normal", index: false, find: "" };
 const FIRST = JSON.stringify({ ...S, liked: [...S.liked], forgotten: [], downloaded: [...S.downloaded], following: [...S.following], kept: [], fmt: [...S.fmt], sel: null, playlists: PLAYLISTS });
 /** Deja la app como recién abierta, sin tocar lo elegido en la barra. */
 function reset() {
-  const { lang, theme, profile, demo, acrylic } = S, f = JSON.parse(FIRST);
+  const { lang, theme, demo, acrylic } = S, { profile } = TOOL, f = JSON.parse(FIRST);
   for (const k of Object.keys(S)) if (!(k in f)) delete S[k];
   Object.assign(S, f, { lang, theme, profile, demo, acrylic, wz: { added: [], scan: {} } });
   ["liked", "forgotten", "downloaded", "following", "kept", "fmt"].forEach(k => { S[k] = new Set(f[k]); });
@@ -89,7 +89,7 @@ let paintedBar = "";
 function drawBar() {
   const n = FLAT.findIndex(x => x[0] === TOOL.now), q = plain(TOOL.find);
   const html = `<strong>${t("m_title")}</strong><button class="tb" data-tool="index" aria-expanded="${TOOL.index}">${ic("group", 15)}<span>${t("p_" + TOOL.now)}</span>${ic("down", 13)}</button><button class="tb icon" data-tool="step" data-v="-1" aria-label="${esc(t("m_prev"))}">${ic("back", 15)}</button><button class="tb icon" data-tool="step" data-v="1" aria-label="${esc(t("m_next"))}">${ic("chev", 15)}</button><span class="num">${n + 1} / ${FLAT.length}</span>
-${tool("size", t("m_size"), [["min", t("m_min")], ["normal", "1180 × 780"], ["grande", "1600 × 900"], ["llenar", t("m_fill")]], TOOL.size)}${tool("theme", t("theme"), ["system", "light", "dark"].map(k => [k, t("c_theme_" + k)]), S.theme)}${tool("lang", t("language"), [["es", "ES"], ["en", "EN"]], S.lang)}${tool("demo", t("m_state"), [["ok", t("m_ok")], ["empty", t("m_empty")], ["loading", t("m_loading")], ["error", t("m_error")]], S.demo)}${tool("profile", t("m_profile"), ["audiophile", "essential"].map(k => [k, t("profile_" + k)]), S.profile)}${tool("acrylic", t("m_glass"), [["1", t("on")], ["", t("off")]], S.acrylic ? "1" : "")}<button class="tb" data-tool="reset">${ic("refresh", 14)}<span>${t("m_reset")}</span></button>`;
+${tool("size", t("m_size"), [["min", t("m_min")], ["normal", "1180"], ["grande", "1600"], ["llenar", t("m_fill")]], TOOL.size)}${tool("theme", t("theme"), ["system", "light", "dark"].map(k => [k, t("c_theme_" + k)]), S.theme)}${tool("lang", t("language"), [["es", "ES"], ["en", "EN"]], S.lang)}${tool("demo", t("m_state"), [["ok", t("m_ok")], ["empty", t("m_empty")], ["loading", t("m_loading")], ["error", t("m_error")]], S.demo)}${tool("profile", t("m_profile"), ["audiophile", "essential"].map(k => [k, t("m_" + k)]), S.profile)}<div class="ts"><button data-tool="acrylic" data-v="${S.acrylic ? "" : 1}" aria-pressed="${S.acrylic}">${t("m_glass")}</button></div><button class="tb icon alone" data-tool="reset" aria-label="${esc(t("m_reset"))}" title="${esc(t("m_reset"))}">${ic("refresh", 15)}</button>`;
   const index = TOOL.index ? `<div class="mindex" role="dialog" aria-label="${esc(t("m_index"))}"><input type="text" id="mfind" value="${esc(TOOL.find)}" placeholder="${esc(t("m_find"))}" aria-label="${esc(t("m_find"))}"><div class="mcols">${SCREENS.map(([g, ...list]) => { const hits = list.filter(([id]) => !q || plain(t("p_" + id) + " " + id).includes(q)); return hits.length ? `<section><h2>${t(g)}</h2>${hits.map(([id]) => `<a href="#${id}" data-tool="open" data-v="${id}"${id === TOOL.now ? ` aria-current="page"` : ""}>${t("p_" + id)}<code>#${id}</code></a>`).join("")}</section>` : ""; }).join("")}</div></div>` : "";
   if (html + index === paintedBar) return;
   paintedBar = html + index;
@@ -102,7 +102,7 @@ ${tool("size", t("m_size"), [["min", t("m_min")], ["normal", "1180 × 780"], ["g
 const syncTools = () => { paintedBar = ""; };
 
 const TOOLS = {
-  size: v => { TOOL.size = v; fit(); }, theme: v => { S.theme = v; }, lang: v => { S.lang = v; }, demo: v => { S.demo = v; S.form = {}; if (S.now === null && v !== "empty" && S.player !== "nada-sonando" && TOOL.now !== "inicio-sin-cola") S.now = { alb: "animal", i: 1 }; }, profile: v => { S.profile = v; S.set.rg = v === "essential" ? "album" : "off"; }, acrylic: v => { S.acrylic = !!v; },
+  size: v => { TOOL.size = v; fit(); }, theme: v => { S.theme = v; }, lang: v => { S.lang = v; }, demo: v => { S.demo = v; S.form = {}; if (S.now === null && v !== "empty" && S.player !== "nada-sonando" && TOOL.now !== "inicio-sin-cola") S.now = { alb: "animal", i: 1 }; }, profile: v => { S.profile = TOOL.profile = v; S.set.rg = v === "essential" ? "album" : "off"; }, acrylic: v => { S.acrylic = !!v; },
   reset: () => { TOOL.opening = true; open(TOOL.now); }, index: () => { TOOL.index = !TOOL.index; TOOL.find = ""; setTimeout(() => $("#mfind")?.focus()); }, step: v => { const n = FLAT.findIndex(x => x[0] === TOOL.now); show(FLAT[(n + +v + FLAT.length) % FLAT.length][0]); }, open: v => { TOOL.index = false; show(v); },
 };
 function show(id) { TOOL.now = id; TOOL.opening = true; open(id); }
@@ -119,10 +119,11 @@ function boot() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("nimbeat-maqueta") || "{}"); } catch { }
   const wanted = new URLSearchParams(location.search);
-  for (const k of ["lang", "theme", "profile", "demo", "size", "acrylic", "frozen"]) {
+  for (const k of ["lang", "theme", "profile", "demo", "size", "acrylic", "frozen"]) {   // «frozen» detiene el reloj y quita esta barra: es para las capturas
     const v = wanted.get(k) ?? saved[k];
     if (v === undefined || v === null) continue;
-    if (k === "size") TOOL.size = v in SIZES ? v : TOOL.size; else if (k === "acrylic") S.acrylic = v !== "0" && v !== false; else if (k === "frozen") TOOL.frozen = true; else S[k] = v;
+    if (k === "size") TOOL.size = v in SIZES ? v : TOOL.size; else if (k === "acrylic") S.acrylic = v !== "0" && v !== false; else if (k === "frozen") { TOOL.frozen = true; document.body.classList.add("bare"); } else S[k] = v;
+    if (k === "profile") TOOL.profile = v;
   }
   if (!wanted.get("theme") && !saved.theme) S.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   document.addEventListener("click", ev => {

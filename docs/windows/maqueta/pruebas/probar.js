@@ -82,8 +82,8 @@ function textBoxes() {
     const range = document.createRange(); range.selectNodeContents(n);
     const r = range.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (!r.width || x < frame.left || y < frame.top || x > frame.right || y > frame.bottom) continue;
-    const top = document.elementFromPoint(x, y);
-    if (!top || !(e.contains(top) || top.contains(e) && top !== root)) continue;
+    const free = (px, py) => { const top = document.elementFromPoint(px, py); return top && (e.contains(top) || top.contains(e) && top !== root); };
+    if (![[x, y], [x, r.top - 5], [x, r.bottom + 5], [r.left + 1, y], [r.right - 1, y]].every(q => free(...q))) continue;   // tapado en parte por algo que flota
     const st = getComputedStyle(e), svg = e.closest("svg"), size = parseFloat(st.fontSize) * (svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1);
     let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
     out.push({ text: n.data.trim().slice(0, 40), color: svg ? st.fill : st.color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: r.left - frame.left, y: r.top - frame.top, w: r.width, h: r.height });
@@ -113,7 +113,7 @@ async function contrastOf(lab, png, boxes) {
 }
 
 async function openPage(browser, w, h, theme, lang, demo = "ok") {
-  const page = await browser.newPage({ viewport: { width: w + 24, height: h + 24 + 40 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width: w + 24, height: h + 24 }, reducedMotion: "reduce" });
   page.where = "arranque";
   page.on("console", m => { if (m.type() === "error" || m.type() === "warning") fail(page.where, "consola: " + m.text().slice(0, 200)); });
   page.on("pageerror", e => fail(page.where, "error: " + e.message.slice(0, 200)));

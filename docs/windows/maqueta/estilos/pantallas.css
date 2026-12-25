@@ -31,7 +31,7 @@
 .hometop .sect { margin-top: 0; }
 .home .lib { display: flex; flex-direction: column; }
 .cloudrow { flex: 1; display: flex; align-items: center; gap: 18px; }
-.cloud.home { width: 50%; max-width: 290px; }
+.cloud.home text { font-size: 14px; } .cloud.home { width: 50%; max-width: 290px; }
 .legend { flex: 1; display: flex; flex-direction: column; }
 .legend button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 9px; font-size: 13.5px; }
 .legend button:hover { background: var(--chip); }
@@ -62,6 +62,7 @@
 .selbar b { flex: 1; white-space: nowrap; }
 .selbar .btn { height: 32px; padding: 0 12px; }
 @container main (max-width: 1000px) { .selbar .btn { padding: 0 11px; } .selbar .btn:nth-of-type(n+3) span { display: none; } }
+@container main (max-width: 760px) { .libbar .right .btn svg { display: none; } }
 @container main (max-width: 700px) { .libbar .pick.icon > span { display: none; } .selbar .btn:nth-of-type(n+2) span { display: none; } }
 @container win (max-width: 1099px) { .searchtop .fchip, .libtop .fchip { padding: 0 11px; } }
 @container win (max-width: 940px) { .libtop .fchip .num { display: none; } }
@@ -142,6 +143,7 @@ button.node:hover { background: var(--chip); } .node.on { background: var(--pres
 .editlist { border-radius: 18px; background: var(--glass); border: 1px solid var(--gline); margin-top: 10px; } .editlist .erow:focus-visible, .qrow:focus-visible { outline-offset: -2px; border-radius: 12px; }
 .erow .likedart { width: 40px; height: 40px; border-radius: 8px; } .erow .likedart svg { width: 18px; }
 .narrow { max-width: 860px; }
+.meta.edit { align-items: stretch; } .meta.edit .fieldw { margin-top: 4px; } .meta.edit .foot { margin: 0; }
 
 /* Buscar */
 .searchtop .field { max-width: 640px; height: 46px; border-radius: 23px; font-size: 15px; margin-bottom: 12px; }
