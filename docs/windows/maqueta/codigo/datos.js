@@ -125,16 +125,16 @@ const FOLDERS = {
 
 const RESTING = [["Nocturne", "#B9A3E8"], ["Midnight", "#8FB4F0"], ["Forest", "#8FD1A8"], ["Amber", "#F0B86E"], ["Wine", "#E8A0B8"], ["Graphite", "#D6D6DC"]];
 
-/** Salidas de sonido. `kind`: usb, bt, jack, spk o dlna. */
+/** Salidas de sonido. `kind`: usb, bt, jack, spk o dlna. `dop`: acepta DSD empaquetado como DoP. */
 const OUTPUTS = [
-  { id: "q11", name: "FiiO Q11", short: "Q11", kind: "usb", icon: "usb" },
+  { id: "q11", name: "FiiO Q11", short: "Q11", kind: "usb", icon: "usb", dop: true },
   { id: "xm5", name: "WH-1000XM5", short: "XM5", kind: "bt", icon: "bt" },
   { id: "jack", name: ["Audífonos", "Headphones"], kind: "jack", icon: "phones", device: "Realtek HD Audio" },
   { id: "spk", name: ["Altavoces del PC", "PC speakers"], short: ["Altavoces", "Speakers"], kind: "spk", icon: "speaker", device: "Realtek HD Audio" },
   { id: "sala", name: ["Equipo de la sala", "Living room stereo"], short: ["Sala", "Living room"], kind: "dlna", icon: "network" },
   { id: "cocina", name: ["Parlante de la cocina", "Kitchen speaker"], short: ["Cocina", "Kitchen"], kind: "dlna", icon: "network" },
 ];
-const OLD_DAC = { id: "dc03", name: "iBasso DC03 Pro", kind: "usb", icon: "usb" };
+const OLD_DAC = { id: "dc03", name: "iBasso DC03 Pro", kind: "usb", icon: "usb", dop: true };
 
 const BANDS = { 5: [60, 230, 910, 3600, 14000], 10: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], 15: [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000] };
 /** Presets del ecualizador: la ganancia en 10 puntos de 31 Hz a 16 kHz. */

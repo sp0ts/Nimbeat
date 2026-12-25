@@ -1,7 +1,7 @@
 // Sonido: el panel rápido, las salidas, la página de cada una y el ecualizador.
 
 const kindOf = o => t("out_" + o.kind);
-const outNow = o => { const p = snd(o.id); return o.kind === "usb" ? `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}` : o.kind === "bt" ? `${kindOf(o)} · ${t("lossy_lc")}` : o.kind === "dlna" ? `DLNA · ${t("on_network")}` : `${o.device} · ${t("shared")}`; };
+const outNow = o => { const p = snd(o.id); return o.kind === "usb" ? `${kindOf(o)} · ${t(p.mode === "excl" ? "exclusive" : "shared")}` : o.kind === "bt" ? `${kindOf(o)} · ${t("lossy_lc")}` : o.kind === "dlna" ? `DLNA · ${t("on_network")}` : `${o.device} · ${t(p.mode === "excl" ? "exclusive" : "shared")}`; };
 const canExclusive = o => ["usb", "jack", "spk"].includes(o.kind);
 const eqSummary = (id = S.out) => { const e = snd(id).eq; return `${t(e.on ? "on" : "off")} · ${presetName(e)}`; };
 const presetName = e => { const n = e.preset; return ["flat", "warm", "bass", "vocal", "treble"].includes(n) ? t("eq_" + n) : n === "*" ? t("eq_custom") : n; };
@@ -18,8 +18,9 @@ ${canExclusive(o) ? `<h3 class="glab">${t("mode")}</h3>${segment(t("mode"), [["e
 };
 FLY.volumen = () => ({ w: 280, cls: "volfly", label: t("volume"), html: `<div class="volcol"><b>${esc(outName(output()))}</b>${volumeRow(output())}</div>` });
 const volumeRow = o => {
-  const p = snd(o.id), fixed = p.volmode === "dac" && p.mode === "excl";
-  return `<div class="volrow">${ib(p.muted || (!p.vol && !fixed) ? "mute" : "volume", t(p.muted ? "unmute" : "mute"), "mute", o.id, { kind: "plain", more: fixed ? "disabled" : "" })}${volumeBar(o.id)}<span class="num">${fixed ? t("fixed") : (p.muted ? 0 : p.vol) + " %"}</span></div><p class="hint">${fixed ? t("vol_knob", esc(outName(o))) : o.kind === "dlna" ? t("vol_remote", esc(outName(o))) : p.vol === 100 && !p.muted ? t("vol_intact") : t("vol_digital")}</p>`;
+  const p = snd(o.id), fixed = volumeFixed(o.id), full = p.vol === 100 && !p.muted;
+  const note = sendsDop(o.id) ? t("vol_dop", esc(outName(o))) : fixed ? t("vol_knob", esc(outName(o))) : o.kind === "dlna" ? t("vol_remote", esc(outName(o))) : !full ? t("vol_digital") : t(o.kind === "bt" ? "vol_bt" : p.mode === "shared" ? "vol_shared" : "vol_intact");
+  return `<div class="volrow">${muteButton(o.id)}${volumeBar(o.id)}<span class="num">${fixed ? t("fixed") : (p.muted ? 0 : p.vol) + " %"}</span></div><p class="hint">${note}</p>`;
 };
 
 // ---------------------------------------------------------------- salidas
@@ -29,7 +30,7 @@ PAGES.salidas = { tab: "tu", html: () => {
   const net = S.demo === "loading" ? `<p class="hint" role="status"><i class="st scan"></i> ${t("net_searching")}</p>` : S.demo === "error" ? banner("neutral", "network", t("net_none"), t("net_none_body"), link(t("net_again"), "retry")) : `<div class="outs">${OUTPUTS.filter(x => x.kind === "dlna").map(card).join("")}</div>`;
   const saved = S.forgotten.has("dc03") ? "" : group(t("out_saved"), [rowGo(OLD_DAC.name, t("out_saved_note"), "go", "salida", { icon: "usb", more: `data-id="dc03"` })]);
   return you("ajustes-sonido", t("set_sound"), t("sound_sub"), `<h2 class="glab">${t("this_pc")}</h2><div class="outs">${OUTPUTS.filter(x => x.kind !== "dlna").map(card).join("")}</div><div class="labrow"><h2 class="glab">${t("on_network")}</h2>${link(t("net_again"), "note", "net_searching")}</div>${net}
-${group(t("out_settings", esc(outName(o))), [rowGo(t("out_open"), outNow(o) + (p.volmode === "dac" ? " · " + t("vol_dac_lc") : ""), "go", "salida", { icon: o.icon, more: `data-id="${o.id}"` }), rowGo(t("equalizer"), eqSummary(), "go", "ecualizador", { icon: "sliders" }), rowPick("Crossfeed", t("xf_note"), "xf", { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(), { icon: "volume" })])}
+${group(t("out_settings", esc(outName(o))), [rowGo(t("out_open"), outNow(o) + (p.volmode === "dac" && p.mode === "excl" ? " · " + t("vol_dac_lc") : ""), "go", "salida", { icon: o.icon, more: `data-id="${o.id}"` }), rowGo(t("equalizer"), eqSummary(), "go", "ecualizador", { icon: "sliders" }), rowPick("Crossfeed", t("xf_note"), "xf", { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(), { icon: "volume" })])}
 ${group(t("processing"), [rowPick("ReplayGain", t("rg_note"), "rg", { info: "rg_body" }), rowPick(t("dsdproc"), t("dsdproc_note"), "dsdproc", { info: "dsdproc_body" })])}<p class="foot">${t("per_output_note")}</p>
 ${saved}${group("", [rowSwitch(t("dacopen"), t("dacopen_note"), "dacopen")])}`);
 } };
@@ -41,8 +42,9 @@ PAGES.salida = { tab: "tu", html: ({ id = "q11" }) => {
   const state = away ? banner("neutral", "usb", t("not_connected"), t("applies_connect")) : !here ? banner("neutral", o.icon, t("connected"), t("applies_choose"), link(t("play_here"), "output", id)) : signalPath() ? pathBanner(signalPath()) : banner("neutral", "info", t("nothing_playing"), t("sound_nothing"));
   const parts = [state];
   if (canExclusive(o)) parts.push(helpSegment(t("mode"), [["excl", t("exclusive")], ["shared", t("shared")]], p.mode, "outmode", id, t(p.mode === "excl" ? "mode_excl" : "mode_shared")));
-  if (o.kind === "usb") parts.push(helpSegment(t("vol_control"), [["auto", t("automatic")], ["dac", t("vol_only_dac")], ["soft", t("software")]], p.volmode, "volmode", id, t("volmode_" + p.volmode)),
+  if (o.kind === "usb") parts.push(helpSegment(t("vol_control"), [["auto", t("automatic")], ["dac", t("vol_only_dac")], ["soft", t("software")]], p.volmode, "volmode", id, t("volmode_" + (p.mode === "shared" ? "shared" : p.volmode))),
     helpSegment("DSD", [["dop", "DoP"], ["pcm", t("to_pcm")]], p.dsd, "dsdmode", id, t(p.mode === "shared" ? "dsd_shared" : "dsd_" + p.dsd)));
+  else if (canExclusive(o)) parts.push(`<h2 class="glab">DSD</h2><div class="group">${row(t("to_pcm"), t("dsd_nodop"), `<span class="tag">${t("always")}</span>`)}</div>`);
   if (o.kind === "bt") parts.push(banner("bad", "bt", t("bt_title"), t("bt_body")));
   if (o.kind === "dlna") parts.push(helpSegment(t("format"), [["", t("fmt_original")], ["1", t("fmt_pcm")]], p.pcm ? "1" : "", "outpcm", id, t("fmt_note")), group(t("how_here"), [row(t("accepts"), "FLAC, WAV, MP3, AAC · 24 bit / 192 kHz"), row(t("between_songs"), t("gapless_remote")), row(t("connection"), "192.168.1.31 · DLNA")]));
   if (!away) parts.push(`<h2 class="glab">${t("volume")}</h2><div class="group pad">${volumeRow(o)}</div>`);
@@ -76,7 +78,7 @@ const autoPreamp = e => -Math.max(0, ...curve(e));
 const spread = (g, kind) => BANDS[kind].map(f => { const x = Math.max(0, Math.min(9, Math.log2(f / 31.25))), i = Math.floor(x); return Math.round((g[i] + ((g[i + 1] ?? g[i]) - g[i]) * (x - i)) * 10) / 10; });
 
 PAGES.ecualizador = { tab: "tu", html: () => {
-  const o = output(), e = snd().eq, bands = eqBands(e), line = curve(e), pre = e.pre ?? autoPreamp(e), native = cur()?.a.badge === "DSD" && signalPath().steps[2].c === 0 && snd().dsd === "dop" && snd().mode === "excl";
+  const o = output(), e = snd().eq, bands = eqBands(e), line = curve(e), pre = e.pre ?? autoPreamp(e), native = sendsDop();
   const y = v => 50 - v / 15 * 50, path = line.map((v, i) => `${i ? "L" : "M"}${(i / 1.2).toFixed(2)} ${y(v).toFixed(2)}`).join("");
   const graph = `<div class="eqg${e.on ? "" : " dim"}" id="eqg" role="group" aria-label="${esc(t("eq_curve", presetName(e)))}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${[-10, -5, 5, 10].map(v => `<path class="gl" d="M0 ${y(v)}H100"/>`).join("")}<path class="gl zero" d="M0 50H100"/>${[50, 100, 200, 500, 1000, 2000, 5000, 10000].map(f => `<path class="gl" d="M${eqX(f).toFixed(2)} 0V100"/>`).join("")}<path class="area" d="${path}L100 50L0 50Z"/><path class="ln" d="${path}"/></svg>${[10, 5, 0, -5, -10].map(v => `<span class="yl num" style="top:${y(v)}%">${v > 0 ? "+" + v : v < 0 ? "−" + -v : 0}</span>`).join("")}
 ${bands.map((b, i) => `<button class="pt" data-eq="${i}" role="slider" aria-label="${esc(t("band_x", i + 1, hz(b[1])))}" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="${b[2]}" aria-valuetext="${db(b[2])}" style="left:${eqX(b[1]).toFixed(2)}%;top:${y(b[2]).toFixed(2)}%"></button>`).join("")}</div>`;

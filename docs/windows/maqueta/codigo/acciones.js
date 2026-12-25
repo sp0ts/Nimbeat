@@ -26,7 +26,7 @@ Object.assign(ACT, {
 
   // reproducción
   pp: () => { if (cur()) S.playing = !S.playing; else S.player = "nada-sonando"; }, next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => { S.rep = (S.rep + 1) % 3; }, seekto: v => { S.pos = Math.max(0, +v); S.playing = true; S.lyrfree = false; }, resume: () => { S.now = { alb: "animal", i: 1 }; S.playing = true; },
-  mute: v => { const p = snd(v || S.out); p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
+  mute: v => { const id = v || S.out, p = snd(id); if (volumeFixed(id)) { saysFixed(id); return; } p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
   playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); else done("pl_empty"); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
   "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
   playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
@@ -251,7 +251,7 @@ function events() {
     const e = ev.target, k = e.dataset.r;
     if (e.id === "q") { S.search.q = e.value; draw(); } else if (e.id === "setq") { S.setq = e.value; draw(); } else if (["addq", "linkq", "lyrq", "autoeq", "url", "addr"].includes(e.id)) { S.form[e.id] = e.value; draw(); }
     else if (e.id === "lyrtext") { S.form.lyrtext = e.value; $("#lyrcount").textContent = count("lines", e.value.split("\n").filter(x => x.trim()).length); }
-    else if (k === "seek") { dragging = e; S.pos = +e.value; tick(); } else if (k === "vol") { const p = snd(e.dataset.v); p.vol = +e.value; p.muted = false; draw(); } else if (k === "bal") { const v = +e.value; snd(e.dataset.v).bal = Math.abs(v) < 3 ? 0 : v; draw(); } else if (k === "pre") { snd().eq.pre = +e.value; draw(); }
+    else if (k === "seek") { dragging = e; S.pos = +e.value; tick(); } else if (k === "vol") { const p = snd(e.dataset.v); p.vol = +e.value; p.muted = false; draw(); } else if (k === "winvol") { S.winvol = +e.value; draw(); } else if (k === "bal") { const v = +e.value; snd(e.dataset.v).bal = Math.abs(v) < 3 ? 0 : v; draw(); } else if (k === "pre") { snd().eq.pre = +e.value; draw(); }
     else if (k === "plname") { playlist(e.dataset.v).t = e.value || "–"; paint("#pane", sidebar()); } else if (k === "pldesc") playlist(e.dataset.v).desc = [e.value, e.value];
     else if (e.id) S.form[e.id] = e.value;
   });
@@ -350,7 +350,8 @@ function keys(ev) {
   }
   if (k === " " && !(e?.matches("button,summary,input") && e.matches(":focus-visible"))) return doIt(() => ACT.pp());
 }
-function bumpVolume(by) { const p = snd(); if (volumeFixed()) { done("vol_knob", outName(output())); return; } p.vol = Math.max(0, Math.min(100, p.vol + by)); p.muted = false; notify(t("volume") + ": " + p.vol + " %"); }
+const saysFixed = (id = S.out) => done(sendsDop(id) ? "vol_dop" : "vol_knob", outName(output(id)));
+function bumpVolume(by) { const p = snd(); if (volumeFixed()) { saysFixed(); return; } p.vol = Math.max(0, Math.min(100, p.vol + by)); p.muted = false; notify(t("volume") + ": " + p.vol + " %"); }
 
 /** El reloj de la maqueta: avanza la canción y la descarga en curso. */
 function clock() {

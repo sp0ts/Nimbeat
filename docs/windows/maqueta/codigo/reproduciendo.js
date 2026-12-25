@@ -54,11 +54,11 @@ function queuePanel(dock) {
 const pathBanner = (p, small = false) => banner({ ok: "ok", warn: "warn", bad: "bad", remote: "neutral" }[p.level], p.level === "ok" ? "check" : p.level === "remote" ? "network" : "info", p.title, small ? p.what.join(" · ") || p.summary : p.note);
 function bitPerfectButton(p) {
   const list = bitPerfectChanges();
-  const q = snd("q11"), low = q.volmode !== "dac" && (q.vol < 100 || q.muted);
+  const q = snd("q11"), low = q.volmode !== "dac" && cur().a.badge !== "DSD" && (q.vol < 100 || q.muted);
   return p.level === "ok" ? "" : `<div class="bp">${list.length ? `${btn(t("bp_title"), "bitperfect", undefined, { icon: "check" })}<p>${t("bp_this", list.join(", "))}</p>` : ""}${low ? `<p>${t("bp_volume")}</p>` : ""}</div>`;
 }
 function pathPanel() {
   const p = signalPath();
   return `<div class="scroll path" data-scroll="path"><h2>${t("signal_path")}</h2><p class="lead">${t("path_sub")}</p>${pathBanner(p)}<ol class="steps">${p.steps.map((s, i) => `<li class="${["", "warn", "bad"][s.c]}"><i>${s.c ? "!" : i + 1}</i><div><b>${t("step_" + s.k)}${s.c ? ` <em>${t(s.c === 2 ? "step_lossy" : "step_changes")}</em>` : ""}</b><p>${esc(s.v)}</p><p class="mut${s.k === "source" && !S.outside && src(playsFrom(cur().a)).kind !== "tidal" ? " mono" : ""}">${esc(s.d)}</p></div></li>`).join("")}</ol>
-${bitPerfectButton(p)}<details><summary>${t("path_meaning")}</summary>${[["ok", "level_requested", "mean_requested"], ["ok", "level_verified", "mean_verified"], ["warn", "level_processed", "mean_processed"], ["bad", "level_altered", "mean_altered"], ["remote", "level_remote", "mean_remote"]].map(([k, name, body]) => `<p>${levelDot(k)}<span><b>${t(name)}.</b> ${t(body)}</span></p>`).join("")}</details></div>`;
+${bitPerfectButton(p)}<details><summary>${t("path_meaning")}</summary>${[["ok", "level_requested", "mean_requested"], ["ok", "level_verified", "mean_verified"], ["warn", "level_processed", "mean_processed"], ["warn", "level_dsd_pcm", "mean_dsd_pcm"], ["warn", "level_mixed", "mean_mixed"], ["bad", "level_altered", "mean_altered"], ["remote", "level_remote", "mean_remote"]].map(([k, name, body]) => `<p>${levelDot(k)}<span><b>${t(name)}.</b> ${t(body)}</span></p>`).join("")}</details></div>`;
 }

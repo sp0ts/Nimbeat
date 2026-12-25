@@ -5,7 +5,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 function t(key, ...args) {
   const pair = TX[key];
   if (!pair) { console.error("Falta el texto " + key); return key; }
-  const text = pair[S.lang === "en" ? 1 : 0].replace(/\{(\d)\}/g, (_, i) => typeof args[i] === "number" ? num(args[i]) : args[i] ?? "");
+  const text = pair[S.lang === "en" ? 1 : 0].replace(/\{(\d)\}/g, (_, i) => typeof args[i] === "number" ? num(args[i]) : args[i] ?? "").replace(/(\d) (?=(kHz|Hz|bit|kbps|MB|GB|dB|min|ms|%)(?![\wÀ-ÿ]))/g, "$1\u00a0");   // el número y su unidad van juntos
   return S.lang === "zz" ? "⟦" + text.replace(/[⟦⟧]/g, "") + "⟧" : text;
 }
 /** `count("songs", 3)` usa songs_1 o songs_n. */

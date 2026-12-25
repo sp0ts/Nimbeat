@@ -12,7 +12,7 @@ const S = {
   queue: [["kob", 2, 1], ["amor", 0, 1], ...[2, 3, 4, 5, 6, 7, 8, 9].map(i => ["animal", i])],
   shuffle: false, rep: 0, liked: new Set(PLAYLISTS[0].songs.map(([a, i]) => a + ":" + i)),
   out: "q11", sound: { q11: device("excl", 100), xm5: device("shared", 60), jack: device("shared", 70), spk: device("shared", 45), sala: device("remote", 38), cocina: device("remote", 25), dc03: device("excl", 100, { volmode: "dac" }) },
-  names: {}, forgotten: new Set(),
+  names: {}, forgotten: new Set(), winvol: 64,
   lib: { src: "all", q: "all", offline: false, albums: "artist", artists: "name", songs: ["artist", 1] },
   sel: { scope: "", ids: new Set(), anchor: null },
   sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "horas2", "clara", "marea", "bocanada"]),
@@ -138,48 +138,60 @@ const output = (id = S.out) => OUTPUTS.find(o => o.id === id) || OLD_DAC;
 const outName = o => S.names[o.id] || L(o.name);
 const outShort = o => S.names[o.id] || L(o.short || o.name);
 const snd = (id = S.out) => S.sound[id];
-const volumeFixed = () => snd().volmode === "dac" && snd().mode === "excl";
-const processing = p => [p.eq.on && "eq", p.xf && "xf", p.bal && "bal", S.set.rg !== "off" && "rg"].filter(Boolean);
+const processing = p => [eqActive(p.eq) && "eq", p.xf && "xf", p.bal && "bal", S.set.rg !== "off" && "rg"].filter(Boolean);
+/** Un ecualizador encendido pero plano no toca la señal. */
+const eqActive = e => e.on && (e.pre || curve(e).some(v => Math.abs(v) > .05));
+/** Si el DSD que suena sale por DoP: solo en un DAC USB que lo acepta, en exclusivo, sin nada que lo obligue a pasar a PCM (D-73). */
+function sendsDop(id = S.out) {
+  const p = snd(id), o = output(id);
+  return !!cur() && cur().a.badge === "DSD" && id === S.out && o.kind === "usb" && !!o.dop && p.mode === "excl" && p.dsd === "dop" && p.volmode !== "soft" && !(processing(p).length && S.set.dsdproc === "pcm");
+}
+/** El volumen de Nimbeat no actúa: lo lleva la perilla del DAC, o sale DSD por DoP, que no se puede escalar. */
+const volumeFixed = (id = S.out) => snd(id).volmode === "dac" && snd(id).mode === "excl" || sendsDop(id);
+const MIXER_RATE = 48;
 
 /** Los seis pasos desde el archivo hasta la salida, y qué se puede afirmar (D-73): en exclusivo nunca más que «solicitado». */
 function signalPath() {
   const c = cur();
   if (!c) return null;
-  const o = output(), p = snd(), a = c.a, from = src(playsFrom(a)), dsd = a.badge === "DSD", raw = processing(p);
-  const native = dsd && p.mode === "excl" && p.dsd === "dop" && p.volmode !== "soft" && !(raw.length && S.set.dsdproc === "pcm");
-  const applied = native ? [] : raw;
-  const volume = volumeFixed() || native ? 100 : p.muted ? 0 : p.vol;
-  const rate = dsd ? a.q : dec(a.q.split("/")[1] || "44.1") + " kHz", bits = a.q.split("/")[0];
-  const names = applied.map(k => t("proc_" + k));
-  const remote = o.kind === "dlna", converted = remote && (p.pcm || dsd || applied.length);
-  const out = o.kind === "bt" ? [2, t("path_out_bt"), t("path_out_bt_note")]
-    : remote ? [converted ? 1 : 0, converted ? t("path_out_wav") : t("path_out_original"), t("path_out_remote_note")]
-    : p.mode === "excl" ? [0, native ? t("path_out_dop", dsd && a.q === "DSD128" ? "352,8".replace(",", S.lang === "en" ? "." : ",") : dec("176.4")) : dsd ? t("path_out_pcm", dec("176.4") + " kHz", 24) : t("path_out_pcm", rate, bits === "320" ? 16 : bits), t("path_out_excl_note")]
-    : [1, t("path_out_mixer", 48), t("path_out_mixer_note")];
+  const o = output(), p = snd(), a = c.a, from = src(playsFrom(a)), dsd = a.badge === "DSD", lossy = a.badge === "MP3", raw = processing(p);
+  const bt = o.kind === "bt", remote = o.kind === "dlna", mixed = !bt && !remote && p.mode === "shared", dop = sendsDop(), toPcm = dsd && !dop;
+  const names = (dop ? [] : raw).map(k => t("proc_" + k));
+  const volume = p.muted ? 0 : p.vol, lowered = !remote && !volumeFixed() && volume < 100;
+  const khz = toPcm ? 176.4 : lossy ? 44.1 : +a.q.split("/")[1], bits = a.q.split("/")[0], say = n => dec(n) + " kHz";
+  const out = bt ? [2, t("path_out_bt"), t("path_out_bt_note")]
+    : remote ? [0, t(toPcm || names.length ? "path_out_wav" : p.pcm ? "path_out_pcm_remote" : "path_out_original"), t("path_out_remote_note")]
+    : mixed ? [1, t("path_out_mixer", MIXER_RATE), khz === MIXER_RATE ? t("path_out_mixer_note") : t("path_out_mixer_rate", dec(khz))]
+    : dop ? [0, t("path_out_dop", dec(a.q === "DSD128" ? "352.8" : "176.4")), t("path_out_excl_note")]
+    : [0, t("path_out_pcm", say(khz), lossy && o.kind === "usb" ? 32 : 24), t(bits === "16" ? "path_out_excl_16" : "path_out_excl_note")];
+  const decode = dop ? ["path_dec_dop", "path_dec_dop_note"] : toPcm ? ["path_dec_pcm", remote ? "path_dec_pcm_remote" : mixed || bt ? "path_dec_pcm_mix" : o.dop ? "path_dec_pcm_choice" : "path_dec_pcm_note"] : remote && !p.pcm && !names.length ? ["path_dec_remote", "path_dec_remote_note"] : lossy ? ["path_dec_lossy", "path_dec_lossy_note"] : ["path_dec_exact", "path_dec_note"];
   const steps = [
     { k: "source", v: S.outside ? t("path_src_file") : from.name + (a.src.length > 1 ? " · " + t("path_best_of", a.src.length) : ""), d: S.outside || (from.kind === "tidal" ? t("path_src_stream") : folderOf(from, a)), c: 0 },
-    { k: "file", v: fullQuality(a) + " · " + t("info_stereo"), d: a.badge === "MP3" ? t("path_file_lossy") : dsd ? t("path_file_dsd") : t("path_file_note"), c: 0 },
-    { k: "decode", v: native ? t("path_dec_dop") : dsd ? t("path_dec_pcm") : t("path_dec_exact"), d: native ? t("path_dec_dop_note") : dsd ? t("path_dec_pcm_note") : t("path_dec_note"), c: dsd && !native ? 1 : 0 },
-    { k: "process", v: names.length ? names.join(" · ") : t("path_nothing"), d: names.length ? t("path_proc_on") : native && raw.length ? t("path_proc_dsd") : t("path_proc_off"), c: names.length ? 1 : 0 },
-    { k: "volume", v: remote ? t("path_vol_remote", p.vol) : volumeFixed() ? t("path_vol_dac") : t("path_vol_digital", volume), d: remote ? t("path_vol_remote_note") : volumeFixed() ? t("path_vol_dac_note") : volume === 100 ? t("path_vol_intact") : t("path_vol_dither"), c: !remote && volume < 100 ? 1 : 0 },
+    { k: "file", v: fullQuality(a) + " · " + t("info_stereo"), d: lossy ? t("path_file_lossy") : dsd ? t("path_file_dsd") : t("path_file_note"), c: 0 },
+    { k: "decode", v: t(decode[0]), d: t(decode[1]), c: toPcm ? 1 : 0 },
+    { k: "process", v: names.length ? names.join(" · ") : t("path_nothing"), d: names.length ? t("path_proc_on") : dop && raw.length ? t("path_proc_dsd") : t("path_proc_off"), c: names.length ? 1 : 0 },
+    { k: "volume", v: remote ? t("path_vol_remote", volume) : dop ? t("path_vol_dop") : volumeFixed() ? t("path_vol_dac") : t("path_vol_digital", volume), d: remote ? t("path_vol_remote_note") : dop ? t("path_vol_dop_note") : volumeFixed() ? t("path_vol_dac_note") : lowered ? t("path_vol_dither") : t("path_vol_intact"), c: lowered ? 1 : 0 },
     { k: "output", v: outName(o) + " · " + out[1], d: out[2], c: out[0] },
   ];
   const n = steps.filter(s => s.c).length;
-  const level = o.kind === "bt" ? "bad" : remote && !n ? "remote" : n ? "warn" : "ok";
-  const title = { bad: t("level_altered"), remote: t("level_remote"), warn: remote ? t("level_converted") : t("level_processed"), ok: t("level_requested") }[level];
-  const what = [names.length && t("strip_processing", names.join(", ")), steps[2].c && t("strip_dsd"), steps[4].c && t("strip_volume"), !remote && p.mode === "shared" && o.kind !== "bt" && t("strip_mixer"), o.kind === "bt" && t("strip_bt")].filter(Boolean);
+  // `level` es el color; `says`, lo que se afirma. Compartido nunca es «sin pérdida»: el mezclador puede remuestrear.
+  const level = bt ? "bad" : remote && !n ? "remote" : n ? "warn" : "ok";
+  const says = bt ? "altered" : remote ? n ? "converted" : p.pcm ? "remote_pcm" : "remote" : mixed ? "mixed" : toPcm ? "dsd_pcm" : n ? lossy ? "lossy_processed" : "processed" : "requested";
+  const what = [names.length && t("strip_processing", names.join(", ")), toPcm && says !== "dsd_pcm" && t("strip_dsd"), lowered && t("strip_volume"), mixed && t("strip_mixer"), bt && t("strip_bt")].filter(Boolean);
   const which = steps.map((s, i) => s.c ? i + 1 : 0).filter(Boolean);
-  const note = level === "ok" ? t("path_banner_ok") : level === "remote" ? t("path_banner_remote") : level === "bad" ? t("path_banner_bt") : which.length === 1 ? t("path_banner_one", which[0]) : t("path_banner_many", which.slice(0, -1).join(", "), which.at(-1));
-  return { steps, level, title, note, what, n, summary: n ? t(n === 1 ? "path_changed_1" : "path_changed_n", n) : t("path_unchanged") };
+  const note = level === "ok" ? t(lossy ? "path_banner_ok_lossy" : "path_banner_ok") : level === "remote" ? t(p.pcm ? "path_banner_remote_pcm" : "path_banner_remote") : bt ? t("path_banner_bt") : mixed ? khz === MIXER_RATE ? t("path_banner_mixed") : t(khz > MIXER_RATE ? "path_banner_mixed_rate" : "path_banner_mixed_up", dec(khz), MIXER_RATE)
+    : which.length === 1 ? t("path_banner_one", which[0]) : t("path_banner_many", which.slice(0, -1).join(", "), which.at(-1));
+  return { steps, level, says, title: t("level_" + says), note, what, n, dop, summary: n ? t(n === 1 ? "path_changed_1" : "path_changed_n", n) : t("path_unchanged") };
 }
 const folderOf = (s, a) => { const sep = s.at.includes("\\") ? "\\" : "/"; return [s.at, a.a, a.t].join(sep); };
 
 /** Lo que habría que cambiar para que Nimbeat no toque la señal. El volumen no se sube solo: se avisa. */
 function bitPerfectChanges() {
-  const p = snd(), list = processing(p).map(k => t("bp_" + k));
+  const q = snd("q11"), list = processing(q).map(k => t("bp_" + k));
   if (S.out !== "q11") list.push(t("bp_out", outName(output("q11"))));
-  if (snd("q11").mode !== "excl") list.push(t("bp_excl"));
-  if (cur()?.a.badge === "DSD" && p.dsd === "pcm") list.push(t("bp_dsd"));
+  if (q.mode !== "excl") list.push(t("bp_excl"));
+  if (q.volmode === "soft") list.push(t("bp_soft"));
+  if (cur()?.a.badge === "DSD" && q.dsd === "pcm") list.push(t("bp_dsd"));
   return list;
 }
 function makeBitPerfect() {
