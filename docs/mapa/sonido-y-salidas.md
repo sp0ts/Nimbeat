@@ -26,13 +26,13 @@
 | La página | `Outputs.kt` | `DacPage` | 427-532 |
 | Cómo está ahora | `Outputs.kt` | `DacState` | 536-557 |
 | Modo (automático, exclusivo, compartido, sistema) | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_mode))` | 457 |
-| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 82-91, 1104-1124, 1526-1532 |
+| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1132-1152, 1557-1563 |
 | Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 573-581 |
-| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1164-1178, 1250-1269, 1183-1202 |
+| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1192-1207, 1279-1297, 1212-1231 |
 | DSD | `Outputs.kt` | `DacPage` › `Player.DsdPref.AUTO` | 501 |
-| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1135-1138, 1714-1722 |
+| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1163-1166, 1745-1753 |
 | Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 510 |
-| → qué hace | `Player.kt` | `selectClock` | 1146-1161 |
+| → qué hace | `Player.kt` | `selectClock` | 1174-1189 |
 | Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 585-595 |
 | Ajustes de un DAC desconectado | `Outputs.kt` | `StoredDac` | 409-419 |
 
@@ -43,7 +43,7 @@
 | Hoja del códec Bluetooth | `Outputs.kt` | `BtCodecSheet` | 622-694 |
 | → leer y cambiar el códec | `BtCodecs.kt` | `BtCodecs` | 45-275 |
 | Hoja del Quad DAC de LG | `Outputs.kt` | `QuadDacSheet`, `quadNow` | 719-727, 710-715 |
-| → qué hace | `Player.kt` | `changeQuadDirect` | 1127-1133 |
+| → qué hace | `Player.kt` | `changeQuadDirect` | 1155-1161 |
 
 ## Hoja «Sonido»
 
@@ -70,7 +70,7 @@
 | Bandas de cada tipo y presets incluidos | `Eq.kt` | `Eq.Kind`, `Eq.BUILT_IN` | 41-50, 72-79 |
 | Leer un archivo de AutoEQ o Equalizer APO | `Eq.kt` | `Eq.parse` | 201-259 |
 | Preamplificación automática | `Eq.kt` | `Eq.autoPreamp` | 169-172 |
-| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2534-2543, 2551-2557, 2560-2565, 2567-2570 |
+| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2565-2574, 2582-2588, 2591-2596, 2598-2601 |
 | El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-83 |
 
 ## Antes de tocar

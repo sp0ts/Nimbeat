@@ -8,19 +8,20 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-102 |
-| Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 53-58 |
+| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-104 |
+| Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 54-59 |
 | Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 13-19 |
 | FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 40-279 |
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-81, 84-106 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 22-50, 119-157 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 117-138, 91-109 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 203-220, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 664-669, 678-702 |
-| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 600, 604-662 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 669-674, 683-707 |
+| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 605, 609-667 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 542-603 |
 | Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 212-228, 317-325 |
 | Saltar a un punto | `Engine.cpp` | `Engine::seek` | 270-285 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 740-778 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 745-783 |
 
 ## Salidas
 
