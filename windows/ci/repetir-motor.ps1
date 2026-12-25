@@ -1,15 +1,9 @@
-# Repite las pruebas del motor con sonido y, si alguna se cae, muestra dónde. Un error de memoria o entre hilos solo
-# aparece a veces: una sola pasada no lo ve.
+# Repite las pruebas del motor con sonido. Un error de memoria o entre hilos solo aparece a veces: una pasada no lo ve.
+# Si alguna vuelta se cae, capi_tests dice en qué función.
 # Uso: repetir-motor.ps1 <capi_tests.exe> <carpeta de prueba> <veces> <cambios de salida en cada una> [-Desconectar]
 # Con -Desconectar, el dispositivo aparece y desaparece mientras tanto: no abrir es normal, cerrarse sola no.
 param([string]$Exe, [string]$Songs, [int]$Times = 10, [int]$Switches = 100, [switch]$Desconectar)
 $ErrorActionPreference = 'Continue'   # GitHub lo pone en Stop: un aviso cortaría el diagnóstico
-$dumps = Join-Path $env:TEMP 'caidas'
-New-Item -ItemType Directory -Force $dumps | Out-Null
-$key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\capi_tests.exe'
-New-Item -Force $key | Out-Null
-Set-ItemProperty $key DumpFolder $dumps
-Set-ItemProperty $key DumpType 2 -Type DWord
 $options = @("--cambios=$Switches")
 if ($Desconectar) {
     $id = (Get-PnpDevice -Class MEDIA -PresentOnly | Where-Object FriendlyName -Match 'Scream' | Select-Object -First 1).InstanceId
@@ -25,11 +19,13 @@ if ($Desconectar) {
 } else { $options = @('--compartido', '--exclusivo') + $options }
 $bad = 0
 for ($i = 1; $i -le $Times; $i++) {
-    $out = & $Exe $Songs @options
+    $out = & $Exe $Songs @options 2>$null
     if ($LASTEXITCODE -lt 0 -or ($LASTEXITCODE -and -not $Desconectar)) {
         $bad++
         "Vuelta ${i}: código $LASTEXITCODE. Lo último que escribió:"
-        $out | Select-Object -Last 3 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }
+        $crash = $out | Select-String 'SE CAY' | Select-Object -First 1
+        $(if ($crash) { $out | Select-Object -Skip ($crash.LineNumber - 2) } else { $out | Select-Object -Last 5 }) |
+            ForEach-Object { $_.Substring(0, [Math]::Min(200, $_.Length)) }
     } elseif ($Desconectar) { "Vuelta ${i}: $(($out | Select-String 'Cambio \d').Count) aperturas sin dispositivo" }
 }
 "$bad de $Times vueltas fallaron"
@@ -37,13 +33,5 @@ if ($Desconectar) {
     Receive-Job $toggle -ErrorAction SilentlyContinue 2>$null | Select-Object -Last 1
     Stop-Job $toggle
     Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction SilentlyContinue
-}
-$cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
-if ($bad -and (Test-Path $cdb)) {
-    Get-ChildItem $dumps -Filter *.dmp | Select-Object -First 3 | ForEach-Object {
-        "::group::$($_.Name)"
-        & $cdb -z $_.FullName -y 'srv*C:\simbolos*https://msdl.microsoft.com/download/symbols' -c '.ecxr;k 40;lm;~*k 12;q' | Select-Object -Last 260
-        '::endgroup::'
-    }
 }
 exit [int]($bad -gt 0)

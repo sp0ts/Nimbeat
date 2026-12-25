@@ -35,7 +35,7 @@ for f in "${FILES[@]}"; do echo "$f"; done | xargs -P "$JOBS" -I{} sh -c '
 cp "$FF"/bin/*.dll "$SX/bin/libsoxr.dll" "$OUT/"
 
 if [ "${1:-}" = prueba ]; then
-    "$CXX" "${FLAGS[@]}" -static -o "$OUT/capi_tests.exe" "$HERE/src/test/cpp/capi_tests.cpp" "$OUT/nimbeat_engine.dll"
+    "$CXX" "${FLAGS[@]}" -static -o "$OUT/capi_tests.exe" "$HERE/src/test/cpp/capi_tests.cpp" "$OUT/nimbeat_engine.dll" -ldbghelp
     # Los audios de prueba, con el ffmpeg del sistema: 2 s de 24/96 con etiquetas y portada, y 1 s de 16/44,1.
     T="$OUT/prueba"; mkdir -p "$T"
     ffmpeg -v error -y -f lavfi -i "aevalsrc=0.4*sin(880*t)|0.3*sin(1320*t):s=96000:d=2" -c:a pcm_s24le "$T/tono.wav"

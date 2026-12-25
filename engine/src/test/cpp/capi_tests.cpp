@@ -2,6 +2,7 @@
 // Uso: capi_tests.exe <carpeta con tono.wav, tono.flac, otro.flac y silencio.dsf> [--compartido] [--exclusivo] [--cambios=N]
 // Las opciones prueban WASAPI: necesitan una salida de audio, aunque sea virtual.
 #include <windows.h>
+#include <dbghelp.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -227,7 +228,57 @@ static void testSwitches(const std::string& dir, int times) {
     }
 }
 
+// Si algo se cae, dice dónde: módulo y función de cada llamada, y si ese código ya no estaba cargado.
+static void printAddress(DWORD64 at) {
+    HMODULE m = nullptr;
+    char name[MAX_PATH] = "";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m)) {
+        GetModuleFileNameA(m, name, sizeof name);
+        const char* file = strrchr(name, '\\');
+        alignas(SYMBOL_INFO) char room[sizeof(SYMBOL_INFO) + 256] = {};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(room);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 255;
+        DWORD64 past = 0;
+        const bool named = SymFromAddr(GetCurrentProcess(), at, &past, symbol);
+        printf("    %s+0x%llx  %s+0x%llx\n", file ? file + 1 : name, at - (DWORD64)m, named ? symbol->Name : "?", past);
+        return;
+    }
+    struct Unloaded { PVOID base; SIZE_T size; ULONG sequence, stamp, sum; WCHAR name[32]; };   // RTL_UNLOAD_EVENT_TRACE
+    using Trace = Unloaded* (WINAPI*)();
+    const auto trace = reinterpret_cast<Trace>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("ntdll"), "RtlGetUnloadEventTrace")));
+    const Unloaded* list = trace ? trace() : nullptr;
+    for (int i = 0; list && i < 16; ++i)
+        if (at >= (DWORD64)list[i].base && at < (DWORD64)list[i].base + list[i].size) {
+            printf("    %ls+0x%llx  YA DESCARGADO\n", list[i].name, at - (DWORD64)list[i].base);
+            return;
+        }
+    printf("    0x%llx  sin módulo\n", at);
+}
+
+static LONG WINAPI crashed(EXCEPTION_POINTERS* p) {
+    printf("SE CAYÓ: 0x%08lX, hilo %lu, dato 0x%llx\n", p->ExceptionRecord->ExceptionCode, GetCurrentThreadId(),
+           (DWORD64)(p->ExceptionRecord->NumberParameters > 1 ? p->ExceptionRecord->ExceptionInformation[1] : 0));
+    SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+    CONTEXT c = *p->ContextRecord;
+    printAddress(c.Rip);
+    if (!SymGetModuleBase64(GetCurrentProcess(), c.Rip)) {   // código que ya no está: se sigue desde quien lo llamó
+        c.Rip = *reinterpret_cast<DWORD64*>(c.Rsp);
+        c.Rsp += 8;
+        printAddress(c.Rip);
+    }
+    STACKFRAME64 f{};
+    f.AddrPC = {c.Rip, 0, AddrModeFlat};
+    f.AddrFrame = {c.Rbp, 0, AddrModeFlat};
+    f.AddrStack = {c.Rsp, 0, AddrModeFlat};
+    for (int i = 0; i < 30 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(), &f, &c, nullptr,
+                                          SymFunctionTableAccess64, SymGetModuleBase64, nullptr) && f.AddrPC.Offset; ++i) printAddress(f.AddrPC.Offset);
+    TerminateProcess(GetCurrentProcess(), p->ExceptionRecord->ExceptionCode);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int main(int argc, char** argv) {
+    SetUnhandledExceptionFilter(crashed);
     SetConsoleOutputCP(CP_UTF8);
     setvbuf(stdout, nullptr, _IONBF, 0);   // si algo se cae, que se vea hasta dónde llegó
     if (argc < 2) { printf("Uso: capi_tests.exe <carpeta> [--compartido] [--exclusivo] [--cambios=N]\n"); return 2; }
