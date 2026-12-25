@@ -36,9 +36,14 @@ private:
 };
 
 // COM en el hilo que llama. Si el hilo ya lo usa de otra forma (el de la interfaz), sirve igual.
+// Una vez usado, COM sigue encendido hasta que la app termina: si se apaga al soltarlo el último hilo, Windows puede
+// estar avisando todavía de un dispositivo que se conectó o se fue, y la app se cierra.
 class ComScope {
 public:
-    ComScope() : hr_(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+    ComScope() : hr_(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {
+        static const bool kept = [] { CO_MTA_USAGE_COOKIE c; return SUCCEEDED(CoIncrementMTAUsage(&c)); }();
+        (void)kept;
+    }
     ~ComScope() { if (SUCCEEDED(hr_)) CoUninitialize(); }
 private:
     HRESULT hr_;

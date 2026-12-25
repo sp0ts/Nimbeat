@@ -256,7 +256,9 @@ static void printAddress(DWORD64 at) {
     printf("    0x%llx  sin módulo\n", at);
 }
 
+// Va primero en la fila de manejadores: una caída en un hilo de Windows no llega al de «excepción sin atender».
 static LONG WINAPI crashed(EXCEPTION_POINTERS* p) {
+    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
     printf("SE CAYÓ: 0x%08lX, hilo %lu, dato 0x%llx\n", p->ExceptionRecord->ExceptionCode, GetCurrentThreadId(),
            (DWORD64)(p->ExceptionRecord->NumberParameters > 1 ? p->ExceptionRecord->ExceptionInformation[1] : 0));
     SymInitialize(GetCurrentProcess(), nullptr, TRUE);
@@ -273,12 +275,11 @@ static LONG WINAPI crashed(EXCEPTION_POINTERS* p) {
     f.AddrStack = {c.Rsp, 0, AddrModeFlat};
     for (int i = 0; i < 30 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(), &f, &c, nullptr,
                                           SymFunctionTableAccess64, SymGetModuleBase64, nullptr) && f.AddrPC.Offset; ++i) printAddress(f.AddrPC.Offset);
-    TerminateProcess(GetCurrentProcess(), p->ExceptionRecord->ExceptionCode);
-    return EXCEPTION_EXECUTE_HANDLER;
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 int main(int argc, char** argv) {
-    SetUnhandledExceptionFilter(crashed);
+    AddVectoredExceptionHandler(1, crashed);
     SetConsoleOutputCP(CP_UTF8);
     setvbuf(stdout, nullptr, _IONBF, 0);   // si algo se cae, que se vea hasta dónde llegó
     if (argc < 2) { printf("Uso: capi_tests.exe <carpeta> [--compartido] [--exclusivo] [--cambios=N]\n"); return 2; }
