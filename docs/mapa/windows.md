@@ -105,7 +105,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Todos los textos, en español e inglés | `codigo/textos.js` | `const TX` | 3 |
 | Datos inventados | `codigo/datos.js` | `const ALBUMS`, `const SOURCES`, `const OUTPUTS` | 30, 4, 139 |
 | Íconos y portadas dibujadas | `codigo/iconos.js` | `const ICONS`, `const COVERS` | 2, 65 |
-| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 25, 134, 228, 243, 278 |
+| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 25, 134, 229, 244, 279 |
 
 Los estilos están en `docs/windows/maqueta/estilos/`: `base.css` (colores, letra y piezas), `marco.css`, `pantallas.css`, `reproduciendo.css` y `maqueta.css` (la barra de afuera).
 

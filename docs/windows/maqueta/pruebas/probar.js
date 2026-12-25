@@ -142,6 +142,7 @@ function textBoxes(first) {
   const push = (node, e, text, rects, color, key) => {
     const st = getComputedStyle(e), svg = e.closest("svg"), size = parseFloat(st.fontSize) * (svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1), c = clip(e);
     let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+    const rim = e.matches(".mqa") ? 1.5 : 0;   // el borde del sello no es su fondo
     rects.forEach((r, n) => {
       const id = key + "|" + n, was = SEEN.get(node) || SEEN.set(node, new Set()).get(node);
       if (r.bottom < c[1] || r.top > c[3] || was.has(id)) return;
@@ -149,7 +150,7 @@ function textBoxes(first) {
       if (was.has(id) || x1 - x0 < 1 || y1 - y0 < Math.min(8, r.height * .6)) return;
       const free = x => [.22, .5, .78].map(k => y0 + (y1 - y0) * k).every(y => { const top = document.elementsFromPoint(x, y).find(solid); return !top || e.contains(top) || top.contains(e) || e.parentElement.contains(top) && top.closest("svg,i") || svg && top.closest("svg") === svg; });
       const cells = Math.max(1, Math.round((x1 - x0) / CELL)), w = (x1 - x0) / cells; let from = null, any = false;
-      for (let i = 0; i <= cells; i++) { const ok = i < cells && free(x0 + w * (i + .5)); if (ok && from === null) from = x0 + w * i; if (!ok && from !== null) { any = true; out.push({ text: text.slice(0, 40), color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: from - frame.left, y: y0 - frame.top + 1.5, w: x0 + w * i - from, h: y1 - y0 - 3 }); from = null; } }
+      for (let i = 0; i <= cells; i++) { const ok = i < cells && free(x0 + w * (i + .5)); if (ok && from === null) from = x0 + w * i; if (!ok && from !== null) { any = true; out.push({ text: text.slice(0, 40), color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: from - frame.left, y: y0 - frame.top + rim, w: x0 + w * i - from, h: y1 - y0 - 2 * rim }); from = null; } }
       if (any) was.add(id);
     });
   };
@@ -162,7 +163,7 @@ function textBoxes(first) {
   }
   for (const e of root.querySelectorAll("input:not([type=range]),textarea")) {
     if (e.disabled || !e.checkVisibility({ opacityProperty: true }) || blocked(e) || !(e.value || e.placeholder)) continue;
-    const r = e.getBoundingClientRect(), high = Math.min(r.height, 20), rect = { left: r.left, right: Math.min(r.right, r.left + 60), width: 60, height: high, top: r.top + (e.matches("textarea") ? 18 : (r.height - high) / 2) }; rect.bottom = rect.top + high;
+    const r = e.getBoundingClientRect(), high = Math.min(r.height, 20), rect = { left: r.left + 3, right: Math.min(r.right, r.left + 63), width: 60, height: high, top: r.top + (e.matches("textarea") ? 18 : (r.height - high) / 2) }; rect.bottom = rect.top + high;
     push(e, e, e.value || e.placeholder, [rect], getComputedStyle(e, e.value ? null : "::placeholder").color, "i");
   }
   return out;
