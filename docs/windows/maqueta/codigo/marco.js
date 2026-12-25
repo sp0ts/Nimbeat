@@ -158,8 +158,9 @@ ${sideTabs([["cola", "queue"], ["letra", "lyrics"], ["ruta", "path"]], tab, "sid
 
 const painted = {};
 let quiet = false;   // devolver el foco al buscador no lo despliega de nuevo
-/** Cambia el HTML de una parte solo si es distinto, y conserva el foco y el desplazamiento. */
-function paint(id, html) {
+let hiddenYet = null;   // un control que recupera el foco y solo aparece al medir los paneles, como la flecha de «hay más»
+/** Cambia el HTML de una parte solo si es distinto, y conserva el foco y el desplazamiento. `fresh`: es otra pantalla. */
+function paint(id, html, fresh = false) {
   const el = $(id);
   if (painted[id] === html) return false;
   const focus = el.contains(document.activeElement) ? focusKey(document.activeElement) : null;
@@ -167,22 +168,38 @@ function paint(id, html) {
   el.innerHTML = painted[id] = html;
   el.querySelectorAll("[data-scroll]").forEach(s => { s.scrollTop = scrolls[s.dataset.scroll] || 0; });
   quiet = true;
-  if (focus) (focus.id ? document.getElementById(focus.id) : el.querySelectorAll(focus.q)[focus.n] || el.querySelectorAll(focus.q)[0])?.focus({ preventScroll: true });
+  rove(el);   // antes de devolver el foco: una fila solo lo recibe si ya tiene su lugar en el orden de Tab
+  if (focus && (!fresh || focus.stays)) { const to = sameSpot(el, focus); (to || !fresh && nearSpot(el, focus))?.focus({ preventScroll: true }); if (to && document.activeElement !== to) hiddenYet = to; }
   if (focus?.id && focus.at != null) { const i = document.getElementById(focus.id); try { i?.setSelectionRange(focus.at, focus.at); } catch { } }
   quiet = false;
   return true;
 }
 const scrolls = {};
+const rowKey = row => `[data-key="${CSS.escape(row.dataset.key)}"][data-scope="${CSS.escape(row.dataset.scope || "")}"]`;
+/** Cómo volver a encontrar un control después de dibujar: su fila, su acción y su posición entre los que son iguales. */
 function focusKey(el) {
-  if (el.id) return { id: el.id, at: el.type === "text" ? el.selectionStart : null };
-  const row = el.closest("[data-key]");
-  const q = (row && row !== el ? `[data-key="${row.dataset.key}"][data-scope="${row.dataset.scope}"] ` : "") + (el.dataset.a ? `[data-a="${el.dataset.a}"]` + (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : ":not([data-v])")
-    : el.dataset.r ? `[data-r="${el.dataset.r}"]` : el.dataset.key ? `[data-key="${el.dataset.key}"]` : el.tagName.toLowerCase());
-  const root = el.closest("[data-part]");
-  return { q, n: Math.max(0, [...root.querySelectorAll(q)].indexOf(el)) };
+  const stays = !!el.id || !!el.closest(".ylist,.fbar");   // las listas de al lado siguen ahí al cambiar de pantalla
+  if (el.id) return { id: el.id, at: el.type === "text" ? el.selectionStart : null, stays };
+  const row = el.closest("[data-key]"), root = el.closest("[data-part]");
+  const own = el.dataset.a ? `[data-a="${el.dataset.a}"]` + (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : ":not([data-v])") + (el.dataset.id !== undefined ? `[data-id="${CSS.escape(el.dataset.id)}"]` : "")
+    : el.dataset.r ? `[data-r="${el.dataset.r}"]` : el.dataset.eq ? `[data-eq="${el.dataset.eq}"]` : el.tagName.toLowerCase() + (el.classList.contains("scr") ? ".scr" : "");
+  const q = !row ? own : row === el ? rowKey(row) : rowKey(row) + " " + own;
+  return { q, n: Math.max(0, [...root.querySelectorAll(q)].indexOf(el)), at: tabStops(root).indexOf(el), row: row && { scope: row.dataset.scope || "", n: [...root.querySelectorAll(`[data-key][data-scope="${CSS.escape(row.dataset.scope || "")}"]`)].indexOf(row) }, stays };
+}
+const tabStops = root => [...root.querySelectorAll("button,input,textarea,summary,[tabindex]")].filter(e => e.tabIndex >= 0 && !e.disabled);
+/** El control más cercano al que se fue o se apagó. */
+const nearSpot = (root, key) => { const list = tabStops(root); return list[Math.max(0, Math.min(key.at, list.length - 1))]; };
+/** El control de `focusKey`. Si ya no está o quedó apagado, su fila; y si la fila se fue, la que ocupa su lugar. */
+function sameSpot(root, key) {
+  if (key.id) return document.getElementById(key.id);
+  const list = [...root.querySelectorAll(key.q)], same = list[key.n] || list[0];
+  if (same && !same.disabled) return same;
+  if (!key.row) return null;
+  const rows = [...root.querySelectorAll(`[data-key][data-scope="${CSS.escape(key.row.scope)}"]`)], row = same?.closest("[data-key]") || rows[Math.min(key.row.n, rows.length - 1)];
+  return row && (row.matches("[data-row]") ? row : row.querySelector(".name,button:not(:disabled)"));
 }
 
-let shownPage = "", shownMesh = "", shownSources = "";
+let shownPage = "", shownMesh = "", shownSources = "", shownFocus = "";
 function draw() {
   const ids = S.sources.map(s => s.id);
   if (ids.join() !== shownSources) { shownSources = ids.join(); matchSources(ids); }
@@ -207,8 +224,8 @@ function draw() {
   paint("#title", titleBar());
   paint("#pane", sidebar());
   const key = JSON.stringify(plainEntry(e)) + S.at;
-  const changed = paint("#main", setup ? "" : PAGES[e.p](e));
-  if (key !== shownPage && changed && document.activeElement === document.body) $("#main .scr")?.focus({ preventScroll: true });   // el teclado sigue en la pantalla nueva
+  const had = $("#stage").contains(document.activeElement);
+  const changed = paint("#main", setup ? "" : PAGES[e.p](e), key !== shownPage);
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
   if (key !== shownPage) $("#pane [aria-current]")?.scrollIntoView({ block: "nearest" });   // lo marcado se ve en el menú lateral
   shownPage = key;
@@ -231,6 +248,10 @@ function draw() {
   $("#shell").hidden = !S.shell;
   fitPanels();
   rove();
+  if (hiddenYet) { if (document.activeElement === document.body) hiddenYet.focus({ preventScroll: true }); hiddenYet = null; }
+  // Lo que tenía el foco ya no está: el teclado sigue en lo que se ve, no se pierde.
+  if ((had || key !== shownFocus) && document.activeElement === document.body) (S.shell ? null : $(".dlg") || S.setup && $("#setup .scroll") || S.player && $("#player .ppanel") || $("#main .scr"))?.focus({ preventScroll: true });
+  shownFocus = key;
   tick();
   afterDraw();
 }
@@ -251,8 +272,8 @@ let dragging = null;
 const fillRange = e => e.style.setProperty("--f", (e.value - e.min) / (e.max - e.min) * 100 + "%");
 
 /** Deja un solo control de cada lista en el orden de Tab; con las flechas se llega al resto. En una cuadrícula, una portada. */
-function rove() {
-  document.querySelectorAll("#stage [data-rove]").forEach(box => {
+function rove(root = $("#stage")) {
+  root.querySelectorAll("[data-rove]").forEach(box => {
     const items = roveItems(box);
     if (!items.length) return;
     const active = items.find(e => e === document.activeElement || e.contains(document.activeElement)) || items.find(e => e.matches('[aria-selected="true"],[aria-checked="true"],[aria-current]')) || items[0];

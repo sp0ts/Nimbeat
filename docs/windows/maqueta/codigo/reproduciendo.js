@@ -17,7 +17,7 @@ function playerView(v, stage) {
   const c = cur(), [origin, goTo] = originOf(), key = c.a.id + ":" + c.i, on = S.liked.has(key);
   const tab = (k, label, a) => `<button class="pill" ${act(a, k)} aria-pressed="${v === k}"><span>${t(label)}</span></button>`;
   return `<div class="dplay"><div class="dpl"><div class="dpc"><span class="cv" id="pcv" data-ctx="now">${art(c.a.id)}</span></div><div class="ptitle"><div class="tx"><h1>${esc(c.t)}</h1><p>${songLinks(c)}<span class="num">${c.a.y}</span></p></div>${ib(on ? "heartf" : "heart", t(on ? "unlike" : "like"), "like", key, { kind: "plain like", size: 20, on })}${ib("more", t("song_options"), "ctxnow", undefined, { kind: "plain", size: 18 })}</div></div>
-<div class="dpr"><div class="dpt"><div class="pills">${tab("reproduciendo", "ui_sum", "player")}${tab("cola", "queue", "panel")}${tab("letras", "lyrics", "panel")}${tab("ruta", "path", "panel")}</div><button class="pfrom1" ${goTo || "disabled"}><span>${t("playing_from")}</span><b class="cut">${esc(origin)}</b></button></div><div class="ppanel p-${v}">${stage}</div></div></div>`;
+<div class="dpr"><div class="dpt"><div class="pills">${tab("reproduciendo", "ui_sum", "player")}${tab("cola", "queue", "panel")}${tab("letras", "lyrics", "panel")}${tab("ruta", "path", "panel")}</div><button class="pfrom1" ${goTo || "disabled"}><span>${t("playing_from")}</span><b class="cut">${esc(origin)}</b></button></div><div class="ppanel p-${v}" tabindex="-1">${stage}</div></div></div>`;
 }
 /** Resumen: los seis pasos en una línea cada uno, y lo que viene. */
 function summary(c) {

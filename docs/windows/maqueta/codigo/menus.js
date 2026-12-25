@@ -52,7 +52,7 @@ function drawDialog() {
   if (!d) { paint("#over", ""); if (shownDialog) { shownDialog = ""; restoreFocus(S.dialogFrom); } return; }
   const cancel = d.cancel === undefined ? t("cancel") : d.cancel, own = S.dialog.id ? ` data-id="${esc(S.dialog.id)}"` : "";
   const button = (b, kind) => b ? `<button class="btn ${kind}" ${act(b[1], b[2], (typeof b[3] === "string" ? b[3] : "") + own)}${b[3] === true ? " disabled" : ""}><span>${b[0]}</span></button>` : "";
-  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg" data-more>${d.body}</div>${moreLine()}<footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok && [d.ok[0], d.ok[1], d.ok[2], d.ok[3] === true ? true : (d.ok[3] || "") + " data-ok"], d.danger ? "dangerb" : "")}</footer></div>`);
+  paint("#over", `<div class="veil" ${act("closedialog")}></div><div class="dlg${d.wide ? " wide" : ""}${d.big ? " big" : ""}" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="dlgt"><h2 id="dlgt">${d.title}</h2><div class="dbody" data-scroll="dlg" data-more>${d.body}</div>${moreLine()}<footer>${button(d.extra, "sec")}<span class="grow"></span>${cancel ? `<button class="btn sec" ${act("closedialog")}><span>${cancel}</span></button>` : ""}${button(d.ok && [d.ok[0], d.ok[1], d.ok[2], d.ok[3] === true ? true : (d.ok[3] || "") + " data-ok"], d.danger ? "dangerb" : "")}</footer></div>`);
   if (shownDialog !== S.dialog.k) {
     shownDialog = S.dialog.k;
     const el = $(".dlg");
@@ -61,8 +61,8 @@ function drawDialog() {
 }
 function restoreFocus(from) {
   if (!from) return;
-  const part = document.getElementById(from.part);
-  (from.id ? document.getElementById(from.id) : part?.querySelectorAll(from.q)[from.n] || part?.querySelector(from.q))?.focus({ preventScroll: true });
+  const part = document.getElementById(from.part || "main");
+  sameSpot(part, from)?.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- menús

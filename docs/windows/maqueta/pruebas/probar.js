@@ -594,6 +594,37 @@ async function use(browser) {
       for (let i = 0; i < times; i++) await page.dispatchEvent(q, "dragover", { dataTransfer: d }); is(await $(q).boundingBox(), box, `la zona no cambia de tamaño (${zone}):`); is(await page.locator("#drop .target").count(), 1); await page.dispatchEvent(q, "drop", { dataTransfer: d }); is(await st(ok), true, zone + ":");
     }
   });
+  await test("W1-30: las filas conservan el foco al redibujarse", async () => {
+    const at = () => st(() => document.activeElement.dataset.key ?? document.activeElement.tagName), key = k => page.keyboard.press(k);
+    await show("canciones"); await $(`#main [data-key='2'] ${CELL}`).click(); await key("ArrowDown"); is(await at(), "3", "clic y ↓:"); await key("Enter"); is(await at(), "3", "después de Entrar:"); await key("Space"); is([await at(), await st(() => S.playing)], ["3", false], "después de Espacio:"); await page.keyboard.press("Control+ArrowRight"); await key("ArrowDown"); is(await at(), "4", "al cambiar de canción:");
+    await st(() => { S.pos = cur().d; next(true); draw(); }); await key("ArrowDown"); is(await at(), "5", "al terminar una canción:");
+    await show("playlist"); const len = await st(() => playlist("rock").songs.length); await $(`#main [data-key='3'] ${CELL}`).click(); await key("Delete"); is([await st(() => playlist("rock").songs.length), await at()], [len - 1, "3"], "clic y Supr:"); await key("End"); await key("Delete"); is([await st(() => playlist("rock").songs.length), await at()], [len - 2, String(len - 3)], "quitar la última:");
+    await show("album"); await $("#main [data-key='1']").focus(); for (let i = 0; i < 4; i++) await key("Shift+ArrowDown"); is([await st(() => [...S.sel.ids].map(Number)), await at()], [[1, 2, 3, 4, 5], "5"], "Mayús + ↓ cuatro veces:");
+    await key("Escape"); await $("#main [data-key='0']").focus(); await key("Control+Space"); await key("ArrowDown"); await key("ArrowDown"); await key("Control+Space"); is([await st(() => [...S.sel.ids]), await at()], [["0", "2"], "2"], "Ctrl + Espacio y ↓ dos veces:");
+    await show("cola"); await $("#player [data-row][data-key='3']").focus(); await key("Delete"); await key("ArrowDown"); is(await at(), "4", "en la cola, Supr y ↓:"); await key("Enter"); if (!await st(() => !!document.activeElement.closest("#player [data-row]"))) throw new Error("en la cola, Entrar suelta el foco");
+    await show("canciones"); await $("#main [data-key='4']").click({ button: "right", position: { x: 200, y: 10 } }); await page.locator("#fly button:has-text('continuación')").click(); await key("ArrowDown"); is(await at(), "5", "después del menú:");
+  });
+  await test("W1-30: ningún control pierde el foco al redibujar su pantalla", async () => {
+    let count = 0; const lost = [];
+    for (const id of await st(() => FLAT.map(x => x[0]))) {
+      await show(id);
+      const [n, bad] = await st(() => {
+        const all = () => [...document.querySelectorAll("#stage :is(button,input,textarea,summary,[data-row],.scr)")].filter(e => !e.disabled && e.checkVisibility() && !e.closest("[inert]") && !(S.fly.length && !e.closest("#fly")) && e.id !== "q"), out = [], name = e => e.tagName + "|" + (e.getAttribute("aria-label") || e.textContent).trim().slice(0, 40);
+        // De cada tipo de control, el segundo que haya: si el foco se fuera al primero, se notaría.
+        const kinds = {}; all().forEach((e, i) => { const k = [e.closest("[data-part]").id, e.tagName, e.dataset.a, e.dataset.r, e.matches("[data-row]") && e.dataset.scope].join(); (kinds[k] ||= []).push([i, name(e)]); });
+        const keys = Object.values(kinds).map(x => x[1] || x[0]);
+        for (const [i] of keys) {
+          const now = all()[i]; if (!now) continue; const was = name(now);
+          now.focus({ preventScroll: true }); if (document.activeElement !== now) continue;
+          for (const k of Object.keys(painted)) painted[k] = null; draw();
+          const a = document.activeElement; if (name(a) !== was || a === document.body) out.push(was + " → " + name(a));
+        }
+        return [keys.length, out];
+      });
+      count += n; if (bad.length) lost.push(`${id}: ${[...new Set(bad)].slice(0, 2).join("; ")}`);
+    }
+    console.log(`  ${count} controles enfocados y redibujados`); if (lost.length) throw new Error(`${lost.length} pantallas: ` + lost.slice(0, 8).join(" / "));
+  });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
     const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");
