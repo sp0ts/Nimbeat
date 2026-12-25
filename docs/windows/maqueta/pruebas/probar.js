@@ -135,14 +135,16 @@ function textBoxes(first) {
   if (first) window.SEEN = new Map();
   const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), frame = document.querySelector("#frame").getBoundingClientRect(), out = [], CELL = 12;
   const blocked = e => S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock");
+  const limits = new Map();
   /** Lo que se ve de `e` después de los recortes de sus contenedores. */
-  const clip = e => { let c = [frame.left, frame.top, frame.right, frame.bottom]; for (let p = e; p && p !== root; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === "fixed") break; if (p !== e && st.overflowX === "visible" && st.overflowY === "visible") continue; if (st.overflowX === "visible") continue; const r = p.getBoundingClientRect(); c = [Math.max(c[0], r.left), Math.max(c[1], r.top), Math.min(c[2], r.right), Math.min(c[3], r.bottom)]; } return c; };
-  const solid = e => { for (let p = e; p && p !== root; p = p.parentElement) if (getComputedStyle(p).opacity === "0") return false; return true; };   // un botón que aparece al pasar el mouse no tapa
+  const clip = e => { if (limits.has(e)) return limits.get(e); let c = [frame.left, frame.top, frame.right, frame.bottom]; for (let p = e; p && p !== root; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === "fixed") break; if (p !== e && st.overflowX === "visible" && st.overflowY === "visible") continue; if (st.overflowX === "visible") continue; const r = p.getBoundingClientRect(); c = [Math.max(c[0], r.left), Math.max(c[1], r.top), Math.min(c[2], r.right), Math.min(c[3], r.bottom)]; } limits.set(e, c); return c; };
+  const shows = new Map(), solid = e => { if (!e || e === root) return true; if (!shows.has(e)) shows.set(e, getComputedStyle(e).opacity !== "0" && solid(e.parentElement)); return shows.get(e); };   // un botón que aparece al pasar el mouse no tapa
   const push = (node, e, text, rects, color, key) => {
     const st = getComputedStyle(e), svg = e.closest("svg"), size = parseFloat(st.fontSize) * (svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1), c = clip(e);
     let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
     rects.forEach((r, n) => {
       const id = key + "|" + n, was = SEEN.get(node) || SEEN.set(node, new Set()).get(node);
+      if (r.bottom < c[1] || r.top > c[3] || was.has(id)) return;
       const x0 = Math.max(r.left, c[0]), x1 = Math.min(r.right, c[2]), y0 = Math.max(r.top, c[1]), y1 = Math.min(r.bottom, c[3]);
       if (was.has(id) || x1 - x0 < 1 || y1 - y0 < Math.min(8, r.height * .6)) return;
       const free = x => [.22, .5, .78].map(k => y0 + (y1 - y0) * k).every(y => { const top = document.elementsFromPoint(x, y).find(solid); return !top || e.contains(top) || top.contains(e) || e.parentElement.contains(top) && top.closest("svg,i") || svg && top.closest("svg") === svg; });
@@ -224,7 +226,7 @@ async function openPage(browser, w, h, theme, lang, demo = "ok", profile = "audi
 const HIDE = `html body #stage .frame *:not(#x){color:transparent!important;text-shadow:none!important;caret-color:transparent!important}.frame text{fill:transparent!important}.frame ::placeholder{color:transparent!important}.frame .moreb{visibility:hidden!important}`;
 /** Mide el contraste de lo que se ve, baja, y sigue hasta el final. */
 async function readAll(page, lab) {
-  for (let step = 0; step < 40; step++) {
+  for (let step = 0; step < 120; step++) {
     const boxes = await page.evaluate(first => { const s = document.createElement("style"); s.textContent = "#stage *{pointer-events:auto!important}#stage .title,#stage .drag,#stage .snackw,#stage .moreline,#stage .moreline *,#stage .rail:empty{pointer-events:none!important}"; document.head.append(s); const out = window.textBoxes(first); s.remove(); return out; }, step === 0);
     measured += boxes.length;
     if (boxes.length) {
