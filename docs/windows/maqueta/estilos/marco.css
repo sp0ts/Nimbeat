@@ -97,7 +97,7 @@
 .main.enter > * { animation: enter .22s cubic-bezier(.2,.8,.2,1); }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 .scr { flex: 1; min-height: 0; container: page / inline-size; }
-.scr:focus-visible { outline: none; }
+.scr:focus-visible, .ppanel:focus-visible, .dlg:focus-visible, .wzmain .scroll:focus-visible { outline: none; }
 .main .scr, .main .ylist { scroll-padding: 40px 0 12px; }
 @supports selector(::-webkit-scrollbar) {
   .main .scr, .main .ylist { scrollbar-width: auto; scrollbar-color: auto; }
