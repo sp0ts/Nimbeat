@@ -231,24 +231,29 @@ function fitPanels(root = $("#stage")) {
     if (root.id === "stage" && box.closest(".flyout")) return;   // los que flotan se ajustan al ubicarlos
     box.style.maxHeight = "";
     box.classList.remove("cutoff");
+    box.end = 0;
     if (box.scrollHeight - box.clientHeight > 4) {
-      box.classList.add("cutoff");   // guarda el lugar de la flecha
-      const z = scale(), top = box.getBoundingClientRect().top - box.scrollTop * z, room = box.clientHeight, pieces = [];
+      const own = box.getBoundingClientRect(), z = own.height / box.offsetHeight || 1, top = own.top - box.scrollTop * z, pieces = [];
       const add = r => { if (r.height) pieces.push([(r.top - top) / z, (r.bottom - top) / z]); };
-      box.querySelectorAll(".srow,.opt,.kind,.copy,.banner,.btn,.tabs,.choice,.erow,.pickrow,.field,.out,.theme,.card,summary,li,.check,dl > div").forEach(e => add(e.getBoundingClientRect()));
-      box.querySelectorAll(".glab").forEach(e => { const r = e.getBoundingClientRect(), after = e.nextElementSibling?.getBoundingClientRect(); if (after) add({ height: 1, top: r.top, bottom: after.top + 24 * z }); });   // un título no queda solo al final
+      box.querySelectorAll(".srow,.opt,.kind,.copy,.banner,.btn,.tabs,.choice,.erow,.pickrow,.field,.out,.theme,.card,summary,li,.check,.keys p,dl > div").forEach(e => add(e.getBoundingClientRect()));
       const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), range = document.createRange();
       while (walk.nextNode()) if (walk.currentNode.data.trim()) { range.selectNodeContents(walk.currentNode); [...range.getClientRects()].forEach(add); }
-      const small = pieces.filter(([a, b]) => b - a < room * .6);
-      let end = room;
-      for (let cut; (cut = small.filter(([a, b]) => a < end - 1 && b > end - 1).sort((x, y) => x[0] - y[0])[0]);) end = cut[0];
-      const last = Math.max(0, ...small.map(([, b]) => b).filter(b => b <= end + 1));
-      if (last > room * .45) box.style.maxHeight = Math.min(room, last + 3) + "px";
+      box.end = Math.max(...pieces.map(([, b]) => b));
+      if (box.end > box.clientHeight + 1) {   // si solo sobra margen, no hay nada que avisar
+        box.classList.add("cutoff");   // guarda el lugar de la flecha
+        const room = box.clientHeight;
+        box.querySelectorAll(".glab").forEach(e => { const r = e.getBoundingClientRect(), after = e.nextElementSibling?.getBoundingClientRect(); if (after) pieces.push([(r.top - top) / z, (after.top - top) / z + 24]); });   // un título no queda solo al final
+        const small = pieces.filter(([a, b]) => b - a < room * .6);
+        let end = room;
+        for (let cut; (cut = small.filter(([a, b]) => a < end - 1 && b > end + 1).sort((x, y) => x[0] - y[0])[0]);) end = cut[0];
+        const last = Math.max(0, ...small.map(([, b]) => b).filter(b => b <= end + 1));
+        if (last > room * .45) box.style.maxHeight = Math.min(room, last + 1) + "px";
+      }
     }
     showMore(box);
   });
 }
-const showMore = box => box.classList.toggle("hasmore", box.scrollHeight - box.clientHeight - box.scrollTop > 6);
+const showMore = box => box.classList.toggle("hasmore", (box.end || 0) - box.clientHeight - box.scrollTop > 6);
 
 function notify(m, undo) {
   S.snack = { m, undo };

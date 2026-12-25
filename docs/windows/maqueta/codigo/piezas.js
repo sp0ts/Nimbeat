@@ -8,6 +8,8 @@ function t(key, ...args) {
   const text = pair[S.lang === "en" ? 1 : 0].replace(/\{(\d)\}/g, (_, i) => typeof args[i] === "number" ? num(args[i]) : args[i] ?? "").replace(/(\d) (?=(kHz|Hz|bit|kbps|MB|GB|dB|min|ms|%)(?![\wÀ-ÿ]))/g, "$1\u00a0").replace(/(\S)»/g, "$1\u202f»");   // el número y su unidad van juntos; en Hanken Grotesk, » se monta sobre la última letra sin un espacio fino
   return S.lang === "zz" ? "⟦" + text.replace(/[⟦⟧]/g, "") + "⟧" : text;
 }
+/** Un texto en medio de una frase: solo baja la primera letra, para no tocar «PC» ni «Hi-Res». */
+const lower = text => text.replace(/[A-ZÀ-Ý]/, c => c.toLowerCase());
 /** `count("songs", 3)` usa songs_1 o songs_n. */
 const count = (key, n) => t(key + (n === 1 ? "_1" : "_n"), n);
 

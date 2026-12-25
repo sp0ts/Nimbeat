@@ -72,6 +72,9 @@ function inspect(mode) {
   for (const e of mode === "zz" ? [] : root.querySelectorAll("*")) {
     if (!/auto|scroll/.test(getComputedStyle(e).overflowY) || !visible(e) || e.scrollHeight - e.clientHeight < 5 || e.matches(".scr,.ylist,.you,.nvlist,.picks,#lyrics,.syncl,.cands,textarea,.pnothing") || e.closest(".queue") || e.matches(".lyr .scroll")) continue;
     if (e.matches(".flyout.menu")) { out.push("menú que no cabe: " + short(e)); continue; }
+    const lines = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), span = document.createRange(), floor = e.getBoundingClientRect().bottom; let below = false;
+    while (lines.nextNode()) if (lines.currentNode.data.trim()) { span.selectNodeContents(lines.currentNode); if ([...span.getClientRects()].some(l => l.height && l.bottom > floor + 2)) { below = true; break; } }
+    if (!below) continue;   // lo que sobra es solo margen
     if (!e.matches("[data-more]")) { out.push("panel cortado sin aviso de que hay más: " + short(e)); continue; }
     const r = e.getBoundingClientRect(), arrow = e.nextElementSibling?.querySelector(".moreb");
     if (e.scrollTop + e.clientHeight < e.scrollHeight - 8 && !(arrow && arrow.checkVisibility({ visibilityProperty: true }) && arrow.getBoundingClientRect().height)) out.push("panel cortado sin la flecha de «hay más»: " + short(e));

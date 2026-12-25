@@ -73,7 +73,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Barra de afuera, índice de pantallas, tamaños y nombre en el # | `codigo/maqueta.js` | `const SCREENS`, `const SIZES`, `function drawBar`, `function whereAmI` | 32, 4, 89, 74 |
 | Ventana: barra de título, menú lateral, minirreproductor | `codigo/marco.js` | `const titleBar`, `const sidebar`, `function miniPlayer` | 70, 79, 93 |
 | Navegar, volver (también a Reproduciendo), sacar del historial lo borrado y dibujar | `codigo/marco.js` | `function go(`, `function back(`, `function moveTo(`, `function dropFromHistory(`, `function draw(`, `function paint(` | 20, 34, 40, 51, 128, 106 |
-| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 229, 251 |
+| Paneles que no caben: fila entera y flecha de «hay más» | `codigo/marco.js` | `function fitPanels(`, `const showMore` | 229, 256 |
 | Teclado en listas y cuadrículas | `codigo/marco.js` | `function rove(`, `function nextTile(` | 197, 215 |
 | Inicio, «Ver todo» e historial | `codigo/inicio.js` | `PAGES.inicio`, `PAGES.agregados`, `PAGES.redescubrir`, `PAGES.historial` | 20, 36, 41, 46 |
 | Biblioteca: vistas, filtros, selección y salto por letra | `codigo/biblioteca.js` | `function library(`, `const LIBRARY`, `const selectionBar`, `const jumpRail` | 34, 48, 28, 12 |
@@ -97,15 +97,15 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Bandeja, miniatura, panel multimedia, Explorador y soltar archivos | `codigo/windows.js` | `const SHELL`, `const dropView` | 10, 19 |
 | Menús, paneles que flotan y diálogos de canciones y playlists | `codigo/menus.js` | `FLY["menu-cancion"]`, `function drawFlies(`, `function drawDialog(`, `DIALOG.informacion`, `DIALOG.vincular`, `DIALOG.importar ` | 78, 18, 50, 102, 138, 142 |
 | Calidad de la cola, fijar una copia y orden propio | `codigo/menus.js` | `DIALOG["calidad-cola"]`, `DIALOG["fijar-copia"]`, `const sourceOrder`, `FLY["menu-cola"]` | 128, 133, 125, 72 |
-| Selección que sigue a sus canciones | `codigo/piezas.js` | `function keepSelection(` | 78 |
-| Piezas: tabla de canciones, portada, filas de ajustes, nube | `codigo/piezas.js` | `function songTable(`, `const albumTile`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 103, 121, 55, 60, 128 |
+| Selección que sigue a sus canciones | `codigo/piezas.js` | `function keepSelection(` | 80 |
+| Piezas: tabla de canciones, portada, filas de ajustes, nube | `codigo/piezas.js` | `function songTable(`, `const albumTile`, `const rowSwitch`, `const CHOICES`, `function cloud(` | 105, 123, 57, 62, 130 |
 | Qué hace cada botón, atajos, selección y arrastre | `codigo/acciones.js` | `Object.assign(ACT`, `function keys(`, `function select(`, `const REORDER` | 9, 347, 133, 176 |
 | Conectar una fuente, primer inicio y salir del asistente | `codigo/acciones.js` | `function connectSource(`, `function newSource(`, `function firstRun(` | 101, 94, 120 |
 | Estado, colores de la portada y ruta de señal | `codigo/estado.js` | `const S =`, `function meshes(`, `function signalPath(` | 7, 53, 187 |
 | Todos los textos, en español e inglés | `codigo/textos.js` | `const TX` | 3 |
 | Datos inventados | `codigo/datos.js` | `const ALBUMS`, `const SOURCES`, `const OUTPUTS` | 30, 4, 139 |
 | Íconos y portadas dibujadas | `codigo/iconos.js` | `const ICONS`, `const COVERS` | 2, 65 |
-| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 25, 131, 223, 238, 273 |
+| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 25, 134, 226, 241, 276 |
 
 Los estilos están en `docs/windows/maqueta/estilos/`: `base.css` (colores, letra y piezas), `marco.css`, `pantallas.css`, `reproduciendo.css` y `maqueta.css` (la barra de afuera).
 
