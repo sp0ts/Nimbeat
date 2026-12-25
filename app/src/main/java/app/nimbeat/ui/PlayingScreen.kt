@@ -537,7 +537,7 @@ private fun changedStages(player: Player, path: Player.Path): Set<Int> {
     return path.stages.mapIndexedNotNull { i, s ->
         val changed = when (s.title) {
             // Con la ruta bit-perfect solo queda el DSD intacto: las etapas dicen que no se aplicaron.
-            in PROCESSING_STAGES -> level != Player.Level.PATH_BIT_PERFECT
+            in PROCESSING_STAGES -> s.applied && level != Player.Level.PATH_BIT_PERFECT
             "Motor" -> level == Player.Level.RESAMPLED_NIMBEAT || level == Player.Level.DSD_TO_PCM
             "Volumen" -> level == Player.Level.DIGITAL_VOLUME ||
                 player.volumeControl == Player.VolumeControl.SOFTWARE && player.exclusiveVolume < 1f && level != Player.Level.PATH_BIT_PERFECT ||

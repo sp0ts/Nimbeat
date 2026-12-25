@@ -16,6 +16,7 @@ namespace nimbeat {
 class DsdDecimator {
 public:
     void init(uint32_t dsdRate, uint32_t channels);
+    static uint32_t rateFor(uint32_t dsdRate);   // a qué frecuencia decima
     uint32_t outRate() const { return outRate_; }
     uint32_t bytesPerOutput() const { return bytesPerOut_; }
     // in: un byte por canal y frame, entrelazado (MSB primero en el tiempo). Añade a out muestras estéreo.
@@ -65,7 +66,8 @@ public:
     double ratio() const;   // frames de salida por frame de entrada (DSD: por byte por canal)
     // Frames de salida que todavía están dentro del filtro (lo ya entregado que aún no salió).
     uint64_t pending() const;
-    std::string describe() const;
+    std::string describe() const { return describe(sig_); }
+    static std::string describe(const Signature& sig);   // lo que haría, sin prepararlo
 
 private:
     void resample(const double* in, size_t frames, std::vector<int32_t>& out);

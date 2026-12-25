@@ -167,6 +167,11 @@ void Dsp::reset() {
     rate_ = 0;   // obliga a recalcular con la frecuencia de la salida nueva
 }
 
+DspConfig Dsp::config() {
+    std::lock_guard<std::mutex> g(mu_);
+    return pending_;
+}
+
 bool Dsp::update(uint32_t rate) {
     const uint64_t v = version_.load(std::memory_order_acquire);
     if (rate != rate_) {

@@ -47,6 +47,9 @@ class PlayerSignalTest {
         }
         val profile = JSONObject().put("output", "EXCLUSIVE").put("volumeMode", "DAC").put("dsdPref", "AUTO").put("volume", 1.0)
         context.getSharedPreferences("player", Context.MODE_PRIVATE).edit().putString("profile:usb:2972:0001", profile.toString()).commit()
+    }
+
+    private fun play() {
         player = Player(context)
         player.setQueue(tracks)
         until("música") { Bench.sounding && player.live?.line?.isNotEmpty() == true }
@@ -71,6 +74,7 @@ class PlayerSignalTest {
 
     /** D-289: una canción que terminó no avisa nada; una que se cortó, sí, una vez, y la música sigue con la próxima. */
     @Test fun anInterruptedReadIsNotTheEndOfTheSong() {
+        play()
         until("la siguiente") { Bench.next == 1 }
         Bench.track = 1; Bench.next = 2
         until("la pista 2") { player.index == 1 }
@@ -94,16 +98,75 @@ class PlayerSignalTest {
 
     /** D-290: el aviso de saturación es de la canción que se oye; el total de la sesión queda en el informe. */
     @Test fun clippingBelongsToTheSongBeingHeard() {
+        play()
         player.changeReplayGain(Player.RgMode.TRACK, 0.0, false)
         until("la siguiente") { Bench.next == 1 }
         val clipped = { n: Int -> context.getString(R.string.pl_proc_clipped, n) }
-        Bench.engine = ""","clips":120,"heard":{"trackId":0,"clips":120}"""
+        Bench.engine = ""","clips":120,"heard":{"trackId":0,"clips":120,"gainDb":6}"""
         until("los recortes") { player.clips == 120L }
         assertTrue(player.path!!.note!!, player.path!!.note!!.endsWith(clipped(120)))
         Bench.track = 1; Bench.next = 2
-        Bench.engine = ""","clips":120,"heard":{"trackId":1,"clips":0}"""
+        Bench.engine = ""","clips":120,"heard":{"trackId":1,"clips":0,"gainDb":2}"""
         until("la pista 2") { player.index == 1 && player.clips == 0L }
         assertTrue(player.path!!.note!!, !player.path!!.note!!.contains("120"))
         assertTrue(player.live!!.line, player.live!!.line.contains("recortes 0 en esta pista, 120 desde que se abrió la salida"))
+    }
+
+    private val resampled = """"sourceRate":44100,"sourceBits":16,"sentRate":96000,"sentBits":24,"conversion":"resample","conversionText":"convertidor de prueba","gainDb":0,"processing":["conversion"]"""
+    private val intact = """"sourceRate":96000,"sourceBits":24,"sentRate":96000,"sentBits":24,"conversion":"none","conversionText":"","gainDb":0,"processing":[]"""
+
+    /**
+     * D-291: la etiqueta es de la canción que se oye. El motor ya decodifica la siguiente (que no se convierte), pero
+     * mientras se oiga la remuestreada no dice bit-perfect. Y se arma con los datos: el texto de la conversión da igual.
+     */
+    @Test fun theLabelFollowsTheSongBeingHeard() {
+        Bench.wire = ""","signal":{$resampled}"""
+        Bench.usb = """{"confirmedRate":96000,"bits":24,"mode":"PCM"}"""
+        play()
+        assertEquals(Player.Level.RESAMPLED_NIMBEAT, player.path!!.level)
+        assertEquals(Player.Evidence.CONFIRMED, player.path!!.evidence)
+        Bench.next = 1
+        Bench.engine = ""","conversion":"","heard":{"trackId":0,$resampled}"""   // "conversion": lo que hace el decodificador
+        polls()
+        assertEquals(Player.Level.RESAMPLED_NIMBEAT, player.path!!.level)
+        assertTrue(player.path!!.stages.any { it.title == "Motor" && it.detail.contains("convertidor de prueba") })
+        Bench.track = 1; Bench.next = 2
+        Bench.engine = ""","heard":{"trackId":1,$intact}"""
+        until("la pista 2, bit-perfect") { player.index == 1 && player.path!!.level == Player.Level.PATH_BIT_PERFECT }
+        Bench.track = 2; Bench.next = -1
+        Bench.engine = ""","heard":{"trackId":2,$resampled}"""
+        until("la pista 3, remuestreada") { player.index == 2 && player.path!!.level == Player.Level.RESAMPLED_NIMBEAT }
+    }
+
+    /** Un DAC que no dice su frecuencia no es un fallo; uno que dice otra, sí. */
+    @Test fun anUnconfirmedRateIsNotAFault() {
+        Bench.wire = ""","signal":{$intact}"""
+        play()
+        assertEquals(Player.Level.PATH_BIT_PERFECT, player.path!!.level)
+        assertEquals(Player.Evidence.COMPATIBLE, player.path!!.evidence)
+        assertTrue(player.path!!.stages.last().detail.endsWith(context.getString(R.string.pl_dac_silent)))
+        assertTrue(player.report().contains("el DAC no informa la suya"))
+        Bench.usb = """{"confirmedRate":48000,"bits":24,"mode":"PCM"}"""
+        player.playIndex(0, 1.0)
+        until("la salida otra vez") { player.path?.level == Player.Level.RATE_MISMATCH }
+        assertEquals(null, player.path!!.evidence)
+    }
+
+    /** ReplayGain encendido, en una canción a la que no le cambia nada: la ruta sigue bit-perfect y la etapa lo cuenta. */
+    @Test fun replayGainThatChangesNothing() {
+        Bench.wire = ""","signal":{$intact}"""
+        play()
+        player.changeReplayGain(Player.RgMode.TRACK, 0.0, true)
+        assertEquals(Player.Level.PATH_BIT_PERFECT, player.path!!.level)
+        assertEquals(false, player.path!!.stages.single { it.title == "ReplayGain" }.applied)
+        player.changeReplayGain(Player.RgMode.TRACK, -6.0, true)
+        assertEquals(Player.Level.PROCESSED, player.path!!.level)
+        Bench.engine = ""","heard":{"trackId":0,${intact.replace("\"gainDb\":0", "\"gainDb\":-6")}}"""
+        polls()
+        assertEquals(Player.Level.PROCESSED, player.path!!.level)
+        assertTrue(player.path!!.stages.single { it.title == "ReplayGain" }.applied)
+        // Apagarlo se nota en el acto, sin esperar al motor.
+        player.changeReplayGain(Player.RgMode.OFF)
+        assertEquals(Player.Level.PATH_BIT_PERFECT, player.path!!.level)
     }
 }

@@ -206,14 +206,42 @@ bool Engine::setupConverter(const SourceFormat& s) {
             else { conv_.reset(); LOGE("%s", e.c_str()); }
         }
     }
-    std::lock_guard<std::mutex> g(descMu_);
-    convDesc_ = conv_ ? conv_->describe() : "";
     return ok;
 }
 
+std::string Engine::describe(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    return w.resampled || w.dsdToPcm ? Converter::describe({w.dsdToPcm, s.sampleRate, w.sampleRate}) : "";
+}
+
 std::string Engine::conversion() const {
-    std::lock_guard<std::mutex> g(descMu_);
-    return convDesc_;
+    std::lock_guard<std::mutex> g(mu_);
+    return segments_.empty() ? "" : describe(segments_.back().source);
+}
+
+std::string Engine::signalJson(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    const bool pcm = !w.dop && !w.nativeDsd, converted = w.resampled || w.dsdToPcm;
+    const double gain = replayGain(s);
+    Json j;
+    j.begin().boolean("dsd", s.kind == StreamKind::Dsd).num("sourceRate", s.sampleRate).num("sourceBits", s.bitsPerSample)
+        .num("sentRate", wire_.sampleRate).num("sentBits", wire_.validBits).str("carrier", w.nativeDsd ? "dsd" : w.dop ? "dop" : "pcm")
+        .str("conversion", w.dsdToPcm ? "dsd" : w.resampled ? "resample" : "none").str("conversionText", describe(s))
+        .num("gainDb", 20 * std::log10(gain)).beginArray("processing");
+    if (converted) j.itemStr("conversion");
+    if (gain != 1.0) j.itemStr("replayGain");
+    if (pcm) {   // el DSD tal cual no pasa por aquí
+        const DspConfig c = dsp_.config();
+        DspConfig eq = c;
+        eq.crossfeed = 0;
+        eq.balance = 0;
+        if (eq.active()) j.itemStr("equalizer");
+        if (c.crossfeed > 0) j.itemStr("crossfeed");
+        if (c.balance != 0) j.itemStr("balance");
+        if (volTarget_.load() != 1.0) j.itemStr("volume");
+    }
+    j.endArray().end();
+    return j.text();
 }
 
 std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDecoding) {
@@ -794,7 +822,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
     double position = 0, duration = 0;
     bool hasNext = false;
     int nextId = -1;
-    std::string interrupted, heard;
+    std::string interrupted, heard, conversion;
     if (ring_) {
         const Segment* cut = nullptr;
         const int64_t played = std::max<int64_t>(0, (int64_t)(ring_->readCount() / ch) - std::max<int64_t>(0, latencyFrames));
@@ -806,10 +834,9 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
             const double rate = std::max(1u, wire_.sampleRate);
             position = std::min<double>(at, seg->total) / rate;
             duration = (double)seg->total / rate;
-            Json h;
-            h.begin().num("trackId", seg->trackId).num("gainDb", 20 * std::log10(replayGain(seg->source)))
-                .num("clips", (unsigned long long)seg->clips.load()).end();
-            heard = h.text();
+            heard = signalJson(seg->source);
+            heard.insert(1, "\"trackId\":" + std::to_string(seg->trackId) + ",\"clips\":" + std::to_string(seg->clips.load()) + ",");
+            conversion = describe(seg->source);
         }
         for (const auto& s : segments_) if (s.cut != Cut::None && (ended || (int64_t)s.failedAt <= played)) cut = &s;
         if (cut) {
@@ -829,10 +856,10 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
         .num("trackId", trackId).num("position", position).num("duration", duration)
         .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
-        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
+        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
         .num("clips", (unsigned long long)clips_.load());   // desde que se abrió la salida
-    if (!heard.empty()) j.raw("heard", heard);           // la pista que se oye ahora
+    if (!heard.empty()) j.raw("heard", heard);           // la pista que se oye ahora (ver signalJson)
     const std::string an = analysisJson(trackId);
     if (!an.empty()) j.raw("analysis", an);
     if (!interrupted.empty()) j.raw("interrupted", interrupted);   // el último corte que ya se oyó (D-289)

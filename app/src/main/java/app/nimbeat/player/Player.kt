@@ -186,9 +186,32 @@ class Player(private val context: Context) {
         val rgTrack: Double? = null, val rgAlbum: Double? = null, val rgTrackPeak: Double? = null, val rgAlbumPeak: Double? = null,
     )
 
-    data class Stage(val title: String, val detail: String)
+    /** [applied]: false si la etapa está encendida pero a esta canción no le cambia nada (ReplayGain a 0 dB). */
+    data class Stage(val title: String, val detail: String, val applied: Boolean = true)
 
-    data class Path(val level: Level?, val note: String?, val stages: List<Stage>)
+    /**
+     * Qué se sabe de la frecuencia que llega al DAC (D-291). [COMPATIBLE]: Nimbeat la envía tal cual, pero el DAC no dice a
+     * cuál trabaja; no es señal de un fallo. [REQUESTED]: se le pidió a Android. [CONFIRMED]: el DAC la confirmó.
+     */
+    enum class Evidence { COMPATIBLE, REQUESTED, CONFIRMED }
+
+    data class Path(val level: Level?, val note: String?, val stages: List<Stage>, val evidence: Evidence? = null)
+
+    /** Lo que el motor le hace a la canción que se oye (D-291), con datos: [Path] se arma con esto y no con sus textos. */
+    data class Signal(
+        val conversion: Conversion, val conversionText: String, val sourceRate: Int, val sourceBits: Int,
+        val sentRate: Int, val sentBits: Int, val gainDb: Double, val processing: Set<String>,
+    ) {
+        enum class Conversion { NONE, RESAMPLE, DSD_TO_PCM }
+
+        companion object {
+            fun of(j: JSONObject): Signal = Signal(
+                when (j.optString("conversion")) { "resample" -> Conversion.RESAMPLE; "dsd" -> Conversion.DSD_TO_PCM; else -> Conversion.NONE },
+                j.optString("conversionText"), j.optInt("sourceRate"), j.optInt("sourceBits"), j.optInt("sentRate"), j.optInt("sentBits"),
+                j.optDouble("gainDb", 0.0), j.optJSONArray("processing")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
+            )
+        }
+    }
 
     data class Live(val position: Double, val duration: Double, val underruns: Long, val xruns: Int, val line: String)
 
@@ -318,7 +341,7 @@ class Player(private val context: Context) {
         }
     })
     private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
-    private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
+    private var signal: Signal? = null   // de la canción que se oye: cambia con ella, aunque vaya encadenada (D-291)
     private val formats = HashMap<Int, Source>()
     private var usbReport: JSONObject? = null
         set(v) {
@@ -904,6 +927,7 @@ class Player(private val context: Context) {
                 index = i
                 decoderAt = i
                 source = src
+                signal = signalOf(r)
                 path = buildPath(src)
                 nextQueuedFor = -1
                 gaplessNext = null
@@ -1478,7 +1502,7 @@ class Player(private val context: Context) {
             directNote = null
             add("Salida · Quad DAC directo", "Cable: ${w.toString(2)}\nDirecta: ${r.toString(2)}")
             lastWire = w; lastUsb = null; lastAaudio = r; lastMix = null
-            conversion = w.optString("conversion")
+            signal = signalOf(w)
             directNow = true
             began(Output.SYSTEM, w)
             path = buildPath(src)
@@ -1652,7 +1676,7 @@ class Player(private val context: Context) {
         }
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
-        conversion = w.optString("conversion")
+        signal = signalOf(w)
         began(Output.EXCLUSIVE, w)
         path = buildPath(src)
         return true
@@ -1672,7 +1696,7 @@ class Player(private val context: Context) {
         }
         val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
         val w = prepared ?: prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
-        conversion = w.optString("conversion")
+        signal = signalOf(w)
         val rate = w.getInt("sampleRate")
         var outcome: AndroidMixer.Outcome? = null
         var deviceId = 0
@@ -1703,6 +1727,8 @@ class Player(private val context: Context) {
         volumeNote()
         return true
     }
+
+    private fun signalOf(info: JSONObject): Signal? = info.optJSONObject("signal")?.let(Signal::of)
 
     private suspend fun prepare(mode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): JSONObject? {
         val w = withContext(Dispatchers.IO) { JSONObject(engine.prepare(mode, rates, dsdToPcm)) }
@@ -2084,20 +2110,21 @@ class Player(private val context: Context) {
             // Pista que suena según la salida (D-11): puede cambiar sin reabrir nada (gapless).
             val playingTrack = e.optInt("trackId", index)
             if (jumpTarget >= 0 && playingTrack == jumpTarget) jumpTarget = -1
+            // Lo que se muestra es de la canción que se oye, no de la que el motor ya está preparando (D-291).
+            val now = e.optJSONObject("heard")?.let(Signal::of)
+            var changed = jumpTarget < 0 && now != null && now != signal
+            if (changed) signal = now
             if (jumpTarget < 0 && playingTrack != index && playingTrack in queue.indices) {
                 add("Gapless → pista ${playingTrack + 1}", queue[playingTrack].name)
                 index = playingTrack
-                formats[playingTrack]?.let { source = it; path = buildPath(it) }
+                formats[playingTrack]?.let { source = it }
+                changed = true
                 loadMeta(playingTrack)
             }
+            if (changed) refreshPath()
             e.optJSONObject("interrupted")?.let { onInterrupted(it) }
             e.optJSONObject("analysis")?.let { onAnalysis(playingTrack, it) }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
-            val conv = e.optString("conversion")
-            if (conv != conversion) {   // una pista encadenada usa otra conversión
-                conversion = conv
-                source?.let { path = buildPath(it) }
-            }
             if (volumeControl == VolumeControl.ANDROID) {
                 val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val before = androidVolume
@@ -2168,8 +2195,9 @@ class Player(private val context: Context) {
         })
         val wRate = w.getInt("sampleRate")
         val wBits = w.getInt("validBits")
-        val resampled = conversion.contains("soxr") && !src.dsd && src.sampleRate != wRate
-        val dsdPcm = src.dsd && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+        val conversion = signal?.conversionText.orEmpty()
+        val resampled = signal?.conversion == Signal.Conversion.RESAMPLE
+        val dsdPcm = signal?.conversion == Signal.Conversion.DSD_TO_PCM
         stages += Stage("Motor", when {
             w.optBoolean("dop") -> str(R.string.pl_dop_wire, khz(wRate))
             w.optBoolean("nativeDsd") -> str(R.string.pl_native_dsd_wire, khz(wRate))
@@ -2180,7 +2208,7 @@ class Player(private val context: Context) {
         })
         val pcmWire = !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
         stages += processingStages(src, pcmWire)
-        val processed = pcmWire && (dsp.active || rgMode != RgMode.OFF)
+        val processed = pcmWire && (dsp.active || gainOf(src) != 0.0)
         val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
@@ -2189,11 +2217,13 @@ class Player(private val context: Context) {
         }
         val level: Level
         var note: String? = null
+        var evidence: Evidence? = null
         val usbStats = lastUsb
         if (usbStats != null) {
             val confirmed = usbStats.optInt("confirmedRate")
             stages += Stage("Salida", str(R.string.pl_usb_direct, dacName.orEmpty(), usbStats.optString("mode"), usbStats.optInt("bits")) +
-                (if (confirmed > 0) str(R.string.pl_dac_confirmed, khz(confirmed)) else ""))
+                (if (confirmed > 0) str(R.string.pl_dac_confirmed, khz(confirmed)) else str(R.string.pl_dac_silent)))
+            evidence = if (confirmed == 0) Evidence.COMPATIBLE else if (confirmed == wRate) Evidence.CONFIRMED else null
             level = when {
                 confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
                 usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
@@ -2222,6 +2252,7 @@ class Player(private val context: Context) {
                     stages += Stage("Volumen", str(R.string.pl_android_vol_low, it))
                 }
                 stages += Stage("Salida", str(R.string.pl_usb_via_android, khz(actual), fmt))
+                if (mix.result == AndroidMixer.Result.BIT_PERFECT || mix.result == AndroidMixer.Result.NO_RESAMPLING) evidence = Evidence.REQUESTED
                 level = when {
                     mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
                     dsdPcm -> Level.DSD_TO_PCM
@@ -2260,8 +2291,8 @@ class Player(private val context: Context) {
                     else str(R.string.pl_android_mixes)
             }
         }
-        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages)
-        return Path(level, note, stages)
+        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages, evidence)
+        return Path(level, note, stages, evidence)
     }
 
     private fun usbStatsBits(): Int = (lastUsb?.optInt("bits") ?: 24).coerceIn(16, 24)
@@ -2706,6 +2737,7 @@ class Player(private val context: Context) {
 
     private fun pushRg() {
         if (engineUsed) engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        signal = signal?.copy(gainDb = source?.let(::replayGainFor)?.first ?: 0.0)   // el motor lo confirma enseguida
         if (target != null) publisher.update(processing())
         refreshPath()
     }
@@ -2726,12 +2758,15 @@ class Player(private val context: Context) {
         return 20 * kotlin.math.log10(lin) to (from + if (limited) ", limitada por el pico" else "")
     }
 
+    /** Los dB que ReplayGain le cambia a [src], según el motor. */
+    private fun gainOf(src: Source): Double = signal?.gainDb ?: replayGainFor(src)?.first ?: 0.0
+
     /** Etapas de la ruta de señal para el procesado (D-64: todo esto quita el bit-perfect). */
     private fun processingStages(src: Source, pcm: Boolean): List<Stage> {
         val out = mutableListOf<Stage>()
         if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) str(R.string.pl_not_dsd_dop) else
             replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) str(R.string.pl_album_lc) else str(R.string.pl_song_lc)})" else "") +
-                ": ${Eq.db(db)}, $from" })
+                ": ${Eq.db(db)}, $from" }, applied = pcm && (target != null || gainOf(src) != 0.0))
         if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) str(R.string.pl_eq_not_dsd) else
             str(R.string.pl_eq_stage, Eq.label(dsp.preset.name), dsp.preset.bands.size, Eq.db(dsp.preset.preampDb)) +
                 (if (dsp.preset.autoPreamp) str(R.string.pl_auto_paren) else "") + str(R.string.pl_double_precision))
@@ -2743,7 +2778,7 @@ class Player(private val context: Context) {
     private fun processedNote(): String {
         val what = listOfNotNull(
             str(R.string.pl_proc_eq).takeIf { dsp.eqActive }, str(R.string.pl_proc_crossfeed).takeIf { dsp.crossfeed > 0 },
-            str(R.string.pl_proc_balance).takeIf { dsp.balance != 0.0 }, "ReplayGain".takeIf { rgMode != RgMode.OFF },
+            str(R.string.pl_proc_balance).takeIf { dsp.balance != 0.0 }, "ReplayGain".takeIf { rgMode != RgMode.OFF && (target != null || source?.let(::gainOf) != 0.0) },
         )
         val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + str(R.string.pl_and) + what.last() else what.firstOrNull() ?: str(R.string.pl_proc_generic)
         return str(if (what.size > 1) R.string.pl_proc_note_many else R.string.pl_proc_note_one, list.replaceFirstChar { it.uppercase() }) +
@@ -2880,6 +2915,11 @@ class Player(private val context: Context) {
         if (suspended) appendLine((if (parked) "En pausa tras cambiar de salida" else "Salida cerrada por pausa larga") + " (se reanuda en ${time(resumeAt)})")
         path?.let { p ->
             appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
+            p.evidence?.let { appendLine("  Frecuencia: " + when (it) {
+                Evidence.CONFIRMED -> "confirmada por el DAC"
+                Evidence.REQUESTED -> "solicitada a Android, sin confirmar"
+                Evidence.COMPATIBLE -> "enviada tal cual; el DAC no informa la suya"
+            }) }
             p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
         }
         live?.let { appendLine("En vivo: ${liveSummary()}") }

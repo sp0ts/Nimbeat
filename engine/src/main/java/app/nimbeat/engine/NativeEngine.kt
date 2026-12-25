@@ -20,13 +20,15 @@ class NativeEngine : AutoCloseable {
     fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String = nativeReplaceNext(handle, fd, trackId, ifDecoding)
     /** Tras terminar en un cambio de formato: la siguiente pasa a ser la actual. Después: prepare + salida. */
     fun advance(): String = nativeAdvance(handle)
-    /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless"); si no, "restart". */
+    /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless", con "signal": ver [prepare]); si no, "restart". */
     fun jump(fd: Int, trackId: Int): String = nativeJump(handle, fd, trackId)
     fun seek(trackId: Int, seconds: Double): Boolean = nativeSeek(handle, trackId, seconds)
     fun setPaused(paused: Boolean) = nativeSetPaused(handle, paused)
     /**
      * Arranca el decodificador para la salida que se va a abrir. [rates]: frecuencias que acepta (vacío = cualquiera;
-     * si la del archivo no está, el motor remuestrea con soxr). [dsdToPcm]: el DSD se convierte a PCM.
+     * si la del archivo no está, el motor remuestrea con soxr). [dsdToPcm]: el DSD se convierte a PCM. El JSON trae el
+     * formato de cable y "signal": qué le hace el motor a esta pista (frecuencias, bits, conversión, ganancia y motivos;
+     * los campos están en `Engine::signalJson`). [stats] trae lo mismo, en "heard", de la pista que se oye (D-291).
      */
     fun prepare(dsdMode: DsdMode, rates: IntArray = IntArray(0), dsdToPcm: Boolean = false): String =
         nativePrepare(handle, dsdMode.code, rates, dsdToPcm)

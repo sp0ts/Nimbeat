@@ -1272,7 +1272,7 @@
     <string name="level_digital_volume">Digital volume with dither</string>
     <string name="level_resampled_nimbeat">Resampled by Nimbeat</string>
     <string name="level_dsd_to_pcm">DSD converted to PCM</string>
-    <string name="level_rate_mismatch">The DAC didn\'t confirm the rate</string>
+    <string name="level_rate_mismatch">The DAC runs at a different rate</string>
     <string name="level_clock_invalid">The DAC clock didn\'t lock</string>
     <string name="level_mixed">Mixed by Android</string>
     <string name="level_direct">Direct to the Quad DAC</string>
@@ -1630,6 +1630,7 @@
     <string name="pl_tpdf">\u0020TPDF at %1$d bit</string>
     <string name="pl_usb_direct">Direct USB to %1$s · %2$s · %3$d bit</string>
     <string name="pl_dac_confirmed">\u0020· the DAC confirmed %1$s</string>
+    <string name="pl_dac_silent">\u0020· the DAC doesn\'t report its rate (that isn\'t a fault)</string>
     <string name="pl_dac_no_rate">The DAC doesn\'t advertise %1$s: Nimbeat resamples with soxr at very high quality.</string>
     <string name="pl_mixer_x">Mixer %1$s</string>
     <string name="pl_android_vol_low">Android at %1$d%%: for the best quality, raise it to 100%% and control the volume on the DAC.</string>

@@ -44,6 +44,7 @@ public:
     Dsp();
     // Cualquier hilo. Entra en el próximo bloque del consumidor, con fundido.
     void set(const DspConfig& c);
+    DspConfig config();   // la última que se pidió
     // Consumidor, antes de cada bloque: toma la configuración nueva (si la hay) para `rate` Hz y dice si hay que
     // pasar la señal por process() (algo activo, o fundiendo hacia apagado).
     bool update(uint32_t rate);

@@ -2217,6 +2217,88 @@ static void testChangesWhilePlaying() {
     printf("  Saltos, ganancias, cola e informes mientras suena: %d pistas encadenadas, %.0f s de audio\n", next, (double)music / rate);
 }
 
+// ---------------------------------------------------------------- D-291: la etiqueta es de la pista que se oye
+
+// 44,1 → 48 → 44,1 con la salida fija a 48 kHz, 100 ms de retraso en la salida y las siguientes ya decodificadas: lo que
+// se informa cambia en el cuadro exacto en que se empieza a oír la otra pista.
+static void testHeardSignal() {
+    const OutputCaps caps{{48000}, false};
+    const std::string a = makeFlacMeta("hs_a", sine(22050, 44100, 1000, 0.3, 16), 44100, 16, "-metadata REPLAYGAIN_TRACK_GAIN='-4 dB'");
+    const std::string b = makeFlac("hs_b", refSignal(24000, 2, 24, 48000), 48000, 24);
+    const std::string c = makeFlac("hs_c", sine(22050, 44100, 1000, 0.3, 24), 44100, 24);
+    Engine e;
+    e.setReplayGain(1, 0, true);
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 0);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, caps, err));
+    CHECK(has(e.setNext(decoderFor(b), 1), "\"gapless\":true"));
+    auto decoding = [&](int track) {
+        for (int i = 0; i < 2000 && statNum(stats(e), "decoderTrack") != track; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return statNum(stats(e), "decoderTrack") == track;
+    };
+    // Precarga: con la 1 sin empezar a sonar, el decodificador ya va por la 3.
+    CHECK(decoding(1));
+    printf("  Precarga: se oye la pista %.0f, se decodifica la %.0f, no sonó nada (%.0f cuadros) y la conversión informada es \"%s\"\n",
+           statNum(stats(e), "trackId"), statNum(stats(e), "decoderTrack"), statNum(stats(e), "framesReal"),
+           has(stats(e), "\"conversion\":\"soxr") ? "soxr…" : "");
+    CHECK(has(stats(e), "\"conversion\":\"soxr"));
+    CHECK(has(e.setNext(decoderFor(c), 2), "\"gapless\":true"));
+    CHECK(decoding(2));
+
+    struct Want { int rate, bits; const char* conversion; const char* processing; };
+    const Want want[] = {{44100, 16, "resample", "[\"conversion\",\"replayGain\"]"}, {48000, 24, "none", "[]"},
+                         {44100, 24, "resample", "[\"conversion\"]"}};
+    const int64_t latency = 4800;
+    const size_t step = 480, frames = 24000;   // cada pista dura medio segundo a 48 kHz
+    std::vector<int32_t> buf(step * 2);
+    int64_t pulled = 0, changes = 0;
+    int before = -1;
+    for (int i = 0; i < 400 && pulled < (int64_t)(3 * frames); ++i) {
+        const int64_t heard = std::max<int64_t>(0, pulled - latency);
+        const int track = (int)std::min<int64_t>(2, heard / (int64_t)frames);
+        const std::string st = e.statsJson(latency);
+        const size_t p = st.find("\"heard\":{");
+        const std::string h = p == std::string::npos ? st : st.substr(p, st.find('}', p) - p);
+        const Want& w = want[track];
+        const bool ok = statNum(h, "trackId") == track && statNum(h, "sourceRate") == w.rate && statNum(h, "sourceBits") == w.bits &&
+            statNum(h, "sentRate") == 48000 && has(h, (std::string("\"conversion\":\"") + w.conversion + "\"").c_str()) &&
+            has(h, (std::string("\"processing\":") + w.processing).c_str()) && fabs(statNum(h, "gainDb") - (track == 0 ? -4 : 0)) < 1e-9 &&
+            has(st, "\"conversion\":\"soxr") == (w.rate == 44100);
+        if (!ok) { fprintf(stderr, "Cuadro %lld (se oye la pista %d): %s\n", (long long)heard, track, st.c_str()); failures++; break; }
+        changes += track != before;
+        before = track;
+        pulled += (int64_t)e.pull(buf.data(), step);
+    }
+    CHECK(changes == 3);
+    printf("  44,1 → 48 → 44,1 con salida a 48 kHz, 100 ms de retraso y precarga: el estado cambia con la pista que se oye (%lld veces)\n", (long long)changes);
+
+    // Lo mismo se sabe de una pista antes de que suene, y del procesado de ahora.
+    const std::string next = e.signalJson(decoderFor(a)->format());
+    CHECK(has(next, "\"conversion\":\"resample\"") && has(next, "\"conversionText\":\"soxr muy alta calidad 44,1 kHz → 48 kHz\""));
+    DspConfig eq = eqOf({{EqType::Peak, 1000, 3, 1}}, -3);
+    eq.crossfeed = 1;
+    eq.balance = 0.2;
+    e.setDsp(eq);
+    e.setVolume(0.5);
+    CHECK(has(stats(e), "\"processing\":[\"conversion\",\"equalizer\",\"crossfeed\",\"balance\",\"volume\"]"));
+    // DSD: tal cual no se procesa, aunque haya ecualizador; convertido, sí.
+    int dsf = makeDsf(4096 * 20);
+    for (bool toPcm : {false, true}) {
+        Engine d;
+        d.setDsp(eq);
+        d.setReplayGain(1, -6, true);
+        d.openFile(dsf, 5);
+        CHECK(d.prepare(DsdMode::DoP, OutputCaps{{}, toPcm}, err));
+        const std::string st = stats(d);
+        CHECK(has(st, toPcm ? "\"carrier\":\"pcm\"" : "\"carrier\":\"dop\"") && has(st, toPcm ? "\"conversion\":\"dsd\"" : "\"conversion\":\"none\""));
+        CHECK(has(st, toPcm ? "\"processing\":[\"conversion\",\"replayGain\",\"equalizer\",\"crossfeed\",\"balance\"]" : "\"processing\":[]"));
+        CHECK(statNum(st, "sourceRate") == 2822400 && statNum(st, "sentRate") == (toPcm ? 88200 : 176400));
+    }
+    close(dsf);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -2257,6 +2339,7 @@ int main() {
     testHeadroom();
     testGainPerTrack();
     testChangesWhilePlaying();
+    testHeardSignal();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

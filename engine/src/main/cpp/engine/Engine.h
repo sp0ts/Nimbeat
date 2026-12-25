@@ -74,8 +74,13 @@ public:
     void setReplayGain(int mode, double untaggedDb, bool preventClip);
     // Bits que realmente llegan al DAC (para el dither). Lo fija la salida al arrancar.
     void setOutputBits(uint32_t bits) { outBits_ = bits; }
-    // Descripción de la conversión activa ("" si no hay).
+    // Descripción de la conversión de la pista que se decodifica ("" si no hay). La de la que se oye: "heard" en statsJson.
     std::string conversion() const;
+    // Qué le pasa a una pista en el cable abierto (D-291), con datos y no con textos:
+    // {"dsd", "sourceRate", "sourceBits", "sentRate", "sentBits", "carrier":"pcm"|"dop"|"dsd", "conversion":"none"|"resample"|"dsd",
+    //  "conversionText", "gainDb", "processing":["conversion","replayGain","equalizer","crossfeed","balance","volume"]}.
+    // "processing" son los motivos por los que las muestras salen distintas; vacío: salen tal cual.
+    std::string signalJson(const SourceFormat& s) const;
 
     const SourceFormat& source() const { return src_; }
     const WireFormat& wire() const { return wire_; }
@@ -132,6 +137,7 @@ private:
     // Consumidor
     Segment* enter(uint64_t frame, uint64_t& end);              // el segmento de ese frame, y dónde empieza el siguiente
     void process(int32_t* out, size_t frames, uint64_t at);
+    std::string describe(const SourceFormat& s) const;          // la conversión que necesita esa pista ("" si ninguna)
     double replayGain(const SourceFormat& s) const;             // ganancia lineal de esa pista con los ajustes de ahora
     uint64_t wireFrames(const SourceFormat& s, uint64_t srcUnits) const;
     uint64_t sourceUnits(const SourceFormat& s, double seconds) const;
@@ -145,8 +151,6 @@ private:
     OutputCaps caps_;
     std::unique_ptr<Converter> conv_;      // del hilo decodificador
     bool eofWait_ = false;                 // del hilo decodificador: fin de pista convertida, esperando la siguiente
-    mutable std::mutex descMu_;
-    std::string convDesc_;
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo
 
     mutable std::mutex mu_;                // protege next_, cmd_ y segments_
@@ -178,7 +182,7 @@ private:
     double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
     uint32_t gainLeft_ = 0;
     uint64_t rng_ = 0x9E3779B97F4A7C15ull;
-    Dsp dsp_;
+    mutable Dsp dsp_;
     std::vector<double> dbuf_;                // un bloque de Dsp::kBlock, reservado en prepare()
     std::atomic<uint64_t> clips_{0};          // desde que se abrió la salida
 

@@ -8,23 +8,24 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-104 |
+| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-106 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 54-59 |
 | Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
 | FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 32-363 |
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-88, 91-122 |
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 284-294 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 349-354 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 377-382 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 23-51, 120-163 |
-| Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 117-138, 91-109 |
-| Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 203-220, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 733-738, 741-751 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 638, 660-731 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 315-328, 641-655 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 585-636 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 219-235, 339-347 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 277-292 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 789-841 |
+| Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
+| Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 761-766, 769-779 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 666, 688-759 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 343-356, 669-683 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 613-664 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 247-263, 367-375 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 305-320 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 222-245 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 817-868 |
 
 ## Salidas
 
@@ -69,6 +70,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`.
 - El hilo que entrega audio no puede esperar ni pedir memoria: un corte ahí se oye.
 - Los datos de cada pista (de dónde viene, su ganancia, sus recortes) van en su `Segment` de la cola. Lo que se informa sale del segmento que se oye, no de lo que lee el decodificador.
-- Las etapas y los avisos salen del motor en español y las pantallas los reconocen por el texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).
+- La app arma la ruta con los campos de `signalJson` («signal» al preparar o saltar, «heard» en los informes). Un dato nuevo va ahí y en `Player.Signal`, no en un texto.
+- Las etapas las nombra `Player.buildPath` en español y las pantallas las reconocen por ese texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).
 - Un decodificador que se queda sin audio dice por qué con `Decoder::cut` (D-289): un formato nuevo tiene que distinguir el final de un error de lectura.
 - **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.

@@ -103,10 +103,11 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeJump(JNIEnv
     std::string e;
     auto dec = openDecoder(fd, e);
     if (!dec) return S(env, err(e));
-    std::string j = Engine::formatJson(dec->format());
+    const SourceFormat fmt = dec->format();
+    std::string j = Engine::formatJson(fmt);
     std::lock_guard<std::mutex> g(x->lock);
     const bool ok = x->engine.jump(dec, trackId);
-    j.insert(j.size() - 1, ok ? ",\"gapless\":true" : ",\"restart\":true");
+    j.insert(j.size() - 1, ok ? ",\"gapless\":true,\"signal\":" + x->engine.signalJson(fmt) : ",\"restart\":true");
     return S(env, j);
 }
 
@@ -139,7 +140,8 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNI
     Json j;
     j.begin().num("sampleRate", w.sampleRate).num("channels", w.channels).num("validBits", w.validBits)
         .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).boolean("resampled", w.resampled)
-        .boolean("dsdToPcm", w.dsdToPcm).num("sourceRate", w.sourceRate).str("conversion", x->engine.conversion()).end();
+        .boolean("dsdToPcm", w.dsdToPcm).num("sourceRate", w.sourceRate).str("conversion", x->engine.conversion())
+        .raw("signal", x->engine.signalJson(x->engine.source())).end();
     return S(env, j.text());
 }
 
