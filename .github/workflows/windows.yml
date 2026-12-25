@@ -81,7 +81,7 @@ jobs:
         if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 20
-        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 100
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 8 400
 
   app:
     needs: motor

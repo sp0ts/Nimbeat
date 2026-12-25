@@ -1,7 +1,7 @@
 # Repite las pruebas del motor con sonido y, si alguna se cae, muestra dónde. Un error de memoria o entre hilos solo
 # aparece a veces: una sola pasada no lo ve.
-# Uso: repetir-motor.ps1 <capi_tests.exe> <carpeta de prueba> <veces>
-param([string]$Exe, [string]$Songs, [int]$Times = 10)
+# Uso: repetir-motor.ps1 <capi_tests.exe> <carpeta de prueba> <veces> <cambios de salida en cada una>
+param([string]$Exe, [string]$Songs, [int]$Times = 10, [int]$Switches = 100)
 $dumps = Join-Path $env:TEMP 'caidas'
 New-Item -ItemType Directory -Force $dumps | Out-Null
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\capi_tests.exe'
@@ -10,7 +10,7 @@ Set-ItemProperty $key DumpFolder $dumps
 Set-ItemProperty $key DumpType 2 -Type DWord
 $bad = 0
 for ($i = 1; $i -le $Times; $i++) {
-    $out = & $Exe $Songs --compartido --exclusivo
+    $out = & $Exe $Songs --compartido --exclusivo "--cambios=$Switches"
     if ($LASTEXITCODE) {
         $bad++
         "Vuelta ${i}: código $LASTEXITCODE. Lo último que escribió:"

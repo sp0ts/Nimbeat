@@ -1,6 +1,6 @@
 // Pruebas de nimbeat_engine.dll por su API en C, en Windows o en Wine. Las compila engine/windows.sh prueba.
-// Uso: capi_tests.exe <carpeta con tono.wav, tono.flac, otro.flac y silencio.dsf> [--compartido] [--exclusivo]
-// Las dos opciones prueban WASAPI: necesitan una salida de audio, aunque sea virtual.
+// Uso: capi_tests.exe <carpeta con tono.wav, tono.flac, otro.flac y silencio.dsf> [--compartido] [--exclusivo] [--cambios=N]
+// Las opciones prueban WASAPI: necesitan una salida de audio, aunque sea virtual.
 #include <windows.h>
 #include <atomic>
 #include <chrono>
@@ -211,10 +211,26 @@ static void testOutput(const std::string& dir, int mode, const char* name) {
     nb_destroy(e);
 }
 
+// Abrir y cerrar la salida muchas veces, de exclusivo a compartido: un error entre hilos solo aparece a veces.
+static void testSwitches(const std::string& dir, int times) {
+    for (int i = 0; i < times; ++i) {
+        nb_engine* e = nb_create();
+        for (int mode = 0; mode < 2; ++mode) {
+            take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
+            const std::string s = take(nb_start(e, "", mode, 0));
+            if (!has(s, "\"running\":true")) printf("  Cambio %d, modo %d: %s\n", i, mode, s.c_str());
+            CHECK(has(s, "\"running\":true"));
+            nap(i % 7 * 5);
+        }
+        nb_destroy(e);
+        if (i % 100 == 99) printf("  %d cambios de salida\n", i + 1);
+    }
+}
+
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     setvbuf(stdout, nullptr, _IONBF, 0);   // si algo se cae, que se vea hasta dónde llegó
-    if (argc < 2) { printf("Uso: capi_tests.exe <carpeta> [--compartido] [--exclusivo]\n"); return 2; }
+    if (argc < 2) { printf("Uso: capi_tests.exe <carpeta> [--compartido] [--exclusivo] [--cambios=N]\n"); return 2; }
     const std::string dir = argv[1];
     printf("Pruebas de nimbeat_engine.dll\n");
     testLossless(dir);
@@ -226,6 +242,7 @@ int main(int argc, char** argv) {
     testOutput(dir, 2, "Sin sonido");
     printf("  %s\n", take(nb_devices()).c_str());
     for (int i = 2; i < argc; ++i) {
+        if (!strncmp(argv[i], "--cambios=", 10)) testSwitches(dir, atoi(argv[i] + 10));
         if (!strcmp(argv[i], "--compartido")) testOutput(dir, 1, "Compartido");
         if (!strcmp(argv[i], "--exclusivo")) { testOutput(dir, 0, "Exclusivo"); testDop(dir, true); }
     }
