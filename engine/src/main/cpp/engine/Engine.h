@@ -56,6 +56,8 @@ public:
     bool jump(std::unique_ptr<Decoder>& dec, int trackId);
     // Posición dentro de una pista que esté sonando o en la cola. false: no se puede (la app reabre).
     bool seek(int trackId, double seconds);
+    // En pausa la salida recibe el silencio de su formato. Pedida antes de prepare(), la salida arranca callada (D-288):
+    // se decide el volumen y, al quitarla, la música empieza ya con él, sin rampa.
     void setPaused(bool paused) { paused_ = paused; }
     bool paused() const { return paused_.load(); }
     // Volumen por software (D-26), ganancia lineal 0..1. Con 1 no se toca la señal (bit-perfect); por debajo se

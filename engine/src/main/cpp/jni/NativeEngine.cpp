@@ -22,6 +22,7 @@ struct Handle {
     std::mutex lock;
     Engine engine;
     std::unique_ptr<UsbAudioOutput> usb;
+    int usbConnection = 0;                  // sube con cada DAC abierto: una orden vieja no llega al nuevo (D-288)
     std::unique_ptr<AAudioOutput> android;
     std::unique_ptr<DirectOutput> direct;   // salida directa del teléfono (D-138)
     std::string lastStats = "{}";
@@ -179,10 +180,10 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbVolume(J
     return S(env, x->usb ? x->usb->volumeJson() : std::string("{\"available\":false}"));
 }
 
-JNIEXPORT jboolean JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbSetVolume(JNIEnv*, jclass, jlong h, jdouble db) {
+JNIEXPORT jboolean JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbSetVolume(JNIEnv*, jclass, jlong h, jdouble db, jint connection) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
-    return x->usb && x->usb->setVolumeDb(db) ? JNI_TRUE : JNI_FALSE;
+    return x->usb && connection == x->usbConnection && x->usb->setVolumeDb(db) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Reloj del DAC elegido a mano (avanzado, D-115). sourceId < 0: automático. Devuelve el informe actualizado.
@@ -202,7 +203,9 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbAttach(J
     std::string bytes(n, '\0');
     env->GetByteArrayRegion(desc, 0, n, reinterpret_cast<jbyte*>(bytes.data()));
     x->usb = std::make_unique<UsbAudioOutput>(fd, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
-    return S(env, x->usb->reportJson());
+    std::string report = x->usb->reportJson();
+    report.insert(report.size() - 1, ",\"connection\":" + std::to_string(++x->usbConnection));
+    return S(env, report);
 }
 
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbDetach(JNIEnv*, jclass, jlong h) {

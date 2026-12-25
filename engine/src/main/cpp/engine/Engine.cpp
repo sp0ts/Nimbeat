@@ -555,8 +555,13 @@ size_t Engine::pull(int32_t* out, size_t frames) {
         pauseState_ = pcm ? kFadingOut : kPaused;
         rampOut_ = rampLen_;
     } else if (!wantPause && pauseState_ != kPlaying) {
+        if (pauseState_ == kPaused) {   // D-288: no sonaba nada, así que el volumen vigente entra de golpe
+            gain_ = gainGoal_ = volTarget_.load();
+            gainLeft_ = 0;
+        }
         pauseState_ = kPlaying;
-        if (pcm) rampIn_ = rampLen_;
+        // El fundido es para reanudar (D-29). La primera música tras abrir la salida pasa intacta desde su primer cuadro.
+        if (pcm && framesReal_.load(std::memory_order_relaxed) > 0) rampIn_ = rampLen_;
     }
     size_t want = pauseState_ == kPaused ? 0 : pauseState_ == kFadingOut ? std::min<size_t>(frames, rampOut_) : frames;
     // Solo frames completos: el productor puede haber escrito un frame a medias en este instante.
