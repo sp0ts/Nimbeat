@@ -23,7 +23,8 @@ Modo **Exclusivo**. Usa una canción que empiece fuerte desde el primer segundo.
 2. Barra cerca de **−40 dB**, detén y reproduce. Debe empezar bajo desde la primera nota.
 3. Cambia a una canción de otra frecuencia (de 44,1 a 96 kHz) dejando que la primera termine sola. La segunda también empieza a −40 dB.
 4. Mueve la barra rápido de un lado a otro mientras suena. El volumen termina donde la dejaste y la música no se corta.
-5. Con la canción sonando a −40 dB, pasa a **Software** y vuelve a **Automático**. Puede bajar más un instante; nunca debe subir de golpe.
+5. Con la canción sonando a −40 dB, pasa a **Software**. Se oirá **mucho más bajo, o casi nada, todo el tiempo que estés en Software**: el DAC se queda en sus −40 dB y Nimbeat baja otros −40. Es lo esperado y no es nuevo; no subas la perilla para compensar. Vuelve a **Automático**: regresa al nivel de antes. En ningún momento debe subir de golpe.
+6. En pausa y con la barra en **−20 dB**, bájala a **−45 dB** y toca Reproducir enseguida. Debe volver ya a −45 dB, sin un instante al volumen anterior.
 
 ### 3. DSD
 
@@ -33,9 +34,13 @@ Modo **Exclusivo**. Usa una canción que empiece fuerte desde el primer segundo.
 
 ### 4. Llamadas y otras apps
 
+Con el ajuste de seguir después de una interrupción encendido (viene así).
+
 1. Con música sonando, pide que te llamen. Se pausa, y al colgar sigue sola al mismo volumen.
-2. Durante la llamada, toca Reproducir en Nimbeat. Lo esperado es que siga en pausa y diga «Android no deja reproducir ahora».
-3. Con Nimbeat en pausa, reproduce un video en otra app y después elige otra canción en Nimbeat. El video se detiene y la canción empieza.
+2. Otra vez, pero durante la llamada toca Reproducir en Nimbeat. Lo esperado es que siga en pausa y diga «Android no deja reproducir ahora». Al colgar sigue sola y el aviso se quita.
+3. Otra vez, pero durante la llamada pausa desde los audífonos. Al colgar se queda en pausa.
+4. **Detén** Nimbeat, espera a que la llamada esté en curso y empieza una canción: queda en pausa con el mismo aviso. En este caso Android no le avisa a Nimbeat cuando termina la llamada: toca Reproducir al colgar.
+5. Con Nimbeat en pausa, reproduce un video en otra app y después elige otra canción en Nimbeat. El video se detiene y la canción empieza.
 
 ### 5. Desconectar en el arranque
 
@@ -54,4 +59,4 @@ Modo **Exclusivo**. Usa una canción que empiece fuerte desde el primer segundo.
 
 ## Si el DAC no acepta el volumen
 
-No lo puedes provocar con el Q11, pero si pasa: Nimbeat queda **en pausa** y dice «El DAC no aceptó el volumen». Tocar Reproducir lo intenta otra vez. Si sigue igual, elige Volumen · **Software** y toca Reproducir. Si ves ese aviso con música que antes sonaba bien, mándame el informe: puede haber un DAC que anuncia volumen por USB y no lo cumple.
+No lo puedes provocar con el Q11, pero si pasa: Nimbeat queda **en pausa** y dice «El DAC no aceptó el volumen». Tocar Reproducir lo intenta otra vez. Si sigue igual, elige Volumen · **Software** y toca Reproducir; el aviso se quita cuando suena. Si ves ese aviso con música que antes sonaba bien, mándame el informe: puede haber un DAC que anuncia volumen por USB y no lo cumple.
