@@ -36,11 +36,11 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 105-134, 151-164 |
 | Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 40-48 |
 | Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 17-36, 64-73 |
-| Lista de dispositivos | `WasapiOutput.cpp` | `wasapiDevicesJson` | 162-182 |
-| Frecuencias que acepta un DAC | `WasapiOutput.cpp` | `wasapiCaps` | 184-220 |
-| Formatos en exclusivo, por preferencia | `WasapiOutput.cpp` | `kUpTo24[]`, `kUpTo32[]` | 104, 105 |
-| Abrir y alimentar el DAC | `WasapiOutput.cpp` | `WasapiOutput::start`, `WasapiOutput::run` | 222-245, 273-405 |
-| Mensajes de error de WASAPI | `WasapiOutput.cpp` | `textOf`, `reasonOf` | 138-147, 127-136 |
+| Lista de dispositivos | `WasapiOutput.cpp` | `wasapiDevicesJson` | 167-187 |
+| Frecuencias que acepta un DAC | `WasapiOutput.cpp` | `wasapiCaps` | 189-225 |
+| Formatos en exclusivo, por preferencia | `WasapiOutput.cpp` | `kUpTo24[]`, `kUpTo32[]` | 109, 110 |
+| Abrir y alimentar el DAC | `WasapiOutput.cpp` | `WasapiOutput::start`, `WasapiOutput::run` | 227-250, 278-410 |
+| Mensajes de error de WASAPI | `WasapiOutput.cpp` | `textOf`, `reasonOf` | 143-152, 132-141 |
 | Salida sin sonido, para pruebas | `SilentOutput.cpp` | `SilentOutput::loop` | 12-22 |
 | Título, artista y portada de un archivo | `Tags.cpp` | `readTags` | 28-60 |
 
@@ -51,9 +51,10 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
-| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 72-82, 102-124, 188-212 |
+| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput` | 73-83, 103-125, 189-213 |
 | Ver desde Linux si el C# compila | `windows/revisar.sh` | `dotnet build` | 14 |
 | Compilación en GitHub | `.github/workflows/windows.yml` | `name: Windows` | 1 |
+| Repetir las pruebas de sonido, también desconectando el dispositivo | `windows/ci/repetir-motor.ps1` | `$Desconectar` | 5 |
 | Audio virtual para GitHub | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Medición automática | `windows/ci/medir.ps1` | `$Report` | 2 |
 | Capturas automáticas | `windows/ci/capturas.ps1` | `$screen` | 22 |

@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684): 16 bloquean y 12 menores. Corrección en curso |
+| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684): 16 bloquean y 12 menores, corrección en curso. A pedido del usuario, además se dibuja una **variante de escritorio** para comparar (fuera de la rama hasta que se junte). [Borrador](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) del 24 de diciembre |
 
 ## Pendiente del usuario
 
@@ -41,3 +41,4 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 - **`EnableMsixTooling` tiene que seguir en el proyecto:** sin él, al publicar faltan los estilos de WinUI.
 - **Una excepción después de un `await` cierra la app sin explicación:** queda en `%TEMP%\nimbeat-lab-error.txt` gracias a `UiContext`.
 - **El audio virtual de GitHub no llega a 176,4 kHz**, no hay tarjeta gráfica y el vidrio sale sin desenfoque: DoP, fluidez y desenfoque se comprueban en el PC del usuario.
+- **COM no se apaga mientras vive la app:** al soltarlo, Windows podía estar avisando de un DAC que se conectaba o se iba, y la app se cerraba con `0xC0000005` (corregido en `4dea591`). Se veía en 1 de cada 40 compilaciones; `windows/ci/repetir-motor.ps1 … -Desconectar` lo repite en minutos.
