@@ -3,6 +3,7 @@
 # Uso: repetir-motor.ps1 <capi_tests.exe> <carpeta de prueba> <veces> <cambios de salida en cada una> [-Desconectar]
 # Con -Desconectar, el dispositivo aparece y desaparece mientras tanto: no abrir es normal, cerrarse sola no.
 param([string]$Exe, [string]$Songs, [int]$Times = 10, [int]$Switches = 100, [switch]$Desconectar)
+$ErrorActionPreference = 'Continue'   # GitHub lo pone en Stop: un aviso cortaría el diagnóstico
 $dumps = Join-Path $env:TEMP 'caidas'
 New-Item -ItemType Directory -Force $dumps | Out-Null
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\capi_tests.exe'
@@ -33,9 +34,9 @@ for ($i = 1; $i -le $Times; $i++) {
 }
 "$bad de $Times vueltas fallaron"
 if ($Desconectar) {
-    Receive-Job $toggle 2>&1 | Select-Object -Last 2
+    Receive-Job $toggle -ErrorAction SilentlyContinue 2>$null | Select-Object -Last 1
     Stop-Job $toggle
-    Enable-PnpDevice -InstanceId $id -Confirm:$false
+    Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction SilentlyContinue
 }
 $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
 if ($bad -and (Test-Path $cdb)) {
