@@ -46,6 +46,14 @@ struct WireFormat {
     bool dsdToPcm = false;
 };
 
+// De −1…1 a una palabra de cable, con saturación. float32 tiene 24 bits de mantisa: la conversión no pierde nada.
+inline int32_t toWire(double v) {
+    const double s = std::nearbyint(v * 2147483648.0);
+    if (s >= 2147483647.0) return INT32_MAX;
+    if (s <= -2147483648.0) return INT32_MIN;
+    return (int32_t)s;
+}
+
 // Lo que acepta la salida elegida. Sin frecuencias = acepta cualquiera (USB directo).
 struct OutputCaps {
     std::vector<uint32_t> rates;

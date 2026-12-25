@@ -39,6 +39,9 @@ public:
     virtual const SourceFormat& format() const = 0;
     // PCM: frames entrelazados, int32 justificado a la izquierda. Devuelve frames leídos (0 = fin).
     virtual size_t readPcm(int32_t* out, size_t frames) { return 0; }
+    // Los formatos con pérdida se decodifican en float y pueden pasar de 0 dBFS: así se leen sin recortar (D-290).
+    virtual bool readsFloat() const { return false; }
+    virtual size_t readFloat(float* out, size_t frames) { return 0; }
     // DSD: un byte por canal y frame, entrelazado, bit más significativo = primero en el tiempo.
     virtual size_t readDsd(uint8_t* out, size_t frames) { return 0; }
     // Cuando readPcm o readDsd devuelven 0: None si la canción terminó; si no, se cortó, y failure() lo explica.

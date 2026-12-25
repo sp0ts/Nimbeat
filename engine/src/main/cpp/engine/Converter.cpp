@@ -159,7 +159,7 @@ void Converter::appendInt(const double* in, size_t frames, std::vector<int32_t>&
     outFrames_ += frames;
     out.resize(base + frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) {
-        const double s = std::nearbyint(in[i] * 2147483648.0);
+        const double s = std::nearbyint(in[i] * scale_);
         out[base + i] = s >= 2147483647.0 ? INT32_MAX : s <= -2147483648.0 ? INT32_MIN : (int32_t)s;
     }
 }
@@ -185,6 +185,12 @@ void Converter::pushPcm(const int32_t* in, size_t frames, std::vector<int32_t>& 
     inUnits_ += frames;
     in_.resize(frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) in_[i] = in[i] / 2147483648.0;
+    resample(in_.data(), frames, out);
+}
+
+void Converter::pushFloat(const float* in, size_t frames, std::vector<int32_t>& out) {
+    inUnits_ += frames;
+    in_.assign(in, in + frames * 2);
     resample(in_.data(), frames, out);
 }
 

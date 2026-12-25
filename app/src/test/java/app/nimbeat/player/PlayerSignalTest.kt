@@ -91,4 +91,19 @@ class PlayerSignalTest {
         until("el final") { player.ended }
         assertEquals(context.getString(R.string.pl_cut_read, "Canción 3", "1:32"), player.message)
     }
+
+    /** D-290: el aviso de saturación es de la canción que se oye; el total de la sesión queda en el informe. */
+    @Test fun clippingBelongsToTheSongBeingHeard() {
+        player.changeReplayGain(Player.RgMode.TRACK, 0.0, false)
+        until("la siguiente") { Bench.next == 1 }
+        val clipped = { n: Int -> context.getString(R.string.pl_proc_clipped, n) }
+        Bench.engine = ""","clips":120,"heard":{"trackId":0,"clips":120}"""
+        until("los recortes") { player.clips == 120L }
+        assertTrue(player.path!!.note!!, player.path!!.note!!.endsWith(clipped(120)))
+        Bench.track = 1; Bench.next = 2
+        Bench.engine = ""","clips":120,"heard":{"trackId":1,"clips":0}"""
+        until("la pista 2") { player.index == 1 && player.clips == 0L }
+        assertTrue(player.path!!.note!!, !player.path!!.note!!.contains("120"))
+        assertTrue(player.live!!.line, player.live!!.line.contains("recortes 0 en esta pista, 120 desde que se abrió la salida"))
+    }
 }

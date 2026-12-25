@@ -29,14 +29,6 @@ std::string avError(int e) {
     return buf;
 }
 
-int32_t fromFloat(double v) {
-    // Escala a 32 bits con saturación. float32 tiene 24 bits de mantisa: la conversión no pierde nada.
-    const double s = std::nearbyint(v * 2147483648.0);
-    if (s >= 2147483647.0) return INT32_MAX;
-    if (s <= -2147483648.0) return INT32_MIN;
-    return (int32_t)s;
-}
-
 class FfmpegDecoder final : public Decoder {
 public:
     explicit FfmpegDecoder(int fd) : file_(fd) {}
@@ -90,7 +82,7 @@ public:
         const AVSampleFormat sf = codec_->sample_fmt;
         const bool isFloat = sf == AV_SAMPLE_FMT_FLT || sf == AV_SAMPLE_FMT_FLTP || sf == AV_SAMPLE_FMT_DBL || sf == AV_SAMPLE_FMT_DBLP;
         if (isFloat) {
-            fmt.bitsPerSample = 32;   // se entrega en 32 bits para no perder resolución (ver fromFloat)
+            fmt.bitsPerSample = 32;   // se entrega en 32 bits para no perder resolución (ver toWire)
             fmt.floatSource = true;
         } else {
             // Bits reales: los informa el decodificador o, si no (WavPack), el contenedor.
@@ -212,12 +204,26 @@ public:
     }
 
     size_t readPcm(int32_t* out, size_t frames) override {
+        return read(frames, [&](size_t at, size_t from, size_t n) { convert(out + at * fmt.channels, from, n); });
+    }
+
+    bool readsFloat() const override { return av_get_packed_sample_fmt(codec_->sample_fmt) == AV_SAMPLE_FMT_FLT; }
+    size_t readFloat(float* out, size_t frames) override {
+        return read(frames, [&](size_t at, size_t from, size_t n) { copyFloat(out + at * fmt.channels, from, n); });
+    }
+
+    SourceFormat fmt;
+
+private:
+    // Entrega hasta `frames` frames: sink(posición en la salida, posición en el bloque decodificado, cuántos).
+    template <typename Sink>
+    size_t read(size_t frames, Sink sink) {
         if (limit_ > 0) frames = (size_t)std::min<uint64_t>(frames, limit_ > delivered_ ? limit_ - delivered_ : 0);
         size_t done = 0;
         while (done < frames) {
             if (pos_ < (size_t)frame_->nb_samples && frame_->nb_samples > 0) {
                 const size_t n = std::min(frames - done, (size_t)frame_->nb_samples - pos_);
-                convert(out + done * fmt.channels, pos_, n);
+                sink(done, pos_, n);
                 pos_ += n;
                 done += n;
                 delivered_ += n;
@@ -228,9 +234,6 @@ public:
         return done;
     }
 
-    SourceFormat fmt;
-
-private:
     static const char* codecName(const char* id) {
         for (const auto& c : kCodecs) if (strcmp(c.id, id) == 0) return c.name;
         return strncmp(id, "pcm_", 4) == 0 ? "PCM" : id;
@@ -304,14 +307,24 @@ private:
                     case AV_SAMPLE_FMT_U8: v = (int32_t)((uint32_t)(base[idx] ^ 0x80) << 24); break;
                     case AV_SAMPLE_FMT_S16: v = (int32_t)((uint32_t)(uint16_t)reinterpret_cast<const int16_t*>(base)[idx] << 16); break;
                     case AV_SAMPLE_FMT_S32: v = reinterpret_cast<const int32_t*>(base)[idx]; break;
-                    case AV_SAMPLE_FMT_FLT: v = fromFloat(reinterpret_cast<const float*>(base)[idx]); break;
-                    case AV_SAMPLE_FMT_DBL: v = fromFloat(reinterpret_cast<const double*>(base)[idx]); break;
+                    case AV_SAMPLE_FMT_FLT: v = toWire(reinterpret_cast<const float*>(base)[idx]); break;
+                    case AV_SAMPLE_FMT_DBL: v = toWire(reinterpret_cast<const double*>(base)[idx]); break;
                     case AV_SAMPLE_FMT_S64: v = (int32_t)(reinterpret_cast<const int64_t*>(base)[idx] >> 32); break;
                     default: break;
                 }
                 dst[i * ch + c] = v;
             }
         }
+    }
+
+    void copyFloat(float* dst, size_t from, size_t n) {
+        const int ch = (int)fmt.channels;
+        const bool planar = av_sample_fmt_is_planar((AVSampleFormat)frame_->format);
+        for (size_t i = 0; i < n; ++i)
+            for (int c = 0; c < ch; ++c) {
+                const float v = reinterpret_cast<const float*>(frame_->extended_data[planar ? c : 0])[planar ? from + i : (from + i) * ch + c];
+                dst[i * ch + c] = std::isfinite(v) ? v : 0;   // un archivo dañado no puede dejar mudo el ecualizador
+            }
     }
 
     static int readCb(void* opaque, uint8_t* buf, int size) {

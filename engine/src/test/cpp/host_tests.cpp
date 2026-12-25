@@ -2012,6 +2012,211 @@ static void testTranscodeOnlyPublishesWhole() {
     printf("  Convertir: truncado, error de lectura, cancelación y fallo de escritura no dejan archivo ni tocan el anterior\n");
 }
 
+// ---------------------------------------------------------------- D-290: margen hasta el final y contadores
+
+// Un campo de lo que se está oyendo ("heard").
+static double heardNum(Engine& e, const char* key, int64_t latency = 0) {
+    const std::string st = e.statsJson(latency);
+    const size_t p = st.find("\"heard\":{");
+    return p == std::string::npos ? -1 : statNum(st.substr(p, st.find('}', p) - p), key);
+}
+
+static void testHeadroom() {
+    const int rate = 48000;
+    const double g = pow(10, 6 / 20.0);
+    // FLAC con pico 0,8, ReplayGain de +6 dB sin etiqueta de pico y volumen lineal de 0,5: caben 0,798.
+    auto tone = sine(rate, rate, 1000, 0.8, 24);
+    const std::string hot = makeFlacMeta("hr_hot", tone, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+    {
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        e.setVolume(0.5);
+        auto v = playWith(hot, e);
+        const Tone t = fitTone(v, 0, 480, rate, 1000, rate);
+        printf("  ReplayGain +6 dB y volumen 0,5: pico %.4f (se esperaba %.4f), seno %.0f dB, recortes %.0f\n", peakOf(v, 0), 0.8 * g / 2, t.snrDb, statNum(stats(e), "clips"));
+        CHECK(fabs(peakOf(v, 0) - 0.8 * g / 2) < 1e-4 && t.snrDb > 120);
+        CHECK(statNum(stats(e), "clips") == 0 && heardNum(e, "clips") == 0);
+    }
+    {   // Sin margen: se recorta y se cuenta, ni de más ni de menos.
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        auto v = playWith(hot, e);
+        double over = 0;
+        for (int32_t x : tone) over += fabs(x / 8388608.0 * g) > 1.00001;
+        printf("  Lo mismo al 100 %%: %.0f muestras recortadas (debían ser %.0f)\n", statNum(stats(e), "clips"), over);
+        CHECK(over > 1000 && fabs(statNum(stats(e), "clips") - over) <= over * 0.001 && heardNum(e, "clips") == statNum(stats(e), "clips"));
+    }
+    {   // Limitada por el pico justo a 0 dBFS: el dither no se cuenta como recorte.
+        const std::string limited = makeFlacMeta("hr_lim", tone, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+12 dB' -metadata REPLAYGAIN_TRACK_PEAK=0.8");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        auto v = playWith(limited, e);
+        CHECK(peakOf(v, 0) > 0.9999 && statNum(stats(e), "clips") == 0);
+    }
+    // Remuestreo: entre muestras la señal pasa de 0 dBFS (un seno a fs/4 desfasado 45°: +3 dB). El conversor no la recorta.
+    std::vector<int32_t> inter;
+    for (int i = 0; i < 44100; ++i) { const int32_t x = (i / 2) % 2 ? -8388607 : 8388607; inter.push_back(x); inter.push_back(x); }
+    const std::string isp = makeFlac("hr_isp", inter, 44100, 24);
+    for (double vol : {0.5, 1.0}) {
+        Engine e;
+        e.setVolume(vol);
+        auto v = play(isp, OutputCaps{{48000}, false}, e);
+        const Tone t = fitTone(v, 0, 4800, 43200, 11025, 48000);
+        printf("  44,1 → 48 kHz con picos entre muestras de %.3f y volumen %.1f: amplitud %.4f, seno %.0f dB, recortes %.0f\n", sqrt(2), vol, t.amp, t.snrDb, statNum(stats(e), "clips"));
+        if (vol < 1) CHECK(fabs(t.amp - sqrt(2) / 2) < 0.001 && t.snrDb > 110 && statNum(stats(e), "clips") == 0);
+        else CHECK(statNum(stats(e), "clips") > 10000);
+    }
+    // MP3 muy fuerte: el decodificador entrega más de 0 dBFS. Con volumen sale completo; al 100 % sale como siempre y se cuenta.
+    {
+        std::vector<int32_t> loud;
+        for (int i = 0; i < 2 * rate; ++i) {   // un máster apretado contra el tope, como tantos
+            const double w = 2 * M_PI * i / rate;
+            const int32_t x = (int32_t)(32767 * std::clamp(2 * sin(200 * w) + 2 * sin(3100 * w) + sin(7300 * w), -1.0, 1.0));
+            loud.push_back(x); loud.push_back(x);
+        }
+        const std::string wav = tmpDir + "/hr_loud.wav", mp3 = tmpDir + "/hr_loud.mp3";
+        writeFile(wav, makeWav(loud, 2, rate, 16));
+        CHECK(ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 128k"));
+        auto d = decoderFor(mp3);
+        std::vector<float> ref(4 * rate + 8192);
+        CHECK(d->readsFloat());
+        size_t n = 0;
+        while (const size_t k = d->readFloat(ref.data() + n * 2, std::min<size_t>(4096, ref.size() / 2 - n))) n += k;
+        double top = 0, over = 0;
+        for (size_t i = 0; i < n * 2; ++i) { top = std::max(top, fabs((double)ref[i])); over += fabs(ref[i]) > 1.00001; }
+        CHECK(top > 1.02);
+        Engine half, full;
+        half.setVolume(0.5);
+        auto v = playWith(mp3, half);
+        double worst = v.size() == n * 2 ? 0 : 1e9;
+        for (size_t i = 0; worst < 1e9 && i < v.size(); ++i) worst = std::max(worst, fabs((v[i] >> 8) - ref[i] * 0.5 * 8388608));
+        CHECK(worst <= 2.0 && statNum(stats(half), "clips") == 0);
+        v = playWith(mp3, full);
+        bool same = v.size() == n * 2;
+        for (size_t i = 0; same && i < v.size(); ++i) same = v[i] == (int32_t)std::clamp(std::nearbyint((double)ref[i] * 2147483648.0), -2147483648.0, 2147483647.0);
+        CHECK(same && statNum(stats(full), "clips") == over);
+        printf("  MP3 con picos de %.3f: con volumen 0,5 error máximo %.0f LSB; al 100 %% igual que siempre y %.0f recortes contados\n", top, worst, over);
+    }
+}
+
+// Cada pista con su ganancia, cambiando en la muestra exacta del límite; y los contadores, cuando se oye.
+static void testGainPerTrack() {
+    const int rate = 48000;
+    auto ref = refSignal(100000, 2, 24, rate);
+    for (int32_t& x : ref) x = std::clamp(x * 3LL / 2, -8000000LL, 8000000LL);   // pico cerca de 0,75
+    const size_t cut1 = 33333, cut2 = 60001;
+    auto part = [&](const char* name, size_t from, size_t to, const std::string& meta) { return makeFlacMeta(name, slice(ref, from, to - from), rate, 24, meta); };
+    const std::string a = part("gt_a", 0, cut1, "-metadata REPLAYGAIN_TRACK_GAIN='-6 dB' -metadata REPLAYGAIN_ALBUM_GAIN='-9 dB'");
+    const std::string b = part("gt_b", cut1, cut2, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB' -metadata REPLAYGAIN_ALBUM_GAIN='-3 dB'");   // satura en pista
+    const std::string c = part("gt_c", cut2, 100000, "");
+    for (int mode : {1, 2}) {   // por pista, y por álbum con cambio de álbum en cada límite
+        const double ga = pow(10, (mode == 1 ? -6 : -9) / 20.0), gb = pow(10, (mode == 1 ? 6 : -3) / 20.0);
+        Engine e;
+        e.setReplayGain(mode, 0, true);
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        e.setOutputBits(24);
+        CHECK(has(e.setNext(decoderFor(b), 2), "\"gapless\":true"));
+        std::vector<int32_t> v;
+        const int64_t latency = 2400;
+        auto take = [&](size_t n) { auto x = drain(e, n); v.insert(v.end(), x.begin(), x.end()); };
+        take(cut1 + 1000);
+        CHECK(heardNum(e, "trackId", latency) == 1 && heardNum(e, "clips", latency) == 0);   // la 2 ya se entregó, pero todavía no se oye
+        CHECK(fabs(heardNum(e, "gainDb", latency) - 20 * log10(ga)) < 1e-6 && fabs(heardNum(e, "gainDb") - 20 * log10(gb)) < 1e-6);
+        while (!has(e.setNext(decoderFor(c), 3, 2), "gapless")) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        take(cut2 - cut1 - 1001);   // hasta la penúltima muestra de la 2
+        const double clips = heardNum(e, "clips");
+        CHECK(heardNum(e, "trackId") == 2 && (mode == 1 ? clips > 100 : clips == 0));
+        take(1001);
+        CHECK(heardNum(e, "trackId", latency) == 2 && heardNum(e, "clips", latency) - clips <= 2);
+        CHECK(heardNum(e, "trackId") == 3 && heardNum(e, "clips") == 0 && statNum(stats(e), "clips") == heardNum(e, "clips", latency));   // el de la sesión sigue
+        take(1u << 20);
+        CHECK(v.size() == ref.size());
+        double worst = 0;
+        for (size_t i = 0; i < std::min(v.size(), ref.size()); ++i) {
+            const size_t f = i / 2;
+            const double want = std::clamp(ref[i] * (f < cut1 ? ga : f < cut2 ? gb : 1.0), -8388608.0, 8388607.0);
+            if (f < cut2) worst = std::max(worst, fabs((v[i] >> 8) - want));
+            else if (v[i] != (int32_t)((uint32_t)ref[i] << 8)) { fprintf(stderr, "La pista sin ganancia cambió en %zu\n", f); failures++; break; }
+        }
+        CHECK(worst <= 2.0);
+        printf("  Gapless con %s y sin ganancia: error máximo %.0f LSB en todo el recorrido, la última bit a bit, %.0f recortes solo en la 2\n",
+               mode == 1 ? "−6, +6 dB" : "álbumes de −9, −3 dB", worst, clips);
+        // Volver a abrir la salida empieza la cuenta de nuevo.
+        fd = open(c.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err) && statNum(stats(e), "clips") == 0 && heardNum(e, "clips") == 0);
+    }
+    // Un salto dentro de la misma canción no borra su cuenta; volver a la anterior tampoco la mezcla.
+    {
+        const std::string loud = makeFlacMeta("gt_loud", sine(3 * rate, rate, 1000, 0.8, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        int fd = open(loud.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4800);
+        const double before = heardNum(e, "clips");
+        CHECK(before > 100 && e.seek(1, 2.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        drain(e, 4800);
+        CHECK(heardNum(e, "clips") > before && heardNum(e, "clips") == statNum(stats(e), "clips"));
+        // Cambiar ReplayGain sonando entra al momento, con una rampa: sin escalón.
+        auto x = drain(e, 4800);
+        e.setReplayGain(1, 0, false);
+        e.setReplayGain(0, 0, true);
+        auto y = drain(e, 4800);
+        x.insert(x.end(), y.begin(), y.end());
+        double step = 0;
+        for (size_t i = 2; i < x.size(); i += 2) step = std::max(step, fabs((x[i] - (double)x[i - 2]) / 2147483648.0));
+        CHECK(step < 2 * M_PI * 1000 / rate * 0.8 * 2 * 1.05);
+        CHECK(peakOf(std::vector<int32_t>(y.end() - 2000, y.end()), 0) < 0.801);
+    }
+}
+
+// La salida recorre los segmentos sin candado mientras otros hilos saltan, cambian ajustes, encadenan y piden informes.
+static void testChangesWhilePlaying() {
+    const int rate = 48000;
+    const std::string a = makeFlacMeta("cc_a", sine(rate * 3 / 4, rate, 1000, 0.8, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+    const std::string b = makeFlac("cc_b", sine(rate / 2, rate, 1000, 0.8, 24), rate, 24);
+    Engine e;
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 0);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> music{0};
+    std::thread out([&] {
+        std::vector<int32_t> buf(1024 * 2);
+        while (!stop) {
+            music += e.pull(buf.data(), 512 + music % 512);
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+    });
+    int next = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    for (int i = 1; std::chrono::steady_clock::now() < end; ++i) {
+        const std::string st = e.statsJson(i % 5000);
+        if (!has(st, "\"hasNext\":true")) e.setNext(decoderFor(i % 2 ? a : b), ++next);
+        if (i % 7 == 0) e.seek((int)statNum(st, "trackId"), (i % 10) * 0.01);
+        if (i % 11 == 0) e.setReplayGain(i % 3, 0, i % 2);
+        if (i % 13 == 0) e.setVolume(i % 2 ? 1.0 : 0.5);
+        if (i % 31 == 0) { e.setPaused(true); e.setPaused(false); }
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    stop = true;
+    out.join();
+    CHECK(next > 0 && music > (uint64_t)rate);
+    printf("  Saltos, ganancias, cola e informes mientras suena: %d pistas encadenadas, %.0f s de audio\n", next, (double)music / rate);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -2049,6 +2254,9 @@ int main() {
     testDamagedButWhole();
     testTruncatedFormats();
     testTranscodeOnlyPublishesWhole();
+    testHeadroom();
+    testGainPerTrack();
+    testChangesWhilePlaying();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

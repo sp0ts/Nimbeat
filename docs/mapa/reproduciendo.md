@@ -50,7 +50,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | Nombres y explicación de cada etapa | `PlayingScreen.kt` | `stepName`, `stageTitle`, `stageExplanation` | 1259-1269, 1272-1280, 1106-1113 |
 | «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1047-1069 |
 | Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1148-1159, 1165-1182 |
-| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2154-2262, 113-131 |
+| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2157-2265, 113-131 |
 
 ## Letras
 

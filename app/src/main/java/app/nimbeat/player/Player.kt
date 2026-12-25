@@ -293,7 +293,7 @@ class Player(private val context: Context) {
     var rgUntaggedDb by mutableStateOf(0.0); private set
     /** No subir más de lo que permite el pico (evita saturar). */
     var rgPreventClip by mutableStateOf(true); private set
-    /** Muestras que saturaron desde que se abrió la salida (para avisar que baje la preamplificación). */
+    /** Muestras que saturaron en la canción que se oye (para avisar que baje la preamplificación). */
     var clips by mutableStateOf(0L); private set
     private var engineUsed = false   // el motor nativo ya se cargó (las pruebas de pantallas en el PC no lo cargan)
 
@@ -2020,7 +2020,9 @@ class Player(private val context: Context) {
         while (scope.isActive && playing) {
             val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
             val e = s.getJSONObject("engine")
-            clips = e.optLong("clips")
+            val before = clips
+            clips = e.optJSONObject("heard")?.optLong("clips") ?: 0
+            if (clips != before) refreshPath()   // la ruta dice cuántas
             val out = playingOutput
             val sb = StringBuilder()
             var xruns = 0
@@ -2077,6 +2079,7 @@ class Player(private val context: Context) {
             }
             val underruns = e.getLong("underruns")
             sb.append("\nMotor: silencios $underruns · cola ${e.getLong("buffered")} frames" + (if (e.optBoolean("paused")) " · en pausa" else "") +
+                (e.optLong("clips").takeIf { it > 0 }?.let { " · recortes $clips en esta pista, $it desde que se abrió la salida" } ?: "") +
                 (e.optString("conversion").takeIf { it.isNotEmpty() }?.let { "\nConversión: $it" } ?: ""))
             // Pista que suena según la salida (D-11): puede cambiar sin reabrir nada (gapless).
             val playingTrack = e.optInt("trackId", index)
