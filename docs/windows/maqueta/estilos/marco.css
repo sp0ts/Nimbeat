@@ -34,13 +34,20 @@
 .nvp.over { outline: 2px solid var(--ink); }
 .nvs { display: flex; align-items: center; height: 36px; margin-top: 6px; padding: 0 12px; border-radius: 18px; font-size: 12.5px; font-weight: 600; color: var(--mut); }
 
-.main { container: main / inline-size; position: absolute; left: 232px; right: 0; top: 48px; bottom: 0; display: flex; flex-direction: column; }
+/* La página termina detrás del minirreproductor y no llega a su borde de abajo ni a sus lados: alrededor solo se ve el fondo. */
+.main { container: main / inline-size; position: absolute; left: 232px; right: 12px; top: 48px; bottom: 40px; display: flex; flex-direction: column; }
 .win.docked .main { right: 344px; }
 .main.enter > * { animation: enter .22s cubic-bezier(.2,.8,.2,1); }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 .scr { flex: 1; min-height: 0; container: page / inline-size; }
-.inner { padding: 8px 28px 124px 12px; max-width: 1480px; }
-.libtop { flex: none; padding: 8px 28px 0 12px; max-width: 1480px; }
+.main .scr, .main .ylist { scroll-padding: 8px 0 60px; }
+@supports selector(::-webkit-scrollbar) {   /* la barra termina antes del minirreproductor */
+  .main .scr, .main .ylist, .main .you.root { scrollbar-width: auto; scrollbar-color: auto; }
+  .main ::-webkit-scrollbar { width: 8px; } .main ::-webkit-scrollbar-track { margin-bottom: 56px; }
+  .main ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 4px; background: var(--field) padding-box; }
+}
+.inner { padding: 8px 16px 84px 12px; max-width: 1468px; }
+.libtop { flex: none; padding: 8px 16px 0 12px; max-width: 1468px; }
 .libtop .head { margin-bottom: 14px; }
 .libtop .banner { margin: 12px 0 0; }
 .libbody { flex: 1; min-height: 0; display: flex; position: relative; }
@@ -153,8 +160,8 @@
   .nvs { justify-content: center; padding: 0; }
   .nvs .st { margin: 0; width: 10px; height: 10px; }
   .main { left: 100px; }
-  .inner { padding-right: 24px; } .libtop { padding-right: 24px; }
-  .win.docked .main { right: 0; }
+  .inner { padding-right: 12px; } .libtop { padding-right: 12px; }
+  .win.docked .main { right: 12px; }
   .dock { background: var(--sheet); box-shadow: 0 10px 40px var(--shadow); }
   .mini { grid-template-columns: minmax(0,1fr) auto auto; gap: 0 12px; }
   .mini .mid .seekrow, .mini .extra, .mini .volw { display: none; }

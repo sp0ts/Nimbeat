@@ -13,6 +13,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Barra de título de 48 px sobre el fondo, con Volver, logo y nombre | `ExtendsContentIntoTitleBar`, `SetTitleBar` para la zona de arrastre | `MainWindow` |
 | Minimizar, maximizar y cerrar, de 46 × 32 | Los dibuja Windows: `TitleBarHeightOption.Standard` y colores en `AppWindow.TitleBar` | `UseTheme` |
 | Esquinas de la ventana | Las pone Windows 11; en Windows 10 quedan rectas | – |
+| Minirreproductor que flota sobre el fondo, sin nada por debajo ni a los lados | La página termina 40 px antes del borde de la ventana y 12 px antes del costado: `Margin="0,48,12,40"` en su `Grid`, con el minirreproductor encima. Lo que pasa por detrás se corta tapado por él, sin máscaras. La última fila deja 84 px libres (`Padding` del contenido) y la barra de desplazamiento termina 56 px antes (`Margin` de `VerticalScrollBar` en la plantilla del `ScrollViewer`) | – |
 | Cortes por ancho: 1100 (menú angosto, un panel en Tú), 1360 (tres columnas en Reproduciendo) | `SizeChanged` de cada página, que cambia las columnas de su `Grid` | `PlayingPage` ya se adapta |
 
 ## Color y materiales
