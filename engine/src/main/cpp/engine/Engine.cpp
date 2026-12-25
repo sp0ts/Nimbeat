@@ -324,7 +324,16 @@ bool Engine::chainNext() {
     return true;
 }
 
+void Engine::markFailure(Decoder& d) {
+    if (d.cut() == Cut::None || segments_.empty()) return;
+    segments_.back().cut = d.cut();
+    segments_.back().failure = d.failure();
+    segments_.back().failedAt = ring_->writeCount() / wire_.channels;
+}
+
+// Con mu_ tomado. Lo que estaba en la cola ya no va a sonar: un corte que nadie llegó a oír no se avisa.
 void Engine::flushRing() {
+    for (Segment& s : segments_) if (s.failedAt > ring_->readCount() / wire_.channels) s.cut = Cut::None;
     flushUpTo_.store(ring_->writeCount(), std::memory_order_release);
     flushPending_.store(true, std::memory_order_release);
 }
@@ -452,11 +461,13 @@ bool Engine::writeOut(const std::vector<int32_t>& v) {
 // escribe lo que queda dentro de su filtro, para que la pista termine completa.
 void Engine::endOfTrack() {
     bool chained, keepConv;
+    Decoder* ended;
     {
         std::lock_guard<std::mutex> g(mu_);
         keepConv = next_ && fits(next_->format()) && sameConversion(next_->format());
-        chained = chainNext();
-        if (!chained && conv_ == nullptr) { endState_ = kEof; return; }
+        ended = cur_.get();
+        chained = chainNext();   // la que termina queda en prev_
+        if (!chained && conv_ == nullptr) { markFailure(*ended); endState_ = kEof; return; }
     }
     if (conv_ && !keepConv) {
         std::vector<int32_t> tail;
@@ -465,6 +476,7 @@ void Engine::endOfTrack() {
         writeOut(tail);
     }
     std::lock_guard<std::mutex> g(mu_);
+    markFailure(*ended);
     if (!chained) { endState_ = kEof; return; }
     if (!keepConv) setupConverter(cur_->format());
     prevTrack_ = prevId_;
@@ -750,7 +762,9 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
     double position = 0, duration = 0;
     bool hasNext = false;
     int nextId = -1;
+    std::string interrupted;
     if (ring_) {
+        const Segment* cut = nullptr;
         const int64_t played = std::max<int64_t>(0, (int64_t)(ring_->readCount() / ch) - std::max<int64_t>(0, latencyFrames));
         std::lock_guard<std::mutex> g(mu_);
         const Segment* seg = nullptr;
@@ -762,6 +776,14 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
             const double rate = std::max(1u, wire_.sampleRate);
             position = std::min<double>(at, seg->total) / rate;
             duration = (double)seg->total / rate;
+        }
+        for (const auto& s : segments_) if (s.cut != Cut::None && (ended || (int64_t)s.failedAt <= played)) cut = &s;
+        if (cut) {
+            Json c;
+            c.begin().num("trackId", cut->trackId).num("at", (unsigned long long)cut->failedAt)
+                .num("position", (double)(cut->offset + cut->failedAt - cut->start) / std::max(1u, wire_.sampleRate))
+                .str("reason", cut->cut == Cut::Read ? "read" : "short").str("error", cut->failure).end();
+            interrupted = c.text();
         }
         hasNext = next_ != nullptr;
         nextId = nextId_;
@@ -778,6 +800,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("clips", (unsigned long long)clips_.load()).num("rgDb", rgAppliedDb_.load());
     const std::string an = analysisJson(trackId);
     if (!an.empty()) j.raw("analysis", an);
+    if (!interrupted.empty()) j.raw("interrupted", interrupted);   // el último corte que ya se oyó (D-289)
     j.end();
     return j.text();
 }

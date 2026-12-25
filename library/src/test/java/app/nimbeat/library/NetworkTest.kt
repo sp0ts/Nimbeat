@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +35,9 @@ class NetworkTest {
         "/dav/Música/Soda Stereo/Signos/03 - Persiana Americana.flac" to flac("TITLE=Persiana Americana", "ARTIST=Soda Stereo", "ALBUM=Signos", "TRACKNUMBER=3"),
         "/dav/Música/Soda Stereo/Signos/01 - Prófugos.lrc" to "[00:01.00]Tengo un gato en la cabeza".toByteArray(),
     )
+    /** Las descargas enteras entregan esto; las primeras [cuts] se cortan a mitad. */
+    private var big: ByteArray? = null
+    private var cuts = 0
     private val auth = "Basic " + Base64.getEncoder().encodeToString("ana:clave".toByteArray())
 
     private fun enc(p: String) = p.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
@@ -62,7 +66,8 @@ class NetworkTest {
                     return if (files.keys.any { it.startsWith("$dir/") }) MockResponse().setResponseCode(207).setBody(multistatus(dir)) else MockResponse().setResponseCode(404)
                 }
                 val body = files[path] ?: return MockResponse().setResponseCode(404)
-                val range = request.getHeader("Range")?.removePrefix("bytes=") ?: return MockResponse().setBody(Buffer().write(body))
+                val range = request.getHeader("Range")?.removePrefix("bytes=") ?: return MockResponse().setBody(Buffer().write(big ?: body))
+                    .apply { if (cuts-- > 0) socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
                 val start = range.substringBefore('-').toInt()
                 val end = minOf(range.substringAfter('-').toIntOrNull() ?: (body.size - 1), body.size - 1)
                 return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $start-$end/${body.size}")
@@ -117,5 +122,25 @@ class NetworkTest {
 
         library.remove(id).join()
         assertEquals(null, credentials.get("net.$id"))
+    }
+
+    /** D-289: una descarga cortada se repite desde cero, y si no llega entera no deja nada ni pisa la que había. */
+    @Test fun aCutDownloadLeavesNothingBehind() = runBlocking(Dispatchers.IO) {
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials())
+        val id = library.addNetworkFolder(NetAddress.parse("http://${server.hostName}:${server.port}/dav/M%C3%BAsica"), "ana", "clave", null)
+        withTimeout(20_000) { library.scans.first { it[id]?.phase == ScanState.Phase.DONE } }
+        val inst = library.dao.sourceInstances(id).first { it.number == 1 }
+        val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "cut").apply { deleteRecursively(); mkdirs() }
+        val target = java.io.File(dir, "song.flac")
+        val s = library.dao.source(id)!!
+        big = ByteArray(700_000) { (it * 31).toByte() }
+        cuts = 1
+        library.network.downloadTo(s, inst, target)
+        assertTrue("al reintentar, el archivo sale entero y una sola vez (${target.length()} bytes)", big!!.contentEquals(target.readBytes()))
+        target.writeText("la copia buena")
+        cuts = 100
+        try { library.network.downloadTo(s, inst, target); org.junit.Assert.fail() } catch (e: java.io.IOException) { }
+        assertEquals(listOf("song.flac"), dir.list()!!.toList())
+        assertEquals("la copia buena", target.readText())
     }
 }

@@ -338,6 +338,7 @@ class Player(private val context: Context) {
     private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
     private var nextQueuedFor = -1    // pista del decodificador para la que ya se entregó la siguiente
     private var queueing = false
+    private var lastCut = -1L         // el último corte avisado (su lugar en la cola del motor), para no repetirlo
     /** Pista que lee el decodificador (puede ir una por delante de lo que suena, en gapless). */
     private var decoderAt = -1
     private var jumpTarget = -1       // tras un salto, se ignora la pista anterior hasta que la salida llegue a esta
@@ -1444,6 +1445,7 @@ class Player(private val context: Context) {
         engine.setDsp(dsp.engineConfig())
         engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
         clips = 0
+        lastCut = -1
         nextQueuedFor = -1
         gaplessNext = null
         btPlaying = null
@@ -2085,6 +2087,7 @@ class Player(private val context: Context) {
                 formats[playingTrack]?.let { source = it; path = buildPath(it) }
                 loadMeta(playingTrack)
             }
+            e.optJSONObject("interrupted")?.let { onInterrupted(it) }
             e.optJSONObject("analysis")?.let { onAnalysis(playingTrack, it) }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
             val conv = e.optString("conversion")
@@ -2112,6 +2115,24 @@ class Player(private val context: Context) {
             }
             delay(250)
         }
+    }
+
+    /**
+     * La canción no terminó: se cortó (D-289). El motor lo informa cuando deja de oírse y sigue con la próxima, como al
+     * final de cualquier canción; aquí solo se avisa, una vez por corte.
+     */
+    private fun onInterrupted(j: JSONObject) {
+        val at = j.optLong("at")
+        if (at == lastCut) return
+        lastCut = at
+        val t = queue.getOrNull(j.optInt("trackId", -1)) ?: return
+        val why = when {
+            j.optString("reason") == "short" -> R.string.pl_cut_short
+            isLocal(t.uri) -> R.string.pl_cut_read
+            else -> R.string.pl_cut_cloud
+        }
+        message = str(why, t.info?.title ?: t.name, time(j.optDouble("position", 0.0)))
+        add("Lectura interrumpida", "\"${t.name}\": ${j.optString("error")}")
     }
 
     private fun liveSummary(): String = live?.let { "%s de %s\n%s".format(time(it.position), time(it.duration), it.line) } ?: ""

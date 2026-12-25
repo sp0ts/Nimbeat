@@ -4,13 +4,17 @@
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
+#include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1664,6 +1668,350 @@ static void testTranscode() {
     CHECK(has(j, "\"error\"") && access((tmpDir + "/tc_junk_out.flac").c_str(), F_OK) != 0);
 }
 
+// ---------------------------------------------------------------- D-289: archivos incompletos y errores de lectura
+
+// Fallos de disco simulados. El ejecutable define pread y write: el motor los usa sin saberlo. Solo afectan al archivo
+// que se diga (el motor duplica el descriptor, así que se reconoce por su inodo).
+static struct Faults {
+    std::atomic<ino_t> read{0}, write{0};
+    std::atomic<int64_t> readFrom{0};      // las lecturas que pasan de aquí fallan con readError
+    std::atomic<int> readError{0};         // 0: no fallan
+    std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
+    std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
+    std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
+    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; interrupt = false; writeRoom = -1; writes = 0; failWrite = -1; }
+} faults;
+
+static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
+static ino_t inodeOf(const std::string& path) { struct stat st{}; return stat(path.c_str(), &st) == 0 ? st.st_ino : 0; }
+
+extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
+    if (faults.read && inodeOf(fd) == faults.read) {
+        thread_local bool again = false;
+        if (faults.interrupt && !(again = !again)) { errno = EINTR; return -1; }
+        if (faults.interrupt && n > 1) n /= 2;
+        if (faults.readError) {
+            if (at >= faults.readFrom) { errno = faults.readError; return -1; }
+            n = std::min<size_t>(n, (size_t)(faults.readFrom - at));   // lo que alcanzó a llegar
+        }
+    }
+    return syscall(SYS_pread64, fd, dst, n, at);
+}
+
+extern "C" ssize_t write(int fd, const void* src, size_t n) {
+    // La salida es un archivo que todavía no existe: se reconoce por no ser la terminal ni una tubería.
+    struct stat st{};
+    if ((faults.writeRoom >= 0 || faults.failWrite >= 0) && fd > 2 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (faults.writes++ == faults.failWrite) { errno = EIO; return -1; }
+        if (faults.writeRoom >= 0) {
+            if (faults.writeRoom == 0) { errno = ENOSPC; return -1; }
+            n = std::min<size_t>(n, (size_t)faults.writeRoom);
+            faults.writeRoom -= (int64_t)n;
+        }
+    }
+    return syscall(SYS_write, fd, src, n);
+}
+
+static std::vector<uint8_t> readAll(const std::string& path) {
+    std::vector<uint8_t> v;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        uint8_t b[65536];
+        for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) v.insert(v.end(), b, b + n);
+        fclose(f);
+    }
+    return v;
+}
+
+static std::string cutFile(const std::string& path, double part, const std::string& name) {
+    auto v = readAll(path);
+    v.resize((size_t)(v.size() * part));
+    const std::string out = tmpDir + "/" + name + path.substr(path.rfind('.'));
+    writeFile(out, v);
+    return out;
+}
+
+// Lo que informa el motor al terminar de sonar [path]: vacío si la pista terminó; si no, el objeto "interrupted".
+static std::string interruptedIn(const std::string& st) {
+    const size_t p = st.find("\"interrupted\":{");
+    return p == std::string::npos ? "" : st.substr(p + 14, st.find('}', p) - p - 13);
+}
+struct Heard { size_t frames; bool finished; std::string cut; };
+static Heard hear(const std::string& path, std::vector<int32_t>* wire = nullptr) {
+    std::string info;
+    int fd = open(path.c_str(), O_RDONLY);
+    Engine e;
+    info = e.openFile(fd, 7);
+    close(fd);
+    std::string err;
+    if (has(info, "\"error\"") || !e.prepare(DsdMode::DoP, err)) return {0, false, info + err};
+    auto v = drain(e, 1u << 24);
+    if (wire) *wire = v;
+    return {v.size() / 2, e.finished(), interruptedIn(stats(e))};
+}
+
+static std::vector<std::string> filesIn(const std::string& dir) {
+    std::vector<std::string> v;
+    for (const auto& f : std::filesystem::directory_iterator(dir)) v.push_back(f.path().filename().string());
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+static void testInterruptedReads() {
+    const int rate = 48000;
+    const size_t frames = 3 * rate;
+    auto ref = refSignal(frames, 2, 24, rate);
+    const std::string whole = makeFlac("in_whole", ref, rate, 24);
+    const std::string cut = cutFile(whole, 0.55, "in_cut");
+
+    // Íntegro: termina y no se avisa nada.
+    std::vector<int32_t> wire;
+    Heard h = hear(whole, &wire);
+    CHECK(h.finished && h.cut.empty() && sameWire(wire, ref, 24, 0, "FLAC íntegro"));
+
+    // Truncado al 55 %: suena lo que hay, la salida termina igual, y se distingue de una pista terminada.
+    h = hear(cut);
+    printf("  FLAC truncado al 55 %%: %zu de %zu frames · %s\n", h.frames, frames, h.cut.c_str());
+    CHECK(h.finished && h.frames > frames / 3 && h.frames < frames * 2 / 3);
+    CHECK(has(h.cut, "\"trackId\":7") && has(h.cut, "\"reason\":\"short\""));
+    CHECK(fabs(statNum(h.cut, "position") - (double)h.frames / rate) < 0.001);
+
+    // Error de lectura a mitad (la nube no respondió, la tarjeta falló): igual, con el motivo del sistema.
+    faults.read = inodeOf(whole);
+    faults.readFrom = (int64_t)readAll(whole).size() / 2;
+    faults.readError = EIO;
+    h = hear(whole);
+    faults.clear();
+    printf("  FLAC con error de lectura a mitad: %zu frames · %s\n", h.frames, h.cut.c_str());
+    CHECK(h.finished && h.frames > frames / 3 && has(h.cut, "\"reason\":\"read\"") && has(h.cut, strerror(EIO)));
+
+    // Lecturas interrumpidas por una señal (EINTR) y cortas: no son un error, la canción sale idéntica.
+    faults.read = inodeOf(whole);
+    faults.interrupt = true;
+    h = hear(whole, &wire);
+    faults.clear();
+    CHECK(h.finished && h.cut.empty() && sameWire(wire, ref, 24, 0, "FLAC con EINTR"));
+
+    // Un error al abrir dice que no se pudo leer, no que el archivo no tenga audio.
+    faults.read = inodeOf(whole);
+    faults.readError = EIO;
+    h = hear(whole);
+    CHECK(has(h.cut, "\"error\":") && has(h.cut, "leer"));
+    faults.clear();
+
+    // Tras un corte se puede volver atrás y la canción sigue, sin el aviso viejo.
+    {
+        int fd = open(whole.c_str(), O_RDONLY);
+        Engine e;
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        faults.read = inodeOf(whole);
+        faults.readFrom = (int64_t)readAll(whole).size() / 2;
+        faults.readError = EIO;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, rate / 2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // el decodificador ya chocó con el error
+        CHECK(interruptedIn(stats(e)).empty());                        // pero todavía suena lo anterior
+        faults.clear();
+        CHECK(e.seek(7, 1.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        auto v = drain(e, 1u << 24);
+        CHECK(sameWire(v, slice(ref, rate, frames - rate), 24, rate / 100, "Volver atrás tras un error"));
+        CHECK(e.finished() && interruptedIn(stats(e)).empty());
+    }
+
+    // En gapless la siguiente sale completa, y el aviso llega cuando se deja de oír la cortada, no antes.
+    {
+        const size_t heard = hear(cut).frames;
+        auto second = refSignal(40000, 2, 24, rate);
+        const std::string b = makeFlac("in_second", second, rate, 24);
+        int fd = open(cut.c_str(), O_RDONLY);
+        Engine e;
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        CHECK(has(e.setNext(decoderFor(b), 8), "\"gapless\":true"));
+        const int64_t latency = 4800;
+        drain(e, heard);
+        CHECK(interruptedIn(e.statsJson(latency)).empty());
+        auto v = drain(e, 4800);
+        CHECK(has(interruptedIn(e.statsJson(latency)), "\"trackId\":7"));
+        auto rest = drain(e, 1u << 24);
+        v.insert(v.end(), rest.begin(), rest.end());
+        CHECK(sameWire(v, second, 24, 0, "Pista que sigue a una cortada"));
+    }
+    printf("  EINTR, volver atrás tras un error y gapless después de una pista cortada: correcto\n");
+}
+
+// Lo que hoy suena sigue sonando sin avisos: daños aislados, basura o etiquetas al final y cabeceras con la medida mal puesta.
+static void testDamagedButWhole() {
+    const int rate = 44100;
+    const size_t frames = 3 * rate;
+    auto ref = refSignal(frames, 2, 16, rate);
+    const std::string flac = makeFlac("dm", ref, rate, 16), wav = tmpDir + "/dm.wav";
+    auto whole = [](const std::string& path, size_t want, size_t missing, const char* what) {
+        const Heard h = hear(path);
+        const bool ok = h.finished && h.cut.empty() && h.frames <= want + 4608 && h.frames + missing >= want;
+        if (!ok) { fprintf(stderr, "%s: %zu de %zu frames, terminó %d, %s\n", what, h.frames, want, h.finished, h.cut.c_str()); failures++; }
+        const std::string out = tmpDir + "/dm_out.flac";
+        const std::string j = transcode(path, out, TranscodeTarget::Flac16);
+        if (has(j, "\"error\"")) { fprintf(stderr, "%s: al convertir, %s\n", what, j.c_str()); failures++; }
+        unlink(out.c_str());
+    };
+    const std::vector<uint8_t> good = readAll(flac);
+    auto zeros = [&](double at, const char* name) {   // 300 bytes dañados: un bloque de audio ilegible
+        auto v = good;
+        memset(v.data() + (size_t)(v.size() * at), 0xFF, 300);
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    whole(zeros(0.5, "dm_mid.flac"), frames, 4096 * 2, "FLAC con un bloque dañado en medio");
+    whole(zeros(0.995, "dm_last.flac"), frames, 4096 * 2, "FLAC con el último bloque dañado");
+    auto with = [&](std::vector<uint8_t> v, size_t junk, bool id3, const std::string& name) {
+        uint32_t r = 99;
+        for (size_t i = 0; i < junk; ++i) { r = r * 1664525u + 1013904223u; v.push_back((uint8_t)(r >> 13)); }
+        if (id3) { v.insert(v.end(), {'T', 'A', 'G'}); v.resize(v.size() + 125, ' '); }
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    whole(with(good, 0, true, "dm_id3.flac"), frames, 0, "FLAC con etiqueta ID3v1 al final");
+    for (const auto& [ext, args] : {std::pair<std::string, std::string>{"mp3", "-c:a libmp3lame -b:a 192k"}, {"ogg", "-c:a libvorbis"}, {"m4a", "-c:a aac"}}) {
+        const std::string f = tmpDir + "/dm_src." + ext;
+        CHECK(ffmpegConvert(wav, f, args));
+        const auto v = readAll(f);
+        whole(f, frames, 100, (ext + " íntegro").c_str());
+        whole(with(v, 300, true, "dm_junk." + ext), frames, 100, (ext + " con basura y etiqueta al final").c_str());
+        whole(with(v, 200000, false, "dm_much." + ext), frames, 100, (ext + " con mucha basura al final").c_str());
+        if (ext == "m4a") continue;
+        auto hole = v;
+        memset(hole.data() + hole.size() / 2, 0x11, 500);
+        writeFile(tmpDir + "/dm_hole." + ext, hole);
+        whole(tmpDir + "/dm_hole." + ext, frames, 60000, (ext + " con un tramo dañado").c_str());
+    }
+    // FLAC dentro de un MP4 por fragmentos, como llega Tidal (D-132).
+    const std::string frag = tmpDir + "/dm_frag.mp4";
+    CHECK(ffmpegConvert(wav, frag, "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -frag_duration 500000"));
+    whole(frag, frames, 0, "FLAC en MP4 por fragmentos");
+    // WAV: el tamaño declarado con el de la cabecera sumado (común en programas viejos) y los que lo dejan sin escribir.
+    auto w = readAll(wav);
+    const uint32_t data = (uint32_t)frames * 4;
+    for (uint32_t declared : {data + 44, data + 2000, 0u, 0xFFFFFFFFu, 0x7FFFFFFFu, 0x7FFFF000u}) {
+        for (int b = 0; b < 4; ++b) w[40 + b] = (uint8_t)(declared >> (8 * b));
+        writeFile(tmpDir + "/dm_head.wav", w);
+        whole(tmpDir + "/dm_head.wav", frames, 0, ("WAV que declara " + std::to_string(declared) + " bytes").c_str());
+    }
+    printf("  Daños aislados, basura al final y cabeceras de WAV mal puestas: suenan y se convierten como siempre\n");
+}
+
+// Cuánto se nota un archivo cortado, formato por formato.
+static void testTruncatedFormats() {
+    struct Case { const char* name; const char* ext; const char* args; bool noticed; };
+    const Case cases[] = {
+        {"FLAC", "flac", "-c:a flac", true}, {"WAV", "wav", "-c:a copy", true}, {"AIFF", "aiff", "-c:a pcm_s24be", true},
+        {"WavPack", "wv", "-c:a wavpack", true}, {"TTA", "tta", "-c:a tta", true},
+        {"ALAC (m4a)", "m4a", "-c:a alac -movflags +faststart", true}, {"AAC (m4a)", "m4a", "-c:a aac -movflags +faststart", true},
+        {"MP3", "mp3", "-c:a libmp3lame -b:a 192k", false}, {"Opus", "opus", "-c:a libopus", false},   // su duración es estimada: no se acusa
+    };
+    const int rate = 48000;
+    const std::string src = tmpDir + "/tr_src.wav";
+    writeFile(src, makeWav(refSignal(4 * rate, 2, 24, rate), 2, rate, 24));
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/tr_full." + c.ext;
+        CHECK(ffmpegConvert(src, f, c.args));
+        CHECK(hear(f).cut.empty());
+        for (double part : {0.4, 0.9}) {
+            const Heard h = hear(cutFile(f, part, "tr_cut"));
+            if (h.cut.empty() == c.noticed || !h.finished) {
+                fprintf(stderr, "%s cortado al %.0f %%: %zu frames, terminó %d, aviso \"%s\"\n", c.name, part * 100, h.frames, h.finished, h.cut.c_str());
+                failures++;
+            }
+        }
+    }
+    // DSD: el tamaño lo dice la cabecera. El último bloque incompleto se rellena con silencio, como siempre.
+    const size_t bytes = 4096 * 40 + 1000;
+    for (int dff = 0; dff < 2; ++dff) {
+        int fd = dff ? makeDff(bytes) : makeDsf(bytes);
+        const std::string full = tmpDir + (dff ? "/tr.dff" : "/tr.dsf");
+        std::vector<uint8_t> v(1 << 20);
+        v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+        close(fd);
+        writeFile(full, v);
+        CHECK(hear(full).cut.empty());
+        const Heard h = hear(cutFile(full, 0.5, "tr_dsd"));
+        CHECK(h.finished && !h.cut.empty() && h.frames < bytes / 2 * 0.55 && h.frames > bytes / 2 * 0.4);
+        // Solo falta el relleno del final (DSF) o unos bytes: suena entero.
+        auto tail = v;
+        tail.resize(v.size() - (dff ? 100 : 3000));
+        writeFile(full, tail);
+        std::vector<int32_t> wire;
+        const Heard t = hear(full, &wire);
+        CHECK(t.finished && t.cut.empty() && t.frames + 50 >= bytes / 2);
+        bool same = true;
+        for (size_t f = 0; f < bytes / 2 - 50; ++f) for (int ch = 0; ch < 2; ++ch) same &= (((uint32_t)wire[f * 2 + ch] >> 16) & 0xFF) == dsdByte(ch, 2 * f);
+        CHECK(same);
+    }
+    printf("  Archivos cortados: se nota en FLAC, WAV, AIFF, WavPack, TTA, M4A, DSF y DFF; MP3 y Opus terminan como siempre\n");
+}
+
+// Solo una conversión completa deja un archivo, y nunca pisa uno bueno con uno a medias.
+static void testTranscodeOnlyPublishesWhole() {
+    const int rate = 96000;
+    const std::string src = makeFlac("pu_src", refSignal(3 * rate, 2, 24, rate), rate, 24);
+    const std::string dir = tmpDir + "/publish", out = dir + "/song.flac";
+    std::filesystem::create_directory(dir);
+    const std::vector<uint8_t> previous(1234, 0x5A);
+    auto refused = [&](const std::string& j, const char* what) {
+        const bool ok = has(j, "\"error\":\"") && filesIn(dir) == std::vector<std::string>{"song.flac"} && readAll(out) == previous;
+        if (!ok) { fprintf(stderr, "%s: %s · quedan %zu archivos, la copia anterior %s\n", what, j.c_str(), filesIn(dir).size(), readAll(out) == previous ? "sigue" : "CAMBIÓ"); failures++; }
+        return j;
+    };
+    for (TranscodeTarget t : {TranscodeTarget::Flac16, TranscodeTarget::Opus160}) {
+        writeFile(out, previous);
+        std::string j = refused(transcode(cutFile(src, 0.55, "pu_cut"), out, t), "Origen truncado");
+        CHECK(!has(j, "\"cancelled\":true"));
+        printf("  Convertir un FLAC truncado: %s\n", j.c_str());
+        refused(transcode(cutFile(src, 0.99, "pu_cut99"), out, t), "Origen truncado al 99 %");
+
+        faults.read = inodeOf(src);
+        faults.readFrom = (int64_t)readAll(src).size() / 2;
+        faults.readError = EIO;
+        refused(transcode(src, out, t), "Error de lectura");
+        faults.clear();
+
+        TranscodeJob job;
+        std::thread stopper([&] { while (job.done == 0) std::this_thread::yield(); job.cancel = true; });
+        CHECK(has(refused(transcode(src, out, t, &job), "Cancelada a mitad"), "\"cancelled\":true"));
+        stopper.join();
+
+        // Disco lleno en distintos puntos, también al volver al principio a completar la cabecera.
+        faults.writeRoom = 0;
+        refused(transcode(src, out, t), "Disco lleno desde el principio");
+        faults.writeRoom = 30000;
+        refused(transcode(src, out, t), "Disco lleno a mitad");
+        faults.clear();
+        faults.failWrite = 1 << 30;   // solo contar
+        const std::string okOut = dir + "/count";
+        CHECK(!has(transcode(src, okOut, t), "\"error\""));
+        const int writes = faults.writes;
+        unlink(okOut.c_str());
+        CHECK(writes > 2);
+        for (int k : {1, writes / 2, writes - 1}) {
+            faults.writes = 0;
+            faults.failWrite = k;
+            refused(transcode(src, out, t), ("Falla la escritura " + std::to_string(k)).c_str());
+        }
+        faults.clear();
+
+        // Y la íntegra sí reemplaza a la anterior.
+        j = transcode(src, out, t);
+        CHECK(!has(j, "\"error\"") && filesIn(dir) == std::vector<std::string>{"song.flac"});
+        std::string info;
+        CHECK(labs((long)decodeFile(out, info).size() / 2 - 3 * 48000) <= 4);
+    }
+    printf("  Convertir: truncado, error de lectura, cancelación y fallo de escritura no dejan archivo ni tocan el anterior\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1697,6 +2045,10 @@ int main() {
     testReplayGain();
     testAnalyzer();
     testTranscode();
+    testInterruptedReads();
+    testDamagedButWhole();
+    testTruncatedFormats();
+    testTranscodeOnlyPublishesWhole();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

@@ -18,7 +18,7 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 |---|---|
 | Pantallas completas | `AppScreensTest.kt`, `HomeTest.kt`, `ToolsPagesTest.kt`, `SourcesTest.kt`, `TabletTest.kt`, `NavigationTest.kt` |
 | Capturas en claro, oscuro y tableta | `FidelityShotsTest.kt`, con los datos de `FidelityFixture.kt` |
-| Reproductor y ecualizador | `PlayerStartTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `DirectProbeRunnerTest.kt` |
+| Reproductor y ecualizador | `PlayerStartTest.kt`, `PlayerSignalTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `DirectProbeRunnerTest.kt` |
 | Chromecast y DLNA | `RemoteTest.kt` |
 | Lectura, etiquetas y fuentes | carpeta `library/src/test` |
 | Motor | `host_tests.cpp` |

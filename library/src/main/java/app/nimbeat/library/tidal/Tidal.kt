@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import app.nimbeat.library.publish
 import app.nimbeat.library.tr
 import app.nimbeat.library.ArtStore
 import app.nimbeat.library.Librarian
@@ -1034,17 +1035,14 @@ class Tidal internal constructor(
         val key = cacheKey(trackId.toString(), quality, instance?.sourceId, instance?.rev)
         for (ext in streamExtensions) streamCache.complete(key, ext)?.let { c ->
             val f = target(ext)
-            val tmp = File(f.path + ".part")
-            c.copyTo(tmp, overwrite = true)
-            if (!tmp.renameTo(f)) throw IOException(tr("No se pudo guardar ${f.name}", "Couldn't save ${f.name}"))
+            publish(f, atLeast = c.length()) { c.copyTo(it, overwrite = true) }
             return@withContext f to ""
         }
         val stream = api.playback(trackId, quality)
         val media = TidalMedia.prepare(http, stream, instance?.durationMs ?: 0) { api.playback(trackId, quality) }
         val f = target(media.ext)
-        val tmp = File(f.path + ".part")
-        var offset = 0L
-        try {
+        publish(f, atLeast = media.size) { tmp ->
+            var offset = 0L
             java.io.FileOutputStream(tmp).use { out ->
                 val buf = ByteArray(64 * 1024)
                 while (offset < media.size) {
@@ -1060,10 +1058,6 @@ class Tidal internal constructor(
                     if (offset == before) throw IOException(tr("La descarga de Tidal se cortó", "The Tidal download was cut"))
                 }
             }
-            if (!tmp.renameTo(f)) throw IOException(tr("No se pudo guardar ${f.name}", "Couldn't save ${f.name}"))
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
         }
         log.add("Descarga de $trackId: pedida $quality, entregada ${stream.describe()}")
         val format = media.audioFormat

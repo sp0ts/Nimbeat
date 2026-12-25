@@ -52,9 +52,13 @@ class ServersTest {
         json(JSONObject().put("subsonic-response", JSONObject().put("status", "ok").put("version", "1.16.1").put("type", "navidrome").put("serverVersion", "0.53.0").apply(body)))
 
     /** El archivo con Range: 206 desde la posición pedida. */
+    /** Si no es null, las descargas enteras entregan esto y se cortan a mitad. */
+    private var big: ByteArray? = null
+
     private fun file(r: RecordedRequest): MockResponse {
         val range = r.getHeader("Range")?.removePrefix("bytes=")
-        if (range == null) return MockResponse().setHeader("Content-Type", "audio/flac").setBody(Buffer().write(audio))
+        if (range == null) return MockResponse().setHeader("Content-Type", "audio/flac").setBody(Buffer().write(big ?: audio))
+            .apply { if (big != null) socketPolicy = okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
         val start = range.substringBefore('-').toInt()
         val end = range.substringAfter('-').toIntOrNull() ?: (audio.size - 1)
         return MockResponse().setResponseCode(206).setHeader("Content-Type", "audio/flac")
@@ -247,6 +251,17 @@ class ServersTest {
         val streamed = requests.last { it.requestUrl!!.encodedPath == "/rest/stream" }.requestUrl!!
         assertEquals("raw", streamed.queryParameter("format"))
         assertTrue(api.directUrl("s1")!!.contains("/rest/stream"))
+
+        // D-289: una descarga entera se guarda; una cortada no deja restos ni pisa la que había.
+        val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "cut-server").apply { deleteRecursively() }
+        val target = java.io.File(dir, "s1.flac")
+        library.servers.downloadTo(library.dao.source(id)!!, inst[0], target)
+        assertArrayEquals(audio, target.readBytes())
+        big = ByteArray(700_000)
+        try { library.servers.downloadTo(library.dao.source(id)!!, inst[0], target); fail() } catch (e: java.io.IOException) { }
+        assertArrayEquals(audio, target.readBytes())
+        assertEquals(listOf("s1.flac"), dir.list()!!.toList())
+        big = null
 
         // Una segunda sincronización sin cambios no cambia nada; quitar la fuente borra todo.
         library.scan(id)

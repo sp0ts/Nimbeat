@@ -1617,6 +1617,9 @@
     <string name="pl_android_no_rate">Android no ofrece %1$s para este DAC</string>
     <string name="pl_dac_no_dsd">El DAC no acepta DSD%1$d ni nativo ni por DoP: Nimbeat lo convierte a PCM a la mejor frecuencia que admite.</string>
     <string name="pl_android_out_failed">Android no abrió la salida: %1$s</string>
+    <string name="pl_cut_read">No se terminó de leer \"%1$s\": se cortó en %2$s.</string>
+    <string name="pl_cut_cloud">La nube dejó de responder y \"%1$s\" se cortó en %2$s (¿sin conexión?).</string>
+    <string name="pl_cut_short">\"%1$s\" se cortó en %2$s: el archivo está incompleto.</string>
     <string name="pl_played_from">Sonó desde %1$s: %2$s %3$s</string>
     <string name="pl_dot_lossy_kbps">\u0020· con pérdida, %1$d kbps</string>
     <string name="pl_dop_wire">DoP: DSD empaquetado en PCM 24 bit / %1$s</string>

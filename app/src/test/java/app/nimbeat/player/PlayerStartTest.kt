@@ -68,6 +68,8 @@ class PlayerStartTest {
         @Volatile var usbEnded = false
         @Volatile var next = -1
         @Volatile var track = 0
+        /** Lo demás que informa el motor (campos JSON que se agregan a "engine"). */
+        @Volatile var engine = ""
         /** Se llama en el momento justo en que empieza a salir música. */
         @Volatile var onSound: (Sound) -> Unit = {}
         val sounding get() = out != null && !paused
@@ -75,7 +77,7 @@ class PlayerStartTest {
         fun reset() {
             sounds.clear(); calls.clear(); out = null; paused = false; gain = 1.0; db = null; hardware = true; accepts = true
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
-            preparing = null; relinking = null; dsd = false; onSound = {}; focus = false
+            preparing = null; relinking = null; dsd = false; engine = ""; onSound = {}; focus = false
         }
 
         /** Se llama después de cada cambio: anota si con él empezó a salir música. */
@@ -135,7 +137,7 @@ class PlayerStartTest {
         @Implementation fun androidStart(deviceId: Int, container: NativeEngine.Container): String { Bench.change("androidStart") { Bench.out = "android" }; return "{}" }
         @Implementation fun directStart(): String { Bench.change("directStart") { Bench.out = "direct" }; return "{}" }
         @Implementation fun stop() = Bench.change("stop") { Bench.out = null }
-        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0},"usb":{"running":${!Bench.usbEnded}}}"""
+        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0${Bench.engine}},"usb":{"running":${!Bench.usbEnded}}}"""
         @Implementation fun usbReconnectKernel(fd: Int, interfaces: IntArray) = ""
     }
 

@@ -94,13 +94,19 @@ public:
 private:
     enum EndState : int { kProducing = 0, kEof = 1, kEnded = 2 };
     enum PauseState { kPlaying, kFadingOut, kPaused };
-    struct Segment { uint64_t start; int trackId; uint64_t offset; uint64_t total; };   // en frames de cable
+    struct Segment {   // en frames de cable
+        uint64_t start; int trackId; uint64_t offset; uint64_t total;
+        Cut cut = Cut::None;      // la lectura se cortó (D-289): por qué, y en qué punto de la cola deja de sonar
+        std::string failure;
+        uint64_t failedAt = 0;
+    };
     struct Command { enum Type { None, Seek, Jump } type = None; int trackId = 0; double seconds = 0; std::unique_ptr<Decoder> dec; };
 
     void decodeLoop();
     size_t decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof);
     bool fits(const SourceFormat& s) const;
     bool chainNext();                       // con mu_ tomado
+    void markFailure(Decoder& d);           // con mu_ tomado: si d no terminó sino que se cortó, queda en su segmento
     void handleCommand();
     void startSegment(uint64_t offset, uint64_t delay = 0);     // con mu_ tomado
     void flushRing();

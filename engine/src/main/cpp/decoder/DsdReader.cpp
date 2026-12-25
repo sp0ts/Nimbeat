@@ -35,12 +35,8 @@ public:
         size_t done = 0;
         while (done < frames && delivered_ < fmt_.totalFrames) {
             if (pos_ >= block_ || !loaded_) {
-                if (src_->read(group_.data(), group_.size()) < group_.size()) {
-                    // El último grupo puede venir incompleto en archivos mal cerrados: se rellena con silencio DSD.
-                    memset(group_.data(), 0x69, group_.size());
-                }
+                if (!load()) break;
                 pos_ = 0;
-                loaded_ = true;
             }
             size_t n = std::min<size_t>({frames - done, block_ - pos_, (size_t)(fmt_.totalFrames - delivered_)});
             for (size_t i = 0; i < n; ++i)
@@ -55,20 +51,31 @@ public:
         return done;
     }
     bool seek(uint64_t pos) override {
+        cutHere(Cut::None, "");
+        src_->clearError();
         if (pos >= fmt_.totalFrames) { delivered_ = fmt_.totalFrames; return true; }
         const uint64_t group = pos / block_;
         if (!src_->seek(dataStart_ + (int64_t)(group * group_.size()), 0)) return false;
         delivered_ = pos;
         loaded_ = false;
         pos_ = block_;   // fuerza la lectura del grupo en readDsd
-        if (pos % block_) {
-            if (src_->read(group_.data(), group_.size()) < group_.size()) memset(group_.data(), 0x69, group_.size());
-            loaded_ = true;
-            pos_ = pos % block_;
-        }
+        if (pos % block_ && load()) pos_ = pos % block_;
         return true;
     }
 private:
+    // Lee el grupo siguiente. El último puede venir incompleto en archivos mal cerrados: lo que falta se rellena con
+    // silencio DSD. Si falta antes, o la lectura falla, no hay más audio y cut() dice por qué.
+    bool load() {
+        if (cut() != Cut::None) return false;
+        const size_t got = src_->read(group_.data(), group_.size());
+        if (src_->error()) cutHere(Cut::Read, readFailure(src_->error()));
+        else if (got < group_.size() && delivered_ + block_ < fmt_.totalFrames)
+            cutHere(Cut::Short, incomplete(delivered_ * 8.0 / fmt_.sampleRate, fmt_.totalFrames * 8.0 / fmt_.sampleRate));
+        if (cut() != Cut::None) return false;
+        std::fill(group_.begin() + (long)got, group_.end(), 0x69);
+        return loaded_ = true;
+    }
+
     std::unique_ptr<FileSource> src_;
     SourceFormat fmt_;
     int64_t dataStart_;
@@ -86,6 +93,8 @@ public:
     DffDecoder(std::unique_ptr<FileSource> src, SourceFormat fmt, int64_t dataStart)
         : src_(std::move(src)), fmt_(std::move(fmt)), dataStart_(dataStart) { src_->seek(dataStart, 0); }
     bool seek(uint64_t pos) override {
+        cutHere(Cut::None, "");
+        src_->clearError();
         pos = std::min<uint64_t>(pos, fmt_.totalFrames);
         if (!src_->seek(dataStart_ + (int64_t)(pos * fmt_.channels), 0)) return false;
         delivered_ = pos;
@@ -96,9 +105,16 @@ public:
         size_t n = std::min<uint64_t>(frames, fmt_.totalFrames - delivered_);
         size_t got = src_->read(out, n * fmt_.channels) / fmt_.channels;
         delivered_ += got;
+        if (got < n) {
+            // Unos milisegundos de menos en el final pasan; más es un archivo cortado.
+            if (src_->error()) cutHere(Cut::Read, readFailure(src_->error()));
+            else if (delivered_ + kTail < fmt_.totalFrames)
+                cutHere(Cut::Short, incomplete(delivered_ * 8.0 / fmt_.sampleRate, fmt_.totalFrames * 8.0 / fmt_.sampleRate));
+        }
         return got;
     }
 private:
+    static constexpr uint64_t kTail = 4096;   // bytes por canal: 12 ms en DSD64, como un bloque de DSF
     std::unique_ptr<FileSource> src_;
     SourceFormat fmt_;
     int64_t dataStart_;

@@ -66,7 +66,8 @@ int writeOut(void* opaque, const uint8_t* buf, int size) {
     int done = 0;
     while (done < size) {
         const ssize_t n = ::write(fd, buf + done, size - done);
-        if (n < 0) { if (errno == EINTR) continue; return AVERROR(errno); }
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return n < 0 ? AVERROR(errno) : AVERROR(EIO);
         done += (int)n;
     }
     return size;
@@ -166,20 +167,26 @@ std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget ta
     if (fmt.rgAlbumPeak > 0) av_dict_set(md, "REPLAYGAIN_ALBUM_PEAK", peak(fmt.rgAlbumPeak).c_str(), 0);
     av_dict_set(md, "ENCODER", nullptr, 0);
 
-    x.fd = ::open(outPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    // Se escribe en un temporal al lado y se publica al final, si todo salió bien (D-289): outPath nunca queda a medias.
+    const std::string tmpPath = outPath + ".tmp";
+    x.fd = ::open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (x.fd < 0) return fail(std::string("no se pudo crear el archivo: ") + strerror(errno));
     {
         const int bufSize = 64 * 1024;
         auto* buf = (unsigned char*)av_malloc(bufSize);
         x.oc->pb = avio_alloc_context(buf, bufSize, 1, (void*)(intptr_t)x.fd, nullptr, writeOut, seekOut);
-        if (!x.oc->pb) { av_free(buf); unlink(outPath.c_str()); return fail("sin memoria"); }
+        if (!x.oc->pb) { av_free(buf); unlink(tmpPath.c_str()); return fail("sin memoria"); }
         x.oc->flags |= AVFMT_FLAG_CUSTOM_IO;
     }
     x.opened = true;
-    auto bail = [&](const std::string& msg) {   // sin dejar un archivo a medias
+    auto bail = [&](const std::string& msg) {
         x.close();
-        unlink(outPath.c_str());
+        unlink(tmpPath.c_str());
         return fail(msg);
+    };
+    auto cancelled = [&] {
+        bail("");
+        return Json().begin().str("error", "cancelado").boolean("cancelled", true).end().text();
     };
     if ((e = avformat_write_header(x.oc, nullptr)) < 0) return bail(averr("cabecera", e));
 
@@ -253,7 +260,7 @@ std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget ta
     std::vector<int32_t> in(chunk * 2), stereo(chunk * 2);
     std::vector<uint8_t> bits(chunk * 2);
     for (;;) {
-        if (job && job->cancel) return bail("cancelado");
+        if (job && job->cancel) return cancelled();
         size_t got;
         if (dsd) {
             got = dec->readDsd(bits.data(), chunk);
@@ -272,13 +279,22 @@ std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget ta
         if (job) job->done += got;
         if (int r = flushBlocks(false); r < 0) return bail(averr("codificando", r));
     }
+    if (dec->cut() != Cut::None) return bail(dec->failure());   // se cortó: lo convertido no es la canción entera
     conv.drain(pending);
     if (int r = flushBlocks(true); r < 0) return bail(averr("codificando", r));
     if ((e = avcodec_send_frame(x.c, nullptr)) < 0 || (e = drainPackets()) < 0) return bail(averr("cerrando", e));
     if ((e = av_write_trailer(x.oc)) < 0) return bail(averr("cerrando", e));
     avio_flush(x.oc->pb);
+    if (x.oc->pb->error < 0) return bail(averr("cerrando", x.oc->pb->error));
     const int64_t size = avio_size(x.oc->pb);
     const double seconds = outFrames / (double)outRate;
+    // El disco puede fallar recién al vaciar lo pendiente. Hay sistemas de archivos sin fsync: ahí responde EINVAL.
+    if (fsync(x.fd) != 0 && errno != EINVAL) return bail(std::string("no se pudo guardar: ") + strerror(errno));
+    const int closed = ::close(x.fd);
+    x.fd = -1;
+    if (closed != 0 && errno != EINTR) return bail(std::string("no se pudo guardar: ") + strerror(errno));
+    if (job && job->cancel) return cancelled();
+    if (rename(tmpPath.c_str(), outPath.c_str()) != 0) return bail(std::string("no se pudo guardar: ") + strerror(errno));
 
     Json j;
     j.begin().str("format", opus ? "Opus" : "FLAC").num("rate", outRate).num("bits", outBits)

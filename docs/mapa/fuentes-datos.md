@@ -10,14 +10,14 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 |---|---|---|---|
 | Inicio de sesión | `DropboxConnector.kt` | `DropboxConnector.begin`, `DropboxConnector.complete` | 35-41, 46-71 |
 | Permisos y renovación del acceso | `DropboxAuth.kt` | `DropboxAuth` | 18-93 |
-| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 48-319 |
+| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 49-311 |
 | Listar y ver solo los cambios | `DropboxSource.kt` | `DropboxSource.list` | 35-69 |
 
 ## Servidores propios
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Conectar, probar y actualizar | `Servers.kt` | `Servers.connect`, `Servers.test`, `Servers.sync` | 74-94, 67-71, 143-170 |
+| Conectar, probar y actualizar | `Servers.kt` | `Servers.connect`, `Servers.test`, `Servers.sync` | 75-95, 68-72, 144-171 |
 | Lo que todo servidor debe saber hacer | `ServerModels.kt` | `ServerApi`, `ServerTrack` | 69-85, 14-54 |
 | Navidrome y Subsonic | `SubsonicApi.kt` | `SubsonicApi` | 21-184 |
 | Jellyfin | `JellyfinApi.kt` | `JellyfinApi` | 23-155 |
@@ -27,7 +27,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Conectar y recorrer carpetas | `Network.kt` | `Network.connect`, `Network.browse` | 38-45, 48-51 |
+| Conectar y recorrer carpetas | `Network.kt` | `Network.connect`, `Network.browse` | 39-46, 49-52 |
 | Direcciones (`smb://`, `sftp://`…) | `RemoteFs.kt` | `NetAddress` | 39-100 |
 | Lo que todo protocolo debe saber hacer | `RemoteFs.kt` | `RemoteFs` | 23-30 |
 | SMB | `SmbFs.kt` | `SmbFs` | 30-156 |
@@ -39,11 +39,11 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 313-319, 322-501 |
-| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 781-795, 813-817, 893-912 |
-| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 835-844, 847-856 |
-| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1094-1099 |
-| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 918, 947-957, 924 |
+| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 314-320, 323-502 |
+| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 782-796, 814-818, 894-913 |
+| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 836-845, 848-857 |
+| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1088-1093 |
+| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 919, 948-958, 925 |
 | Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 34-429 |
 | Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 432-446 |
 | Leer el audio | `TidalMedia.kt` | `TidalMedia` | 31-280 |

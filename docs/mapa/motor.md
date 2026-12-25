@@ -10,18 +10,19 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 |---|---|---|---|
 | Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-104 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 54-59 |
-| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 13-19 |
-| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 40-279 |
-| DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-81, 84-106 |
+| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
+| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 40-350 |
+| DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-88, 91-122 |
+| Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp`, `Decoder.h`, `Engine.cpp` | `finish`, `Cut`, `Engine::markFailure` | 281-291, ?, ? |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 22-50, 119-157 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 117-138, 91-109 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 203-220, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 669-674, 683-707 |
-| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 605, 609-667 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 542-603 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::applyGain` | 681-686, 695-719 |
+| Volumen por software | `Engine.cpp` | `Engine::setVolume`, `Engine::applyVolume` | 617, 621-679 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 554-615 |
 | Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 212-228, 317-325 |
 | Saltar a un punto | `Engine.cpp` | `Engine::seek` | 270-285 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 745-783 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 757-806 |
 
 ## Salidas
 
@@ -42,7 +43,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Tarea | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Convertir descargas | `Transcoder.cpp` | `transcodeFile` | 116-288 |
+| Convertir descargas | `Transcoder.cpp` | `transcodeFile` | 117-304 |
 | Llamarla desde la app | `engine/Transcoder.kt` | `Transcoder` | 8-41 |
 | Detectar MQA y falso Hi-Res | `Analyzer.cpp` | `Analyzer::feed`, `Analyzer::verdict` | 64-96, 140-207 |
 | Revisar MQA sin reproducir | `MqaCheck.kt` | `MqaCheck` | 7-14 |
@@ -66,4 +67,5 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`.
 - El hilo que entrega audio no puede esperar ni pedir memoria: un corte ahí se oye.
 - Las etapas y los avisos salen del motor en español y las pantallas los reconocen por el texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).
+- Un decodificador que se queda sin audio dice por qué con `Decoder::cut` (D-289): un formato nuevo tiene que distinguir el final de un error de lectura.
 - **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.

@@ -1,0 +1,94 @@
+package app.nimbeat.player
+
+import android.content.Context
+import android.hardware.usb.UsbDevice
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Looper
+import app.nimbeat.R
+import app.nimbeat.player.PlayerStartTest.Bench
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Lo que el reproductor cuenta a partir de lo que informa el motor, con el motor y el DAC de mentira de [PlayerStartTest]. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "es", instrumentedPackages = ["app.nimbeat.engine"],
+    shadows = [PlayerStartTest.FakeEngine::class, PlayerStartTest.FakeUsb::class, PlayerStartTest.FakeAudio::class])
+class PlayerSignalTest {
+    private val context = RuntimeEnvironment.getApplication()
+    private lateinit var player: Player
+
+    private val tracks = (1..3).map { n ->
+        val f = File.createTempFile("pista$n", ".flac").apply { deleteOnExit() }
+        Player.Track(Uri.fromFile(f), "Canción $n", "")
+    }
+
+    @Before fun setUp() {
+        Bench.reset()
+        shadowOf(context.getSystemService(AudioManager::class.java)).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        Bench.dac = Shadow.newInstanceOf(UsbDevice::class.java).also {
+            ReflectionHelpers.setField(it, "mName", "/dev/bus/usb/001/002")
+            ReflectionHelpers.setField(it, "mVendorId", 0x2972)
+            ReflectionHelpers.setField(it, "mProductId", 1)
+            ReflectionHelpers.setField(it, "mProductName", "DAC")
+        }
+        val profile = JSONObject().put("output", "EXCLUSIVE").put("volumeMode", "DAC").put("dsdPref", "AUTO").put("volume", 1.0)
+        context.getSharedPreferences("player", Context.MODE_PRIVATE).edit().putString("profile:usb:2972:0001", profile.toString()).commit()
+        player = Player(context)
+        player.setQueue(tracks)
+        until("música") { Bench.sounding && player.live?.line?.isNotEmpty() == true }
+    }
+
+    @After fun tearDown() { player.cancelBackgroundWorkForTest() }
+
+    private fun until(what: String, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!cond()) {
+            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+            if (System.currentTimeMillis() > end) throw AssertionError("No llegó: $what\n${player.message}\n${player.path}\n${player.log.joinToString("\n")}")
+            Thread.sleep(2)
+        }
+    }
+
+    /** Unas cuantas consultas más al motor. */
+    private fun polls() = repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS); Thread.sleep(2) }
+
+    private fun cut(track: Int, at: Int, reason: String) =
+        ",\"interrupted\":{\"trackId\":$track,\"at\":$at,\"position\":92.4,\"reason\":\"$reason\",\"error\":\"motivo\"}"
+
+    /** D-289: una canción que terminó no avisa nada; una que se cortó, sí, una vez, y la música sigue con la próxima. */
+    @Test fun anInterruptedReadIsNotTheEndOfTheSong() {
+        until("la siguiente") { Bench.next == 1 }
+        Bench.track = 1; Bench.next = 2
+        until("la pista 2") { player.index == 1 }
+        assertEquals(null, player.message)
+        // La 2 se corta y la 3 entra encadenada.
+        Bench.track = 2; Bench.next = -1; Bench.engine = cut(1, 5000, "short")
+        until("el aviso") { player.message != null }
+        assertEquals(context.getString(R.string.pl_cut_short, "Canción 2", "1:32"), player.message)
+        assertEquals(2, player.index)
+        assertTrue(player.playing && Bench.sounding)
+        assertTrue(player.log.any { it.contains("Lectura interrumpida") && it.contains("motivo") })
+        // El motor sigue informando el mismo corte: no se repite.
+        player.clearMessage()
+        polls()
+        assertEquals(null, player.message)
+        // Otro corte, al final de la cola: se avisa aunque la salida se cierre.
+        Bench.engine = cut(2, 9000, "read"); Bench.usbEnded = true
+        until("el final") { player.ended }
+        assertEquals(context.getString(R.string.pl_cut_read, "Canción 3", "1:32"), player.message)
+    }
+}

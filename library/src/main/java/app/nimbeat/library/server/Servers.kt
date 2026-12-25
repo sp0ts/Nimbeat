@@ -1,5 +1,6 @@
 package app.nimbeat.library.server
 
+import app.nimbeat.library.publish
 import app.nimbeat.library.tr
 
 import android.content.Context
@@ -337,10 +338,8 @@ class Servers internal constructor(
 
     /** Baja el original entero a [target] (descargas sin conexión). */
     internal suspend fun downloadTo(s: SourceEntity, inst: InstanceEntity, target: File) = withContext(Dispatchers.IO) {
-        val tmp = File(target.path + ".part")
-        tmp.parentFile?.mkdirs()
-        tmp.outputStream().use { out -> api(s).fetchFrom(inst.location, 0) { it.copyTo(out, 256 * 1024) } }
-        if (!tmp.renameTo(target)) throw IOException(tr("No se pudo guardar la descarga", "Couldn't save the download"))
+        // HTTP avisa solo si el archivo no llegó entero.
+        publish(target) { tmp -> tmp.outputStream().use { out -> api(s).fetchFrom(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
     }
 
     private fun cacheKey(i: InstanceEntity) = "${i.sourceId}|${i.location}|${i.rev}"
