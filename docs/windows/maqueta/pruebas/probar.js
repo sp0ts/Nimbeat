@@ -457,6 +457,121 @@ async function use(browser) {
   await test("deshacer: me gusta, playlist y fuente", async () => {
     await show("reproduciendo"); const like = $("#player .ptitle .like"), a = await like.getAttribute("aria-pressed"); await like.click(); if (a === await like.getAttribute("aria-pressed")) throw new Error("no cambió"); await $("#snack button").click(); is(await like.getAttribute("aria-pressed"), a);
   });
+  // ---- lo que encontró la revisión 1: cada prueba lleva el número de su error
+  const route = (out, alb, more = "") => st(`(() => { show("ruta"); S.out = "${out}"; S.now = { alb: "${alb}", i: 0 }; const p = S.sound["${out}"]; ${more}; draw(); const r = signalPath(); return { level: r.level, title: r.title, c: r.steps.map(s => s.c), decode: r.steps[2].v, volume: r.steps[4].v, out: r.steps[5].v, note: r.note, fixed: volumeFixed() }; })()`);
+  await test("W1-02: DoP solo en un DAC USB que lo acepta", async () => {
+    for (const out of ["spk", "jack"]) { const r = await route(out, "kob", `p.mode = "excl"; p.vol = 100`); is([r.level, r.c[2], r.out.includes("DoP"), r.fixed], ["warn", 1, false, false], out + ":"); is(r.title, "DSD convertido a PCM"); }
+    const q = await route("q11", "kob"); is([q.level, q.out.includes("DoP"), q.fixed], ["ok", true, true], "Q11:");
+    is((await route("q11", "kob", `p.mode = "shared"`)).out.includes("DoP"), false, "Q11 en Compartido:");
+    is((await route("q11", "kob", `p.volmode = "soft"`)).out.includes("DoP"), false, "Q11 con volumen por software:");
+  });
+  await test("W1-03: MP3 sin «bit a bit» y Compartido nunca «sin pérdida»", async () => {
+    const mp3 = await route("q11", "puente"); is([mp3.decode, mp3.out.includes("PCM 16")], ["FFmpeg", false]);
+    for (const alb of ["animal", "amor", "clara", "kob", "puente"]) for (const eq of [false, true]) { const r = await route("spk", alb, `p.vol = 100; p.eq.on = ${eq}`); is([r.title, r.level, r.c[5]], ["Mezclado por Windows", "warn", 1], alb + ":"); if (/sin p[eé]rdida/i.test(r.title + r.note)) throw new Error("promete «sin pérdida»"); }
+    if (!(await route("spk", "animal", "p.vol = 100")).note.includes("de 96 a 48")) throw new Error("no dice que se remuestrea");
+    await $("#player details summary").click(); if (/no se pierde calidad/i.test(await $("#player details").textContent())) throw new Error("la ayuda dice que no se pierde calidad");
+    is((await route("q11", "puente", "p.vol = 80")).title, "Procesado", "un MP3 procesado:");
+  });
+  await test("W1-04: con DoP el volumen queda fijo; en Compartido se dice quién manda", async () => {
+    await show("ruta-dsd"); await page.keyboard.press("Control+ArrowDown"); await page.keyboard.press("Control+ArrowDown"); await page.keyboard.press("Control+m");
+    is(await st(() => [S.sound.q11.vol, S.sound.q11.muted, signalPath().level]), [100, false, "ok"]);
+    await $("#player .chip").click(); is(await page.locator("#fly .flyfoot .vol").isDisabled(), true); is(await page.locator("#fly .flyfoot [data-a=mute]").isDisabled(), true);
+    if (!(await page.locator("#fly .flyfoot").textContent()).includes("queda fijo")) throw new Error("no explica por qué está fijo");
+    await show("dac"); await $("#main [data-a=volmode][data-v=dac]").click(); is(await st(() => volumeFixed()), true); await $("#main [data-a=outmode][data-v=shared]").click(); is(await st(() => volumeFixed()), false);
+    const text = await $("#main .ydetail").textContent(); if (/nunca toca la se/i.test(text) || !text.includes("manda el volumen de Nimbeat")) throw new Error("no dice qué control manda");
+  });
+  await test("W1-05: Tidal se abre dentro de la ventana, y sin WebView2 queda el código", async () => {
+    await show("fuentes"); await st(() => { ACT.removesource("tidal"); draw(); }); await $("#main .head .btn").click(); await page.locator("#over .kind:has-text('Tidal')").click(); await page.locator("#over .choice").first().click();
+    if (!(await $("#over .webview").textContent()).includes("Cargando")) throw new Error("no muestra que carga"); await page.waitForTimeout(1300);
+    await page.locator("#over .webpage .btn").click(); if (!(await $("#over .webview").textContent()).includes("Conectando")) throw new Error("no muestra que conecta"); await page.waitForTimeout(1400);
+    is(await st(() => [S.dialog, S.sources.at(-1).kind]), [null, "tidal"]);
+    await show("conectar-tidal-sin-webview"); await page.locator("#over footer .btn:last-child").click(); is(await st(() => S.dialog.k), "conectar-tidal-codigo");
+  });
+  await test("W1-06: la selección sigue a las canciones", async () => {
+    const names = () => st(() => pickedSongs().map(s => songOf(s).t)), row = k => $(`#main [data-key='${k}'] .c-q`);
+    await show("canciones"); await row(2).click(); await row(4).click({ modifiers: ["Shift"] }); const a = await names();
+    await $("#main .fchip[data-v=jellyfin]").click(); is(await names(), a, "misma fuente:");
+    await $("#main .th button:has-text('Título')").click(); is((await names()).sort(), [...a].sort(), "otro orden:");
+    await $("#main .fchip[data-v=pc]").click(); is(await names(), [], "las que no se ven:"); is(await $("#main .selbar").count(), 0);
+    await show("playlist"); await $("#main [data-key='1'] .c-q").click(); await $("#main [data-key='3'] .c-q").click({ modifiers: ["Control"] }); const b = await names();
+    await st(() => { REORDER["playlist:rock"](0, 6); draw(); }); is(await names(), b, "al reordenar:");
+  });
+  await test("W1-07: Volver regresa a Reproduciendo, en su panel", async () => {
+    await show("album"); await page.keyboard.press("Control+p"); await $("#player .pill:has-text('Cola')").click(); await $("#player .ptitle .link").click(); is(await st(() => [here().p, S.player]), ["artista", null]);
+    await page.keyboard.press("Alt+ArrowLeft"); is(await st(() => [here().p, S.player]), ["album", "cola"]);
+    await page.keyboard.press("Alt+ArrowRight"); is(await st(() => [here().p, S.player]), ["artista", null]); await $("#title [aria-label=Volver]").click(); is(await st(() => S.player), "cola");
+    await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); is(await st(() => [here().p, S.player]), ["album", null]);
+  });
+  await test("W1-08: cerrar puede salir de verdad", async () => {
+    await show("ajustes-windows"); await $("#main .pick").click(); await page.locator("#fly button:has-text('Salir de Nimbeat')").click(); await $(".closew").click();
+    is(await st(() => [S.shell, S.playing]), ["cerrada", false]); is(await page.locator("#shell .tray .mark").count(), 0, "ícono en la bandeja:");
+    await page.locator("#shell .tk[data-a=restore]").click(); is(await st(() => [S.shell, S.closed, S.playing]), [null, false, false]);
+  });
+  await test("W1-09 y W1-18: el asistente conecta lo que se eligió, y saltarlo no agrega nada", async () => {
+    await show("asistente-bienvenida"); await st(() => { ACT.setup(1); ACT.setup(2); draw(); });
+    await page.locator("#setup .srow:has-text('Tu servidor') .btn").click(); is(await page.locator("#over .kind").allTextContents().then(x => x.length), 3); await page.locator("#over .kind:has-text('Navidrome')").click();
+    await page.locator("#addr").fill("http://mi-servidor.casa:4533"); await page.locator("#user").fill("ana"); await page.locator("#pass").fill("buena"); await page.keyboard.press("Enter"); await page.waitForTimeout(2600);
+    await page.locator("#setup .srow:has-text('Carpeta de red') .btn").click(); await page.locator("#over [role=radio]:has-text('SFTP')").click(); await page.locator("#addr").fill("sftp://10.0.0.5/musica"); await page.locator("#user").fill("ana"); await page.keyboard.press("Enter"); await page.waitForTimeout(1100);
+    await page.locator("#over footer .btn:last-child").click(); await page.locator("#over footer .btn:last-child").click(); await page.waitForTimeout(1900);
+    is(await st(() => S.sources.map(s => [s.name, s.at])), [["Navidrome", "http://mi-servidor.casa:4533"], ["SFTP", "sftp://10.0.0.5/musica"]]);
+    const said = await $("#setup .group").first().textContent(); if (!said.includes("sftp://10.0.0.5") || said.includes("NAS")) throw new Error("muestra otra fuente: " + said.slice(0, 90));
+    await page.locator("#setup footer .btn:has-text('Saltar')").click(); await page.locator("#over footer .btn:last-child").click(); is(await st(() => [here().p, S.sources.length, S.unfinished]), ["inicio", 2, 1]);
+    await $("#main .finish .btn").first().click(); is(await st(() => [S.setup.step, S.setup.again]), [2, false]); if ((await $("#setup .kicker").textContent()).includes("Repetir")) throw new Error("dice Repetir");
+    is(await $("#setup ol i").allTextContents().then(x => x.join("")), "234", "Resumen va sin número:");
+  });
+  await test("W1-10: calidad de la cola, copia fijada y filtros del ecualizador", async () => {
+    await show("cola"); await $("#player .qtools .pick").click(); await page.locator("#over .opt:has-text('Solo en este PC')").click(); await page.locator("#over footer .btn:last-child").click();
+    is(await st(() => S.queueMode.mode), "pconly"); if (!await $("#player .qrow.off").count()) throw new Error("no marca las que se saltan");
+    await page.keyboard.press("Control+ArrowRight"); is(await st(() => localCopy(cur().a, nowCopy().id, cur().i)), true, "saltó las que no están en el PC:");
+    await show("playlist"); await $("#main [data-key='0']").click({ button: "right" }); await page.locator("#fly button:has-text('qué copia suena aquí')").click(); await page.locator("#over .opt:has-text('NAS')").click();
+    await $("#main [data-key='0'] .c-q").dblclick(); is(await st(() => [nowCopy().id, signalPath().steps[0].v]), ["nas", "NAS · fijada en la playlist"]);
+    await show("ecualizador-parametrico"); await $("#main .ptable .pick").first().click(); is(await page.locator("#fly [role=menuitemradio]").count(), 7); await page.locator("#fly button:has-text('Paso alto')").click();
+    is(await st(() => [snd().eq.para[0][0], Math.round(response(snd().eq.para[0], 20)) < -10]), ["hp", true]);
+    await show("canciones"); await $("#main .libbar .pick").first().click(); await page.locator("#fly button:has-text('Llegada')").click(); is(await st(() => { const d = LISTS.canciones.songs.map(s => album(s[0]).added); return [S.lib.songs[0], d.every((x, i) => !i || d[i - 1] <= x)]; }), ["added", true]);
+  });
+  await test("W1-19: todo con el teclado", async () => {
+    const focus = () => st(() => document.activeElement.dataset.key ?? document.activeElement.className);
+    await show("canciones"); await $("#main [data-key='3']").focus(); await page.keyboard.press("Shift+F10"); await page.keyboard.press("End"); await page.keyboard.press("Enter"); is(await st(() => S.dialog.k), "informacion"); await page.keyboard.press("Escape"); is(await focus(), "3", "el foco vuelve a la fila:");
+    await page.keyboard.press("Shift+F10"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); is(await focus(), "3", "después de una acción del menú:");
+    await show("playlist-nueva"); await page.keyboard.type("Prueba"); await page.keyboard.press("Enter"); is(await st(() => [S.dialog, playlist(here().id).t]), [null, "Prueba"]);
+    await show("importar"); await page.locator("#url").fill("https://open.spotify.com/playlist/37i9dQ"); await page.keyboard.press("Enter"); is(await st(() => S.dialog.k), "importando");
+    await show("albumes"); const name = () => st(() => document.activeElement.closest("[data-tile]")?.dataset.id), at = k => st(k => sortedAlbums()[k].id, k), ids = await st(() => sortedAlbums().map(a => a.id)), cols = await st(() => getComputedStyle(document.querySelector("#main .tiles")).gridTemplateColumns.split(" ").length);
+    await $("#main .tile .name").first().focus(); await page.keyboard.press("ArrowRight"); is(await name(), ids[1]); await page.keyboard.press("ArrowDown"); is(await name(), ids[1 + cols]); await page.keyboard.press("ArrowLeft"); await page.keyboard.press("ArrowUp"); is(await name(), ids[0]);
+    await page.keyboard.press("Shift+ArrowRight"); is(await st(() => S.sel.ids.size), 2); await page.keyboard.press("Control+Space"); is(await st(() => S.sel.ids.size), 1); await page.keyboard.press("Control+a"); is(await st(() => S.sel.ids.size), ids.length); is(await $("#main .selbar").count(), 1);
+    await page.keyboard.press("Escape"); await page.keyboard.press("Home"); await page.keyboard.press("Enter"); is(await p(), "album");
+  });
+  await test("W1-20: Volver se salta lo borrado, y Aplicar quita y agrega", async () => {
+    await show("inicio"); await st(() => { go("album", { id: "kob" }); go("playlist", { id: "rock" }); ACT.pldelete("rock"); draw(); }); await page.keyboard.press("Alt+ArrowLeft"); is(await st(() => here()), { p: "album", id: "kob" });
+    await show("fuente-smb"); await st(() => { ACT.removesource("nas"); draw(); }); await page.keyboard.press("Alt+ArrowLeft"); is(await p(), "inicio", "una fuente quitada:");
+    const songs = () => st(() => playlist("dom").songs.map(s => songOf(s).t));
+    await show("actualizar-enlace"); const a = await songs(); await $("#main .head .btn").click(); const b = await songs(); is([b.length, b.includes("Mudanza")], [a.length + 1, false]); await $("#snack button").click(); is(await songs(), a, "deshacer:");
+    await show("actualizar-enlace"); await $("#main [data-a=form][data-v='1']").click(); await $("#main .head .btn").click(); is((await songs()).includes("Mudanza"), true, "si se deja:");
+  });
+  await test("W1-21: el buscador de ajustes encuentra lo que existe", async () => {
+    for (const w of ["crossfeed", "perfil", "versión", "renombrar", "convertir", "transparencia", "carpeta", "dither", "profile", "rename", "folder"]) { await show("tu"); await $("#setq").fill(w); if (!await $("#main .ydetail .srow").count()) throw new Error("sin resultados: " + w); }
+    await $("#setq").fill("volumen"); if (await $("#main .ydetail .srow").count() < 4) throw new Error("volumen encuentra muy poco");
+    const bad = await st(() => SETTINGS_INDEX.filter(([p]) => !(p.startsWith("dlg:") ? DIALOG[p.slice(4)] : PAGES[p])).map(x => x[0])); is(bad, [], "llevan a pantallas que no existen:");
+  });
+  await test("W1-22: el informe de Diagnóstico dice lo mismo que la ruta", async () => {
+    for (const [out, alb, mode, want] of [["q11", "kob", "excl", "176400 Hz"], ["q11", "animal", "excl", "96000 Hz"], ["spk", "animal", "shared", "48000 Hz"], ["q11", "clara", "excl", "44100 Hz"]]) { const line = await st(`(() => { show("diagnostico"); S.out = "${out}"; S.sound["${out}"].mode = "${mode}"; S.now = { alb: "${alb}", i: 0 }; return reportLines()[2]; })()`); if (!line.includes(want)) throw new Error(`${out} con ${alb}: ${line}`); }
+    is(await st(() => PLAYLISTS.filter(p => p.from === "tidal").flatMap(p => p.songs).concat(MIXES.flatMap(m => m.songs)).filter(([a]) => ["DSD", "MP3"].includes(album(a).badge)).length), 0, "DSD en Tidal:");
+    await show("album"); is(await $("#main .down").count(), 8, "«8 de 10 descargadas»:");
+  });
+  await test("W1-23: al arrastrar en la cola, el título se corre", async () => {
+    await show("cola"); const rows = $("#player [data-reorder] [data-row]"), a = await rows.nth(0).locator("[data-grip]").boundingBox(), b = await rows.nth(6).boundingBox();
+    await page.mouse.move(a.x + 8, a.y + 10); await page.mouse.down(); await page.mouse.move(a.x + 8, a.y + 80, { steps: 4 }); await page.mouse.move(a.x + 8, b.y + 26, { steps: 10 }); await page.waitForTimeout(250);
+    const hits = await st(() => { const line = document.querySelector("#player [data-divider]").getBoundingClientRect(); return [...document.querySelectorAll("#player .qrow[data-row]:not(.dragging)")].filter(e => { const r = e.getBoundingClientRect(); return Math.min(r.bottom, line.bottom) - Math.max(r.top, line.top) > 4; }).length; }); await page.mouse.up(); is(hits, 0, "filas encima del título:");
+  });
+  await test("W1-26: la barra de la maqueta y el panel de Sonido, en ventanas angostas", async () => {
+    const small = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" }); await small.goto(`${URL}?lang=es&theme=light#sonido-mini`);
+    for (const [w, h] of [[1024, 700], [720, 700], [390, 800]]) {
+      await small.setViewportSize({ width: w, height: h }); await small.waitForTimeout(80);
+      const off = await small.evaluate(() => { const bar = document.querySelector("#bar").getBoundingClientRect(); return [...document.querySelectorAll("#bar button")].filter(b => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 || r.bottom > bar.bottom + 1; }).length; }); is(off, 0, w + " px, controles fuera:");
+      await small.locator("[data-tool=index]").click(); is(await small.evaluate(() => document.querySelector(".mindex").getBoundingClientRect().top >= document.querySelector("#bar").getBoundingClientRect().bottom), true, w + " px, el índice tapa la barra:"); await small.keyboard.press("Escape");
+      for (const size of ["min", "normal"]) { await small.locator(`[data-tool=size][data-v=${size}]`).click(); is(await small.evaluate(() => { const f = document.querySelector("#fly .soundfly").getBoundingClientRect(), win = document.querySelector("#win").getBoundingClientRect(); return f.bottom <= win.bottom + 1 && f.top >= win.top - 1; }), true, `${w} px, ${size}: el panel se sale`); }
+    }
+    await small.close();
+  });
   await test("ningún botón muerto", async () => {
     let count = 0; const dead = [], free = await st(() => FLAT.map(x => x[0]));
     for (const id of free) {
