@@ -684,6 +684,16 @@ async function use(browser) {
     await show("ecualizador"); await $("#main [data-a=eqkind][data-v='15']").click(); await st(() => { moveBand(14, 5); snd().eq.pre = -6; draw(); }); const b = await eq(); await save("Quince"); await pick("Voces"); is((await eq()).kind, "15", "uno incluido se adapta:"); await pick("Quince"); is(await eq(), b, "de 15 bandas, con su preamplificación:");
     is(await st(() => PRESETS.map(p => p.name + ":" + p.g.join())), ["flat:0,0,0,0,0,0,0,0,0,0", "bass:5,4,3,1.5,0,0,0,0,0,0", "vocal:-2,-1.5,-1,0,1.5,3,3,2,0.5,0", "soft:0,0,0,0,0,0,-0.5,-1.5,-3,-4", "loudness:5,4,2,0,-1,-1,0,1.5,3,4", "clarity:0,0,-1,-1.5,-1,0,1.5,3,3,2"], "los de Eq.BUILT_IN:");
   });
+  await test("W1-39: marcar una columna siempre la muestra, y el menú dice cuáles no caben", async () => {
+    const shown = () => page.locator("#main .dth [role=columnheader] .cut").allTextContents(), said = () => page.locator("#fly .check.nofit span").allTextContents(), mark = name => page.locator(`#fly .check:has-text('${name}')`).click();
+    await show("canciones"); if (!(await shown()).includes("Calidad")) throw new Error("la lista principal sale sin la calidad: " + await shown());
+    await show("columnas"); is(await said(), ["Fuentes"], "lo que no cabe al empezar:");
+    for (const name of ["Año", "Género", "Llegada", "Última vez"]) { await show("columnas"); await mark(name); const now = await shown(); if (!now.includes(name)) throw new Error(`«${name}» no aparece: ${now}`); is((await said()).some(x => now.includes(x)), false, "lo que dice el menú:"); await mark(name); if ((await shown()).includes(name)) throw new Error(`«${name}» no se quita`); }
+    await show("columnas"); await mark("Fuentes"); if (!(await shown()).includes("Fuentes")) throw new Error("tocar una que no cabe no la trae"); await mark("Fuentes"); is([(await shown()).includes("Fuentes"), await st(() => S.ui.cols.includes("src"))], [false, false], "tocarla otra vez la quita:");
+    await show("columnas"); for (const name of ["Año", "Género", "Llegada", "Última vez"]) await mark(name); const all = await shown(), out = await said(); is(all.slice(1).concat(out).sort(), ["Artista", "Calidad", "Duración", "Fuentes", "Género", "Llegada", "Última vez", "Álbum", "Año"].sort(), "todas las marcadas están a la vista o en el aviso:"); if (!all.includes("Última vez")) throw new Error("la última marcada no se ve");
+    await page.keyboard.press("Escape"); await page.keyboard.press("Control+j"); if ((await shown()).length <= all.length) throw new Error("no vuelven al cerrar el panel");
+    await $("#main [data-v=columnas]").click(); await page.locator("#fly .btn").click(); is(await st(() => [S.ui.cols, S.ui.picked]), [["artist", "album", "quality", "src", "time"], []], "dejar como venían:");
+  });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
     const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");

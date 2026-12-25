@@ -258,6 +258,10 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .colfly .check:hover { background: var(--press); }
 .colfly .check:focus-visible { outline-offset: -2px; }
 .colfly .check i { width: 17px; height: 17px; border-radius: 3px; }
+.colfly .check span { flex: 1; }
+.colfly .nofit span { color: var(--mut); }
+.colfly .nofit i { color: var(--mut); }
+.colfly .check em { flex: none; font-style: normal; font-size: 12px; color: var(--mut); }
 .colfly .hint { padding: 4px 8px 8px; font-size: 12.5px; line-height: 17px; }
 
 /* queda más abajo: una flecha sobre la línea donde termina lo que se desplaza */

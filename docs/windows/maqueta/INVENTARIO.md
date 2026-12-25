@@ -28,7 +28,7 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | I-11 | Filtros por fuente | Una fuente del menú lateral, o «Todas las fuentes» sobre cada lista: `#albumes` |
 | I-12 | Cuenta de canciones y fuentes | `#albumes` |
 | I-13 | Pestañas, con Catálogo si se elige Tidal | Cada una es una opción del menú lateral: `#albumes`, `#artistas`, `#canciones`, `#carpetas`, `#catalogo` si hay Tidal, y `#playlists` |
-| I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en las listas se ordena por columna o con `#ordenar-canciones`, que incluye Llegada. Las columnas se eligen y se ajustan: `#columnas` |
+| I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en las listas se ordena por columna o con `#ordenar-canciones`, que incluye Llegada. Las columnas se eligen y se ajustan, y el menú dice cuáles no caben: `#columnas` |
 | I-16, I-17, I-18, I-19, I-20 | Solo el rango: «Library, sin cambio de función; desplazamiento rápido nuevo» | Álbumes en cuadrícula `#albumes` o en lista `#albumes-lista`; artistas con su discografía al lado `#artistas` o en cuadrícula `#artistas-cuadricula`; canciones `#canciones`, con filas compactas o cómodas `#canciones-comoda`; carpetas `#carpetas` y `#carpeta`. Salto por letra: con el foco en la lista, se escribe la letra. Avance de lectura y sin conexión, en los estados Cargando y Error |
 | I-21 | «Suena desde…» en el álbum, y sus copias | `#album`, `#copias-album`, `#informacion` (con MQA si el archivo lo es) |
 | I-22, I-23, I-24 | Solo el rango: «Detalles, sin cambio» | `#album`, `#artista` (con «Aparece en» y las canciones de cada álbum), `#imagen-artista`, `#carpeta` |

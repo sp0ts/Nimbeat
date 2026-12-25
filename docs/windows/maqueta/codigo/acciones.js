@@ -60,7 +60,13 @@ Object.assign(ACT, {
     if (to !== "carpetas") { if (to === p) set(); else go(to, {}, set); } else if (v === "all") { if (to === p) set(); else go(to, { ...S.folder }, set); } else if (src(v).kind === "tidal") go("catalogo", {}, set); else go(to, { src: v, path: S.folder.src === v ? S.folder.path : [] }, set);
   },
   setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { if (d.k === "songs") ACT.sortsongs(v); else S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; }, srcnav: v => ACT.filter(S.lib.src === v && FILTERED.includes(here().p) ? "all" : v),
-  col: v => { const on = S.ui.cols.includes(v); S.ui.cols = Object.keys(COLS).filter(k => k === v ? !on : S.ui.cols.includes(k)); }, colreset: () => { Object.assign(S.ui, { cols: [...USUAL_COLS], widths: {} }); }, folder: (v, d) => go("carpetas", { src: v, path: d.path ? JSON.parse(d.path) : [] }),
+  // Marcar una columna siempre la muestra, aunque salga otra: una marcada que no cabe entra en vez de desmarcarse.
+  col: v => {
+    const bring = LISTS[S.fly.at(-1)?.params.scope]?.hidden.includes(v), on = S.ui.cols.includes(v) && !bring;
+    S.ui.cols = Object.keys(COLS).filter(k => k === v ? !on : S.ui.cols.includes(k));
+    S.ui.picked = [...S.ui.picked.filter(k => k !== v), ...(on ? [] : [v])];
+  },
+  colreset: () => { Object.assign(S.ui, { cols: [...USUAL_COLS], picked: [], widths: {} }); }, folder: (v, d) => go("carpetas", { src: v, path: d.path ? JSON.parse(d.path) : [] }),
 
   // playlists
   plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
@@ -165,7 +171,7 @@ function selectAll(from) {
 function rowMenu(el, from, point) {
   const { ctx, id } = el.dataset;
   if (ctx === "none") return;
-  if (ctx === "cols") return openFly("columnas", {}, from || el.querySelector("button"), null);
+  if (ctx === "cols") return openFly("columnas", { scope: el.dataset.scope }, from || el.querySelector("button"), null);
   if (ctx === "song") {
     const { scope } = el.dataset, n = +el.dataset.n;
     if (!(selected(scope, n) && S.sel.ids.size > 1)) select(el, {});

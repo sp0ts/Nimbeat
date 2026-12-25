@@ -97,19 +97,22 @@ const likeButton = (alb, i) => { const on = S.liked.has(alb + ":" + i); return i
 /** Sello propio, no el logo de MQA: el archivo se revisó y lo es. */
 const mqaTag = `<em class="mqa">MQA</em>`;
 
-/** Las columnas que se pueden elegir. `keep` ordena cuáles se van primero cuando no caben. */
-const COLS = { artist: { w: 96, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 110, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 104, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
-/** Las de una lista de álbumes, que no se eligen: las que comparten nombre con las de arriba miden lo mismo. */
+/** Las columnas que se pueden elegir. `keep` ordena cuáles se van primero cuando no caben, después de las que se marcaron a mano. */
+const COLS = { artist: { w: 84, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 90, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 96, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
+/** Las de una lista de álbumes, que no se eligen. */
 const ALBUM_COLS = { artist: "sort_artist", year: "sort_year", genre: "info_genre", tracks: "songs", quality: "col_quality", src: "sources", added: "col_added", played: "ui_col_played", time: "col_time", saved: "dl_col_saved", size: "dl_col_size" };
-const WIDTHS = { ...COLS, tracks: { w: 76, keep: 6 }, saved: { w: 150, keep: 8 }, size: { w: 72, keep: 7 } }, NUMERIC = ["year", "time", "when", "tracks", "size"];
+const WIDTHS = { ...COLS, artist: { ...COLS.artist, w: 96 }, album: { ...COLS.album, w: 110 }, quality: { ...COLS.quality, w: 104 }, tracks: { w: 76, keep: 6 }, saved: { w: 150, keep: 8 }, size: { w: 72, keep: 7 } }, NUMERIC = ["year", "time", "when", "tracks", "size"];
 const ago = d => d > 1 ? t("days_ago", d) : t(d ? "day_yesterday" : "day_today");
-const colW = k => S.ui.widths[k] ?? WIDTHS[k].w;
-/** Las columnas que caben, con su ancho. El título, el artista y el álbum se reparten lo que sobra; una columna ajustada a mano queda fija. */
-function fitCols(cols, space, { first = 34, last = 60, title = 150 } = {}) {
+/**
+ * Las columnas que caben, con su ancho. El título, el artista y el álbum se reparten lo que sobra; una columna ajustada a mano queda
+ * fija. Si no caben todas, sale primero la de menor `keep`, y al final las que la persona acaba de marcar (`S.ui.picked`).
+ */
+function fitCols(cols, space, { first = 34, last = 60, title = 150, widths = WIDTHS } = {}) {
   let list = [...cols];
+  const colW = k => S.ui.widths[k] ?? widths[k].w, rank = k => { const at = widths === COLS ? S.ui.picked.indexOf(k) : -1; return at < 0 ? WIDTHS[k].keep : 100 + at; };
   const need = () => first + title + last + list.reduce((n, k) => n + colW(k) + 12, 0) + 28;
-  while (list.length && need() > space) list = list.filter(k => k !== list.reduce((a, b) => WIDTHS[a].keep < WIDTHS[b].keep ? a : b));
-  return { list, grid: `${first}px minmax(0,1.7fr) ${list.map(k => WIDTHS[k].grow && !S.ui.widths[k] ? `minmax(${WIDTHS[k].w}px,${WIDTHS[k].grow}fr)` : colW(k) + "px").join(" ")} ${last}px` };
+  while (list.length && need() > space) list = list.filter(k => k !== list.reduce((a, b) => rank(a) < rank(b) ? a : b));
+  return { list, hidden: cols.filter(k => !list.includes(k)), grid: `${first}px minmax(0,1.7fr) ${list.map(k => WIDTHS[k].grow && !S.ui.widths[k] ? `minmax(${widths[k].w}px,${WIDTHS[k].grow}fr)` : colW(k) + "px").join(" ")} ${last}px` };
 }
 const headCell = (k, label, sort, on, dir, grip) => `<span role="columnheader" class="dc${NUMERIC.includes(k) ? " nr" : ""}"${sort ? ` aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}"` : ""}>${grip ? `<i class="colsize" data-col="${k}" aria-hidden="true"></i>` : ""}${sort ? `<button ${sort} data-colkey="${k}"><span class="cut">${label}</span>${on ? ic(dir > 0 ? "up" : "down", 11) : ""}</button>` : `<span class="cut">${label}</span>`}</span>`;
 
@@ -122,7 +125,8 @@ function songTable(scope, songs, { kind = "pl", from, heads = true, drag = false
   LISTS[scope] = { songs, from };
   const alb = kind === "alb", lib = kind === "lib", [by, dir] = S.lib.songs, dense = S.ui.dense, size = dense ? 26 : 38;
   const wanted = cols || (alb ? ["quality", "time"] : [...S.ui.cols.slice(0, -1), ...(Object.keys(extra).length ? ["when"] : []), ...S.ui.cols.slice(-1)]);
-  const { list, grid } = fitCols(wanted, space, { first: tight ? 22 : alb ? 30 : size, last: drag ? 88 : tight ? 52 : 60 });
+  const { list, grid, hidden } = fitCols(wanted, space, { first: tight ? 22 : alb ? 30 : size, last: drag ? 88 : tight ? 52 : 60, ...(alb ? {} : { title: 120, widths: COLS }) });
+  LISTS[scope].hidden = hidden;
   const rows = songs.map((s, n) => {
     if (slice && (n < slice[0] || n >= slice[1])) return "";
     const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x)), playing = on && S.playing, foreign = CATALOG.includes(a);
@@ -133,7 +137,7 @@ function songTable(scope, songs, { kind = "pl", from, heads = true, drag = false
 <span class="dt1" role="gridcell"><b class="cut">${esc(title)}</b>${a.mqa && !tidal ? mqaTag : ""}${pin ? `<i class="pinned" role="img" aria-label="${esc(t("pl_pinned_x", src(pin).name))}" data-tip="${esc(t("pl_pinned_x", src(pin).name))}">${ic("lock", 12)}</i>` : ""}${off ? `<i class="pinned" role="img" aria-label="${esc(t("no_copy_now"))}" data-tip="${esc(t("no_copy_now"))}">${ic("info", 13)}</i>` : ""}</span>${list.map(k => `<span class="dc num${NUMERIC.includes(k) ? " nr" : ""} f-${k}" role="gridcell">${cell[k]()}</span>`).join("")}<span class="dx" role="gridcell">${likeButton(a.id, i)}${ib("more", t("more_x", title), "ctx", undefined, { kind: "plain small", size: 15 })}${drag ? `<span class="grip" data-grip data-tip="${esc(t("drag_tip"))}">${ic("drag", 15)}</span>` : ""}</span></div>`;
   }).join("");
   const sort = k => lib ? act("sortsongs", k) : "", sortable = k => lib && k !== "src";
-  const head = heads ? `<div class="dth" role="row"${alb ? "" : ` data-ctx="cols"`}><span role="columnheader" class="d1${alb ? " num" : ""}">${alb ? "#" : ""}<span class="vh">${t(alb ? "ui_col_n" : "col_cover")}</span></span>${headCell("title", t("sort_title"), sort("title"), lib && by === "title", dir)}${list.map(k => headCell(k, t(COLS[k].h), sortable(k) ? sort(k) : "", lib && by === k, dir, !alb)).join("")}<span class="dx" role="columnheader"><span class="vh">${t("more_options")}</span>${alb ? "" : ib("cols", t("ui_cols"), "fly", "columnas", { kind: "plain small", size: 14, more: `aria-haspopup="dialog"` })}</span></div>` : "";
+  const head = heads ? `<div class="dth" role="row"${alb ? "" : ` data-ctx="cols" data-scope="${esc(scope)}"`}><span role="columnheader" class="d1${alb ? " num" : ""}">${alb ? "#" : ""}<span class="vh">${t(alb ? "ui_col_n" : "col_cover")}</span></span>${headCell("title", t("sort_title"), sort("title"), lib && by === "title", dir)}${list.map(k => headCell(k, t(COLS[k].h), sortable(k) ? sort(k) : "", lib && by === k, dir, !alb)).join("")}<span class="dx" role="columnheader"><span class="vh">${t("more_options")}</span>${alb ? "" : ib("cols", t("ui_cols"), "fly", "columnas", { kind: "plain small", size: 14, more: `aria-haspopup="dialog" data-p='${esc(JSON.stringify({ scope }))}'` })}</span></div>` : "";
   return `<div class="dt${dense ? "" : " roomy"} k-${kind}" style="--c:${tight ? "22px minmax(0,1fr) 40px 52px" : grid}" role="grid" aria-label="${esc(t("songs"))}" aria-multiselectable="true">${head}<div role="rowgroup" data-rove="y"${drag ? ` data-reorder="${drag}"` : ""}>${rows}</div></div>`;
 }
 
