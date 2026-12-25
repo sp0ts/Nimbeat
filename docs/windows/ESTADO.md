@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 2 | El usuario eligió el diseño **Escritorio** (D-287). En curso: dejarlo como único diseño y terminar las pantallas que solo cambiaron de marco. Después, revisión 2 y entrega. Antes: [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684), [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724). [Maqueta con los dos diseños](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) (`2327a54`) |
+| W1 · Maqueta final | 2 | Escritorio es el único diseño (D-287) y todas las pantallas están terminadas (`dfa6d74`). **Revisión 2 en curso.** Después, corregir, actualizar el artifact y entregar. Antes: [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684), [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724). El [artifact](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) muestra todavía los dos diseños (`2327a54`) |
 
 ## Pendiente del usuario
 
