@@ -81,7 +81,13 @@ jobs:
         if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 20
-        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 8 400
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 3 100
+
+      - name: Conectar y desconectar el dispositivo mientras suena
+        if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 6 400 -Desconectar
 
   app:
     needs: motor
