@@ -130,7 +130,9 @@ const avatar = (artist, size) => { const [a, b] = albumsBy(artist); return `<spa
 function cloud(cls = "", { names = false, sources = S.sources, scan = "" } = {}) {
   const say = sources.map(s => `${s.name} ${num(s.n)}`).join(", ");
   if (!sources.length) return `<svg class="cloud ${cls}" viewBox="0 0 300 152" aria-hidden="true"><path d="M86 118a30 30 0 0 1 6-59 44 44 0 0 1 84-8 32 32 0 0 1 40 67z" fill="none" stroke="currentColor" opacity=".55" stroke-width="2" stroke-dasharray="6 6"/></svg>`;
-  return `<svg class="cloud ${cls}" viewBox="36 14 214 136" role="img" aria-label="${esc(t("cloud_x", say))}">${sources.map(s => {
+  // Centrada en las fuentes que hay, sin agrandarse si son pocas.
+  const [x0, x1, y0, y1] = [Math.min(...sources.map(s => s.x - s.r)), Math.max(...sources.map(s => s.x + s.r)), Math.min(...sources.map(s => s.y - s.r)), Math.max(...sources.map(s => s.y + s.r))], w = Math.max(200, x1 - x0 + 8), h = Math.max(136, y1 - y0 + 8);
+  return `<svg class="cloud ${cls}" viewBox="${(x0 + x1 - w) / 2} ${(y0 + y1 - h) / 2} ${w} ${h}" role="img" aria-label="${esc(t("cloud_x", say))}">${sources.map(s => {
     const c = isDark() ? s.cd : s.c, off = offline(s.id);
     const ring = scan === s.id ? `<circle class="scan" cx="${s.x}" cy="${s.y}" r="${s.r + 4}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${(2 * Math.PI * (s.r + 4) * .62).toFixed(1)} 999" transform="rotate(-90 ${s.x} ${s.y})"/>` : "";
     return `<circle cx="${s.x}" cy="${s.y}" r="${s.r}" ${off ? `fill="none" stroke="currentColor" opacity=".6" stroke-width="1.6" stroke-dasharray="5 5"` : `fill="${c}" fill-opacity="${isDark() ? .42 : .52}"`}/>${ring}`;
