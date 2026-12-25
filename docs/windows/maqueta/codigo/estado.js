@@ -2,7 +2,7 @@
 
 /** Las columnas de una lista de canciones, hasta que se eligen otras. */
 const USUAL_COLS = ["artist", "album", "quality", "src", "time"];
-const flatEq = () => ({ on: false, kind: "10", preset: "HD 650 (AutoEQ)", g: [...PRESETS[0][1]], pre: null,
+const flatEq = () => ({ on: false, kind: "10", preset: OWN_PRESET.name, g: [...OWN_PRESET.g], pre: null,
   para: [["low", 60, 3.2, .7], ["peak", 250, -1.6, 1.1], ["peak", 3200, 3.4, 1.8], ["peak", 6800, -2.8, 3.2], ["high", 11000, 1.4, .7], ["hp", 24, 0, .7]] });
 const device = (mode, vol, more = {}) => ({ mode, vol, muted: false, volmode: "auto", dsd: "dop", pcm: false, xf: 0, bal: 0, eq: flatEq(), ...more });
 
@@ -23,7 +23,7 @@ const S = {
   ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], widths: {}, view: { albumes: "grid", artistas: "split", playlists: "list", agregados: "grid", redescubrir: "grid", descargas: "list" } },
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
   lyr: { offset: 0, state: "synced", from: "LRCLIB", marks: [] }, form: {}, fmt: new Set(["FLAC", "DSF", "DFF", "ALAC", "APE", "WavPack", "WAV", "AIFF", "MP3", "AAC", "Ogg", "Opus"]),
-  set: { cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",
+  set: { presets: [OWN_PRESET], cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",
     artists: "album", onopen: "all", dup: "merge", mqa: true, images: true, noimage: "last", fanart: "", history: true,
     cache: "5", dlq: "max", metered: true, lrclib: true, lyrtidal: true, lyrsize: "normal", autostart: false, starttray: true, closetray: "tray", mediakeys: true,
     tquality: "hires", tfollow: "artist", townd: "mine", update: true },

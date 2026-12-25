@@ -6,7 +6,7 @@ const canExclusive = o => ["usb", "jack", "spk"].includes(o.kind);
 const eqSummary = (id = S.out) => { const e = snd(id).eq; return `${t(e.on ? "on" : "off")} · ${presetName(e)}`; };
 /** Las dos frecuencias a las que se convierte el DSD, para explicar la regla: la de DSD64 y DSD128, y la de DSD256 en adelante. */
 const DSD_RULE = () => [64, 256].map(n => dec(pcmRateForDsd(n)));
-const presetName = e => { const n = e.preset; return ["flat", "warm", "bass", "vocal", "treble"].includes(n) ? t("eq_" + n) : n === "*" ? t("eq_custom") : n; };
+const presetName = e => { const n = e.preset; return PRESETS.some(x => x.name === n) ? t("eq_" + n) : n === "*" ? t("eq_custom") : n; };
 
 /** El panel rápido: el volumen queda siempre a la vista, abajo; lo demás se desplaza si no cabe. */
 FLY.sonido = () => {
@@ -79,12 +79,20 @@ function response([type, f0, gain, q], f) {
   const mag = (x, y, v) => Math.hypot(x + y * z1[0] + v * z2[0], y * z1[1] + v * z2[1]);
   return Math.max(-60, 20 * Math.log10(mag(b0, b1, b2) / mag(a0, a1, a2)));
 }
-const eqBands = e => e.kind === "para" ? e.para : BANDS[e.kind].map((f, i) => ["peak", f, e.g[i] || 0, { 5: .9, 10: 1.41, 15: 2.15 }[e.kind]]);
+const eqBands = e => e.kind === "para" ? e.para : BANDS[e.kind].map((f, i) => ["peak", f, e.g[i] || 0, { 5: .7, 10: 1.41, 15: 2.15 }[e.kind]]);
 const eqX = f => Math.log(f / 20) / Math.log(1000) * 100, eqF = x => 20 * 1000 ** (x / 100);
 const curve = e => Array.from({ length: 121 }, (_, i) => { const f = Math.min(21000, eqF(i / 1.2)); return eqBands(e).reduce((n, b) => n + (b[2] || NO_GAIN.has(b[0]) ? response(b, f) : 0), 0); });
 const autoPreamp = e => -Math.max(0, ...curve(e));
-/** El preset, llevado a la cantidad de bandas elegida. */
-const spread = (g, kind) => BANDS[kind].map(f => { const x = Math.max(0, Math.min(9, Math.log2(f / 31.25))), i = Math.floor(x); return Math.round((g[i] + ((g[i + 1] ?? g[i]) - g[i]) * (x - i)) * 10) / 10; });
+const presets = () => [...PRESETS, ...S.set.presets], presetOf = name => presets().find(p => p.name === name);
+/** Unas ganancias llevadas de un ecualizador gráfico a otro con más o menos bandas. */
+const spread = (g, kind, from = "10") => from === kind ? [...g] : BANDS[kind].map(f => { const at = BANDS[from], k = at.findIndex(x => x >= f), i = k < 0 ? at.length - 1 : Math.max(0, k - 1), next = Math.min(i + 1, at.length - 1), x = next === i || f <= at[i] ? 0 : Math.log(f / at[i]) / Math.log(at[next] / at[i]); return Math.round((g[i] + (g[next] - g[i]) * x) * 10) / 10; });
+/** Lo que guarda un preset: el tipo, las bandas y la preamplificación, sin compartirlos con lo que suena. */
+const presetFrom = (name, e) => ({ name, kind: e.kind, pre: e.pre, ...(e.kind === "para" ? { para: e.para.map(b => [...b]) } : { g: [...e.g] }) });
+/** Aplica un preset. Los incluidos se adaptan a la cantidad de bandas que se esté usando; los propios vuelven tal como se guardaron. */
+function applyPreset(e, p) {
+  const own = !PRESETS.includes(p), kind = own ? p.kind : e.kind === "para" ? "10" : e.kind;
+  Object.assign(e, { on: true, preset: p.name, kind, pre: own ? p.pre ?? null : null }, p.para ? { para: p.para.map(b => [...b]) } : { g: spread(p.g, kind, p.kind) });
+}
 
 PAGES.ecualizador = () => {
   const o = output(), e = snd().eq, bands = eqBands(e), line = curve(e), pre = e.pre ?? autoPreamp(e), native = sendsDop();
@@ -93,10 +101,9 @@ PAGES.ecualizador = () => {
 ${bands.map((b, i) => `<button class="pt" data-eq="${i}" role="slider" aria-label="${esc(t("band_x", i + 1, hz(b[1])))}" aria-valuemin="-12" aria-valuemax="12" aria-valuenow="${b[2]}" aria-valuetext="${NO_GAIN.has(b[0]) ? esc(t("eq_t_" + b[0])) : db(b[2])}" style="left:${eqX(b[1]).toFixed(2)}%;top:${y(b[2]).toFixed(2)}%"></button>`).join("")}</div>`;
   const labels = e.kind === "para" ? `<div class="eqlab free">${[20, 100, 1000, 10000].map(f => `<span class="num" style="left:${eqX(f)}%">${hz(f)}</span>`).join("")}</div>` : `<div class="eqlab">${bands.map(b => `<span class="num" style="left:${eqX(b[1])}%"><b>${dec(b[2].toFixed(1)).replace("-", "−")}</b>${b[1] >= 1000 ? dec(+(b[1] / 1000).toFixed(1)) + "k" : b[1]}</span>`).join("")}</div>`;
   const table = e.kind !== "para" ? "" : `<div class="ptable" role="table" aria-label="${esc(t("eq_bands"))}"><div role="row" class="ph"><span role="columnheader">${t("eq_type")}</span><span role="columnheader">${t("eq_freq")}</span><span role="columnheader">${t("eq_gain")}</span><span role="columnheader">Q</span><span role="columnheader"><span class="vh">${t("remove")}</span></span></div>${bands.map((b, i) => `<div role="row"><span role="cell">${picker(t("eq_type"), t("eq_t_" + b[0]), "tipo-banda", `data-p='{"i":${i}}'`)}</span>${[[1, "eq_freq", "Hz"], [2, "eq_gain", "dB"], [3, "eq_q", ""]].map(([k, name, unit]) => k === 2 && NO_GAIN.has(b[0]) ? `<span role="cell"><span class="nogain" data-tip="${esc(t("eq_no_gain"))}" aria-label="${esc(t("eq_no_gain"))}">–</span></span>` : `<span role="cell"><span class="field unit"><input type="text" inputmode="decimal" id="b${i}-${k}" data-r="band" data-i="${i}" data-k="${k}" value="${dec(b[k]).replace("-", "−")}" aria-label="${esc(t(name) + " · " + t("band_x", i + 1, hz(b[1])))}">${unit ? `<em>${unit}</em>` : ""}</span></span>`).join("")}<span role="cell">${ib("x", t("eq_remove_band", i + 1), "bandremove", i, { kind: "plain small", size: 15 })}</span></div>`).join("")}</div>${bands.length < 10 ? btn(t("eq_add_band"), "bandadd", undefined, { kind: "sec small", icon: "plus" }) : ""}`;
-  const mine = S.set.presets || [];
-  const presets = `<div class="eqside"><h2 class="glab">${t("eq_presets")}</h2><div class="plist" role="group" aria-label="${esc(t("eq_presets"))}">${[...PRESETS, ...mine].map(([n]) => `<button ${act("preset", n)} aria-pressed="${e.preset === n}" data-ctx="preset" data-id="${esc(n)}"><span class="cut">${esc(presetName({ preset: n }))}</span>${e.preset === n ? ic("check", 14) : ""}</button>`).join("")}</div>${btn(t("eq_save"), "dialog", "guardar-preset", { kind: "sec small", icon: "plus" })}</div>`;
+  const list = `<div class="eqside"><h2 class="glab">${t("eq_presets")}</h2><div class="plist" role="group" aria-label="${esc(t("eq_presets"))}">${presets().map(({ name: n }) => `<button ${act("preset", n)} aria-pressed="${e.preset === n}" data-ctx="preset" data-id="${esc(n)}"><span class="cut">${esc(presetName({ preset: n }))}</span>${e.preset === n ? ic("check", 14) : ""}</button>`).join("")}</div>${btn(t("eq_save"), "dialog", "guardar-preset", { kind: "sec small", icon: "plus" })}</div>`;
   return settingsPage("ajustes-sonido", t("equalizer"), t("eq_sub", esc(outName(o))), `<div class="eqtop">${segment(t("eq_kind"), [["5", t("eq_n", 5)], ["10", t("eq_n", 10)], ["15", t("eq_n", 15)], ["para", t("eq_para")]], e.kind, "eqkind")}</div>${native && e.on ? banner("warn", "info", t("eq_not_applied"), t("eq_not_applied_body")) : ""}
-<div class="eqwrap"><div class="card eqcard">${graph}${labels}<div class="eqfoot"><span>${t("eq_drag")}</span><span>${t(e.on ? line.some(v => Math.abs(v) > .05) ? "eq_state_on" : "eq_state_flat" : "eq_state_off")}</span></div></div>${presets}</div>${table}
+<div class="eqwrap"><div class="card eqcard">${graph}${labels}<div class="eqfoot"><span>${t("eq_drag")}</span><span>${t(e.on ? line.some(v => Math.abs(v) > .05) ? "eq_state_on" : "eq_state_flat" : "eq_state_off")}</span></div></div>${list}</div>${table}
 ${group("", [row(t("eq_preamp"), e.pre == null ? t("eq_preamp_auto") : t("eq_preamp_manual", db(autoPreamp(e))), `<span class="bal"><span class="num">${db(pre)}</span><input type="range" class="range" data-r="pre" min="-15" max="6" step=".1" value="${pre.toFixed(1)}" aria-label="${esc(t("eq_preamp"))}">${ib("undo", t("eq_back_auto"), "preauto", undefined, { kind: "plain small", size: 14, more: e.pre == null ? "disabled" : "" })}</span>`), e.pre != null && Math.max(...line) + e.pre > .05 ? banner("warn", "info", t("eq_clip"), t("eq_clip_body")) : ""])}
 ${group("", [rowGo(t("eq_autoeq"), t("eq_autoeq_note"), "go", "autoeq", { icon: "search" }), rowGo(t("eq_import"), t("eq_import_note"), "pickfile", "eq", { icon: "download" }), rowGo(t("eq_how"), t("eq_how_note"), "info", "eq_how_body", { icon: "info" })])}`, toggle(e.on, "eqtoggle", undefined, t("equalizer")), ["salidas", t("set_sound")]);
 };

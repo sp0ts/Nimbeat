@@ -676,6 +676,14 @@ async function use(browser) {
     for (const [id, q, n] of [["catalogo", "#main .qk", 6], ["tidal-mix", "#main .dextra .dir", 6], ["buscar-resultados", "#main .card.top", 15], ["playlist-editar", "#main .editlist [data-row] >> nth=2", 1], ["reproduciendo", "#player .sumw .stack .dir", 1], ["reproduciendo", "#player .ptitle h1", 1], ["inicio", "#mini .now1", 1], ["inicio", "#dock .dsnow h3", 1], ["buscador", ".finder .fi", 15]]) { await show(id); is(await songs(q), n, `${id} ${q}:`); }
     await show("playlist-editar"); const len = await st(() => playlist("rock").songs.length); await $("#main .editlist [data-row] >> nth=2").click({ button: "right" }); await page.locator("#fly button:has-text('Quitar de la playlist')").click(); is(await st(() => playlist("rock").songs.length), len - 1);
   });
+  await test("W1-38: un preset guardado vuelve igual, con su tipo y sus bandas", async () => {
+    const eq = () => st(() => { const { kind, para, g, pre } = snd().eq; return kind === "para" ? { kind, para, pre } : { kind, g, pre }; }), save = async name => { await $("#main .eqside .btn").click(); await page.locator("#presetname").fill(name); await page.keyboard.press("Enter"); }, pick = name => $(`#main .plist button:has-text('${name}')`).click();
+    await show("ecualizador-parametrico"); await page.locator("#b1-2").fill("4,5"); await page.keyboard.press("Tab"); await $("#main .ptable [data-a=bandremove]").last().click(); const a = await eq(); is([a.kind, a.para[1][2], a.para.length], ["para", 4.5, 5]);
+    await save("Mis bandas"); await pick("Plano"); is((await eq()).kind, "10"); await pick("Mis bandas"); is(await eq(), a, "paramétrico:");
+    await page.locator("#b1-2").fill("-3"); await page.keyboard.press("Tab"); await pick("Mis bandas"); is(await eq(), a, "cambiarlo después no cambia lo guardado:");
+    await show("ecualizador"); await $("#main [data-a=eqkind][data-v='15']").click(); await st(() => { moveBand(14, 5); snd().eq.pre = -6; draw(); }); const b = await eq(); await save("Quince"); await pick("Voces"); is((await eq()).kind, "15", "uno incluido se adapta:"); await pick("Quince"); is(await eq(), b, "de 15 bandas, con su preamplificación:");
+    is(await st(() => PRESETS.map(p => p.name + ":" + p.g.join())), ["flat:0,0,0,0,0,0,0,0,0,0", "bass:5,4,3,1.5,0,0,0,0,0,0", "vocal:-2,-1.5,-1,0,1.5,3,3,2,0.5,0", "soft:0,0,0,0,0,0,-0.5,-1.5,-3,-4", "loudness:5,4,2,0,-1,-1,0,1.5,3,4", "clarity:0,0,-1,-1.5,-1,0,1.5,3,3,2"], "los de Eq.BUILT_IN:");
+  });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
     const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");

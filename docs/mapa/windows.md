@@ -91,7 +91,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Qué copia suena en la cola, y la regla de cada playlist | `codigo/estado.js` | `function queueCopy(`, `function copyOrder(` | 106, 92 |
 | Con qué frecuencia y formato sale lo que suena: el único cálculo, igual al del motor. DoP y volumen fijo | `codigo/estado.js` | `function wire(`, `function pickRate(`, `const pcmRateForDsd`, `const sendsDop`, `const volumeFixed` | 202, 190, 186, 211, 213 |
 | Panel de Sonido, salidas y página de cada una | `codigo/sonido.js` | `FLY.sonido`, `PAGES.salidas`, `PAGES.salida `, `DIALOG["ayuda-dac"]` | 12, 33, 44, 62 |
-| Ecualizador y AutoEQ | `codigo/sonido.js` | `PAGES.ecualizador`, `function response(`, `PAGES.autoeq` | 89, 72, 106 |
+| Ecualizador y AutoEQ | `codigo/sonido.js` | `PAGES.ecualizador`, `function response(`, `PAGES.autoeq` | 97, 72, 113 |
 | Ajustes: marco, buscador y resumen | `codigo/ajustes.js` | `function settingsPage(`, `function settingsFound(`, `PAGES.tu`, `const SETTINGS_INDEX` | 39, 33, 46, 11 |
 | Páginas de ajustes | `codigo/ajustes.js` | `settings("ajustes-reproduccion"`, `settings("ajustes-biblioteca"`, `settings("ajustes-almacenamiento"`, `settings("ajustes-letras"`, `settings("ajustes-apariencia"`, `settings("ajustes-windows"`, `settings("ajustes-avanzado"`, `settings("ajustes-acerca"` | 61, 65, 71, 78, 84, 89, 101, 124 |
 | Diagnóstico, licencias, atajos y archivos asociados | `codigo/ajustes.js` | `PAGES.diagnostico`, `PAGES.licencias`, `DIALOG.atajos`, `DIALOG["archivos-asociados"]` | 120, 128, 99, 94 |

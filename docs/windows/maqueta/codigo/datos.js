@@ -152,11 +152,13 @@ const OUTPUTS = [
 const OLD_DAC = { id: "dc03", name: "iBasso DC03 Pro", kind: "usb", icon: "usb", dop: true, rates: upTo(384) };
 
 const BANDS = { 5: [60, 230, 910, 3600, 14000], 10: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], 15: [25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000] };
-/** Presets del ecualizador: la ganancia en 10 puntos de 31 Hz a 16 kHz. */
+/** Los presets incluidos: los mismos de `Eq.BUILT_IN` en Android, con la ganancia de sus 10 bandas. */
 const PRESETS = [
-  ["HD 650 (AutoEQ)", [3.2, 2.1, 0, -1.4, -.8, 0, 1.6, 3.4, -2.1, 1.2]], ["flat", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ["warm", [2, 2.4, 1.8, 1, .4, 0, -.4, -.8, -1.2, -1.6]],
-  ["bass", [5.5, 4.6, 3, 1.2, 0, 0, 0, 0, 0, 0]], ["vocal", [-2, -1.4, -.6, .6, 1.8, 2.6, 2.4, 1.4, 0, -.8]], ["treble", [0, 0, 0, 0, 0, .4, 1.2, 2.4, 3.4, 3.8]],
-];
+  ["flat", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ["bass", [5, 4, 3, 1.5, 0, 0, 0, 0, 0, 0]], ["vocal", [-2, -1.5, -1, 0, 1.5, 3, 3, 2, .5, 0]],
+  ["soft", [0, 0, 0, 0, 0, 0, -.5, -1.5, -3, -4]], ["loudness", [5, 4, 2, 0, -1, -1, 0, 1.5, 3, 4]], ["clarity", [0, 0, -1, -1.5, -1, 0, 1.5, 3, 3, 2]],
+].map(([name, g]) => ({ name, kind: "10", g }));
+/** Un preset que la persona ya guardó. Los suyos conservan su tipo, sus bandas y su preamplificación (`Eq.Preset`). */
+const OWN_PRESET = { name: "HD 650 (AutoEQ)", kind: "10", g: [3.2, 2.1, 0, -1.4, -.8, 0, 1.6, 3.4, -2.1, 1.2], pre: null };
 const HEADPHONES = [["Sennheiser HD 600", "oratory1990"], ["Sennheiser HD 650", "oratory1990"], ["Sennheiser HD 560S", "Rtings"], ["Sony WH-1000XM5", "oratory1990"], ["FiiO FH3", "crinacle"],
   ["Beyerdynamic DT 770 Pro", "oratory1990"], ["AKG K371", "oratory1990"], ["Moondrop Aria", "crinacle"], ["HiFiMAN Sundara", "oratory1990"], ["Audio-Technica ATH-M50x", "Rtings"], ["Etymotic ER4XR", "crinacle"]];
 
