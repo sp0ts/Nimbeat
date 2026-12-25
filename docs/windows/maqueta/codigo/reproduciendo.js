@@ -38,7 +38,7 @@ PLAYER.ruta = { html: () => playerView("ruta", pathPanel()) };
 PLAYER["nada-sonando"] = { empty: true, html: () => {
   if (!S.sources.length || S.demo === "empty") return `<div class="pnothing alone">${emptyLibrary()}</div>`;
   const start = (icon, title, sub, a, v) => `<button class="start" ${act(a, v)}><span class="ico">${ic(icon, 18)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span></button>`;
-  const recent = S.fresh ? [] : byPlayed().slice(0, 7);
+  const recent = noHistory() ? [] : byPlayed().slice(0, 7);
   return `<div class="pnothing"><section>${mark(56, "breathe")}<h1>${t("what_shall")}</h1><p class="lead">${t("np_resume_note")}</p><div class="starts">${start("shuffle", t("st_shuffle"), count("songs", total()), "shuffleeverything")}${start("clock", t("st_last"), esc(byPlayed()[0].t), "playalbum", byPlayed()[0].id)}${start("lib", t("st_random"), t("st_random_note", num(ALBUMS.length)), "randomalbum")}${start("plus", t("recently_added"), t("st_recent_note"), "playrecent")}${start("heart", t("liked"), count("songs", S.playlists[0].n), "playlist", "liked")}${start("folder", t("st_open"), t("st_open_note"), "openfile")}</div></section>
 <section class="again"><div class="sect"><h2>${t("keep_listening")}</h2>${link(t("history"), "go", "historial", { icon: "chev" })}</div>${recent.length ? `<div class="stack">${recent.map(a => `<button class="dir" ${act("playalbum", a.id)} data-ctx="album" data-id="${a.id}" aria-label="${esc(t("play_x", a.t))}">${cv(a.id, 40, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num">${ago(a.played)}</span>${ic("play", 14)}</button>`).join("")}</div>` : `<p class="hint">${t("history_empty_body")}</p>`}</section></div>`;
 } };

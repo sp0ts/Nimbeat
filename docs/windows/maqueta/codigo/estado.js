@@ -20,7 +20,7 @@ const S = {
   sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "clics", "rumours", "faros2", "tomas"]),
   following: new Set(["Gustavo Cerati", "Clara Vidal", "Radio Norte", "Marea Alta", "Paloma Ruiz", "Las Horas", "Nara Quinteto"]), kept: new Set(), order: null,
   // Lo que la persona ajusta en la ventana. `panel` y `slim` sin elegir (`null`) dependen del ancho; `find` es el buscador desplegado.
-  ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], picked: [], widths: {}, view: { albumes: "grid", artistas: "split", playlists: "list", agregados: "grid", redescubrir: "grid", descargas: "list" } },
+  ui: { folded: [], plays: 100, panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], picked: [], widths: {}, view: { albumes: "grid", artistas: "split", playlists: "list", agregados: "grid", redescubrir: "grid", descargas: "list" } },
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
   lyr: { offset: 0, state: "synced", from: "LRCLIB", marks: [] }, form: {}, fmt: new Set(["FLAC", "DSF", "DFF", "ALAC", "APE", "WavPack", "WAV", "AIFF", "MP3", "AAC", "Ogg", "Opus"]),
   set: { presets: [OWN_PRESET], cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",
@@ -81,6 +81,8 @@ const sharedCount = () => S.sources.length > 1 ? Math.min(SHARED, 123 * S.source
 const total = () => Math.max(0, S.sources.reduce((n, s) => n + s.n, 0) - sharedCount());
 /** Todavía no hay historial ni descargas: sin música, o Nimbeat recién instalado. */
 const nothingYet = () => S.demo === "empty" || !!S.fresh;
+/** Nada que recordar: recién instalado, o se borró el historial. */
+const noHistory = () => nothingYet() || !!S.forgot;
 const offline = id => S.demo === "error" && id === "nas";
 const signedOut = id => S.demo === "error" && id === "dropbox";
 /** Si la copia de esa fuente no puede sonar ahora. La primera copia de un álbum descargado siempre puede. */

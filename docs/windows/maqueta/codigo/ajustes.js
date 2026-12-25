@@ -33,7 +33,7 @@ const labelOf = key => TX[key] ? t(key) : key;
 function settingsFound(q) {
   const words = plain(q).split(/\s+/), hits = SETTINGS_INDEX.filter(([, key, more]) => words.every(w => plain((TX[key] || [key]).join(" ") + " " + more).includes(w)));
   const where = p => t((SETTINGS.find(s => pageOfSetting(s[0]) === p) || [0, 0, { fuentes: "sources", historial: "ui_history", descargas: "st_downloads", "dlg:perfil": "settings", diagnostico: "set_advanced", licencias: "set_about" }[p] || "set_sound"])[2]);
-  return head(t("results")) + (hits.length ? group("", hits.map(([p, key]) => rowGo(labelOf(key), where(p), "setresult", p))) : emptyState(t("search_none", esc(q)), t("search_none_body")));
+  return head(t("results")) + (hits.length ? group("", hits.map(([p, key]) => rowGo(labelOf(key), where(p), "setresult", p, { more: `data-ix="${key}"` }))) : emptyState(t("search_none", esc(q)), t("search_none_body")));
 }
 /** Una página de Ajustes: las secciones y el buscador a la izquierda, el detalle a la derecha. `key` es la sección marcada. */
 function settingsPage(key, title, sub, body, right = "", backTo = null) {
@@ -51,7 +51,7 @@ ${group("Windows", [rowSwitch(t("w_autostart"), t("w_autostart_note"), "autostar
 const profileChoices = () => `<div class="choices two" role="radiogroup" aria-label="${esc(t("profile_title"))}">${["audiophile", "essential"].map(k => `<button class="choice" role="radio" aria-checked="${S.profile === k}" ${act("profile", k)}><span class="tx"><b>${t("profile_" + k)}</b><span>${t("profile_" + k + "_body")}</span></span><i class="radio"></i></button>`).join("")}</div>`;
 DIALOG.perfil = () => ({ wide: true, title: t("profile_title"), body: `<p>${t("profile_body")}</p>${profileChoices().replace("choices two", "choices")}`, ok: [t("done"), "closedialog"], cancel: null });
 
-DIALOG["borrar-historial"] = () => ({ title: t("hist_ask"), body: `<p>${t("hist_body")}</p>`, ok: [t("delete"), "notedlg", "hist_done"], danger: true });
+DIALOG["borrar-historial"] = () => ({ title: t("hist_ask"), body: `<p>${t("hist_body")}</p>`, ok: [t("delete"), "forgetplays"], danger: true });
 /** Opciones en lista dentro de un diálogo, con la explicación de cada una. */
 const radios = (key, values, value, a = "set") => `<div class="group radios" role="radiogroup" aria-label="${esc(t("options"))}" data-rove="y">${values.map(v => `<button class="opt" role="radio" aria-checked="${v === value}" ${act(a, key, `data-to="${v}"`)}><span class="tx"><b>${choiceLabel(key, v)}</b><span>${t(`c_${key}_${v}_note`)}</span></span><i class="radio"></i></button>`).join("")}</div>`;
 
@@ -64,7 +64,7 @@ settings("ajustes-reproduccion", "set_playback", "set_playback_sub", () => group
 
 settings("ajustes-biblioteca", "set_library", "lib_set_sub", () => group(t("lib_shows"), [rowPick(t("lib_artists"), t("lib_artists_note"), "artists", { info: "lib_artists_body" }), rowPick(t("lib_open"), t("lib_open_note"), "onopen"), rowPick(t("lib_dup"), t("lib_dup_note"), "dup", { info: "lib_dup_body" }), rowSwitch(t("lib_mqa"), t("lib_mqa_note", ALBUMS.filter(a => a.mqa).reduce((n, a) => n + a.tr.length, 0)), "mqa", { info: "lib_mqa_body" })])
   + group(t("lib_artist_images"), [rowSwitch(t("lib_images"), t("lib_images_note"), "images", { info: "lib_images_body" }), rowGo(t("lib_images_again"), t("lib_images_state", 18, 22), "dialog", "imagenes-artistas"), rowPick(t("lib_noimage"), t("lib_noimage_note"), "noimage"), rowGo(t("lib_fanart"), t(S.set.fanart ? "lib_fanart_set" : "lib_fanart_unset"), "dialog", "clave-fanart")])
-  + group(t("history"), [rowSwitch(t("lib_history"), t("plays_month", 1204), "history", { info: "lib_history_body" }), rowGo(t("clear_history"), t("hist_undo"), "dialog", "borrar-historial", { danger: true, icon: "trash" })]) + `<p class="foot">${t("lib_sources_note")} ${link(t("sources"), "go", "fuentes")}</p>`);
+  + group(t("history"), [rowSwitch(t("lib_history"), t("plays_month", noHistory() ? 0 : MONTH.length), "history", { info: "lib_history_body" }), rowGo(t("clear_history"), t("hist_undo"), "dialog", "borrar-historial", { danger: true, icon: "trash" })]) + `<p class="foot">${t("lib_sources_note")} ${link(t("sources"), "go", "fuentes")}</p>`);
 DIALOG["imagenes-artistas"] = () => ({ wide: true, title: t("lib_images_again"), body: `<p>${t("lib_images_state", 18, 22)}</p><p>${t("lib_images_dlg")}</p>`, ok: [t("lib_images_missing"), "notedlg", "lib_images_done"], extra: [t("lib_images_all"), "notedlg", "lib_images_done"] });
 DIALOG["clave-fanart"] = () => ({ title: t("lib_fanart"), body: field("fanart", t("lib_fanart_field"), S.form.fanart ?? S.set.fanart, { hint: t("lib_fanart_hint") }) + `<p class="hint">${t("lib_fanart_body")}</p>`, ok: [t("save"), "fanartsave"] });
 
@@ -116,7 +116,7 @@ const reportLines = () => {
   return [`Nimbeat 1.0.0 · Windows 11 24H2 (26100)`, `${t("output")}: ${outName(o)} · ${kindOf(o)}`, `${t("mode")}: ${openedAs()}`,
     ...(c ? [`${t("file")}: ${quality(nowFile())}`, ...p.steps.map((s, i) => `${i + 1}. ${t("step_" + s.k)}: ${s.v}`), `${t("level")}: ${p.title}`] : [t("nothing_playing")]), `${t("cuts")}: 0 · ${t("buffer")}: 98 %`];
 };
-const LOG = () => [["21:31:04", "output", openedAs()], ...(cur() ? [["21:31:04", "track", `${cur().a.t}/${String(cur().i + 1).padStart(2, "0")}.${cur().a.fmt.toLowerCase()}`]] : []), ["21:29:50", "scan", "Dropbox +3 ~0 -0"], ["21:12:18", "device", "FiiO Q11 connected"], ["21:12:02", "app", "start 1.4 s"]];
+const LOG = () => [["21:31:04", "output", openedAs()], ...(cur() ? [["21:31:04", "track", `${cur().a.t}/${fileName(cur().a, cur().i)}`]] : []), ["21:29:50", "scan", "Dropbox +3 ~0 -0"], ["21:12:18", "device", "FiiO Q11 connected"], ["21:12:02", "app", "start 1.4 s"]];
 PAGES.diagnostico = () => settingsPage("ajustes-avanzado", t("diagnostics"), t("diag_sub"), `${engineStats()}
 <h2 class="glab">${t("diag_report")}</h2><pre class="card mono">${esc(reportLines().join("\n"))}</pre><p class="hint">${t("diag_report_body")}</p>
 ${group2(t("diag_log"), link(t(S.logopen ? "diag_hide" : "diag_show"), "logopen"))}<pre class="card mono">${esc(LOG().slice(0, S.logopen ? 9 : 2).map(([at, what, text]) => `${at}  ${what.padEnd(8)}${text}`).join("\n"))}</pre>${S.logopen ? "" : `<p class="hint">${t("diag_events", 214)}</p>`}`, btn(t("diag_copy"), "note", "diag_copied", { kind: "sec small", icon: "copies" }) + btn(t("diag_save"), "note", "diag_saved", { kind: "sec small", icon: "download" }), ["ajustes-avanzado", t("set_advanced")]);

@@ -69,7 +69,7 @@ const ALBUMS = [
   ["nara", "Quinteto en azul", "Nara Quinteto", 1968, "DSD64", "DSF", "DSD", ["nas"], ["#1F4F8C", "#E8C15A"], "Jazz", 21, 9,
   "Azul de Nara|Contratiempo|Balada para dos vientos|Quinta esquina|Humo", [488, 392, 531, 447, 609]],
   ["atlas", "Atlas de sonidos", "Varios artistas", 2017, "24/44.1", "FLAC", "HI-RES", ["dropbox", "tidal"], ["#C2452D", "#2E7F8A"], "Electrónica", 14, 195,
-  "Norte|Meridiano|Isla flotante|Trópico|Fosa|Latitud cero|Polos|Deriva", [241, 266, 312, 223, 354, 287, 249, 301]],
+  "Norte|Meridiano|Isla flotante|Trópico|Fosa|Latitud cero|Polos|Deriva|Corriente fría|Paralelo 40|Arrecife|Brújula", [241, 266, 312, 223, 354, 287, 249, 301, 275, 238, 326, 412]],
   ["cobre", "Cobre", "Marea Alta", 2017, "24/44.1", "FLAC", "HI-RES", ["dropbox"], ["#B3623A", "#223A40"], "Indie", 44, 320,
   "Alambre|Cobre|Taller|Chispa|Turno de noche|Hilo a tierra|Pátina", [196, 238, 217, 203, 279, 254, 288]],
   ["paloma", "Vuelo rasante", "Paloma Ruiz", 2024, "24/96", "FLAC", "HI-RES", ["tidal", "pc"], ["#D9789A", "#4C5FA8"], "Pop", 1, 1,
@@ -78,6 +78,7 @@ const ALBUMS = [
   "Andén 4|El tren de las seis|Vagón vacío|Maleta de cartón|Silbato|Última parada", [232, 285, 261, 244, 198, 337]],
 ].map(([id, t, a, y, q, fmt, badge, src, colors, genre, added, played, names, secs]) =>
   ({ id, t, a, y, q, fmt, badge, src, colors, genre, added, played, tr: names.split("|"), d: secs }));
+album("atlas").discs = [7, 5];   // cuántas canciones trae cada disco
 album("ram").other = { 12: "16/44.1" };
 album("animal").pending = [8, 9];   // todavía sin descargar
 album("faros").mqa = { from: "96" };   // la búsqueda en segundo plano encontró MQA
@@ -130,12 +131,25 @@ const TIDAL_ISSUES = [["kind_album", "Señales de humo", "ts_r_partial"], ["kind
 /** Lo que cambió en el enlace de «Domingo»: canciones nuevas y quitadas. */
 const UPDATE = { fresh: [["marea", 4], ["paloma", 2]], gone: [["tomas", 2]] };
 
-/** Lo que sonó: álbum, canción y hora, por grupo. */
+/** El día en que transcurre la maqueta: el mismo del reloj de `#bandeja`. */
+const TODAY = new Date(2026, 11, 24);
+/**
+ * Lo que sonó, desde lo último: álbum, canción, hora y hace cuántos días. Sin álbum es una canción que ya no está en la biblioteca, y
+ * en vez de su número lleva la fuente donde estaba. Los días más viejos se arman solos, siempre iguales.
+ */
 const HISTORY = [
-  ["today", [["animal", 1, "21:31"], ["animal", 0, "21:27"], ["kob", 1, "19:02"], ["kob", 0, "18:53"], ["paloma", 1, "09:14"], ["paloma", 0, "09:11"]]],
-  ["yesterday", [["bocanada", 2, "23:10"], ["bocanada", 0, "22:58"], ["marea", 6, "20:41"], ["clics", 3, "14:20"]]],
-  ["week", [["horas2", 2, "22:47"], ["amor", 3, "19:35"], ["rumours", 1, "18:20"], ["ram", 4, "11:05"], ["clara2", 2, "10:32"], ["nara", 0, "00:12"]]],
+  ["animal", 1, "21:31", 0], ["animal", 0, "21:27", 0], ["kob", 1, "19:02", 0], ["kob", 0, "18:53", 0], ["paloma", 1, "09:14", 0], ["paloma", 0, "09:11", 0],
+  ["bocanada", 2, "23:10", 1], ["bocanada", 0, "22:58", 1], ["marea", 6, "20:41", 1], [null, "nas", "18:02", 1], ["clics", 3, "14:20", 1],
+  ["horas2", 2, "22:47", 2], ["amor", 3, "19:35", 2], ["rumours", 1, "18:20", 3], ["ram", 4, "11:05", 3], [null, "dropbox", "21:16", 4], ["clara2", 2, "10:32", 4], ["nara", 0, "00:12", 5],
+  ...Array.from({ length: 36 }, (_, k) => 5 + k).flatMap(day => Array.from({ length: day === 5 ? 3 : 11 + day * 7 % 6 }, (_, n) => {
+    const pool = ["animal", "bocanada", "clics", "paloma", "animal", "marea", "horas2", "amor", "bocanada", "rumours", "animal", "ram", "clara2", "tomas", "norte", "faros", "clics", "nara", "clara", "cobre"], a = album(pool[(day * 7 + (n >> 1) * 3) % pool.length]), at = 23 * 60 + 20 - n * 47 - day % 5 * 9;
+    const time = `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+    return (day * 31 + n) % 53 === 0 ? [null, day % 2 ? "nas" : "dropbox", time, day] : [a.id, (day + n * 2) % a.tr.length, time, day];
+  })),
 ];
+/** Lo que sonó este mes y cuántas veces cada álbum. */
+const MONTH = HISTORY.filter(r => r[3] < TODAY.getDate());
+const monthAlbums = () => Object.entries(MONTH.reduce((n, [a]) => { if (a) n[a] = (n[a] || 0) + 1; return n; }, {})).map(([id, n]) => [album(id), n]).filter(([a]) => !a.hidden).sort((x, y) => y[1] - x[1]);
 
 /** Carpetas dentro de cada fuente que las tiene. */
 const FOLDERS = {

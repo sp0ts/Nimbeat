@@ -30,11 +30,19 @@ const volumeRow = o => {
 /** Las salidas, una por fila: elegir una hace sonar ahí. */
 const outputRow = x => { const on = S.out === x.id; return `<div class="orow${on ? " on" : ""}" data-ctx="output" data-id="${x.id}"><button class="opt" role="radio" aria-checked="${on}" ${act("output", x.id)}><i class="radio"></i>${ic(x.icon, 20)}<span class="tx"><b class="cut">${esc(outName(x))}</b><span class="cut">${outNow(x)}</span></span>${on ? `<span class="tag ok">${t("out_here")}</span>` : ""}</button>${ib("gear", t("out_options_x", outName(x)), "go", "salida", { kind: "plain small", size: 16, more: `data-id="${x.id}"` })}${ib("more", t("more_x", outName(x)), "ctxoutput", x.id, { kind: "plain small", size: 16 })}</div>`; };
 const outputGroup = (label, list) => `<div class="group" role="radiogroup" aria-label="${esc(label)}">${list.map(outputRow).join("")}</div>`;
+/** Los tipos de salida, cada uno con su título. */
+const OUT_KINDS = [["usb", "out_usb"], ["bt", "out_bt"], ["jack", "out_jack"], ["spk", "out_spk"], ["dlna", "on_network"]];
+/** Un tipo de salida: tocar su título lo pliega, y se recuerda (D-125, D-272). Plegado, dice si ahí está sonando. */
+function outputKind([kind, label]) {
+  const list = OUTPUTS.filter(o => o.kind === kind), net = kind === "dlna", empty = net && ["error", "loading"].includes(S.demo), shut = S.ui.folded.includes(kind), here = list.some(o => o.id === S.out) && !empty;
+  const body = !net || !empty ? outputGroup(t(label), list) : S.demo === "loading" ? `<p class="hint" role="status"><i class="st scan"></i> ${t("net_searching")}</p>` : banner("neutral", "network", t("net_none"), t("net_none_body"), link(t("net_again"), "retry"));
+  return `<div class="labrow fold"><h2 class="glab"><button ${act("foldout", kind)} aria-expanded="${!shut}">${ic("chev", 14)}<span>${t(label)}</span>${empty ? "" : `<span class="num">${list.length}</span>`}${shut && here ? `<span class="tag ok">${t("out_here")}</span>` : ""}</button></h2>${net && !empty && !shut ? link(t("net_again"), "note", "net_searching") : ""}</div>${shut ? "" : body}`;
+}
 PAGES.salidas = () => {
   const o = output(), p = snd();
-  const net = S.demo === "loading" ? `<p class="hint" role="status"><i class="st scan"></i> ${t("net_searching")}</p>` : S.demo === "error" ? banner("neutral", "network", t("net_none"), t("net_none_body"), link(t("net_again"), "retry")) : outputGroup(t("on_network"), OUTPUTS.filter(x => x.kind === "dlna"));
+
   const saved = S.forgotten.has("dc03") ? "" : group(t("out_saved"), [rowGo(OLD_DAC.name, t("out_saved_note"), "go", "salida", { icon: "usb", more: `data-id="dc03"` })]);
-  return settingsPage("ajustes-sonido", t("set_sound"), t("sound_sub"), `<h2 class="glab">${t("this_pc")}</h2>${outputGroup(t("this_pc"), OUTPUTS.filter(x => x.kind !== "dlna"))}${group2(t("on_network"), S.demo === "error" ? "" : link(t("net_again"), "note", "net_searching"))}${net}
+  return settingsPage("ajustes-sonido", t("set_sound"), t("sound_sub"), `${OUT_KINDS.map(outputKind).join("")}
 ${group(t("out_settings", esc(outName(o))), [rowGo(t("out_open"), outNow(o) + (p.volmode === "dac" && p.mode === "excl" ? " · " + t("vol_dac_lc") : ""), "go", "salida", { icon: o.icon, more: `data-id="${o.id}"` }), rowGo(t("equalizer"), eqSummary(), "go", "ecualizador", { icon: "sliders" }), rowPick("Crossfeed", t("xf_note"), "xf", { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(), { icon: "volume" })])}
 ${group(t("processing"), [rowPick("ReplayGain", t("rg_note"), "rg", { info: "rg_body" }), rowPick(t("dsdproc"), t("dsdproc_note"), "dsdproc", { info: "dsdproc_body" })])}<p class="foot">${t("per_output_note")}</p>
 ${saved}${group("", [rowSwitch(t("dacopen"), t("dacopen_note"), "dacopen")])}`);

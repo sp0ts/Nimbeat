@@ -18,13 +18,13 @@ PAGES.inicio = () => {
   const [k, text] = statusLine(), hello = right => head(greeting(), `<span class="status"><i class="st ${k}"></i>${text}${k === "ok" ? " · " + t("new_albums", 3) : ""}</span>`, right);
   if (S.demo === "empty" || !S.sources.length) return page(head(t("welcome")) + finishCard() + emptyLibrary());
   if (S.demo === "loading") return page(hello("") + `<div class="dhome"><section class="listening">${section(t("keep_listening"))}<div class="quick">${`<div class="qk">${sk("100%", 58, 6)}</div>`.repeat(9)}</div></section><section class="lib">${section(t("your_library"))}${sk("100%", 190, 8)}</section></div>${section(t("recently_added"))}${skGrid(8, "shelf")}${section(t("ui_heard"))}${skRows(6)}`);
-  const heard = HISTORY.flatMap(([, rows]) => rows).slice(0, 6), a = ALBUMS[0];
+  const heard = HISTORY.filter(r => r[0]).slice(0, 6), a = ALBUMS[0];
   const resume = !S.now && !S.fresh ? `<button class="card resume" ${act("resume")}>${cv(a.id, 48, 4)}<span class="tx"><b>${esc(a.tr[1])}</b><span>${t("resume_title")} · ${esc(a.a)} · ${t("track_of", 2, a.tr.length)}</span></span><i class="pp">${ic("play", 18)}</i></button>` : "";
   const all = (label, p) => link(t("see_all"), "go", p, { icon: "chev", more: `aria-label="${esc(t("see_all_of", label))}"` });
   return page(`${hello(S.fresh ? "" : btn(t("st_shuffle"), "shuffleeverything", undefined, { icon: "shuffle", kind: "sec small" }))}${S.demo === "error" ? nasBanner() : ""}${finishCard()}${resume}
-<div class="dhome"><section class="listening">${section(t("keep_listening"), all(t("keep_listening"), "historial"))}${S.fresh ? `<p class="hint">${t("history_empty_body")}</p>` : `<div class="quick">${byPlayed().slice(0, 9).map(x => `<div class="qk" data-ctx="album" data-id="${x.id}"><button class="open" ${act("go", "album", `data-id="${x.id}"`)}>${cv(x.id, 48, 4)}<span class="tx"><b>${esc(x.t)}</b><span>${esc(x.a)}</span></span></button>${ib("play", t("play_x", x.t), "playalbum", x.id, { kind: "playover", size: 14 })}</div>`).join("")}</div>`}</section>
+<div class="dhome"><section class="listening">${section(t("keep_listening"), all(t("keep_listening"), "historial"))}${noHistory() ? `<p class="hint">${t("history_empty_body")}</p>` : `<div class="quick">${byPlayed().slice(0, 9).map(x => `<div class="qk" data-ctx="album" data-id="${x.id}"><button class="open" ${act("go", "album", `data-id="${x.id}"`)}>${cv(x.id, 48, 4)}<span class="tx"><b>${esc(x.t)}</b><span>${esc(x.a)}</span></span></button>${ib("play", t("play_x", x.t), "playalbum", x.id, { kind: "playover", size: 14 })}</div>`).join("")}</div>`}</section>
 <section class="lib">${section(t("your_library"), link(t("sources"), "go", "fuentes", { icon: "chev" }))}<button class="card libc" ${act("go", "fuentes")} aria-label="${esc(count("songs", total()) + ", " + t("sources"))}">${cloud("home", { names: true })}<span class="tx"><b class="num">${count("songs", total())}</b>${sharedCount() ? `<span class="num">${t("ui_shared", sharedCount())}</span>` : ""}</span></button></section></div>
-${shelf(t("recently_added"), byAdded().slice(0, 8), "agregados")}${S.fresh ? "" : `<section class="shelfw">${section(t("ui_heard"), all(t("ui_heard"), "historial"))}${songTable("home", heard.map(r => [r[0], r[1]]), { heads: false, from: { k: "history" }, extra: heard.map(r => r[2]) })}</section>${shelf(t("rediscover"), forgotten().slice(0, 8), "redescubrir")}`}`);
+${shelf(t("recently_added"), byAdded().slice(0, 8), "agregados")}${noHistory() ? "" : `<section class="shelfw">${section(t("ui_heard"), all(t("ui_heard"), "historial"))}${songTable("home", heard.map(r => [r[0], r[1]]), { heads: false, from: { k: "history" }, extra: heard.map(playedAt) })}</section>${shelf(t("rediscover"), forgotten().slice(0, 8), "redescubrir")}`}`);
 };
 
 /** Una vista de «Ver todo»: álbumes por grupos, en cuadrícula o en lista. */
@@ -41,16 +41,30 @@ PAGES.redescubrir = () => seeAll("redescubrir", t("rediscover"), t("rediscover_s
   return [[t("not_since", t("month_june")), at(180, 230)], [t("not_since", t("month_march")), at(230, 365)], [t("not_year"), at(365, 999)]];
 });
 
-/** Lo más escuchado del mes, al lado del historial. */
-const monthTop = () => `<div class="dextra one"><section><h2 class="glab">${t("month_title")}</h2><p class="hint">${t("plays_month", 1204)}</p><div class="stack rank">${byPlayed().slice(0, 6).map((a, i) => `<button class="dir" ${act("go", "album", `data-id="${a.id}"`)} data-ctx="album" data-id="${a.id}">${cv(a.id, 36, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num" data-tip="${count("plays", [84, 61, 47, 32, 28, 21][i])}">${[84, 61, 47, 32, 28, 21][i]}</span></button>`).join("")}</div></section></div>`;
+/** Cuándo sonó: la hora, si fue hoy o ayer; después, el día de la semana y, desde hace una semana, la fecha (D-271). */
+function playedAt([, , time, days]) {
+  if (days < 2) return time;
+  const day = new Date(TODAY); day.setDate(day.getDate() - days);
+  const text = days < 7 ? t("dow_" + day.getDay()) : t("date_short", day.getDate(), t("mon_" + day.getMonth()));
+  return `<span data-tip="${esc(text)}, ${time}">${text}</span>`;
+}
+const HISTORY_DAYS = [["today", 0, 0], ["yesterday", 1, 1], ["week", 2, 6], ["earlier", 7, 1e4]];
 
-/** El historial en una sola tabla, con el día como separador. */
+/** Lo más escuchado del mes, al lado del historial. */
+const monthTop = () => `<div class="dextra one"><section><h2 class="glab">${t("month_title")}</h2><p class="hint">${t("plays_month", MONTH.length)}</p><div class="stack rank">${monthAlbums().slice(0, 6).map(([a, n]) => `<button class="dir" ${act("go", "album", `data-id="${a.id}"`)} data-ctx="album" data-id="${a.id}">${cv(a.id, 36, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num" data-tip="${esc(count("plays", n))}">${n}</span></button>`).join("")}</div></section></div>`;
+
+/** El historial en una sola tabla, con el día como separador, de 100 en 100 (D-174). */
 PAGES.historial = () => {
   if (!S.set.history) return titled(t("history"), t("history_sub"), emptyState(t("history_off"), t("history_off_body"), btn(t("turn_on"), "set", "history")));
-  if (nothingYet()) return titled(t("history"), t("history_sub"), emptyState(t("history_empty"), t("history_empty_body")));
+  if (noHistory()) return titled(t("history"), t("history_sub"), emptyState(t("history_empty"), t("history_empty_body")));
   if (S.demo === "loading") return titled(t("history"), t("history_sub"), skRows(14));
-  const rows = HISTORY.flatMap(([, list]) => list), groups = {};
-  let n = 0; for (const [day, list] of HISTORY) { groups[n] = t("day_" + day); n += list.length; }
-  const beside = room() >= 900;
-  return titled(t("history"), t("history_sub"), `<div class="dwith${beside ? " beside" : ""}"><div class="tracks">${songTable("hist", rows.map(r => [r[0], r[1]]), { from: { k: "history" }, extra: rows.map(r => r[2]), groups, space: beside ? room() - 300 : room() })}<p class="foot">${t("history_foot")}</p></div>${monthTop()}</div>`, btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec small", icon: "trash" }));
+  const rows = HISTORY.slice(0, S.ui.plays), songs = [], extra = [], before = {}, beside = room() >= 900;
+  let last = "";
+  for (const r of rows) {
+    const [day] = HISTORY_DAYS.find(([, a, b]) => r[3] >= a && r[3] <= b), put = x => (before[songs.length] ||= []).push(x);
+    if (day !== last) put(t("day_" + (last = day)));
+    if (r[0]) { songs.push([r[0], r[1]]); extra.push(playedAt(r)); } else put({ src: r[1], when: playedAt(r) });
+  }
+  const more = HISTORY.length > rows.length ? `<div class="row morerows">${btn(t("history_more"), "moreplays", undefined, { kind: "sec small", icon: "down" })}<span class="hint num">${t("n_of", rows.length, HISTORY.length)}</span></div>` : "";
+  return titled(t("history"), t("history_sub"), `<div class="dwith${beside ? " beside" : ""}"><div class="tracks">${songTable("hist", songs, { from: { k: "history" }, extra, before, space: beside ? room() - 300 : room() })}${more}<p class="foot">${t("history_foot")}</p></div>${monthTop()}</div>`, btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec small", icon: "trash" }));
 };

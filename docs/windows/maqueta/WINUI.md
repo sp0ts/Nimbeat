@@ -64,7 +64,9 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Lista de opciones | `DropDownButton` con `MenuFlyout` de `RadioMenuFlyoutItem`. La línea de explicación necesita una plantilla propia | – |
 | Menú de clic derecho y ⋮, con submenú y teclas | `MenuFlyout`, `MenuFlyoutSubItem`, `KeyboardAcceleratorTextOverride`; en la fila, `ContextRequested` | `MainWindow.Menu` |
 | Panel que no cabe (Sonido, Ruta, diálogos, asistente) | `ScrollViewer` cuyo `MaxHeight` se ajusta en `SizeChanged` a la última fila completa, para no partir una línea. Si queda algo abajo, una flecha sobre la línea final lo dice y baja (`ViewChanged`, `ChangeView`). En Sonido, el volumen va fuera del `ScrollViewer` y siempre se ve | – |
-| Salidas: en el panel de Sonido, en dos columnas; en Ajustes, una por fila con sus opciones al final | `RadioButton` con plantilla propia en un `Grid` | – |
+| Salidas: en el panel de Sonido, en dos columnas; en Ajustes, por tipo, una por fila con sus opciones al final. El título de un tipo se toca para plegarlo | `RadioButton` con plantilla propia en un `Grid`. Cada tipo, un `Expander` con plantilla propia: solo el título y la flecha, sin su caja | – |
+| Títulos entre filas (días, discos) y la canción que ya no está, `before` en `songTable` | Un `DataTemplate` por clase de fila en un `DataTemplateSelector`, o el `IElementFactory` que ya usa `SongRows`. No se eligen ni reciben el foco | – |
+| El historial sigue de 100 en 100 | Un `Button` al final, que pide otras 100 a la base | – |
 | Panel de Sonido, volumen y filtros | `Flyout` con `FlyoutPresenter` propio | `SoundPanel` |
 | Entrar en el campo de un diálogo | `DefaultButton = Primary`; en un campo de búsqueda, no | – |
 | Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |

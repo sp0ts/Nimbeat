@@ -103,3 +103,10 @@
 .editlist .dr { height: 36px; }
 .editlist .dx.on { gap: 2px; }
 .tracks > .hint { margin: 0 0 8px; }
+.dr.missing { color: var(--mut); }
+.dr.missing:hover { background: none; }
+.dr.missing .cv { opacity: .6; }
+.dr.missing .dt1 b { font-weight: 500; }
+.morerows { margin-top: 12px; }
+.skside { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px; }
+.tree .skside { height: 30px; }

@@ -336,6 +336,13 @@ pre.card { margin: 10px 0 0; line-height: 20px; white-space: pre-wrap; }
 .eqside { display: flex; flex-direction: column; }
 .eqside .glab { margin-top: 0; }
 .eqwrap + .ptable, .eqwrap + .group, .ptable + .btn + .group { margin-top: 14px; }
+/* tipos de salida: el título se toca para plegarlos */
+.fold .glab button { display: inline-flex; align-items: center; gap: 6px; height: 26px; margin: -4px 0 -4px -6px; padding: 0 8px 0 5px; border-radius: 4px; font: inherit; color: var(--mut); }
+.fold .glab button:hover { background: var(--chip); color: var(--ink); }
+.fold .glab svg { transition: transform .15s; }
+.fold [aria-expanded=true] svg { transform: rotate(90deg); }
+.fold .num { font-weight: 500; }
+.fold .tag { margin-left: 4px; }
 .orow { display: flex; align-items: center; gap: 2px; padding-right: 8px; }
 .orow .opt { flex: 1; min-height: 48px; }
 .orow.on { background: var(--chip); }
