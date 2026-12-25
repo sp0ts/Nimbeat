@@ -9,10 +9,11 @@ const data = el => el?.dataset || {};
 Object.assign(ACT, {
   none() {}, more: (v, d, el) => { const box = el.closest(".moreline").previousElementSibling; box.scrollBy({ top: box.clientHeight * .8, behavior: calm() ? "auto" : "smooth" }); }, browseup: () => { S.form.up = !S.form.up; },
   // navegación
-  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => moveTo(S.at + 1),
+  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, back: () => back(), forward: () => moveTo(S.at + 1),
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
   panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
-  dock: () => { S.dock = !S.dock; }, jump: v => { const box = $("#main .libbody .scr"), e = box.querySelector(`[data-letter="${v}"]`); if (e) box.scrollTo({ top: e.offsetTop - 44, behavior: calm() ? "auto" : "smooth" }); },
+  dock: () => { S.fly = []; S.ui.panel = !panelOpen(); }, sidetab: v => { if (S.player) S.player = { cola: "cola", letra: "letras", ruta: "ruta" }[v]; else Object.assign(S.ui, { tab: v, panel: true }); },
+  view: (v, d) => { S.ui.view[d.of] = v; }, dense: () => { S.fly = []; S.ui.dense = !S.ui.dense; }, menudo: v => { S.fly = []; MENU_DO[v](); },
   minimize: () => { S.shell = "miniatura"; }, closewin: () => { if (S.set.closetray === "quit") { ACT.quit(); return; } S.shell = "bandeja"; done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; S.closed = false; }, shell: v => { S.shell = S.shell !== v ? v : S.closed ? "cerrada" : "miniatura"; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { closeLayers(); Object.assign(S, { playing: false, closed: true, shell: "cerrada", snack: null }); },
   setup: v => { closeLayers(); S.setup = { step: Math.min(5, +v), again: S.setup ? S.setup.again : S.demo !== "empty" && S.sources.length > 0 && S.unfinished == null && +v > 0 }; if (!S.setup.again && S.unfinished == null && !S.fresh) firstRun(); }, setupskip: () => { S.unfinished = Math.max(0, S.setup.step - 1); S.setup = null; S.dialog = null; leaveSetup(); }, setupclose: () => { S.setup = null; done("w_closed"); }, setupdone: () => { const again = S.setup.again; S.setup = null; S.unfinished = null; leaveSetup(); if (again) done("w_saved"); }, dismisssetup: () => { S.unfinished = null; done("card_dismissed"); },
 
@@ -28,7 +29,7 @@ Object.assign(ACT, {
 
   // reproducción
   pp: () => { if (cur()) S.playing = !S.playing; else S.player = "nada-sonando"; }, next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => { S.rep = (S.rep + 1) % 3; }, seekto: v => { S.pos = Math.max(0, +v); S.playing = true; S.lyrfree = false; }, resume: () => { S.now = { alb: "animal", i: 1 }; S.playing = true; },
-  mute: v => { const id = v || S.out, p = snd(id); if (volumeFixed(id)) { saysFixed(id); return; } p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
+  mute: v => { const id = v || S.out, p = snd(id); if (volumeFixed(id)) { saysFixed(id); return; } p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, albumdownload: v => { S.ctx = { songs: artAlbum(v) }; ACT.dialog("descargar", {}); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
   playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); else done("pl_empty"); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
   "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
   playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); S.queueMode = { mode: d.m }; done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
@@ -46,7 +47,8 @@ Object.assign(ACT, {
   qplay: v => { const n = +v; S.past.push([S.now.alb, S.now.i]); const [alb, i] = S.queue[n]; S.queue = S.queue.filter((q, k) => k > n || (q[2] && k !== n)); Object.assign(S, { now: { alb, i }, pos: 0, playing: true, outside: null }); }, qremove: v => { const [q] = S.queue.splice(+v, 1); S.fly = []; undoable(t("q_removed"), () => S.queue.splice(+v, 0, q)); }, qclear: () => { S.fly = []; const old = S.queue; S.queue = []; undoable(t("q_cleared"), () => { S.queue = old; }); }, qmove: (v, d) => { S.fly = []; REORDER.queue(+v, +v + +d.d); },
 
   // biblioteca
-  filter: v => { S.lib.src = v; const p = here().p; if (!LIB_TABS.includes(p)) go("biblioteca"); if (v !== "tidal" && here().p === "catalogo") go("carpetas"); if (v === "tidal" && here().p === "carpetas") go("catalogo"); S.fly = []; }, setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { if (d.k === "songs") ACT.sortsongs(v); else S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; }, folder: (v, d) => { S.folder = { src: v, path: d.path ? JSON.parse(d.path) : [] }; },
+  filter: v => { S.lib.src = v; const p = here().p; if (!LIB_TABS.includes(p)) go("biblioteca"); if (v !== "tidal" && here().p === "catalogo") go("carpetas"); if (v === "tidal" && here().p === "carpetas") go("catalogo"); S.fly = []; }, setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { if (d.k === "songs") ACT.sortsongs(v); else S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; }, srcnav: v => ACT.filter(S.lib.src === v && LIB_TABS.includes(here().p) ? "all" : v),
+  col: v => { const on = S.ui.cols.includes(v); S.ui.cols = Object.keys(COLS).filter(k => k === v ? !on : S.ui.cols.includes(k)); }, colreset: () => { Object.assign(S.ui, { cols: [...USUAL_COLS], widths: {} }); }, folder: (v, d) => { S.folder = { src: v, path: d.path ? JSON.parse(d.path) : [] }; },
 
   // playlists
   plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
@@ -56,7 +58,7 @@ Object.assign(ACT, {
   pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt" }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; S.closed = false; done("queued_file", v); },
 
   // buscar
-  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, scope: v => { S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; if (v === "ajustes-avanzado") S.advopen = true; if (v.startsWith("dlg:")) { go("tu"); S.dialog = { k: v.slice(4) }; } else go(v); },
+  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, findall: () => { const q = S.search.q.trim(); if (!q) return; S.search.recent = [q, ...S.search.recent.filter(x => x !== q)].slice(0, 5); go("buscar"); }, findrecent: v => { S.search.q = v; go("buscar"); }, findsong: v => { S.ui.find = false; playSongs(results().so, +v, { k: "search", name: S.search.q }); }, scope: v => { S.fly = []; S.search.scope = v; }, recent: v => { S.search.q = v; }, clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: v => { S.setq = ""; if (v === "ajustes-avanzado") S.advopen = true; if (v.startsWith("dlg:")) { go("tu"); S.dialog = { k: v.slice(4) }; } else go(v); },
   keep: v => { S.fly = []; const on = S.kept.has(v); on ? S.kept.delete(v) : S.kept.add(v); undoable(t(on ? "td_removed" : "td_added"), () => { on ? S.kept.add(v) : S.kept.delete(v); }); }, follow: v => { const on = S.following.has(v); on ? S.following.delete(v) : S.following.add(v); undoable(t(on ? "td_unfollowed" : "td_followed", v), () => { on ? S.following.add(v) : S.following.delete(v); }); },
 
   // ajustes
@@ -151,6 +153,7 @@ function selectAll(from) {
 function rowMenu(el, from, point) {
   const { ctx, id } = el.dataset;
   if (ctx === "none") return;
+  if (ctx === "cols") return openFly("columnas", {}, from || el.querySelector("button"), null);
   if (ctx === "song") {
     const { scope } = el.dataset, n = +el.dataset.n;
     if (!(selected(scope, n) && S.sel.ids.size > 1)) select(el, {});
@@ -278,7 +281,7 @@ function events() {
   });
   stage.addEventListener("input", ev => {
     const e = ev.target, k = e.dataset.r;
-    if (e.id === "q") { S.search.q = e.value; draw(); } else if (e.id === "setq") { S.setq = e.value; draw(); } else if (["addq", "linkq", "lyrq", "autoeq", "url", "addr"].includes(e.id)) { S.form[e.id] = e.value; draw(); }
+    if (e.id === "q") { S.search.q = e.value; S.ui.find = true; draw(); } else if (e.id === "setq") { S.setq = e.value; draw(); } else if (["addq", "linkq", "lyrq", "autoeq", "url", "addr"].includes(e.id)) { S.form[e.id] = e.value; draw(); }
     else if (e.id === "lyrtext") { S.form.lyrtext = e.value; $("#lyrcount").textContent = count("lines", e.value.split("\n").filter(x => x.trim()).length); }
     else if (k === "seek") { dragging = e; S.pos = +e.value; tick(); } else if (k === "vol") { const p = snd(e.dataset.v); p.vol = +e.value; p.muted = false; draw(); } else if (k === "winvol") { S.winvol = +e.value; draw(); } else if (k === "bal") { const v = +e.value; snd(e.dataset.v).bal = Math.abs(v) < 3 ? 0 : v; draw(); } else if (k === "pre") { snd().eq.pre = +e.value; draw(); }
     else if (k === "plname") { playlist(e.dataset.v).t = e.value || "–"; paint("#pane", sidebar()); } else if (k === "pldesc") playlist(e.dataset.v).desc = [e.value, e.value];
@@ -290,23 +293,33 @@ function events() {
     if (e.dataset.r === "band") { const v = parseFloat(e.value.replace(",", ".").replace("−", "-")), k = +e.dataset.k, [min, max] = [0, [20, 20000], [-12, 12], [.1, 10]][k]; if (!isNaN(v)) { snd().eq.para[+e.dataset.i][k] = Math.max(min, Math.min(max, v)); snd().eq.preset = "*"; } painted["#main"] = ""; draw(); }
   });
   stage.addEventListener("pointerdown", ev => {
+    if (sizeStart(ev)) return;
     dragStart(ev);
     const song = ev.target.closest("[data-row][data-ctx=song]");
     if (song && !ev.button && ev.pointerType === "mouse" && !ev.target.closest("button,[data-grip]")) carry = { row: song, x: ev.clientX, y: ev.clientY };
     const pt = ev.target.closest(".pt");
     if (pt) { point = { i: +pt.dataset.eq, box: $("#eqg").getBoundingClientRect() }; pt.focus(); ev.preventDefault(); }
   });
-  addEventListener("pointermove", ev => { dragMove(ev); carryMove(ev); if (point) { const { i, box } = point; moveBand(i, (.5 - (ev.clientY - box.top) / box.height) * 30, snd().eq.kind === "para" ? eqF((ev.clientX - box.left) / box.width * 100) : 0); draw(); } });
-  addEventListener("pointerup", ev => { dragMove(ev); carryMove(ev); dragEnd(); carryEnd(); point = null; });
+  addEventListener("pointermove", ev => { if (sizing) { sizeMove(ev); return; } dragMove(ev); carryMove(ev); if (point) { const { i, box } = point; moveBand(i, (.5 - (ev.clientY - box.top) / box.height) * 30, snd().eq.kind === "para" ? eqF((ev.clientX - box.left) / box.width * 100) : 0); draw(); } });
+  addEventListener("pointerup", ev => { if (sizing) { sizing = null; painted["#main"] = null; draw(); return; } dragMove(ev); carryMove(ev); dragEnd(); carryEnd(); point = null; });
   addEventListener("pointercancel", () => { dragEnd(true); point = null; });
   addEventListener("mouseup", ev => { if (ev.button === 3) { ev.preventDefault(); back(); draw(); } if (ev.button === 4) { ACT.forward(); draw(); } });
   stage.addEventListener("wheel", ev => { if (ev.target.closest("#lyrics") && !S.lyrfree) { S.lyrfree = true; draw(); } }, { passive: true });
   stage.addEventListener("focusin", ev => { const box = ev.target.closest("[data-rove]"); if (box) { const items = roveItems(box), item = items.find(e => e === ev.target || e.contains(ev.target)); if (item) setActive(items, item); } });
   stage.addEventListener("scroll", ev => { if (ev.target.matches?.("[data-more]")) showMore(ev.target); }, true);
+  findEvents(stage);
   dropEvents(stage);
   tooltips(stage);
 }
 const activate = row => { if (row.dataset.ctx === "queue") { ACT.qplay(row.dataset.n); draw(); } else if (LISTS[row.dataset.scope]) { const { songs, from } = LISTS[row.dataset.scope]; playSongs(songs, +row.dataset.n, from); draw(); } };
+
+/** El buscador se despliega al llegar a él y se cierra al salir. Con un menú de la barra abierto, pasar por otro lo abre. */
+function findEvents(stage) {
+  const open = v => { S.ui.find = v; draw(); };
+  stage.addEventListener("focusin", ev => { if (quiet) return; if (ev.target.id === "q" && !S.ui.find) open(true); else if (S.ui.find && !ev.target.closest(".dsearch")) open(false); });
+  document.addEventListener("pointerdown", ev => { if (S.ui.find && !ev.target.closest(".dsearch")) { if (document.activeElement?.id === "q") document.activeElement.blur(); open(false); } }, true);
+  addEventListener("pointermove", ev => { if (sizing || !S.fly.length || !MENUS.some(m => S.fly[0].k === "menu-" + m)) return; const b = document.elementsFromPoint(ev.clientX, ev.clientY).find(x => x.matches?.(".mb")); if (b && b.dataset.v !== S.fly[0].k) run(b); });
+}
 
 /** Soltar archivos del Explorador en la ventana, y canciones de una lista en una playlist de la izquierda. */
 function dropEvents(stage) {
@@ -349,16 +362,21 @@ function keys(ev) {
   const e = document.activeElement, typing = e?.matches("input[type=text],input[type=password],textarea"), stage = $("#stage"), inside = e === document.body || stage.contains(e), k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
   if (!inside) return;
   const doIt = f => { ev.preventDefault(); f(); draw(); };
-  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
+  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (S.ui.find) { openFind(); S.ui.find = false; } else if (e.id === "q" && !S.fly.length && !S.dialog) e.blur(); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
   if (S.shell) return;
   const modal = S.dialog || S.fly.length;
   if (k === "Tab" && modal) { const box = S.fly.length ? $(`[data-fly="${S.fly.length - 1}"]`) : $(".dlg"), list = [...box.querySelectorAll("button,input,textarea,summary")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent); const n = list.indexOf(e); if (ev.shiftKey ? n <= 0 : n === list.length - 1) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus(); } return; }
   if (e?.matches(".pt") && k.startsWith("Arrow")) return doIt(() => { const i = +e.dataset.eq, q = snd().eq, b = eqBands(q)[i], up = { ArrowUp: .5, ArrowDown: -.5 }[k] || 0; if (up || q.kind === "para") moveBand(i, b[2] + up, up ? 0 : b[1] * (k === "ArrowRight" ? 1.06 : 1 / 1.06)); });
+  // Con un menú de la barra de título abierto, las flechas pasan al de al lado.
+  const menu = S.fly.length === 1 ? MENUS.findIndex(m => S.fly[0].k === "menu-" + m) : -1;
+  if (menu >= 0 && (k === "ArrowLeft" || k === "ArrowRight" && !e.matches('[data-a="submenu"]'))) return doIt(() => run($(`#title [data-v="menu-${MENUS[(menu + (k === "ArrowRight" ? 1 : MENUS.length - 1)) % MENUS.length]}"]`) || e));
   if (ctrl && !modal && !S.setup) {
-    const map = { f: () => { closeLayers(); if (here().p !== "buscar") go("buscar"); draw(); $("#q")?.select(); }, ArrowRight: () => next(), ArrowLeft: () => previous(), ArrowUp: () => bumpVolume(5), ArrowDown: () => bumpVolume(-5), m: () => ACT.mute(), s: () => toggleShuffle(), p: () => { S.player = S.player ? null : "reproduciendo"; }, j: () => { if (S.player) ACT.panel("cola"); else S.dock = !S.dock; }, o: () => ACT.openfile(), 1: () => selectTab("inicio"), 2: () => selectTab("biblioteca"), 3: () => selectTab("buscar"), 4: () => selectTab("tu"), a: () => selectAll(e) };
+    const map = { f: () => openFind(true), ArrowRight: () => next(), ArrowLeft: () => previous(), ArrowUp: () => bumpVolume(5), ArrowDown: () => bumpVolume(-5), m: () => ACT.mute(), s: () => toggleShuffle(), p: () => MENU_DO.full(), j: () => { if (S.player) ACT.panel("cola"); else ACT.dock(); }, b: () => MENU_DO.slim(), n: () => ACT.dialog("playlist-nueva", {}), o: () => ACT.openfile(), ",": () => go("tu"), 1: () => go("inicio"), 2: () => go("albumes"), 3: () => go("artistas"), 4: () => go("canciones"), a: () => selectAll(e) };
     const f = map[k.length === 1 ? k.toLowerCase() : k];
     if (f && !(typing && ["a", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(k))) return doIt(f);
   }
+  if (k === "F10" && !ev.shiftKey && !modal && !S.setup) return doIt(() => run($("#title .mb, #title [data-v='menu-todo']")));
+  if (!modal && findKeys(ev, e, doIt)) return;
   if (ev.altKey && (k === "ArrowLeft" || k === "ArrowRight")) return doIt(() => k === "ArrowLeft" ? back() : ACT.forward());
   // En un diálogo, Entrar en un campo es lo mismo que su botón principal. En un buscador, no.
   if (k === "Enter" && S.dialog && !S.fly.length && e.matches("input:not([role=searchbox])")) { const ok = $(".dlg footer .btn[data-ok]:not(:disabled)"); if (ok) doIt(() => run(ok)); return; }
@@ -393,8 +411,47 @@ function keys(ev) {
     else if (to?.matches('[role="tab"],[role="radio"]') && !box.closest(".radios,.menu,.browser")) { run(to); }
     return;
   }
+  // En el encabezado de una columna, Mayús y las flechas cambian su ancho.
+  const col = e?.dataset?.colkey;
+  if (col && ev.shiftKey && (k === "ArrowLeft" || k === "ArrowRight") && COLS[col] && e.closest('.dth[data-ctx="cols"]')) return doIt(() => { S.ui.widths[col] = Math.max(44, Math.min(360, e.closest(".dc").offsetWidth + (k === "ArrowRight" ? 12 : -12))); });
+  // Una letra lleva a la primera fila que empieza con ella, como en el Explorador.
+  if (/^[\p{L}\p{N}]$/u.test(k) && !ev.altKey && !ctrl && !modal && e?.closest?.("#main [data-row],#main [data-tile],#main .alist")) {
+    const list = [...e.closest("[data-rove]").querySelectorAll("[data-letter]")], at = list.indexOf(e.closest("[data-letter]")), want = initial(k), to = [...list.slice(at + 1), ...list.slice(0, at + 1)].find(x => x.dataset.letter === want);
+    if (to) { ev.preventDefault(); (to.matches("[data-tile]") ? to.querySelector(".name") : to).focus(); to.scrollIntoView({ block: "center" }); }
+    return;
+  }
   if (k === " " && !(e?.matches("button,summary,input") && e.matches(":focus-visible"))) return doIt(() => ACT.pp());
 }
+/** El buscador de la barra de título: abrirlo, y sus teclas. */
+const openFind = (select = false) => { quiet = true; $("#q").focus(); quiet = false; S.ui.find = true; draw(); if (select) $("#q").select(); };
+function findKeys(ev, e, doIt) {
+  const k = ev.key, items = [...document.querySelectorAll(".finder button")].filter(b => b.closest("[data-rove]"));
+  const focus = to => { ev.preventDefault(); to.focus(); return true; };
+  if (e.id === "q") {
+    if (k === "Enter") { doIt(() => ACT.findall()); return true; }
+    return k === "ArrowDown" && items.length > 0 && focus(items[0]);
+  }
+  return k === "ArrowUp" && e === items[0] && focus($("#q"));
+}
+
+/** Ajustar columnas arrastrando el borde del encabezado: lo que gana una lo pierde la de al lado. */
+let sizing = null;
+function sizeStart(ev) {
+  const grip = ev.target.closest(".colsize");
+  if (!grip || S.fly.length || S.dialog) return false;
+  const table = grip.closest(".dt"), grips = [...table.querySelectorAll(".dth .colsize")], names = grips.map(x => x.dataset.col), n = names.indexOf(grip.dataset.col), width = i => grips[i].parentElement.offsetWidth;
+  ev.preventDefault();
+  sizing = { table, x: ev.clientX, z: scale(), right: names[n], left: names[n - 1], w: width(n), l: n ? width(n - 1) : 0, at: n };
+  return true;
+}
+function sizeMove(ev) {
+  const { left, right, w, l, x, z, table, at: n } = sizing, d = Math.max(left ? 44 - l : -160, Math.min(w - 44, (ev.clientX - x) / z));
+  S.ui.widths[right] = Math.round(w - d); if (left) S.ui.widths[left] = Math.round(l + d);
+  const grid = table.style.getPropertyValue("--c").trim().match(/minmax\([^)]*\)|\S+/g);
+  grid[2 + n] = S.ui.widths[right] + "px"; if (left) grid[1 + n] = S.ui.widths[left] + "px";
+  table.style.setProperty("--c", grid.join(" "));
+}
+
 const saysFixed = (id = S.out) => done(sendsDop(id) ? "vol_dop" : "vol_knob", outName(output(id)));
 function bumpVolume(by) { const p = snd(); if (volumeFixed()) { saysFixed(); return; } p.vol = Math.max(0, Math.min(100, p.vol + by)); p.muted = false; notify(t("volume") + ": " + p.vol + " %"); }
 

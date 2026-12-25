@@ -1,13 +1,15 @@
 // Lo que la app sabe en cada momento y las cuentas que salen de ahí: canción, cola, salida y ruta de señal.
 
+/** Las columnas de una lista de canciones, hasta que se eligen otras. */
+const USUAL_COLS = ["artist", "album", "quality", "src", "time"];
 const flatEq = () => ({ on: false, kind: "10", preset: "HD 650 (AutoEQ)", g: [...PRESETS[0][1]], pre: null,
   para: [["low", 60, 3.2, .7], ["peak", 250, -1.6, 1.1], ["peak", 3200, 3.4, 1.8], ["peak", 6800, -2.8, 3.2], ["high", 11000, 1.4, .7], ["hp", 24, 0, .7]] });
 const device = (mode, vol, more = {}) => ({ mode, vol, muted: false, volmode: "auto", dsd: "dop", pcm: false, xf: 0, bal: 0, eq: flatEq(), ...more });
 
 const S = {
   lang: "es", theme: "dark", profile: "audiophile", demo: "ok", acrylic: true,
-  hist: [{ p: "inicio" }], at: 0, last: {}, player: null, back: false,
-  dock: false, dialog: null, fly: [], snack: null, setup: null, shell: null, dropping: false,
+  hist: [{ p: "inicio" }], at: 0, libtab: "albumes", player: null,
+  dialog: null, fly: [], snack: null, setup: null, shell: null, dropping: false,
   now: { alb: "animal", i: 1 }, playing: true, pos: 161, past: [["animal", 0]], from: { k: "album", id: "animal" }, outside: null,
   queue: [["kob", 2, 1], ["amor", 0, 1], ...[2, 3, 4, 5, 6, 7, 8, 9].map(i => ["animal", i])],
   shuffle: false, rep: 0, liked: new Set(PLAYLISTS[0].songs.map(([a, i]) => a + ":" + i)),
@@ -17,6 +19,8 @@ const S = {
   sel: { scope: "", ids: new Set(), anchor: null },
   sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "horas2", "clara", "marea", "bocanada"]),
   following: new Set(["Gustavo Cerati"]), kept: new Set(), order: null,
+  // Lo que la persona ajusta en la ventana. `panel` y `slim` sin elegir (`null`) dependen del ancho; `find` es el buscador desplegado.
+  ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], widths: {}, view: { albumes: "grid", artistas: "split" } },
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
   lyr: { offset: 0, state: "synced", from: "LRCLIB", marks: [] }, form: {}, fmt: new Set(["FLAC", "DSF", "DFF", "ALAC", "APE", "WavPack", "WAV", "AIFF", "MP3", "AAC", "Ogg", "Opus"]),
   set: { cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",
@@ -114,7 +118,6 @@ const copyFile = (a, id) => { const [fmt, q] = copyOf(a, Math.max(0, a.src.index
 const quality = a => a.fmt + " " + dec(a.q);
 const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.includes("/") ? `${a.fmt} · ${dec(a.q.replace("/", " bit / "))} kHz` : `${a.fmt} · ${a.q} kbps`;
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
-const hiRes = a => a.badge === "HI-RES" || a.badge === "DSD";
 const songOf = ([alb, i]) => ({ a: album(alb), i, t: album(alb).tr[i], d: album(alb).d[i] });
 const allSongs = () => owned().flatMap(a => a.tr.map((_, i) => [a.id, i]));
 const inFilter = a => (S.lib.src === "all" || a.src.includes(S.lib.src)) && (!S.lib.offline || S.downloaded.has(a.id) || a.src.includes("pc")) &&

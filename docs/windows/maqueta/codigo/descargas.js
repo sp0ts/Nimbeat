@@ -1,0 +1,10 @@
+// La música descargada: lo que se puede escuchar sin internet y lo que está bajando.
+
+PAGES.descargas = () => {
+  if (S.demo === "empty" || S.fresh && !S.dl.length) return titled(t("downloaded_music"), "", emptyState(t("dl_none"), t("dl_none_body"), btn(t("go_library"), "go", "biblioteca", { icon: "lib" })));
+  const list = owned().filter(a => S.downloaded.has(a.id)), going = S.demo === "error" ? [] : S.dl || (S.dl = [["ram", 7, 62], ["faros", 0, 0], ["faros", 1, 0], ["amor", 8, 0]]);
+  return titled(t("downloaded_music"), `${count("songs", 312)} · ${dec("2.1")} GB · ${t("no_internet")}`, `${S.demo === "error" ? banner("bad", "info", t("dl_failed", 2), t("dl_failed_body"), link(t("retry"), "retry")) : ""}
+${going.length ? `<div class="labrow"><h2 class="glab">${t("dl_now")}</h2>${link(t(S.dlpaused ? "dl_resume" : "dl_pause"), "dlpause")}${link(t("dl_stop"), "dlstop")}</div><div class="group">${going.map(([id, i, pct], n) => { const { a, t: title } = songOf([id, i]); return `<div class="erow">${cv(id, 40)}<span class="tx"><b>${esc(title)}</b><span>${n || S.dlpaused ? `${esc(a.a)} · ${t(S.dlpaused ? "dl_paused" : "dl_waiting")}` : `${t("from_x", src(playsFrom(a)).name)} · <span class="num">${pct} % · 18,4 MB/s</span>`.replace("18,4", dec("18.4"))}</span>${n ? "" : `<span class="load"><i style="width:${pct}%"></i></span>`}</span>${ib("x", t("remove_x", title), "dlcancel", n, { kind: "plain small", size: 15 })}</div>`; }).join("")}</div>` : ""}
+<div class="labrow"><h2 class="glab">${t("dl_ready")}</h2>${link(t("dl_convert"), "dialog", "convertir")}</div><div class="tiles" data-rove="grid">${S.demo === "loading" ? "" : list.map(a => albumTile(a, { sub: `<span class="cut">${esc(a.a)}</span><span class="tmeta num">${t("dlq_as", quality(a))}</span>` })).join("")}</div>${S.demo === "loading" ? skGrid(5) : ""}`, btn(t("st_title"), "go", "ajustes-almacenamiento", { kind: "sec", icon: "drive" }));
+};
+DIALOG.convertir = () => ({ title: t("cv_title"), body: `<p>${t("cv_body")}</p>${radios("dlq", ["max", "mid", "low"], S.set.dlq)}<p class="hint">${t("cv_note")}</p>`, ok: [t("convert"), "notedlg", "cv_done"] });

@@ -1,4 +1,4 @@
-// Tú: perfil, música descargada, historial y los ajustes, con la lista a la izquierda y el detalle a la derecha.
+// Ajustes: sus páginas, el buscador, el perfil, el diagnóstico, las licencias y los atajos.
 
 const SETTINGS = [["ajustes-reproduccion", "play", "set_playback", "set_playback_sub"], ["ajustes-sonido", "sliders", "set_sound", "set_sound_sub"], ["ajustes-biblioteca", "lib", "set_library", "set_library_sub"], ["ajustes-almacenamiento", "drive", "set_storage", "set_storage_sub"],
   ["ajustes-letras", "lyrics", "set_lyrics", "set_lyrics_sub"], ["ajustes-apariencia", "palette", "set_look", "set_look_sub"], ["ajustes-windows", "windows", "set_windows", "set_windows_sub"], ["ajustes-avanzado", "wrench", "set_advanced", "set_advanced_sub"], ["ajustes-acerca", "info", "set_about", "set_about_sub"]];
@@ -29,52 +29,31 @@ const SETTINGS_INDEX = Object.entries({
 }).flatMap(([page, rows]) => rows.map(row => [page, ...row]));
 const labelOf = key => TX[key] ? t(key) : key;
 
-function you(selectedKey, title, sub, body, right = "", backTo = null) {
-  const root = selectedKey === "tu", q = S.setq.trim();
-  if (q) {
-    const words = plain(q).split(/\s+/), hits = SETTINGS_INDEX.filter(([, key, more]) => words.every(w => plain((TX[key] || [key]).join(" ") + " " + more).includes(w)));
-    title = t("results"); sub = ""; right = ""; backTo = null;
-    body = hits.length ? group("", hits.map(([p, key]) => rowGo(labelOf(key), t((SETTINGS.find(s => pageOfSetting(s[0]) === p) || [0, 0, { fuentes: "sources", historial: "tab_you", descargas: "tab_you", "dlg:perfil": "tab_you", diagnostico: "set_advanced", licencias: "set_about" }[p] || "set_sound"])[2]), "setresult", p))) : emptyState(t("search_none", esc(q)), t("search_none_body"));
-  }
-  const item = (id, icon, label, note, go = id) => `<button class="yi" ${act("go", go)} ${selectedKey === id && !q ? `aria-current="page"` : ""}><span class="ico">${ic(icon)}</span><span class="tx"><b>${label}</b><span class="cut">${note}</span></span></button>`;
-  const notes = { "ajustes-sonido": `${esc(outShort(output()))} · EQ ${lower(t(snd().eq.on ? "on" : "off"))}`, "ajustes-almacenamiento": nothingYet() ? t("set_storage_sub") : t("set_storage_now", "2,1".replace(",", S.lang === "en" ? "." : ",") + " GB"), "ajustes-apariencia": `${t("c_theme_" + S.theme)} · ${choiceLabel("lang")}`, "ajustes-avanzado": S.profile === "essential" ? t("adv_folded") : t("set_advanced_sub") };
-  const [k, state] = statusLine();
-  return `<div class="you${root && !q ? " root" : ""}"><div class="ylist" data-scroll="ylist"><button class="profile" ${act("dialog", "perfil")}>${ic("user", 18)}<span class="cut"><b>${t("profile_" + S.profile)}</b></span><em>${t("change")}</em></button>
-${searchField("setq", t("set_search"), S.setq, "clearsetq")}<div data-rove="y">${item("fuentes", "cloud", t("sources"), `<i class="st ${k}"></i>${state}`)}${item("descargas", "download", t("downloaded_music"), nothingYet() ? t("nothing_yet") : count("songs", 312))}${item("historial", "clock", t("history"), nothingYet() ? t("nothing_yet") : t("plays_month", 1204))}
-<h2 class="glab">${t("settings")}</h2>${SETTINGS.map(([id, icon, label, note]) => item(id, icon, t(label), notes[id] || t(note), pageOfSetting(id))).join("")}</div></div>
-<div class="scr ydetail" data-scroll="main:${S.at}" tabindex="-1"><div class="inner">${backTo ? `<nav class="crumbs"><button ${act("go", backTo[0])}>${backTo[1]}</button>${ic("chev", 14)}<b class="cut" aria-current="page">${title}</b></nav>` : `<nav class="crumbs narrowonly"><button ${act("go", "tu")}>${t("tab_you")}</button>${ic("chev", 14)}<b class="cut" aria-current="page">${title}</b></nav>`}${head(title, sub, right)}${body}</div></div></div>`;
+/** Lo que encuentra el buscador de ajustes: cada resultado dice en qué página está. */
+function settingsFound(q) {
+  const words = plain(q).split(/\s+/), hits = SETTINGS_INDEX.filter(([, key, more]) => words.every(w => plain((TX[key] || [key]).join(" ") + " " + more).includes(w)));
+  const where = p => t((SETTINGS.find(s => pageOfSetting(s[0]) === p) || [0, 0, { fuentes: "sources", historial: "ui_history", descargas: "st_downloads", "dlg:perfil": "settings", diagnostico: "set_advanced", licencias: "set_about" }[p] || "set_sound"])[2]);
+  return head(t("results")) + (hits.length ? group("", hits.map(([p, key]) => rowGo(labelOf(key), where(p), "setresult", p))) : emptyState(t("search_none", esc(q)), t("search_none_body")));
 }
-
-PAGES.tu = { tab: "tu", html: () => {
-  const [k, state] = statusLine(), empty = S.demo === "empty" || !S.sources.length, none = empty || nothingYet(), c = cur();
-  if (S.demo === "loading") return you("tu", t("tab_you"), "", `<div class="ygrid">${sk("100%", 170, 20)}${sk("100%", 170, 20)}${sk("100%", 120, 20)}${sk("100%", 120, 20)}</div>`);
-  return you("tu", t("tab_you"), t("you_sub"), `${S.demo === "error" ? dropboxBanner() + nasBanner() : ""}<div class="ygrid"><button class="card ycard big" ${act("go", "fuentes")}><span class="tx"><b>${t("sources")}</b><span>${empty ? t("src_none_yet") : `${count("connected", S.sources.length)} · ${count("songs", total())}`}</span><span class="status"><i class="st ${k}"></i>${state}</span><em>${t(empty ? "add_source" : "manage")}${ic("chev", 14)}</em></span>${cloud("mid", { sources: empty ? [] : S.sources })}</button>
-<button class="card ycard" ${act("go", "salidas")}><span class="ico">${ic(output().icon)}</span><span class="tx"><b>${esc(outName(output()))}</b><span>${outNow(output())}</span><span class="status">${c ? levelDot(signalPath().level) + signalPath().title : t("nothing_playing")}</span></span></button>
-<button class="card ycard" ${act("go", "descargas")}><span class="ico">${ic("download")}</span><span class="tx"><b>${t("downloaded_music")}</b><span>${none ? t("nothing_yet") : `${count("songs", 312)} · ${t("no_internet")}`}</span></span></button>
-<button class="card ycard" ${act("go", "historial")}><span class="ico">${ic("clock")}</span><span class="tx"><b>${t("history")}</b><span>${none ? t("nothing_yet") : t("plays_month", 1204)}</span></span></button>
-<button class="card ycard" ${act("dialog", "perfil")}><span class="ico">${ic("user")}</span><span class="tx"><b>${t("profile_" + S.profile)}</b><span>${t("profile_" + S.profile + "_hint")}</span></span></button></div>
-${none ? "" : `${section(t("month_title"), link(t("history"), "go", "historial", { icon: "chev" }))}<div class="stack">${byPlayed().slice(0, 4).map((a, i) => `<button class="dir" ${act("go", "album", `data-id="${a.id}"`)} data-ctx="album">${cv(a.id, 44)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num">${count("plays", [84, 61, 47, 32][i])}</span></button>`).join("")}</div>`}`);
-} };
+/** Una página de Ajustes: las secciones y el buscador a la izquierda, el detalle a la derecha. `key` es la sección marcada. */
+function settingsPage(key, title, sub, body, right = "", backTo = null) {
+  const q = S.setq.trim();
+  const nav = ([id, icon, label]) => `<button class="dn" ${act("go", pageOfSetting(id))}${key === id && !q ? ` aria-current="page"` : ""}>${ic(icon, 16)}<span class="cut">${t(label)}</span></button>`;
+  return `<div class="you dset"><div class="ylist" data-scroll="ylist"><h2 class="dst">${t("settings")}</h2>${searchField("setq", t("set_search"), S.setq, "clearsetq")}<div data-rove="y">${SETTINGS.map(nav).join("")}</div><button class="profile" ${act("dialog", "perfil")}>${ic("user", 16)}<span class="cut"><b>${t("profile_" + S.profile)}</b></span>${ic("chev", 14)}</button></div>
+<div class="scr ydetail" data-scroll="main:${S.at}" tabindex="-1"><div class="inner">${q ? settingsFound(q) : crumbs(title, backTo) + head(title, sub, right) + body}</div></div></div>`;
+}
+/** Ajustes sin una sección elegida: todas, con lo que tienen puesto. */
+PAGES.tu = () => settingsPage("tu", t("settings"), "", group("", SETTINGS.map(([id, icon, label, note]) => rowGo(t(label), { "ajustes-sonido": `${esc(outShort(output()))} · EQ ${lower(t(snd().eq.on ? "on" : "off"))}`, "ajustes-apariencia": `${t("c_theme_" + S.theme)} · ${choiceLabel("lang")}` }[id] || t(note), "go", pageOfSetting(id), { icon }))));
 
 DIALOG.perfil = () => ({ wide: true, title: t("profile_title"), body: `<p>${t("profile_body")}</p><div class="choices" role="radiogroup" aria-label="${esc(t("profile_title"))}">${["audiophile", "essential"].map(k => `<button class="choice" role="radio" aria-checked="${S.profile === k}" ${act("profile", k)}><span class="tx"><b>${t("profile_" + k)}</b><span>${t("profile_" + k + "_body")}</span></span><i class="radio"></i></button>`).join("")}</div>`, ok: [t("done"), "closedialog"], cancel: null });
 
-// ---------------------------------------------------------------- música descargada e historial
-
-PAGES.descargas = { tab: "tu", html: () => {
-  if (S.demo === "empty" || S.fresh && !S.dl.length) return you("descargas", t("downloaded_music"), "", emptyState(t("dl_none"), t("dl_none_body"), btn(t("go_library"), "go", "biblioteca", { icon: "lib" })));
-  const list = owned().filter(a => S.downloaded.has(a.id)), going = S.demo === "error" ? [] : S.dl || (S.dl = [["ram", 7, 62], ["faros", 0, 0], ["faros", 1, 0], ["amor", 8, 0]]);
-  return you("descargas", t("downloaded_music"), `${count("songs", 312)} · ${dec("2.1")} GB · ${t("no_internet")}`, `${S.demo === "error" ? banner("bad", "info", t("dl_failed", 2), t("dl_failed_body"), link(t("retry"), "retry")) : ""}
-${going.length ? `<div class="labrow"><h2 class="glab">${t("dl_now")}</h2>${link(t(S.dlpaused ? "dl_resume" : "dl_pause"), "dlpause")}${link(t("dl_stop"), "dlstop")}</div><div class="group">${going.map(([id, i, pct], n) => { const { a, t: title } = songOf([id, i]); return `<div class="erow">${cv(id, 40)}<span class="tx"><b>${esc(title)}</b><span>${n || S.dlpaused ? `${esc(a.a)} · ${t(S.dlpaused ? "dl_paused" : "dl_waiting")}` : `${t("from_x", src(playsFrom(a)).name)} · <span class="num">${pct} % · 18,4 MB/s</span>`.replace("18,4", dec("18.4"))}</span>${n ? "" : `<span class="load"><i style="width:${pct}%"></i></span>`}</span>${ib("x", t("remove_x", title), "dlcancel", n, { kind: "plain small", size: 15 })}</div>`; }).join("")}</div>` : ""}
-<div class="labrow"><h2 class="glab">${t("dl_ready")}</h2>${link(t("dl_convert"), "dialog", "convertir")}</div><div class="tiles" data-rove="grid">${S.demo === "loading" ? "" : list.map(a => albumTile(a, { sub: `<span class="cut">${esc(a.a)}</span><span class="tmeta num">${t("dlq_as", quality(a))}</span>` })).join("")}</div>${S.demo === "loading" ? skGrid(5) : ""}`, btn(t("st_title"), "go", "ajustes-almacenamiento", { kind: "sec", icon: "drive" }));
-} };
-DIALOG.convertir = () => ({ title: t("cv_title"), body: `<p>${t("cv_body")}</p>${radios("dlq", ["max", "mid", "low"], S.set.dlq)}<p class="hint">${t("cv_note")}</p>`, ok: [t("convert"), "notedlg", "cv_done"] });
 DIALOG["borrar-historial"] = () => ({ title: t("hist_ask"), body: `<p>${t("hist_body")}</p>`, ok: [t("delete"), "notedlg", "hist_done"], danger: true });
 /** Opciones en lista dentro de un diálogo, con la explicación de cada una. */
 const radios = (key, values, value, a = "set") => `<div class="group radios" role="radiogroup" aria-label="${esc(t("options"))}" data-rove="y">${values.map(v => `<button class="opt" role="radio" aria-checked="${v === value}" ${act(a, key, `data-to="${v}"`)}><span class="tx"><b>${choiceLabel(key, v)}</b><span>${t(`c_${key}_${v}_note`)}</span></span><i class="radio"></i></button>`).join("")}</div>`;
 
 // ---------------------------------------------------------------- páginas de ajustes
 
-const settings = (id, title, sub, rows, right) => { PAGES[id] = { tab: "tu", html: () => you(id, t(title), t(sub), rows(), right ? right() : "") }; };
+const settings = (id, title, sub, rows, right) => { PAGES[id] = () => settingsPage(id, t(title), t(sub), rows(), right ? right() : ""); };
 settings("ajustes-reproduccion", "set_playback", "set_playback_sub", () => group(t("pb_songs"), [row(t("pb_gapless"), t("pb_gapless_note"), `<span class="tag ok">${t("always")}</span>`, { info: "pb_gapless_body" }), rowPick(t("pb_copy"), t("pb_copy_note"), "copy", { info: "pb_copy_body" })])
   + group("ReplayGain", [rowPick("ReplayGain", t("rg_note"), "rg", { info: "rg_body" }), rowPick(t("pb_untagged"), t("pb_untagged_note"), "untagged"), rowSwitch(t("pb_clip"), t("pb_clip_note"), "clip")])
   + group(t("pb_pauses"), [rowPick(t("pb_call"), t("pb_call_note"), "call"), rowSwitch(t("pb_unplug"), t("pb_unplug_note"), "unplug"), rowPick(t("pb_long"), t("pb_long_note"), "longpause", { info: "pb_long_body" })]) + `<p class="foot">${t("np_resume_note")}</p>`);
@@ -108,8 +87,8 @@ settings("ajustes-windows", "set_windows", "win_sub", () => group(t("w_startup")
 const FORMATS = [["FLAC", "ALAC", "APE", "WavPack", "WAV", "AIFF"], ["DSF", "DFF"], ["MP3", "AAC", "Ogg", "Opus"]];
 DIALOG["archivos-asociados"] = () => ({ wide: true, title: t("w_files"), body: `<p>${t("w_files_body")}</p>${["fmt_lossless", "fmt_dsd", "fmt_lossy"].map((k, i) => `<h3 class="glab">${t(k)}</h3><div class="checks">${FORMATS[i].map(f => `<button class="check" role="checkbox" aria-checked="${S.fmt.has(f)}" ${act("fmt", f)}><i>${ic("check", 12)}</i>${f}</button>`).join("")}</div>`).join("")}`, ok: [t("w_files_open"), "notedlg", "w_files_opened"], cancel: t("close") });
 const SHORTCUTS = [["sc_play", [["Space", "Espacio"], "sc_pp"], [["Ctrl", "→"], "next"], [["Ctrl", "←"], "previous"], [["Ctrl", "↑"], "sc_volup"], [["Ctrl", "↓"], "sc_voldown"], [["Ctrl", "M"], "mute"], [["Ctrl", "S"], "shuffle"]],
-  ["sc_nav", [["Ctrl", "F"], "tab_search"], [["Alt", "←"], "back"], [["Alt", "→"], "forward"], [["Ctrl", "1–4"], "sc_tabs"], [["Ctrl", "P"], "tab_playing"], [["Ctrl", "J"], "sc_queue"], [["Ctrl", "O"], "st_open"], [["Esc"], "close"]],
-  ["sc_lists", [["↑", "↓"], "sc_move"], [["Enter"], "sc_enter"], [["Ctrl", "A"], "sc_all"], [["Ctrl", "Space"], "sc_space"], [["Ctrl", "click"], "sc_click"], [["Shift", "click"], "sc_shift"], [["Alt", "↑"], "sc_reorder"], [["Del"], "sc_del"], [["Shift", "F10"], "sc_menu"]]];
+  ["sc_nav", [["Ctrl", "F"], "tab_search"], [["Alt", "←"], "back"], [["Alt", "→"], "forward"], [["Ctrl", "1–4"], "ui_tabs"], [["Ctrl", "P"], "tab_playing"], [["Ctrl", "J"], "ui_panel"], [["Ctrl", "O"], "st_open"], [["Esc"], "close"], [["Ctrl", "B"], "ui_slim"], [["Ctrl", "N"], "new_playlist"], [["F10"], "ui_menus"]],
+  ["sc_lists", [["↑", "↓"], "sc_move"], [["Enter"], "sc_enter"], [["Ctrl", "A"], "sc_all"], [["Ctrl", "Space"], "sc_space"], [["Ctrl", "click"], "sc_click"], [["Shift", "click"], "sc_shift"], [["Alt", "↑"], "sc_reorder"], [["Del"], "sc_del"], [["Shift", "F10"], "sc_menu"], [["A–Z"], "ui_letter"], [["Shift", "←", "→"], "ui_colkeys"]]];
 const keyName = k => ({ Space: t("key_space"), click: t("key_click"), Del: t("key_del"), Enter: t("key_enter"), Shift: t("key_shift") })[k] || k;
 DIALOG.atajos = () => ({ wide: true, big: true, title: t("w_shortcuts"), body: `<div class="keys">${SHORTCUTS.map(([title, ...list]) => `<section><h3 class="glab">${t(title)}</h3>${list.map(([keys, what]) => `<p><span>${t(what)}</span><span class="kbds">${(keys[0] === "Space" ? ["Space"] : keys).map(k => `<kbd>${keyName(k)}</kbd>`).join("")}</span></p>`).join("")}</section>`).join("")}</div>`, ok: [t("close"), "closedialog"], cancel: null });
 
@@ -131,12 +110,12 @@ const reportLines = () => {
   return [`Nimbeat 1.0.0 · Windows 11 24H2 (26100)`, `${t("output")}: ${outName(o)} · ${kindOf(o)}`, `${t("mode")}: ${openedAs()}`,
     ...(c ? [`${t("file")}: ${quality(c.a)}`, ...p.steps.map((s, i) => `${i + 1}. ${t("step_" + s.k)}: ${s.v}`), `${t("level")}: ${p.title}`] : [t("nothing_playing")]), `${t("cuts")}: 0 · ${t("buffer")}: 98 %`];
 };
-PAGES.diagnostico = { tab: "tu", html: () => you("ajustes-avanzado", t("diagnostics"), t("diag_sub"), `<div class="stats">${[["cuts", "0"], ["buffer", "98 %"], ["diag_cpu", dec("0.8") + " %"], ["diag_mem", "112 MB"]].map(([k, v]) => `<div class="card"><span>${t(k)}</span><b class="num">${v}</b></div>`).join("")}</div>
+PAGES.diagnostico = () => settingsPage("ajustes-avanzado", t("diagnostics"), t("diag_sub"), `<div class="stats">${[["cuts", "0"], ["buffer", "98 %"], ["diag_cpu", dec("0.8") + " %"], ["diag_mem", "112 MB"]].map(([k, v]) => `<div class="card"><span>${t(k)}</span><b class="num">${v}</b></div>`).join("")}</div>
 <h2 class="glab">${t("diag_report")}</h2><p class="hint">${t("diag_report_body")}</p><pre class="card mono">${esc(reportLines().join("\n"))}</pre>
-<div class="labrow"><h2 class="glab">${t("diag_log")}</h2>${link(t(S.logopen ? "diag_hide" : "diag_show"), "logopen")}</div>${S.logopen ? `<pre class="card mono">${esc([`21:31:04  output  ${openedAs()}`, ...(cur() ? [`21:31:04  track   ${cur().a.t}/${String(cur().i + 1).padStart(2, "0")}.${cur().a.fmt.toLowerCase()}`] : []), "21:29:50  scan    Dropbox +3 ~0 -0", "21:12:18  device  FiiO Q11 connected", "21:12:02  app     start 1.4 s"].join("\n"))}</pre>` : `<p class="hint">${t("diag_events", 214)}</p>`}`, btn(t("diag_copy"), "note", "diag_copied", { kind: "sec", icon: "copies" }) + btn(t("diag_save"), "note", "diag_saved", { kind: "sec", icon: "download" }), ["ajustes-avanzado", t("set_advanced")]) };
+<div class="labrow"><h2 class="glab">${t("diag_log")}</h2>${link(t(S.logopen ? "diag_hide" : "diag_show"), "logopen")}</div>${S.logopen ? `<pre class="card mono">${esc([`21:31:04  output  ${openedAs()}`, ...(cur() ? [`21:31:04  track   ${cur().a.t}/${String(cur().i + 1).padStart(2, "0")}.${cur().a.fmt.toLowerCase()}`] : []), "21:29:50  scan    Dropbox +3 ~0 -0", "21:12:18  device  FiiO Q11 connected", "21:12:02  app     start 1.4 s"].join("\n"))}</pre>` : `<p class="hint">${t("diag_events", 214)}</p>`}`, btn(t("diag_copy"), "note", "diag_copied", { kind: "sec", icon: "copies" }) + btn(t("diag_save"), "note", "diag_saved", { kind: "sec", icon: "download" }), ["ajustes-avanzado", t("set_advanced")]);
 
 settings("ajustes-acerca", "set_about", "about_sub", () => `<div class="card about">${mark(72)}<div class="tx"><b>Nimbeat</b><span class="num">${t("version_x", "1.0.0")}</span><p>${t("about_body")}</p></div></div>${S.set.update ? banner("ok", "download", t("upd_ready", "1.1.0"), t("upd_ready_body"), btn(t("upd_see"), "dialog", "version-nueva", { kind: "small" })) : `<p class="hint">${ic("check", 14)} ${t("upd_none")}</p>`}`
   + group("", [rowGo(t("upd_check"), t("upd_check_note"), "checkupdate", undefined, { icon: "refresh" }), rowGo(t("ab_licenses"), t("ab_licenses_note"), "go", "licencias", { icon: "text" }), rowGo(t("ab_setup"), t("ab_setup_note"), "setup", 1, { icon: "star" }), rowGo(t("ab_code"), "github.com/sp0ts/Nimbeat", "note", "opens_browser", { icon: "external" })]));
 DIALOG["version-nueva"] = () => ({ wide: true, title: t("upd_ready", "1.1.0"), body: `<p>${t("upd_size", "48")}</p><h3>${t("upd_whats")}</h3><ul><li>${t("upd_n1")}</li><li>${t("upd_n2")}</li><li>${t("upd_n3")}</li></ul><p class="hint">${t("upd_keep_data")}</p>`, ok: [t("upd_install"), "notedlg", "upd_installing"], cancel: t("not_now") });
 const LICENSES = [["FFmpeg", "lic_ffmpeg"], ["soxr", "lic_soxr"], ["Opus", "lic_opus"], ["Aurora", "lic_aurora"], ["WinUI 3 · Windows App SDK", "lic_winui"], ["SQLite", "lic_sqlite"], ["Hanken Grotesk · JetBrains Mono", "lic_fonts"]];
-PAGES.licencias = { tab: "tu", html: () => you("ajustes-acerca", t("ab_licenses"), t("lic_sub"), group("", LICENSES.map(([n, k]) => row(n, t(k)))), "", ["ajustes-acerca", t("set_about")]) };
+PAGES.licencias = () => settingsPage("ajustes-acerca", t("ab_licenses"), t("lic_sub"), group("", LICENSES.map(([n, k]) => row(n, t(k)))), "", ["ajustes-acerca", t("set_about")]);

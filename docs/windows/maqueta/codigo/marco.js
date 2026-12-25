@@ -1,16 +1,23 @@
-// El marco de la ventana: barra de título, navegación, minirreproductor, cola lateral, avisos y el dibujo de todo.
+// El marco de la ventana: barra de título, menú lateral, reproductor, barra de estado, panel «Sonando», avisos y el dibujo de todo.
 
 const $ = s => document.querySelector(s);
-const PAGES = {};   // cada pantalla: { tab, html(entrada) }. El nombre es el que va en el # de la dirección.
+const PAGES = {};   // cada pantalla: una función que recibe su entrada del historial y devuelve HTML. El nombre es el que va en el # de la dirección.
 const PLAYER = {};  // las vistas de Reproduciendo
 const FLY = {};     // menús y paneles que flotan junto a un botón
 const DIALOG = {};  // diálogos en el centro de la ventana
 const ACT = {};     // lo que hace cada `data-a`
 
 const LIB_TABS = ["albumes", "artistas", "canciones", "playlists", "carpetas", "catalogo"];
-const TABS = [["inicio", "home", "tab_home"], ["biblioteca", "lib", "tab_library"], ["buscar", "search", "tab_search"], ["tu", "user", "tab_you"]];
 const here = () => S.hist[S.at];
-const tabOf = e => PAGES[e.p].tab;
+
+// ---------------------------------------------------------------- medidas que dependen del ancho de la ventana
+
+const LAT = 216, SLIM = 52;
+const winW = () => $("#win").offsetWidth, wide = () => winW() >= 1100;
+const slim = () => S.ui.slim ?? !wide();
+const panelOpen = () => !S.setup && !!cur() && (S.ui.panel ?? (S.dock || wide()));
+/** El ancho que le queda a la página, sin sus márgenes. */
+const room = () => winW() - (slim() ? SLIM : LAT) - (panelOpen() && wide() ? (winW() >= 1500 ? 340 : 300) : 0) - 40;
 
 // ---------------------------------------------------------------- navegación
 
@@ -20,15 +27,16 @@ const plainEntry = ({ over, ...e }) => e;
 function go(p, params = {}) {
   const over = S.player;
   closeLayers();
-  if (p === "biblioteca") p = S.last.libtab || "albumes";
+  S.ui.find = false;
+  if (document.activeElement?.id === "q") document.activeElement.blur();   // el teclado sigue en la página, no en el buscador
+  if (p === "biblioteca") p = S.libtab;
   const e = { p, ...params };
-  if (LIB_TABS.includes(p)) S.last.libtab = p;
+  if (LIB_TABS.includes(p)) S.libtab = p;
   if (!over && JSON.stringify(plainEntry(here())) === JSON.stringify(e)) return;
   if (over) here().over = over; else delete here().over;
   S.hist = [...S.hist.slice(0, S.at + 1), e];
   S.at++;
   Object.keys(scrolls).filter(k => +k.split(":")[1] >= S.at).forEach(k => delete scrolls[k]);
-  S.last[tabOf(e)] = e;
   clearSelection();
 }
 function back() {
@@ -44,7 +52,6 @@ function moveTo(at) {
   if (over) here().over = over;
   S.at = at;
   S.player = here().over || null;
-  S.last[tabOf(here())] = here();
   clearSelection();
 }
 /** Saca del historial lo que ya no existe (una playlist borrada, una fuente quitada), para que Volver no pase por ahí. */
@@ -52,23 +59,25 @@ function dropFromHistory(gone) {
   const now = here();
   S.hist = S.hist.filter((e, i, all) => e === now || !gone(e)).filter((e, i, all) => !i || e === now || JSON.stringify(plainEntry(e)) !== JSON.stringify(plainEntry(all[i - 1])));
   S.at = S.hist.indexOf(now);
-  for (const [k, e] of Object.entries(S.last)) if (e?.p && gone(e)) delete S.last[k];
   Object.keys(scrolls).filter(k => k.startsWith("main:")).forEach(k => delete scrolls[k]);
 }
-/** Tocar un destino lleva a donde quedó esa pestaña; tocarlo otra vez, a su comienzo. */
-function selectTab(tab) {
-  const same = tabOf(here()) === tab && !S.player;
-  const last = S.last[tab];
-  if (same || !last) go(tab); else { const { p, ...rest } = plainEntry(last); go(p, rest); }
+/** El cuerpo de una pantalla, que se desplaza y recuerda dónde quedó. */
+const page = (html, cls = "") => `<div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner${cls && " " + cls}">${html}</div></div>`;
+const crumbs = (title, to) => to ? `<nav class="crumbs"><button ${act("go", to[0])}>${to[1]}</button>${ic("chev", 14)}<b class="cut" aria-current="page">${title}</b></nav>` : "";
+/** Una pantalla con su título, sus botones y, si está dentro de otra, el camino de vuelta. */
+const titled = (title, sub, body, right = "", to = null) => page(crumbs(title, to) + head(title, sub, right) + body);
+
+// ---------------------------------------------------------------- barra de título, con menús y buscador
+
+const caption = () => `<div class="caption"><button ${act("minimize")} aria-label="${esc(t("win_min"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor"/></svg></button><button ${act("maximize")} aria-label="${esc(t("win_max"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" rx="1.2" fill="none" stroke="currentColor"/></svg></button><button class="closew" ${act("closewin")} aria-label="${esc(t("win_close"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button></div>`;
+function titleBar() {
+  if (S.setup) return `<div class="drag"></div>${caption()}`;
+  const q = S.search.q, find = S.ui.find && (here().p !== "buscar" || S.player), arrow = (icon, label, a, off) => ib(icon, t(label), a, undefined, { kind: "plain small", size: 17, more: off ? "disabled" : "" });
+  return `<div class="dleft">${mark(20)}${wide() ? `<span class="appname">Nimbeat</span><div class="menubar" role="menubar" aria-label="${esc(t("menu"))}" data-rove="x">${MENUS.map(k => `<button role="menuitem" class="mb" ${act("fly", "menu-" + k)} aria-haspopup="menu" aria-expanded="${S.fly[0]?.k === "menu-" + k}">${t("menu_" + k)}</button>`).join("")}</div>` : ib("menu", t("menu"), "fly", "menu-todo", { kind: "plain small", size: 18, more: `aria-haspopup="menu"` })}</div>
+<div class="dmid">${arrow("back", "back", "back", !S.player && !S.at)}${arrow("chev", "forward", "forward", S.at >= S.hist.length - 1)}<div class="dsearch${find ? " open" : ""}" role="search"><span class="field search">${ic("search", 15)}<input id="q" type="text" role="searchbox" value="${esc(q)}" placeholder="${esc(t("ui_search"))}" aria-label="${esc(t("ui_search"))}" autocomplete="off" spellcheck="false">${q ? ib("x", t("clear"), "clearq", undefined, { kind: "plain small", size: 13 }) : `<kbd>Ctrl F</kbd>`}</span>${find ? findList() : ""}</div></div>${caption()}`;
 }
 
-/** El cuerpo de una pantalla, que se desplaza y recuerda dónde quedó. */
-const page = (html, cls = "") => `<div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner ${cls}">${html}</div></div>`;
-
-// ---------------------------------------------------------------- piezas del marco
-
-const titleBar = () => `<div class="drag">${S.player || S.setup ? "" : `${ib("back", t("back"), "back", undefined, { kind: "plain", size: 18, more: S.at > 0 ? "" : "disabled" })}${mark(20)}<span class="appname">Nimbeat</span>`}</div>
-<div class="caption"><button ${act("minimize")} aria-label="${esc(t("win_min"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor"/></svg></button><button ${act("maximize")} aria-label="${esc(t("win_max"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" rx="1.2" fill="none" stroke="currentColor"/></svg></button><button class="closew" ${act("closewin")} aria-label="${esc(t("win_close"))}"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button></div>`;
+// ---------------------------------------------------------------- menú lateral
 
 function statusLine() {
   if (!S.sources.length || S.demo === "empty") return ["none", t("src_none_yet")];
@@ -76,13 +85,32 @@ function statusLine() {
   if (S.demo === "error") return ["warn", t("status_some_ok", S.sources.length - 2, S.sources.length)];
   return ["ok", S.sources.length === 1 ? t("status_one_ok") : t("status_all_ok", S.sources.length)];
 }
-const sidebar = () => {
-  const tab = tabOf(here()), [k, text] = statusLine(), lists = S.demo === "empty" ? [] : S.playlists;
-  return `<div class="dest" data-rove="y">${TABS.map(([id, icon, label]) => `<button class="nv" ${act("tab", id)} ${tab === id && !S.player ? `aria-current="page"` : ""}>${ic(icon, 20)}<span>${t(label)}</span></button>`).join("")}</div>
-<div class="nvpl"><div class="nvh"><span>${t("playlists")}</span>${ib("plus", t("new_playlist"), "dialog", "playlist-nueva", { kind: "plain small", size: 15 })}</div>
-<div class="nvlist" data-scroll="nvlist" data-rove="y">${lists.length ? lists.map(p => `<button class="nvp" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}" ${here().id === p.id && !S.player ? `aria-current="page"` : ""}>${plArt(p, "tiny")}<span class="cut">${esc(plName(p))}</span>${p.missing ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") : `<p class="hint">${t("pl_none_short")}</p>`}</div></div>
-<button class="nvs" ${act("go", "fuentes")} data-tip="${esc(text)}" aria-label="${esc(t("sources") + ": " + text)}"><i class="st ${k}"></i><span class="cut">${k === "none" ? t("src_none_short") : text}</span></button>`;
-};
+const TIDAL_PAGES = ["catalogo", "tidal-album", "tidal-artista", "tidal-mix"];
+/** Qué opción del menú corresponde a la pantalla de ahora. */
+function placeOf(e = here()) {
+  const p = e.p;
+  if (["inicio", "agregados", "redescubrir"].includes(p)) return "inicio";
+  if (p === "album") return "albumes";
+  if (p === "artista") return "artistas";
+  if (TIDAL_PAGES.includes(p)) return "catalogo";
+  if (p === "me-gusta") return "pl:liked";
+  if (["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(p)) return "pl:" + e.id;
+  if (["albumes", "artistas", "canciones", "carpetas", "playlists", "historial", "descargas", "fuentes"].includes(p)) return p;
+  return p === "fuente" ? "src:" + e.id : p.startsWith("buscar") ? "" : "ajustes";
+}
+function sidebar() {
+  if (S.setup) return "";
+  const at = S.player ? "" : placeOf(), thin = slim(), lists = S.demo === "empty" ? [] : S.playlists, sources = S.demo === "empty" ? [] : S.sources;
+  const now = k => at === k ? ` aria-current="page"` : "", tip = label => thin ? ` data-tip="${esc(label)}" aria-label="${esc(label)}"` : "";
+  const nav = (k, icon, label, p = k) => `<button class="dn" ${act("go", p)}${now(k)}${tip(t(label))}>${ic(icon, 17)}<span class="cut">${t(label)}</span></button>`;
+  const title = (k, label, add) => `<div class="dh"><button class="dhb" ${act("go", k)}${now(k)}${tip(t(label))}><span>${t(label)}</span></button>${add}</div>`, plus = (label, v) => ib("plus", t(label), "dialog", v, { kind: "plain small", size: 14 });
+  const right = s => { const [k, text] = sourceState(s); return k === "ok" ? `<span class="num">${num(s.n)}</span>` : k === "scan" ? `<i class="st scan"></i><span class="num">62 %</span>` : `<em class="${k}">${t(k === "warn" ? "offline_short" : "ui_signin")}</em>`; };
+  return `<div class="nvlist dnav" data-scroll="dnav" data-rove="y">${nav("inicio", "home", "tab_home")}
+<p class="dh lone"><span>${t("tab_library")}</span></p>${nav("albumes", "disc", "lib_albumes")}${nav("artistas", "user", "lib_artistas")}${nav("canciones", "note", "lib_canciones")}${nav("carpetas", "folder", "lib_carpetas")}${sources.some(s => s.kind === "tidal") ? nav("catalogo", "wave", "ui_catalog") : ""}${nav("historial", "clock", "ui_history")}${nav("descargas", "download", "st_downloads")}
+${title("playlists", "playlists", plus("new_playlist", "playlist-nueva"))}${lists.map(p => `<button class="dn" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}"${now("pl:" + p.id)}${tip(plName(p))}>${plArt(p, "tiny")}<span class="cut">${esc(plName(p))}</span>${p.missing ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") || `<p class="hint">${t("pl_none_short")}</p>`}
+${title("fuentes", "sources", plus("add_source", "agregar-fuente"))}${sources.map(s => `<button class="dn src${S.lib.src === s.id && LIB_TABS.includes(here().p) ? " on" : ""}" ${act("srcnav", s.id, `data-ctx="source" data-id="${s.id}"`)}${now("src:" + s.id)} data-tip="${esc(s.name + ": " + sourceState(s)[1])}" aria-label="${esc(s.name + ": " + sourceState(s)[1])}"><i class="dot${offline(s.id) ? " off" : ""}"${offline(s.id) ? "" : ` style="background:${srcColor(s.id)}"`}></i><span class="cut">${esc(s.name)}</span>${right(s)}</button>`).join("") || `<p class="hint">${t("src_none_short")}</p>`}</div>
+<div class="dfoot"><button class="dn" ${act("go", "tu")}${now("ajustes")}${tip(t("settings"))}>${ic("gear", 17)}<span class="cut">${t("settings")}</span></button></div>`;
+}
 
 const chip = (cls = "") => { const p = signalPath(), o = output(); return `<button class="chip ${cls}" ${act("fly", "sonido")} aria-haspopup="dialog" aria-label="${esc(t("sound_chip", outName(o), p ? p.title : t("nothing_playing")))}">${ic(o.icon, 16)}<span class="cut">${esc(cls ? outName(o) : outShort(o))}</span>${levelDot(p ? p.level : "off")}</button>`; };
 const seekBar = d => `<input type="range" class="range seek" data-r="seek" min="0" max="${d}" step="1" value="${Math.floor(S.pos)}" aria-label="${esc(t("position"))}">`;
@@ -90,18 +118,44 @@ const volumeBar = (id = S.out, cls = "") => { const p = snd(id), fixed = volumeF
 const muteButton = (id = S.out) => { const p = snd(id), fixed = volumeFixed(id), off = !fixed && p.muted; return ib(off || !fixed && !p.vol ? "mute" : "volume", t(off ? "unmute" : "mute"), "mute", id, { kind: "plain", size: 18, more: fixed ? "disabled" : "" }); };
 const transport = (size, big) => `<div class="transport">${ib("shuffle", t(S.shuffle ? "shuffle_on" : "shuffle_off"), "shuffle", undefined, { kind: "plain extra", size, on: S.shuffle })}${ib("prev", t("previous"), "prev", undefined, { kind: "plain", size: size + 2 })}<button class="pp" ${act("pp")} aria-label="${esc(t(S.playing ? "pause" : "play"))}">${ic(S.playing ? "pause" : "play", big)}</button>${ib("next", t("next"), "next", undefined, { kind: "plain", size: size + 2 })}<button class="ib plain extra" ${act("repeat")} aria-pressed="${S.rep > 0}" aria-label="${esc(t(["repeat_off", "repeat_all", "repeat_one"][S.rep]))}">${ic("repeat", size)}${S.rep === 2 ? `<em>1</em>` : ""}</button></div>`;
 
-function miniPlayer() {
+// ---------------------------------------------------------------- reproductor inferior y barra de estado
+
+const stepDots = p => `<span class="sdots" aria-hidden="true">${p.steps.map(s => `<i class="${["", "warn", "bad"][s.c]}"></i>`).join("")}</span>`;
+const stopped = () => `<div class="mini idle"><button class="open" ${act("player", "nada-sonando")}><span class="cv likedart">${ic("note", 22)}</span><span class="tx"><b>${t("nothing_playing")}</b><span>${t("what_shall")}</span></span></button><div class="end">${chip()}${S.sources.length && S.demo !== "empty" ? `<button class="pp" ${act("shuffleeverything")} aria-label="${esc(t("st_shuffle"))}">${ic("shuffle", 18)}</button>` : ""}</div></div>`;
+function playerBar() {
+  if (S.setup) return "";
   const c = cur(), p = snd();
-  if (!c) return `<div class="mini idle"><button class="open" ${act("player", "nada-sonando")}><span class="cv likedart">${ic("note", 22)}</span><span class="tx"><b>${t("nothing_playing")}</b><span>${t("what_shall")}</span></span></button><div class="end">${chip()}${S.sources.length && S.demo !== "empty" ? `<button class="pp" ${act("shuffleeverything")} aria-label="${esc(t("st_shuffle"))}">${ic("shuffle", 18)}</button>` : ""}</div></div>`;
-  const loading = S.demo === "loading";
-  return `<div class="mini"><div class="nowp"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 12)}<span class="tx"><b>${esc(c.t)}</b><span>${loading ? t("buffering", src(nowCopy().id).name) : esc(c.a.a)}</span></span></button>${likeButton(c.a.id, c.i)}</div>
+  const bar = !c ? stopped() : `<div class="mini"><div class="nowp"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 4)}</button><span class="tx"><button class="now1 cut" ${act("go", CATALOG.includes(c.a) ? "tidal-album" : "album", `data-id="${c.a.id}"`)}>${esc(c.t)}</button>${S.demo === "loading" ? `<span class="cut">${t("buffering", src(nowCopy().id).name)}</span>` : `<button class="now2 cut" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}>${esc(c.a.a)}</button>`}</span>${likeButton(c.a.id, c.i)}</div>
 <div class="mid">${transport(17, 18)}<div class="seekrow num"><span data-pos></span>${seekBar(c.d)}<span data-left></span></div></div>
-<div class="end">${chip()}<span class="volw">${muteButton()}${volumeBar()}</span><button class="ib plain volb" ${act("fly", "volumen")} aria-haspopup="dialog" aria-label="${esc(t("volume"))}">${ic(!volumeFixed() && p.muted ? "mute" : "volume")}</button>${ib("queue", t(S.dock ? "queue_hide" : "queue_show"), "dock", undefined, { kind: "plain", on: S.dock })}</div><span class="miniprog" aria-hidden="true"><i></i></span></div>`;
+<div class="end">${chip()}<span class="volw">${muteButton()}${volumeBar()}</span><button class="ib plain volb" ${act("fly", "volumen")} aria-haspopup="dialog" aria-label="${esc(t("volume"))}">${ic(!volumeFixed() && p.muted ? "mute" : "volume")}</button><i class="vline"></i>${ib("side", t(panelOpen() ? "ui_panel_hide" : "ui_panel_show"), "dock", undefined, { kind: "plain", on: panelOpen() && !S.player, more: S.player ? "disabled" : "" })}${S.player ? ib("down", t("close_playing"), "closeplayer", undefined, { kind: "plain" }) : ib("full", t("ui_full"), "player", "reproduciendo", { kind: "plain", size: 17 })}</div></div>`;
+  return bar + (S.ui.status ? statusBar() : "");
+}
+const minutesOf = songs => t("minutes", Math.round(songs.reduce((n, s) => n + songOf(s).d, 0) / 60));
+/** Lo de la izquierda habla de la pantalla (cuántas canciones, cuáles están elegidas); lo de la derecha, de lo que suena. */
+function statusBar() {
+  const [k, text] = statusLine(), e = here(), c = cur(), path = signalPath(), o = output();
+  const list = e.p === "album" ? artAlbum(e.id) : e.p === "artista" ? artistSongs(e.id) : null, chosen = S.sel.ids.size ? pickedSongs() : [];
+  const what = S.demo === "empty" || S.player ? "" : chosen.length ? `${S.sel.scope === "albumes" ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : list ? `${count("songs", list.length)} · ${minutesOf(list)}` : LIB_TABS.includes(e.p) ? count("songs", S.lib.src === "all" ? total() : src(S.lib.src).n) : "";
+  const f = c && copyFile(c.a, nowCopy().id);
+  return `<div class="dstat"><button class="sb" ${act("go", "fuentes")}><i class="st ${k}"></i><span class="cut">${text}</span></button>${what ? `<span class="sb num what">${what}</span>` : ""}<span class="grow"></span>${c ? `<button class="sb route" ${act("sidetab", "ruta")} aria-label="${esc(t("signal_path") + ": " + path.title + ", " + path.summary)}"><span class="num from1">${esc(S.outside ? t("path_src_file") : src(nowCopy().id).name)}</span><span class="num">${quality(f)}</span>${stepDots(path)}<span class="to1">${esc(outShort(o))}${canExclusive(o) ? " · " + t(snd().mode === "excl" ? "exclusive" : "shared") : ""}</span><b class="${path.level}">${path.title}</b></button>` : `<span class="sb">${t("nothing_playing")}</span>`}</div>`;
+}
+
+// ---------------------------------------------------------------- panel derecho «Sonando»
+
+const sideTabs = (list, value, a) => `<div class="stabs" role="tablist" aria-label="${esc(t("tab_playing"))}" data-rove="x">${list.map(([v, label]) => `<button role="tab" aria-selected="${v === value}" ${act(a, v)}><span>${t(label)}</span></button>`).join("")}</div>`;
+const songLinks = c => `<button class="link" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}><span class="cut">${esc(c.a.a)}</span></button><button class="link soft1" ${act("go", CATALOG.includes(c.a) ? "tidal-album" : "album", `data-id="${c.a.id}"`)}><span class="cut">${esc(c.a.t)}</span></button>`;
+function nowPanel() {
+  if (!panelOpen() || S.player) return "";
+  const c = cur(), tab = S.ui.tab, f = copyFile(c.a, nowCopy().id);
+  return `<div class="dside"><div class="dsh"><h2>${t("ui_now")}</h2>${ib("full", t("ui_full"), "player", "reproduciendo", { kind: "plain small", size: 15 })}${ib("x", t("ui_panel_hide"), "dock", undefined, { kind: "plain small", size: 15 })}</div>
+<div class="dsnow"><button class="cvb" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now"><span class="cv">${art(c.a.id)}</span></button><div class="tx"><h3 class="cut">${esc(c.t)}</h3>${songLinks(c)}<span class="num dq">${fullQuality(f)}</span></div></div>
+${sideTabs([["cola", "queue"], ["letra", "lyrics"], ["ruta", "path"]], tab, "sidetab")}<div class="dsbody t-${tab}">${tab === "cola" ? queuePanel() : tab === "letra" ? lyricsPanel() : pathPanel()}</div></div>`;
 }
 
 // ---------------------------------------------------------------- dibujo
 
 const painted = {};
+let quiet = false;   // devolver el foco al buscador no lo despliega de nuevo
 /** Cambia el HTML de una parte solo si es distinto, y conserva el foco y el desplazamiento. */
 function paint(id, html) {
   const el = $(id);
@@ -110,8 +164,10 @@ function paint(id, html) {
   el.querySelectorAll("[data-scroll]").forEach(s => scrolls[s.dataset.scroll] = s.scrollTop);
   el.innerHTML = painted[id] = html;
   el.querySelectorAll("[data-scroll]").forEach(s => { s.scrollTop = scrolls[s.dataset.scroll] || 0; });
+  quiet = true;
   if (focus) (focus.id ? document.getElementById(focus.id) : el.querySelectorAll(focus.q)[focus.n] || el.querySelectorAll(focus.q)[0])?.focus({ preventScroll: true });
   if (focus?.id && focus.at != null) { const i = document.getElementById(focus.id); try { i?.setSelectionRange(focus.at, focus.at); } catch { } }
+  quiet = false;
   return true;
 }
 const scrolls = {};
@@ -128,10 +184,9 @@ let shownPage = "", shownMesh = "", shownSources = "";
 function draw() {
   const ids = S.sources.map(s => s.id);
   if (ids.join() !== shownSources) { shownSources = ids.join(); matchSources(ids); }
-  const win = $("#win"), dark = isDark(), c = cur(), e = here();
-  win.classList.toggle("dark", dark);
-  win.classList.toggle("solid", !S.acrylic);
-  win.classList.toggle("docked", S.dock && !!c);
+  const win = $("#win"), dark = isDark(), c = cur(), e = here(), setup = !!S.setup;
+  const classes = { dark, solid: !S.acrylic, slim: slim(), panel: panelOpen() && wide() && !S.player, over1: panelOpen() && !wide(), big: winW() >= 1500, nostat: !S.ui.status, playing: !!S.player && !setup, insetup: setup, dense: S.ui.dense, lyrlarge: S.set.lyrsize === "large" };
+  for (const [k, on] of Object.entries(classes)) win.classList.toggle(k, on);
   win.lang = S.lang === "en" ? "en" : "es";
   document.documentElement.lang = win.lang;
   const colors = c && S.set.cover && !S.setup ? c.a.colors : [RESTING[S.set.resting][1]];
@@ -148,24 +203,22 @@ function draw() {
     setTimeout(() => { while (holder.firstChild !== layer && holder.contains(layer)) holder.firstChild.remove(); }, 320);
   }
   paint("#title", titleBar());
-  paint("#pane", S.setup ? "" : sidebar());
+  paint("#pane", sidebar());
   const key = JSON.stringify(plainEntry(e)) + S.at;
-  const changed = paint("#main", S.setup ? "" : PAGES[e.p].html(e));
+  const changed = paint("#main", setup ? "" : PAGES[e.p](e));
   if (key !== shownPage && changed && document.activeElement === document.body) $("#main .scr")?.focus({ preventScroll: true });   // el teclado sigue en la pantalla nueva
   if (key !== shownPage && changed) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
-  if (key !== shownPage) $("#main .yi[aria-current]")?.scrollIntoView({ block: "nearest" });   // el ajuste abierto se ve en la lista
   shownPage = key;
-  paint("#dock", S.dock && c && !S.setup ? queuePanel(true) : "");
-  paint("#mini", S.setup ? "" : miniPlayer());
+  paint("#dock", nowPanel());
+  paint("#mini", playerBar());
   const player = S.player && !S.setup ? S.player : "";
   if (player && c && PLAYER[player].empty) S.player = "reproduciendo";
   if (player && !c && !PLAYER[player].empty) S.player = "nada-sonando";
   $("#player").classList.toggle("open", !!player);
   paint("#player", player ? PLAYER[S.player].html() : "");
   paint("#setup", S.setup ? setupView() : "");
-  $("#win").classList.toggle("lyrlarge", S.set.lyrsize === "large");
-  [["#pane", !!player], ["#main", !!player], ["#dock", !!player], ["#mini", !!player]].forEach(([id, off]) => { $(id).inert = off || !!S.dialog; });
-  $("#player").inert = $("#setup").inert = !!S.dialog;
+  ["#pane", "#main", "#dock"].forEach(id => { $(id).inert = !!player || !!S.dialog; });
+  ["#mini", "#player", "#setup"].forEach(id => { $(id).inert = !!S.dialog; });   // el reproductor sigue activo en Reproduciendo
   drawDialog();
   drawFlies();
   paint("#snack", S.snack ? `<div class="snack" role="status"><span>${S.snack.m}</span>${S.snack.undo ? `<button ${act("undo")}>${t("undo")}</button>` : ""}</div>` : "");

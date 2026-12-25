@@ -25,19 +25,19 @@ const volumeRow = o => {
 
 // ---------------------------------------------------------------- salidas
 
-PAGES.salidas = { tab: "tu", html: () => {
+PAGES.salidas = () => {
   const o = output(), p = snd(), card = x => `<div class="out${S.out === x.id ? " on" : ""}" data-ctx="output" data-id="${x.id}"><button class="open" ${act("output", x.id)} aria-pressed="${S.out === x.id}">${ic(x.icon, 22)}<span class="tx"><b>${esc(outName(x))}</b><span>${S.out === x.id ? t("out_playing", kindOf(x)) : kindOf(x)}</span></span></button>${ib("more", t("more_x", outName(x)), "ctxoutput", x.id, { kind: "plain small", size: 16 })}</div>`;
   const net = S.demo === "loading" ? `<p class="hint" role="status"><i class="st scan"></i> ${t("net_searching")}</p>` : S.demo === "error" ? banner("neutral", "network", t("net_none"), t("net_none_body"), link(t("net_again"), "retry")) : `<div class="outs">${OUTPUTS.filter(x => x.kind === "dlna").map(card).join("")}</div>`;
   const saved = S.forgotten.has("dc03") ? "" : group(t("out_saved"), [rowGo(OLD_DAC.name, t("out_saved_note"), "go", "salida", { icon: "usb", more: `data-id="dc03"` })]);
-  return you("ajustes-sonido", t("set_sound"), t("sound_sub"), `<h2 class="glab">${t("this_pc")}</h2><div class="outs">${OUTPUTS.filter(x => x.kind !== "dlna").map(card).join("")}</div><div class="labrow"><h2 class="glab">${t("on_network")}</h2>${S.demo === "error" ? "" : link(t("net_again"), "note", "net_searching")}</div>${net}
+  return settingsPage("ajustes-sonido", t("set_sound"), t("sound_sub"), `<h2 class="glab">${t("this_pc")}</h2><div class="outs">${OUTPUTS.filter(x => x.kind !== "dlna").map(card).join("")}</div><div class="labrow"><h2 class="glab">${t("on_network")}</h2>${S.demo === "error" ? "" : link(t("net_again"), "note", "net_searching")}</div>${net}
 ${group(t("out_settings", esc(outName(o))), [rowGo(t("out_open"), outNow(o) + (p.volmode === "dac" && p.mode === "excl" ? " · " + t("vol_dac_lc") : ""), "go", "salida", { icon: o.icon, more: `data-id="${o.id}"` }), rowGo(t("equalizer"), eqSummary(), "go", "ecualizador", { icon: "sliders" }), rowPick("Crossfeed", t("xf_note"), "xf", { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(), { icon: "volume" })])}
 ${group(t("processing"), [rowPick("ReplayGain", t("rg_note"), "rg", { info: "rg_body" }), rowPick(t("dsdproc"), t("dsdproc_note"), "dsdproc", { info: "dsdproc_body" })])}<p class="foot">${t("per_output_note")}</p>
 ${saved}${group("", [rowSwitch(t("dacopen"), t("dacopen_note"), "dacopen")])}`);
-} };
+};
 const balanceBar = (id = S.out) => { const v = snd(id).bal; return `<span class="bal"><span class="num">${v === 0 ? t("center") : t(v < 0 ? "left_x" : "right_x", Math.abs(v))}</span><input type="range" class="range" data-r="bal" data-v="${id}" min="-50" max="50" value="${v}" aria-label="${esc(t("balance"))}">${ib("undo", t("centerit"), "balcenter", id, { kind: "plain small", size: 14, more: v ? "" : "disabled" })}</span>`; };
 
 const helpSegment = (title, items, value, a, id, note) => `<h2 class="glab">${title}</h2>${segment(title, items, value, a, `data-id="${id}"`)}<p class="hint">${note}</p>`;
-PAGES.salida = { tab: "tu", html: ({ id = "q11" }) => {
+PAGES.salida = ({ id = "q11" }) => {
   const o = output(id), p = snd(id), here = S.out === id, away = id === "dc03";
   const state = away ? banner("neutral", "usb", t("not_connected"), t("applies_connect")) : !here ? banner("neutral", o.icon, t("connected"), t("applies_choose"), link(t("play_here"), "output", id)) : signalPath() ? pathBanner(signalPath()) : banner("neutral", "info", t("nothing_playing"), t("sound_nothing"));
   const parts = [state];
@@ -51,8 +51,8 @@ PAGES.salida = { tab: "tu", html: ({ id = "q11" }) => {
   parts.push(group(t("out_profile"), [rowGo(t("equalizer"), eqSummary(id), "eqof", id, { icon: "sliders" }), row("Crossfeed", t("xf_note"), picker("Crossfeed", t("c_xf_" + p.xf), "elegir", `data-p='{"key":"xf","of":"${id}"}'`), { icon: "phones", info: "xf_body" }), row(t("balance"), t("balance_note"), balanceBar(id), { icon: "volume" })]));
   if (o.kind === "usb") parts.push(group(t("what_accepts"), [row(t("dac_rates"), `<span class="num">44${S.lang === "en" ? "." : ","}1 – 768 kHz · 16, 24, 32 bit</span>`), row(t("dac_dop"), "DSD64, DSD128, DSD256"), rowGo(t("what_mean"), t("what_mean_note"), "dialog", "ayuda-dac")]));
   parts.push(group("", [rowGo(t("rename"), esc(outName(o)), "dialog", "nombre-salida", { icon: "edit", more: `data-id="${id}"` }), o.kind === "usb" ? rowGo(t("forget"), t(here ? "forget_unplug" : "forget_note"), here ? "note" : "dialog", here ? "forget_unplug" : "olvidar-salida", { danger: true, icon: "trash", more: `data-id="${id}"` }) : ""]));
-  return you("ajustes-sonido", esc(outName(o)), kindOf(o) + (o.device ? " · " + o.device : ""), parts.join(""), "", ["salidas", t("set_sound")]);
-} };
+  return settingsPage("ajustes-sonido", esc(outName(o)), kindOf(o) + (o.device ? " · " + o.device : ""), parts.join(""), "", ["salidas", t("set_sound")]);
+};
 DIALOG["ayuda-dac"] = () => ({ wide: true, title: t("what_mean"), body: [["exclusive", "help_excl"], ["shared", "help_shared"], ["volume", "help_volume"], ["DSD", "help_dsd"]].map(([k, v]) => `<h3>${k === "DSD" ? k : t(k)}</h3><p>${t(v)}</p>`).join(""), ok: [t("got_it"), "closedialog"], cancel: null });
 DIALOG["nombre-salida"] = ({ id }) => ({ title: t("rename"), body: field("outname", t("name"), S.form.outname ?? outName(output(id)), { hint: L(output(id).name) }) + `<p class="hint">${t("rename_empty")}</p>`, ok: [t("save"), "renameout", id] });
 DIALOG["olvidar-salida"] = ({ id }) => ({ title: t("forget_ask", esc(outName(output(id)))), body: `<p>${t("forget_body")}</p>`, ok: [t("forget_do"), "forgetout", id], danger: true });
@@ -80,7 +80,7 @@ const autoPreamp = e => -Math.max(0, ...curve(e));
 /** El preset, llevado a la cantidad de bandas elegida. */
 const spread = (g, kind) => BANDS[kind].map(f => { const x = Math.max(0, Math.min(9, Math.log2(f / 31.25))), i = Math.floor(x); return Math.round((g[i] + ((g[i + 1] ?? g[i]) - g[i]) * (x - i)) * 10) / 10; });
 
-PAGES.ecualizador = { tab: "tu", html: () => {
+PAGES.ecualizador = () => {
   const o = output(), e = snd().eq, bands = eqBands(e), line = curve(e), pre = e.pre ?? autoPreamp(e), native = sendsDop();
   const y = v => 50 - Math.max(-15, v) / 15 * 50, path = line.map((v, i) => `${i ? "L" : "M"}${(i / 1.2).toFixed(2)} ${y(v).toFixed(2)}`).join("");
   const graph = `<div class="eqg${e.on ? "" : " dim"}" id="eqg" role="group" aria-label="${esc(t("eq_curve", presetName(e)))}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${[-10, -5, 5, 10].map(v => `<path class="gl" d="M0 ${y(v)}H100"/>`).join("")}<path class="gl zero" d="M0 50H100"/>${[50, 100, 200, 500, 1000, 2000, 5000, 10000].map(f => `<path class="gl" d="M${eqX(f).toFixed(2)} 0V100"/>`).join("")}<path class="area" d="${path}L100 50L0 50Z"/><path class="ln" d="${path}"/></svg>${[10, 5, 0, -5, -10].map(v => `<span class="yl num" style="top:${y(v)}%">${v > 0 ? "+" + v : v < 0 ? "−" + -v : 0}</span>`).join("")}
@@ -88,16 +88,16 @@ ${bands.map((b, i) => `<button class="pt" data-eq="${i}" role="slider" aria-labe
   const labels = e.kind === "para" ? `<div class="eqlab free">${[20, 100, 1000, 10000].map(f => `<span class="num" style="left:${eqX(f)}%">${hz(f)}</span>`).join("")}</div>` : `<div class="eqlab">${bands.map(b => `<span class="num" style="left:${eqX(b[1])}%"><b>${dec(b[2].toFixed(1)).replace("-", "−")}</b>${b[1] >= 1000 ? dec(+(b[1] / 1000).toFixed(1)) + "k" : b[1]}</span>`).join("")}</div>`;
   const table = e.kind !== "para" ? "" : `<div class="ptable" role="table" aria-label="${esc(t("eq_bands"))}"><div role="row" class="ph"><span role="columnheader">${t("eq_type")}</span><span role="columnheader">${t("eq_freq")}</span><span role="columnheader">${t("eq_gain")}</span><span role="columnheader">Q</span><span role="columnheader"><span class="vh">${t("remove")}</span></span></div>${bands.map((b, i) => `<div role="row"><span role="cell">${picker(t("eq_type"), t("eq_t_" + b[0]), "tipo-banda", `data-p='{"i":${i}}'`)}</span>${[[1, "eq_freq", "Hz"], [2, "eq_gain", "dB"], [3, "eq_q", ""]].map(([k, name, unit]) => k === 2 && NO_GAIN.has(b[0]) ? `<span role="cell"><span class="nogain" data-tip="${esc(t("eq_no_gain"))}" aria-label="${esc(t("eq_no_gain"))}">–</span></span>` : `<span role="cell"><span class="field unit"><input type="text" inputmode="decimal" id="b${i}-${k}" data-r="band" data-i="${i}" data-k="${k}" value="${dec(b[k]).replace("-", "−")}" aria-label="${esc(t(name) + " · " + t("band_x", i + 1, hz(b[1])))}">${unit ? `<em>${unit}</em>` : ""}</span></span>`).join("")}<span role="cell">${ib("x", t("eq_remove_band", i + 1), "bandremove", i, { kind: "plain small", size: 15 })}</span></div>`).join("")}</div>${bands.length < 10 ? btn(t("eq_add_band"), "bandadd", undefined, { kind: "sec small", icon: "plus" }) : ""}`;
   const mine = S.set.presets || [];
-  return you("ajustes-sonido", t("equalizer"), t("eq_sub", esc(outName(o))), `<div class="eqtop">${segment(t("eq_kind"), [["5", t("eq_n", 5)], ["10", t("eq_n", 10)], ["15", t("eq_n", 15)], ["para", t("eq_para")]], e.kind, "eqkind")}</div>${native && e.on ? banner("warn", "info", t("eq_not_applied"), t("eq_not_applied_body")) : ""}
+  return settingsPage("ajustes-sonido", t("equalizer"), t("eq_sub", esc(outName(o))), `<div class="eqtop">${segment(t("eq_kind"), [["5", t("eq_n", 5)], ["10", t("eq_n", 10)], ["15", t("eq_n", 15)], ["para", t("eq_para")]], e.kind, "eqkind")}</div>${native && e.on ? banner("warn", "info", t("eq_not_applied"), t("eq_not_applied_body")) : ""}
 <div class="card eqcard">${graph}${labels}<div class="eqfoot"><span>${t("eq_drag")}</span><span>${t(e.on ? line.some(v => Math.abs(v) > .05) ? "eq_state_on" : "eq_state_flat" : "eq_state_off")}</span></div></div>${table}
 <h2 class="glab">${t("eq_presets")}</h2><div class="chips" role="group" aria-label="${esc(t("eq_presets"))}">${[...PRESETS, ...mine].map(([n]) => `<button class="fchip" ${act("preset", n)} aria-pressed="${e.preset === n}" data-ctx="preset" data-id="${esc(n)}">${esc(presetName({ preset: n }))}</button>`).join("")}</div>
 ${group("", [row(t("eq_preamp"), e.pre == null ? t("eq_preamp_auto") : t("eq_preamp_manual", db(autoPreamp(e))), `<span class="bal"><span class="num">${db(pre)}</span><input type="range" class="range" data-r="pre" min="-15" max="6" step=".1" value="${pre.toFixed(1)}" aria-label="${esc(t("eq_preamp"))}">${ib("undo", t("eq_back_auto"), "preauto", undefined, { kind: "plain small", size: 14, more: e.pre == null ? "disabled" : "" })}</span>`), e.pre != null && Math.max(...line) + e.pre > .05 ? banner("warn", "info", t("eq_clip"), t("eq_clip_body")) : ""])}
 ${group("", [rowGo(t("eq_autoeq"), t("eq_autoeq_note"), "go", "autoeq", { icon: "search" }), rowGo(t("eq_import"), t("eq_import_note"), "pickfile", "eq", { icon: "download" }), rowGo(t("eq_save"), t("eq_save_note"), "dialog", "guardar-preset", { icon: "plus" }), rowGo(t("eq_how"), t("eq_how_note"), "info", "eq_how_body", { icon: "info" })])}`, toggle(e.on, "eqtoggle", undefined, t("equalizer")), ["salidas", t("set_sound")]);
-} };
+};
 FLY["tipo-banda"] = ({ i }) => ({ items: EQ_TYPES.map(k => ({ t: t("eq_t_" + k), a: "bandtype", v: k, more: `data-i="${i}"`, on: snd().eq.para[i][0] === k })) });
 DIALOG["guardar-preset"] = () => ({ title: t("eq_save"), body: field("presetname", t("name"), S.form.presetname || "", { hint: t("eq_preset_hint"), bad: S.form.bad === "presetname" ? t("needs_name") : "" }) + `<p class="hint">${t("eq_save_replace")}</p>`, ok: [t("save"), "presetsave"] });
 
-PAGES.autoeq = { tab: "tu", html: () => {
+PAGES.autoeq = () => {
   const q = S.form.autoeq ?? "", hits = HEADPHONES.filter(([n]) => plain(n).includes(plain(q)));
-  return you("ajustes-sonido", "AutoEQ", t("autoeq_sub"), `${searchField("autoeq", t("autoeq_hint"), q, "autoeqclear")}${S.demo === "loading" ? skRows(5) : S.demo === "error" ? banner("bad", "cloud", t("autoeq_down"), t("check_connection"), link(t("retry"), "retry")) : hits.length ? group("", hits.map(([n, by]) => rowGo(esc(n), t("autoeq_by", by), "autoeq", n, { icon: "phones", right: snd().eq.preset === n + " (AutoEQ)" ? `<span class="tag ok">${t("in_use")}</span>` : "" }))) : emptyState(t("search_none", esc(q)), t("autoeq_none"))}<p class="foot">${t("autoeq_foot")}</p>`, "", ["ecualizador", t("equalizer")]);
-} };
+  return settingsPage("ajustes-sonido", "AutoEQ", t("autoeq_sub"), `${searchField("autoeq", t("autoeq_hint"), q, "autoeqclear")}${S.demo === "loading" ? skRows(5) : S.demo === "error" ? banner("bad", "cloud", t("autoeq_down"), t("check_connection"), link(t("retry"), "retry")) : hits.length ? group("", hits.map(([n, by]) => rowGo(esc(n), t("autoeq_by", by), "autoeq", n, { icon: "phones", right: snd().eq.preset === n + " (AutoEQ)" ? `<span class="tag ok">${t("in_use")}</span>` : "" }))) : emptyState(t("search_none", esc(q)), t("autoeq_none"))}<p class="foot">${t("autoeq_foot")}</p>`, "", ["ecualizador", t("equalizer")]);
+};

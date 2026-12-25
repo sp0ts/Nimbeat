@@ -33,7 +33,7 @@ const banner = (kind, icon, title, text, action = "", role = "status") => `<div 
 const emptyState = (title, body, actions = "", image = "") => `<div class="empty">${image}<h2>${title}</h2><p>${body}</p>${actions ? `<div class="row">${actions}</div>` : ""}</div>`;
 const sk = (w, h, r = 8, cls = "") => `<span class="sk ${cls}" style="width:${typeof w === "number" ? w + "px" : w};height:${h}px;border-radius:${r}px"></span>`;
 const skRows = n => `<div class="skrows" aria-label="${esc(t("loading"))}" role="status">${Array.from({ length: n }, (_, i) => `<div class="skrow">${sk(40, 40)}<span>${sk(38 + (i * 17) % 30 + "%", 12)}${sk(22 + (i * 11) % 18 + "%", 10)}</span>${sk(48, 10)}</div>`).join("")}</div>`;
-const skGrid = n => `<div class="tiles" aria-label="${esc(t("loading"))}" role="status">${`<div class="tile">${sk("100%", 0, 14, "square")}${sk("72%", 12)}${sk("48%", 10)}</div>`.repeat(n)}</div>`;
+const skGrid = (n, cls = "tiles") => `<div class="${cls}" aria-label="${esc(t("loading"))}" role="status">${`<div class="tile">${sk("100%", 0, 14, "square")}${sk("72%", 12)}${sk("48%", 10)}</div>`.repeat(n)}</div>`;
 
 /** Va después de algo que se desplaza: aparece si queda contenido abajo. */
 const moreLine = () => `<div class="moreline"><button class="moreb" ${act("more")} aria-label="${esc(t("see_more"))}">${ic("down", 15)}</button></div>`;
@@ -92,32 +92,43 @@ const likeButton = (alb, i) => { const on = S.liked.has(alb + ":" + i); return i
 /** Sello propio, no el logo de MQA: el archivo se revisó y lo es. */
 const mqaTag = `<em class="mqa">MQA</em>`;
 
-/** El título de una fila, con el candado de la copia fijada y el sello MQA. */
-const songTitle = (title, pin, mqa) => pin || mqa ? `<span class="tline"><b class="cut">${esc(title)}</b>${mqa ? mqaTag : ""}${pin ? `<i class="pinned" role="img" aria-label="${esc(t("pl_pinned_x", src(pin).name))}" data-tip="${esc(t("pl_pinned_x", src(pin).name))}">${ic("lock", 13)}</i>` : ""}</span>` : `<b>${esc(title)}</b>`;
-
-const COLS = { title: "sort_title", artist: "sort_artist", album: "sort_album", quality: "col_quality", added: "col_added", time: "col_time" };
-const sortHead = (key, cls) => { const [by, dir] = S.lib.songs; const on = by === key; return `<span role="columnheader" aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}" class="${cls}"><button ${act("sortsongs", key)}>${t(COLS[key])}${on ? ic(dir > 0 ? "up" : "down", 12) : ""}</button></span>`; };
+/** Las columnas que se pueden elegir. `keep` ordena cuáles se van primero cuando no caben. */
+const COLS = { artist: { w: 96, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 110, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 104, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
+const NUMERIC = ["year", "time", "when"], ALB_COLS = { artist: "sort_artist", year: "sort_year", genre: "info_genre", tracks: "songs", quality: "col_quality", src: "sources", added: "col_added", time: "col_time" };
+Object.defineProperty(COLS, "tracks", { value: { w: 76, h: "songs", keep: 6 }, enumerable: false });
+const ago = d => d > 1 ? t("days_ago", d) : t(d ? "day_yesterday" : "day_today");
+const colW = k => S.ui.widths[k] ?? COLS[k].w;
+/** Las columnas que caben, con su ancho. El título, el artista y el álbum se reparten lo que sobra; una columna ajustada a mano queda fija. */
+function fitCols(cols, space, { first = 34, last = 60, title = 150 } = {}) {
+  let list = [...cols];
+  const need = () => first + title + last + list.reduce((n, k) => n + colW(k) + 12, 0) + 28;
+  while (list.length && need() > space) list = list.filter(k => k !== list.reduce((a, b) => COLS[a].keep < COLS[b].keep ? a : b));
+  return { list, grid: `${first}px minmax(0,1.7fr) ${list.map(k => COLS[k].grow && !S.ui.widths[k] ? `minmax(${COLS[k].w}px,${COLS[k].grow}fr)` : colW(k) + "px").join(" ")} ${last}px` };
+}
+const headCell = (k, label, sort, on, dir, grip) => `<span role="columnheader" class="dc${NUMERIC.includes(k) || k === "tracks" ? " nr" : ""}"${sort ? ` aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}"` : ""}>${grip ? `<i class="colsize" data-col="${k}" aria-hidden="true"></i>` : ""}${sort ? `<button ${sort} data-colkey="${k}"><span class="cut">${label}</span>${on ? ic(dir > 0 ? "up" : "down", 11) : ""}</button>` : `<span class="cut">${label}</span>`}</span>`;
 
 /**
- * La tabla de canciones de toda la app. `kind`: lib (biblioteca), alb (álbum, con número) o pl (playlist y resultados).
- * Los clics, la selección y el menú se resuelven con `scope` y la posición en la lista.
+ * La tabla de canciones de toda la app: filas de 34 px, encabezado fijo y columnas que se eligen y se ajustan. `kind`: lib (biblioteca),
+ * alb (álbum, con número) o pl (playlist y resultados). Los clics, la selección y el menú se resuelven con `scope` y la posición.
  */
-function songTable(scope, songs, { kind = "pl", from, heads = false, drag = false, extra = {}, usual, pins = {}, tidal = false } = {}) {
+function songTable(scope, songs, { kind = "pl", from, heads = true, drag = false, extra = {}, usual, pins = {}, tidal = false, space = room(), cols, slice, letter, tight, groups = {} } = {}) {
   keepSelection(scope, songs);
   LISTS[scope] = { songs, from };
+  const alb = kind === "alb", lib = kind === "lib", [by, dir] = S.lib.songs, dense = S.ui.dense, size = dense ? 26 : 38;
+  const wanted = cols || (alb ? ["quality", "time"] : [...S.ui.cols.slice(0, -1), ...(Object.keys(extra).length ? ["when"] : []), ...S.ui.cols.slice(-1)]);
+  const { list, grid } = fitCols(wanted, space, { first: tight ? 22 : alb ? 30 : size, last: drag ? 88 : tight ? 52 : 60 });
   const rows = songs.map((s, n) => {
-    const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x));
-    const who = CATALOG.includes(a) && !albumsBy(a.a).some(x => owned().includes(x)) ? "tidal-artista" : "artista", pin = a.src.includes(pins[a.id + ":" + i]) && pins[a.id + ":" + i], q = a.other?.[i] || a.q, unusual = usual && q !== usual;
-    return `<div class="tr${on ? " on" : ""}${off ? " off" : ""}" role="row" data-row data-ctx="song" data-scope="${esc(scope)}" data-n="${n}" data-key="${n}" aria-selected="${selected(scope, n)}">
-${kind === "alb" ? `<span class="c-n num" role="gridcell"><em>${on ? ic("wave", 16) : i + 1}</em>${ib("play", t("play_x", title), "playrow", undefined, { kind: "plain small", size: 14 })}</span>`
-      : `<span class="c-cv" role="gridcell">${cv(a.id, 40)}${ib(on && S.playing ? "pause" : "play", t(on && S.playing ? "pause" : "play_x", title), "playrow", undefined, { kind: "over", size: 14 })}</span>`}
-<span class="c-t" role="gridcell">${songTitle(title, pin, a.mqa && !tidal && kind !== "alb")}${kind === "alb" ? off ? `<span>${t("no_copy_now")}</span>` : "" : `<span class="subl"><button class="who" ${act("go", who, `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>${extra[n] ? `<span class="note num">${extra[n]}</span>` : ""}</span>`}</span>
-${kind === "alb" ? `<span class="c-q num" role="gridcell">${a.mqa ? mqaTag : ""}${unusual ? `<span class="odd">${dec(q)}</span>` : ""}${isDown(a, i) ? `<i class="down" role="img" aria-label="${esc(t("downloaded"))}" data-tip="${esc(t("downloaded"))}">${ic("download", 14)}</i>` : ""}</span>`
-      : `<span class="c-ar" role="gridcell"><button class="cell" ${act("go", who, `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button></span><span class="c-al" role="gridcell"><button class="cell" ${act("go", CATALOG.includes(a) ? "tidal-album" : "album", `data-id="${a.id}"`)}>${esc(a.t)}</button></span><span class="c-q num" role="gridcell">${quality(tidal ? { fmt: "FLAC", q: a.q } : pin ? copyFile(a, pin) : a)}</span><span class="c-s" role="gridcell">${srcDots(tidal ? ["tidal"] : pin ? [pin] : a.src)}</span>`}
-<span class="c-d num" role="gridcell">${mmss(d)}</span><span class="c-x" role="gridcell">${likeButton(a.id, i)}${ib("more", t("more_x", title), "ctx", undefined, { kind: "plain small", size: 16 })}</span>${drag ? `<span class="c-g" role="gridcell"><span class="grip" data-grip data-tip="${esc(t("drag_tip"))}">${ic("drag", 16)}</span></span>` : ""}</div>`;
+    if (slice && (n < slice[0] || n >= slice[1])) return "";
+    const { a, i, t: title, d } = songOf(s), on = isNow(a.id, i), off = a.src.every(x => gone(a, x)), playing = on && S.playing, foreign = CATALOG.includes(a);
+    const who = foreign && !albumsBy(a.a).some(x => owned().includes(x)) ? "tidal-artista" : "artista", key = a.id + ":" + i, pin = a.src.includes(pins[key]) && pins[key], q = a.other?.[i] || a.q, odd = usual && q !== usual, mine = tidal ? ["tidal"] : pin ? [pin] : a.src;
+    const cell = { artist: () => `<button class="cell" ${act("go", who, `data-id="${esc(a.a)}"`)}>${esc(a.a)}</button>`, album: () => `<button class="cell" ${act("go", foreign ? "tidal-album" : "album", `data-id="${a.id}"`)}>${esc(a.t)}</button>`, year: () => a.y, genre: () => `<span class="cut">${esc(a.genre || "–")}</span>`, added: () => `<span class="cut">${a.added === undefined ? "–" : ago(a.added)}</span>`, played: () => `<span class="cut">${a.played === undefined ? "–" : ago(a.played)}</span>`, when: () => extra[n] || "", src: () => srcDots(mine), time: () => mmss(d),
+      quality: () => `${isDown(a, i) ? `<i class="down" role="img" aria-label="${esc(t("downloaded"))}" data-tip="${esc(t("downloaded"))}">${ic("download", 13)}</i>` : ""}<span class="cut${odd ? " odd" : ""}">${tidal ? "FLAC " + dec(a.q) : pin ? quality(copyFile(a, pin)) : alb ? a.fmt + " " + dec(q) : quality(a)}</span>` };
+    return `${groups[n] ? `<h2 class="dgroup">${groups[n]}</h2>` : ""}<div class="dr${on ? " on" : ""}${off ? " off" : ""}" role="row" data-row data-ctx="song" data-scope="${esc(scope)}" data-n="${n}" data-key="${n}"${letter ? ` data-letter="${letter(s)}"` : ""} aria-selected="${selected(scope, n)}"><span class="d1${alb ? " num" : ""}" role="gridcell">${alb ? `<em>${on ? ic("wave", 15) : i + 1}</em>` : cv(a.id, size, 3)}${ib(playing ? "pause" : "play", t(playing ? "pause" : "play_x", title), "playrow", undefined, { kind: alb ? "plain small" : "over", size: 13 })}</span>
+<span class="dt1" role="gridcell"><b class="cut">${esc(title)}</b>${a.mqa && !tidal ? mqaTag : ""}${pin ? `<i class="pinned" role="img" aria-label="${esc(t("pl_pinned_x", src(pin).name))}" data-tip="${esc(t("pl_pinned_x", src(pin).name))}">${ic("lock", 12)}</i>` : ""}${off ? `<i class="pinned" role="img" aria-label="${esc(t("no_copy_now"))}" data-tip="${esc(t("no_copy_now"))}">${ic("info", 13)}</i>` : ""}</span>${list.map(k => `<span class="dc num${NUMERIC.includes(k) ? " nr" : ""} f-${k}" role="gridcell">${cell[k]()}</span>`).join("")}<span class="dx" role="gridcell">${likeButton(a.id, i)}${ib("more", t("more_x", title), "ctx", undefined, { kind: "plain small", size: 15 })}${drag ? `<span class="grip" data-grip data-tip="${esc(t("drag_tip"))}">${ic("drag", 15)}</span>` : ""}</span></div>`;
   }).join("");
-  const headRow = heads ? `<div class="tr th" role="row"><span role="columnheader" class="c-cv"><span class="vh">${t("col_cover")}</span></span>${sortHead("title", "c-t")}${sortHead("artist", "c-ar")}${sortHead("album", "c-al")}${sortHead("quality", "c-q")}<span class="c-s" role="columnheader">${t("sources")}</span>${sortHead("time", "c-d")}<span class="c-x" role="columnheader"><span class="vh">${t("more_options")}</span></span></div>` : "";
-  return `<div class="songs k-${kind}${drag ? " drag" : ""}" role="grid" aria-label="${esc(t("songs"))}" aria-multiselectable="true">${headRow}<div role="rowgroup" data-rove="y"${drag ? ` data-reorder="${drag}"` : ""}>${rows}</div></div>`;
+  const sort = k => lib ? act("sortsongs", k) : "", sortable = k => lib && k !== "src";
+  const head = heads ? `<div class="dth" role="row"${alb ? "" : ` data-ctx="cols"`}><span role="columnheader" class="d1${alb ? " num" : ""}">${alb ? "#" : ""}<span class="vh">${t(alb ? "ui_col_n" : "col_cover")}</span></span>${headCell("title", t("sort_title"), sort("title"), lib && by === "title", dir)}${list.map(k => headCell(k, t(COLS[k].h), sortable(k) ? sort(k) : "", lib && by === k, dir, !alb)).join("")}<span class="dx" role="columnheader"><span class="vh">${t("more_options")}</span>${alb ? "" : ib("cols", t("ui_cols"), "fly", "columnas", { kind: "plain small", size: 14, more: `aria-haspopup="dialog"` })}</span></div>` : "";
+  return `<div class="dt${dense ? "" : " roomy"} k-${kind}" style="--c:${grid}" role="grid" aria-label="${esc(t("songs"))}" aria-multiselectable="true">${head}<div role="rowgroup" data-rove="y"${drag ? ` data-reorder="${drag}"` : ""}>${rows}</div></div>`;
 }
 
 const albumTile = (a, { scope = "", sub, ctx = "album", go = "album" } = {}) => `<div class="tile" data-tile data-ctx="${ctx}" data-id="${a.id}" data-scope="${scope}" data-key="${a.id}" aria-selected="${selected(scope, a.id)}">

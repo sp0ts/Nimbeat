@@ -9,42 +9,44 @@ function originOf() {
   return [{ library: t("your_library"), history: t("history"), search: t("tab_search"), folder: f.name, mix: f.name }[f.k] || c.a.t, act("go", { library: "canciones", history: "historial", search: "buscar", folder: "carpetas" }[f.k] || "catalogo")];
 }
 
-const strip = () => {
-  const p = signalPath(), a = cur().a, f = copyFile(a, nowCopy().id);
-  if (S.demo === "loading") return `<div class="strip" role="status"><div class="load"><i style="width:38%"></i></div><p><b>${t("buffering", src(nowCopy().id).name)}</b><span class="num">38 %</span></p><p class="num"><span>${fullQuality(a)}</span></p></div>`;
-  return `<button class="strip" ${act("panel", "ruta")} aria-label="${esc(t("signal_path") + ": " + p.title + ", " + p.summary)}"><span class="stepsline" aria-hidden="true">${p.steps.map(s => `<i class="${["", "warn", "bad"][s.c]}"></i>`).join("")}</span><p><b>${p.title}</b><span>${p.what.length ? p.what[0] + (p.what.length > 1 ? " · +" + (p.what.length - 1) : "") : p.level === "remote" ? t("device_decides") : p.summary}</span></p><p class="num"><span>${fullQuality(f)}${a.mqa && f.q === a.q ? " · MQA" : ""}</span><span>${num(kbps(f))} kbps</span></p></button>`;
-};
+/** Mientras llega la canción: cuánto falta y de dónde viene. */
+const buffering = () => { const a = cur().a, from = src(nowCopy().id).name; return `<div class="strip" role="status"><div class="load"><i style="width:38%"></i></div><p><b>${t("buffering", from)}</b><span class="num">38 %</span></p><p class="num"><span>${fullQuality(a)}</span></p></div>`; };
 
-function playerView(panel, stage) {
-  const c = cur(), [origin, goTo] = originOf(), o = output();
-  const tabsRow = [["letras", "lyrics", "lyrics"], ["cola", "queue", "queue"], ["ruta", "wave", "path"]].map(([k, icon, label]) => `<button class="pill" ${act("panel", k)} aria-pressed="${panel === k}">${ic(icon, 18)}<span>${t(label)}</span></button>`).join("");
-  const problem = S.demo === "error" ? banner("glass", "info", t("np_other_copy"), t("np_other_copy_body", src(playsFrom(c.a)).name), "") : "";
-  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div class="pfrom"><span>${t("playing_from")}</span>${goTo ? `<button ${goTo}><b class="cut">${esc(origin)}</b>${ic("chev", 14)}</button>` : `<b class="cut">${esc(origin)}</b>`}</div><div>${chip("large")}${ib("more", t("song_options"), "ctxnow")}</div></div>
-<div class="pbody${stage ? " withpanel" : ""}"><div class="pcover"><span class="cv" id="pcv" data-ctx="now">${art(c.a.id)}</span></div>${stage ? `<div class="ppanel p-${panel}">${stage}</div>` : ""}
-<div class="pctl">${problem}${S.outside ? banner("glass", "folder", t("outside_title"), `<span class="mono">${esc(S.outside)}</span>`, btn(t("outside_add"), "dialog", "conectar-carpeta", { kind: "sec small" })) : ""}<div class="ptitle"><div class="tx"><h1>${esc(c.t)}</h1><p><button class="link" ${act("go", "artista", `data-id="${esc(c.a.a)}"`)}>${esc(c.a.a)}</button><span class="num"> · ${c.a.y}</span></p></div>${ib(S.liked.has(c.a.id + ":" + c.i) ? "heartf" : "heart", t(S.liked.has(c.a.id + ":" + c.i) ? "unlike" : "like"), "like", c.a.id + ":" + c.i, { kind: "plain like", size: 22, on: S.liked.has(c.a.id + ":" + c.i) })}</div>
-${strip()}<div class="pseek">${seekBar(c.d)}<div class="num"><span data-pos></span><span data-left></span></div></div>${transport(22, 28)}
-<div class="pills">${tabsRow}<button class="pill" ${act("fly", "sonido")} aria-haspopup="dialog">${ic("sliders", 18)}<span>${t("sound")}</span></button></div></div></div>`;
+/** Reproduciendo ocupa la ventana: la portada a la izquierda y, a la derecha, Resumen, Cola, Letra o Ruta. */
+function playerView(v, stage) {
+  const c = cur(), [origin, goTo] = originOf(), key = c.a.id + ":" + c.i, on = S.liked.has(key);
+  const tab = (k, label, a) => `<button class="pill" ${act(a, k)} aria-pressed="${v === k}"><span>${t(label)}</span></button>`;
+  return `<div class="dplay"><div class="dpl"><div class="dpc"><span class="cv" id="pcv" data-ctx="now">${art(c.a.id)}</span></div><div class="ptitle"><div class="tx"><h1>${esc(c.t)}</h1><p>${songLinks(c)}<span class="num">${c.a.y}</span></p></div>${ib(on ? "heartf" : "heart", t(on ? "unlike" : "like"), "like", key, { kind: "plain like", size: 20, on })}${ib("more", t("song_options"), "ctxnow", undefined, { kind: "plain", size: 18 })}</div></div>
+<div class="dpr"><div class="dpt"><div class="pills">${tab("reproduciendo", "ui_sum", "player")}${tab("cola", "queue", "panel")}${tab("letras", "lyrics", "panel")}${tab("ruta", "path", "panel")}</div><button class="pfrom1" ${goTo || "disabled"}><span>${t("playing_from")}</span><b class="cut">${esc(origin)}</b></button></div><div class="ppanel p-${v}">${stage}</div></div></div>`;
 }
-PLAYER.reproduciendo = { html: () => playerView("reproduciendo", "") };
-PLAYER.cola = { html: () => playerView("cola", queuePanel(false)) };
+/** Resumen: los seis pasos en una línea cada uno, y lo que viene. */
+function summary(c) {
+  const p = signalPath(), coming = S.queue.slice(0, 5);
+  if (S.demo === "loading") return `<div class="scroll sumw">${buffering()}</div>`;
+  return `<div class="scroll sumw" data-scroll="sum" data-more>${S.demo === "error" ? banner("glass", "info", t("np_other_copy"), t("np_other_copy_body", src(playsFrom(c.a)).name), "") : ""}${S.outside ? banner("glass", "folder", t("outside_title"), `<span class="mono">${esc(S.outside)}</span>`, btn(t("outside_add"), "dialog", "conectar-carpeta", { kind: "sec small" })) : ""}
+<button class="rcard" ${act("panel", "ruta")} aria-label="${esc(t("signal_path") + ": " + p.title + ", " + p.summary)}"><span class="rtop"><b>${levelDot(p.level)}${p.title}</b><span>${p.level === "remote" ? t("device_decides") : p.summary}</span></span>${p.steps.map((s, i) => `<span class="rstep ${["", "warn", "bad"][s.c]}"><i></i><span class="rk">${s.name || t("step_" + s.k)}</span><span class="rv cut">${esc(s.v)}</span></span>`).join("")}</button>
+<div class="sect"><h2>${t("ui_coming")}</h2>${S.queue.length ? link(t("ui_see_queue"), "panel", "cola") : ""}</div>${coming.length ? `<div class="stack">${coming.map((q, n) => { const { a, t: title, d } = songOf(q); return `<button class="dir" ${act("qplay", n)}>${cv(a.id, 32, 4)}<span class="tx"><b>${esc(title)}</b><span>${esc(a.a)}</span></span><span class="num">${mmss(d)}</span></button>`; }).join("")}</div>` : `<p class="hint">${t("queue_none")}</p>`}</div>${moreLine()}`;
+}
+PLAYER.reproduciendo = { html: () => playerView("reproduciendo", summary(cur())) };
+PLAYER.cola = { html: () => playerView("cola", queuePanel()) };
 PLAYER.letras = { html: () => playerView("letras", lyricsPanel()) };
 PLAYER.ruta = { html: () => playerView("ruta", pathPanel()) };
 
 PLAYER["nada-sonando"] = { empty: true, html: () => {
   const has = S.sources.length && S.demo !== "empty";
   const start = (icon, title, sub, a, v) => `<button class="start" ${act(a, v)}><span class="ico">${ic(icon, 20)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span></button>`;
-  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div></div><div>${chip("large")}</div></div>
+  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div></div><div></div></div>
 <div class="pnothing">${mark(84, "breathe")}<h1>${t("what_shall")}</h1><p>${t(has ? "np_resume_note" : "home_empty_body")}</p><div class="starts">${has ? start("shuffle", t("st_shuffle"), count("songs", total()), "shuffleeverything") + start("clock", t("st_last"), "El amor después del amor", "playalbum", "amor") + start("lib", t("st_random"), t("st_random_note", num(ALBUMS.length)), "randomalbum") + start("plus", t("recently_added"), t("st_recent_note"), "playrecent") + start("heart", t("liked"), count("songs", 84), "playlist", "liked") + start("folder", t("st_open"), t("st_open_note"), "openfile")
     : start("folder", t("k_pc"), t("add_pc_note"), "dialog", "conectar-carpeta") + start("cloud", "Dropbox", t("add_dropbox_note"), "dialog", "conectar-dropbox") + start("server", t("add_server"), t("add_server_note"), "dialog", "conectar-navidrome") + start("folder", t("st_open"), t("st_open_note"), "openfile")}</div></div>`;
 } };
 
 // ---------------------------------------------------------------- cola
 
-function queuePanel(dock) {
+function queuePanel() {
   const c = cur(), mine = S.queue.filter(q => q[2]).length;
   const line = (q, n) => { const { a, i, t: title, d } = songOf(q), skip = !queueCopy(a, i); return `<div class="qrow${skip ? " off" : ""}" data-row data-ctx="queue" data-scope="queue" data-key="${n}" data-n="${n}"><span class="grip" data-grip>${ic("drag", 16)}</span>${cv(a.id, 40)}<button class="open norove" ${act("qplay", n)} aria-label="${esc(t("play_x", title))}"><b>${esc(title)}</b><span>${skip ? t("queue_no_copy") : esc(a.a)}</span></button><span class="num">${mmss(d)}</span>${ib("x", t("remove_x", title), "qremove", n, { kind: "plain small", size: 15 })}</div>`; };
   const secs = c.d - S.pos + S.queue.reduce((n, q) => n + songOf(q).d, 0);
-  const titleRow = `<div class="qtitle"><h2>${t("queue")}</h2><span class="num">${count("songs", S.queue.length)} · ${t("minutes", Math.round(secs / 60))}</span>${ib("more", t("queue_menu"), "fly", "menu-cola", { kind: "plain small", size: 16, more: `aria-haspopup="menu"` })}${dock ? ib("x", t("queue_hide"), "dock", undefined, { kind: "plain small", size: 16 }) : ""}</div><div class="qtools"><button class="pick" ${act("dialog", "calidad-cola")} aria-haspopup="dialog"><span>${t("cr_queue_x", lower(t("cr_" + (S.queueMode?.mode || "settings"))))}</span>${ic("down", 14)}</button>${S.queue.length ? btn(t("queue_clear"), "qclear", undefined, { kind: "text small" }) : ""}</div>`;
+  const titleRow = `<div class="qtitle"><span class="num">${count("songs", S.queue.length)} · ${t("minutes", Math.round(secs / 60))}</span>${ib("more", t("queue_menu"), "fly", "menu-cola", { kind: "plain small", size: 16, more: `aria-haspopup="menu"` })}</div><div class="qtools"><button class="pick" ${act("dialog", "calidad-cola")} aria-haspopup="dialog"><span>${t("cr_queue_x", lower(t("cr_" + (S.queueMode?.mode || "settings"))))}</span>${ic("down", 14)}</button>${S.queue.length ? btn(t("queue_clear"), "qclear", undefined, { kind: "text small" }) : ""}</div>`;
   return `<div class="queue">${titleRow}<div class="scroll" data-scroll="queue"><h3 class="glab">${t("queue_now")}</h3><div class="qrow now" data-ctx="now"><span class="grip">${ic("wave", 16)}</span>${cv(c.a.id, 40)}<span class="open"><b>${esc(c.t)}</b><span>${esc(c.a.a)}</span></span><span class="num">${mmss(c.d)}</span><i class="gap"></i></div>
 <div data-rove="y" data-reorder="queue"><h3 class="glab">${t("queue_yours")}</h3>${mine ? S.queue.slice(0, mine).map(line).join("") : `<p class="hint">${t("queue_yours_none")}</p>`}<h3 class="glab" data-divider>${t("queue_from", esc(originOf()[0]))}</h3>${S.queue.length > mine ? S.queue.slice(mine).map((q, k) => line(q, k + mine)).join("") : `<p class="hint">${t("queue_none")}</p>`}</div></div></div>`;
 }

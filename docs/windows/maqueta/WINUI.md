@@ -109,9 +109,7 @@ Lo que está alrededor de la ventana en `#bandeja`, `#miniatura`, `#panel-multim
 - La barra de desplazamiento es la de Windows.
 - En la maqueta, `Ctrl + 1` a `4` puede tomarlos el navegador. En la app funcionan.
 
-## Diseño «Escritorio» (propuesta, para comparar)
-
-Solo lo que agrega. Está en `codigo/escritorio.js` y `estilos/escritorio.css`, y se ve con Diseño: Escritorio en la barra de la maqueta.
+## Ventana de escritorio (D-287)
 
 | En la maqueta | En WinUI 3 |
 |---|---|

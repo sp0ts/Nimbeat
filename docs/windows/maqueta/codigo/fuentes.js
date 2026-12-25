@@ -17,15 +17,14 @@ function sourceState(s) {
   return ["ok", { dropbox: t("synced_min", 5), smb: t("updated_today", "09:12"), pc: t("watching"), tidal: t("synced_min", 12), jellyfin: t("server_ok") }[s.kind] || t("synced_min", 1), 0];
 }
 
-PAGES.fuentes = { tab: "tu", html: () => {
+PAGES.fuentes = () => {
   const list = [...S.sources].sort((a, b) => sourceState(b)[2] - sourceState(a)[2]);
-  if (S.demo === "empty" || !list.length) return you("fuentes", t("sources"), t("src_none_yet"), emptyLibrary());
-  const scan = S.demo === "loading" ? "nas" : "";
-  return you("fuentes", t("sources"), t("src_counts", total(), sharedCount()), `${S.demo === "error" ? dropboxBanner() + nasBanner() : ""}${scan ? banner("neutral", "refresh", t("status_updating", "NAS", 62), t("reading_n", 801, 1292)) : ""}
-<div class="card srccloud">${cloud("full", { names: true, scan })}<p>${t("overlap_note")}</p></div>
-<div class="group">${list.map(s => { const [k, text] = sourceState(s); return rowGo(`${esc(s.name)} <span class="num soft">${num(s.n)}</span>`, `<i class="st ${k}"></i>${text}`, "go", "fuente", { more: `data-id="${s.id}" data-ctx="source"`, lead: `<span class="ico" style="color:${srcColor(s.id)}">${ic(KINDS[s.kind].icon)}</span>`, right: `<span class="hint">${kindGroup(s.kind)}</span>` }); }).join("")}</div>`,
-  ib("refresh", t("update_all"), "note", "updating_all") + addSource());
-} };
+  if (S.demo === "empty" || !list.length) return titled(t("sources"), t("src_none_yet"), emptyLibrary());
+  const scan = S.demo === "loading" ? "nas" : "", place = room() >= 800;
+  return titled(t("sources"), t("src_counts", total(), sharedCount()), `${S.demo === "error" ? dropboxBanner() + nasBanner() : ""}<div class="card srccloud">${cloud("full", { names: true, scan })}<div class="tx"><b class="num">${count("songs", total())}</b><p>${t("overlap_note")}</p>${scan ? `<span class="scanline"><b>${t("status_updating", "NAS", 62)}</b><span class="num">${t("reading_n", 801, 1292)}</span><span class="load"><i style="width:62%"></i></span></span>` : ""}</div></div>
+<div class="dt k-src${place ? "" : " noplace"}" role="group" aria-label="${esc(t("sources"))}"><div class="dth"><span class="d1"></span><span>${t("ui_col_source")}</span><span>${t("ui_col_kind")}</span>${place ? `<span>${t("location")}</span>` : ""}<span class="nr">${t("songs")}</span><span>${t("ui_col_state")}</span><span></span></div>${list.map(s => { const [k, text] = sourceState(s); return `<button class="dr" ${act("go", "fuente", `data-id="${s.id}" data-ctx="source"`)}><span class="d1" style="color:${srcColor(s.id)}">${ic(KINDS[s.kind].icon, 18)}</span><b class="cut">${esc(s.name)}</b><span class="dc cut">${kindGroup(s.kind)}</span>${place ? `<span class="dc mono cut">${esc(s.at)}</span>` : ""}<span class="dc num nr">${num(s.n)}</span><span class="dc st1"><i class="st ${k}"></i><span class="cut">${text}</span></span>${ic("chev", 14)}</button>`; }).join("")}</div>`,
+  btn(t("ui_update"), "note", "updating_all", { kind: "sec small", icon: "refresh" }) + btn(t("add_source"), "dialog", "agregar-fuente", { icon: "plus", kind: "small" }));
+};
 
 const kindButton = k => { const off = k === "tidal" && S.nokeys; return `<button class="kind" ${act("dialog", DIALOG_OF[k])}${off ? " disabled" : ""}><span class="ico">${ic(KINDS[k].icon)}</span><span class="tx"><b>${kindName(k)}</b><span>${t(off ? "tidal_no_keys" : KINDS[k].note)}</span></span></button>`; };
 DIALOG["agregar-fuente"] = () => ({ wide: true, big: true, title: t("add_source"), body: `<p>${t("add_intro")}</p>${[["this_pc", ["pc"]], ["kind_cloud_l", ["dropbox", "tidal"]], ["kind_servers", ["subsonic", "jellyfin", "plex"]], ["kind_networks", ["smb", "sftp", "ftp", "webdav"]]].map(([label, kinds]) => `<h3 class="glab">${t(label)}</h3><div class="kinds">${kinds.map(kindButton).join("")}</div>`).join("")}`, ok: null, cancel: t("cancel") });
@@ -35,15 +34,15 @@ DIALOG["elegir-servidor"] = () => ({ title: t("server_pick"), body: `<div class=
 
 // ---------------------------------------------------------------- una fuente
 
-PAGES.fuente = { tab: "tu", html: ({ id }) => {
+PAGES.fuente = ({ id }) => {
   const s = src(id) || S.sources[0], [k, state] = sourceState(s), tidal = s.kind === "tidal", server = ["subsonic", "jellyfin", "plex"].includes(s.kind), files = !tidal && !server;
   const top = `<div class="card srchead"><span class="ico big" style="color:${srcColor(s.id)}">${ic(KINDS[s.kind].icon, 26)}</span><div class="tx"><b class="num">${count("songs", s.n)}</b><span><i class="st ${k}"></i>${state}</span></div>${btn(t("update_now"), "update", s.id, { kind: "sec small", icon: "refresh" })}${s.kind === "pc" || tidal || s.kind === "dropbox" ? "" : btn(t("test"), "test", s.id, { kind: "sec small" })}</div>`;
   const problem = offline(id) ? nasBanner() : signedOut(id) ? dropboxBanner() : tidal && S.demo === "error" ? banner("warn", "info", t("ts_not_synced", TIDAL_ISSUES.length), t("ts_incomplete"), link(t("ts_show_list"), "dialog", "tidal-no-sincronizado")) : "";
   const pickOf = (title, sub, key, info) => row(title, sub, picker(title, t(`src_${key}_${s[key]}`), "elegir-fuente", `data-p='${JSON.stringify({ key, id: s.id })}'`), { info });
   const body = tidal ? group("", [rowPick(t("tq_title"), t("tq_note"), "tquality", { info: "tq_body" }), rowGo(t("tw_title"), t("tw_note"), "dialog", "que-entra"), rowPick(t("tf_title"), t("tf_note"), "tfollow", { info: "tf_body" }), rowPick(t("to_title"), t("to_note"), "townd", { info: "to_body" })]) + group("", [rowGo(t("t2_title"), t("t2_note"), "dialog", "dos-direcciones"), rowGo(t("ts_offline"), t("ts_offline_note"), "info", "ts_offline_body"), rowGo(t("account"), t(S.tidalcode ? "account_code" : "account_note"), "dialog", "cuenta-tidal", { icon: "user" })]) + `<p class="foot">${t("tidal_unofficial")}</p>`
     : group("", [rowGo(t("name"), esc(s.name), "dialog", "nombre-fuente", { more: `data-id="${s.id}"` }), files ? pickOf(t("organize"), t("organize_note"), "organize", "organize_body") : "", files ? pickOf(t("covers"), t("covers_note"), "cover", "covers_body") : "", rowGo(t(server ? "address" : s.kind === "dropbox" || s.kind === "pc" ? "folder" : "location"), `<span class="mono">${esc(s.at)}</span>`, "dialog", s.kind === "pc" || s.kind === "dropbox" ? "elegir-carpeta" : "ubicacion", { more: `data-id="${s.id}"` }), s.kind === "pc" || s.kind === "dropbox" ? "" : rowGo(t("change_login"), t("signed_as", esc(s.user || "ana")), "dialog", DIALOG_OF[s.kind], { more: `data-id="${s.id}"` }), s.kind === "sftp" ? row(t("fingerprint"), `<span class="mono">SHA256:u7Vq…R2kE</span>`, `<span class="tag ok">${t("trusted")}</span>`) : ""]) + (server ? `<p class="foot">${t("server_note")}</p>` : `<p class="foot">${t("options_note")}</p>`);
-  return you("fuentes", esc(s.name), [...new Set([kindName(s.kind), kindGroup(s.kind)])].join(" · "), problem + top + body + group("", [rowGo(t("remove_source", esc(s.name)), t("remove_source_note"), "dialog", "quitar-fuente", { danger: true, icon: "trash", more: `data-id="${s.id}"` })]), "", ["fuentes", t("sources")]);
-} };
+  return titled(esc(s.name), [...new Set([kindName(s.kind), kindGroup(s.kind)])].join(" · "), problem + top + body + group("", [rowGo(t("remove_source", esc(s.name)), t("remove_source_note"), "dialog", "quitar-fuente", { danger: true, icon: "trash", more: `data-id="${s.id}"` })]), "", ["fuentes", t("sources")]);
+};
 FLY["elegir-fuente"] = ({ key, id }) => ({ items: { organize: ["tags", "folders"], cover: ["folder", "embedded"] }[key].map(v => ({ t: t(`src_${key}_${v}`), sub: t(`src_${key}_${v}_note`), a: "setsource", v, more: `data-k="${key}" data-id="${id}"`, on: src(id)[key] === v })) });
 
 DIALOG["quitar-fuente"] = ({ id }) => ({ title: t("remove_ask", esc(src(id).name)), body: `<p>${t("remove_body", esc(src(id).name))}</p>`, ok: [t("remove"), "removesource", id], danger: true });

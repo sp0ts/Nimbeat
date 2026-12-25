@@ -3,21 +3,22 @@
 //   node docs/windows/maqueta/pruebas/probar.js                      todo
 //   node docs/windows/maqueta/pruebas/probar.js --capturas carpeta   además guarda una captura de cada pantalla
 //   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --rapido (solo 1180 × 780)   --parte=1/3
-//             --diseno=escritorio (la otra composición; sin esto, el diseño actual)
 //
 // Falla si hay errores de consola, desbordes, texto cortado sin puntos suspensivos, textos fuera de la tabla o en el otro
 // idioma, contraste menor que AA (4,5:1, o 3:1 en letra grande), controles sin nombre o que el teclado no alcanza, íconos
 // fuera del centro, piezas pegadas, columnas corridas, paneles cortados a mitad de una línea o con contenido escondido sin
-// avisar, y contenido que asoma alrededor del minirreproductor. El contraste se mide en todo el texto que se ve, también al
+// avisar, y partes del marco que no calzan entre sí. El contraste se mide en todo el texto que se ve, también al
 // desplazarse: un texto que no se pudo medir es una falla.
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
 
 const arg = k => { const a = process.argv.slice(2), i = a.findIndex(x => x === "--" + k || x.startsWith(`--${k}=`)); return i < 0 ? null : a[i].includes("=") ? a[i].split("=")[1] : a[i + 1] && !a[i + 1].startsWith("--") ? a[i + 1] : true; };
-const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null, QUICK = !!arg("rapido"), USE = !!arg("uso"), DESK = arg("diseno") === "escritorio";
+const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null, QUICK = !!arg("rapido"), USE = !!arg("uso");
 const URL = "file://" + path.resolve(__dirname, "../index.html");
 const PART = arg("parte") ? arg("parte").split("/").map(Number) : [1, 1];
 const SIZES = QUICK ? [["normal", 1180, 780]] : [["normal", 1180, 780], ["grande", 1600, 900], ["min", 820, 580]];
+/** Los nombres del `#` de la ronda anterior: se conservan todos. */
+const NAMES = `abrir-archivo abrir-con actualizar-enlace agregados agregar-a-playlist agregar-canciones agregar-fuente ajustes-acerca ajustes-almacenamiento ajustes-apariencia ajustes-avanzado ajustes-biblioteca ajustes-letras ajustes-reproduccion ajustes-windows album albumes-lista albumes archivos-asociados artista artistas-cuadricula artistas asistente-apariencia asistente-bienvenida asistente-fuentes asistente-perfil asistente-repetir asistente-resumen asistente-retomar asistente-saltar asistente-sonido-bluetooth asistente-sonido atajos autoeq avanzado-esencial ayuda-dac bandeja borrar-historial borrar-playlist buscador-recientes buscador buscar-ajustes buscar-resultados buscar-sin-resultados buscar-tidal buscar-todo buscar calidad-cola calidad-tidal canciones-comoda canciones carpeta carpetas catalogo cerrada clave-fanart cola-lateral cola columnas conectar-carpeta conectar-dropbox-espera conectar-dropbox conectar-error-clave conectar-error-servidor conectar-falta-dato conectar-ftp conectar-jellyfin conectar-navidrome conectar-plex-elegir conectar-plex conectar-sftp conectar-sin-cifrar conectar-smb conectar-tidal-codigo conectar-tidal-sin-webview conectar-tidal-web conectar-tidal conectar-webdav convertir copias-album cuenta-tidal dac descargar descargas diagnostico dos-direcciones ecualizador-parametrico ecualizador-satura ecualizador elegir-carpeta elegir-copia elegir-opcion elegir-servidor fijar-copia filtrar filtro-activo fuente-dropbox fuente-ftp fuente-jellyfin fuente-navidrome fuente-pc fuente-plex fuente-sftp fuente-smb fuente-tidal fuente-webdav fuentes guardar-preset historial huella-cambiada huella-servidor imagen-artista imagenes-artistas importada importando importar-dropbox importar-enlace importar-mal-enlace importar informacion inicio-sin-cola inicio-terminar inicio letra-buscar letra-desfase letra-editar letra-opciones letra-sincronizar letras-guardadas letras-no-hay letras-sin-tiempos letras licencias mas-opciones me-gusta menu-album menu-archivo menu-ayuda menu-cancion menu-cola menu-reproduccion menu-ver miniatura mqa nada-coincide nada-sonando nombre-fuente nombre-salida olvidar-salida ordenar-canciones ordenar panel-cerrado panel-letra panel-multimedia panel-ruta perfil playlist-editar playlist-lectura playlist-nueva playlist-parcial playlist-vacia playlist playlists que-entra quitar-fuente redescubrir regla-copias reproduciendo revisar-coincidencias ruta-bluetooth ruta-compartida ruta-dsd ruta-procesada ruta salida-altavoces salida-bluetooth salida-dlna salida-guardada salidas seleccion-albumes seleccion soltar-archivos sonido-mini sonido tidal-album tidal-artista tidal-mix tidal-no-sincronizado tidal-sin-claves tu ubicacion version-nueva vincular`.split(" ");
 const problems = [], seen = new Set();
 let checks = 0, shown = 0, measured = 0;
 const fail = (where, what) => { const key = where.split(" ")[0] + what; if (!seen.has(key)) { seen.add(key); problems.push(`${where}: ${what}`); } };
@@ -26,7 +27,7 @@ const fail = (where, what) => { const key = where.split(" ")[0] + what; if (!see
 function inspect(mode) {
   const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), out = [], frame = root.getBoundingClientRect();
   const short = e => { const c = [...e.classList].slice(0, 2).join("."); return e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (c ? "." + c : "") + " «" + (e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 44) + "»"; };
-  const covered = e => { const r = e.getBoundingClientRect(); return S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock"); };
+  const covered = e => { const r = e.getBoundingClientRect(); return S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#dock"); };
   const visible = e => e.checkVisibility({ opacityProperty: false, visibilityProperty: true }) && !covered(e) && !e.closest(".vh,.sprite");
   // Desbordes y texto cortado. En el idioma de prueba no: los ⟦ ⟧ ocupan lugar.
   for (const e of mode === "zz" ? [] : root.querySelectorAll("*")) {
@@ -39,7 +40,7 @@ function inspect(mode) {
     if (own && st.overflowX === "visible" && e.scrollWidth > e.clientWidth + 1 && st.display !== "inline" && e.clientWidth) out.push("texto fuera de su caja: " + short(e));
     if (own || e.matches("button,input")) {
       if (r.width && (r.right > frame.right + 1 || r.left < frame.left - 1) && !e.closest("#ghost")) out.push("fuera de la ventana: " + short(e));
-      const box = e.closest(".flyout,.dlg,.card,.group,.tabs,.pane,.dock,.mini,.wzmain,.osmenu,.strip,.side,.srow,.btn,.pick");
+    const box = e.closest(".flyout,.dlg,.card,.group,.tabs,.pane,.dock,.mini,.wzmain,.osmenu,.strip,.side,.srow,.btn,.pick");
       if (box && box !== e) { const b = box.getBoundingClientRect(); if (r.width && (r.right > b.right + 1.5 || r.left < b.left - 1.5) && !e.matches(".yl,.pt") && !e.closest(".eqlab")) out.push(`se sale de ${short(box).split(" ")[0]}: ` + short(e)); }
     }
   }
@@ -84,14 +85,11 @@ function inspect(mode) {
     const room = holder.matches(".flyout") ? holder.matches(".up") ? h.top - frame.top - 52 * z : frame.bottom - h.bottom - 16 * z : holder.matches(".dlg") ? frame.height - h.height - 64 * z : holder.matches(".wzmain") ? 0 : h.bottom - last - (r.top - h.top < 0 ? 0 : 0);
     if (room / z > 95) out.push(`panel cortado con ${Math.round(room / z)} px libres: ` + short(e));
   }
-  // Alrededor del minirreproductor se ve solo el fondo.
-  const mini = DESK.on ? null : root.querySelector("#mini .mini");   // en Escritorio no flota
-  if (mini && visible(mini) && !S.player && !S.dialog && !S.fly.length && !S.dropping) {
-    const m = mini.getBoundingClientRect(), around = [];
-    for (let x = frame.left + 4; x < frame.right - 3; x += 9) around.push([x, frame.bottom - 5]);
-    for (let y = m.top + 26 * z; y < frame.bottom - 3; y += 6) around.push([frame.left + 5, y], [frame.right - 5, y]);
-    const peeks = around.map(([x, y]) => document.elementFromPoint(x, y)).find(e => e && e.closest("#main,#pane,#dock"));
-    if (peeks) out.push("asoma alrededor del minirreproductor: " + short(peeks));
+  // Las partes del marco van de borde a borde: se tocan sin huecos ni encimarse, salvo el panel que se abre sobre la página.
+  if (root.id === "win" && !S.setup && !S.player) {
+    const [title, pane, main, dock, mini] = ["#title", "#pane", "#main", "#dock", "#mini"].map(q => { const e = document.querySelector(q), r = e.getBoundingClientRect(); return r.width ? r : null; }), meets = (a, b) => Math.abs(a - b) / z < 1;
+    const right = dock && !root.classList.contains("over1") ? dock.left : frame.right;
+    for (const [ok, what] of [[meets(title.top, frame.top) && meets(title.left, frame.left) && meets(title.right, frame.right), "barra de título"], [meets(pane.left, frame.left) && meets(pane.top, title.bottom) && meets(pane.bottom, mini.top), "menú lateral"], [meets(main.left, pane.right) && meets(main.right, right) && meets(main.top, title.bottom) && meets(main.bottom, mini.top), "página"], [!dock || meets(dock.right, frame.right) && meets(dock.bottom, mini.top), "panel Sonando"], [meets(mini.bottom, frame.bottom) && meets(mini.left, frame.left) && meets(mini.right, frame.right), "reproductor"]]) if (!ok) out.push("el marco no calza: " + what);
   }
   // Un texto de la app no se corta con puntos suspensivos: solo los nombres y otros datos.
   if (mode !== "zz") {
@@ -135,7 +133,7 @@ function inspect(mode) {
 function textBoxes(first) {
   if (first) window.SEEN = new Map();
   const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), frame = document.querySelector("#frame").getBoundingClientRect(), out = [], CELL = 12;
-  const blocked = e => DESK.on && S.desk.find && !e.closest("#title") || S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock");
+  const blocked = e => S.ui.find && !e.closest("#title") || S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#dock");
   const limits = new Map();
   /** Lo que se ve de `e` después de los recortes de sus contenedores. */
   const clip = e => { if (limits.has(e)) return limits.get(e); let c = [frame.left, frame.top, frame.right, frame.bottom]; for (let p = e; p && p !== root; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === "fixed") break; if (p !== e && st.overflowX === "visible" && st.overflowY === "visible") continue; if (st.overflowX === "visible") continue; const r = p.getBoundingClientRect(); c = [Math.max(c[0], r.left), Math.max(c[1], r.top), Math.min(c[2], r.right), Math.min(c[3], r.bottom)]; } limits.set(e, c); return c; };
@@ -145,15 +143,15 @@ function textBoxes(first) {
     let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
     const rim = e.matches(".mqa") ? 1.5 : 0;   // el borde del sello no es su fondo
     rects.forEach((r, n) => {
-      const id = key + "|" + n, was = SEEN.get(node) || SEEN.set(node, new Set()).get(node);
+    const id = key + "|" + n, was = SEEN.get(node) || SEEN.set(node, new Set()).get(node);
       if (r.bottom < c[1] || r.top > c[3] || was.has(id)) return;
-      const x0 = Math.max(r.left, c[0]), x1 = Math.min(r.right, c[2]), y0 = Math.max(r.top, c[1]), y1 = Math.min(r.bottom, c[3]);
+    const x0 = Math.max(r.left, c[0]), x1 = Math.min(r.right, c[2]), y0 = Math.max(r.top, c[1]), y1 = Math.min(r.bottom, c[3]);
       if (was.has(id) || x1 - x0 < 1 || y1 - y0 < Math.min(8, r.height * .6)) return;
-      const free = x => [.22, .5, .78].map(k => y0 + (y1 - y0) * k).every(y => { const top = document.elementsFromPoint(x, y).find(solid); return !top || e.contains(top) || top.contains(e) || e.parentElement.contains(top) && top.closest("svg,i") || svg && top.closest("svg") === svg; });
-      const cells = Math.max(1, Math.round((x1 - x0) / CELL)), w = (x1 - x0) / cells; let from = null, any = false;
+    const free = x => [.22, .5, .78].map(k => y0 + (y1 - y0) * k).every(y => { const top = document.elementsFromPoint(x, y).find(solid); return !top || e.contains(top) || top.contains(e) || e.parentElement.contains(top) && top.closest("svg,i") || svg && top.closest("svg") === svg; });
+    const cells = Math.max(1, Math.round((x1 - x0) / CELL)), w = (x1 - x0) / cells; let from = null, any = false;
       for (let i = 0; i <= cells; i++) { const ok = i < cells && free(x0 + w * (i + .5)); if (ok && from === null) from = x0 + w * i; if (!ok && from !== null) { any = true; out.push({ text: text.slice(0, 40), color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: from - frame.left, y: y0 - frame.top + rim, w: x0 + w * i - from, h: y1 - y0 - 2 * rim }); from = null; } }
       if (any) was.add(id);
-    });
+  });
   };
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
@@ -185,9 +183,8 @@ function unmeasured() {
   while (walk.nextNode()) {
     const n = walk.currentNode, e = n.parentElement;
     if (!n.data.trim() || SEEN.get(n)?.size || e.closest(".sprite,.vh,style,textarea,#ghost,#tip,[disabled],.nvlist") || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock")) continue;
-    if (S.dock && innerWidth < 1100 && e.closest("#main")) continue;   // la cola lateral tapa la página en una ventana angosta
-    if (DESK.on && (S.desk.find && !e.closest("#title") || panelOpen() && innerWidth < 1100 && e.closest("#main"))) continue;   // debajo del buscador desplegado, o del panel
+    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#dock")) continue;
+    if (S.ui.find && !e.closest("#title") || panelOpen() && innerWidth < 1100 && e.closest("#main")) continue;   // debajo del buscador desplegado, o del panel
     const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect();
     if (r.width < 2 || r.right < frame.left || r.left > frame.right) continue;
     out.push("texto sin medir: «" + n.data.trim().slice(0, 40) + "»");
@@ -203,12 +200,12 @@ async function contrastOf(lab, png, boxes) {
     const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, lum = p => .2126 * lin(p[0]) + .7152 * lin(p[1]) + .0722 * lin(p[2]);
     const out = [];
     for (const b of boxes) {
-      const m = b.color.match(/[\d.]+/g).map(Number), a = (m[3] ?? 1) * b.alpha, x = Math.max(0, Math.floor(b.x)), y = Math.max(0, Math.floor(b.y)), w = Math.min(c.width - x, Math.ceil(b.w)), h = Math.min(c.height - y, Math.ceil(b.h));
+    const m = b.color.match(/[\d.]+/g).map(Number), a = (m[3] ?? 1) * b.alpha, x = Math.max(0, Math.floor(b.x)), y = Math.max(0, Math.floor(b.y)), w = Math.min(c.width - x, Math.ceil(b.w)), h = Math.min(c.height - y, Math.ceil(b.h));
       if (w < 1 || h < 1) continue;
-      const d = g.getImageData(x, y, w, h).data, all = [];
+    const d = g.getImageData(x, y, w, h).data, all = [];
       for (let i = 0; i < d.length; i += 4 * Math.max(1, Math.floor(d.length / 4 / 260))) { const bg = [d[i], d[i + 1], d[i + 2]], fg = bg.map((v, k) => m[k] * a + v * (1 - a)), p = lum(fg), q = lum(bg); all.push((Math.max(p, q) + .05) / (Math.min(p, q) + .05)); }
       all.sort((p, q) => p - q);
-      const worst = all[Math.floor(all.length * .05)];   // se ignora el 5 % de píxeles sueltos (bordes de un ícono vecino)
+    const worst = all[Math.floor(all.length * .05)];   // se ignora el 5 % de píxeles sueltos (bordes de un ícono vecino)
       if (worst < (b.big ? 3 : 4.5) - .02) out.push(`contraste ${worst.toFixed(2)} en «${b.text}» (${b.size.toFixed(1)} px)`);
       if (b.size < 10.9) out.push(`letra muy chica, ${b.size.toFixed(1)} px: «${b.text}»`);
     }
@@ -221,7 +218,7 @@ async function openPage(browser, w, h, theme, lang, demo = "ok", profile = "audi
   page.where = "arranque";
   page.on("console", m => { if (m.type() === "error" || m.type() === "warning") fail(page.where, "consola: " + m.text().slice(0, 200)); });
   page.on("pageerror", e => fail(page.where, "error: " + e.message.slice(0, 200)));
-  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}&profile=${profile}${DESK ? "&diseno=escritorio" : ""}`);
+  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}&profile=${profile}`);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -233,9 +230,9 @@ async function readAll(page, lab) {
     const boxes = await page.evaluate(first => { const s = document.createElement("style"); s.textContent = "#stage *{pointer-events:auto!important}#stage .title,#stage .drag,#stage .snackw,#stage .moreline,#stage .moreline *,#stage .rail:empty{pointer-events:none!important}"; document.head.append(s); const out = window.textBoxes(first); s.remove(); return out; }, step === 0);
     measured += boxes.length;
     if (boxes.length) {
-      await page.evaluate(css => { const s = document.createElement("style"); s.id = "notext"; s.textContent = css; document.head.append(s); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }, HIDE);
-      const png = await page.locator("#frame").screenshot();
-      await page.evaluate(() => document.querySelector("#notext").remove());
+    await page.evaluate(css => { const s = document.createElement("style"); s.id = "notext"; s.textContent = css; document.head.append(s); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }, HIDE);
+    const png = await page.locator("#frame").screenshot();
+    await page.evaluate(() => document.querySelector("#notext").remove());
       for (const p of await contrastOf(lab, png.toString("base64"), boxes)) fail(page.where, p);
     }
     if (!await page.evaluate(first => window.scrollOn(first), step === 0)) break;
@@ -263,9 +260,9 @@ async function oneRun(browser, size, w, h, theme, lang, profile) {
     if (now !== id) fail(page.where, "abre otra pantalla: " + now);
     for (const p of await page.evaluate(inspect, lang)) fail(page.where, p);
     if (lang === "es" && theme === "light" && size === "normal") {   // el idioma de prueba, una vez por pantalla
-      await page.evaluate(([id]) => { S.lang = "zz"; show(id); }, [id]);
+    await page.evaluate(([id]) => { S.lang = "zz"; show(id); }, [id]);
       for (const p of await page.evaluate(inspect, "zz")) fail(page.where, p);
-      await page.evaluate(([id]) => { S.lang = "es"; show(id); }, [id]);
+    await page.evaluate(([id]) => { S.lang = "es"; show(id); }, [id]);
     }
     if (OUT && profile === "audiophile") { const dir = path.join(OUT, `${w}x${h}`, `${theme === "light" ? "claro" : "oscuro"}-${lang}`); fs.mkdirSync(dir, { recursive: true }); await page.locator("#frame").screenshot({ path: path.join(dir, id + (demo === "ok" ? "" : "-" + { empty: "vacio", loading: "cargando", error: "error" }[demo]) + ".png") }); }
     await readAll(page, lab);
@@ -285,27 +282,14 @@ async function use(browser) {
   const test = async (name, f) => { page.where = "uso"; n++; try { await f(); } catch (e) { fail("uso", `${name}: ${e.message.split("\n")[0]}`); } };
   const is = (a, b, what = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what} se esperaba ${JSON.stringify(b)} y salió ${JSON.stringify(a)}`); };
   const p = () => st(() => S.hist[S.at].p);
-  // Lo que cambia de lugar en el diseño Escritorio.
-  const CELL = DESK ? ".f-time" : ".c-q", HEAD = DESK ? ".dth" : ".th", CHIP = DESK ? "#mini .chip" : "#player .chip", SRC = k => DESK ? `#pane [data-a=srcnav][data-v=${k}]` : `#main .fchip[data-v=${k}]`;
+  const CELL = ".f-time", HEAD = ".dth", CHIP = "#mini .chip", SRC = k => `#pane [data-a=srcnav][data-v=${k}]`;
 
   await test("navegar y volver", async () => {
-    if (DESK) {
-      await show("inicio"); await $("#pane button:has-text('Álbumes')").click(); is(await p(), "albumes");
-      await $("#main .tile .name").first().click(); is(await p(), "album"); await $("#main .link.strong").click(); is(await p(), "artista");
-      await page.keyboard.press("Alt+ArrowLeft"); is(await p(), "album"); await $("#title [aria-label=Volver]").click(); is(await p(), "albumes"); await $("#title [aria-label=Adelante]").click(); is(await p(), "album");
-      for (const [name, id] of [["Artistas", "artistas"], ["Canciones", "canciones"], ["Carpetas", "carpetas"], ["Catálogo de Tidal", "catalogo"], ["Historial", "historial"], ["Descargas", "descargas"], ["Me gusta", "me-gusta"], ["Fuentes", "fuentes"], ["Ajustes", "tu"], ["Inicio", "inicio"]]) { await $(`#pane button:has-text('${name}')`).first().click(); is(await p(), id); is(await $("#pane [aria-current]").count(), 1, id + ", marcada en el menú:"); }
-      return;
-    }
-    await show("inicio");
-    await $("#pane button:has-text('Biblioteca')").click(); is(await p(), "albumes");
-    await $("#main .tile .name").first().click(); is(await p(), "album");
-    await $("#main .link.strong").click(); is(await p(), "artista");
-    await page.keyboard.press("Alt+ArrowLeft"); is(await p(), "album");
-    await $("#title [aria-label=Volver]").click(); is(await p(), "albumes");
-    await page.keyboard.press("Alt+ArrowRight"); is(await p(), "album");
-    await $("#pane button:has-text('Tú')").click(); is(await p(), "tu");
-    await $("#pane button:has-text('Biblioteca')").click(); is(await p(), "album", "la pestaña recuerda dónde quedó:");
-    await $("#pane button:has-text('Biblioteca')").click(); is(await p(), "albumes");
+    await show("inicio"); await $("#pane button:has-text('Álbumes')").click(); is(await p(), "albumes");
+    await $("#main .tile .name").first().click(); is(await p(), "album"); await $("#main .link.strong").click(); is(await p(), "artista");
+    await page.keyboard.press("Alt+ArrowLeft"); is(await p(), "album"); await $("#title [aria-label=Volver]").click(); is(await p(), "albumes"); await $("#title [aria-label=Adelante]").click(); is(await p(), "album");
+    await page.keyboard.press("Alt+ArrowLeft"); await page.keyboard.press("Alt+ArrowRight"); is(await p(), "album", "Alt + →:");
+    for (const [name, id] of [["Artistas", "artistas"], ["Canciones", "canciones"], ["Carpetas", "carpetas"], ["Catálogo de Tidal", "catalogo"], ["Historial", "historial"], ["Descargas", "descargas"], ["Me gusta", "me-gusta"], ["Fuentes", "fuentes"], ["Ajustes", "tu"], ["Inicio", "inicio"]]) { await $(`#pane button:has-text('${name}')`).first().click(); is(await p(), id); is(await $("#pane [aria-current]").count(), 1, id + ", marcada en el menú:"); }
   });
   await test("volver recuerda el desplazamiento", async () => {
     await show("canciones");
@@ -347,7 +331,7 @@ async function use(browser) {
   await test("espacio pausa, pero escribe en un campo", async () => {
     await show("inicio"); await page.mouse.click(700, 160);
     await page.keyboard.press("Space"); is(await st(() => S.playing), false);
-    await page.keyboard.press("Control+f"); is(await p(), DESK ? "inicio" : "buscar"); is(await st(() => document.activeElement.id), "q");
+    await page.keyboard.press("Control+f"); is(await p(), "inicio"); is(await st(() => document.activeElement.id), "q");
     await page.keyboard.type("los faros"); is(await st(() => S.search.q), "los faros"); is(await st(() => S.playing), false);
   });
   await test("buscar encuentra sin tildes y por partes", async () => {
@@ -402,14 +386,14 @@ async function use(browser) {
   });
   await test("ordenar por columna y saltar por letra", async () => {
     await show("canciones"); await $(`#main ${HEAD} button:has-text('Título')`).click(); is(await st(() => S.lib.songs), ["title", 1]);
-    if (DESK) { await $("#main [data-key='0']").focus(); await page.keyboard.press("s"); } else await $("#main .rail button:has-text('S')").click(); if (await st(() => document.querySelector("#main .scr").scrollTop) < 1000) throw new Error("no saltó");
+    await $("#main [data-key='0']").focus(); await page.keyboard.press("s"); if (await st(() => document.querySelector("#main .scr").scrollTop) < 1000) throw new Error("no saltó");
     await $(`#main ${HEAD} button:has-text('Título')`).click(); is(await st(() => S.lib.songs), ["title", -1]);
   });
   await test("cada interruptor cambia y se puede volver", async () => {
     let count = 0;
     for (const id of await st(() => FLAT.map(x => x[0]))) {
-      await show(id);
-      const total = await page.locator("#stage [role=switch]:visible").count();
+    await show(id);
+    const total = await page.locator("#stage [role=switch]:visible").count();
       for (let i = 0; i < total; i++) {
         const read = () => page.evaluate(i => { const e = [...document.querySelectorAll("#stage [role=switch]")].filter(x => x.checkVisibility())[i]; return [e?.getAttribute("aria-label"), e?.getAttribute("aria-checked")]; }, i);
         const press = () => page.evaluate(i => [...document.querySelectorAll("#stage [role=switch]")].filter(x => x.checkVisibility())[i].click(), i);
@@ -422,8 +406,8 @@ async function use(browser) {
   await test("cada lista de opciones guarda lo elegido", async () => {
     let count = 0;
     for (const id of ["ajustes-reproduccion", "ajustes-biblioteca", "ajustes-almacenamiento", "ajustes-letras", "ajustes-windows", "ajustes-avanzado", "salidas", "fuente-tidal", "fuente-smb"]) {
-      await show(id);
-      const total = await $("#main .ydetail .pick").count();
+    await show(id);
+    const total = await $("#main .ydetail .pick").count();
       for (let i = 0; i < total; i++) { const b = $("#main .ydetail .pick").nth(i), old = await b.textContent(); await b.click(); const other = page.locator("#fly [aria-checked=false]").first(), want = (await other.locator(".tx > span").textContent()).trim(); await other.click(); is((await b.textContent()).trim(), want, id + ":"); if (old.trim() === want) throw new Error("no cambió"); count++; }
     }
     console.log(`  ${count} listas de opciones probadas`);
@@ -582,52 +566,46 @@ async function use(browser) {
   await test("W1-26: la barra de la maqueta y el panel de Sonido, en ventanas angostas", async () => {
     const small = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" }); await small.goto(`${URL}?lang=es&theme=light#sonido-mini`);
     for (const [w, h] of [[1024, 700], [720, 700], [390, 800]]) {
-      await small.setViewportSize({ width: w, height: h }); await small.waitForTimeout(80);
-      const off = await small.evaluate(() => { const bar = document.querySelector("#bar").getBoundingClientRect(); return [...document.querySelectorAll("#bar button")].filter(b => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 || r.bottom > bar.bottom + 1; }).length; }); is(off, 0, w + " px, controles fuera:");
-      await small.locator("[data-tool=index]").click(); is(await small.evaluate(() => document.querySelector(".mindex").getBoundingClientRect().top >= document.querySelector("#bar").getBoundingClientRect().bottom), true, w + " px, el índice tapa la barra:"); await small.keyboard.press("Escape");
+    await small.setViewportSize({ width: w, height: h }); await small.waitForTimeout(80);
+    const off = await small.evaluate(() => { const bar = document.querySelector("#bar").getBoundingClientRect(); return [...document.querySelectorAll("#bar button")].filter(b => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1 || r.bottom > bar.bottom + 1; }).length; }); is(off, 0, w + " px, controles fuera:");
+    await small.locator("[data-tool=index]").click(); is(await small.evaluate(() => document.querySelector(".mindex").getBoundingClientRect().top >= document.querySelector("#bar").getBoundingClientRect().bottom), true, w + " px, el índice tapa la barra:"); await small.keyboard.press("Escape");
       for (const size of ["min", "normal"]) { await small.locator(`[data-tool=size][data-v=${size}]`).click(); is(await small.evaluate(() => { const f = document.querySelector("#fly .soundfly").getBoundingClientRect(), win = document.querySelector("#win").getBoundingClientRect(); return f.bottom <= win.bottom + 1 && f.top >= win.top - 1; }), true, `${w} px, ${size}: el panel se sale`); }
     }
     await small.close();
   });
-  // ---- la barra de la maqueta y el diseño Escritorio
-  await test("cambiar de diseño conserva la pantalla y no deja rastro", async () => {
-    const tab = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: "reduce" }); tab.on("pageerror", e => fail("uso", "error al cambiar de diseño: " + e.message));
-    await tab.goto(`${URL}?lang=es&theme=light&diseno=actual#album`); const look = () => tab.evaluate(() => { const w = document.querySelector("#win").cloneNode(true); w.querySelector("#mesh").innerHTML = ""; return w.className + w.innerHTML; });
-    const set = v => tab.locator(`#bar [data-tool=design][data-v=${v}]`).click(), a = await look();
-    await set("escritorio"); is(await tab.evaluate(() => [TOOL.now, location.hash, document.querySelector("#win").classList.contains("dsk")]), ["album", "#album", true]);
-    await set("actual"); is(await tab.evaluate(() => [TOOL.now, FLAT.some(x => x[0] === "columnas")]), ["album", false]); if (a !== await look()) throw new Error("al volver, la pantalla no es la misma");
-    await set("escritorio"); await tab.evaluate(() => { location.hash = "columnas"; }); await tab.waitForTimeout(120); await set("actual"); is(await tab.evaluate(() => TOOL.now), "canciones", "una pantalla que solo existe en Escritorio:"); await tab.close();
+  // ---- la ventana de escritorio
+  await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {
+    const old = NAMES.filter(x => x), now = await st(() => FLAT.map(x => x[0])); is(old.filter(x => !now.includes(x)), [], "nombres que faltan:");
+    is(await st(() => [document.querySelectorAll("#bar [data-tool=design]").length, typeof DESK, !!S.desk]), [0, "undefined", false]);
   });
-  if (DESK) {
-    await test("Escritorio: buscador en la barra de título", async () => {
-      await show("albumes"); await page.keyboard.press("Control+f"); is(await st(() => S.desk.find), true); await page.keyboard.type("faros"); if (!(await $(".finder").textContent()).includes("Mapa de niebla")) throw new Error("no muestra resultados");
-      await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); is(await p(), "album"); is(await st(() => S.desk.find), false);
-      await page.keyboard.press("Control+f"); await page.keyboard.press("Escape"); is(await st(() => S.desk.find), false); await page.keyboard.press("Control+f"); is(await st(() => S.desk.find), true, "se abre otra vez:"); await page.keyboard.press("Enter"); is(await p(), "buscar");
-      await show("inicio"); await $("#q").click(); is(await $(".finder .fi").count(), 4, "recientes:"); await page.keyboard.type("bocanada"); await page.keyboard.press("Enter"); is(await p(), "buscar"); is(await st(() => S.search.recent[0]), "bocanada");
-      await show("inicio"); await $("#q").click(); await page.mouse.click(500, 400); is(await st(() => S.desk.find), false, "clic afuera:");
-    });
-    await test("Escritorio: columnas", async () => {
-      await st(() => { TOOL.size = "llenar"; }); await show("panel-cerrado"); const heads = () => page.locator("#main .dth [data-colkey]").evaluateAll(x => x.map(e => e.dataset.colkey)); is(await heads(), ["title", "artist", "album", "quality", "time"]);
-      const grip = await $("#main .colsize[data-col=album]").boundingBox(), wide = () => st(() => document.querySelector("#main .dth [data-colkey=album]").closest(".dc").offsetWidth), a = await wide();
-      await page.mouse.move(grip.x + 5, grip.y + 8); await page.mouse.down(); await page.mouse.move(grip.x - 45, grip.y + 8, { steps: 5 }); await page.mouse.up(); if (Math.abs(await wide() - a - 50) > 2) throw new Error("no cambió el ancho: " + a + " → " + await wide());
-      await $("#main [data-colkey=album]").focus(); await page.keyboard.press("Shift+ArrowLeft"); if (Math.abs(await wide() - a - 38) > 2) throw new Error("con el teclado no cambió");
-      await $("#main .dth").click({ button: "right", position: { x: 80, y: 10 } }); await page.locator("#fly .check:has-text('Calidad')").click(); await page.locator("#fly .check:has-text('Año')").click(); await page.keyboard.press("Escape"); is(await heads(), ["title", "artist", "album", "year", "time"]);
-      await $("#main [data-colkey=year]").click(); is(await st(() => { const y = LISTS.canciones.songs.map(s => album(s[0]).y); return y.every((v, i) => !i || y[i - 1] <= v); }), true, "ordenar por año:");
-    });
-    await test("Escritorio: menús, panel y vistas", async () => {
-      await show("inicio"); await page.keyboard.press("F10"); is(await st(() => S.fly[0].k), "menu-archivo"); await page.keyboard.press("ArrowRight"); is(await st(() => S.fly[0].k), "menu-reproduccion"); const ver = await $("#title [data-v=menu-ver]").boundingBox(); await page.mouse.move(ver.x + 10, ver.y + 10); is(await st(() => S.fly[0].k), "menu-ver", "al pasar el mouse:");
-      await page.locator("#fly button:has-text('Filas compactas')").click(); is(await st(() => [S.desk.dense, S.fly.length]), [false, 0]); await page.keyboard.press("Control+j"); is(await $("#dock .dside").count(), 0); await page.keyboard.press("Control+j"); await $("#dock [role=tab]:has-text('Ruta')").click(); is(await $("#dock .steps li").count(), 6);
-      await $("#mini .route").click(); is(await st(() => S.desk.tab), "ruta"); await page.keyboard.press("Control+b"); is(await st(() => document.querySelector("#pane").offsetWidth), 52); await page.keyboard.press("Control+2"); await $("#main [data-a=view][data-v=list]").click(); is(await $("#main .k-albs .dr").count(), await st(() => sortedAlbums().length));
-      await page.keyboard.press("Control+3"); await $("#main .alist .dir").nth(3).click(); is(await $("#main .alist [aria-current]").count(), 1); await page.keyboard.press("l"); is(await p(), "artista");
-      await page.keyboard.press("Control+p"); is(await $("#mini .pp").isEnabled(), true); await $("#mini .pp").click(); is(await st(() => [S.playing, S.player]), [false, "reproduciendo"], "el reproductor de abajo sigue activo:");
-    });
-  }
+  await test("buscador en la barra de título", async () => {
+    await show("albumes"); await page.keyboard.press("Control+f"); is(await st(() => S.ui.find), true); await page.keyboard.type("faros"); if (!(await $(".finder").textContent()).includes("Mapa de niebla")) throw new Error("no muestra resultados");
+    await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); is(await p(), "album"); is(await st(() => S.ui.find), false);
+    await page.keyboard.press("Control+f"); await page.keyboard.press("Escape"); is(await st(() => S.ui.find), false); await page.keyboard.press("Control+f"); is(await st(() => S.ui.find), true, "se abre otra vez:"); await page.keyboard.press("Enter"); is(await p(), "buscar");
+    await show("inicio"); await $("#q").click(); is(await $(".finder .fi").count(), 4, "recientes:"); await page.keyboard.type("bocanada"); await page.keyboard.press("Enter"); is(await p(), "buscar"); is(await st(() => S.search.recent[0]), "bocanada");
+    await show("inicio"); await $("#q").click(); await page.mouse.click(500, 400); is(await st(() => S.ui.find), false, "clic afuera:");
+  });
+  await test("columnas", async () => {
+    await st(() => { TOOL.size = "llenar"; }); await show("panel-cerrado"); const heads = () => page.locator("#main .dth [data-colkey]").evaluateAll(x => x.map(e => e.dataset.colkey)); is(await heads(), ["title", "artist", "album", "quality", "time"]);
+    const grip = await $("#main .colsize[data-col=album]").boundingBox(), wide = () => st(() => document.querySelector("#main .dth [data-colkey=album]").closest(".dc").offsetWidth), a = await wide();
+    await page.mouse.move(grip.x + 5, grip.y + 8); await page.mouse.down(); await page.mouse.move(grip.x - 45, grip.y + 8, { steps: 5 }); await page.mouse.up(); if (Math.abs(await wide() - a - 50) > 2) throw new Error("no cambió el ancho: " + a + " → " + await wide());
+    await $("#main [data-colkey=album]").focus(); await page.keyboard.press("Shift+ArrowLeft"); if (Math.abs(await wide() - a - 38) > 2) throw new Error("con el teclado no cambió");
+    await $("#main .dth").click({ button: "right", position: { x: 80, y: 10 } }); await page.locator("#fly .check:has-text('Calidad')").click(); await page.locator("#fly .check:has-text('Año')").click(); await page.keyboard.press("Escape"); is(await heads(), ["title", "artist", "album", "year", "time"]);
+    await $("#main [data-colkey=year]").click(); is(await st(() => { const y = LISTS.canciones.songs.map(s => album(s[0]).y); return y.every((v, i) => !i || y[i - 1] <= v); }), true, "ordenar por año:");
+  });
+  await test("menús, panel y vistas", async () => {
+    await show("inicio"); await page.keyboard.press("F10"); is(await st(() => S.fly[0].k), "menu-archivo"); await page.keyboard.press("ArrowRight"); is(await st(() => S.fly[0].k), "menu-reproduccion"); const ver = await $("#title [data-v=menu-ver]").boundingBox(); await page.mouse.move(ver.x + 10, ver.y + 10); is(await st(() => S.fly[0].k), "menu-ver", "al pasar el mouse:");
+    await page.locator("#fly button:has-text('Filas compactas')").click(); is(await st(() => [S.ui.dense, S.fly.length]), [false, 0]); await page.keyboard.press("Control+j"); is(await $("#dock .dside").count(), 0); await page.keyboard.press("Control+j"); await $("#dock [role=tab]:has-text('Ruta')").click(); is(await $("#dock .steps li").count(), 6);
+    await $("#mini .route").click(); is(await st(() => S.ui.tab), "ruta"); await page.keyboard.press("Control+b"); is(await st(() => document.querySelector("#pane").offsetWidth), 52); await page.keyboard.press("Control+2"); await $("#main [data-a=view][data-v=list]").click(); is(await $("#main .k-albs .dr").count(), await st(() => sortedAlbums().length));
+    await page.keyboard.press("Control+3"); await $("#main .alist .dir").nth(3).click(); is(await $("#main .alist [aria-current]").count(), 1); await page.keyboard.press("l"); is(await p(), "artista");
+    await page.keyboard.press("Control+p"); is(await $("#mini .pp").isEnabled(), true); await $("#mini .pp").click(); is(await st(() => [S.playing, S.player]), [false, "reproduciendo"], "el reproductor de abajo sigue activo:");
+  });
   await test("ningún botón muerto", async () => {
     let count = 0; const dead = [], free = await st(() => FLAT.map(x => x[0]));
     for (const id of free) {
-      await show(id);
+    await show(id);
       // Cada botón distinto se prueba una vez, en la primera pantalla donde aparece.
-      const list = await page.evaluate(() => { window.DONE = window.DONE || new Set(); window.BTN = () => [...document.querySelectorAll("#stage button:not(:disabled)")].filter(b => b.checkVisibility() && !b.closest("[inert],.rail,.pt")); return window.BTN().map((b, i) => { const key = [b.dataset.a, b.dataset.v, b.dataset.k, b.dataset.id].join("|"); if (window.DONE.has(key)) return -1; window.DONE.add(key); return i; }).filter(i => i >= 0); });
+    const list = await page.evaluate(() => { window.DONE = window.DONE || new Set(); window.BTN = () => [...document.querySelectorAll("#stage button:not(:disabled)")].filter(b => b.checkVisibility() && !b.closest("[inert],.rail,.pt")); return window.BTN().map((b, i) => { const key = [b.dataset.a, b.dataset.v, b.dataset.k, b.dataset.id].join("|"); if (window.DONE.has(key)) return -1; window.DONE.add(key); return i; }).filter(i => i >= 0); });
       for (const i of list) {
         await show(id);
         const r = await page.evaluate(i => {

@@ -71,6 +71,7 @@ FLY.elegir = ({ key, of }) => ({ label: t("options"), items: CHOICES[key].map(v 
 FLY.ordenar = ({ key }) => ({ label: t("sort_by"), items: [{ head: t("sort_by") }, ...SORTS[key].map(v => ({ t: t("sort_" + v), a: "sort", v, more: `data-k="${key}"`, on: sortNow(key) === v })), ...(key === "songs" ? [{ sep: true }, { icon: S.lib.songs[1] > 0 ? "up" : "down", t: t("sort_invert"), a: "sort", v: S.lib.songs[0], more: `data-k="songs"` }] : [])] });
 FLY["menu-cola"] = () => ({ label: t("queue_menu"), items: [{ icon: "copies", t: t("cr_queue_quality"), sub: t("cr_" + (S.queueMode?.mode || "settings")), a: "dialog", v: "calidad-cola" }, { icon: "x", t: t("queue_clear_next"), a: "qclear", off: !S.queue.length }] });
 FLY.filtrar = () => ({ w: 300, cls: "filterfly", label: t("filter"), html: `<h2>${t("filter")}</h2><h3 class="glab">${t("quality")}</h3><div class="chips wrap" role="radiogroup" aria-label="${esc(t("quality"))}">${["all", "hires", "dsd", "cd"].map(q => `<button class="fchip" role="radio" aria-checked="${S.lib.q === q}" aria-pressed="${S.lib.q === q}" ${act("setq", q)}>${t("q_" + q)}</button>`).join("")}</div><div class="srow sw" ${act("rowtoggle")}>${rowText(t("offline_only"), t("offline_only_note"))}${toggle(S.lib.offline, "setoffline", undefined, t("offline_only"))}</div>${btn(t("show_all"), "clearfilters", undefined, { kind: "sec small", more: filterCount() ? "" : "disabled" })}` });
+FLY.columnas = () => ({ w: 236, cls: "colfly", label: t("ui_cols"), html: `<p class="mhead">${t("ui_cols")}</p>${Object.keys(COLS).filter(k => k !== "when").map(k => `<button class="check" role="checkbox" aria-checked="${S.ui.cols.includes(k)}" ${act("col", k)}><i>${ic("check", 11)}</i>${t(COLS[k].h)}</button>`).join("")}<p class="hint">${t("ui_cols_note")}</p>${btn(t("ui_cols_reset"), "colreset", undefined, { kind: "sec small", more: S.ui.cols.join() === USUAL_COLS.join() && !Object.keys(S.ui.widths).length ? "disabled" : "" })}` });
 FLY.modos = ({ play, v }) => ({ label: t("more_play"), items: [{ head: t("more_play") }, ...["quality", "save", "pc", "pconly"].map(m => ({ icon: { quality: "star", save: "cloud", pc: "pc", pconly: "lock" }[m], t: t("mode_" + m), sub: t("mode_" + m + "_note"), a: "playmode", v, more: `data-m="${m}" data-play="${play}"` }))] });
 
 /** Las canciones del menú abierto: la de la fila o todas las elegidas. */
@@ -94,6 +95,27 @@ FLY["menu-salida"] = ({ id }) => ({ label: outName(output(id)), items: [{ icon: 
 FLY["menu-fuente"] = ({ id }) => ({ label: src(id).name, items: [{ icon: "lib", t: t("see_in_library"), a: "filter", v: id }, { icon: "refresh", t: t("update_now"), a: "update", v: id }, { icon: "sliders", t: t("options"), a: "go", v: "fuente", more: `data-id="${id}"` }, { sep: true }, { icon: "trash", t: t("remove"), a: "dialog", v: "quitar-fuente", more: `data-id="${id}"`, danger: true }] });
 FLY["menu-preset"] = ({ id }) => ({ label: id, items: [{ icon: "check", t: t("apply"), a: "preset", v: id }, { icon: "trash", t: t("delete"), a: "presetdelete", v: id, danger: true, off: !(S.set.presets || []).some(p => p[0] === id) }] });
 FLY.info = ({ key }) => ({ w: 320, cls: "tipfly", label: t("info"), html: `<p>${t(key)}</p>${btn(t("got_it"), "closefly", undefined, { kind: "sec small" })}` });
+
+// ---------------------------------------------------------------- Archivo, Reproducción, Ver y Ayuda
+
+const MENUS = ["archivo", "reproduccion", "ver", "ayuda"];
+const MENU_DO = {
+  pp: () => ACT.pp(), next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => ACT.repeat(), up: () => bumpVolume(5), down: () => bumpVolume(-5), mute: () => ACT.mute(), open: () => ACT.openfile(), quit: () => ACT.quit(),
+  slim: () => { S.ui.slim = !slim(); }, status: () => { S.ui.status = !S.ui.status; }, full: () => { S.player = S.player ? null : cur() ? "reproduciendo" : "nada-sonando"; },
+};
+const item = (icon, label, v, keys = "", more = {}) => ({ icon, t: t(label), a: "menudo", v, keys, ...more });
+const ctrl = k => `Ctrl + ${k}`;
+FLY["menu-archivo"] = () => ({ label: t("menu_archivo"), items: [item("folder", "st_open", "open", ctrl("O")), { icon: "cloud", t: t("add_source"), a: "dialog", v: "agregar-fuente" }, { icon: "refresh", t: t("ui_update_all"), a: "note", v: "updating_all" }, { sep: true },
+  { icon: "plus", t: t("new_playlist"), a: "dialog", v: "playlist-nueva", keys: ctrl("N") }, { icon: "link", t: t("imp_title"), a: "dialog", v: "importar" }, { sep: true }, { icon: "gear", t: t("settings"), a: "go", v: "tu", keys: ctrl(",") }, item("x", "ui_quit", "quit")] });
+FLY["menu-reproduccion"] = () => { const off = !cur(); return { label: t("menu_reproduccion"), items: [item(S.playing && !off ? "pause" : "play", S.playing && !off ? "pause" : "play", "pp", t("key_space")), item("next", "next", "next", ctrl("→"), { off }), item("prev", "previous", "prev", ctrl("←"), { off }), { sep: true },
+  item("shuffle", "shuffle", "shuffle", ctrl("S"), { on: S.shuffle }), item("repeat", ["repeat_off", "repeat_all", "repeat_one"][S.rep], "repeat", "", { on: S.rep > 0 }), { sep: true },
+  item("volume", "sc_volup", "up", ctrl("↑")), item("volume", "sc_voldown", "down", ctrl("↓")), item("mute", "mute", "mute", ctrl("M"), { on: snd().muted }), { sep: true }, { icon: output().icon, t: t("output"), menu: "menu-salidas" }, { icon: "sliders", t: t("equalizer"), a: "go", v: "ecualizador" }] }; };
+FLY["menu-salidas"] = () => ({ label: t("output"), items: OUTPUTS.filter(o => o.kind !== "dlna" || S.demo !== "error").map(o => ({ icon: o.icon, t: esc(outName(o)), sub: outNow(o), a: "output", v: o.id, on: S.out === o.id })) });
+FLY["menu-ver"] = () => ({ label: t("menu_ver"), items: [{ icon: "side", t: t("ui_panel"), a: "dock", keys: ctrl("J"), on: panelOpen(), off: !cur() }, item("text", "ui_status", "status", "", { on: S.ui.status }), item("menu", "ui_slim", "slim", ctrl("B"), { on: slim() }), { icon: "rows", t: t("ui_dense"), a: "dense", on: S.ui.dense }, { sep: true },
+  item("full", "ui_full", "full", ctrl("P"), { on: !!S.player }), { sep: true }, { icon: "palette", t: t("theme"), menu: "elegir", p: { key: "theme" } }, { icon: "globe", t: t("language"), menu: "elegir", p: { key: "lang" } }] });
+FLY["menu-ayuda"] = () => ({ label: t("menu_ayuda"), items: [{ icon: "keyboard", t: t("w_shortcuts"), a: "dialog", v: "atajos" }, { icon: "star", t: t("ab_setup"), a: "setup", v: 1 }, { icon: "wave", t: t("diagnostics"), a: "go", v: "diagnostico" }, { sep: true }, { icon: "refresh", t: t("upd_check"), a: "go", v: "ajustes-acerca" }, { icon: "info", t: t("set_about"), a: "go", v: "ajustes-acerca" }] });
+/** En una ventana angosta, los cuatro menús van dentro de un botón. */
+FLY["menu-todo"] = () => ({ label: t("menu"), items: MENUS.map((k, i) => ({ icon: ["folder", "play", "side", "info"][i], t: t("menu_" + k), menu: "menu-" + k })) });
 
 // ---------------------------------------------------------------- diálogos de canciones, copias y playlists
 
