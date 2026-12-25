@@ -107,12 +107,22 @@ const PLAYLISTS = [
     songs: [["animal", 1], ["clics", 2], ["bocanada", 0], ["amor", 0], ["artaud", 1], ["norte", 0], ["animal", 6], ["faros", 2], ["clics", 5], ["amor", 9]] },
   { id: "jazz", t: "Late night jazz", from: "tidal", readOnly: true, mix: [20, 8, 0], n: 28, covers: ["train", "c7", "c8", "train"],
     songs: [["train", 0], ["c7", 0], ["c8", 1], ["train", 2], ["c7", 3], ["c8", 3], ["train", 3]] },
-  { id: "dom", t: "Domingo", from: "spotify", mix: [12, 22, 2], n: 36, covers: ["rumours", "ram", "amor", "bocanada"],
+  { id: "dom", t: "Domingo", from: "spotify", fuzzy: ["clara", 3, "Domingo entero (demo)"], mix: [12, 22, 2], n: 36, covers: ["rumours", "ram", "amor", "bocanada"],
     missing: [["La siesta", "Otoño Eléctrico", 214], ["Pan y café", "Marta Sol", 187], ["Balcón (en vivo)", "Los Faros", 243], ["Lunes no", "Trío Ribera", 201]],
     songs: [["rumours", 1], ["ram", 4], ["clara", 3], ["amor", 4], ["bocanada", 2], ["rumours", 6], ["tomas", 2], ["puente", 1]] },
   { id: "bici", t: "Para salir en bici", desc: ["Rápidas y sin baladas", "Fast ones, no ballads"], mix: [9, 11, 1], n: 21, covers: ["paloma", "norte", "faros", "ram"],
     songs: [["paloma", 0], ["ram", 0], ["norte", 1], ["faros", 1], ["paloma", 3], ["ram", 11], ["marea", 4], ["norte", 0]] },
 ];
+
+/** Lo que se puede importar aquí: un enlace de cada servicio y los archivos de Dropbox. `total` es lo que trae; `missing`, lo que no se encontró. */
+const IMPORTS = {
+  Spotify: { t: "Tardes largas", from: "spotify", total: 40, missing: [["Hora dorada", "Otoño Eléctrico", 228], ["Cuadra larga", "Marta Sol", 196], ["Balizas (en vivo)", "Los Faros", 231], ["Vereda sur", "Trío Ribera", 342]], songs: [["paloma", 2], ["marea", 6], ["clara", 2], ["ram", 1], ["faros", 6], ["cobre", 1], ["tomas", 4], ["amor", 8]] },
+  "Apple Music": { t: "Camino al trabajo", from: "apple", total: 26, missing: [["Semáforos", "Marta Sol", 184]], songs: [["norte", 0], ["paloma", 0], ["clics", 5], ["ram", 7], ["marea", 0], ["rumours", 4]] },
+  Tidal: { t: "Café de la mañana", from: "tidal", total: 22, missing: [], songs: [["clara2", 0], ["clara", 3], ["horas", 3], ["train", 3], ["paloma", 5], ["amor", 4]] },
+  "Viaje al sur.m3u8": { t: "Viaje al sur", from: "m3u", file: true, total: 34, missing: [["Ruta 5", "Otoño Eléctrico", 251], ["Kilómetro 700", "Marta Sol", 203], ["Peaje", "Trío Ribera", 188]], songs: [["tren", 1], ["faros", 2], ["norte", 1], ["animal", 9], ["puente", 1], ["marea", 7], ["artaud", 0]] },
+  "Fiesta 2019.m3u": { t: "Fiesta 2019", from: "m3u", file: true, total: 58, missing: [["Hasta las seis", "Marta Sol", 214], ["Terraza", "Otoño Eléctrico", 236]], songs: [["ram", 7], ["paloma", 1], ["clics", 9], ["ram", 0], ["rumours", 1], ["tomas", 3], ["atlas", 1]] },
+  "Radio.pls": { t: "Radio", from: "m3u", file: true, total: 12, missing: [], songs: [["norte", 0], ["norte", 1], ["norte", 4], ["norte", 6]] },
+};
 
 /** Lo que Tidal no entregó entero en la última sincronización: tipo, nombre y motivo. */
 const TIDAL_ISSUES = [["kind_album", "Señales de humo", "ts_r_partial"], ["kind_song", "Contraluz", "ts_r_unavailable"], ["kind_artist", "Radio Norte", "ts_r_data"]];

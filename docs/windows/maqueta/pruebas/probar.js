@@ -575,6 +575,7 @@ async function use(browser) {
     await small.close();
   });
   // ---- lo que encontró la revisión 2
+  await st(() => { TOOL.profile = "audiophile"; });   // el asistente lo dejó en Esencial
   /** Arrastra de un punto a otro con `steps` movimientos y corre `during` antes de soltar. */
   const dragTo = async (a, b, steps, during) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x - 40, a.y + 6, { steps: 3 }); await page.mouse.move(b.x, b.y, { steps }); if (during) await during(); await page.mouse.up(); };
   const spot = async q => { const r = await $(q).boundingBox(); return { x: r.x + 30, y: r.y + r.height / 2, box: r }; };
@@ -728,6 +729,19 @@ async function use(browser) {
   });
   await test("W1-44: la letra termina antes del botón de opciones", async () => {
     for (const size of ["normal", "large"]) for (const id of ["panel-letra", "letras"]) { await show(id); is(await st(size => { S.set.lyrsize = size; draw(); const b = document.querySelector(".lyrbar .ib").getBoundingClientRect(), g = document.createRange(); return [...document.querySelectorAll("#lyrics [data-lyric] span")].filter(e => { g.selectNodeContents(e); return [...g.getClientRects()].some(r => r.right > b.left); }).length; }, size), 0, `${id}, ${size}:`); }
+  });
+  await test("W1-45: lo importado, la mezcla de calidades y los corazones coinciden con la lista", async () => {
+    const list = id => st(id => { const p = playlist(id); return { t: p.t, n: p.n, sum: p.mix.reduce((a, b) => a + b), mix: p.mix, songs: p.songs.length, missing: p.missing?.length || 0 }; }, id);
+    const wait = async () => { await page.waitForTimeout(2300); };
+    await show("playlists"); await $("#main .kind:has-text('Desde un archivo')").click(); await wait(); await page.locator("#over button:has-text('Abrir la playlist')").click(); let id = await st(() => here().id), p1 = await list(id); is([p1.t, p1.n, p1.sum, p1.missing, await $("#main h1").textContent()], ["Viaje al sur", 31, 31, 3, "Viaje al sur"]); is(await st(() => S.playlists.length), 6); is(await $("#pane [aria-current]").textContent(), "Viaje al sur");
+    await show("importar"); await page.locator("#url").fill("https://music.apple.com/cl/playlist/x"); await page.keyboard.press("Enter"); await wait(); await page.locator("#over button:has-text('Revisar')").click(); is([await p(), (await list(await st(() => here().id))).t], ["revisar-coincidencias", "Camino al trabajo"]); if (/Domingo/.test(await $("#main").textContent())) throw new Error("revisa otra playlist");
+    await show("importar-dropbox"); await page.locator("#over button:has-text('Radio.pls')").click(); await wait(); await page.locator("#over footer button:has-text('Abrir')").click(); is((await list(await st(() => here().id))).missing, 0, "sin faltantes:");
+    await show("playlists"); await st(() => { S.ctx = { songs: [["animal", 0], ["paloma", 1]] }; S.dialog = { k: "playlist-nueva", id: "songs" }; S.form = { plnew: "Nueva" }; ACT.plcreate(); draw(); }); id = await st(() => here().id); is((await list(id)).mix, [2, 0, 0], "dos 24/96:"); if (!(await $("#main .mixw").textContent()).includes("2 Hi-Res")) throw new Error("la barra no dice 2 Hi-Res");
+    await st(id => { addToPlaylist(id, [["clics", 0], ["puente", 0]]); draw(); }, id); is((await list(id)).mix, [2, 1, 1]); await $("#main [data-key='0']").focus(); await page.keyboard.press("Delete"); is((await list(id)).mix, [1, 1, 1], "al quitar:"); await $("#snack button").click(); is((await list(id)).mix, [2, 1, 1], "deshacer:");
+    const hearts = () => page.locator("#main [data-row] .like[aria-pressed=true]").count(), rows = () => page.locator("#main [data-row]").count(), same = async what => { is(await hearts(), await rows(), what); const l = await list("liked"); is([l.songs, l.sum], [await rows(), l.n], what); return l.n; };
+    await show("me-gusta"); const n = await same("al abrir:"); await $("#main [data-key='2']").hover(); await $("#main [data-key='2'] .like").click(); is(await same("al apagar un corazón:"), n - 1); await $("#snack button").click(); is(await same("deshacer:"), n);
+    await st(() => { addToPlaylist("liked", [["cobre", 3], ["animal", 1]]); draw(); }); is([await same("al arrastrar:"), await st(() => S.liked.has("cobre:3"))], [n + 1, true]);
+    await show("canciones"); const key = await st(() => String(LISTS.canciones.songs.findIndex(s => s[0] === "cobre"))); await st(k => { document.querySelector(`#main [data-key='${k}'] .like`).click(); }, key); is(await st(() => playlist("liked").songs[0][0]), "cobre", "encender un corazón la agrega:"); await st(() => { addToPlaylist("bici", [["kob", 1]]); draw(); }); is(await st(() => S.liked.size), n + 1 - 72, "otra playlist no cambia los corazones:");
   });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {

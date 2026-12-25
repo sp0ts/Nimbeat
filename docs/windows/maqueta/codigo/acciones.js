@@ -33,7 +33,11 @@ Object.assign(ACT, {
   playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); else done("pl_empty"); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
   "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
   playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); S.queueMode = { mode: d.m }; done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
-  like: v => { S.fly = []; const on = S.liked.has(v); on ? S.liked.delete(v) : S.liked.add(v); undoable(t(on ? "unliked" : "liked_done"), () => { on ? S.liked.add(v) : S.liked.delete(v); }); },
+  // El corazón de una canción y la playlist Me gusta son lo mismo. El de un álbum de Tidal (td:) va aparte.
+  like: v => {
+    S.fly = [];
+    const on = S.liked.has(v), [alb, i] = v.split(":");
+    if (alb !== "td") { const p = playlist("liked"); editSongs(p, on ? p.songs.filter(s => s[0] + ":" + s[1] !== v) : [[alb, +i], ...p.songs], t(on ? "unliked" : "liked_done")); return; } on ? S.liked.delete(v) : S.liked.add(v); undoable(t(on ? "unliked" : "liked_done"), () => { on ? S.liked.add(v) : S.liked.delete(v); }); },
 
   // canciones del menú y de la selección
   // Reproducir desde un menú es lo mismo que el doble clic: en la cola salta a esa canción y conserva lo que sigue; en una lista, sigue con ella.
@@ -69,10 +73,10 @@ Object.assign(ACT, {
   colreset: () => { Object.assign(S.ui, { cols: [...USUAL_COLS], picked: [], widths: {} }); }, folder: (v, d) => go("carpetas", { src: v, path: d.path ? JSON.parse(d.path) : [] }),
 
   // playlists
-  plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = "p" + S.playlists.length; S.playlists = [...S.playlists, { id, t: name, mix: [songs.length, 0, 0], n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }]; go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
-  plmove: (v, d) => { S.fly = []; REORDER["playlist:" + d.id](+v, +v + +d.d); }, plremove: (v, d) => { S.fly = []; const p = playlist(d.id), [s] = p.songs.splice(+v, 1); p.n--; undoable(t("pl_removed_song", songOf(s).t), () => { p.songs.splice(+v, 0, s); p.n++; }); }, duplicate: v => { S.fly = []; const p = playlist(v), id = "p" + S.playlists.length, name = `${plName(p)} (${t("copy_lc")})`; S.playlists = [...S.playlists, { ...p, id, t: name, readOnly: false, from: null, songs: [...p.songs] }]; go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
-  pickadd: v => { const list = S.form.picked || []; S.form.picked = list.includes(v) ? list.filter(x => x !== v) : [...list, v]; }, pladd: v => { const list = (S.form.picked || []).map(k => [k.split(":")[0], +k.split(":")[1]]); S.dialog = null; addToPlaylist(v, list); }, addqclear: () => { S.form.addq = ""; }, linkqclear: () => { S.form.linkq = ""; }, linksong: (v, d) => { const p = playlist(d.id), old = [...p.missing], [m] = p.missing.splice(+d.n, 1); p.songs.push([v.split(":")[0], +v.split(":")[1]]); p.n++; S.dialog = null; undoable(t("linked", m[0]), () => { p.missing = old; p.songs.pop(); p.n--; }); },
-  importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: /\./.test(v) ? v.replace(/\.\w+$/, "") : "Domingo" }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); }; later(260, run); }, updapply: v => { const p = playlist(v), old = p.songs, n = p.n, off = S.form.updkeep ? [] : UPDATE.gone, has = s => off.some(x => x[0] === s[0] && x[1] === s[1]); p.songs = [...old.filter(s => !has(s)), ...UPDATE.fresh]; p.n = n + UPDATE.fresh.length - off.length; finish("playlist", { id: v }); undoable(t("upd_done"), () => { p.songs = old; p.n = n; }); },
+  plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = newList({ t: name, mix: mixOf(songs), n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }); go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
+  plmove: (v, d) => { S.fly = []; REORDER["playlist:" + d.id](+v, +v + +d.d); }, plremove: (v, d) => { S.fly = []; const p = playlist(d.id); editSongs(p, p.songs.filter((_, n) => n !== +v), t("pl_removed_song", songOf(p.songs[+v]).t)); }, duplicate: v => { S.fly = []; const p = playlist(v), name = `${plName(p)} (${t("copy_lc")})`, id = newList({ ...p, t: name, readOnly: false, from: null, songs: [...p.songs] }); go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
+  pickadd: v => { const list = S.form.picked || []; S.form.picked = list.includes(v) ? list.filter(x => x !== v) : [...list, v]; }, pladd: v => { const list = (S.form.picked || []).map(k => [k.split(":")[0], +k.split(":")[1]]); S.dialog = null; addToPlaylist(v, list); }, addqclear: () => { S.form.addq = ""; }, linkqclear: () => { S.form.linkq = ""; }, linksong: (v, d) => { const p = playlist(d.id), m = p.missing[+d.n]; S.dialog = null; editSongs(p, [...p.songs, [v.split(":")[0], +v.split(":")[1]]], t("linked", m[0]), { missing: p.missing.filter(x => x !== m) }); },
+  importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: v }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); else S.form.made = importList(v); }; later(260, run); }, updapply: v => { const p = playlist(v), { fresh, gone } = linkChanges(p), off = S.form.updkeep ? [] : gone; finish("playlist", { id: v }); editSongs(p, [...p.songs.filter(s => !off.some(x => sameSong(x, s))), ...fresh], t("upd_done")); },
   pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt", para: flatEq().para.slice(0, 5) }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; S.closed = false; done("queued_file", v); },
 
   // buscar
@@ -104,11 +108,27 @@ function enqueue(songs, first) {
   S.queue.splice(at, 0, ...list);
   undoable(songs.length === 1 ? t(first ? "plays_next" : "added_queue") : t(first ? "n_play_next" : "n_added_queue", songs.length), () => { S.queue = S.queue.filter(q => !list.includes(q)); });
 }
+const sameSong = (a, b) => a[0] === b[0] && a[1] === b[1];
+/** Cuántas canciones hay en Hi-Res (también DSD), en calidad CD y con pérdida. */
+const mixOf = songs => songs.reduce((m, [alb, i]) => { const a = album(alb), q = a.other?.[i] || a.q; m[isDsd(q) || q.startsWith("24") ? 0 : q.includes("/") ? 1 : 2]++; return m; }, [0, 0, 0]);
+/** Los corazones encendidos son los de Me gusta. */
+const syncLiked = () => { S.liked = new Set([...[...S.liked].filter(k => k.startsWith("td:")), ...playlist("liked").songs.map(s => s[0] + ":" + s[1])]); };
+/** Cambia las canciones de una playlist, con Deshacer. La cantidad y la barra de calidades cambian con ellas. */
+function editSongs(p, songs, message, more = {}) {
+  const old = { songs: p.songs, n: p.n, mix: p.mix, covers: p.covers, missing: p.missing }, was = mixOf(p.songs), now = mixOf(songs);
+  Object.assign(p, { songs, n: p.n + songs.length - p.songs.length, mix: p.mix.map((x, i) => Math.max(0, x + now[i] - was[i])), covers: p.covers.length ? p.covers : songs.slice(0, 4).map(s => s[0]), ...more });
+  syncLiked();
+  undoable(message, () => { Object.assign(p, old); syncLiked(); });
+}
+function newList(p) { S.made = (S.made || 0) + 1; const id = "n" + S.made; S.playlists = [...S.playlists, { ...p, id }]; return id; }
+/** Agrega la playlist importada: las canciones de muestra y, para el resto, la misma mezcla de calidades. */
+function importList(v) {
+  const { t: name, from, total, missing, songs } = IMPORTS[v], n = total - missing.length, own = mixOf(songs), hi = own[0] + Math.round((n - songs.length) / 2), low = own[2];
+  return newList({ t: name, from, n, mix: [hi, n - hi - low, low], covers: [...new Set(songs.map(s => s[0]))].slice(0, 4), songs: songs.map(s => [...s]), ...(missing.length ? { missing: missing.map(m => [...m]) } : {}), today: true });
+}
 function addToPlaylist(id, songs) {
-  const p = playlist(id), old = p.songs;
-  p.songs = [...old, ...songs.map(s => [s[0], s[1]])]; p.n += songs.length;
-  if (!p.covers.length) p.covers = songs.slice(0, 4).map(s => s[0]);
-  undoable(t("added_to", plName(p)), () => { p.songs = old; p.n -= songs.length; });
+  const p = playlist(id), list = songs.map(s => [s[0], s[1]]).filter(s => id !== "liked" || !p.songs.some(x => sameSong(x, s)));   // en Me gusta, cada canción una vez
+  editSongs(p, [...p.songs, ...list], t("added_to", plName(p)));
 }
 /** Una fuente recién conectada, con la dirección que se escribió. La primera de cada tipo es la de los datos; las demás, otra parecida. */
 function newSource(kind, at) {
