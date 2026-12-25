@@ -33,6 +33,9 @@ const banner = (kind, icon, title, text, action = "", role = "status") => `<div 
 const emptyState = (title, body, actions = "", image = "") => `<div class="empty">${image}<h2>${title}</h2><p>${body}</p>${actions ? `<div class="row">${actions}</div>` : ""}</div>`;
 const sk = (w, h, r = 8, cls = "") => `<span class="sk ${cls}" style="width:${typeof w === "number" ? w + "px" : w};height:${h}px;border-radius:${r}px"></span>`;
 const skRows = n => `<div class="skrows" aria-label="${esc(t("loading"))}" role="status">${Array.from({ length: n }, (_, i) => `<div class="skrow">${sk(40, 40)}<span>${sk(38 + (i * 17) % 30 + "%", 12)}${sk(22 + (i * 11) % 18 + "%", 10)}</span>${sk(48, 10)}</div>`).join("")}</div>`;
+/** Una lista en columnas que no es de canciones. `cols`: [título, ancho, "nr" si va a la derecha]; cada fila, sus celdas en HTML, o [atributos, celdas] si es un botón. */
+const columns = (label, cols, rows, { cls = "", heads = true } = {}) => `<div class="dt plain ${cls}" style="--c:${cols.map(c => c[1]).join(" ")}" role="group" aria-label="${esc(label)}">${heads ? `<div class="dth">${cols.map(([name, , side = ""]) => `<span class="${side}"><span class="cut">${name}</span></span>`).join("")}</div>` : ""}<div${rows.some(r => typeof r[0] === "string" && r[0].startsWith("data-a")) ? ` data-rove="y"` : ""}>${rows.map(r => { const button = typeof r[0] === "string" && r[0].startsWith("data-a"), cells = (button ? r[1] : r).map((c, n) => `<span class="${n ? "dc " : ""}${cols[n]?.[2] || ""}">${c}</span>`).join(""); return button ? `<button class="dr" ${r[0]}>${cells}</button>` : `<div class="dr">${cells}</div>`; }).join("")}</div></div>`;
+const group2 = (title, right = "") => `<div class="labrow"><h2 class="glab">${title}</h2>${right}</div>`;
 const skGrid = (n, cls = "tiles") => `<div class="${cls}" aria-label="${esc(t("loading"))}" role="status">${`<div class="tile">${sk("100%", 0, 14, "square")}${sk("72%", 12)}${sk("48%", 10)}</div>`.repeat(n)}</div>`;
 
 /** Va después de algo que se desplaza: aparece si queda contenido abajo. */
@@ -52,6 +55,8 @@ const group = (label, rows, cls = "") => `${label ? `<h2 class="glab">${label}</
 const rowText = (title, sub) => `<span class="tx"><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</span>`;
 const row = (title, sub, right = "", { icon = "", info = "" } = {}) => `<div class="srow">${icon ? `<span class="ico">${ic(icon)}</span>` : ""}${rowText(title, sub)}${info ? ib("info", t("about_x", title), "info", info, { kind: "plain small", size: 16 }) : ""}${right}</div>`;
 const rowGo = (title, sub, a, v, { icon = "", more = "", danger = false, lead = "", right = "" } = {}) => `<button class="srow go${danger ? " danger" : ""}" ${act(a, v, more)}>${lead}${icon ? `<span class="ico">${ic(icon)}</span>` : ""}${rowText(title, sub)}${right}${danger ? "" : ic("chev", 16)}</button>`;
+/** Una opción de pocas palabras: las alternativas a la vista, en la misma fila. */
+const rowSeg = (title, sub, items, value, a, more = "") => row(title, sub, segment(title, items, value, a, more));
 const toggle = (on, a, v, label, more = "") => `<button class="tog" role="switch" aria-checked="${!!on}" ${act(a, v, more)} aria-label="${esc(label)}"><i></i></button>`;
 /** Un interruptor de ajustes: tocar la fila lo cambia. `key` es su nombre en S.set. */
 const rowSwitch = (title, sub, key, { info = "", icon = "", on = S.set[key], a = "set" } = {}) => `<div class="srow sw" ${act("rowtoggle")}>${icon ? `<span class="ico">${ic(icon)}</span>` : ""}${rowText(title, sub)}${info ? ib("info", t("about_x", title), "info", info, { kind: "plain small", size: 16 }) : ""}${toggle(on, a, key, title)}</div>`;
@@ -94,18 +99,19 @@ const mqaTag = `<em class="mqa">MQA</em>`;
 
 /** Las columnas que se pueden elegir. `keep` ordena cuáles se van primero cuando no caben. */
 const COLS = { artist: { w: 96, grow: 1, h: "sort_artist", keep: 9 }, album: { w: 110, grow: 1.15, h: "sort_album", keep: 8 }, year: { w: 52, h: "sort_year", keep: 3 }, genre: { w: 88, h: "info_genre", keep: 2 }, quality: { w: 104, h: "col_quality", keep: 7 }, src: { w: 62, h: "sources", keep: 5 }, added: { w: 104, h: "col_added", keep: 4 }, played: { w: 104, h: "ui_col_played", keep: 1 }, when: { w: 60, h: "ui_col_when", keep: 11 }, time: { w: 66, h: "col_time", keep: 10 } };
-const NUMERIC = ["year", "time", "when"], ALB_COLS = { artist: "sort_artist", year: "sort_year", genre: "info_genre", tracks: "songs", quality: "col_quality", src: "sources", added: "col_added", time: "col_time" };
-Object.defineProperty(COLS, "tracks", { value: { w: 76, h: "songs", keep: 6 }, enumerable: false });
+/** Las de una lista de álbumes, que no se eligen: las que comparten nombre con las de arriba miden lo mismo. */
+const ALBUM_COLS = { artist: "sort_artist", year: "sort_year", genre: "info_genre", tracks: "songs", quality: "col_quality", src: "sources", added: "col_added", played: "ui_col_played", time: "col_time", saved: "dl_col_saved", size: "dl_col_size" };
+const WIDTHS = { ...COLS, tracks: { w: 76, keep: 6 }, saved: { w: 150, keep: 8 }, size: { w: 72, keep: 7 } }, NUMERIC = ["year", "time", "when", "tracks", "size"];
 const ago = d => d > 1 ? t("days_ago", d) : t(d ? "day_yesterday" : "day_today");
-const colW = k => S.ui.widths[k] ?? COLS[k].w;
+const colW = k => S.ui.widths[k] ?? WIDTHS[k].w;
 /** Las columnas que caben, con su ancho. El título, el artista y el álbum se reparten lo que sobra; una columna ajustada a mano queda fija. */
 function fitCols(cols, space, { first = 34, last = 60, title = 150 } = {}) {
   let list = [...cols];
   const need = () => first + title + last + list.reduce((n, k) => n + colW(k) + 12, 0) + 28;
-  while (list.length && need() > space) list = list.filter(k => k !== list.reduce((a, b) => COLS[a].keep < COLS[b].keep ? a : b));
-  return { list, grid: `${first}px minmax(0,1.7fr) ${list.map(k => COLS[k].grow && !S.ui.widths[k] ? `minmax(${COLS[k].w}px,${COLS[k].grow}fr)` : colW(k) + "px").join(" ")} ${last}px` };
+  while (list.length && need() > space) list = list.filter(k => k !== list.reduce((a, b) => WIDTHS[a].keep < WIDTHS[b].keep ? a : b));
+  return { list, grid: `${first}px minmax(0,1.7fr) ${list.map(k => WIDTHS[k].grow && !S.ui.widths[k] ? `minmax(${WIDTHS[k].w}px,${WIDTHS[k].grow}fr)` : colW(k) + "px").join(" ")} ${last}px` };
 }
-const headCell = (k, label, sort, on, dir, grip) => `<span role="columnheader" class="dc${NUMERIC.includes(k) || k === "tracks" ? " nr" : ""}"${sort ? ` aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}"` : ""}>${grip ? `<i class="colsize" data-col="${k}" aria-hidden="true"></i>` : ""}${sort ? `<button ${sort} data-colkey="${k}"><span class="cut">${label}</span>${on ? ic(dir > 0 ? "up" : "down", 11) : ""}</button>` : `<span class="cut">${label}</span>`}</span>`;
+const headCell = (k, label, sort, on, dir, grip) => `<span role="columnheader" class="dc${NUMERIC.includes(k) ? " nr" : ""}"${sort ? ` aria-sort="${on ? dir > 0 ? "ascending" : "descending" : "none"}"` : ""}>${grip ? `<i class="colsize" data-col="${k}" aria-hidden="true"></i>` : ""}${sort ? `<button ${sort} data-colkey="${k}"><span class="cut">${label}</span>${on ? ic(dir > 0 ? "up" : "down", 11) : ""}</button>` : `<span class="cut">${label}</span>`}</span>`;
 
 /**
  * La tabla de canciones de toda la app: filas de 34 px, encabezado fijo y columnas que se eligen y se ajustan. `kind`: lib (biblioteca),

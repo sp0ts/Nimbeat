@@ -20,7 +20,7 @@ const S = {
   sources: SOURCES.map(s => ({ ...s, organize: "tags", cover: "folder", user: "ana" })), playlists: PLAYLISTS, downloaded: new Set(["animal", "horas2", "clara", "marea", "bocanada"]),
   following: new Set(["Gustavo Cerati"]), kept: new Set(), order: null,
   // Lo que la persona ajusta en la ventana. `panel` y `slim` sin elegir (`null`) dependen del ancho; `find` es el buscador desplegado.
-  ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], widths: {}, view: { albumes: "grid", artistas: "split" } },
+  ui: { panel: null, tab: "cola", slim: null, dense: true, status: true, find: false, cols: [...USUAL_COLS], widths: {}, view: { albumes: "grid", artistas: "split", playlists: "list", agregados: "grid", redescubrir: "grid", descargas: "list" } },
   search: { q: "", scope: "all", recent: ["cerati", "kind of blue", "clara vidal", "los faros"] }, setq: "", folder: { src: "dropbox", path: [] },
   lyr: { offset: 0, state: "synced", from: "LRCLIB", marks: [] }, form: {}, fmt: new Set(["FLAC", "DSF", "DFF", "ALAC", "APE", "WavPack", "WAV", "AIFF", "MP3", "AAC", "Ogg", "Opus"]),
   set: { cover: true, resting: 0, copy: "best", rg: "off", untagged: "0", clip: true, call: "resume", unplug: true, longpause: "5", dacopen: false, dsdproc: "native",

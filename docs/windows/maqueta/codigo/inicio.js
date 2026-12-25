@@ -3,8 +3,9 @@
 const greeting = () => { const h = TOOL.frozen ? 21 : new Date().getHours(); return t(h < 12 ? "greeting_morning" : h < 19 ? "greeting_afternoon" : "greeting_evening"); };
 const nasBanner = () => banner("warn", "info", t("nas_off"), t("nas_off_body", 112, 1180), link(t("retry"), "retry"));
 const dropboxBanner = () => banner("bad", "cloud", t("sign_in_again_x", "Dropbox"), t("songs_paused", 1712), link(t("reconnect"), "dialog", "conectar-dropbox"));
-const addSource = () => btn(t("add_source"), "dialog", "agregar-fuente", { icon: "plus" });
-const emptyLibrary = () => emptyState(t("home_empty_title"), t("home_empty_body"), addSource() + btn(t("run_setup"), "setup", 0, { kind: "sec" }), cloud("dashed", { sources: [] }));
+/** Sin música: las formas de agregarla, a la vista. */
+const emptyLibrary = () => `<div class="firstrun">${cloud("dashed", { sources: [] })}<h2>${t("home_empty_title")}</h2><p>${t("home_empty_body")}</p><div class="kinds">${kindButton("pc")}${kindButton("dropbox")}${bigKind("server", "add_server", "add_server_note", "elegir-servidor")}${bigKind("drive", "kind_network", "add_network_note", "conectar-smb")}${kindButton("tidal")}${bigKind("star", "run_setup", "ab_setup_note", 1, "setup")}</div></div>`;
+const bigKind = (icon, title, note, v, a = "dialog") => `<button class="kind" ${act(a, v)}><span class="ico">${ic(icon)}</span><span class="tx"><b>${t(title)}</b><span>${t(note)}</span></span></button>`;
 
 const finishCard = () => S.unfinished == null ? "" : `<div class="card finish"><div class="tx"><b>${t("card_title")}</b><span>${t("card_body", S.unfinished, 4)}</span><span class="load"><i style="width:${S.unfinished * 25}%"></i></span></div>${btn(t("card_continue"), "setup", Math.max(1, S.unfinished + 1), { kind: "small" })}${btn(t("not_now"), "dismisssetup", undefined, { kind: "sec small" })}</div>`;
 const byPlayed = () => owned().sort((a, b) => a.played - b.played);
@@ -26,18 +27,22 @@ PAGES.inicio = () => {
 ${shelf(t("recently_added"), byAdded().slice(0, 8), "agregados")}${S.fresh ? "" : `<section class="shelfw">${section(t("ui_heard"), all(t("ui_heard"), "historial"))}${songTable("home", heard.map(r => [r[0], r[1]]), { heads: false, from: { k: "history" }, extra: heard.map(r => r[2]) })}</section>${shelf(t("rediscover"), forgotten().slice(0, 8), "redescubrir")}`}`);
 };
 
-const groupedTiles = groups => groups.filter(g => g[1].length).map(([title, list]) => `<h2 class="glab">${title}</h2><div class="tiles" data-rove="grid">${list.map(a => albumTile(a, { sub: tileMeta(a) })).join("")}</div>`).join("");
-const stateOr = (render, sk = () => skGrid(12)) => S.demo === "empty" ? emptyLibrary() : S.demo === "loading" ? sk() : render();
-
-PAGES.agregados = () => page(head(t("recently_added"), t("added_sub")) + stateOr(() => {
+/** Una vista de «Ver todo»: álbumes por grupos, en cuadrícula o en lista. */
+const seeAll = (view, title, sub, cols, groups) => {
+  const some = S.demo !== "empty" && S.sources.length, body = !some ? emptyLibrary() : S.demo === "loading" ? skGrid(18) : albumGroups(view, groups(), cols);
+  return titled(title, sub, body, some ? gridOrList(view) : "");
+};
+PAGES.agregados = () => seeAll("agregados", t("recently_added"), t("added_sub"), ["artist", "added", "tracks", "quality", "src", "time"], () => {
   const list = byAdded(), at = (a, b) => list.filter(x => x.added >= a && x.added < b);
-  return groupedTiles([[t("this_week"), at(0, 7)], [t("earlier_month"), at(7, 24)], [t("month_nov"), at(24, 54)], [t("month_oct"), at(54, 999)]]);
-}));
-
-PAGES.redescubrir = () => page(head(t("rediscover"), t("rediscover_sub")) + stateOr(() => {
+  return [[t("this_week"), at(0, 7)], [t("earlier_month"), at(7, 24)], [t("month_nov"), at(24, 54)], [t("month_oct"), at(54, 999)]];
+});
+PAGES.redescubrir = () => seeAll("redescubrir", t("rediscover"), t("rediscover_sub"), ["artist", "played", "tracks", "quality", "src", "time"], () => {
   const list = forgotten(), at = (a, b) => list.filter(x => x.played >= a && x.played < b);
-  return groupedTiles([[t("not_since", t("month_june")), at(180, 230)], [t("not_since", t("month_march")), at(230, 365)], [t("not_year"), at(365, 999)]]);
-}));
+  return [[t("not_since", t("month_june")), at(180, 230)], [t("not_since", t("month_march")), at(230, 365)], [t("not_year"), at(365, 999)]];
+});
+
+/** Lo más escuchado del mes, al lado del historial. */
+const monthTop = () => `<div class="dextra one"><section><h2 class="glab">${t("month_title")}</h2><p class="hint">${t("plays_month", 1204)}</p><div class="stack rank">${byPlayed().slice(0, 6).map((a, i) => `<button class="dir" ${act("go", "album", `data-id="${a.id}"`)} data-ctx="album" data-id="${a.id}">${cv(a.id, 36, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num" data-tip="${count("plays", [84, 61, 47, 32, 28, 21][i])}">${[84, 61, 47, 32, 28, 21][i]}</span></button>`).join("")}</div></section></div>`;
 
 /** El historial en una sola tabla, con el día como separador. */
 PAGES.historial = () => {
@@ -46,5 +51,6 @@ PAGES.historial = () => {
   if (S.demo === "loading") return titled(t("history"), t("history_sub"), skRows(14));
   const rows = HISTORY.flatMap(([, list]) => list), groups = {};
   let n = 0; for (const [day, list] of HISTORY) { groups[n] = t("day_" + day); n += list.length; }
-  return titled(t("history"), t("history_sub"), songTable("hist", rows.map(r => [r[0], r[1]]), { from: { k: "history" }, extra: rows.map(r => r[2]), groups }) + `<p class="foot">${t("history_foot")}</p>`, btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec small", icon: "trash" }));
+  const beside = room() >= 900;
+  return titled(t("history"), t("history_sub"), `<div class="dwith${beside ? " beside" : ""}"><div class="tracks">${songTable("hist", rows.map(r => [r[0], r[1]]), { from: { k: "history" }, extra: rows.map(r => r[2]), groups, space: beside ? room() - 300 : room() })}<p class="foot">${t("history_foot")}</p></div>${monthTop()}</div>`, btn(t("clear_history"), "dialog", "borrar-historial", { kind: "sec small", icon: "trash" }));
 };

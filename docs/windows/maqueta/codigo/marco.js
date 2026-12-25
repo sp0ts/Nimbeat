@@ -15,7 +15,8 @@ const here = () => S.hist[S.at];
 const LAT = 216, SLIM = 52;
 const winW = () => $("#win").offsetWidth, wide = () => winW() >= 1100;
 const slim = () => S.ui.slim ?? !wide();
-const panelOpen = () => !S.setup && !!cur() && (S.ui.panel ?? (S.dock || wide()));
+/** El panel «Sonando»: como lo dejó la persona o, si no lo ha tocado, a la vista cuando cabe. Ajustes tiene su propia lista al lado: ahí pide más ancho. */
+const panelOpen = () => !S.setup && !!cur() && (S.ui.panel ?? winW() >= (placeOf() === "ajustes" ? 1500 : 1100));
 /** El ancho que le queda a la página, sin sus márgenes. */
 const room = () => winW() - (slim() ? SLIM : LAT) - (panelOpen() && wide() ? (winW() >= 1500 ? 340 : 300) : 0) - 40;
 
@@ -63,7 +64,8 @@ function dropFromHistory(gone) {
 }
 /** El cuerpo de una pantalla, que se desplaza y recuerda dónde quedó. */
 const page = (html, cls = "") => `<div class="scr" data-scroll="main:${S.at}" tabindex="-1"><div class="inner${cls && " " + cls}">${html}</div></div>`;
-const crumbs = (title, to) => to ? `<nav class="crumbs"><button ${act("go", to[0])}>${to[1]}</button>${ic("chev", 14)}<b class="cut" aria-current="page">${title}</b></nav>` : "";
+/** El camino de vuelta de una pantalla que está dentro de otra: `to` es su pantalla, su nombre y, si hace falta, su id. */
+const crumbs = (title, to) => to ? `<nav class="crumbs"><button ${act("go", to[0], to[2] ? `data-id="${esc(to[2])}"` : "")}>${to[1]}</button>${ic("chev", 14)}<b class="cut" aria-current="page">${title}</b></nav>` : "";
 /** Una pantalla con su título, sus botones y, si está dentro de otra, el camino de vuelta. */
 const titled = (title, sub, body, right = "", to = null) => page(crumbs(title, to) + head(title, sub, right) + body);
 
@@ -135,7 +137,7 @@ const minutesOf = songs => t("minutes", Math.round(songs.reduce((n, s) => n + so
 function statusBar() {
   const [k, text] = statusLine(), e = here(), c = cur(), path = signalPath(), o = output();
   const list = e.p === "album" ? artAlbum(e.id) : e.p === "artista" ? artistSongs(e.id) : null, chosen = S.sel.ids.size ? pickedSongs() : [];
-  const what = S.demo === "empty" || S.player ? "" : chosen.length ? `${S.sel.scope === "albumes" ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : list ? `${count("songs", list.length)} · ${minutesOf(list)}` : LIB_TABS.includes(e.p) ? count("songs", S.lib.src === "all" ? total() : src(S.lib.src).n) : "";
+  const what = S.demo === "empty" || S.player ? "" : chosen.length ? `${S.sel.scope === "albumes" ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : list ? `${count("songs", list.length)} · ${minutesOf(list)}` : e.p === "playlists" ? count("pl_count", S.playlists.length) : LIB_TABS.includes(e.p) ? count("songs", S.lib.src === "all" ? total() : src(S.lib.src).n) : "";
   const f = c && copyFile(c.a, nowCopy().id);
   return `<div class="dstat"><button class="sb" ${act("go", "fuentes")}><i class="st ${k}"></i><span class="cut">${text}</span></button>${what ? `<span class="sb num what">${what}</span>` : ""}<span class="grow"></span>${c ? `<button class="sb route" ${act("sidetab", "ruta")} aria-label="${esc(t("signal_path") + ": " + path.title + ", " + path.summary)}"><span class="num from1">${esc(S.outside ? t("path_src_file") : src(nowCopy().id).name)}</span><span class="num">${quality(f)}</span>${stepDots(path)}<span class="to1">${esc(outShort(o))}${canExclusive(o) ? " · " + t(snd().mode === "excl" ? "exclusive" : "shared") : ""}</span><b class="${path.level}">${path.title}</b></button>` : `<span class="sb">${t("nothing_playing")}</span>`}</div>`;
 }

@@ -32,12 +32,13 @@ PLAYER.cola = { html: () => playerView("cola", queuePanel()) };
 PLAYER.letras = { html: () => playerView("letras", lyricsPanel()) };
 PLAYER.ruta = { html: () => playerView("ruta", pathPanel()) };
 
+/** Nada sonando: por dónde empezar a la izquierda y, a la derecha, lo que se escuchó hace poco. */
 PLAYER["nada-sonando"] = { empty: true, html: () => {
-  const has = S.sources.length && S.demo !== "empty";
-  const start = (icon, title, sub, a, v) => `<button class="start" ${act(a, v)}><span class="ico">${ic(icon, 20)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span></button>`;
-  return `<div class="ptop"><div>${ib("down", t("close_playing"), "closeplayer")}</div><div></div><div></div></div>
-<div class="pnothing">${mark(84, "breathe")}<h1>${t("what_shall")}</h1><p>${t(has ? "np_resume_note" : "home_empty_body")}</p><div class="starts">${has ? start("shuffle", t("st_shuffle"), count("songs", total()), "shuffleeverything") + start("clock", t("st_last"), "El amor después del amor", "playalbum", "amor") + start("lib", t("st_random"), t("st_random_note", num(ALBUMS.length)), "randomalbum") + start("plus", t("recently_added"), t("st_recent_note"), "playrecent") + start("heart", t("liked"), count("songs", 84), "playlist", "liked") + start("folder", t("st_open"), t("st_open_note"), "openfile")
-    : start("folder", t("k_pc"), t("add_pc_note"), "dialog", "conectar-carpeta") + start("cloud", "Dropbox", t("add_dropbox_note"), "dialog", "conectar-dropbox") + start("server", t("add_server"), t("add_server_note"), "dialog", "conectar-navidrome") + start("folder", t("st_open"), t("st_open_note"), "openfile")}</div></div>`;
+  if (!S.sources.length || S.demo === "empty") return `<div class="pnothing alone">${emptyLibrary()}</div>`;
+  const start = (icon, title, sub, a, v) => `<button class="start" ${act(a, v)}><span class="ico">${ic(icon, 18)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span></button>`;
+  const recent = S.fresh ? [] : byPlayed().slice(0, 7);
+  return `<div class="pnothing"><section>${mark(56, "breathe")}<h1>${t("what_shall")}</h1><p class="lead">${t("np_resume_note")}</p><div class="starts">${start("shuffle", t("st_shuffle"), count("songs", total()), "shuffleeverything")}${start("clock", t("st_last"), esc(byPlayed()[0].t), "playalbum", byPlayed()[0].id)}${start("lib", t("st_random"), t("st_random_note", num(ALBUMS.length)), "randomalbum")}${start("plus", t("recently_added"), t("st_recent_note"), "playrecent")}${start("heart", t("liked"), count("songs", S.playlists[0].n), "playlist", "liked")}${start("folder", t("st_open"), t("st_open_note"), "openfile")}</div></section>
+<section class="again"><div class="sect"><h2>${t("keep_listening")}</h2>${link(t("history"), "go", "historial", { icon: "chev" })}</div>${recent.length ? `<div class="stack">${recent.map(a => `<button class="dir" ${act("playalbum", a.id)} data-ctx="album" data-id="${a.id}" aria-label="${esc(t("play_x", a.t))}">${cv(a.id, 40, 4)}<span class="tx"><b>${esc(a.t)}</b><span>${esc(a.a)}</span></span><span class="num">${ago(a.played)}</span>${ic("play", 14)}</button>`).join("")}</div>` : `<p class="hint">${t("history_empty_body")}</p>`}</section></div>`;
 } };
 
 // ---------------------------------------------------------------- cola
@@ -61,6 +62,6 @@ function bitPerfectButton(p) {
 }
 function pathPanel() {
   const p = signalPath();
-  return `<div class="scroll path" data-scroll="path" data-more><h2>${t("signal_path")}</h2><p class="lead">${t("path_sub")}</p>${pathBanner(p)}<ol class="steps">${p.steps.map((s, i) => `<li class="${["", "warn", "bad"][s.c]}"><i>${s.c ? "!" : i + 1}</i><div><b>${s.name || t("step_" + s.k)}${s.c ? ` <em>${t(s.c === 2 ? "step_lossy" : "step_changes")}</em>` : ""}</b><p>${esc(s.v)}</p><p class="mut${s.k === "source" && !S.outside && src(nowCopy().id).kind !== "tidal" ? " mono" : ""}">${esc(s.d)}</p></div></li>`).join("")}</ol>
+  return `<div class="scroll path" data-scroll="path" data-more><h2 class="vh">${t("signal_path")}</h2>${pathBanner(p)}<ol class="steps">${p.steps.map((s, i) => `<li class="${["", "warn", "bad"][s.c]}"><i>${s.c ? "!" : i + 1}</i><div><b>${s.name || t("step_" + s.k)}${s.c ? ` <em>${t(s.c === 2 ? "step_lossy" : "step_changes")}</em>` : ""}</b><p>${esc(s.v)}</p><p class="mut${s.k === "source" && !S.outside && src(nowCopy().id).kind !== "tidal" ? " mono" : ""}">${esc(s.d)}</p></div></li>`).join("")}</ol>
 ${bitPerfectButton(p)}<details><summary>${t("path_meaning")}</summary>${[["ok", "level_requested", "mean_requested"], ["ok", "level_verified", "mean_verified"], ["warn", "level_processed", "mean_processed"], ["warn", "level_dsd_pcm", "mean_dsd_pcm"], ["warn", "level_mixed", "mean_mixed"], ["bad", "level_altered", "mean_altered"], ["remote", "level_remote", "mean_remote"]].map(([k, name, body]) => `<p>${levelDot(k)}<span><b>${t(name)}.</b> ${t(body)}</span></p>`).join("")}</details></div>${moreLine()}`;
 }

@@ -119,8 +119,6 @@ button.card:hover { background: var(--hover); }
 .group { border-radius: 8px; background: var(--glass); border: 1px solid var(--gline); overflow: hidden; }
 .group + .group { margin-top: 10px; }
 .group > * + * { border-top: 1px solid var(--line); }
-.group.pad { padding: 10px 16px 14px; }
-.group.pad > * + * { border: 0; }
 :is(.foot, .field) + :is(.group, .banner, .skrows) { margin-top: 14px; }
 .srow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 7px 14px; }
 .srow.go, .srow.sw { transition: background .15s; }

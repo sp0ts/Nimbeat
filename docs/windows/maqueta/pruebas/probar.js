@@ -40,12 +40,12 @@ function inspect(mode) {
     if (own && st.overflowX === "visible" && e.scrollWidth > e.clientWidth + 1 && st.display !== "inline" && e.clientWidth) out.push("texto fuera de su caja: " + short(e));
     if (own || e.matches("button,input")) {
       if (r.width && (r.right > frame.right + 1 || r.left < frame.left - 1) && !e.closest("#ghost")) out.push("fuera de la ventana: " + short(e));
-    const box = e.closest(".flyout,.dlg,.card,.group,.tabs,.pane,.dock,.mini,.wzmain,.osmenu,.strip,.side,.srow,.btn,.pick");
+    const box = e.closest(".flyout,.dlg,.card,.group,.tabs,.pane,.dock,.mini,.wzmain,.osmenu,.strip,.srow,.orow,.dr,.dth,.facts,.btn,.pick");
       if (box && box !== e) { const b = box.getBoundingClientRect(); if (r.width && (r.right > b.right + 1.5 || r.left < b.left - 1.5) && !e.matches(".yl,.pt") && !e.closest(".eqlab")) out.push(`se sale de ${short(box).split(" ")[0]}: ` + short(e)); }
     }
   }
   // Superposición de controles hermanos.
-  for (const box of mode === "zz" ? [] : root.querySelectorAll(".row,.head,.right,.mini,.end,.libbar,.chips,.srow,.erow,.tr,.qtitle,footer,.meta,.syncbar,.selbar,.tabs,.ptitle,.hero,.group,.pctl,.inner,.side,.dr,.dth,.dth > span,.dleft,.dmid,.dstat,.sb,.dcmd,.dsnow,.dsh,.abh,.ahead,.dhero,.dpt,.dn,.dh,.nowp,.title")) {
+  for (const box of mode === "zz" ? [] : root.querySelectorAll(".row,.head,.right,.mini,.end,.chips,.srow,.erow,.orow,.toolh,.fbar,.labrow,.qtitle,footer,.meta,.syncbar,.selbar,.tabs,.ptitle,.group,.facts,.eqwrap,.eqside,.inner,.dr,.dth,.dth > span,.dleft,.dmid,.dstat,.sb,.dcmd,.dsnow,.dsh,.abh,.ahead,.dhero,.dpt,.dn,.dh,.nowp,.title")) {
     if (!visible(box)) continue;
     const kids = [...box.children].filter(e => visible(e) && getComputedStyle(e).position === "static" && getComputedStyle(e).display !== "inline");
     for (let i = 1; i < kids.length; i++) { const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect(); if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) out.push(`se superponen ${short(kids[i - 1])} y ${short(kids[i])}`); }
@@ -60,8 +60,8 @@ function inspect(mode) {
     for (const k of icons) { const [a, b] = mid(k.getBoundingClientRect()); if (alone && Math.abs(a - x) / z > 1.5) out.push(`ícono corrido ${((a - x) / z).toFixed(1)} px al costado: ` + short(e)); if ((alone || !st.flexDirection.startsWith("column")) && Math.abs(b - y) / z > 1.5) out.push(`ícono corrido ${((b - y) / z).toFixed(1)} px de alto: ` + short(e)); }
   }
   // Separación: una pieza con forma propia no toca a la de abajo.
-  const SHAPE = ".tabs,.field,.fieldw,.banner,.group,.card,.btn,.pick,.browser,.webview,.chips,.skrows,.boxed,.code,.ring,.choices,.kinds,.themes,.swatches,.outs,.optg,.tiles,.covers,.songs,.picks,.libbar,details,.libtop > *,.dcmd,.dhero,.dt,.dhome,.dwith,.dfound,.from.rule";
-  for (const box of root.querySelectorAll(".dbody,.inner,.libtop,.wzbody,.tracks,.files,.meta,.soundfly .scroll,.filterfly,.card,.srccloud,.lyrpage,.pctl,.found > div,.listening")) {
+  const SHAPE = ".tabs,.field,.fieldw,.banner,.group,.card,.btn,.pick,.browser,.webview,.chips,.skrows,.boxed,.code,.ring,.choices,.kinds,.themes,.swatches,.outs,.optg,.tiles,.covers,.picks,.facts,.revsum,.eqwrap,.plist,.cands,.cand,details,.libtop > *,.dcmd,.dhero,.dt,.dhome,.dwith,.dfound,.from.rule";
+  for (const box of root.querySelectorAll(".dbody,.inner,.libtop,.wzbody,.tracks,.files,.meta,.soundfly .scroll,.filterfly,.card,.srccloud,.lyrtool,.listening,.pnothing > section,.revsum,.firstrun")) {
     if (!visible(box)) continue;
     const kids = [...box.children].filter(e => visible(e) && e.getBoundingClientRect().height > 1 && !["absolute", "fixed", "sticky"].includes(getComputedStyle(e).position));
     for (let i = 1; i < kids.length; i++) { const [p, q] = [kids[i - 1], kids[i]], edge = e => (e.matches(".two") ? e.firstElementChild : e.matches(".labrow") ? e.querySelector(".glab") : e).getBoundingClientRect(), a = edge(p), b = edge(q), gap = (b.top - a.bottom) / z; if ((p.matches(SHAPE) || q.matches(SHAPE)) && b.top > a.top + 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && gap < 3.5) out.push(`piezas pegadas, ${gap.toFixed(1)} px: ${short(p)} y ${short(q)}`); }
