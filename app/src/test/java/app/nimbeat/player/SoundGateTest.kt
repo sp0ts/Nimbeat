@@ -284,4 +284,23 @@ class SoundGateTest {
         assertFalse(out.silent || gate.paused)
         assertEquals(2 to -40.0, out.orders.last().let { it.connection to it.db })
     }
+
+    @Test fun afterStoppingAnOldOrderDoesNotCount() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-30.0) } }
+        answer(0, true)
+        start.join()
+        val move = now { gate.dac(-40.0) }
+        gate.forget()
+        answer(1, false)
+        move.join()
+        assertEquals(0, out.refusals)
+        assertFalse(gate.paused)
+        // La próxima salida vuelve a esperar al DAC.
+        val again = now { open { gate.dac(-40.0) } }
+        assertTrue(out.silent)
+        answer(2, true)
+        again.join()
+        assertFalse(out.silent)
+    }
 }

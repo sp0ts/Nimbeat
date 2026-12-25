@@ -786,6 +786,72 @@ class PlayerStartTest {
         until("vuelve sonando") { player.target == null && Bench.sounding && !player.paused }
     }
 
+    // ---------------------------------------------- un rechazo que llega tarde
+
+    private val refused get() = context.getString(app.nimbeat.R.string.pl_volume_refused)
+
+    @Test fun refusalAfterStopSaysNothing() {
+        // Sonando: la barra se movió y el DAC contesta que no cuando ya se detuvo.
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("música") { Bench.sounding }
+        var slow = slowDac()
+        player.setVolume(0.25f)
+        until("la orden") { Bench.orders == 2 }
+        player.stop()
+        until("detenido") { !player.playing }
+        Bench.accepts = false
+        slow.countDown()
+        settle()
+        assertFalse(player.paused)
+        assertEquals(null, player.message)
+        Bench.accepts = true
+        player.play()
+        until("música") { Bench.sounding }
+        assertEquals(-45.0, Bench.sounds.last().db!!, 1e-3)
+        close()
+        // Arrancando: Detener espera su turno detrás del DAC.
+        Bench.reset()
+        slow = playWithSlowDac(-30.0)
+        player.stop()
+        Bench.accepts = false
+        slow.countDown()
+        assertStopped("rechazo en el arranque")
+        assertEquals(null, player.message)
+    }
+
+    @Test fun refusalAfterTheEndOfTheQueueSaysNothing() {
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("música") { Bench.sounding }
+        player.clearUpcoming()
+        until("sin siguiente") { Bench.next == -1 }
+        val slow = slowDac()
+        player.setVolume(0.25f)
+        until("la orden") { Bench.orders == 2 }
+        Bench.usbEnded = true
+        until("fin de la cola") { player.ended }
+        Bench.accepts = false
+        slow.countDown()
+        settle()
+        assertFalse(player.paused)
+        assertEquals(null, player.message)
+    }
+
+    @Test fun refusalAfterMovingToANetworkDeviceSaysNothing() {
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("música") { Bench.sounding }
+        val slow = slowDac()
+        player.setVolume(0.25f)
+        until("la orden") { Bench.orders == 2 }
+        player.selectTarget(RemoteDevice("dlna:x", "Sala", RemoteDevice.Kind.DLNA))   // ya no está: queda en pausa en el teléfono
+        until("la salida cerrada") { !player.playing && player.message != null }
+        val message = player.message
+        Bench.accepts = false
+        slow.countDown()
+        settle()
+        assertFalse(player.paused)
+        assertEquals(message, player.message)
+    }
+
     // ---------------------------------------------- interrupciones y avisos
 
     @Test fun playDeniedDuringACallResumesWhenItEnds() {

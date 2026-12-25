@@ -59,15 +59,19 @@ internal class SoundGate(private val out: Out) {
     fun connected(id: Int) {
         connection = id
         if (wanted == null) return
+        forget()
+        arm()
+    }
+
+    /** La salida se cerró: lo que el DAC conteste a una orden pendiente ya no cuenta. */
+    fun forget() {
         wanted = null
         settled = ++asked
-        arm()
     }
 
     /** Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. */
     fun digital(gain: Double) {
-        wanted = null
-        settled = ++asked
+        forget()
         out.gain(gain)
         applied = true
     }

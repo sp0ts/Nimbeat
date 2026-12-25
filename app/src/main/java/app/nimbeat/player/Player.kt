@@ -311,6 +311,7 @@ class Player(private val context: Context) {
         override suspend fun order(connection: Int, db: Double) = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
         override fun focus() = requestFocus()
         override fun refused() {
+            if (stopping?.isActive == true) return   // ya se pidió Detener: no hay nada que avisar
             silenceNotice = str(R.string.pl_volume_refused).also { fail(it) }
             resumeOnFocus = false
             setPausedState(true)
@@ -1118,6 +1119,7 @@ class Player(private val context: Context) {
         playingOutput = null
         directNow = false
         volumeControl = VolumeControl.NONE
+        gate.forget()
         setPausedState(false)
         if (wakeLock.isHeld) wakeLock.release()
     }
@@ -1754,6 +1756,7 @@ class Player(private val context: Context) {
                 engine.stop()
                 playingOutput = null
                 ended = true
+                gate.forget()
                 setPausedState(false)
                 if (wakeLock.isHeld) wakeLock.release()
                 abandonFocus()
