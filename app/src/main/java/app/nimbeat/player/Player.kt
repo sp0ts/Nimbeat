@@ -619,8 +619,8 @@ class Player(private val context: Context) {
 
     fun setQueue(tracks: List<Track>, start: Int = 0, mode: CopyMode = CopyMode.SETTINGS, order: List<Long> = emptyList()) {
         if (tracks.isEmpty()) { message = str(R.string.pl_no_audio); return }
-        scope.launch {
-            ops.withLock { stopLocked() }
+        startInTurn {
+            stopLocked()
             queue.clear()
             queue.addAll(tracks)
             queueMode = mode
@@ -630,7 +630,12 @@ class Player(private val context: Context) {
             suspended = false
             add("Cola", "${tracks.size} pistas" + (tracks.firstOrNull()?.folder?.let { " · $it" } ?: ""))
             pushRg()
-            playIndex(start)
+            var i = start
+            if (i in queue.indices && queue[i].blocked) {   // como en playIndex
+                message = str(R.string.pl_no_copy_skip, queue[i].name)
+                i = stepFrom(i)
+            }
+            if (i in queue.indices) startAt(i, 0.0)
         }
     }
 
@@ -868,37 +873,46 @@ class Player(private val context: Context) {
             message = str(R.string.pl_no_copy_skip, queue[i].name)
             return stepFrom(i).takeIf { it >= 0 && it != i }?.let { playIndex(it, 0.0) } ?: Unit
         }
-        starting++
         ended = false
+        startInTurn { startAt(i, at) }
+    }
+
+    /**
+     * Un inicio que pide la persona. Desde ahora manda sobre una Pausa o un Detener anteriores, pero no sobre los que
+     * lleguen mientras [start] espera su turno: por eso [halted] se borra aquí y no después (D-288).
+     */
+    private fun startInTurn(start: suspend () -> Unit) {
         halted = false
-        scope.launch {
-            try { ops.withLock {
-                message = null
-                setPausedState(halted)   // esperó su turno: una Pausa o un Detener de mientras tanto mandan
-                // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
-                if (target != null) { remoteStart(i, at); return@withLock }
-                if (playing && at <= 0.0) {
-                    val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
-                    if (r != null && r.optBoolean("gapless")) {
-                        val src = parseSource(r)
-                        formats[i] = src
-                        jumpTarget = i
-                        index = i
-                        decoderAt = i
-                        source = src
-                        path = buildPath(src)
-                        nextQueuedFor = -1
-                        gaplessNext = null
-                        live = live?.copy(position = 0.0, duration = src.seconds)
-                        loadMeta(i)
-                        add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
-                        letSound()   // si estaba en pausa
-                        return@withLock
-                    }
-                }
-                fullStart(i, at)
-            } } finally { starting-- }
+        starting++
+        scope.launch { try { ops.withLock { start() } } finally { starting-- } }
+    }
+
+    /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
+    private suspend fun startAt(i: Int, at: Double) {
+        message = null
+        setPausedState(halted)   // esperó su turno: una Pausa o un Detener de mientras tanto mandan
+        // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
+        if (target != null) return remoteStart(i, at)
+        if (playing && at <= 0.0) {
+            val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
+            if (r != null && r.optBoolean("gapless")) {
+                val src = parseSource(r)
+                formats[i] = src
+                jumpTarget = i
+                index = i
+                decoderAt = i
+                source = src
+                path = buildPath(src)
+                nextQueuedFor = -1
+                gaplessNext = null
+                live = live?.copy(position = 0.0, duration = src.seconds)
+                loadMeta(i)
+                add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
+                letSound()   // si estaba en pausa
+                return
+            }
         }
+        fullStart(i, at)
     }
 
     /** La pista que suena después de [i] según Repetir, o -1. */
@@ -965,7 +979,8 @@ class Player(private val context: Context) {
         }
         when {
             playing -> if (paused) resume()
-            busy || starting > 0 -> {}   // ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos)
+            // Ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no.
+            busy || starting > 0 -> setPausedState(false)
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
@@ -1065,6 +1080,7 @@ class Player(private val context: Context) {
         }
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         onSeekForTest?.let { it(seconds); return }
+        if (stopping?.isActive == true || !playing && !busy && starting == 0) halted = false   // detenida: moverla la vuelve a empezar
         scope.launch {
             ops.withLock {
                 if (playing && engine.seek(i, seconds)) {
@@ -1160,10 +1176,10 @@ class Player(private val context: Context) {
 
     fun selectOutput(o: Output) {
         if (o == output) return
-        val wasPlaying = playing && target == null
-        val at = live?.position ?: 0.0
         scope.launch {
             ops.withLock {
+                val wasPlaying = playing && target == null   // en su turno: mientras esperaba se pudo detener
+                val at = live?.position ?: 0.0
                 stopLocked()
                 // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
                 val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
@@ -1225,10 +1241,8 @@ class Player(private val context: Context) {
         volumeMode = m
         saveProfile()
         add("Volumen en exclusivo", m.label)
-        if (reopen) {
-            val at = live?.position ?: 0.0
-            scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
-        } else if (playingOutput == Output.EXCLUSIVE) {
+        if (reopen) reopenHere("Volumen en exclusivo")
+        else if (playingOutput == Output.EXCLUSIVE) {
             setupVolume(lastWire)
             pushVolume()
             source?.let { path = buildPath(it) }
@@ -1696,6 +1710,8 @@ class Player(private val context: Context) {
     private suspend fun began(o: Output, w: JSONObject) {
         playingOutput = o
         playing = true
+        // Pausa o Detener llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
+        if (halted) setPausedState(true)
         // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
         // apagada el sistema se suspende y el DAC deja de recibir audio.
         wakeLock.acquire()
@@ -1728,6 +1744,7 @@ class Player(private val context: Context) {
     // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
     private suspend fun onOutputEnded(hasNext: Boolean) {
         ops.withLock {
+            if (!playing) return@withLock   // se detuvo mientras esperaba su turno
             poll?.cancel()
             poll = null
             playing = false
@@ -2512,6 +2529,7 @@ class Player(private val context: Context) {
         renderer?.let { r -> runCatching { r.release() } }
         renderer = null
         target = null
+        halted = false   // cuenta la pausa del equipo, no una de antes en el teléfono
         remoteInfo = null
         remoteNow = null
         remoteNext = null

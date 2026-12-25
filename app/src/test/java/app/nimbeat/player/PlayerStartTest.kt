@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Looper
 import app.nimbeat.engine.NativeEngine
 import app.nimbeat.engine.UsbDac
+import app.nimbeat.remote.RemoteDevice
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -56,6 +57,10 @@ class PlayerStartTest {
         @Volatile var wait: CountDownLatch? = null
         /** Mientras esté cerrado, la salida no termina de prepararse. */
         @Volatile var preparing: CountDownLatch? = null
+        /** Mientras esté cerrado, el motor no termina de recibir otra canción siguiente. */
+        @Volatile var relinking: CountDownLatch? = null
+        /** Las canciones son DSD: cambiar el modo de volumen puede reabrir la salida. */
+        @Volatile var dsd = false
         @Volatile var connection = 0
         @Volatile var dac: UsbDevice? = null
         @Volatile var opened: UsbDevice? = null
@@ -70,7 +75,7 @@ class PlayerStartTest {
         fun reset() {
             sounds.clear(); calls.clear(); out = null; paused = false; gain = 1.0; db = null; hardware = true; accepts = true
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
-            preparing = null; onSound = {}; focus = false
+            preparing = null; relinking = null; dsd = false; onSound = {}; focus = false
         }
 
         /** Se llama después de cada cambio: anota si con él empezó a salir música. */
@@ -98,14 +103,14 @@ class PlayerStartTest {
     class FakeEngine {
         @Implementation fun __constructor__() {}
         private val wire = """{"sampleRate":96000,"channels":2,"validBits":24,"dop":false,"nativeDsd":false,"resampled":false,"dsdToPcm":false,"sourceRate":0,"conversion":""}"""
-        private val source = """{"codec":"FLAC","kind":"PCM","sampleRate":96000,"channels":2,"bits":24,"seconds":200.0,"lossless":true,"floatSource":false,"bitrate":0"""
-        @Implementation fun openFile(fd: Int, trackId: Int): String { Bench.change("openFile") { Bench.out = null; Bench.track = trackId; Bench.next = -1 }; return "$source}" }
+        private val source get() = """{"codec":"FLAC","kind":"${if (Bench.dsd) "DSD" else "PCM"}","sampleRate":96000,"channels":2,"bits":24,"seconds":200.0,"lossless":true,"floatSource":false,"bitrate":0"""
+        @Implementation fun openFile(fd: Int, trackId: Int): String { Bench.change("openFile") { Bench.out = null; Bench.usbEnded = false; Bench.track = trackId; Bench.next = -1 }; return "$source}" }
         @Implementation fun setNext(fd: Int, trackId: Int): String { Bench.next = trackId; return "$source,\"gapless\":${Bench.gapless}}" }
         @Implementation fun clearNext() { Bench.next = -1 }
-        @Implementation fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String { Bench.next = if (fd < 0) -1 else trackId; return "$source,\"gapless\":true}" }
+        @Implementation fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String { Bench.relinking?.await(10, TimeUnit.SECONDS); Bench.next = if (fd < 0) -1 else trackId; return "$source,\"gapless\":true}" }
         @Implementation fun advance(): String { Bench.change("advance") { Bench.out = null; Bench.usbEnded = false; Bench.track = Bench.next; Bench.next = -1 }; return "$source}" }
         @Implementation fun jump(fd: Int, trackId: Int): String {
-            if (Bench.gapless) { Bench.calls += "jump"; Bench.track = trackId }
+            if (Bench.gapless) { Bench.calls += "jump"; Bench.usbEnded = false; Bench.track = trackId }
             return "$source," + (if (Bench.gapless) "\"gapless\":true}" else "\"restart\":true}")
         }
         @Implementation fun seek(trackId: Int, seconds: Double) = true
@@ -123,6 +128,7 @@ class PlayerStartTest {
             return true
         }
         @Implementation fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = """{"id":"dac","connection":${++Bench.connection}}"""
+        @Implementation fun usbSetClock(id: Int): String = """{"id":"dac"}"""
         @Implementation fun usbDetach() = Bench.change("usbDetach") { if (Bench.out == "usb") Bench.out = null }
         // El DAC vuelve a su propio volumen al abrir el flujo: el peor caso.
         @Implementation fun usbStart(altOverride: Int): String { Bench.change("usbStart") { Bench.db = null; Bench.out = "usb" }; return "{}" }
@@ -216,6 +222,13 @@ class PlayerStartTest {
         player.setQueue(tracks)
         until("la orden") { Bench.orders == 1 }
         return slow
+    }
+
+    /** Espera a que se atienda todo lo pedido, también lo que espera su turno. */
+    private fun drained() {
+        settle()
+        until("todo atendido") { !ReflectionHelpers.getField<kotlinx.coroutines.sync.Mutex>(player, "ops").isLocked }
+        settle()
     }
 
     private fun slowDac() = CountDownLatch(1).also { Bench.wait = it }
@@ -608,6 +621,171 @@ class PlayerStartTest {
         assertEquals(-30.0, Bench.sounds.single().db!!, 1e-3)
     }
 
+    // ---------------------------------------------- Pausa y Detener detrás de otra orden que espera su turno
+
+    /** Lo que cambia la salida y la reabre en el mismo punto. */
+    private val reopenings = listOf<Pair<String, () -> Unit>>(
+        "la salida" to { player.selectOutput(Player.Output.AUTO) },
+        "el reloj" to { player.selectClock(3) },
+        "el modo de volumen" to { player.selectVolumeMode(Player.VolumeMode.SOFTWARE) },
+        "una reapertura" to { ReflectionHelpers.callInstanceMethod<Any?>(player, "reopenHere", ReflectionHelpers.ClassParameter.from(String::class.java, "prueba")) },
+    )
+
+    /** Con el arranque esperando al DAC, llega [first] y después [last]; el DAC contesta. */
+    private fun whileWaiting(first: () -> Unit, last: () -> Unit) {
+        Bench.reset()
+        focusAnswer(true)
+        Bench.dsd = true
+        val slow = playWithSlowDac(-30.0)
+        first()
+        settle()
+        last()
+        settle()
+        slow.countDown()
+        settle()
+    }
+
+    private fun close() = player.cancelBackgroundWorkForTest()
+
+    private fun assertPaused(what: String) {
+        silent("sonó después de la pausa: $what")
+        assertTrue("queda en pausa: $what", player.playing && player.paused)
+        player.play()
+        until("Reproducir la sigue: $what") { Bench.sounding }
+        assertFalse(player.paused)
+    }
+
+    private fun assertStopped(what: String) {
+        until("detenido: $what") { !player.playing }
+        settle()
+        silent("sonó después de Detener: $what")
+        assertFalse("queda detenido: $what", player.playing || player.paused || Bench.out != null)
+    }
+
+    @Test fun pauseReachesASongFromTheLibrary() {
+        whileWaiting({ player.setQueue(tracks.reversed(), 1) }) { player.pause() }
+        assertEquals(tracks.reversed().map { it.key }, player.queue.map { it.key })
+        assertEquals(1, player.index)
+        assertPaused("tocar una canción")
+    }
+
+    @Test fun stopReachesASongFromTheLibrary() {
+        whileWaiting({ player.setQueue(tracks.reversed(), 1) }) { player.stop() }
+        assertStopped("tocar una canción")
+        player.play()   // y Reproducir empieza la que se había tocado
+        until("música") { Bench.sounding }
+        assertEquals(1, player.index)
+    }
+
+    @Test fun pauseReachesAReopening() = reopenings.forEach { (what, change) ->
+        whileWaiting(change) { player.pause() }
+        assertPaused(what)
+        close()
+    }
+
+    @Test fun stopReachesAReopening() = reopenings.forEach { (what, change) ->
+        whileWaiting(change) { player.stop() }
+        assertStopped(what)
+        close()
+    }
+
+    @Test fun aReopeningAfterStopDoesNotStartAgain() = reopenings.forEach { (what, change) ->
+        whileWaiting({ player.stop() }, change)
+        assertStopped(what)
+        close()
+    }
+
+    @Test fun aReopeningByItselfStillSounds() = reopenings.forEach { (what, change) ->
+        whileWaiting(change) {}
+        until("música: $what") { Bench.sounding && player.playing && !player.paused }
+        close()
+    }
+
+    /** La pista termina (y la que sigue tiene otro formato) con un Detener en la fila: no pasa a la siguiente. */
+    @Test fun stopWinsOverTheEndOfTheTrack() {
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("música") { Bench.sounding && Bench.next == 1 }
+        val relinking = CountDownLatch(1)
+        Bench.relinking = relinking
+        player.cycleRepeat()   // ocupa el turno
+        settle()
+        player.stop()
+        Bench.usbEnded = true
+        repeat(3) { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS); settle() }   // Nimbeat ve que la pista terminó
+        relinking.countDown()
+        drained()
+        assertFalse(player.playing || player.paused || Bench.sounding || Bench.calls.contains("advance"))
+        assertEquals(1, Bench.sounds.size)
+        assertEquals(0, player.index)
+    }
+
+    @Test fun pauseWhileTheSongIsStillOpening() {
+        val preparing = CountDownLatch(1)
+        Bench.preparing = preparing
+        Bench.dac = usbDevice("/dev/bus/usb/001/002", 1)
+        profile(1, Player.VolumeMode.AUTO, -30.0)
+        player = Player(context)
+        player.setQueue(tracks)
+        until("el DAC") { Bench.connection == 1 }
+        player.pause()
+        preparing.countDown()
+        until("abierta") { player.playing }
+        settle()
+        assertPaused("abriendo la canción")
+    }
+
+    /** Lo contrario: lo que la persona pide después de Pausa o Detener suena, también con el DAC sin contestar. */
+    @Test fun whatIsAskedAfterPauseOrStopSounds() {
+        val halts = listOf<Pair<String, () -> Unit>>("Pausa" to { player.pause() }, "Detener" to { player.stop() })
+        val starts = listOf<Pair<String, () -> Unit>>(
+            "una canción de la biblioteca" to { player.setQueue(tracks.reversed(), 1) },
+            "una canción de la cola" to { player.playIndex(2) },
+            "Siguiente" to { player.next() },
+            "Reproducir" to { player.play() },
+        )
+        for ((halt, stop) in halts) for ((what, start) in starts) {
+            whileWaiting(stop, start)
+            until("$halt y después $what") { Bench.sounding && player.playing && !player.paused }
+            close()
+            // Y con otra orden todavía en la fila, antes de Pausa o Detener.
+            whileWaiting({ player.setQueue(tracks) }) { stop(); start() }
+            until("en la fila, $halt y después $what") { Bench.sounding && player.playing && !player.paused }
+            close()
+        }
+        // Detenida, Anterior en la primera canción (vuelve a su comienzo) también la empieza.
+        whileWaiting({}) { player.stop() }
+        assertStopped("antes de Anterior")
+        player.previous()
+        until("Anterior") { Bench.sounding }
+    }
+
+    @Test fun playWhileAPausedSongIsStillOpening() {
+        Bench.gapless = false
+        val slow = playWithSlowDac(-30.0)
+        player.playIndex(1)
+        player.pause()
+        val preparing = CountDownLatch(1)
+        Bench.preparing = preparing
+        slow.countDown()
+        until("abriendo la otra") { player.busy && player.index == 1 }
+        player.play()
+        preparing.countDown()
+        until("música") { Bench.sounding }
+        assertEquals(1, player.index)
+        assertFalse(player.paused)
+    }
+
+    /** Un equipo de la red tiene su propia pausa: al volver, la del teléfono de antes ya no cuenta. */
+    @Test fun aPauseFromBeforeANetworkDeviceDoesNotCount() {
+        play(Player.VolumeMode.AUTO, -30.0)
+        until("música") { Bench.sounding }
+        player.pause()
+        player.showOutputForTest(remote = RemoteDevice("dlna:x", "Sala", RemoteDevice.Kind.DLNA))
+        ReflectionHelpers.callInstanceMethod<Any?>(player, "setPaused", ReflectionHelpers.ClassParameter.from(Boolean::class.java, false))   // suena en el equipo
+        player.selectTarget(null)
+        until("vuelve sonando") { player.target == null && Bench.sounding && !player.paused }
+    }
+
     // ---------------------------------------------- interrupciones y avisos
 
     @Test fun playDeniedDuringACallResumesWhenItEnds() {
@@ -683,6 +861,7 @@ class PlayerStartTest {
         Bench.reset()
         focusAnswer(true)
         val rough = seed % 2 == 0
+        Bench.dsd = seed % 4 >= 2   // en DSD, cambiar el modo de volumen reabre la salida
         val r = java.util.Random(seed.toLong())
         val done = mutableListOf<String>()
         val bad = mutableListOf<String>()
@@ -690,6 +869,7 @@ class PlayerStartTest {
         var taken = false         // después de esa orden, otra app se quedó con el sonido
         play(Player.VolumeMode.AUTO, -30.0)
         until("música") { Bench.sounding }
+        player.cycleRepeat()   // la cola no termina
         Bench.onSound = { s ->
             val total = s.gain * (s.db?.let { Math.pow(10.0, it / 20) } ?: 1.0)
             val asked = Player.gainOf(player.exclusiveVolume)
@@ -697,8 +877,8 @@ class PlayerStartTest {
         }
         fun ordered(p: Boolean) { play = p; taken = false }
         repeat(40) {
-            when (r.nextInt(if (rough) 15 else 13)) {
-                0, 1 -> if (player.playing) { done += "pausa"; ordered(false); player.pause() }   // mientras se abre la canción, Pausa no se atiende (anterior a D-288)
+            when (r.nextInt(if (rough) 22 else 20)) {
+                0, 1 -> { done += "pausa"; ordered(false); player.pause() }
                 2, 3 -> { done += "reproducir"; ordered(true); player.play() }
                 4, 5 -> { val v = r.nextInt(31) / 30f; done += "barra $v"; player.setVolume(v) }
                 6 -> { done += "salto"; ordered(true); player.playIndex(r.nextInt(3)) }
@@ -709,8 +889,14 @@ class PlayerStartTest {
                 11 -> { done += "formato"; Bench.gapless = !Bench.gapless }
                 12 -> if (r.nextInt(3) == 0) { done += "otra app"; taken = true; focusChange(AudioManager.AUDIOFOCUS_LOSS) }
                     else { val m = Player.VolumeMode.entries[r.nextInt(3)]; done += m.name; player.selectVolumeMode(m) }
-                13 -> { Bench.accepts = !Bench.accepts; done += "acepta ${Bench.accepts}" }
-                14 -> { val g = r.nextBoolean(); done += "foco $g"; focusAnswer(g) }
+                13, 14 -> { done += "canción"; ordered(true); player.setQueue(if (r.nextBoolean()) tracks else tracks.reversed(), r.nextInt(3)) }
+                15 -> { done += "salida"; player.selectOutput(if (player.output == Player.Output.AUTO) Player.Output.EXCLUSIVE else Player.Output.AUTO) }
+                16 -> { val c = r.nextInt(4) - 1; done += "reloj $c"; player.selectClock(c) }
+                17 -> { done += "reapertura"; reopenings.last().second() }
+                18 -> if (Bench.sounding) { done += "fin de pista"; Bench.usbEnded = true }
+                19 -> if (play) { done += "mover"; player.seek(5.0) }
+                20 -> { Bench.accepts = !Bench.accepts; done += "acepta ${Bench.accepts}" }
+                21 -> { val g = r.nextBoolean(); done += "foco $g"; focusAnswer(g) }
             }
             repeat(r.nextInt(4)) { idle(); Thread.sleep(1) }
         }
@@ -718,17 +904,17 @@ class PlayerStartTest {
         val what = "semilla $seed: $done"
         if (!Bench.focus && !taken) focusChange(AudioManager.AUDIOFOCUS_GAIN)
         if (rough || taken || !play) {
-            settle()
-            if (!play) assertFalse("suena tras una pausa · $what", Bench.sounding)
+            drained()
+            if (!play) assertFalse("suena tras una pausa · $what", Bench.sounding || player.playing && !player.paused)
             done += "reproducir al final"
             ordered(true)
             player.play()
         }
         until("música · $what") { Bench.sounding && !player.paused && player.playing }
-        settle()
+        drained()
         assertTrue("$bad · $what", bad.isEmpty() && Bench.sounding)
         player.cancelBackgroundWorkForTest()
     }
 
-    private companion object { const val FUZZ_SEEDS = 12 }
+    private companion object { const val FUZZ_SEEDS = 24 }
 }
