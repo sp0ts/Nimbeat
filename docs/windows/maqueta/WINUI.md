@@ -39,6 +39,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Hanken Grotesk 400 a 800 y JetBrains Mono | `FontFamily` con `ms-appx:///Assets/Fonts/…`, un archivo por grosor | `Ambient.Font` |
 | Título de pantalla 30/36, de detalle 26/32, sección 18/24, texto 14/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
 | Cifras tabulares en tiempos y tablas | `Typography.NumeralAlignment = Tabular`. **Comprobar** que la letra las traiga; la maqueta las pide igual | – |
+| Comillas « » | En Hanken Grotesk, » se monta sobre la última letra desde el grosor 500. La función que entrega los textos pone un espacio fino que no se corta (U+202F) antes de », y uno normal que no se corta (U+00A0) entre un número y su unidad | – |
 | Texto cortado con puntos suspensivos | `TextTrimming.CharacterEllipsis` | `Controls.Text` |
 | Íconos de trazo de 24 × 24 | `Path` dentro de `Viewbox`. Los nuevos están en `codigo/iconos.js` | `Icons.Draw` |
 | Portadas dibujadas | En la app son imágenes: `ImageBrush` en un `Rectangle` redondeado | `Covers`, `PlayingPage.CoverView` |
@@ -54,12 +55,15 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Interruptor de 44 × 24 | `ToggleSwitch` sin textos, con recursos propios | `SoundPanel` |
 | Lista de opciones | `DropDownButton` con `MenuFlyout` de `RadioMenuFlyoutItem`. La línea de explicación necesita una plantilla propia | – |
 | Menú de clic derecho y ⋮, con submenú y teclas | `MenuFlyout`, `MenuFlyoutSubItem`, `KeyboardAcceleratorTextOverride`; en la fila, `ContextRequested` | `MainWindow.Menu` |
+| Panel que no cabe (Sonido, Ruta, diálogos, asistente) | `ScrollViewer` cuyo `MaxHeight` se ajusta en `SizeChanged` a la última fila completa, para no partir una línea. Si queda algo abajo, una flecha sobre la línea final lo dice y baja (`ViewChanged`, `ChangeView`). En Sonido, el volumen va fuera del `ScrollViewer` y siempre se ve | – |
+| Salidas en el panel de Sonido, en dos columnas | `RadioButton` con plantilla propia en un `Grid` | – |
 | Panel de Sonido, volumen y filtros | `Flyout` con `FlyoutPresenter` propio | `SoundPanel` |
+| Entrar en el campo de un diálogo | `DefaultButton = Primary`; en un campo de búsqueda, no | – |
 | Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |
 | Página de Tidal para iniciar sesión, `#conectar-tidal-web` | `WebView2` dentro del `ContentDialog`, con una carpeta de datos propia que se borra al empezar. La maqueta pone un marcador neutro: la página la dibuja Tidal. `NavigationStarting` espera la vuelta a `TidalApi.PKCE_REDIRECT` y la cancela: de ahí sale el código, y Nimbeat nunca ve la contraseña. **Cargando:** hasta `NavigationCompleted`. **Error:** `NavigationCompleted` con `IsSuccess` en falso, con Reintentar y el inicio con código. **Sin WebView2:** `CoreWebView2Environment.GetAvailableBrowserVersionString` falla, no se abre la página y queda el inicio con código, `#conectar-tidal-sin-webview`. Windows 11 lo trae; en Windows 10 puede faltar, y el instalador lo ofrece | – |
 | Barra de progreso, volumen, balance | `Slider` | `Controls.Bar` |
 | Lista de canciones con columnas, orden y selección | `ItemsRepeater` o `ListView` virtualizado, con cabecera propia; selección con `SelectionModel` o la del `ListView` | `SongRows` |
-| Cuadrículas | `ItemsRepeater` con `UniformGridLayout` | – |
+| Cuadrículas, que se recorren con flechas, `Ctrl + A` y `Ctrl + Espacio` | `ItemsRepeater` con `UniformGridLayout`, `XYFocusKeyboardNavigation` y una sola parada de Tab; o `GridView` | – |
 | Salto por letra | `AnnotatedScrollBar`, o la columna de letras propia de la maqueta | – |
 | Árbol de carpetas | `TreeView` | – |
 | Ruta de navegación | `BreadcrumbBar` | – |
@@ -80,7 +84,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Reproduciendo sube 40 px, 300 ms | Lo mismo | – |
 | Menús 150 ms, diálogos 180 ms | Las propias de `Flyout` y `ContentDialog` | – |
 | Esqueletos y «actualizando»: la opacidad sube y baja | `DoubleAnimation` en bucle, solo mientras se ve | – |
-| Arrastrar en cola y playlist: las filas se corren | `CanReorderItems` de `ListView`, o `PointerMoved` con `TranslateTransform` | – |
+| Arrastrar en cola y playlist: las filas se corren, y el título que separa las dos partes de la cola también | `CanReorderItems` de `ListView`, o `PointerMoved` con `TranslateTransform` | – |
 | «Reducir movimiento»: nada se anima | `UISettings.AnimationsEnabled` | – |
 
 ## Windows
@@ -94,6 +98,7 @@ Lo que está alrededor de la ventana en `#bandeja`, `#miniatura`, `#panel-multim
 | Panel multimedia y teclas | `SystemMediaTransportControls` |
 | Abrir con Nimbeat, archivos asociados | Registro de tipos en el instalador. La app predeterminada la confirma la persona en Configuración |
 | Soltar archivos en la ventana | `AllowDrop`, `DragOver` y `Drop` | 
+| Al cerrar la ventana | `AppWindow.Closing`: se cancela y se oculta la ventana, o se sale de verdad, con el ícono de la bandeja y la reproducción incluidos |
 | Iniciar con Windows | Clave `Run` del usuario |
 | Red de uso medido | `ConnectionCost.NetworkCostType` |
 | Atajos | `KeyboardAccelerator`, como `MainWindow` |

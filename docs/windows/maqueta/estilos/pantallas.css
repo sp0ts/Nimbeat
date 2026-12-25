@@ -146,6 +146,8 @@ button.node:hover { background: var(--chip); } .node.on { background: var(--pres
 .narrow { max-width: 860px; }
 .meta.edit { align-items: stretch; } .meta.edit .fieldw { margin-top: 4px; } .meta.edit .foot { margin: 0; }
 
+.shelf + .banner { margin-top: 22px; }
+
 /* Buscar */
 .searchtop .field { max-width: 640px; height: 46px; border-radius: 23px; font-size: 15px; margin-bottom: 12px; }
 .recent { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 28px; align-items: start; } .recent .sect { margin-top: 6px; } .tip.card { margin-top: 44px; display: flex; flex-direction: column; gap: 8px; color: var(--mut); position: static; box-shadow: none; font-size: 13.5px; line-height: 20px; font-weight: 500; max-width: none; border-radius: 20px; padding: 16px 18px; background: var(--glass); border-color: var(--gline); z-index: auto; }

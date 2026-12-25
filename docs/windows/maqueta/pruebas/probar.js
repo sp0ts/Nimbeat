@@ -2,19 +2,23 @@
 //
 //   node docs/windows/maqueta/pruebas/probar.js                      todo
 //   node docs/windows/maqueta/pruebas/probar.js --capturas carpeta   además guarda una captura de cada pantalla
-//   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --rapido (solo 1180 × 780)
+//   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --rapido (solo 1180 × 780)   --parte=1/3
 //
 // Falla si hay errores de consola, desbordes, texto cortado sin puntos suspensivos, textos fuera de la tabla o en el otro
-// idioma, contraste menor que AA (4,5:1, o 3:1 en letra grande), controles sin nombre o que el teclado no alcanza.
+// idioma, contraste menor que AA (4,5:1, o 3:1 en letra grande), controles sin nombre o que el teclado no alcanza, íconos
+// fuera del centro, piezas pegadas, columnas corridas, paneles cortados a mitad de una línea o con contenido escondido sin
+// avisar, y contenido que asoma alrededor del minirreproductor. El contraste se mide en todo el texto que se ve, también al
+// desplazarse: un texto que no se pudo medir es una falla.
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
 
 const arg = k => { const a = process.argv.slice(2), i = a.findIndex(x => x === "--" + k || x.startsWith(`--${k}=`)); return i < 0 ? null : a[i].includes("=") ? a[i].split("=")[1] : a[i + 1] && !a[i + 1].startsWith("--") ? a[i + 1] : true; };
 const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null, QUICK = !!arg("rapido"), USE = !!arg("uso");
 const URL = "file://" + path.resolve(__dirname, "../index.html");
+const PART = arg("parte") ? arg("parte").split("/").map(Number) : [1, 1];
 const SIZES = QUICK ? [["normal", 1180, 780]] : [["normal", 1180, 780], ["grande", 1600, 900], ["min", 820, 580]];
 const problems = [], seen = new Set();
-let checks = 0, shown = 0;
+let checks = 0, shown = 0, measured = 0;
 const fail = (where, what) => { const key = where.split(" ")[0] + what; if (!seen.has(key)) { seen.add(key); problems.push(`${where}: ${what}`); } };
 
 /** Corre dentro de la página: devuelve los problemas de lo que se ve. */
@@ -44,6 +48,53 @@ function inspect(mode) {
     const kids = [...box.children].filter(e => visible(e) && getComputedStyle(e).position === "static" && getComputedStyle(e).display !== "inline");
     for (let i = 1; i < kids.length; i++) { const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect(); if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) out.push(`se superponen ${short(kids[i - 1])} y ${short(kids[i])}`); }
   }
+  // Íconos: centrados en su botón; al lado de un texto, a la misma altura que el botón.
+  const mid = r => [r.left + r.width / 2, r.top + r.height / 2], z = scale();
+  for (const e of root.querySelectorAll("button,.ico,.box,.pp,.check i,.wz ol i")) {
+    if (!visible(e)) continue;
+    const kids = [...e.children].filter(k => visible(k) && getComputedStyle(k).position !== "absolute"), icons = kids.filter(k => k.matches("svg.i")), st = getComputedStyle(e);
+    if (!icons.length || !st.display.includes("flex")) continue;
+    const alone = kids.length === 1 && !e.textContent.trim(), [x, y] = mid(e.getBoundingClientRect());
+    for (const k of icons) { const [a, b] = mid(k.getBoundingClientRect()); if (alone && Math.abs(a - x) / z > 1.5) out.push(`ícono corrido ${((a - x) / z).toFixed(1)} px al costado: ` + short(e)); if ((alone || !st.flexDirection.startsWith("column")) && Math.abs(b - y) / z > 1.5) out.push(`ícono corrido ${((b - y) / z).toFixed(1)} px de alto: ` + short(e)); }
+  }
+  // Separación: una pieza con forma propia no toca a la de abajo.
+  const SHAPE = ".tabs,.field,.fieldw,.banner,.group,.card,.btn,.pick,.browser,.webview,.chips,.skrows,.boxed,.code,.ring,.choices,.kinds,.themes,.swatches,.outs,.optg,.tiles,.covers,.songs,.picks,.libbar,details,.libtop > *";
+  for (const box of root.querySelectorAll(".dbody,.inner,.libtop,.wzbody,.tracks,.files,.meta,.soundfly .scroll,.filterfly,.card,.srccloud,.lyrpage,.pctl,.found > div,.listening")) {
+    if (!visible(box)) continue;
+    const kids = [...box.children].filter(e => visible(e) && e.getBoundingClientRect().height > 1 && !["absolute", "fixed", "sticky"].includes(getComputedStyle(e).position));
+    for (let i = 1; i < kids.length; i++) { const [p, q] = [kids[i - 1], kids[i]], edge = e => (e.matches(".two") ? e.firstElementChild : e.matches(".labrow") ? e.querySelector(".glab") : e).getBoundingClientRect(), a = edge(p), b = edge(q), gap = (b.top - a.bottom) / z; if ((p.matches(SHAPE) || q.matches(SHAPE)) && b.top > a.top + 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && gap < 3.5) out.push(`piezas pegadas, ${gap.toFixed(1)} px: ${short(p)} y ${short(q)}`); }
+  }
+  // Columnas: la duración de cada fila de la cola y los títulos de las dos columnas de Atajos.
+  const spread = list => list.length ? (Math.max(...list) - Math.min(...list)) / z : 0;
+  for (const q of root.querySelectorAll(".queue")) if (visible(q)) { const d = spread([...q.querySelectorAll(".qrow > .num")].map(e => e.getBoundingClientRect().right)); if (d > 1.5) out.push(`columna corrida ${d.toFixed(0)} px: duración en la cola`); }
+  for (const k of root.querySelectorAll(".keys")) if (visible(k)) { const tops = {}; for (const e of k.querySelectorAll(".glab")) { const r = e.getBoundingClientRect(), c = Math.round(r.left); tops[c] = Math.min(tops[c] ?? 1e9, r.top); } const d = spread(Object.values(tops)); if (d > 1.5) out.push(`columna corrida ${d.toFixed(0)} px: títulos de Atajos`); }
+  // Paneles que se desplazan: terminan en una fila entera, avisan que hay más y usan todo el alto que tienen.
+  for (const e of mode === "zz" ? [] : root.querySelectorAll("*")) {
+    if (!/auto|scroll/.test(getComputedStyle(e).overflowY) || !visible(e) || e.scrollHeight - e.clientHeight < 5 || e.matches(".scr,.ylist,.you,.nvlist,.picks,#lyrics,.syncl,.cands,textarea,.pnothing") || e.closest(".queue") || e.matches(".lyr .scroll")) continue;
+    if (e.matches(".flyout.menu")) { out.push("menú que no cabe: " + short(e)); continue; }
+    if (!e.matches("[data-more]")) { out.push("panel cortado sin aviso de que hay más: " + short(e)); continue; }
+    const r = e.getBoundingClientRect(), arrow = e.nextElementSibling?.querySelector(".moreb");
+    if (e.scrollTop + e.clientHeight < e.scrollHeight - 8 && !(arrow && arrow.checkVisibility({ visibilityProperty: true }) && arrow.getBoundingClientRect().height)) out.push("panel cortado sin la flecha de «hay más»: " + short(e));
+    if (!e.scrollTop) { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), g = document.createRange(); while (w.nextNode()) { if (!w.currentNode.data.trim()) continue; g.selectNodeContents(w.currentNode); for (const l of g.getClientRects()) if (l.top < r.bottom - 2 && l.bottom > r.bottom + 2) out.push(`línea partida al final de ${short(e).split(" ")[0]}: «${w.currentNode.data.trim().slice(0, 40)}»`); } }
+    const holder = e.closest(".flyout,.dlg,.wzmain") || e.parentElement, h = holder.getBoundingClientRect(), last = e.nextElementSibling.getBoundingClientRect().bottom;
+    const room = holder.matches(".flyout") ? holder.matches(".up") ? h.top - frame.top - 52 * z : frame.bottom - h.bottom - 16 * z : holder.matches(".dlg") ? frame.height - h.height - 64 * z : holder.matches(".wzmain") ? 0 : h.bottom - last - (r.top - h.top < 0 ? 0 : 0);
+    if (room / z > 95) out.push(`panel cortado con ${Math.round(room / z)} px libres: ` + short(e));
+  }
+  // Alrededor del minirreproductor se ve solo el fondo.
+  const mini = root.querySelector("#mini .mini");
+  if (mini && visible(mini) && !S.player && !S.dialog && !S.fly.length && !S.dropping) {
+    const m = mini.getBoundingClientRect(), around = [];
+    for (let x = frame.left + 4; x < frame.right - 3; x += 9) around.push([x, frame.bottom - 5]);
+    for (let y = m.top + 26 * z; y < frame.bottom - 3; y += 6) around.push([frame.left + 5, y], [frame.right - 5, y]);
+    const peeks = around.map(([x, y]) => document.elementFromPoint(x, y)).find(e => e && e.closest("#main,#pane,#dock"));
+    if (peeks) out.push("asoma alrededor del minirreproductor: " + short(peeks));
+  }
+  // Un texto de la app no se corta con puntos suspensivos: solo los nombres y otros datos.
+  if (mode !== "zz") {
+    if (!window.FIXED?.[mode]) (window.FIXED ||= {})[mode] = [new Set(Object.values(TX).map(p => p[mode === "en" ? 1 : 0]).filter(x => !x.includes("{"))), Object.values(TX).map(p => p[mode === "en" ? 1 : 0]).filter(x => x.includes("{") && x.replace(/\{\d\}/g, "").trim().length > 5).map(x => new RegExp("^" + x.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\d\}/g, "[\\d.,:]+") + "$"))];
+    const [plainTexts, withNumbers] = window.FIXED[mode], outs = new Set(OUTPUTS.flatMap(o => [L(o.name), L(o.short || o.name)]));
+    for (const e of root.querySelectorAll("*")) { const st = getComputedStyle(e); if (st.textOverflow !== "ellipsis" || st.overflowX !== "hidden" || !visible(e) || e.scrollWidth <= e.clientWidth + 1) continue; const text = e.textContent.replace(/[\u00a0]/g, " ").trim(); if (plainTexts.has(text) || outs.has(text) || withNumbers.some(x => x.test(text))) out.push(`texto de la app cortado con puntos suspensivos: «${text}»`); }
+  }
   // Nombre accesible y alcance con el teclado.
   const controls = [...root.querySelectorAll("button,input,textarea,a[href],summary,[role=slider]")].filter(e => visible(e) && !e.closest("[aria-hidden=true]"));
   for (const e of controls) {
@@ -55,6 +106,8 @@ function inspect(mode) {
   for (const e of root.querySelectorAll('[data-a="fly"]')) if (!FLY[e.dataset.v]) out.push("menú que no existe: " + e.dataset.v);
   for (const e of root.querySelectorAll('[data-a="dialog"]')) if (!DIALOG[e.dataset.v]) out.push("diálogo que no existe: " + e.dataset.v);
   for (const e of root.querySelectorAll('[data-a="go"]')) if (!PAGES[e.dataset.v] && e.dataset.v !== "biblioteca") out.push("pantalla que no existe: " + e.dataset.v);
+  const quotes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (quotes.nextNode()) if (/[^\u202f\u27e7]»/.test(quotes.currentNode.data) && !quotes.currentNode.parentElement.closest("pre,textarea,.mono")) out.push("comilla pegada a la letra: «" + quotes.currentNode.data.trim().slice(0, 40));
   // Textos: en el idioma de prueba, todo lo que no sea un dato va entre ⟦ ⟧; en los otros, nada del idioma contrario.
   const texts = [];
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -62,31 +115,74 @@ function inspect(mode) {
   for (const e of root.querySelectorAll("[aria-label],[placeholder],[data-tip]")) if (!e.matches("[data-lyric]")) for (const a of ["aria-label", "placeholder", "data-tip"]) if (e.getAttribute(a)) texts.push([e.getAttribute(a), e]);
   if (mode === "zz") {
     if (!window.DATA_WORDS) { const all = []; const deep = v => { if (typeof v === "string") all.push(v); else if (v && typeof v === "object") Object.values(v).forEach(deep); }; deep([ALBUMS, CATALOG, MIXES, SOURCES, MORE_SOURCES, PLAYLISTS, HISTORY, OUTPUTS, OLD_DAC, PRESETS, HEADPHONES, RESTING, LICENSES.map(x => x[0]), FORMATS, KINDS, EXPLORER, S.search.recent, S.playlists]); window.DATA_WORDS = [...new Set(all.map(x => x.trim()).filter(x => x.length > 1))].sort((a, b) => b.length - a.length); }
-    const NAMES = ["Nimbeat", "ReplayGain", "Crossfeed", "AutoEQ", "DLNA", "DoP", "DSD", "Dropbox", "Tidal", "Plex", "SMB", "SFTP", "FTP", "WebDAV", "WASAPI", "FLAC", "WAV", "MP3", "AAC", "LRCLIB", "soxr", "zz", "Realtek HD Audio", "Spotify", "Apple Music", "github.com/sp0ts/Nimbeat", "link.tidal.com", "BKZDR", "K7QF", "SHA256:", "Este PC", "Descargas", "Documentos", "Música", "Musica", "Videos", "Copias", "Fotos", "Viaje al sur", "Fiesta 2019", "Radio.pls", "Español", "English", "ana", "kbps", "kHz", "bit", "Ctrl", "Alt", "Esc", "F10", "EQ", "Hz", "dB", "GB", "MB", "min", "Alta", "Domingo", "Verano", "Windows", "Mudanza", "Clara Vidal", "PCM", "Un vestido y un amor", "Fuerza natural", "Sennheiser HD 650", "Navidrome", "Q", "Oficina", "en vivo"];
+    const NAMES = ["Nimbeat", "MQA", "ReplayGain", "Crossfeed", "AutoEQ", "DLNA", "DoP", "DSD", "Dropbox", "Tidal", "Plex", "SMB", "SFTP", "FTP", "WebDAV", "WASAPI", "FLAC", "WAV", "MP3", "AAC", "LRCLIB", "soxr", "zz", "Realtek HD Audio", "Spotify", "Apple Music", "github.com/sp0ts/Nimbeat", "link.tidal.com", "BKZDR", "K7QF", "SHA256:", "Este PC", "Descargas", "Documentos", "Música", "Musica", "Videos", "Copias", "Fotos", "Viaje al sur", "Fiesta 2019", "Radio.pls", "Español", "English", "ana", "kbps", "kHz", "bit", "Ctrl", "Alt", "Esc", "F10", "EQ", "Hz", "dB", "GB", "MB", "min", "Alta", "Domingo", "Verano", "Windows", "Mudanza", "Clara Vidal", "PCM", "Un vestido y un amor", "Fuerza natural", "Sennheiser HD 650", "Navidrome", "Q", "Oficina", "en vivo"];
     for (const [text, e] of texts) { let rest = text.replace(/⟦[^⟧]*(⟧|$)/g, " ").replace(/^[^⟦]*⟧/, " "); if (/^SHA256:/.test(rest.trim())) continue; for (const w of [...NAMES, ...window.DATA_WORDS].sort((a, b) => b.length - a.length)) if (rest.includes(w)) rest = rest.split(w).join(" "); rest = rest.replace(/\S*[A-Za-z0-9]{30,}|u7V\S*|\S*[\\/]\S*|\.\w{2,4}\b/g, " ").replace(/[^A-Za-zÀ-ÿ]/g, ""); if (rest.length > 1) out.push(`texto fuera de la tabla: «${text.slice(0, 60)}» (${rest.slice(0, 20)}) en ${short(e).split(" ")[0]}`); }
   } else {
     if (!window.OTHER) { window.OTHER = {}; for (const [k, i] of [["es", 1], ["en", 0]]) window.OTHER[k] = new Set(Object.values(TX).filter(p => p[0] !== p[1] && p[i].length > 3 && !Object.values(TX).some(q => q[1 - i] === p[i])).map(p => p[i])); }
-    for (const [text, e] of texts) if (window.OTHER[mode].has(text) && !e.closest('.songs,.queue,.tile,.erow,.qk,.dir,.pickrow')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`);
+    for (const [raw, e] of texts) { const text = raw.replace(/\u00a0/g, " ").replace(/\u202f/g, ""); if (window.OTHER[mode].has(text) && !e.closest('.songs,.queue,.tile,.erow,.qk,.dir,.pickrow')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`); }
   }
   return [...new Set(out)];
 }
 
-/** Lo que hace falta para medir el contraste: dónde está cada texto, su color y su tamaño. */
-function textBoxes() {
-  const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), frame = document.querySelector("#frame").getBoundingClientRect(), out = [];
+/**
+ * Lo que hace falta para medir el contraste: cada línea de texto que se ve, con su color y su tamaño. Si algo que flota la tapa
+ * en parte, va solo lo que queda a la vista. `window.SEEN` junta lo ya medido de esta pantalla, para no repetirlo al desplazarse.
+ */
+function textBoxes(first) {
+  if (first) window.SEEN = new Map();
+  const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), frame = document.querySelector("#frame").getBoundingClientRect(), out = [], CELL = 12;
+  const blocked = e => S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock");
+  /** Lo que se ve de `e` después de los recortes de sus contenedores. */
+  const clip = e => { let c = [frame.left, frame.top, frame.right, frame.bottom]; for (let p = e; p && p !== root; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === "fixed") break; if (p !== e && st.overflowX === "visible" && st.overflowY === "visible") continue; if (st.overflowX === "visible") continue; const r = p.getBoundingClientRect(); c = [Math.max(c[0], r.left), Math.max(c[1], r.top), Math.min(c[2], r.right), Math.min(c[3], r.bottom)]; } return c; };
+  const solid = e => { for (let p = e; p && p !== root; p = p.parentElement) if (getComputedStyle(p).opacity === "0") return false; return true; };   // un botón que aparece al pasar el mouse no tapa
+  const push = (node, e, text, rects, color, key) => {
+    const st = getComputedStyle(e), svg = e.closest("svg"), size = parseFloat(st.fontSize) * (svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1), c = clip(e);
+    let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+    rects.forEach((r, n) => {
+      const id = key + "|" + n, was = SEEN.get(node) || SEEN.set(node, new Set()).get(node);
+      const x0 = Math.max(r.left, c[0]), x1 = Math.min(r.right, c[2]), y0 = Math.max(r.top, c[1]), y1 = Math.min(r.bottom, c[3]);
+      if (was.has(id) || x1 - x0 < 1 || y1 - y0 < Math.min(8, r.height * .6)) return;
+      const free = x => [.22, .5, .78].map(k => y0 + (y1 - y0) * k).every(y => { const top = document.elementsFromPoint(x, y).find(solid); return !top || e.contains(top) || top.contains(e) || e.parentElement.contains(top) && top.closest("svg,i") || svg && top.closest("svg") === svg; });
+      const cells = Math.max(1, Math.round((x1 - x0) / CELL)), w = (x1 - x0) / cells; let from = null, any = false;
+      for (let i = 0; i <= cells; i++) { const ok = i < cells && free(x0 + w * (i + .5)); if (ok && from === null) from = x0 + w * i; if (!ok && from !== null) { any = true; out.push({ text: text.slice(0, 40), color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: from - frame.left, y: y0 - frame.top + 1.5, w: x0 + w * i - from, h: y1 - y0 - 3 }); from = null; } }
+      if (any) was.add(id);
+    });
+  };
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const n = walk.currentNode, e = n.parentElement;
-    if (!n.data.trim() || e.closest(".sprite,.vh,style,textarea,#ghost,[disabled]") || !e.checkVisibility({ opacityProperty: true })) continue;
-    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock")) continue;
+    if (!n.data.trim() || e.closest(".sprite,.vh,style,textarea,#ghost,#tip,[disabled]") || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || blocked(e)) continue;
     const range = document.createRange(); range.selectNodeContents(n);
-    const r = range.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-    if (!r.width || x < frame.left || y < frame.top || x > frame.right || y > frame.bottom) continue;
-    const free = (px, py) => { const top = document.elementFromPoint(px, py); return top && (e.contains(top) || top.contains(e) && top !== root); };
-    if (![[x, y], [x, r.top - 5], [x, r.bottom + 5], [r.left + 1, y], [r.right - 1, y]].every(q => free(...q))) continue;   // tapado en parte por algo que flota
-    const st = getComputedStyle(e), svg = e.closest("svg"), size = parseFloat(st.fontSize) * (svg ? svg.getBoundingClientRect().width / svg.viewBox.baseVal.width : 1);
-    let alpha = 1; for (let p = e; p && p !== root; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
-    out.push({ text: n.data.trim().slice(0, 40), color: svg ? st.fill : st.color, alpha, big: size >= 24 || size >= 18.66 && +st.fontWeight >= 700, size, x: r.left - frame.left, y: r.top - frame.top, w: r.width, h: r.height });
+    push(n, e, n.data.trim(), [...range.getClientRects()].filter(r => r.width > 1), e.closest("svg") ? getComputedStyle(e).fill : getComputedStyle(e).color, "t");
+  }
+  for (const e of root.querySelectorAll("input:not([type=range]),textarea")) {
+    if (e.disabled || !e.checkVisibility({ opacityProperty: true }) || blocked(e) || !(e.value || e.placeholder)) continue;
+    const r = e.getBoundingClientRect(), high = Math.min(r.height, 20), rect = { left: r.left, right: Math.min(r.right, r.left + 60), width: 60, height: high, top: r.top + (e.matches("textarea") ? 18 : (r.height - high) / 2) }; rect.bottom = rect.top + high;
+    push(e, e, e.value || e.placeholder, [rect], getComputedStyle(e, e.value ? null : "::placeholder").color, "i");
+  }
+  return out;
+}
+/** Baja una pantalla en lo que se desplaza; la primera vez, si algo no empieza arriba (la letra), lo sube. Falso al llegar al final. */
+function scrollOn(first) {
+  let moved = false;
+  for (const e of document.querySelectorAll("#stage *")) {
+    if (e.scrollHeight - e.clientHeight < 5 || !/auto|scroll/.test(getComputedStyle(e).overflowY) || !e.checkVisibility() || e.closest("[inert]") || e.matches("textarea")) continue;
+    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.player && e.closest("#main,#pane,#dock")) continue;
+    const top = e.scrollTop; if (first && top > 0) { e.scrollTop = 0; moved = true; continue; } e.scrollTop = top + e.clientHeight * .7; if (e.scrollTop > top + 1) moved = true;
+  }
+  return moved;
+}
+/** Los textos que se ven y no se midieron en ningún momento. */
+function unmeasured() {
+  const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), out = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), frame = root.getBoundingClientRect();
+  while (walk.nextNode()) {
+    const n = walk.currentNode, e = n.parentElement;
+    if (!n.data.trim() || SEEN.get(n)?.size || e.closest(".sprite,.vh,style,textarea,#ghost,#tip,[disabled],.nvlist") || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock")) continue;
+    if (S.dock && innerWidth < 1100 && e.closest("#main")) continue;   // la cola lateral tapa la página en una ventana angosta
+    const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect();
+    if (r.width < 2 || r.right < frame.left || r.left > frame.right) continue;
+    out.push("texto sin medir: «" + n.data.trim().slice(0, 40) + "»");
   }
   return out;
 }
@@ -112,45 +208,64 @@ async function contrastOf(lab, png, boxes) {
   }, { png, boxes });
 }
 
-async function openPage(browser, w, h, theme, lang, demo = "ok") {
+async function openPage(browser, w, h, theme, lang, demo = "ok", profile = "audiophile") {
   const page = await browser.newPage({ viewport: { width: w + 24, height: h + 24 }, reducedMotion: "reduce" });
   page.where = "arranque";
   page.on("console", m => { if (m.type() === "error" || m.type() === "warning") fail(page.where, "consola: " + m.text().slice(0, 200)); });
   page.on("pageerror", e => fail(page.where, "error: " + e.message.slice(0, 200)));
-  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}`);
+  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}&profile=${profile}`);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
 
-async function screens(browser) {
-  const lab = await browser.newPage();
-  for (const [size, w, h] of SIZES) for (const theme of ["light", "dark"]) for (const lang of ["es", "en"]) {
-    const page = await openPage(browser, w, h, theme, lang);
-    const list = (await page.evaluate(() => FLAT.map(([id, , states]) => [id, states || []]))).filter(([id]) => !ONLY || ONLY.includes(id));
-    for (const [id, states] of list) for (const demo of ["ok", ...states]) {
-      page.where = `${id}${demo === "ok" ? "" : "/" + demo} [${size}, ${theme}, ${lang}]`;
-      await page.evaluate(([id, demo]) => { S.demo = demo; show(id); }, [id, demo]);
-      const now = await page.evaluate(() => TOOL.now);
-      if (now !== id) fail(page.where, "abre otra pantalla: " + now);
-      for (const p of await page.evaluate(inspect, lang)) fail(page.where, p);
-      if (lang === "es" && theme === "light" && size === "normal") {   // el idioma de prueba, una vez por pantalla
-        await page.evaluate(([id]) => { S.lang = "zz"; show(id); }, [id]);
-        for (const p of await page.evaluate(inspect, "zz")) fail(page.where, p);
-        await page.evaluate(([id]) => { S.lang = "es"; show(id); }, [id]);
-      }
-      const boxes = await page.evaluate(textBoxes);
-      await page.evaluate(() => document.head.insertAdjacentHTML("beforeend", `<style id="notext">html body #stage .frame *:not(#x){color:transparent!important;text-shadow:none!important;caret-color:transparent!important}.frame text{fill:transparent!important}.frame ::placeholder{color:transparent!important}</style>`));
+const HIDE = `html body #stage .frame *:not(#x){color:transparent!important;text-shadow:none!important;caret-color:transparent!important}.frame text{fill:transparent!important}.frame ::placeholder{color:transparent!important}.frame .moreb{visibility:hidden!important}`;
+/** Mide el contraste de lo que se ve, baja, y sigue hasta el final. */
+async function readAll(page, lab) {
+  for (let step = 0; step < 40; step++) {
+    const boxes = await page.evaluate(first => { const s = document.createElement("style"); s.textContent = "#stage *{pointer-events:auto!important}#stage .title,#stage .drag,#stage .snackw,#stage .moreline,#stage .moreline *,#stage .rail:empty{pointer-events:none!important}"; document.head.append(s); const out = window.textBoxes(first); s.remove(); return out; }, step === 0);
+    measured += boxes.length;
+    if (boxes.length) {
+      await page.evaluate(css => { const s = document.createElement("style"); s.id = "notext"; s.textContent = css; document.head.append(s); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }, HIDE);
       const png = await page.locator("#frame").screenshot();
       await page.evaluate(() => document.querySelector("#notext").remove());
       for (const p of await contrastOf(lab, png.toString("base64"), boxes)) fail(page.where, p);
-      if (OUT) { const dir = path.join(OUT, `${w}x${h}`, `${theme === "light" ? "claro" : "oscuro"}-${lang}`); fs.mkdirSync(dir, { recursive: true }); await page.locator("#frame").screenshot({ path: path.join(dir, id + (demo === "ok" ? "" : "-" + { empty: "vacio", loading: "cargando", error: "error" }[demo]) + ".png") }); }
-      checks++;
     }
-    await page.close();
-    if (arg("detalle")) { console.log(problems.slice(shown).join("\n")); shown = problems.length; }
-    console.log(`${size} ${w} × ${h}, ${theme}, ${lang}: ${checks} pantallas revisadas, ${problems.length} problemas`);
+    if (!await page.evaluate(first => window.scrollOn(first), step === 0)) break;
   }
-  await lab.close();
+  for (const p of await page.evaluate(() => window.unmeasured())) fail(page.where, p);
+}
+
+async function screens(browser) {
+  const runs = [];
+  for (const [size, w, h] of SIZES) for (const theme of ["light", "dark"]) for (const lang of ["es", "en"]) runs.push([size, w, h, theme, lang, "audiophile"]);
+  // El perfil Esencial cambia textos y opciones: se recorre entero en el tamaño inicial y, si no es la corrida rápida, en el mínimo.
+  runs.push(["normal", 1180, 780, "light", "es", "essential"]);
+  if (!QUICK) runs.push(["min", 820, 580, "dark", "es", "essential"]);
+  const mine = runs.filter((_, i) => i % PART[1] === PART[0] - 1);
+  await Promise.all([0, 1, 2].map(async () => { for (let r; (r = mine.shift());) await oneRun(browser, ...r); }));
+}
+async function oneRun(browser, size, w, h, theme, lang, profile) {
+  const lab = await browser.newPage(), page = await openPage(browser, w, h, theme, lang, "ok", profile);
+  await page.addScriptTag({ content: [textBoxes, scrollOn, unmeasured].join("\n") });
+  const list = (await page.evaluate(() => FLAT.map(([id, , states]) => [id, states || []]))).filter(([id]) => !ONLY || ONLY.includes(id));
+  for (const [id, states] of list) for (const demo of ["ok", ...states]) {
+    page.where = `${id}${demo === "ok" ? "" : "/" + demo} [${size}, ${theme}, ${lang}${profile === "essential" ? ", Esencial" : ""}]`;
+    await page.evaluate(([id, demo]) => { S.demo = demo; show(id); }, [id, demo]);
+    const now = await page.evaluate(() => TOOL.now);
+    if (now !== id) fail(page.where, "abre otra pantalla: " + now);
+    for (const p of await page.evaluate(inspect, lang)) fail(page.where, p);
+    if (lang === "es" && theme === "light" && size === "normal") {   // el idioma de prueba, una vez por pantalla
+      await page.evaluate(([id]) => { S.lang = "zz"; show(id); }, [id]);
+      for (const p of await page.evaluate(inspect, "zz")) fail(page.where, p);
+      await page.evaluate(([id]) => { S.lang = "es"; show(id); }, [id]);
+    }
+    if (OUT && profile === "audiophile") { const dir = path.join(OUT, `${w}x${h}`, `${theme === "light" ? "claro" : "oscuro"}-${lang}`); fs.mkdirSync(dir, { recursive: true }); await page.locator("#frame").screenshot({ path: path.join(dir, id + (demo === "ok" ? "" : "-" + { empty: "vacio", loading: "cargando", error: "error" }[demo]) + ".png") }); }
+    await readAll(page, lab);
+    checks++;
+  }
+  await page.close(); await lab.close();
+  if (arg("detalle")) { console.log(problems.slice(shown).join("\n")); shown = problems.length; }
+  console.log(`${size} ${w} × ${h}, ${theme}, ${lang}${profile === "essential" ? ", Esencial" : ""}: listo. Van ${checks} pantallas, ${measured} textos medidos y ${problems.length} problemas`);
 }
 
 // ---------------------------------------------------------------- pruebas de uso
@@ -369,9 +484,9 @@ async function use(browser) {
 (async () => {
   const browser = await chromium.launch(), start = Date.now();
   if (!USE) await screens(browser);
-  if (!ONLY) await use(browser);
+  if (!ONLY && PART[0] === 1) await use(browser);
   await browser.close();
   console.log(problems.length ? `\n${problems.length} problemas:\n` + problems.join("\n") : "\nSin problemas.");
-  console.log(`${checks} pantallas revisadas en ${Math.round((Date.now() - start) / 1000)} s`);
+  console.log(`${checks} pantallas revisadas y ${measured} textos medidos en ${Math.round((Date.now() - start) / 1000)} s`);
   process.exit(problems.length ? 1 : 0);
 })();
