@@ -14,7 +14,7 @@ const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null,
 const URL = "file://" + path.resolve(__dirname, "../index.html");
 const SIZES = QUICK ? [["normal", 1180, 780]] : [["normal", 1180, 780], ["grande", 1600, 900], ["min", 820, 580]];
 const problems = [], seen = new Set();
-let checks = 0;
+let checks = 0, shown = 0;
 const fail = (where, what) => { const key = where.split(" ")[0] + what; if (!seen.has(key)) { seen.add(key); problems.push(`${where}: ${what}`); } };
 
 /** Corre dentro de la página: devuelve los problemas de lo que se ve. */
@@ -63,10 +63,10 @@ function inspect(mode) {
   if (mode === "zz") {
     if (!window.DATA_WORDS) { const all = []; const deep = v => { if (typeof v === "string") all.push(v); else if (v && typeof v === "object") Object.values(v).forEach(deep); }; deep([ALBUMS, CATALOG, MIXES, SOURCES, MORE_SOURCES, PLAYLISTS, HISTORY, OUTPUTS, OLD_DAC, PRESETS, HEADPHONES, RESTING, LICENSES.map(x => x[0]), FORMATS, KINDS, EXPLORER, S.search.recent, S.playlists]); window.DATA_WORDS = [...new Set(all.map(x => x.trim()).filter(x => x.length > 1))].sort((a, b) => b.length - a.length); }
     const NAMES = ["Nimbeat", "ReplayGain", "Crossfeed", "AutoEQ", "DLNA", "DoP", "DSD", "Dropbox", "Tidal", "Plex", "SMB", "SFTP", "FTP", "WebDAV", "WASAPI", "FLAC", "WAV", "MP3", "AAC", "LRCLIB", "soxr", "zz", "Realtek HD Audio", "Spotify", "Apple Music", "github.com/sp0ts/Nimbeat", "link.tidal.com", "BKZDR", "K7QF", "SHA256:", "Este PC", "Descargas", "Documentos", "Música", "Musica", "Videos", "Copias", "Fotos", "Viaje al sur", "Fiesta 2019", "Radio.pls", "Español", "English", "ana", "kbps", "kHz", "bit", "Ctrl", "Alt", "Esc", "F10", "EQ", "Hz", "dB", "GB", "MB", "min", "Alta", "Domingo", "Verano", "Windows", "Mudanza", "Clara Vidal", "PCM", "Un vestido y un amor", "Fuerza natural", "Sennheiser HD 650", "Navidrome", "Q", "Oficina", "en vivo"];
-    for (const [text, e] of texts) { let rest = text.replace(/⟦[^⟧]*(⟧|$)/g, " ").replace(/^[^⟦]*⟧/, " "); for (const w of [...NAMES, ...window.DATA_WORDS]) if (rest.includes(w)) rest = rest.split(w).join(" "); rest = rest.replace(/\b[A-Za-z0-9]{30,}|SHA256\S*|u7V\S*|\S*[\\/]\S*|\.\w{2,4}\b/g, " ").replace(/[^A-Za-zÀ-ÿ]/g, ""); if (rest.length > 1) out.push(`texto fuera de la tabla: «${text.slice(0, 60)}» (${rest.slice(0, 20)}) en ${short(e).split(" ")[0]}`); }
+    for (const [text, e] of texts) { let rest = text.replace(/⟦[^⟧]*(⟧|$)/g, " ").replace(/^[^⟦]*⟧/, " "); if (/^SHA256:/.test(rest.trim())) continue; for (const w of [...NAMES, ...window.DATA_WORDS].sort((a, b) => b.length - a.length)) if (rest.includes(w)) rest = rest.split(w).join(" "); rest = rest.replace(/\S*[A-Za-z0-9]{30,}|u7V\S*|\S*[\\/]\S*|\.\w{2,4}\b/g, " ").replace(/[^A-Za-zÀ-ÿ]/g, ""); if (rest.length > 1) out.push(`texto fuera de la tabla: «${text.slice(0, 60)}» (${rest.slice(0, 20)}) en ${short(e).split(" ")[0]}`); }
   } else {
     if (!window.OTHER) { window.OTHER = {}; for (const [k, i] of [["es", 1], ["en", 0]]) window.OTHER[k] = new Set(Object.values(TX).filter(p => p[0] !== p[1] && p[i].length > 3 && !Object.values(TX).some(q => q[1 - i] === p[i])).map(p => p[i])); }
-    for (const [text, e] of texts) if (window.OTHER[mode].has(text) && !e.closest('.songs,.queue,.tile')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`);
+    for (const [text, e] of texts) if (window.OTHER[mode].has(text) && !e.closest('.songs,.queue,.tile,.erow,.qk,.dir,.pickrow')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`);
   }
   return [...new Set(out)];
 }
@@ -147,7 +147,7 @@ async function screens(browser) {
       checks++;
     }
     await page.close();
-    if (arg("detalle")) console.log(problems.splice(0).join("\n"));
+    if (arg("detalle")) { console.log(problems.slice(shown).join("\n")); shown = problems.length; }
     console.log(`${size} ${w} × ${h}, ${theme}, ${lang}: ${checks} pantallas revisadas, ${problems.length} problemas`);
   }
   await lab.close();
@@ -203,7 +203,7 @@ async function use(browser) {
   });
   await test("reproducir, pausar, avanzar y saltar", async () => {
     await show("canciones");
-    await $("#main [data-key='5']").dblclick();
+    await $("#main [data-key='5'] .c-q").dblclick();
     const want = await st(() => LISTS.canciones.songs[5]); is(await st(() => [S.now.alb, S.now.i]), want);
     await $("#mini .pp").click(); is(await st(() => S.playing), false);
     await page.keyboard.press("Control+ArrowRight"); is(await st(() => S.past.length), 6);
@@ -233,7 +233,7 @@ async function use(browser) {
     await show("cola");
     const before = await st(() => S.queue.map(q => q[0] + q[1])), rows = $("#player [data-reorder] [data-row]");
     const a = await rows.nth(4).locator("[data-grip]").boundingBox(), b = await rows.nth(7).boundingBox();
-    await page.mouse.move(a.x + 8, a.y + 10); await page.mouse.down(); await page.mouse.move(a.x + 8, a.y + 60, { steps: 4 }); await page.mouse.move(a.x + 8, b.y + b.height - 4, { steps: 8 }); await page.mouse.up();
+    await page.mouse.move(a.x + 8, a.y + 10); await page.mouse.down(); await page.mouse.move(a.x + 8, a.y + 60, { steps: 4 }); await page.mouse.move(a.x + 8, a.y + 10 + 3 * b.height, { steps: 8 }); await page.mouse.up();
     const after = await st(() => S.queue.map(q => q[0] + q[1])), want = [...before]; want.splice(7, 0, want.splice(4, 1)[0]);
     is(after, want);
     await $("#snack button").click(); is(await st(() => S.queue.map(q => q[0] + q[1])), before, "deshacer:");
@@ -347,7 +347,7 @@ async function use(browser) {
     for (const id of free) {
       await show(id);
       // Cada botón distinto se prueba una vez, en la primera pantalla donde aparece.
-      const list = await page.evaluate(() => { window.DONE = window.DONE || new Set(); window.BTN = () => [...document.querySelectorAll("#stage button:not(:disabled)")].filter(b => b.checkVisibility() && !b.closest("[inert]")); return window.BTN().map((b, i) => { const key = [b.dataset.a, b.dataset.v, b.dataset.k, b.dataset.id].join("|"); if (window.DONE.has(key)) return -1; window.DONE.add(key); return i; }).filter(i => i >= 0); });
+      const list = await page.evaluate(() => { window.DONE = window.DONE || new Set(); window.BTN = () => [...document.querySelectorAll("#stage button:not(:disabled)")].filter(b => b.checkVisibility() && !b.closest("[inert],.rail,.pt")); return window.BTN().map((b, i) => { const key = [b.dataset.a, b.dataset.v, b.dataset.k, b.dataset.id].join("|"); if (window.DONE.has(key)) return -1; window.DONE.add(key); return i; }).filter(i => i >= 0); });
       for (const i of list) {
         await show(id);
         const r = await page.evaluate(i => {

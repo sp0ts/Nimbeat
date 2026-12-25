@@ -9,11 +9,11 @@ const data = el => el?.dataset || {};
 Object.assign(ACT, {
   none() {}, browseup: () => { S.form.up = !S.form.up; },
   // navegación
-  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => { if (S.hist[S.at + 1]) { closeLayers(); S.at++; } },
+  go: (v, d) => { const p = { ...(d.id !== undefined ? { id: d.id } : {}) }; go(v, p); }, tab: v => selectTab(v), back: () => back(), forward: () => { if (S.hist[S.at + 1]) { closeLayers(); S.at++; S.last[tabOf(here())] = here(); } },
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
   panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
   dock: () => { S.dock = !S.dock; }, jump: v => { const box = $("#main .libbody .scr"), e = box.querySelector(`[data-letter="${v}"]`); if (e) box.scrollTo({ top: e.offsetTop - 44, behavior: calm() ? "auto" : "smooth" }); },
-  minimize: () => { S.shell = "miniatura"; }, closewin: () => { S.shell = "bandeja"; if (S.set.closetray === "tray") done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; }, shell: v => { S.shell = v; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { S.playing = false; S.shell = "abrir-con"; done("sh_quitted"); },
+  minimize: () => { S.shell = "miniatura"; }, closewin: () => { S.shell = "bandeja"; if (S.set.closetray === "tray") done("sh_still"); }, maximize: () => toggleMax(), restore: () => { S.shell = null; }, shell: v => { S.shell = S.shell === v ? "miniatura" : v; }, shellgo: v => { S.shell = null; if (PLAYER[v]) S.player = v; else go(v); }, quit: () => { S.playing = false; S.shell = "abrir-con"; done("sh_quitted"); },
   setup: v => { closeLayers(); S.setup = { step: Math.min(5, +v), again: S.setup ? S.setup.again : S.demo !== "empty" && +v > 0 }; }, setupskip: () => { S.unfinished = Math.max(0, S.setup.step - 1); S.setup = null; S.dialog = null; go("inicio"); }, setupclose: () => { S.setup = null; done("w_closed"); }, setupdone: () => { const again = S.setup.again; if (!again && wzSources().length) S.sources = S.sources.filter(s => S.wz.added.includes(s.kind)); S.setup = null; S.unfinished = null; go("inicio"); if (again) done("w_saved"); }, dismisssetup: () => { S.unfinished = null; done("card_dismissed"); },
 
   // capas
@@ -27,7 +27,7 @@ Object.assign(ACT, {
   // reproducción
   pp: () => { if (cur()) S.playing = !S.playing; else S.player = "nada-sonando"; }, next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => { S.rep = (S.rep + 1) % 3; }, seekto: v => { S.pos = Math.max(0, +v); S.playing = true; S.lyrfree = false; }, resume: () => { S.now = { alb: "animal", i: 1 }; S.playing = true; },
   mute: v => { const p = snd(v || S.out); p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
-  playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
+  playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); else done("pl_empty"); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
   "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
   playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
   like: v => { S.fly = []; const on = S.liked.has(v); on ? S.liked.delete(v) : S.liked.add(v); undoable(t(on ? "unliked" : "liked_done"), () => { on ? S.liked.add(v) : S.liked.delete(v); }); },
@@ -199,9 +199,9 @@ function carryMove(ev) {
   if (!carry) return;
   if (!carry.on && Math.hypot(ev.clientX - carry.x, ev.clientY - carry.y) < 8) return;
   if (!carry.on) { carry.on = true; const n = +carry.row.dataset.n, { scope } = carry.row.dataset; carry.songs = selected(scope, n) ? pickedSongs() : [LISTS[scope].songs[n]]; $("#ghost").textContent = carry.songs.length === 1 ? songOf(carry.songs[0]).t : count("songs", carry.songs.length); $("#ghost").hidden = false; }
-  const box = $("#win").getBoundingClientRect(), z = scale(), over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-droppl]");
+  const box = $("#win").getBoundingClientRect(), z = scale();
   $("#ghost").style.transform = `translate(${(ev.clientX - box.left) / z + 12}px,${(ev.clientY - box.top) / z + 10}px)`;
-  document.querySelectorAll("[data-droppl]").forEach(e => e.classList.toggle("over", e === over && !playlist(e.dataset.droppl).readOnly));
+  document.querySelectorAll("[data-droppl]").forEach(e => { const r = e.getBoundingClientRect(); e.classList.toggle("over", ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY <= r.bottom && !playlist(e.dataset.droppl).readOnly); });
 }
 function carryEnd() {
   if (!carry) return;
@@ -233,10 +233,10 @@ function events() {
     const el = ev.target.closest("[data-a]"), tile = ev.target.closest("[data-tile][data-scope]"), row = ev.target.closest("[data-row][data-scope]");
     if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && tile?.dataset.scope) { select(tile, ev); draw(); return; }
     if (el && !(row && (ev.ctrlKey || ev.shiftKey) && !el.closest("button"))) { if (!el.disabled) run(el, ev); return; }
+    if (row && ev.detail === 2 && !ev.target.closest("[data-grip]")) { activate(row); return; }
     if (row && row.dataset.ctx === "song") { select(row, ev); row.focus({ preventScroll: true }); draw(); }
     else if (S.sel.ids.size && ev.target.closest("#main") && !ev.target.closest("button")) { clearSelection(); draw(); }
   });
-  stage.addEventListener("dblclick", ev => { const row = ev.target.closest("[data-row]"); if (row && !ev.target.closest("button,[data-grip]")) activate(row); });
   stage.addEventListener("contextmenu", ev => {
     ev.preventDefault();
     if (S.shell) { if (ev.target.closest(".run,.tray")) { S.shell = "bandeja"; draw(); } return; }

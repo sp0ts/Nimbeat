@@ -72,7 +72,7 @@ const transport = (size, big) => `<div class="transport">${ib("shuffle", t(S.shu
 
 function miniPlayer() {
   const c = cur(), p = snd();
-  if (!c) return `<div class="mini idle"><button class="open" ${act("player", "nada-sonando")}><span class="cv likedart">${ic("note", 22)}</span><span class="tx"><b>${t("nothing_playing")}</b><span>${t("what_shall")}</span></span></button><div class="end">${chip()}</div></div>`;
+  if (!c) return `<div class="mini idle"><button class="open" ${act("player", "nada-sonando")}><span class="cv likedart">${ic("note", 22)}</span><span class="tx"><b>${t("nothing_playing")}</b><span>${t("what_shall")}</span></span></button><div class="end">${chip()}${S.sources.length && S.demo !== "empty" ? `<button class="pp" ${act("shuffleeverything")} aria-label="${esc(t("st_shuffle"))}">${ic("shuffle", 18)}</button>` : ""}</div></div>`;
   const loading = S.demo === "loading";
   return `<div class="mini"><div class="nowp"><button class="open" ${act("player", "reproduciendo")} aria-label="${esc(t("open_playing", c.t, c.a.a))}" data-ctx="now">${cv(c.a.id, 52, 12)}<span class="tx"><b>${esc(c.t)}</b><span>${loading ? t("buffering", src(playsFrom(c.a)).name) : esc(c.a.a)}</span></span></button>${likeButton(c.a.id, c.i)}</div>
 <div class="mid">${transport(17, 18)}<div class="seekrow num"><span data-pos></span>${seekBar(c.d)}<span data-left></span></div></div>

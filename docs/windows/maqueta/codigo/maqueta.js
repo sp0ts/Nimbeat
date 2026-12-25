@@ -57,6 +57,7 @@ function open(id) {
   reset();
   S.hist = [{ p: "inicio" }]; S.at = 0;
   shownDialog = "";
+  for (const part of ["#main", "#player", "#over", "#fly", "#setup"]) { $(part).innerHTML = ""; painted[part] = ""; }   // cada pantalla empieza arriba
   s[1]();
   TOOL.now = s[0];
   draw();

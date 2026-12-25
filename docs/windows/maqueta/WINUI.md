@@ -1,0 +1,103 @@
+# De la maqueta a WinUI 3
+
+Cada efecto, medida, control y animación de la maqueta con su equivalente en WinUI, y la pieza de `windows/Nimbeat.Lab` que ya lo hace. La interfaz se escribe en C#, sin XAML (D-285).
+
+Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, filtros, desenfoques animados y degradados en bordes.
+
+## Ventana
+
+| En la maqueta | En WinUI 3 | Ya está en Lab |
+|---|---|---|
+| Tamaño inicial 1180 × 780 | `AppWindow.Resize`, por la escala de la pantalla | `MainWindow` |
+| **Mínimo 820 × 580** | `OverlappedPresenter.PreferredMinimumWidth` y `PreferredMinimumHeight`. Lab usa hoy 860 × 640: cambiarlo | `MainWindow` |
+| Barra de título de 48 px sobre el fondo, con Volver, logo y nombre | `ExtendsContentIntoTitleBar`, `SetTitleBar` para la zona de arrastre | `MainWindow` |
+| Minimizar, maximizar y cerrar, de 46 × 32 | Los dibuja Windows: `TitleBarHeightOption.Standard` y colores en `AppWindow.TitleBar` | `UseTheme` |
+| Esquinas de la ventana | Las pone Windows 11; en Windows 10 quedan rectas | – |
+| Cortes por ancho: 1100 (menú angosto, un panel en Tú), 1360 (tres columnas en Reproduciendo) | `SizeChanged` de cada página, que cambia las columnas de su `Grid` | `PlayingPage` ya se adapta |
+
+## Color y materiales
+
+| En la maqueta | En WinUI 3 | Ya está en Lab |
+|---|---|---|
+| Colores de cada tema | `SolidColorBrush` compartidos que cambian de color | `Ambient.App`, `Ambient.Player` |
+| Fondo de la app: tres manchas elípticas | Tres `Rectangle` con `RadialGradientBrush`, centro y radios relativos | `MeshBackground`, `Ambient.Blob` |
+| Fondo de Reproduciendo: dos manchas | Lo mismo, con los colores de la portada | `MeshBackground(player: true)` |
+| Colores sacados de la portada, con contraste de 4,5:1 | El mismo cálculo | `CoverColors`, `Hsl` |
+| Cambio de fondo en 300 ms | Una capa nueva sube su opacidad sobre la anterior | `MeshBackground.Refresh`, `Controls.Fade` |
+| Vidrio de tarjetas, menú lateral y píldoras: blanco translúcido con borde de 1 px, **sin** desenfoque | `Border` con pincel translúcido y `CornerRadius` | `Controls.Card`, `Controls.Glass` |
+| Acrílico del minirreproductor, menús y panel de Sonido: tinte al 84-86 % y desenfoque de 24 px | `AcrylicBrush` dentro de la ventana. Con ese tinte el texto cumple AA sobre cualquier portada; Lab usa uno más claro: ajustarlo | `Controls.Floating` |
+| Sin transparencia (barra de la maqueta: Transparencia, Apagado) | `AcrylicBrush.FallbackColor`: `#F4EEEF` claro, `#211820` oscuro. Windows lo pone solo si la persona la apaga o en ahorro de energía | `Controls.Floating` |
+| Sombra de portadas, minirreproductor, menús y diálogos: una sola sombra difusa | `DropShadow` de composición con máscara; en menús y diálogos, la del propio control | `Controls.Shadow` |
+| Velo detrás de un diálogo | Recurso `ContentDialogSmokeFill` | – |
+| Nube de fuentes: círculos translúcidos encimados, punteado si no hay conexión | `Canvas` con `Ellipse`; el punteado, con `StrokeDashArray` | – |
+
+## Letra e íconos
+
+| En la maqueta | En WinUI 3 | Ya está en Lab |
+|---|---|---|
+| Hanken Grotesk 400 a 800 y JetBrains Mono | `FontFamily` con `ms-appx:///Assets/Fonts/…`, un archivo por grosor | `Ambient.Font` |
+| Título de pantalla 30/36, de detalle 26/32, sección 18/24, texto 14/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
+| Cifras tabulares en tiempos y tablas | `Typography.NumeralAlignment = Tabular`. **Comprobar** que la letra las traiga; la maqueta las pide igual | – |
+| Texto cortado con puntos suspensivos | `TextTrimming.CharacterEllipsis` | `Controls.Text` |
+| Íconos de trazo de 24 × 24 | `Path` dentro de `Viewbox`. Los nuevos están en `codigo/iconos.js` | `Icons.Draw` |
+| Portadas dibujadas | En la app son imágenes: `ImageBrush` en un `Rectangle` redondeado | `Covers`, `PlayingPage.CoverView` |
+
+## Controles
+
+| En la maqueta | En WinUI 3 | Ya está en Lab |
+|---|---|---|
+| Menú lateral en vidrio, 208 px o 76 px | Panel propio con botones y `AutomationProperties`. `NavigationView` no permite esta forma | – |
+| Botón lleno, de vidrio, sin fondo, de ícono | `Button` con sus recursos de color | `Controls.Solid`, `Glass`, `Plain` |
+| Reproducir con flecha | `SplitButton` con `MenuFlyout` | – |
+| Pestañas y opciones en píldora | `RadioButton` con plantilla propia dentro de un `Border`, o `SelectorBar` | – |
+| Interruptor de 44 × 24 | `ToggleSwitch` sin textos, con recursos propios | `SoundPanel` |
+| Lista de opciones | `DropDownButton` con `MenuFlyout` de `RadioMenuFlyoutItem`. La línea de explicación necesita una plantilla propia | – |
+| Menú de clic derecho y ⋮, con submenú y teclas | `MenuFlyout`, `MenuFlyoutSubItem`, `KeyboardAcceleratorTextOverride`; en la fila, `ContextRequested` | `MainWindow.Menu` |
+| Panel de Sonido, volumen y filtros | `Flyout` con `FlyoutPresenter` propio | `SoundPanel` |
+| Diálogos | `ContentDialog`, uno a la vez, con sus anchos en `ContentDialogMaxWidth`. La maqueta nunca abre uno sobre otro: lo reemplaza | – |
+| Barra de progreso, volumen, balance | `Slider` | `Controls.Bar` |
+| Lista de canciones con columnas, orden y selección | `ItemsRepeater` o `ListView` virtualizado, con cabecera propia; selección con `SelectionModel` o la del `ListView` | `SongRows` |
+| Cuadrículas | `ItemsRepeater` con `UniformGridLayout` | – |
+| Salto por letra | `AnnotatedScrollBar`, o la columna de letras propia de la maqueta | – |
+| Árbol de carpetas | `TreeView` | – |
+| Ruta de navegación | `BreadcrumbBar` | – |
+| Información al pasar el mouse | `ToolTipService` | `Controls.Bare` |
+| Explicación tras el botón «i» | `Flyout` o `TeachingTip` | – |
+| Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting` | – |
+| Avisos de color | `Border` propio o `InfoBar` con recursos | `PlayingPage.PathView` |
+| Buscar | `TextBox` (el resultado va en la página, no en una lista que cae) | – |
+| Curva del ecualizador | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control con `RangeValuePattern` | – |
+| Letra sincronizada | `ItemsRepeater` en `ScrollViewer`, con `ChangeView` para centrar la línea | – |
+
+## Movimiento
+
+| En la maqueta | En WinUI 3 | Ya está en Lab |
+|---|---|---|
+| Color al pasar el mouse, 150 ms | Estados del control, o `BrushTransition` | `Controls.Recolor` |
+| Entrada de una pantalla: opacidad y 8 px, 220 ms | `Storyboard` con `DoubleAnimation` y `TranslateTransform` | `Controls.Fade` |
+| Reproduciendo sube 40 px, 300 ms | Lo mismo | – |
+| Menús 150 ms, diálogos 180 ms | Las propias de `Flyout` y `ContentDialog` | – |
+| Esqueletos y «actualizando»: la opacidad sube y baja | `DoubleAnimation` en bucle, solo mientras se ve | – |
+| Arrastrar en cola y playlist: las filas se corren | `CanReorderItems` de `ListView`, o `PointerMoved` con `TranslateTransform` | – |
+| «Reducir movimiento»: nada se anima | `UISettings.AnimationsEnabled` | – |
+
+## Windows
+
+Lo que está alrededor de la ventana en `#bandeja`, `#miniatura`, `#panel-multimedia` y `#abrir-con` **lo dibuja Windows**: la maqueta muestra qué lleva, no su aspecto exacto.
+
+| En la maqueta | En Windows |
+|---|---|
+| Ícono y menú de la bandeja | `Shell_NotifyIcon` y un menú nativo. Los tres botones de reproducción del menú exigen una ventana propia; si no se justifica, van como opciones de texto |
+| Botones en la miniatura | `ITaskbarList3::ThumbBarAddButtons` |
+| Panel multimedia y teclas | `SystemMediaTransportControls` |
+| Abrir con Nimbeat, archivos asociados | Registro de tipos en el instalador. La app predeterminada la confirma la persona en Configuración |
+| Soltar archivos en la ventana | `AllowDrop`, `DragOver` y `Drop` | 
+| Iniciar con Windows | Clave `Run` del usuario |
+| Red de uso medido | `ConnectionCost.NetworkCostType` |
+| Atajos | `KeyboardAccelerator`, como `MainWindow` |
+
+## Diferencias que se van a notar
+
+- El desenfoque del acrílico y las sombras no salen idénticos: WinUI usa otro cálculo. Se comparan forma, tinte y contraste, no cada píxel.
+- La barra de desplazamiento es la de Windows.
+- En la maqueta, `Ctrl + 1` a `4` puede tomarlos el navegador. En la app funcionan.

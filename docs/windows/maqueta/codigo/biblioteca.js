@@ -87,7 +87,7 @@ function folders() {
   const none = list.filter(s => !FOLDERS[s.id]), at = src(f.src);
   const tree = list.filter(s => FOLDERS[s.id]).map(s => {
     const open = s.id === f.src;
-    return `<button class="node${open && !f.path.length ? " on" : ""}" ${act("folder", s.id)} aria-expanded="${open}">${ic("chev", 14)}${dot(s.id)}<span class="cut">${esc(s.name)}</span></button>${open ? folderItems({ src: s.id, path: [] }).dirs.map(d => `<button class="node sub${f.path[0] === d.name ? " on" : ""}" ${act("folder", s.id, `data-path="${esc(JSON.stringify([d.name]))}"`)}>${ic("folder", 16)}<span class="cut">${esc(d.name)}</span></button>`).join("") : ""}`;
+    return `<button class="node${open && !f.path.length ? " on" : ""}" ${act("folder", s.id)} aria-expanded="${open}"${open && !f.path.length ? ` aria-current="page"` : ""}>${ic("chev", 14)}${dot(s.id)}<span class="cut">${esc(s.name)}</span></button>${open ? folderItems({ src: s.id, path: [] }).dirs.map(d => `<button class="node sub${f.path[0] === d.name ? " on" : ""}" ${act("folder", s.id, `data-path="${esc(JSON.stringify([d.name]))}"`)}>${ic("folder", 16)}<span class="cut">${esc(d.name)}</span></button>`).join("") : ""}`;
   }).join("");
   const crumbs = [[at.at, []], ...f.path.map((name, i) => [name, f.path.slice(0, i + 1)])];
   const items = folderItems(f);

@@ -1,7 +1,7 @@
 /* Reproduciendo: las medidas de windows/Nimbeat.Lab/Ui/PlayingPage.cs. Sus colores salen de la portada y cubren toda la ventana. */
 .player { position: absolute; inset: 0; z-index: 8; display: none; flex-direction: column; background: radial-gradient(100% 55% at 50% 18%, var(--pa), transparent 75%), radial-gradient(80% 50% at 0% 100%, var(--pb), transparent 70%), var(--pc);
   --ink: #1B1418; --mut: #4F454A; --glass: rgba(255,255,255,.55); --hover: rgba(255,255,255,.8); --gline: rgba(255,255,255,.8); --pri: #1B1418; --onpri: var(--pc); --chip: rgba(27,20,24,.06); --press: rgba(27,20,24,.1); --track: rgba(127,127,127,.3); --ok: #0F5A30; --bad: #8C241E; --warn: #6C380A; color: var(--ink); }
-.dark .player { --ink: #FCEDEB; --mut: #E2C6C1; --glass: rgba(255,255,255,.1); --hover: rgba(255,255,255,.17); --gline: rgba(255,255,255,.14); --pri: #FCEDEB; --chip: rgba(255,255,255,.08); --press: rgba(255,255,255,.14); --track: rgba(255,255,255,.24); --ok: #7FDCA4; --bad: #FFB0A6; --warn: #F2C08A; }
+.dark .player { --ink: #FCEDEB; --mut: #E2C6C1; --glass: rgba(255,255,255,.1); --hover: rgba(255,255,255,.17); --gline: rgba(255,255,255,.14); --pri: #FCEDEB; --chip: rgba(255,255,255,.08); --press: rgba(255,255,255,.14); --track: rgba(255,255,255,.24); --ok: #96E8B6; --bad: #FFB0A6; --warn: #F2C08A; }
 .player.open { display: flex; animation: rise .3s cubic-bezier(.2,.8,.2,1); }
 @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
 .ptop { flex: none; display: grid; grid-template-columns: 1fr minmax(0,1.2fr) 1fr; align-items: center; height: 44px; margin: 44px 24px 0; }

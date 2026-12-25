@@ -33,7 +33,7 @@ ${group(t("out_settings", esc(outName(o))), [rowGo(t("out_open"), outNow(o) + (p
 ${group(t("processing"), [rowPick("ReplayGain", t("rg_note"), "rg", { info: "rg_body" }), rowPick(t("dsdproc"), t("dsdproc_note"), "dsdproc", { info: "dsdproc_body" })])}<p class="foot">${t("per_output_note")}</p>
 ${saved}${group("", [rowSwitch(t("dacopen"), t("dacopen_note"), "dacopen")])}`);
 } };
-const balanceBar = (id = S.out) => { const v = snd(id).bal; return `<span class="bal"><span class="num">${v === 0 ? t("center") : t(v < 0 ? "left_x" : "right_x", Math.abs(v))}</span><input type="range" class="range" data-r="bal" data-v="${id}" min="-50" max="50" value="${v}" aria-label="${esc(t("balance"))}">${ib("undo", t("centerit"), "balcenter", id, { kind: "plain small", size: 14 })}</span>`; };
+const balanceBar = (id = S.out) => { const v = snd(id).bal; return `<span class="bal"><span class="num">${v === 0 ? t("center") : t(v < 0 ? "left_x" : "right_x", Math.abs(v))}</span><input type="range" class="range" data-r="bal" data-v="${id}" min="-50" max="50" value="${v}" aria-label="${esc(t("balance"))}">${ib("undo", t("centerit"), "balcenter", id, { kind: "plain small", size: 14, more: v ? "" : "disabled" })}</span>`; };
 
 const helpSegment = (title, items, value, a, id, note) => `<h2 class="glab">${title}</h2>${segment(title, items, value, a, `data-id="${id}"`)}<p class="hint">${note}</p>`;
 PAGES.salida = { tab: "tu", html: ({ id = "q11" }) => {

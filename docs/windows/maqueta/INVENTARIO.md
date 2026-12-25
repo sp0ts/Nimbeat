@@ -1,0 +1,107 @@
+# Inventario I-01 a I-85 en la maqueta de Windows
+
+La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.md).
+
+**Advertencia:** el repositorio no tiene una descripción individual de cada función. Muchas están escritas como rango («I-16 a I-20») con un solo destino. Aquí cada ID tiene su fila; cuando la descripción existe solo para el rango, se dice **«solo el rango»** y se listan todas las funciones de ese grupo según el [mapa del código](../../mapa/README.md), sin asignar una a cada número.
+
+`#nombre` es la pantalla de la maqueta: `index.html#nombre`.
+
+## Navegación e Inicio
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-01 | Cuatro destinos; Reproduciendo es una capa y Ajustes va en Tú | `#inicio` (menú lateral), `#reproduciendo` |
+| I-02 | Minirreproductor con chip de salida | `#inicio`, abajo; `#sonido-mini` |
+| I-03 | Atrás con historial entre pestañas | Todas: botón Volver, `Alt + ←`, botón lateral del mouse |
+| I-04 | Cada pestaña recuerda su estado | Todas: tocar un destino vuelve a donde quedó |
+| I-05 | Reproduciendo en dos columnas | `#reproduciendo`; con 1360 px o más, tres: `#cola` |
+| I-06 | Saludo y línea de estado de las fuentes | `#inicio` |
+| I-07 | Retomar, solo si no hay cola | `#inicio-sin-cola` |
+| I-08 | Tu biblioteca, con la nube de fuentes | `#inicio` |
+| I-09 | Estantes, y «Ver todo» a su vista | `#inicio`, `#agregados`, `#redescubrir`, `#historial` |
+| I-10 | Inicio sin música | `#inicio`, estado Vacío |
+
+## Biblioteca
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-11 | Filtros por fuente | `#albumes` |
+| I-12 | Cuenta de canciones y fuentes | `#albumes` |
+| I-13 | Pestañas, con Catálogo si se elige Tidal | `#albumes`, `#artistas`, `#canciones`, `#playlists`, `#carpetas`, `#catalogo` |
+| I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en canciones se ordena por columna |
+| I-16, I-17, I-18, I-19, I-20 | Solo el rango: «Library, sin cambio de función; desplazamiento rápido nuevo» | Cuadrícula de álbumes `#albumes`, artistas `#artistas`, canciones `#canciones`, carpetas `#carpetas` y `#carpeta`, salto por letra al costado, avance de lectura y sin conexión (estados Cargando y Error) |
+| I-21 | «Suena desde…» en el álbum, y sus copias | `#album`, `#copias-album`, `#informacion` |
+| I-22, I-23, I-24 | Solo el rango: «Detalles, sin cambio» | `#album`, `#artista` (con «Aparece en» y canciones), `#imagen-artista`, `#carpeta` |
+| I-25 | Punto de calidad y sellos | Sello en las portadas; punto con forma distinta por nivel en el chip y en `#ruta` |
+| I-26, I-27, I-28 | Menú ⋮, Información y Me gusta | `#menu-cancion`, `#menu-album`, `#informacion`, `#elegir-copia`, `#descargar`; el corazón en cada fila y en `#reproduciendo` |
+
+## Playlists
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-30 | Editar: arrastrar, quitar con Deshacer, nombre e imagen | `#playlist-editar`; también se arrastra en `#playlist` |
+| I-33, I-34 | Revisar coincidencias y vincular a mano | `#revisar-coincidencias`, `#vincular` |
+| I-29, I-31, I-32, I-35 | Solo el rango: «Playlists, aviso de parcial» | Ver y Me gusta `#playlist`, `#me-gusta`; crear `#playlist-nueva`; agregar `#agregar-canciones`, `#agregar-a-playlist`; solo lectura `#playlist-lectura`; parcial `#playlist-parcial`; importar `#importar`, `#importar-enlace`, `#importar-dropbox`, `#importando`, `#importada`; actualizar `#actualizar-enlace`; regla de copias `#regla-copias` |
+
+## Tidal y Buscar
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-36, I-37, I-38 | Solo el rango: «Library › Tidal» | `#catalogo` (mixes y novedades), `#tidal-album`, `#tidal-artista` (seguir), `#tidal-mix`, `#calidad-tidal`; agregar con + y Me gusta por separado |
+| I-39, I-40, I-41 | Solo el rango: «Search», con mejor resultado, filtros, tres por sección y recientes | `#buscar`, `#buscar-resultados`, `#buscar-tidal`, `#buscar-sin-resultados`, `#buscar-todo`. En escritorio se muestran hasta cinco canciones |
+
+## Reproduciendo
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-42, I-43, I-44, I-45, I-46, I-47, I-48 | Solo el rango: «Now Playing» | `#reproduciendo` (de dónde viene, título, corazón, menú, franja de calidad, avance, aleatorio, anterior, pausa, siguiente, repetir), `#cola`, `#cola-lateral`. Deslizar la portada es un gesto táctil: en Windows se cambia con los botones o `Ctrl + ← →` |
+| I-49 | Nada sonando, con sugerencias | `#nada-sonando`; en el minirreproductor, «Nada sonando» y el aleatorio de toda la biblioteca |
+| I-50 | Solo el rango: «Now Playing / Home, sin cambio» | `#reproduciendo` y `#inicio` |
+| I-51 | Está en Inicio y en Reproduciendo; sin descripción propia | `#inicio-sin-cola`, `#nada-sonando` (la última cola vuelve en pausa) |
+| I-52, I-53, I-54 | Editor de letras | `#letras`, `#letras-sin-tiempos`, `#letra-opciones`, `#letra-desfase`, `#letra-buscar`, `#letra-editar`, `#letra-sincronizar` |
+| I-55, I-56, I-57 | Ruta de seis pasos y «Hacerlo bit-perfect» | `#ruta`, `#ruta-procesada`, `#ruta-compartida`, `#ruta-bluetooth`, `#ruta-dsd` |
+
+## Sonido
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-61 | Equipos de la red | DLNA: `#salidas`, `#salida-dlna`. **Chromecast no entra** (PLAN-COMPLETO) |
+| I-58, I-59, I-60, I-62, I-63 | Solo el rango: «Hoja de Sonido y salidas» | `#sonido`, `#salidas`, `#dac` (exclusivo o compartido, volumen, DSD por DoP o convertido), `#salida-bluetooth`, `#salida-altavoces`, `#salida-guardada`, `#nombre-salida`, `#olvidar-salida`, `#ayuda-dac`. **No entran:** USB directo, modo Sistema, reloj del DAC, DSD nativo, códec Bluetooth y Quad DAC, que dependen de Android |
+| I-64, I-65, I-66, I-67 | Solo el rango: «Ecualizador, sin cambio de función» | `#ecualizador` (5, 10 y 15 bandas, presets), `#ecualizador-parametrico`, `#ecualizador-satura`, `#guardar-preset`, `#autoeq`, importar un archivo; crossfeed, balance y ReplayGain en `#salidas` |
+
+## Tú, fuentes y ajustes
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-68 | Ajustes agrupados en Tú | `#tu`, `#buscar-ajustes`, `#perfil` |
+| I-69 | Inicio de sesión en Tidal, dentro de Fuentes | `#conectar-tidal`, `#conectar-tidal-web`, `#conectar-tidal-codigo`, `#fuente-tidal` |
+| I-70, I-71, I-72, I-73, I-74 | Solo el rango: «Sources / Library / Storage / Sound» | `#fuentes`, `#agregar-fuente`, las páginas `#fuente-…` y diálogos `#conectar-…`, `#quitar-fuente`, `#ajustes-reproduccion`, `#ajustes-biblioteca`, `#ajustes-almacenamiento`, `#ajustes-letras`, `#descargas`, `#convertir` |
+| I-75 | Tema, color de la portada, color de reposo e idioma | `#ajustes-apariencia` |
+| I-76 | Diagnóstico | `#ajustes-avanzado`, `#diagnostico`. La prueba de salida directa es de Android |
+| I-77 | Acerca de y repetir el asistente | `#ajustes-acerca`, `#licencias`, `#version-nueva`, `#asistente-repetir` |
+
+## Fuera de la app
+
+| ID | Qué dice el repositorio | En la maqueta |
+|---|---|---|
+| I-78 | Notificación de reproducción | Panel multimedia y miniatura: `#panel-multimedia`, `#miniatura`. Windows no deja agregar Me gusta ahí |
+| I-79 | Widgets | **No aplica** (PLAN-COMPLETO) |
+| I-80 | Android Auto | **No aplica** (PLAN-COMPLETO) |
+| I-81 | Abrir con Nimbeat | `#abrir-con`, `#abrir-archivo`, `#soltar-archivos`, `#archivos-asociados` |
+| I-82 | Solo el rango: «Fuera de la app, sin cambio» | Sin descripción propia. Lo que Windows tiene fuera de la ventana está en `#bandeja`, `#miniatura`, `#panel-multimedia` |
+| I-83 | Descargas en segundo plano, con avance y Detener | `#descargas` |
+| I-84 | Abrir al conectar el DAC | `#salidas` y `#ajustes-windows`: «Mostrar Nimbeat al conectar un DAC USB» |
+| I-85 | Permisos | **No aplica** así: Windows no pide permiso para leer carpetas ni usar el DAC. El aviso del firewall al usar DLNA lo muestra Windows |
+
+## Lo que cambia respecto de Android
+
+| En Android | En Windows | Por qué |
+|---|---|---|
+| Teléfono como fuente | Carpetas de este PC | Es donde está la música |
+| Modos Automático, Exclusivo, Compartido y Sistema | Exclusivo y Compartido | WASAPI tiene esos dos |
+| Si suena otra app | Durante una llamada | Windows avisa de las llamadas, no de que otra app suena |
+| Descargar solo con Wi-Fi | No descargar en redes de uso medido | Es como Windows distingue las redes |
+| Calidad de Tidal con Wi-Fi y con datos | Una sola calidad | Un PC no tiene «datos móviles» |
+| Hojas inferiores | Menús, paneles y diálogos | Es la forma de escritorio |
+
+Pantallas nuevas, propias de Windows: `#ajustes-windows`, `#atajos`, `#archivos-asociados`, `#bandeja`, `#miniatura`, `#soltar-archivos` y `#seleccion`.
