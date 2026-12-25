@@ -2,7 +2,8 @@
 //
 //   node docs/windows/maqueta/pruebas/probar.js                      todo
 //   node docs/windows/maqueta/pruebas/probar.js --capturas carpeta   además guarda una captura de cada pantalla
-//   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --rapido (solo 1180 × 780)   --parte=1/3
+//   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --prueba=W1-30 (solo las de uso con ese nombre)
+//             --rapido (solo 1180 × 780)   --parte=1/3
 //
 // Falla si hay errores de consola, desbordes, texto cortado sin puntos suspensivos, textos fuera de la tabla o en el otro
 // idioma, contraste menor que AA (4,5:1, o 3:1 en letra grande), controles sin nombre o que el teclado no alcanza, íconos
@@ -279,7 +280,7 @@ async function use(browser) {
   const page = await openPage(browser, 1180, 780, "dark", "es");
   const st = f => page.evaluate(f), show = id => page.evaluate(id => show(id), id), $ = s => page.locator("#stage " + s);
   let n = 0;
-  const test = async (name, f) => { page.where = "uso"; n++; try { await f(); } catch (e) { fail("uso", `${name}: ${e.message.split("\n")[0]}`); } };
+  const test = async (name, f) => { if (arg("prueba") && !name.includes(arg("prueba"))) return; page.where = "uso"; n++; try { await f(); } catch (e) { fail("uso", `${name}: ${e.message.split("\n")[0]}`); } };
   const is = (a, b, what = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what} se esperaba ${JSON.stringify(b)} y salió ${JSON.stringify(a)}`); };
   const p = () => st(() => S.hist[S.at].p);
   const CELL = ".f-time", HEAD = ".dth", CHIP = "#mini .chip", SRC = k => `#pane [data-a=srcnav][data-v=${k}]`;
@@ -572,6 +573,26 @@ async function use(browser) {
       for (const size of ["min", "normal"]) { await small.locator(`[data-tool=size][data-v=${size}]`).click(); is(await small.evaluate(() => { const f = document.querySelector("#fly .soundfly").getBoundingClientRect(), win = document.querySelector("#win").getBoundingClientRect(); return f.bottom <= win.bottom + 1 && f.top >= win.top - 1; }), true, `${w} px, ${size}: el panel se sale`); }
     }
     await small.close();
+  });
+  // ---- lo que encontró la revisión 2
+  /** Arrastra de un punto a otro con `steps` movimientos y corre `during` antes de soltar. */
+  const dragTo = async (a, b, steps, during) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x - 40, a.y + 6, { steps: 3 }); await page.mouse.move(b.x, b.y, { steps }); if (during) await during(); await page.mouse.up(); };
+  const spot = async q => { const r = await $(q).boundingBox(); return { x: r.x + 30, y: r.y + r.height / 2, box: r }; };
+  await test("W1-29: soltar una canción en una playlist, 24 veces", async () => {
+    await show("canciones");
+    for (let i = 0; i < 24; i++) {
+      const id = ["bici", "rock", "dom"][i % 3], from = await spot(`#main [data-key='${2 + i % 5}'] ${CELL}`), to = await spot(`#pane [data-droppl=${id}]`), len = await st(`playlist("${id}").songs.length`);
+      await dragTo(from, { x: to.x + i % 7, y: to.y + i % 3 }, 2 + i, async () => { const now = await spot(`#pane [data-droppl=${id}]`); is(now.box, to.box, `el nombre no se mueve (${id}):`); is(await st(() => [...document.querySelectorAll("#pane .target")].map(e => e.dataset.droppl)), [id], "marcada:"); });
+      is(await st(`playlist("${id}").songs.length`), len + 1, `intento ${i + 1}, ${id}:`);
+    }
+    const jazz = await st(() => playlist("jazz").songs.length); await dragTo(await spot(`#main [data-key='2'] ${CELL}`), await spot("#pane [data-droppl=jazz]"), 5); is(await st(() => playlist("jazz").songs.length), jazz, "una de solo lectura:");
+  });
+  await test("W1-29: soltar un archivo en cada zona", async () => {
+    const file = () => page.evaluateHandle(() => { const x = new DataTransfer(); x.items.add(new File(["x"], "Prueba.flac")); return x; });
+    for (const [zone, ok] of [["queue", () => !S.dropping && !S.outside && S.snack.m.includes("Prueba.flac")], ["play", () => S.outside === "C:\\Descargas\\Prueba.flac"], ["folder", () => S.sources.length === 6]]) for (const times of [1, 2, 3]) {
+      await show("albumes"); const d = await file(); await page.dispatchEvent("#main", "dragover", { dataTransfer: d }); const q = `#drop [data-drop=${zone}]`, box = await $(q).boundingBox();
+      for (let i = 0; i < times; i++) await page.dispatchEvent(q, "dragover", { dataTransfer: d }); is(await $(q).boundingBox(), box, `la zona no cambia de tamaño (${zone}):`); is(await page.locator("#drop .target").count(), 1); await page.dispatchEvent(q, "drop", { dataTransfer: d }); is(await st(ok), true, zone + ":");
+    }
   });
   // ---- la ventana de escritorio
   await test("todos los nombres del # siguen, y no queda rastro del diseño anterior", async () => {

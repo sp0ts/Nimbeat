@@ -69,7 +69,7 @@
 .dn[aria-current] > svg { color: var(--ink); }
 .dn[aria-current]::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--ink); }
 .dn.on { background: var(--chip); font-weight: 700; }
-.dn.over { outline: 2px solid var(--ink); outline-offset: -2px; }
+.dn.target { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--press); }
 .dn:focus-visible { outline-offset: -2px; }
 .dn .num, .dn em { flex: none; font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); }
 .dn em.warn { color: var(--warn); }
@@ -207,7 +207,7 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 
 /* menús y paneles que flotan */
 .solid .flyout, .solid .snack, .solid .tip { background: var(--solid); backdrop-filter: none; }
-.fly:empty, .over:empty { display: none; }
+.fly:empty, .overbox:empty { display: none; }
 .fly { position: absolute; inset: 0; z-index: 30; }
 .flyback { position: absolute; inset: 0; }
 .flyout { position: absolute; display: flex; flex-direction: column; border-radius: 8px; background: var(--float); border: 1px solid var(--gline); box-shadow: 0 0 0 1px var(--line), 0 14px 40px var(--shadow); backdrop-filter: blur(24px); animation: pop .15s cubic-bezier(.2,.8,.2,1); }
@@ -270,7 +270,7 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .moreb:hover { border-color: var(--field); }
 
 /* diálogos */
-.over { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; padding: 40px 24px 24px; }
+.overbox { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; padding: 40px 24px 24px; }
 .veil { position: absolute; inset: 0; background: rgba(20,14,18,.45); animation: fade .15s; }
 .dlg { position: relative; display: flex; flex-direction: column; width: 440px; max-width: 100%; max-height: 100%; border-radius: 8px; background: var(--sheet); border: 1px solid var(--gline); box-shadow: 0 24px 70px rgba(0,0,0,.34); animation: dlg .18s cubic-bezier(.2,.8,.2,1); --glass: var(--chip); --gline: transparent; }
 @keyframes dlg { from { opacity: 0; transform: scale(.97); } }
@@ -300,7 +300,7 @@ button.sb:hover { background: var(--press); color: var(--ink); }
 .dz * { pointer-events: none; }
 .dz b { font-size: 19px; line-height: 26px; font-weight: 800; margin-top: 8px; }
 .dz span { color: var(--mut); }
-.dz.over, .dz:hover { border: 2px solid var(--ink); }
+.dz.target, .dz:hover { border: 2px solid var(--ink); }
 
 /* ventana angosta (menos de 1100 px): el panel se abre encima, y el reproductor se junta. Y ancha, desde 1500 */
 @container win (max-width: 1099px) {

@@ -231,15 +231,19 @@ function carryMove(ev) {
   if (!carry.on) { carry.on = true; const n = +carry.row.dataset.n, { scope } = carry.row.dataset; carry.songs = selected(scope, n) ? pickedSongs() : [LISTS[scope].songs[n]]; $("#ghost").textContent = carry.songs.length === 1 ? songOf(carry.songs[0]).t : count("songs", carry.songs.length); $("#ghost").hidden = false; }
   const box = $("#win").getBoundingClientRect(), z = scale();
   $("#ghost").style.transform = `translate(${(ev.clientX - box.left) / z + 12}px,${(ev.clientY - box.top) / z + 10}px)`;
-  document.querySelectorAll("[data-droppl]").forEach(e => { const r = e.getBoundingClientRect(); e.classList.toggle("over", ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY <= r.bottom && !playlist(e.dataset.droppl).readOnly); });
+  const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-droppl]");
+  carry.to = under && !playlist(under.dataset.droppl).readOnly ? under.dataset.droppl : null;
+  document.querySelectorAll("[data-droppl]").forEach(e => e.classList.toggle("target", e.dataset.droppl === carry.to));
 }
 function carryEnd() {
   if (!carry) return;
-  const over = $("[data-droppl].over");
-  if (carry.on && over) { addToPlaylist(over.dataset.droppl, carry.songs); over.classList.remove("over"); }
+  $("[data-droppl].target")?.classList.remove("target");
+  if (carry.on && carry.to) addToPlaylist(carry.to, carry.songs);
   if (carry.on) { $("#ghost").hidden = true; draw(); }
   carry = null;
 }
+
+function carryCancel() { if (!carry) return; carry.to = null; carryEnd(); }
 
 /** Mueve un punto del ecualizador con el mouse. */
 let point = null;
@@ -302,7 +306,7 @@ function events() {
   });
   addEventListener("pointermove", ev => { if (sizing) { sizeMove(ev); return; } dragMove(ev); carryMove(ev); if (point) { const { i, box } = point; moveBand(i, (.5 - (ev.clientY - box.top) / box.height) * 30, snd().eq.kind === "para" ? eqF((ev.clientX - box.left) / box.width * 100) : 0); draw(); } });
   addEventListener("pointerup", ev => { if (sizing) { sizing = null; painted["#main"] = null; draw(); return; } dragMove(ev); carryMove(ev); dragEnd(); carryEnd(); point = null; });
-  addEventListener("pointercancel", () => { dragEnd(true); point = null; });
+  addEventListener("pointercancel", () => { dragEnd(true); carryCancel(); point = null; });
   addEventListener("mouseup", ev => { if (ev.button === 3) { ev.preventDefault(); back(); draw(); } if (ev.button === 4) { ACT.forward(); draw(); } });
   stage.addEventListener("wheel", ev => { if (ev.target.closest("#lyrics") && !S.lyrfree) { S.lyrfree = true; draw(); } }, { passive: true });
   stage.addEventListener("focusin", ev => { const box = ev.target.closest("[data-rove]"); if (box) { const items = roveItems(box), item = items.find(e => e === ev.target || e.contains(ev.target)); if (item) setActive(items, item); } });
@@ -324,7 +328,7 @@ function findEvents(stage) {
 /** Soltar archivos del Explorador en la ventana, y canciones de una lista en una playlist de la izquierda. */
 function dropEvents(stage) {
   const files = ev => [...(ev.dataTransfer?.types || [])].includes("Files");
-  stage.addEventListener("dragover", ev => { if (!files(ev)) return; ev.preventDefault(); if (!S.dropping) { S.dropping = true; draw(); } document.querySelectorAll(".dz").forEach(z => z.classList.toggle("over", z === ev.target.closest(".dz"))); });
+  stage.addEventListener("dragover", ev => { if (!files(ev)) return; ev.preventDefault(); if (!S.dropping) { S.dropping = true; draw(); } document.querySelectorAll(".dz").forEach(z => z.classList.toggle("target", z === ev.target.closest(".dz"))); });
   stage.addEventListener("dragleave", ev => { if (S.dropping && !stage.contains(ev.relatedTarget)) { S.dropping = false; draw(); } });
   stage.addEventListener("drop", ev => { if (!files(ev)) return; ev.preventDefault(); drop(ev.target.closest(".dz")?.dataset.drop || "play", [...ev.dataTransfer.files].map(x => x.name)); });
   stage.addEventListener("click", ev => { const z = ev.target.closest(".dz"); if (z) drop(z.dataset.drop, [EXPLORER[0][0]]); });
@@ -362,7 +366,7 @@ function keys(ev) {
   const e = document.activeElement, typing = e?.matches("input[type=text],input[type=password],textarea"), stage = $("#stage"), inside = e === document.body || stage.contains(e), k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
   if (!inside) return;
   const doIt = f => { ev.preventDefault(); f(); draw(); };
-  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (S.ui.find) { openFind(); S.ui.find = false; } else if (e.id === "q" && !S.fly.length && !S.dialog) e.blur(); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
+  if (k === "Escape") return doIt(() => { if (drag) dragEnd(true); else if (carry?.on) carryCancel(); else if (S.ui.find) { openFind(); S.ui.find = false; } else if (e.id === "q" && !S.fly.length && !S.dialog) e.blur(); else if (S.dropping) S.dropping = false; else if (S.fly.length) { S.fly.length > 1 ? S.fly.pop() : ACT.closefly(); } else if (S.dialog) S.dialog = null; else if (S.shell) S.shell = null; else if (S.sel.ids.size) clearSelection(); else if (S.player) back(); });
   if (S.shell) return;
   const modal = S.dialog || S.fly.length;
   if (k === "Tab" && modal) { const box = S.fly.length ? $(`[data-fly="${S.fly.length - 1}"]`) : $(".dlg"), list = [...box.querySelectorAll("button,input,textarea,summary")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent); const n = list.indexOf(e); if (ev.shiftKey ? n <= 0 : n === list.length - 1) { ev.preventDefault(); list.at(ev.shiftKey ? -1 : 0)?.focus(); } return; }
