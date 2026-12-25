@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684) y [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724) hechas: 28 de 28 corregidos (`677413f`). A pedido del usuario se dibuja una **variante de escritorio** para comparar, todavía fuera de la rama. Cuando elija el rumbo, sigue la revisión 2. [Borrador](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) del 24 de diciembre, sin las correcciones |
+| W1 · Maqueta final | 1 | [Revisión 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8051719684) y [Corrección 1](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8054354724) hechas: 28 de 28 corregidos (`677413f`). A pedido del usuario hay una **variante de escritorio** para comparar, con el botón «Diseño: Actual, Escritorio» (`codigo/escritorio.js`, `estilos/escritorio.css`). **Espera que el usuario elija**; después, la que no quede se quita y sigue la revisión 2. [Borrador](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8) del 24 de diciembre, sin las correcciones |
 
 ## Pendiente del usuario
 

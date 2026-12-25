@@ -84,6 +84,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Buscar | `codigo/buscar.js` | `PAGES.buscar`, `function results(`, `function topResult(` | 25, 4, 18 |
 | Reproduciendo, cola, ruta de señal y nada sonando | `codigo/reproduciendo.js` | `function playerView(`, `function queuePanel(`, `function pathPanel(`, `PLAYER["nada-sonando"]` | 18, 43, 60, 33 |
 | Letras: panel, buscar, editar y sincronizar | `codigo/letras.js` | `function lyricsPanel(`, `PLAYER["letra-buscar"]`, `PLAYER["letra-editar"]`, `PLAYER["letra-sincronizar"]` | 6, 44, 49, 53 |
+| Diseño Escritorio, para comparar: marco, tablas, panel «Sonando», buscador y menús | `maqueta/codigo/escritorio.js` | `deskPane`, `deskTable`, `deskPanel`, `deskPlaying` | 88, 171, 127, 137 |
 | Qué copia suena en la cola, y la regla de cada playlist | `codigo/estado.js` | `function queueCopy(`, `function copyOrder(` | 102, 88 |
 | DoP y volumen fijo | `codigo/estado.js` | `function sendsDop(`, `const volumeFixed` | 178, 183 |
 | Panel de Sonido, salidas y página de cada una | `codigo/sonido.js` | `FLY.sonido`, `PAGES.salidas`, `PAGES.salida `, `DIALOG["ayuda-dac"]` | 10, 28, 40, 56 |
@@ -106,7 +107,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 | Todos los textos, en español e inglés | `codigo/textos.js` | `const TX` | 3 |
 | Datos inventados | `codigo/datos.js` | `const ALBUMS`, `const SOURCES`, `const OUTPUTS` | 30, 4, 139 |
 | Íconos y portadas dibujadas | `codigo/iconos.js` | `const ICONS`, `const COVERS` | 2, 65 |
-| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 25, 134, 229, 244, 279 |
+| Prueba de todas las pantallas (lo que se ve y su contraste) y de uso | `pruebas/probar.js` | `function inspect(`, `function textBoxes(`, `async function readAll(`, `async function screens(`, `async function use(` | 26, 135, 231, 246, 281 |
 
 Los estilos están en `docs/windows/maqueta/estilos/`: `base.css` (colores, letra y piezas), `marco.css`, `pantallas.css`, `reproduciendo.css` y `maqueta.css` (la barra de afuera).
 

@@ -88,7 +88,7 @@ const tool = (k, label, items, value) => `<div class="ts" role="group" aria-labe
 let paintedBar = "";
 function drawBar() {
   const n = FLAT.findIndex(x => x[0] === TOOL.now), q = plain(TOOL.find);
-  const html = `<strong>${t("m_title")}</strong><button class="tb" data-tool="index" aria-expanded="${TOOL.index}">${ic("group", 15)}<span>${t("p_" + TOOL.now)}</span>${ic("down", 13)}</button><button class="tb icon" data-tool="step" data-v="-1" aria-label="${esc(t("m_prev"))}">${ic("back", 15)}</button><button class="tb icon" data-tool="step" data-v="1" aria-label="${esc(t("m_next"))}">${ic("chev", 15)}</button><span class="num">${n + 1} / ${FLAT.length}</span>
+  const html = `<strong>${t("m_title")}</strong><button class="tb" data-tool="index" aria-expanded="${TOOL.index}">${ic("group", 15)}<span>${t("p_" + TOOL.now)}</span>${ic("down", 13)}</button><button class="tb icon" data-tool="step" data-v="-1" aria-label="${esc(t("m_prev"))}">${ic("back", 15)}</button><button class="tb icon" data-tool="step" data-v="1" aria-label="${esc(t("m_next"))}">${ic("chev", 15)}</button><span class="num">${n + 1} / ${FLAT.length}</span>${tool("design", t("m_design"), [["actual", t("m_now")], ["escritorio", t("m_desk")]], DESK.on ? "escritorio" : "actual")}
 ${tool("size", t("m_size"), [["min", t("m_min")], ["normal", "1180"], ["grande", "1600"], ["llenar", t("m_fill")]], TOOL.size)}${tool("theme", t("theme"), ["system", "light", "dark"].map(k => [k, t("c_theme_" + k)]), S.theme)}${tool("lang", t("language"), [["es", "ES"], ["en", "EN"]], S.lang)}${tool("demo", t("m_state"), [["ok", t("m_ok")], ["empty", t("m_empty")], ["loading", t("m_loading")], ["error", t("m_error")]], S.demo)}${tool("profile", t("m_profile"), ["audiophile", "essential"].map(k => [k, t("m_" + k)]), S.profile)}<div class="ts"><button data-tool="acrylic" data-v="${S.acrylic ? "" : 1}" aria-pressed="${S.acrylic}">${t("m_glass")}</button></div><button class="tb icon alone" data-tool="reset" aria-label="${esc(t("m_reset"))}" title="${esc(t("m_reset"))}">${ic("refresh", 15)}</button>`;
   const index = TOOL.index ? `<div class="mindex" role="dialog" aria-label="${esc(t("m_index"))}"><input type="text" id="mfind" value="${esc(TOOL.find)}" placeholder="${esc(t("m_find"))}" aria-label="${esc(t("m_find"))}"><div class="mcols">${SCREENS.map(([g, ...list]) => { const hits = list.filter(([id]) => !q || plain(t("p_" + id) + " " + id).includes(q)); return hits.length ? `<section><h2>${t(g)}</h2>${hits.map(([id]) => `<a href="#${id}" data-tool="open" data-v="${id}"${id === TOOL.now ? ` aria-current="page"` : ""}>${t("p_" + id)}<code>#${id}</code></a>`).join("")}</section>` : ""; }).join("")}</div></div>` : "";
   if (html + index === paintedBar) return;
@@ -103,6 +103,7 @@ ${tool("size", t("m_size"), [["min", t("m_min")], ["normal", "1180"], ["grande",
 const syncTools = () => { paintedBar = ""; };
 
 const TOOLS = {
+  design: v => DESK.set(v),
   size: v => { TOOL.size = v; fit(); }, theme: v => { S.theme = v; }, lang: v => { S.lang = v; }, demo: v => { S.demo = v; S.form = {}; if (S.now === null && v !== "empty" && S.player !== "nada-sonando" && TOOL.now !== "inicio-sin-cola") S.now = { alb: "animal", i: 1 }; }, profile: v => { S.profile = TOOL.profile = v; S.set.rg = v === "essential" ? "album" : "off"; }, acrylic: v => { S.acrylic = !!v; },
   reset: () => { TOOL.opening = true; open(TOOL.now); }, index: () => { TOOL.index = !TOOL.index; TOOL.find = ""; setTimeout(() => $("#mfind")?.focus()); }, step: v => { const n = FLAT.findIndex(x => x[0] === TOOL.now); show(FLAT[(n + +v + FLAT.length) % FLAT.length][0]); }, open: v => { TOOL.index = false; show(v); },
 };
@@ -121,6 +122,7 @@ function boot() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("nimbeat-maqueta") || "{}"); } catch { }
   const wanted = new URLSearchParams(location.search);
+  DESK.set(wanted.get("diseno") ?? saved.design ?? "actual");
   for (const k of ["lang", "theme", "profile", "demo", "size", "acrylic", "frozen"]) {   // «frozen» detiene el reloj y quita esta barra: es para las capturas
     const v = wanted.get(k) ?? saved[k];
     if (v === undefined || v === null) continue;
@@ -135,12 +137,13 @@ function boot() {
     TOOLS[b.dataset.tool](b.dataset.v);
     painted["#main"] = painted["#player"] = "";
     draw();
-    try { localStorage.setItem("nimbeat-maqueta", JSON.stringify({ lang: S.lang, theme: S.theme, size: TOOL.size, acrylic: S.acrylic })); } catch { }
+    try { localStorage.setItem("nimbeat-maqueta", JSON.stringify({ lang: S.lang, theme: S.theme, size: TOOL.size, acrylic: S.acrylic, design: DESK.on ? "escritorio" : "actual" })); } catch { }
   });
   document.addEventListener("input", ev => { if (ev.target.id === "mfind") { TOOL.find = ev.target.value; drawBar(); } });
   document.addEventListener("keydown", ev => { if (TOOL.index && ev.key === "Escape") { TOOL.index = false; drawBar(); ev.stopImmediatePropagation(); } }, true);
   document.addEventListener("keydown", keys);
   events();
+  deskEvents();
   addEventListener("resize", () => { fit(); draw(); });
   addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id !== TOOL.now && FLAT.some(x => x[0] === id)) show(id); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => draw());

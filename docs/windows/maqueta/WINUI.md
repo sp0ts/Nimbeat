@@ -108,3 +108,22 @@ Lo que está alrededor de la ventana en `#bandeja`, `#miniatura`, `#panel-multim
 - El desenfoque del acrílico y las sombras no salen idénticos: WinUI usa otro cálculo. Se comparan forma, tinte y contraste, no cada píxel.
 - La barra de desplazamiento es la de Windows.
 - En la maqueta, `Ctrl + 1` a `4` puede tomarlos el navegador. En la app funcionan.
+
+## Diseño «Escritorio» (propuesta, para comparar)
+
+Solo lo que agrega. Está en `codigo/escritorio.js` y `estilos/escritorio.css`, y se ve con Diseño: Escritorio en la barra de la maqueta.
+
+| En la maqueta | En WinUI 3 |
+|---|---|
+| Barra de título de 44 px con menús, Volver, Adelante y buscador | `ExtendsContentIntoTitleBar` con controles dentro. Las zonas que reciben clics se declaran con `InputNonClientPointerSource.SetRegionRects` |
+| Archivo, Reproducción, Ver y Ayuda; un solo botón bajo 1100 px | `MenuBar`; `Button` con `MenuFlyout` |
+| Buscador con resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo. `AutoSuggestBox` solo da una lista simple |
+| Menú lateral de 216 px, o de 52 px con íconos | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` y plantillas |
+| Superficies del marco: blanco translúcido y línea de 1 px, sin desenfoque | `Border` con pincel translúcido |
+| Tabla con encabezado fijo | Encabezado propio en un `Grid`, fuera del `ScrollViewer`, y filas en `ItemsRepeater` con altura fija. En álbum y playlist queda pegado arriba: `ScrollViewer.TopHeader` con `AcrylicBrush` |
+| Ancho y elección de columnas | `Thumb` en cada borde y `ColumnDefinition.Width` compartidos; `Flyout` con `CheckBox` |
+| Panel Sonando de 300 o 340 px | `SplitView` con `PanePlacement = Right`: `Inline`, y `Overlay` bajo 1100 px |
+| Cola, Letra y Ruta; Resumen, Cola, Letra y Ruta | `SelectorBar` |
+| Barra de estado de 26 px con los seis pasos | `Grid` propio |
+| Una letra lleva a la primera fila que empieza con ella | `CharacterReceived` en la lista |
+| Artistas: lista y discografía al lado | `Grid` de dos columnas con dos listas virtualizadas |

@@ -3,6 +3,7 @@
 //   node docs/windows/maqueta/pruebas/probar.js                      todo
 //   node docs/windows/maqueta/pruebas/probar.js --capturas carpeta   además guarda una captura de cada pantalla
 //   Opciones: --solo=ruta,cola   --uso (solo las pruebas de uso)   --rapido (solo 1180 × 780)   --parte=1/3
+//             --diseno=escritorio (la otra composición; sin esto, el diseño actual)
 //
 // Falla si hay errores de consola, desbordes, texto cortado sin puntos suspensivos, textos fuera de la tabla o en el otro
 // idioma, contraste menor que AA (4,5:1, o 3:1 en letra grande), controles sin nombre o que el teclado no alcanza, íconos
@@ -13,7 +14,7 @@ const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path");
 
 const arg = k => { const a = process.argv.slice(2), i = a.findIndex(x => x === "--" + k || x.startsWith(`--${k}=`)); return i < 0 ? null : a[i].includes("=") ? a[i].split("=")[1] : a[i + 1] && !a[i + 1].startsWith("--") ? a[i + 1] : true; };
-const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null, QUICK = !!arg("rapido"), USE = !!arg("uso");
+const OUT = arg("capturas"), ONLY = arg("solo") ? arg("solo").split(",") : null, QUICK = !!arg("rapido"), USE = !!arg("uso"), DESK = arg("diseno") === "escritorio";
 const URL = "file://" + path.resolve(__dirname, "../index.html");
 const PART = arg("parte") ? arg("parte").split("/").map(Number) : [1, 1];
 const SIZES = QUICK ? [["normal", 1180, 780]] : [["normal", 1180, 780], ["grande", 1600, 900], ["min", 820, 580]];
@@ -25,7 +26,7 @@ const fail = (where, what) => { const key = where.split(" ")[0] + what; if (!see
 function inspect(mode) {
   const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), out = [], frame = root.getBoundingClientRect();
   const short = e => { const c = [...e.classList].slice(0, 2).join("."); return e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (c ? "." + c : "") + " «" + (e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 44) + "»"; };
-  const covered = e => { const r = e.getBoundingClientRect(); return S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock"); };
+  const covered = e => { const r = e.getBoundingClientRect(); return S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock"); };
   const visible = e => e.checkVisibility({ opacityProperty: false, visibilityProperty: true }) && !covered(e) && !e.closest(".vh,.sprite");
   // Desbordes y texto cortado. En el idioma de prueba no: los ⟦ ⟧ ocupan lugar.
   for (const e of mode === "zz" ? [] : root.querySelectorAll("*")) {
@@ -43,7 +44,7 @@ function inspect(mode) {
     }
   }
   // Superposición de controles hermanos.
-  for (const box of mode === "zz" ? [] : root.querySelectorAll(".row,.head,.right,.mini,.end,.libbar,.chips,.srow,.erow,.tr,.qtitle,footer,.meta,.syncbar,.selbar,.tabs,.ptitle,.hero,.group,.pctl,.inner,.side")) {
+  for (const box of mode === "zz" ? [] : root.querySelectorAll(".row,.head,.right,.mini,.end,.libbar,.chips,.srow,.erow,.tr,.qtitle,footer,.meta,.syncbar,.selbar,.tabs,.ptitle,.hero,.group,.pctl,.inner,.side,.dr,.dth,.dth > span,.dleft,.dmid,.dstat,.sb,.dcmd,.dsnow,.dsh,.abh,.ahead,.dhero,.dpt,.dn,.dh,.nowp,.title")) {
     if (!visible(box)) continue;
     const kids = [...box.children].filter(e => visible(e) && getComputedStyle(e).position === "static" && getComputedStyle(e).display !== "inline");
     for (let i = 1; i < kids.length; i++) { const a = kids[i - 1].getBoundingClientRect(), b = kids[i].getBoundingClientRect(); if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) out.push(`se superponen ${short(kids[i - 1])} y ${short(kids[i])}`); }
@@ -58,7 +59,7 @@ function inspect(mode) {
     for (const k of icons) { const [a, b] = mid(k.getBoundingClientRect()); if (alone && Math.abs(a - x) / z > 1.5) out.push(`ícono corrido ${((a - x) / z).toFixed(1)} px al costado: ` + short(e)); if ((alone || !st.flexDirection.startsWith("column")) && Math.abs(b - y) / z > 1.5) out.push(`ícono corrido ${((b - y) / z).toFixed(1)} px de alto: ` + short(e)); }
   }
   // Separación: una pieza con forma propia no toca a la de abajo.
-  const SHAPE = ".tabs,.field,.fieldw,.banner,.group,.card,.btn,.pick,.browser,.webview,.chips,.skrows,.boxed,.code,.ring,.choices,.kinds,.themes,.swatches,.outs,.optg,.tiles,.covers,.songs,.picks,.libbar,details,.libtop > *";
+  const SHAPE = ".tabs,.field,.fieldw,.banner,.group,.card,.btn,.pick,.browser,.webview,.chips,.skrows,.boxed,.code,.ring,.choices,.kinds,.themes,.swatches,.outs,.optg,.tiles,.covers,.songs,.picks,.libbar,details,.libtop > *,.dcmd,.dhero,.dt,.dhome,.dwith,.dfound,.from.rule";
   for (const box of root.querySelectorAll(".dbody,.inner,.libtop,.wzbody,.tracks,.files,.meta,.soundfly .scroll,.filterfly,.card,.srccloud,.lyrpage,.pctl,.found > div,.listening")) {
     if (!visible(box)) continue;
     const kids = [...box.children].filter(e => visible(e) && e.getBoundingClientRect().height > 1 && !["absolute", "fixed", "sticky"].includes(getComputedStyle(e).position));
@@ -84,7 +85,7 @@ function inspect(mode) {
     if (room / z > 95) out.push(`panel cortado con ${Math.round(room / z)} px libres: ` + short(e));
   }
   // Alrededor del minirreproductor se ve solo el fondo.
-  const mini = root.querySelector("#mini .mini");
+  const mini = DESK.on ? null : root.querySelector("#mini .mini");   // en Escritorio no flota
   if (mini && visible(mini) && !S.player && !S.dialog && !S.fly.length && !S.dropping) {
     const m = mini.getBoundingClientRect(), around = [];
     for (let x = frame.left + 4; x < frame.right - 3; x += 9) around.push([x, frame.bottom - 5]);
@@ -118,11 +119,11 @@ function inspect(mode) {
   for (const e of root.querySelectorAll("[aria-label],[placeholder],[data-tip]")) if (!e.matches("[data-lyric]")) for (const a of ["aria-label", "placeholder", "data-tip"]) if (e.getAttribute(a)) texts.push([e.getAttribute(a), e]);
   if (mode === "zz") {
     if (!window.DATA_WORDS) { const all = []; const deep = v => { if (typeof v === "string") all.push(v); else if (v && typeof v === "object") Object.values(v).forEach(deep); }; deep([ALBUMS, CATALOG, MIXES, SOURCES, MORE_SOURCES, PLAYLISTS, HISTORY, OUTPUTS, OLD_DAC, PRESETS, HEADPHONES, RESTING, LICENSES.map(x => x[0]), FORMATS, KINDS, EXPLORER, S.search.recent, S.playlists]); window.DATA_WORDS = [...new Set(all.map(x => x.trim()).filter(x => x.length > 1))].sort((a, b) => b.length - a.length); }
-    const NAMES = ["Nimbeat", "MQA", "ReplayGain", "Crossfeed", "AutoEQ", "DLNA", "DoP", "DSD", "Dropbox", "Tidal", "Plex", "SMB", "SFTP", "FTP", "WebDAV", "WASAPI", "FLAC", "WAV", "MP3", "AAC", "LRCLIB", "soxr", "zz", "Realtek HD Audio", "Spotify", "Apple Music", "github.com/sp0ts/Nimbeat", "link.tidal.com", "BKZDR", "K7QF", "SHA256:", "Este PC", "Descargas", "Documentos", "Música", "Musica", "Videos", "Copias", "Fotos", "Viaje al sur", "Fiesta 2019", "Radio.pls", "Español", "English", "ana", "kbps", "kHz", "bit", "Ctrl", "Alt", "Esc", "F10", "EQ", "Hz", "dB", "GB", "MB", "min", "Alta", "Domingo", "Verano", "Windows", "Mudanza", "Clara Vidal", "PCM", "Un vestido y un amor", "Fuerza natural", "Sennheiser HD 650", "Navidrome", "Q", "Oficina", "en vivo"];
+    const NAMES = ["Nimbeat", "MQA", "ReplayGain", "Crossfeed", "AutoEQ", "DLNA", "DoP", "DSD", "Dropbox", "Tidal", "Plex", "SMB", "SFTP", "FTP", "WebDAV", "WASAPI", "FLAC", "WAV", "MP3", "AAC", "LRCLIB", "soxr", "zz", "A–Z", "Realtek HD Audio", "Spotify", "Apple Music", "github.com/sp0ts/Nimbeat", "link.tidal.com", "BKZDR", "K7QF", "SHA256:", "Este PC", "Descargas", "Documentos", "Música", "Musica", "Videos", "Copias", "Fotos", "Viaje al sur", "Fiesta 2019", "Radio.pls", "Español", "English", "ana", "kbps", "kHz", "bit", "Ctrl", "Alt", "Esc", "F10", "EQ", "Hz", "dB", "GB", "MB", "min", "Alta", "Domingo", "Verano", "Windows", "Mudanza", "Clara Vidal", "PCM", "Un vestido y un amor", "Fuerza natural", "Sennheiser HD 650", "Navidrome", "Q", "Oficina", "en vivo"];
     for (const [text, e] of texts) { let rest = text.replace(/⟦[^⟧]*(⟧|$)/g, " ").replace(/^[^⟦]*⟧/, " "); if (/^SHA256:/.test(rest.trim())) continue; for (const w of [...NAMES, ...window.DATA_WORDS].sort((a, b) => b.length - a.length)) if (rest.includes(w)) rest = rest.split(w).join(" "); rest = rest.replace(/\S*[A-Za-z0-9]{30,}|u7V\S*|\S*[\\/]\S*|\.\w{2,4}\b/g, " ").replace(/[^A-Za-zÀ-ÿ]/g, ""); if (rest.length > 1) out.push(`texto fuera de la tabla: «${text.slice(0, 60)}» (${rest.slice(0, 20)}) en ${short(e).split(" ")[0]}`); }
   } else {
     if (!window.OTHER) { window.OTHER = {}; for (const [k, i] of [["es", 1], ["en", 0]]) window.OTHER[k] = new Set(Object.values(TX).filter(p => p[0] !== p[1] && p[i].length > 3 && !Object.values(TX).some(q => q[1 - i] === p[i])).map(p => p[i])); }
-    for (const [raw, e] of texts) { const text = raw.replace(/\u00a0/g, " ").replace(/\u202f/g, ""); if (window.OTHER[mode].has(text) && !e.closest('.songs,.queue,.tile,.erow,.qk,.dir,.pickrow')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`); }
+    for (const [raw, e] of texts) { const text = raw.replace(/\u00a0/g, " ").replace(/\u202f/g, ""); if (window.OTHER[mode].has(text) && !e.closest('.dt,.finder,.songs,.queue,.tile,.erow,.qk,.dir,.pickrow')) out.push(`texto en el otro idioma: «${text}» en ${short(e).split(" ")[0]}`); }
   }
   return [...new Set(out)];
 }
@@ -134,7 +135,7 @@ function inspect(mode) {
 function textBoxes(first) {
   if (first) window.SEEN = new Map();
   const root = document.querySelector(document.querySelector("#win").hidden ? "#shell" : "#win"), frame = document.querySelector("#frame").getBoundingClientRect(), out = [], CELL = 12;
-  const blocked = e => S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock");
+  const blocked = e => DESK.on && S.desk.find && !e.closest("#title") || S.dialog && !e.closest("#over,#fly") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock");
   const limits = new Map();
   /** Lo que se ve de `e` después de los recortes de sus contenedores. */
   const clip = e => { if (limits.has(e)) return limits.get(e); let c = [frame.left, frame.top, frame.right, frame.bottom]; for (let p = e; p && p !== root; p = p.parentElement) { const st = getComputedStyle(p); if (st.position === "fixed") break; if (p !== e && st.overflowX === "visible" && st.overflowY === "visible") continue; if (st.overflowX === "visible") continue; const r = p.getBoundingClientRect(); c = [Math.max(c[0], r.left), Math.max(c[1], r.top), Math.min(c[2], r.right), Math.min(c[3], r.bottom)]; } limits.set(e, c); return c; };
@@ -184,8 +185,9 @@ function unmeasured() {
   while (walk.nextNode()) {
     const n = walk.currentNode, e = n.parentElement;
     if (!n.data.trim() || SEEN.get(n)?.size || e.closest(".sprite,.vh,style,textarea,#ghost,#tip,[disabled],.nvlist") || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest("#main,#pane,#mini,#dock")) continue;
+    if (S.dialog && !e.closest("#over") || S.fly.length && !e.closest("#fly") || S.dropping && !e.closest("#drop") || S.player && e.closest(DESK.on ? "#main,#pane,#dock" : "#main,#pane,#mini,#dock")) continue;
     if (S.dock && innerWidth < 1100 && e.closest("#main")) continue;   // la cola lateral tapa la página en una ventana angosta
+    if (DESK.on && (S.desk.find && !e.closest("#title") || panelOpen() && innerWidth < 1100 && e.closest("#main"))) continue;   // debajo del buscador desplegado, o del panel
     const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect();
     if (r.width < 2 || r.right < frame.left || r.left > frame.right) continue;
     out.push("texto sin medir: «" + n.data.trim().slice(0, 40) + "»");
@@ -219,7 +221,7 @@ async function openPage(browser, w, h, theme, lang, demo = "ok", profile = "audi
   page.where = "arranque";
   page.on("console", m => { if (m.type() === "error" || m.type() === "warning") fail(page.where, "consola: " + m.text().slice(0, 200)); });
   page.on("pageerror", e => fail(page.where, "error: " + e.message.slice(0, 200)));
-  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}&profile=${profile}`);
+  await page.goto(`${URL}?frozen=1&size=llenar&theme=${theme}&lang=${lang}&demo=${demo}&profile=${profile}${DESK ? "&diseno=escritorio" : ""}`);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -283,8 +285,17 @@ async function use(browser) {
   const test = async (name, f) => { page.where = "uso"; n++; try { await f(); } catch (e) { fail("uso", `${name}: ${e.message.split("\n")[0]}`); } };
   const is = (a, b, what = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what} se esperaba ${JSON.stringify(b)} y salió ${JSON.stringify(a)}`); };
   const p = () => st(() => S.hist[S.at].p);
+  // Lo que cambia de lugar en el diseño Escritorio.
+  const CELL = DESK ? ".f-time" : ".c-q", HEAD = DESK ? ".dth" : ".th", CHIP = DESK ? "#mini .chip" : "#player .chip", SRC = k => DESK ? `#pane [data-a=srcnav][data-v=${k}]` : `#main .fchip[data-v=${k}]`;
 
   await test("navegar y volver", async () => {
+    if (DESK) {
+      await show("inicio"); await $("#pane button:has-text('Álbumes')").click(); is(await p(), "albumes");
+      await $("#main .tile .name").first().click(); is(await p(), "album"); await $("#main .link.strong").click(); is(await p(), "artista");
+      await page.keyboard.press("Alt+ArrowLeft"); is(await p(), "album"); await $("#title [aria-label=Volver]").click(); is(await p(), "albumes"); await $("#title [aria-label=Adelante]").click(); is(await p(), "album");
+      for (const [name, id] of [["Artistas", "artistas"], ["Canciones", "canciones"], ["Carpetas", "carpetas"], ["Catálogo de Tidal", "catalogo"], ["Historial", "historial"], ["Descargas", "descargas"], ["Me gusta", "me-gusta"], ["Fuentes", "fuentes"], ["Ajustes", "tu"], ["Inicio", "inicio"]]) { await $(`#pane button:has-text('${name}')`).first().click(); is(await p(), id); is(await $("#pane [aria-current]").count(), 1, id + ", marcada en el menú:"); }
+      return;
+    }
     await show("inicio");
     await $("#pane button:has-text('Biblioteca')").click(); is(await p(), "albumes");
     await $("#main .tile .name").first().click(); is(await p(), "album");
@@ -324,7 +335,7 @@ async function use(browser) {
   });
   await test("reproducir, pausar, avanzar y saltar", async () => {
     await show("canciones");
-    await $("#main [data-key='5'] .c-q").dblclick();
+    await $(`#main [data-key='5'] ${CELL}`).dblclick();
     const want = await st(() => LISTS.canciones.songs[5]); is(await st(() => [S.now.alb, S.now.i]), want);
     await $("#mini .pp").click(); is(await st(() => S.playing), false);
     await page.keyboard.press("Control+ArrowRight"); is(await st(() => S.past.length), 6);
@@ -336,7 +347,7 @@ async function use(browser) {
   await test("espacio pausa, pero escribe en un campo", async () => {
     await show("inicio"); await page.mouse.click(700, 160);
     await page.keyboard.press("Space"); is(await st(() => S.playing), false);
-    await page.keyboard.press("Control+f"); is(await p(), "buscar"); is(await st(() => document.activeElement.id), "q");
+    await page.keyboard.press("Control+f"); is(await p(), DESK ? "inicio" : "buscar"); is(await st(() => document.activeElement.id), "q");
     await page.keyboard.type("los faros"); is(await st(() => S.search.q), "los faros"); is(await st(() => S.playing), false);
   });
   await test("buscar encuentra sin tildes y por partes", async () => {
@@ -369,13 +380,13 @@ async function use(browser) {
   });
   await test("llevar una canción a una playlist", async () => {
     await show("canciones");
-    const len = await st(() => playlist("bici").songs.length), a = await $("#main [data-key='2'] .c-q").boundingBox(), b = await $("#pane [data-droppl=bici]").boundingBox();
+    const len = await st(() => playlist("bici").songs.length), a = await $(`#main [data-key='2'] ${CELL}`).boundingBox(), b = await $("#pane [data-droppl=bici]").boundingBox();
     await page.mouse.move(a.x + 4, a.y + 8); await page.mouse.down(); await page.mouse.move(a.x - 60, a.y + 10, { steps: 4 }); await page.mouse.move(b.x + 40, b.y + 12, { steps: 8 }); await page.mouse.up();
     is(await st(() => playlist("bici").songs.length), len + 1);
   });
   await test("selección con Ctrl y Mayús", async () => {
     await show("canciones");
-    const row = k => $(`#main [data-key='${k}'] .c-q`);
+    const row = k => $(`#main [data-key='${k}'] ${CELL}`);
     await row(1).click(); await row(4).click({ modifiers: ["Shift"] }); is(await st(() => S.sel.ids.size), 4);
     await row(7).click({ modifiers: ["Control"] }); is(await st(() => S.sel.ids.size), 5);
     if (!(await $("#main .selbar").textContent()).includes("5 seleccionadas")) throw new Error("sin barra de selección");
@@ -390,9 +401,9 @@ async function use(browser) {
     await page.keyboard.press("Enter"); is(await st(() => [S.now.alb, S.now.i]), await st(() => LISTS.canciones.songs[2]));
   });
   await test("ordenar por columna y saltar por letra", async () => {
-    await show("canciones"); await $("#main .th button:has-text('Título')").click(); is(await st(() => S.lib.songs), ["title", 1]);
-    await $("#main .rail button:has-text('S')").click(); if (await st(() => document.querySelector("#main .scr").scrollTop) < 1000) throw new Error("no saltó");
-    await $("#main .th button:has-text('Título')").click(); is(await st(() => S.lib.songs), ["title", -1]);
+    await show("canciones"); await $(`#main ${HEAD} button:has-text('Título')`).click(); is(await st(() => S.lib.songs), ["title", 1]);
+    if (DESK) { await $("#main [data-key='0']").focus(); await page.keyboard.press("s"); } else await $("#main .rail button:has-text('S')").click(); if (await st(() => document.querySelector("#main .scr").scrollTop) < 1000) throw new Error("no saltó");
+    await $(`#main ${HEAD} button:has-text('Título')`).click(); is(await st(() => S.lib.songs), ["title", -1]);
   });
   await test("cada interruptor cambia y se puede volver", async () => {
     let count = 0;
@@ -481,29 +492,29 @@ async function use(browser) {
   await test("W1-04: con DoP el volumen queda fijo; en Compartido se dice quién manda", async () => {
     await show("ruta-dsd"); await page.keyboard.press("Control+ArrowDown"); await page.keyboard.press("Control+ArrowDown"); await page.keyboard.press("Control+m");
     is(await st(() => [S.sound.q11.vol, S.sound.q11.muted, signalPath().level]), [100, false, "ok"]);
-    await $("#player .chip").click(); is(await page.locator("#fly .flyfoot .vol").isDisabled(), true); is(await page.locator("#fly .flyfoot [data-a=mute]").isDisabled(), true);
+    await $(CHIP).click(); is(await page.locator("#fly .flyfoot .vol").isDisabled(), true); is(await page.locator("#fly .flyfoot [data-a=mute]").isDisabled(), true);
     if (!(await page.locator("#fly .flyfoot").textContent()).includes("queda fijo")) throw new Error("no explica por qué está fijo");
     await show("dac"); await $("#main [data-a=volmode][data-v=dac]").click(); is(await st(() => volumeFixed()), true); await $("#main [data-a=outmode][data-v=shared]").click(); is(await st(() => volumeFixed()), false);
     const text = await $("#main .ydetail").textContent(); if (/nunca toca la se/i.test(text) || !text.includes("manda el volumen de Nimbeat")) throw new Error("no dice qué control manda");
   });
   await test("W1-05: Tidal se abre dentro de la ventana, y sin WebView2 queda el código", async () => {
-    await show("fuentes"); await st(() => { ACT.removesource("tidal"); draw(); }); await $("#main .head .btn").click(); await page.locator("#over .kind:has-text('Tidal')").click(); await page.locator("#over .choice").first().click();
+    await show("fuentes"); await st(() => { ACT.removesource("tidal"); draw(); }); await $("#main .head [data-v=agregar-fuente]").click(); await page.locator("#over .kind:has-text('Tidal')").click(); await page.locator("#over .choice").first().click();
     if (!(await $("#over .webview").textContent()).includes("Cargando")) throw new Error("no muestra que carga"); await page.waitForTimeout(1300);
     await page.locator("#over .webpage .btn").click(); if (!(await $("#over .webview").textContent()).includes("Conectando")) throw new Error("no muestra que conecta"); await page.waitForTimeout(1400);
     is(await st(() => [S.dialog, S.sources.at(-1).kind]), [null, "tidal"]);
     await show("conectar-tidal-sin-webview"); await page.locator("#over footer .btn:last-child").click(); is(await st(() => S.dialog.k), "conectar-tidal-codigo");
   });
   await test("W1-06: la selección sigue a las canciones", async () => {
-    const names = () => st(() => pickedSongs().map(s => songOf(s).t)), row = k => $(`#main [data-key='${k}'] .c-q`);
+    const names = () => st(() => pickedSongs().map(s => songOf(s).t)), row = k => $(`#main [data-key='${k}'] ${CELL}`);
     await show("canciones"); await row(2).click(); await row(4).click({ modifiers: ["Shift"] }); const a = await names();
-    await $("#main .fchip[data-v=jellyfin]").click(); is(await names(), a, "misma fuente:");
-    await $("#main .th button:has-text('Título')").click(); is((await names()).sort(), [...a].sort(), "otro orden:");
-    await $("#main .fchip[data-v=pc]").click(); is(await names(), [], "las que no se ven:"); is(await $("#main .selbar").count(), 0);
-    await show("playlist"); await $("#main [data-key='1'] .c-q").click(); await $("#main [data-key='3'] .c-q").click({ modifiers: ["Control"] }); const b = await names();
+    await $(SRC("jellyfin")).click(); is(await names(), a, "misma fuente:");
+    await $(`#main ${HEAD} button:has-text('Título')`).click(); is((await names()).sort(), [...a].sort(), "otro orden:");
+    await $(SRC("pc")).click(); is(await names(), [], "las que no se ven:"); is(await $("#main .selbar").count(), 0);
+    await show("playlist"); await $(`#main [data-key='1'] ${CELL}`).click(); await $(`#main [data-key='3'] ${CELL}`).click({ modifiers: ["Control"] }); const b = await names();
     await st(() => { REORDER["playlist:rock"](0, 6); draw(); }); is(await names(), b, "al reordenar:");
   });
   await test("W1-07: Volver regresa a Reproduciendo, en su panel", async () => {
-    await show("album"); await page.keyboard.press("Control+p"); await $("#player .pill:has-text('Cola')").click(); await $("#player .ptitle .link").click(); is(await st(() => [here().p, S.player]), ["artista", null]);
+    await show("album"); await page.keyboard.press("Control+p"); await $("#player .pill:has-text('Cola')").click(); await $("#player .ptitle .link").first().click(); is(await st(() => [here().p, S.player]), ["artista", null]);
     await page.keyboard.press("Alt+ArrowLeft"); is(await st(() => [here().p, S.player]), ["album", "cola"]);
     await page.keyboard.press("Alt+ArrowRight"); is(await st(() => [here().p, S.player]), ["artista", null]); await $("#title [aria-label=Volver]").click(); is(await st(() => S.player), "cola");
     await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); is(await st(() => [here().p, S.player]), ["album", null]);
@@ -530,10 +541,10 @@ async function use(browser) {
     is(await st(() => S.queueMode.mode), "pconly"); if (!await $("#player .qrow.off").count()) throw new Error("no marca las que se saltan");
     await page.keyboard.press("Control+ArrowRight"); is(await st(() => localCopy(cur().a, nowCopy().id, cur().i)), true, "saltó las que no están en el PC:");
     await show("playlist"); await $("#main [data-key='0']").click({ button: "right" }); await page.locator("#fly button:has-text('qué copia suena aquí')").click(); await page.locator("#over .opt:has-text('NAS')").click();
-    await $("#main [data-key='0'] .c-q").dblclick(); is(await st(() => [nowCopy().id, signalPath().steps[0].v]), ["nas", "NAS · fijada en la playlist"]);
+    await $(`#main [data-key='0'] ${CELL}`).dblclick(); is(await st(() => [nowCopy().id, signalPath().steps[0].v]), ["nas", "NAS · fijada en la playlist"]);
     await show("ecualizador-parametrico"); await $("#main .ptable .pick").first().click(); is(await page.locator("#fly [role=menuitemradio]").count(), 7); await page.locator("#fly button:has-text('Paso alto')").click();
     is(await st(() => [snd().eq.para[0][0], Math.round(response(snd().eq.para[0], 20)) < -10]), ["hp", true]);
-    await show("canciones"); await $("#main .libbar .pick").first().click(); await page.locator("#fly button:has-text('Llegada')").click(); is(await st(() => { const d = LISTS.canciones.songs.map(s => album(s[0]).added); return [S.lib.songs[0], d.every((x, i) => !i || d[i - 1] <= x)]; }), ["added", true]);
+    await show("canciones"); await $("#main .pick[data-v=ordenar]").click(); await page.locator("#fly button:has-text('Llegada')").click(); is(await st(() => { const d = LISTS.canciones.songs.map(s => album(s[0]).added); return [S.lib.songs[0], d.every((x, i) => !i || d[i - 1] <= x)]; }), ["added", true]);
   });
   await test("W1-19: todo con el teclado", async () => {
     const focus = () => st(() => document.activeElement.dataset.key ?? document.activeElement.className);
@@ -578,6 +589,39 @@ async function use(browser) {
     }
     await small.close();
   });
+  // ---- la barra de la maqueta y el diseño Escritorio
+  await test("cambiar de diseño conserva la pantalla y no deja rastro", async () => {
+    const tab = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: "reduce" }); tab.on("pageerror", e => fail("uso", "error al cambiar de diseño: " + e.message));
+    await tab.goto(`${URL}?lang=es&theme=light&diseno=actual#album`); const look = () => tab.evaluate(() => { const w = document.querySelector("#win").cloneNode(true); w.querySelector("#mesh").innerHTML = ""; return w.className + w.innerHTML; });
+    const set = v => tab.locator(`#bar [data-tool=design][data-v=${v}]`).click(), a = await look();
+    await set("escritorio"); is(await tab.evaluate(() => [TOOL.now, location.hash, document.querySelector("#win").classList.contains("dsk")]), ["album", "#album", true]);
+    await set("actual"); is(await tab.evaluate(() => [TOOL.now, FLAT.some(x => x[0] === "columnas")]), ["album", false]); if (a !== await look()) throw new Error("al volver, la pantalla no es la misma");
+    await set("escritorio"); await tab.evaluate(() => { location.hash = "columnas"; }); await tab.waitForTimeout(120); await set("actual"); is(await tab.evaluate(() => TOOL.now), "canciones", "una pantalla que solo existe en Escritorio:"); await tab.close();
+  });
+  if (DESK) {
+    await test("Escritorio: buscador en la barra de título", async () => {
+      await show("albumes"); await page.keyboard.press("Control+f"); is(await st(() => S.desk.find), true); await page.keyboard.type("faros"); if (!(await $(".finder").textContent()).includes("Mapa de niebla")) throw new Error("no muestra resultados");
+      await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); is(await p(), "album"); is(await st(() => S.desk.find), false);
+      await page.keyboard.press("Control+f"); await page.keyboard.press("Escape"); is(await st(() => S.desk.find), false); await page.keyboard.press("Control+f"); is(await st(() => S.desk.find), true, "se abre otra vez:"); await page.keyboard.press("Enter"); is(await p(), "buscar");
+      await show("inicio"); await $("#q").click(); is(await $(".finder .fi").count(), 4, "recientes:"); await page.keyboard.type("bocanada"); await page.keyboard.press("Enter"); is(await p(), "buscar"); is(await st(() => S.search.recent[0]), "bocanada");
+      await show("inicio"); await $("#q").click(); await page.mouse.click(500, 400); is(await st(() => S.desk.find), false, "clic afuera:");
+    });
+    await test("Escritorio: columnas", async () => {
+      await st(() => { TOOL.size = "llenar"; }); await show("panel-cerrado"); const heads = () => page.locator("#main .dth [data-colkey]").evaluateAll(x => x.map(e => e.dataset.colkey)); is(await heads(), ["title", "artist", "album", "quality", "time"]);
+      const grip = await $("#main .colsize[data-col=album]").boundingBox(), wide = () => st(() => document.querySelector("#main .dth [data-colkey=album]").closest(".dc").offsetWidth), a = await wide();
+      await page.mouse.move(grip.x + 5, grip.y + 8); await page.mouse.down(); await page.mouse.move(grip.x - 45, grip.y + 8, { steps: 5 }); await page.mouse.up(); if (Math.abs(await wide() - a - 50) > 2) throw new Error("no cambió el ancho: " + a + " → " + await wide());
+      await $("#main [data-colkey=album]").focus(); await page.keyboard.press("Shift+ArrowLeft"); if (Math.abs(await wide() - a - 38) > 2) throw new Error("con el teclado no cambió");
+      await $("#main .dth").click({ button: "right", position: { x: 80, y: 10 } }); await page.locator("#fly .check:has-text('Calidad')").click(); await page.locator("#fly .check:has-text('Año')").click(); await page.keyboard.press("Escape"); is(await heads(), ["title", "artist", "album", "year", "time"]);
+      await $("#main [data-colkey=year]").click(); is(await st(() => { const y = LISTS.canciones.songs.map(s => album(s[0]).y); return y.every((v, i) => !i || y[i - 1] <= v); }), true, "ordenar por año:");
+    });
+    await test("Escritorio: menús, panel y vistas", async () => {
+      await show("inicio"); await page.keyboard.press("F10"); is(await st(() => S.fly[0].k), "menu-archivo"); await page.keyboard.press("ArrowRight"); is(await st(() => S.fly[0].k), "menu-reproduccion"); const ver = await $("#title [data-v=menu-ver]").boundingBox(); await page.mouse.move(ver.x + 10, ver.y + 10); is(await st(() => S.fly[0].k), "menu-ver", "al pasar el mouse:");
+      await page.locator("#fly button:has-text('Filas compactas')").click(); is(await st(() => [S.desk.dense, S.fly.length]), [false, 0]); await page.keyboard.press("Control+j"); is(await $("#dock .dside").count(), 0); await page.keyboard.press("Control+j"); await $("#dock [role=tab]:has-text('Ruta')").click(); is(await $("#dock .steps li").count(), 6);
+      await $("#mini .route").click(); is(await st(() => S.desk.tab), "ruta"); await page.keyboard.press("Control+b"); is(await st(() => document.querySelector("#pane").offsetWidth), 52); await page.keyboard.press("Control+2"); await $("#main [data-a=view][data-v=list]").click(); is(await $("#main .k-albs .dr").count(), await st(() => sortedAlbums().length));
+      await page.keyboard.press("Control+3"); await $("#main .alist .dir").nth(3).click(); is(await $("#main .alist [aria-current]").count(), 1); await page.keyboard.press("l"); is(await p(), "artista");
+      await page.keyboard.press("Control+p"); is(await $("#mini .pp").isEnabled(), true); await $("#mini .pp").click(); is(await st(() => [S.playing, S.player]), [false, "reproduciendo"], "el reproductor de abajo sigue activo:");
+    });
+  }
   await test("ningún botón muerto", async () => {
     let count = 0; const dead = [], free = await st(() => FLAT.map(x => x[0]));
     for (const id of free) {
