@@ -74,7 +74,9 @@ class RemoteStream(
         var left = TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
         while (!have[c]) {
             if (closed) throw IOException("stream cerrado")
-            val running = job?.isActive == true
+            // Con [failure] puesta la descarga actual ya se rindió, aunque todavía figure activa un instante: nadie
+            // volvería a avisar, y quien repite la lectura enseguida esperaría el plazo entero.
+            val running = job?.isActive == true && failure == null
             if (!running || c < cursor || c > cursor + AHEAD) {
                 failure = null
                 restart(c)

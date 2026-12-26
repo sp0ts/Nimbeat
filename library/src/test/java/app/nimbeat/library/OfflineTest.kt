@@ -315,4 +315,53 @@ class OfflineTest {
     /** Library.playables sobre la base de la prueba (Library tiene la suya). */
     private suspend fun playablesWith(library: Library, db: LibraryDatabase, tracks: List<app.nimbeat.library.db.TrackEntity>): List<String> =
         library.playablesFrom(db.dao(), tracks).map { it.uri }
+
+    /** D-289: lo que no llegó entero no queda en el disco, y la descarga anterior sigue sirviendo. */
+    @Test fun aFailedDownloadKeepsThePreviousOne() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dir = File(context.filesDir, "publish-test").apply { deleteRecursively() }
+        val target = File(dir, "a.flac")
+        publish(target) { it.writeText("entera") }
+        assertEquals("entera", target.readText())
+        for (bad in listOf<(File) -> Unit>({ it.writeText("a medias"); throw java.io.IOException("se cortó") }, { it.writeText("corta") }, { })) {
+            try { publish(target, atLeast = 100) { bad(it) }; org.junit.Assert.fail() } catch (e: java.io.IOException) { }
+            assertEquals("entera", target.readText())
+            assertEquals(listOf("a.flac"), dir.list()!!.toList())
+        }
+    }
+
+    /** D-289: una conversión que falla cuenta como fallida; una cancelada (se cierra la app) sigue en la cola. */
+    @Test fun failedAndCancelledConversions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).allowMainThreadQueries().build()
+        val dao = db.dao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val dir = File(context.filesDir, "offline-conv").apply { deleteRecursively() }
+        val queue = File(context.filesDir, "offline-conv-queue.txt").apply { delete() }
+        try {
+            val id = dao.insertSource(SourceEntity(kind = SourceKind.DROPBOX, name = "Dropbox", root = "/M", account = "a"))
+            Scanner(db, ArtStore(context)).scan(id, Fake(mapOf("A/B/01.flac" to ("r1" to flac("TITLE=T1", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=1"))))) {}
+            val tracks = dao.albumTracks(dao.albums().first().single().id).first()
+            val downloads = Downloads(dao, dir, StreamCache(context, File(context.cacheDir, "s-conv"), 1L shl 30), scope) { _ -> { _, t -> t.writeBytes(ByteArray(10_000)) } }
+            downloads.converter = { AudioConverter { _, output, _, _ -> output.writeBytes(ByteArray(10)); throw java.io.IOException("El archivo está incompleto") } }
+            downloads.enqueue(tracks, DownloadQuality.LOW).join()
+            withTimeout(20_000) { while (downloads.state.value.active || downloads.state.value.failed == 0) delay(20) }
+            assertEquals("El archivo está incompleto", downloads.state.value.lastError)
+            assertEquals(0, dao.offlineTrackIds().first().size)
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+            assertEquals("", queue.readText())
+            // Ahora se cierra la app a mitad de la conversión.
+            val converting = kotlinx.coroutines.CompletableDeferred<Unit>()
+            downloads.converter = { AudioConverter { _, output, _, _ -> output.writeBytes(ByteArray(10)); converting.complete(Unit); kotlinx.coroutines.awaitCancellation() } }
+            downloads.enqueue(tracks, DownloadQuality.LOW).join()
+            converting.await()
+            scope.coroutineContext.job.cancelAndJoin()
+            assertEquals(1, downloads.state.value.failed)
+            assertTrue(queue.readText().endsWith(" low 0"))
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+        } finally {
+            scope.cancel()
+            db.close()
+        }
+    }
 }

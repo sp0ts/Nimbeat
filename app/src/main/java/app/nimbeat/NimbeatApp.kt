@@ -142,6 +142,7 @@ object EngineConverter : app.nimbeat.library.AudioConverter {
             }
         }
         val o = org.json.JSONObject(json)
+        if (o.optBoolean("cancelled")) throw kotlinx.coroutines.CancellationException("Conversión cancelada")   // no es un fallo: sigue en la cola
         if (o.has("error")) throw java.io.IOException(app.nimbeat.ui.str(R.string.convert_failed, o.getString("error")))
         if (o.optString("format").equals("opus", ignoreCase = true)) "Opus 160"
         else "FLAC ${o.optInt("bits", 16)}/" + (o.optInt("rate") / 1000.0).let { k ->

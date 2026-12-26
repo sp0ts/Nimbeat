@@ -57,10 +57,11 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 931-957, 960-967 |
-| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 31-178 |
+| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 31-180 |
 | Caché y su límite | `StreamCache.kt` | `StreamCache` | 26-146 |
 | Cola de descargas | `Downloads.kt` | `Downloads.add`, `Downloads.work` | 109-117, 210-231 |
 | Calidades de descarga | `Downloads.kt` | `DownloadQuality` | 34-42 |
+| Guardar un archivo solo si llegó entero | `Downloads.kt` | `publish` | 411-424 |
 | Descargas en segundo plano y su notificación | `DownloadWork.kt` | `DownloadWorker` | 32-97 |
 | Portadas guardadas | `ArtStore.kt` | `ArtStore` | 10-39 |
 

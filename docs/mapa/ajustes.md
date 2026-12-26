@@ -15,7 +15,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Tarjeta de fuentes | `YouScreen.kt` | `SourcesCard` | 225-240 |
 | Aviso para volver a iniciar sesión | `YouScreen.kt` | `SignInAgain`, `reconnect` | 198-202, 186-195 |
 | Línea del perfil y hoja «Tu perfil» | `YouScreen.kt` | `ProfileLine`, `ProfileSheet`, `ProfileCard` | 206-221, 271-288, 292-309 |
-| Resultados y palabras del buscador de ajustes | `SettingsScreen.kt` | `settingsIndex` | 102-184 |
+| Resultados y palabras del buscador de ajustes | `SettingsScreen.kt` | `settingsIndex` | 102-185 |
 
 ## Reproducción
 
@@ -27,12 +27,12 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 683-685, 618-635 |
 | ReplayGain | `SettingsPages.kt` | `ReplayGainSheet` | 123-132 |
 | Ganancia de canciones sin etiquetas | `SettingsPages.kt` | `UNTAGGED_DB` | 117 |
-| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 2660-2666, 2690-2703 |
+| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 2741-2747, 2772-2785 |
 | Evitar saturación | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_rg_avoid_clip` | 91 |
 | Si suena otra app | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_other_apps` | 93 |
 | Retomar tras una llamada, y pausar al desconectar | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_resume_call`, `PlaybackPage` › `R.string.pb_pause_unplug` | 101, 102 |
-| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1029, 1152-1175, 2774-2782 |
-| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 2885, 1022-1027 |
+| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1066, 1189-1212, 2859-2867 |
+| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 2975, 1059-1064 |
 
 ## Biblioteca
 
@@ -83,9 +83,9 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Página Avanzado (sale plegada en el perfil Esencial) | `SettingsPages.kt` | `AdvancedPage` | 378-405 |
 | Hoja de remuestreo | `SettingsPages.kt` | `ResamplingSheet` | 409-418 |
 | Reloj del DAC | `SettingsPages.kt` | `DacClockRow` | 422-440 |
-| Quad DAC de LG | `Outputs.kt` | `QuadDacRow` | 703-708 |
+| Quad DAC de LG | `Outputs.kt` | `QuadDacRow` | 711-716 |
 | Página Diagnóstico e informe | `SettingsPages.kt` | `DiagnosticsPage`, `LogCard` | 445-473, 477-485 |
-| Qué dice el informe | `Player.kt` | `report` | 2845-2864 |
+| Qué dice el informe | `Player.kt` | `report` | 2930-2954 |
 | Copiar y compartir el informe | `nimbeat/MainActivity.kt` | `copyReport`, `shareReport` | 121-123, 138-143 |
 | Prueba de salida directa (pantalla) | `SettingsDirectProbe.kt` | `DirectProbePage`, `AttemptRow` | 44-89, 105-131 |
 | Prueba de salida directa (qué prueba y cómo decide) | `DirectProbeRunner.kt` | `DirectProbeRunner`, `judge` | 40-218, 173-192 |
@@ -106,7 +106,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Hoja para elegir una opción | `SettingsRows.kt` | `ChoiceSheet`, `Choices`, `Choice` | 152-158, 162-170, 148 |
 | Hojas que explican o piden confirmar | `SettingsRows.kt` | `InfoSheet`, `ConfirmSheet`, `SheetText`, `SheetFact` | 178-181, 194-202, 174, 185-190 |
 | Campo de texto en una hoja | `SettingsPages.kt` | `SheetField` | 271-278 |
-| Números y tamaños («4.318», «1,2 GB») | `SettingsScreen.kt` | `thousands`, `bytes` | 187, 189-192 |
+| Números y tamaños («4.318», «1,2 GB») | `SettingsScreen.kt` | `thousands`, `bytes` | 188, 190-193 |
 
 ## Cómo agregar una opción
 

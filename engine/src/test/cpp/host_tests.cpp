@@ -1,16 +1,26 @@
 // Pruebas del motor en el PC (sin Android ni hardware): lectores DSD, DoP, DSD nativo, decodificación con FFmpeg
-// (bit a bit en los formatos sin pérdida, duración exacta en los con pérdida), mono a estéreo y descriptores USB.
+// (bit a bit en los formatos sin pérdida, duración exacta en los con pérdida), mono a estéreo, descriptores USB y los
+// bytes que recibe un DAC USB, con el kernel simulado.
 // Los archivos de prueba se generan con el programa ffmpeg del sistema.
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
+#include <linux/usbdevice_fs.h>
+#include <linux/usb/ch9.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
+#include <atomic>
 #include <cassert>
+#include <cerrno>
+#include <cstdarg>
 #include <cmath>
 #include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1664,6 +1674,2386 @@ static void testTranscode() {
     CHECK(has(j, "\"error\"") && access((tmpDir + "/tc_junk_out.flac").c_str(), F_OK) != 0);
 }
 
+// ---------------------------------------------------------------- D-289: archivos incompletos y errores de lectura
+
+// Fallos de disco simulados. El ejecutable define pread y write: el motor los usa sin saberlo. Solo afectan al archivo
+// que se diga (el motor duplica el descriptor, así que se reconoce por su inodo).
+static struct Faults {
+    std::atomic<ino_t> read{0}, write{0};
+    std::atomic<int64_t> readFrom{0};      // las lecturas que pasan de aquí fallan con readError
+    std::atomic<int64_t> readTo{INT64_MAX};
+    std::atomic<int> readTimes{1 << 30};   // ... tantas veces, y después ya no
+    std::atomic<int> readError{0};         // 0: no fallan
+    std::atomic<int> reads{0}, failRead{0}, failRun{1};   // fallan failRun lecturas seguidas desde la número failRead
+    std::atomic<bool> half{false};         // antes de fallar, una entrega la mitad
+    std::atomic<int> failed{0};            // cuántas fallaron
+    std::atomic<int> slowMs{0};            // lo que tarda en fallar cada una (la nube reintentando)
+    std::atomic<int> failEvery{0};         // falla una de cada tantas, y la siguiente ya no
+    std::atomic<bool> hang{false};         // las que pasan de readFrom no contestan (conexión colgada) hasta quitarlo
+    std::atomic<int> hung{0};              // cuántas están así ahora
+    std::atomic<int> release{0};           // al subirlo se sueltan las que ya estaban colgadas; las nuevas se cuelgan igual
+    std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
+    std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
+    std::atomic<int> syncError{0};         // 0: fsync no falla
+    std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
+    void clear() { read = 0; write = 0; readFrom = 0; readTo = INT64_MAX; readTimes = 1 << 30; readError = 0; hang = false; failEvery = 0; reads = 0; failRead = 0; failRun = 1; half = false; failed = 0; slowMs = 0; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
+} faults;
+
+static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
+static ino_t inodeOf(const std::string& path) { struct stat st{}; return stat(path.c_str(), &st) == 0 ? st.st_ino : 0; }
+
+extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
+    if (faults.read && inodeOf(fd) == faults.read) {
+        thread_local bool again = false;
+        if (faults.interrupt && !(again = !again)) { errno = EINTR; return -1; }
+        if (faults.interrupt && n > 1) n /= 2;
+        auto fail = [](int e) {
+            ++faults.failed;
+            if (faults.slowMs) std::this_thread::sleep_for(std::chrono::milliseconds(faults.slowMs));
+            errno = e;
+            return (ssize_t)-1;
+        };
+        if (const int k = ++faults.reads - faults.failRead; faults.failRead && k >= 0) {
+            if (k == 0 && faults.half) n = std::max<size_t>(1, n / 2);
+            else if (k - faults.half < faults.failRun) return fail(EIO);
+        }
+        if (faults.failEvery && faults.reads % faults.failEvery == 0) return fail(EIO);
+        if (faults.hang && at >= faults.readFrom) {
+            const int released = faults.release;
+            ++faults.hung;
+            while (faults.hang && faults.release == released) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            --faults.hung;
+        }
+        if (faults.readError && faults.readTimes > 0) {
+            if (at >= faults.readFrom && at < faults.readTo && faults.readTimes > 0) { --faults.readTimes; return fail(faults.readError); }
+            if (at < faults.readFrom) n = std::min<size_t>(n, (size_t)(faults.readFrom - at));   // lo que alcanzó a llegar
+        }
+    }
+    return syscall(SYS_pread64, fd, dst, n, at);
+}
+
+extern "C" int fsync(int fd) {
+    if (faults.syncError) { errno = faults.syncError; return -1; }
+    return (int)syscall(SYS_fsync, fd);
+}
+
+extern "C" ssize_t write(int fd, const void* src, size_t n) {
+    // La salida es un archivo que todavía no existe: se reconoce por no ser la terminal ni una tubería.
+    struct stat st{};
+    if ((faults.writeRoom >= 0 || faults.failWrite >= 0) && fd > 2 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (faults.writes++ == faults.failWrite) { errno = EIO; return -1; }
+        if (faults.writeRoom >= 0) {
+            if (faults.writeRoom == 0) { errno = ENOSPC; return -1; }
+            n = std::min<size_t>(n, (size_t)faults.writeRoom);
+            faults.writeRoom -= (int64_t)n;
+        }
+    }
+    return syscall(SYS_write, fd, src, n);
+}
+
+static std::vector<uint8_t> readAll(const std::string& path) {
+    std::vector<uint8_t> v;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        uint8_t b[65536];
+        for (size_t n; (n = fread(b, 1, sizeof b, f)) > 0;) v.insert(v.end(), b, b + n);
+        fclose(f);
+    }
+    return v;
+}
+
+static std::string cutFile(const std::string& path, double part, const std::string& name) {
+    auto v = readAll(path);
+    v.resize((size_t)(v.size() * part));
+    const std::string out = tmpDir + "/" + name + path.substr(path.rfind('.'));
+    writeFile(out, v);
+    return out;
+}
+
+// Lo que informa el motor al terminar de sonar [path]: vacío si la pista terminó; si no, el objeto "interrupted".
+static std::string interruptedIn(const std::string& st) {
+    const size_t p = st.find("\"interrupted\":{");
+    return p == std::string::npos ? "" : st.substr(p + 14, st.find('}', p) - p - 13);
+}
+struct Heard { size_t frames; bool finished; std::string cut; };
+static Heard hear(const std::string& path, std::vector<int32_t>* wire = nullptr) {
+    std::string info;
+    int fd = open(path.c_str(), O_RDONLY);
+    Engine e;
+    info = e.openFile(fd, 7);
+    close(fd);
+    std::string err;
+    if (has(info, "\"error\"") || !e.prepare(DsdMode::DoP, err)) return {0, false, info + err};
+    auto v = drain(e, 1u << 24);
+    if (wire) *wire = v;
+    return {v.size() / 2, e.finished(), interruptedIn(stats(e))};
+}
+
+static std::vector<std::string> filesIn(const std::string& dir) {
+    std::vector<std::string> v;
+    for (const auto& f : std::filesystem::directory_iterator(dir)) v.push_back(f.path().filename().string());
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+static void testInterruptedReads() {
+    const int rate = 48000;
+    const size_t frames = 3 * rate;
+    auto ref = refSignal(frames, 2, 24, rate);
+    const std::string whole = makeFlac("in_whole", ref, rate, 24);
+    const std::string cut = cutFile(whole, 0.55, "in_cut");
+
+    // Íntegro: termina y no se avisa nada.
+    std::vector<int32_t> wire;
+    Heard h = hear(whole, &wire);
+    CHECK(h.finished && h.cut.empty() && sameWire(wire, ref, 24, 0, "FLAC íntegro"));
+
+    // Truncado al 55 %: suena lo que hay, la salida termina igual, y se distingue de una pista terminada.
+    h = hear(cut);
+    printf("  FLAC truncado al 55 %%: %zu de %zu frames · %s\n", h.frames, frames, h.cut.c_str());
+    CHECK(h.finished && h.frames > frames / 3 && h.frames < frames * 2 / 3);
+    CHECK(has(h.cut, "\"trackId\":7") && has(h.cut, "\"reason\":\"short\""));
+    CHECK(fabs(statNum(h.cut, "position") - (double)h.frames / rate) < 0.001);
+
+    // Error de lectura a mitad (la nube no respondió, la tarjeta falló): igual, con el motivo del sistema.
+    faults.read = inodeOf(whole);
+    faults.readFrom = (int64_t)readAll(whole).size() / 2;
+    faults.readError = EIO;
+    h = hear(whole);
+    faults.clear();
+    printf("  FLAC con error de lectura a mitad: %zu frames · %s\n", h.frames, h.cut.c_str());
+    CHECK(h.finished && h.frames > frames / 3 && has(h.cut, "\"reason\":\"read\"") && has(h.cut, strerror(EIO)));
+
+    // Lecturas interrumpidas por una señal (EINTR) y cortas: no son un error, la canción sale idéntica.
+    faults.read = inodeOf(whole);
+    faults.interrupt = true;
+    h = hear(whole, &wire);
+    faults.clear();
+    CHECK(h.finished && h.cut.empty() && sameWire(wire, ref, 24, 0, "FLAC con EINTR"));
+
+    // Un error al abrir dice que no se pudo leer, no que el archivo no tenga audio.
+    faults.read = inodeOf(whole);
+    faults.readError = EIO;
+    h = hear(whole);
+    CHECK(has(h.cut, "\"error\":") && has(h.cut, "leer"));
+    faults.clear();
+
+    // Tras un corte se puede volver atrás y la canción sigue, sin el aviso viejo.
+    {
+        int fd = open(whole.c_str(), O_RDONLY);
+        Engine e;
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        faults.read = inodeOf(whole);
+        faults.readFrom = (int64_t)readAll(whole).size() / 2;
+        faults.readError = EIO;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, rate / 2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // el decodificador ya chocó con el error
+        CHECK(interruptedIn(stats(e)).empty());                        // pero todavía suena lo anterior
+        faults.clear();
+        CHECK(e.seek(7, 1.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        auto v = drain(e, 1u << 24);
+        CHECK(sameWire(v, slice(ref, rate, frames - rate), 24, rate / 100, "Volver atrás tras un error"));
+        CHECK(e.finished() && interruptedIn(stats(e)).empty());
+    }
+
+    // En gapless la siguiente sale completa, y el aviso llega cuando se deja de oír la cortada, no antes.
+    {
+        const size_t heard = hear(cut).frames;
+        auto second = refSignal(40000, 2, 24, rate);
+        const std::string b = makeFlac("in_second", second, rate, 24);
+        int fd = open(cut.c_str(), O_RDONLY);
+        Engine e;
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        CHECK(has(e.setNext(decoderFor(b), 8), "\"gapless\":true"));
+        const int64_t latency = 4800;
+        drain(e, heard);
+        CHECK(interruptedIn(e.statsJson(latency)).empty());
+        auto v = drain(e, 4800);
+        CHECK(has(interruptedIn(e.statsJson(latency)), "\"trackId\":7"));
+        auto rest = drain(e, 1u << 24);
+        v.insert(v.end(), rest.begin(), rest.end());
+        CHECK(sameWire(v, second, 24, 0, "Pista que sigue a una cortada"));
+    }
+    printf("  EINTR, volver atrás tras un error y gapless después de una pista cortada: correcto\n");
+}
+
+// Lo que hoy suena sigue sonando sin avisos: daños aislados, basura o etiquetas al final y cabeceras con la medida mal puesta.
+static void testDamagedButWhole() {
+    const int rate = 44100;
+    const size_t frames = 3 * rate;
+    auto ref = refSignal(frames, 2, 16, rate);
+    const std::string flac = makeFlac("dm", ref, rate, 16), wav = tmpDir + "/dm.wav";
+    auto whole = [](const std::string& path, size_t want, size_t missing, const char* what) {
+        const Heard h = hear(path);
+        const bool ok = h.finished && h.cut.empty() && h.frames <= want + 4608 && h.frames + missing >= want;
+        if (!ok) { fprintf(stderr, "%s: %zu de %zu frames, terminó %d, %s\n", what, h.frames, want, h.finished, h.cut.c_str()); failures++; }
+        const std::string out = tmpDir + "/dm_out.flac";
+        const std::string j = transcode(path, out, TranscodeTarget::Flac16);
+        if (has(j, "\"error\"")) { fprintf(stderr, "%s: al convertir, %s\n", what, j.c_str()); failures++; }
+        unlink(out.c_str());
+    };
+    const std::vector<uint8_t> good = readAll(flac);
+    auto zeros = [&](double at, const char* name) {   // 300 bytes dañados: un bloque de audio ilegible
+        auto v = good;
+        memset(v.data() + (size_t)(v.size() * at), 0xFF, 300);
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    whole(zeros(0.5, "dm_mid.flac"), frames, 4096 * 2, "FLAC con un bloque dañado en medio");
+    whole(zeros(0.995, "dm_last.flac"), frames, 4096 * 2, "FLAC con el último bloque dañado");
+    auto with = [&](std::vector<uint8_t> v, size_t junk, bool id3, const std::string& name) {
+        uint32_t r = 99;
+        for (size_t i = 0; i < junk; ++i) { r = r * 1664525u + 1013904223u; v.push_back((uint8_t)(r >> 13)); }
+        if (id3) { v.insert(v.end(), {'T', 'A', 'G'}); v.resize(v.size() + 125, ' '); }
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    whole(with(good, 0, true, "dm_id3.flac"), frames, 0, "FLAC con etiqueta ID3v1 al final");
+    for (const auto& [ext, args] : {std::pair<std::string, std::string>{"mp3", "-c:a libmp3lame -b:a 192k"}, {"ogg", "-c:a libvorbis"}, {"m4a", "-c:a aac"}}) {
+        const std::string f = tmpDir + "/dm_src." + ext;
+        CHECK(ffmpegConvert(wav, f, args));
+        const auto v = readAll(f);
+        whole(f, frames, 100, (ext + " íntegro").c_str());
+        whole(with(v, 300, true, "dm_junk." + ext), frames, 100, (ext + " con basura y etiqueta al final").c_str());
+        whole(with(v, 200000, false, "dm_much." + ext), frames, 100, (ext + " con mucha basura al final").c_str());
+        if (ext == "m4a") continue;
+        auto hole = v;
+        memset(hole.data() + hole.size() / 2, 0x11, 500);
+        writeFile(tmpDir + "/dm_hole." + ext, hole);
+        whole(tmpDir + "/dm_hole." + ext, frames, 60000, (ext + " con un tramo dañado").c_str());
+    }
+    // FLAC dentro de un MP4 por fragmentos, como llega Tidal (D-132).
+    const std::string frag = tmpDir + "/dm_frag.mp4";
+    CHECK(ffmpegConvert(wav, frag, "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -frag_duration 500000"));
+    whole(frag, frames, 0, "FLAC en MP4 por fragmentos");
+    // WAV: el tamaño declarado con el de la cabecera sumado (común en programas viejos) y los que lo dejan sin escribir.
+    auto w = readAll(wav);
+    const uint32_t data = (uint32_t)frames * 4;
+    for (uint32_t declared : {data + 44, data + 2000, 0u, 0xFFFFFFFFu, 0x7FFFFFFFu, 0x7FFFF000u}) {
+        for (int b = 0; b < 4; ++b) w[40 + b] = (uint8_t)(declared >> (8 * b));
+        writeFile(tmpDir + "/dm_head.wav", w);
+        whole(tmpDir + "/dm_head.wav", frames, 0, ("WAV que declara " + std::to_string(declared) + " bytes").c_str());
+    }
+    // W64: con otra parte antes del audio, sin el tamaño escrito y con basura al final.
+    const std::string w64 = tmpDir + "/dm.w64";
+    CHECK(ffmpegConvert(wav, w64, "-c:a copy -metadata title=Prueba"));
+    const auto good64 = readAll(w64);
+    whole(w64, frames, 0, "W64");
+    whole(with(good64, 5001, true, "dm_junk.w64"), frames, 0, "W64 con basura al final");
+    const uint8_t dataGuid[] = {'d', 'a', 't', 'a', 0xF3, 0xAC, 0xD3, 0x11};
+    const size_t at = (size_t)(std::search(good64.begin(), good64.end(), dataGuid, dataGuid + 8) - good64.begin());
+    CHECK(at < 1000);
+    for (uint64_t declared : {(uint64_t)1 << 60, (uint64_t)data + 24 + 2000}) {
+        auto v = good64;
+        for (int b = 0; b < 8; ++b) v[at + 16 + b] = (uint8_t)(declared >> (8 * b));
+        writeFile(tmpDir + "/dm_head.w64", v);
+        whole(tmpDir + "/dm_head.w64", frames, 0, ("W64 que declara " + std::to_string(declared) + " bytes").c_str());
+    }
+    auto extra = good64;   // una parte desconocida de 29 bytes, que ocupa 32
+    std::vector<uint8_t> part(32, 0x42);
+    part[16] = 29;
+    std::fill(part.begin() + 17, part.begin() + 24, 0);
+    extra.insert(extra.begin() + (long)at, part.begin(), part.end());
+    writeFile(tmpDir + "/dm_part.w64", extra);
+    whole(tmpDir + "/dm_part.w64", frames, 0, "W64 con otra parte antes");
+    CHECK(has(hear(cutFile(tmpDir + "/dm_part.w64", 0.7, "dm_partcut")).cut, "short"));
+    printf("  Daños aislados, basura al final y cabeceras de WAV mal puestas (WAV y W64): suenan y se convierten como siempre\n");
+}
+
+// Cuánto se nota un archivo cortado, formato por formato.
+static void testTruncatedFormats() {
+    struct Case { const char* name; const char* ext; const char* args; bool noticed; };
+    const Case cases[] = {
+        {"FLAC", "flac", "-c:a flac", true}, {"WAV", "wav", "-c:a copy", true}, {"W64", "w64", "-c:a copy", true}, {"AIFF", "aiff", "-c:a pcm_s24be", true},
+        {"WavPack", "wv", "-c:a wavpack", true}, {"TTA", "tta", "-c:a tta", true},
+        {"ALAC (m4a)", "m4a", "-c:a alac -movflags +faststart", true}, {"AAC (m4a)", "m4a", "-c:a aac -movflags +faststart", true},
+        {"MP3", "mp3", "-c:a libmp3lame -b:a 192k", false}, {"Opus", "opus", "-c:a libopus", false},   // su duración es estimada: no se acusa
+    };
+    const int rate = 48000;
+    const std::string src = tmpDir + "/tr_src.wav";
+    writeFile(src, makeWav(refSignal(4 * rate, 2, 24, rate), 2, rate, 24));
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/tr_full." + c.ext;
+        CHECK(ffmpegConvert(src, f, c.args));
+        CHECK(hear(f).cut.empty());
+        for (double part : {0.4, 0.9}) {
+            const Heard h = hear(cutFile(f, part, "tr_cut"));
+            if (h.cut.empty() == c.noticed || !h.finished) {
+                fprintf(stderr, "%s cortado al %.0f %%: %zu frames, terminó %d, aviso \"%s\"\n", c.name, part * 100, h.frames, h.finished, h.cut.c_str());
+                failures++;
+            }
+        }
+    }
+    // DSD: el tamaño lo dice la cabecera. El último bloque incompleto se rellena con silencio, como siempre.
+    const size_t bytes = 4096 * 40 + 1000;
+    for (int dff = 0; dff < 2; ++dff) {
+        int fd = dff ? makeDff(bytes) : makeDsf(bytes);
+        const std::string full = tmpDir + (dff ? "/tr.dff" : "/tr.dsf");
+        std::vector<uint8_t> v(1 << 20);
+        v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+        close(fd);
+        writeFile(full, v);
+        CHECK(hear(full).cut.empty());
+        const Heard h = hear(cutFile(full, 0.5, "tr_dsd"));
+        CHECK(h.finished && !h.cut.empty() && h.frames < bytes / 2 * 0.55 && h.frames > bytes / 2 * 0.4);
+        // Solo falta el relleno del final (DSF) o unos bytes: suena entero.
+        auto tail = v;
+        tail.resize(v.size() - (dff ? 100 : 3000));
+        writeFile(full, tail);
+        std::vector<int32_t> wire;
+        const Heard t = hear(full, &wire);
+        CHECK(t.finished && t.cut.empty() && t.frames + 50 >= bytes / 2);
+        bool same = true;
+        for (size_t f = 0; f < bytes / 2 - 50; ++f) for (int ch = 0; ch < 2; ++ch) same &= (((uint32_t)wire[f * 2 + ch] >> 16) & 0xFF) == dsdByte(ch, 2 * f);
+        CHECK(same);
+    }
+    printf("  Archivos cortados: se nota en FLAC, WAV, W64, AIFF, WavPack, TTA, M4A, DSF y DFF; MP3 y Opus terminan como siempre\n");
+}
+
+// Solo una conversión completa deja un archivo, y nunca pisa uno bueno con uno a medias.
+static void testTranscodeOnlyPublishesWhole() {
+    const int rate = 96000;
+    const std::string src = makeFlac("pu_src", refSignal(3 * rate, 2, 24, rate), rate, 24);
+    const std::string dir = tmpDir + "/publish", out = dir + "/song.flac";
+    std::filesystem::create_directory(dir);
+    const std::vector<uint8_t> previous(1234, 0x5A);
+    auto refused = [&](const std::string& j, const char* what) {
+        const bool ok = has(j, "\"error\":\"") && filesIn(dir) == std::vector<std::string>{"song.flac"} && readAll(out) == previous;
+        if (!ok) { fprintf(stderr, "%s: %s · quedan %zu archivos, la copia anterior %s\n", what, j.c_str(), filesIn(dir).size(), readAll(out) == previous ? "sigue" : "CAMBIÓ"); failures++; }
+        return j;
+    };
+    for (TranscodeTarget t : {TranscodeTarget::Flac16, TranscodeTarget::Opus160}) {
+        writeFile(out, previous);
+        std::string j = refused(transcode(cutFile(src, 0.55, "pu_cut"), out, t), "Origen truncado");
+        CHECK(!has(j, "\"cancelled\":true"));
+        printf("  Convertir un FLAC truncado: %s\n", j.c_str());
+        refused(transcode(cutFile(src, 0.99, "pu_cut99"), out, t), "Origen truncado al 99 %");
+
+        faults.read = inodeOf(src);
+        faults.readFrom = (int64_t)readAll(src).size() / 2;
+        faults.readError = EIO;
+        refused(transcode(src, out, t), "Error de lectura");
+        faults.clear();
+
+        TranscodeJob job;
+        std::thread stopper([&] { while (job.done == 0) std::this_thread::yield(); job.cancel = true; });
+        CHECK(has(refused(transcode(src, out, t, &job), "Cancelada a mitad"), "\"cancelled\":true"));
+        stopper.join();
+
+        // Disco lleno en distintos puntos, también al volver al principio a completar la cabecera.
+        faults.writeRoom = 0;
+        refused(transcode(src, out, t), "Disco lleno desde el principio");
+        faults.writeRoom = 30000;
+        refused(transcode(src, out, t), "Disco lleno a mitad");
+        faults.clear();
+        faults.failWrite = 1 << 30;   // solo contar
+        const std::string okOut = dir + "/count";
+        CHECK(!has(transcode(src, okOut, t), "\"error\""));
+        const int writes = faults.writes;
+        unlink(okOut.c_str());
+        CHECK(writes > 2);
+        for (int k : {1, writes / 2, writes - 1}) {
+            faults.writes = 0;
+            faults.failWrite = k;
+            refused(transcode(src, out, t), ("Falla la escritura " + std::to_string(k)).c_str());
+        }
+        faults.clear();
+
+        // El disco que acepta todo y falla recién al guardar.
+        for (int e : {EIO, ENOSPC}) {
+            faults.syncError = e;
+            CHECK(has(refused(transcode(src, out, t), "Falla fsync"), strerror(e)));
+        }
+        faults.syncError = EINVAL;   // hay sistemas de archivos sin fsync: no es un fallo
+
+        // Y la íntegra sí reemplaza a la anterior.
+        j = transcode(src, out, t);
+        faults.clear();
+        CHECK(!has(j, "\"error\"") && filesIn(dir) == std::vector<std::string>{"song.flac"});
+        std::string info;
+        CHECK(labs((long)decodeFile(out, info).size() / 2 - 3 * 48000) <= 4);
+    }
+    printf("  Convertir: truncado, error de lectura, cancelación y fallo de escritura no dejan archivo ni tocan el anterior\n");
+}
+
+// ---------------------------------------------------------------- D-290: margen hasta el final y contadores
+
+// Un campo de lo que se está oyendo ("heard").
+static double heardNum(Engine& e, const char* key, int64_t latency = 0) {
+    const std::string st = e.statsJson(latency);
+    const size_t p = st.find("\"heard\":{");
+    return p == std::string::npos ? -1 : statNum(st.substr(p, st.find('}', p) - p), key);
+}
+
+static void testHeadroom() {
+    const int rate = 48000;
+    const double g = pow(10, 6 / 20.0);
+    // FLAC con pico 0,8, ReplayGain de +6 dB sin etiqueta de pico y volumen lineal de 0,5: caben 0,798.
+    auto tone = sine(rate, rate, 1000, 0.8, 24);
+    const std::string hot = makeFlacMeta("hr_hot", tone, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+    {
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        e.setVolume(0.5);
+        auto v = playWith(hot, e);
+        const Tone t = fitTone(v, 0, 480, rate, 1000, rate);
+        printf("  ReplayGain +6 dB y volumen 0,5: pico %.4f (se esperaba %.4f), seno %.0f dB, recortes %.0f\n", peakOf(v, 0), 0.8 * g / 2, t.snrDb, statNum(stats(e), "clips"));
+        CHECK(fabs(peakOf(v, 0) - 0.8 * g / 2) < 1e-4 && t.snrDb > 120);
+        CHECK(statNum(stats(e), "clips") == 0 && heardNum(e, "clips") == 0);
+    }
+    {   // Sin margen: se recorta y se cuenta, ni de más ni de menos.
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        auto v = playWith(hot, e);
+        double over = 0;
+        for (int32_t x : tone) over += fabs(x / 8388608.0 * g) > 1.00001;
+        printf("  Lo mismo al 100 %%: %.0f muestras recortadas (debían ser %.0f)\n", statNum(stats(e), "clips"), over);
+        CHECK(over > 1000 && fabs(statNum(stats(e), "clips") - over) <= over * 0.001 && heardNum(e, "clips") == statNum(stats(e), "clips"));
+    }
+    {   // Limitada por el pico justo a 0 dBFS: el dither no se cuenta como recorte.
+        const std::string limited = makeFlacMeta("hr_lim", tone, rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+12 dB' -metadata REPLAYGAIN_TRACK_PEAK=0.8");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        auto v = playWith(limited, e);
+        CHECK(peakOf(v, 0) > 0.9999 && statNum(stats(e), "clips") == 0);
+    }
+    // Remuestreo: entre muestras la señal pasa de 0 dBFS (un seno a fs/4 desfasado 45°: +3 dB). El conversor no la recorta.
+    std::vector<int32_t> inter;
+    for (int i = 0; i < 44100; ++i) { const int32_t x = (i / 2) % 2 ? -8388607 : 8388607; inter.push_back(x); inter.push_back(x); }
+    const std::string isp = makeFlac("hr_isp", inter, 44100, 24);
+    for (double vol : {0.5, 1.0}) {
+        Engine e;
+        e.setVolume(vol);
+        auto v = play(isp, OutputCaps{{48000}, false}, e);
+        const Tone t = fitTone(v, 0, 4800, 43200, 11025, 48000);
+        printf("  44,1 → 48 kHz con picos entre muestras de %.3f y volumen %.1f: amplitud %.4f, seno %.0f dB, recortes %.0f\n", sqrt(2), vol, t.amp, t.snrDb, statNum(stats(e), "clips"));
+        if (vol < 1) CHECK(fabs(t.amp - sqrt(2) / 2) < 0.001 && t.snrDb > 110 && statNum(stats(e), "clips") == 0);
+        else CHECK(statNum(stats(e), "clips") > 10000);
+    }
+    // MP3 muy fuerte: el decodificador entrega más de 0 dBFS. Con volumen sale completo; al 100 % sale como siempre y se cuenta.
+    {
+        std::vector<int32_t> loud;
+        for (int i = 0; i < 2 * rate; ++i) {   // un máster apretado contra el tope, como tantos
+            const double w = 2 * M_PI * i / rate;
+            const int32_t x = (int32_t)(32767 * std::clamp(2 * sin(200 * w) + 2 * sin(3100 * w) + sin(7300 * w), -1.0, 1.0));
+            loud.push_back(x); loud.push_back(x);
+        }
+        const std::string wav = tmpDir + "/hr_loud.wav", mp3 = tmpDir + "/hr_loud.mp3";
+        writeFile(wav, makeWav(loud, 2, rate, 16));
+        CHECK(ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 128k"));
+        auto d = decoderFor(mp3);
+        std::vector<float> ref(4 * rate + 8192);
+        CHECK(d->readsFloat());
+        size_t n = 0;
+        while (const size_t k = d->readFloat(ref.data() + n * 2, std::min<size_t>(4096, ref.size() / 2 - n))) n += k;
+        double top = 0, over = 0;
+        for (size_t i = 0; i < n * 2; ++i) { top = std::max(top, fabs((double)ref[i])); over += fabs(ref[i]) > 1.00001; }
+        CHECK(top > 1.02);
+        Engine half, full;
+        half.setVolume(0.5);
+        auto v = playWith(mp3, half);
+        double worst = v.size() == n * 2 ? 0 : 1e9;
+        for (size_t i = 0; worst < 1e9 && i < v.size(); ++i) worst = std::max(worst, fabs((v[i] >> 8) - ref[i] * 0.5 * 8388608));
+        CHECK(worst <= 2.0 && statNum(stats(half), "clips") == 0);
+        v = playWith(mp3, full);
+        bool same = v.size() == n * 2;
+        for (size_t i = 0; same && i < v.size(); ++i) same = v[i] == (int32_t)std::clamp(std::nearbyint((double)ref[i] * 2147483648.0), -2147483648.0, 2147483647.0);
+        CHECK(same && statNum(stats(full), "clips") == over);
+        printf("  MP3 con picos de %.3f: con volumen 0,5 error máximo %.0f LSB; al 100 %% igual que siempre y %.0f recortes contados\n", top, worst, over);
+    }
+}
+
+// Cada pista con su ganancia, cambiando en la muestra exacta del límite; y los contadores, cuando se oye.
+static void testGainPerTrack() {
+    const int rate = 48000;
+    auto ref = refSignal(100000, 2, 24, rate);
+    for (int32_t& x : ref) x = std::clamp(x * 3LL / 2, -8000000LL, 8000000LL);   // pico cerca de 0,75
+    const size_t cut1 = 33333, cut2 = 60001;
+    auto part = [&](const char* name, size_t from, size_t to, const std::string& meta) { return makeFlacMeta(name, slice(ref, from, to - from), rate, 24, meta); };
+    const std::string a = part("gt_a", 0, cut1, "-metadata REPLAYGAIN_TRACK_GAIN='-6 dB' -metadata REPLAYGAIN_ALBUM_GAIN='-9 dB'");
+    const std::string b = part("gt_b", cut1, cut2, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB' -metadata REPLAYGAIN_ALBUM_GAIN='-3 dB'");   // satura en pista
+    const std::string c = part("gt_c", cut2, 100000, "");
+    for (int mode : {1, 2}) {   // por pista, y por álbum con cambio de álbum en cada límite
+        const double ga = pow(10, (mode == 1 ? -6 : -9) / 20.0), gb = pow(10, (mode == 1 ? 6 : -3) / 20.0);
+        Engine e;
+        e.setReplayGain(mode, 0, true);
+        int fd = open(a.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        e.setOutputBits(24);
+        CHECK(has(e.setNext(decoderFor(b), 2), "\"gapless\":true"));
+        std::vector<int32_t> v;
+        const int64_t latency = 2400;
+        auto take = [&](size_t n) { auto x = drain(e, n); v.insert(v.end(), x.begin(), x.end()); };
+        take(cut1 + 1000);
+        CHECK(heardNum(e, "trackId", latency) == 1 && heardNum(e, "clips", latency) == 0);   // la 2 ya se entregó, pero todavía no se oye
+        CHECK(fabs(heardNum(e, "gainDb", latency) - 20 * log10(ga)) < 1e-6 && fabs(heardNum(e, "gainDb") - 20 * log10(gb)) < 1e-6);
+        while (!has(e.setNext(decoderFor(c), 3, 2), "gapless")) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        take(cut2 - cut1 - 1001);   // hasta la penúltima muestra de la 2
+        const double clips = heardNum(e, "clips");
+        CHECK(heardNum(e, "trackId") == 2 && (mode == 1 ? clips > 100 : clips == 0));
+        take(1001);
+        CHECK(heardNum(e, "trackId", latency) == 2 && heardNum(e, "clips", latency) - clips <= 2);
+        CHECK(heardNum(e, "trackId") == 3 && heardNum(e, "clips") == 0 && statNum(stats(e), "clips") == heardNum(e, "clips", latency));   // el de la sesión sigue
+        take(1u << 20);
+        CHECK(v.size() == ref.size());
+        double worst = 0;
+        for (size_t i = 0; i < std::min(v.size(), ref.size()); ++i) {
+            const size_t f = i / 2;
+            const double want = std::clamp(ref[i] * (f < cut1 ? ga : f < cut2 ? gb : 1.0), -8388608.0, 8388607.0);
+            if (f < cut2) worst = std::max(worst, fabs((v[i] >> 8) - want));
+            else if (v[i] != (int32_t)((uint32_t)ref[i] << 8)) { fprintf(stderr, "La pista sin ganancia cambió en %zu\n", f); failures++; break; }
+        }
+        CHECK(worst <= 2.0);
+        printf("  Gapless con %s y sin ganancia: error máximo %.0f LSB en todo el recorrido, la última bit a bit, %.0f recortes solo en la 2\n",
+               mode == 1 ? "−6, +6 dB" : "álbumes de −9, −3 dB", worst, clips);
+        // Volver a abrir la salida empieza la cuenta de nuevo.
+        fd = open(c.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err) && statNum(stats(e), "clips") == 0 && heardNum(e, "clips") == 0);
+    }
+    // Un salto dentro de la misma canción no borra su cuenta; volver a la anterior tampoco la mezcla.
+    {
+        const std::string loud = makeFlacMeta("gt_loud", sine(3 * rate, rate, 1000, 0.8, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        int fd = open(loud.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4800);
+        const double before = heardNum(e, "clips");
+        CHECK(before > 100 && e.seek(1, 2.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        drain(e, 4800);
+        CHECK(heardNum(e, "clips") > before && heardNum(e, "clips") == statNum(stats(e), "clips"));
+    }
+    // Cambiar ReplayGain sonando entra al momento, con una rampa: sin escalón. Se cambia en la cresta de un tono de 100 Hz,
+    // donde un salto de ganancia se nota más. En pausa no hay qué suavizar: al reanudar ya vale el ajuste nuevo.
+    {
+        const std::string slow = makeFlacMeta("gt_slow", sine(3 * rate, rate, 100, 0.4, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        int fd = open(slow.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        auto x = drain(e, 4800 + 120);
+        CHECK(x.back() / 2147483648.0 > 0.79);
+        e.setReplayGain(0, 0, true);
+        const auto y = drain(e, 4800);
+        x.insert(x.end(), y.begin(), y.end());
+        double step = 0;
+        for (size_t i = 2; i < x.size(); i += 2) step = std::max(step, fabs((x[i] - (double)x[i - 2]) / 2147483648.0));
+        CHECK(step < 2 * M_PI * 100 / rate * 0.8 * 1.05);   // lo que sube el tono solo, sin ganancia que salte
+        CHECK(fabs(peakOf(y, 960) - 0.4) < 0.001);           // pasados los 10 ms, la ganancia nueva entera
+    }
+    {
+        const std::string plain = makeFlac("gt_plain", sine(rate, rate, 100, 0.8, 24), rate, 24);
+        Engine e;
+        int fd = open(plain.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4800);
+        std::vector<int32_t> buf(480 * 2);
+        e.setPaused(true);
+        for (int i = 0; i < 3; ++i) e.pull(buf.data(), 480);
+        e.setReplayGain(1, -40, true);   // sin etiquetas: −40 dB
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), 480) == 480 && peakOf(buf, 0) <= 0.8 * 0.01 + 1e-6 && peakOf(buf, 0) > 0.001);
+    }
+    // Muchos saltos seguidos sin que la salida pida nada: el tramo por el que va no se borra, y al volver encuentra el último.
+    {
+        auto ref = refSignal(2 * rate, 2, 24, rate);
+        const std::string many = makeFlac("gt_many", ref, rate, 24);
+        Engine e;
+        int fd = open(many.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        for (int i = 0; i < 40; ++i) {
+            CHECK(e.seek(1, 1 + i / 100.0));
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        const size_t at = (size_t)(1.39 * rate);
+        CHECK(sameWire(drain(e, rate / 4), slice(ref, at, rate / 4), 24, rate / 100, "Tras 40 saltos sin pedir audio"));
+    }
+}
+
+// La salida recorre los segmentos sin candado mientras otros hilos saltan, cambian ajustes, encadenan y piden informes.
+static void testChangesWhilePlaying() {
+    const int rate = 48000;
+    const std::string a = makeFlacMeta("cc_a", sine(rate * 3 / 4, rate, 1000, 0.8, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+    const std::string b = makeFlac("cc_b", sine(rate / 2, rate, 1000, 0.8, 24), rate, 24);
+    Engine e;
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 0);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> music{0};
+    std::thread out([&] {
+        std::vector<int32_t> buf(1024 * 2);
+        while (!stop) {
+            music += e.pull(buf.data(), 512 + music % 512);
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+    });
+    int next = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    for (int i = 1; std::chrono::steady_clock::now() < end; ++i) {
+        const std::string st = e.statsJson(i % 5000);
+        if (!has(st, "\"hasNext\":true")) e.setNext(decoderFor(i % 2 ? a : b), ++next);
+        if (i % 7 == 0) e.seek((int)statNum(st, "trackId"), (i % 10) * 0.01);
+        if (i % 11 == 0) e.setReplayGain(i % 3, 0, i % 2);
+        if (i % 13 == 0) e.setVolume(i % 2 ? 1.0 : 0.5);
+        if (i % 31 == 0) { e.setPaused(true); e.setPaused(false); }
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    stop = true;
+    out.join();
+    CHECK(next > 0 && music > (uint64_t)rate);
+    printf("  Saltos, ganancias, cola e informes mientras suena: %d pistas encadenadas, %.0f s de audio\n", next, (double)music / rate);
+}
+
+// ---------------------------------------------------------------- D-291: la etiqueta es de la pista que se oye
+
+// 44,1 → 48 → 44,1 con la salida fija a 48 kHz, 100 ms de retraso en la salida y las siguientes ya decodificadas: lo que
+// se informa cambia en el cuadro exacto en que se empieza a oír la otra pista.
+static void testHeardSignal() {
+    const OutputCaps caps{{48000}, false};
+    const std::string a = makeFlacMeta("hs_a", sine(22050, 44100, 1000, 0.3, 16), 44100, 16, "-metadata REPLAYGAIN_TRACK_GAIN='-4 dB'");
+    const std::string b = makeFlac("hs_b", refSignal(24000, 2, 24, 48000), 48000, 24);
+    const std::string c = makeFlac("hs_c", sine(22050, 44100, 1000, 0.3, 24), 44100, 24);
+    Engine e;
+    e.setReplayGain(1, 0, true);
+    int fd = open(a.c_str(), O_RDONLY);
+    e.openFile(fd, 0);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, caps, err));
+    CHECK(has(e.setNext(decoderFor(b), 1), "\"gapless\":true"));
+    auto decoding = [&](int track) {
+        for (int i = 0; i < 2000 && statNum(stats(e), "decoderTrack") != track; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return statNum(stats(e), "decoderTrack") == track;
+    };
+    // Precarga: con la 1 sin empezar a sonar, el decodificador ya va por la 3.
+    CHECK(decoding(1));
+    printf("  Precarga: se oye la pista %.0f, se decodifica la %.0f, no sonó nada (%.0f cuadros) y la conversión informada es \"%s\"\n",
+           statNum(stats(e), "trackId"), statNum(stats(e), "decoderTrack"), statNum(stats(e), "framesReal"),
+           has(stats(e), "\"conversion\":\"soxr") ? "soxr…" : "");
+    CHECK(has(stats(e), "\"conversion\":\"soxr"));
+    CHECK(has(e.setNext(decoderFor(c), 2), "\"gapless\":true"));
+    CHECK(decoding(2));
+
+    struct Want { int rate, bits; const char* conversion; const char* processing; };
+    const Want want[] = {{44100, 16, "resample", "[\"conversion\",\"replayGain\"]"}, {48000, 24, "none", "[]"},
+                         {44100, 24, "resample", "[\"conversion\"]"}};
+    const int64_t latency = 4800;
+    const size_t step = 480, frames = 24000;   // cada pista dura medio segundo a 48 kHz
+    std::vector<int32_t> buf(step * 2);
+    int64_t pulled = 0, changes = 0;
+    int before = -1;
+    // El límite es de tiempo y holgado: sin procesador para el decodificador, muchas vueltas seguidas no traen nada.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (pulled < (int64_t)(3 * frames) && std::chrono::steady_clock::now() < deadline) {
+        const int64_t heard = std::max<int64_t>(0, pulled - latency);
+        const int track = (int)std::min<int64_t>(2, heard / (int64_t)frames);
+        const std::string st = e.statsJson(latency);
+        const size_t p = st.find("\"heard\":{");
+        const std::string h = p == std::string::npos ? st : st.substr(p, st.find('}', p) - p);
+        const Want& w = want[track];
+        const bool ok = statNum(h, "trackId") == track && statNum(h, "sourceRate") == w.rate && statNum(h, "sourceBits") == w.bits &&
+            statNum(h, "sentRate") == 48000 && has(h, (std::string("\"conversion\":\"") + w.conversion + "\"").c_str()) &&
+            has(h, (std::string("\"processing\":") + w.processing).c_str()) && fabs(statNum(h, "gainDb") - (track == 0 ? -4 : 0)) < 1e-9 &&
+            has(st, "\"conversion\":\"soxr") == (w.rate == 44100);
+        if (!ok) { fprintf(stderr, "Cuadro %lld (se oye la pista %d): %s\n", (long long)heard, track, st.c_str()); failures++; break; }
+        changes += track != before;
+        before = track;
+        const size_t n = e.pull(buf.data(), step);
+        pulled += (int64_t)n;
+        if (!n) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(changes == 3);
+    printf("  44,1 → 48 → 44,1 con salida a 48 kHz, 100 ms de retraso y precarga: el estado cambia con la pista que se oye (%lld veces)\n", (long long)changes);
+
+    // Lo mismo se sabe de una pista antes de que suene, y del procesado de ahora.
+    const std::string next = e.signalJson(decoderFor(a)->format());
+    CHECK(has(next, "\"conversion\":\"resample\"") && has(next, "\"conversionText\":\"soxr muy alta calidad 44,1 kHz → 48 kHz\""));
+    DspConfig eq = eqOf({{EqType::Peak, 1000, 3, 1}}, -3);
+    eq.crossfeed = 1;
+    eq.balance = 0.2;
+    e.setDsp(eq);
+    e.setVolume(0.5);
+    CHECK(has(stats(e), "\"processing\":[\"conversion\",\"equalizer\",\"crossfeed\",\"balance\",\"volume\"]"));
+    // DSD: tal cual no se procesa, aunque haya ecualizador; convertido, sí.
+    int dsf = makeDsf(4096 * 20);
+    for (bool toPcm : {false, true}) {
+        Engine d;
+        d.setDsp(eq);
+        d.setReplayGain(1, -6, true);
+        d.openFile(dsf, 5);
+        CHECK(d.prepare(DsdMode::DoP, OutputCaps{{}, toPcm}, err));
+        const std::string st = stats(d);
+        CHECK(has(st, toPcm ? "\"carrier\":\"pcm\"" : "\"carrier\":\"dop\"") && has(st, toPcm ? "\"conversion\":\"dsd\"" : "\"conversion\":\"none\""));
+        CHECK(has(st, toPcm ? "\"processing\":[\"conversion\",\"replayGain\",\"equalizer\",\"crossfeed\",\"balance\"]" : "\"processing\":[]"));
+        CHECK(statNum(st, "sourceRate") == 2822400 && statNum(st, "sentRate") == (toPcm ? 88200 : 176400));
+    }
+    close(dsf);
+}
+
+// ---------------------------------------------------------------- archivos dañados: lo que cambia o explota a mitad
+
+static std::string joined(const std::string& name, std::initializer_list<std::string> parts) {
+    std::vector<uint8_t> v;
+    for (const auto& p : parts) { const auto x = readAll(p); v.insert(v.end(), x.begin(), x.end()); }
+    writeFile(tmpDir + "/" + name, v);
+    return tmpDir + "/" + name;
+}
+
+// Un archivo que cambia de tipo de muestra, canales o frecuencia a mitad: cada bloque se lee como lo que es, o se calla.
+static void testShapeChangesMidFile() {
+    const int rate = 44100;
+    const size_t frames = 30000;
+    const std::string dir = tmpDir + "/sh_";
+    auto enc = [&](const std::string& name, int channels, int r, const std::string& args) {
+        const std::string wav = dir + "src.wav";
+        writeFile(wav, makeWav(refSignal(frames, channels, 16, r), channels, r, 16));
+        CHECK(ffmpegConvert(wav, dir + name, args));
+        return dir + name;
+    };
+    auto rmsOf = [](const std::vector<int32_t>& v, size_t from, size_t to) {
+        double a = 0;
+        for (size_t i = from * 2; i < to * 2; ++i) a += pow(v[i] / 2147483648.0, 2);
+        return sqrt(a / ((to - from) * 2));
+    };
+    // WavPack dice en cada bloque el total y por dónde va: al unir dos archivos hay que ponerlos de acuerdo.
+    auto follow = [&](const std::string& name, const std::string& a, const std::string& b) {
+        auto v = readAll(a), w = readAll(b);
+        // Tras los bloques va la etiqueta que pone ffmpeg, y su largo cambia con la versión: se corta donde acaban los bloques.
+        size_t second = 0;
+        while (second + 32 <= v.size() && memcmp(&v[second], "wvpk", 4) == 0) {
+            uint32_t size;
+            memcpy(&size, &v[second + 4], 4);
+            second += size + 8;
+        }
+        CHECK(second > 0 && second <= v.size());
+        v.resize(second);
+        v.insert(v.end(), w.begin(), w.end());
+        for (size_t at = 0; at + 32 <= v.size() && memcmp(&v[at], "wvpk", 4) == 0;) {
+            uint32_t size, index, total = (uint32_t)frames * 2;
+            memcpy(&size, &v[at + 4], 4);
+            memcpy(&index, &v[at + 16], 4);
+            if (at >= second) index += (uint32_t)frames;
+            memcpy(&v[at + 12], &total, 4);
+            memcpy(&v[at + 16], &index, 4);
+            at += size + 8;
+        }
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    // Enteros leídos como float (y al revés) son ruido a fondo de escala. Las dos partes son la misma música y suenan igual.
+    const std::string whole = enc("i.wv", 2, rate, "-sample_fmt s32p -c:a wavpack"), real = enc("f.wv", 2, rate, "-sample_fmt fltp -c:a wavpack");
+    for (const auto& [name, path] : {std::pair<const char*, std::string>{"float y después enteros", follow("sh_fi.wv", real, whole)},
+                                     {"enteros y después float", follow("sh_if.wv", whole, real)}}) {
+        for (const OutputCaps& caps : {OutputCaps{}, OutputCaps{{96000}, false}}) {   // directo y convertido
+            Engine e;
+            const auto v = play(path, caps, e);
+            const size_t n = v.size() / 2, half = n / 2;
+            const double a = rmsOf(v, 0, half - 2000), b = rmsOf(v, half + 2000, n);
+            if (!(n > frames * 2 * 0.95 && a > 0.05 && fabs(b - a) < 0.01)) { fprintf(stderr, "WavPack %s: %zu frames, rms %.3f y %.3f\n", name, n, a, b); failures++; }
+        }
+    }
+    // Canales y frecuencia: suena todo lo que se decodifica, el mono por los dos lados, sin leer memoria ajena.
+    struct Codec { const char* ext; const char* args; };
+    for (const Codec& c : {Codec{"mp3", "-c:a libmp3lame"}, {"aac", "-c:a aac"}, {"opus", "-c:a libopus"}, {"ogg", "-c:a libvorbis"}, {"flac", "-c:a flac"}, {"wv", "-c:a wavpack"}, {"tta", "-c:a tta"}}) {
+        const std::string ext = std::string(".") + c.ext;
+        const std::string st = enc("st" + ext, 2, rate, c.args), mono = enc("mono" + ext, 1, rate, c.args), other = enc("other" + ext, 2, 48000, c.args);
+        const std::string files[] = {joined("sh_sm" + ext, {st, mono}), joined("sh_ms" + ext, {mono, st}), joined("sh_rate" + ext, {st, other}), joined("sh_all" + ext, {mono, other, st, mono})};
+        for (const std::string& path : files) {
+            Engine e;
+            const auto v = play(path, OutputCaps{}, e);
+            CHECK(v.size() / 2 > frames * 0.9 && e.finished());
+            Engine conv;
+            play(path, OutputCaps{{96000}, false}, conv);
+            const std::string out = dir + "out.flac";
+            transcode(path, out, TranscodeTarget::Flac16);
+            unlink(out.c_str());
+        }
+        if (ext == ".mp3" || ext == ".aac") {   // los que de verdad cambian a mitad de la misma pista
+            Engine e;
+            const auto v = play(files[0], OutputCaps{}, e);
+            const size_t n = v.size() / 2;
+            bool same = n > frames * 1.9;
+            for (size_t i = n - 20000; same && i < n - 4000; ++i) same = v[i * 2] == v[i * 2 + 1];
+            CHECK(same && rmsOf(v, n - 20000, n - 4000) > 0.05);
+        }
+    }
+    printf("  Cambios de tipo de muestra, canales y frecuencia a mitad de archivo: sin ruido y sin cierres\n");
+}
+
+static std::vector<uint8_t> makeFloatWav(const std::vector<float>& s, int channels, int rate) {
+    auto v = makeWav({}, channels, rate, 32);
+    v[20] = 3;   // IEEE float
+    const uint32_t bytes = (uint32_t)(s.size() * 4), riff = 36 + bytes;
+    memcpy(&v[4], &riff, 4);
+    memcpy(&v[40], &bytes, 4);
+    v.resize(44 + bytes);
+    memcpy(&v[44], s.data(), bytes);
+    return v;
+}
+
+// Con el volumen por software bajo, un archivo dañado no suena a todo volumen: nada pasa de kMaxPeak veces lo que marca la barra.
+static void testDamageStaysNearTheVolume() {
+    const int rate = 44100;
+    const double vol = 0.01, top = kMaxPeak * vol + 1e-6;   // −40 dB; el dither de 24 bits cabe en el margen
+    struct Way { const char* name; OutputCaps caps; int rg; bool eq; };
+    const Way ways[] = {{"directo", {}, 0, false}, {"convertido", OutputCaps{{48000}, false}, 0, false}, {"ReplayGain +20 dB", {}, 1, false},
+                        {"convertido con ReplayGain", OutputCaps{{48000}, false}, 1, false}, {"ecualizador", {}, 0, true}};
+    auto listen = [&](const std::string& path, const Way& w, Engine& e) {
+        e.setVolume(vol);
+        e.setReplayGain(w.rg, 20, false);   // ganancia para archivos sin etiquetas
+        if (w.eq) e.setDsp(eqOf({EqBand{EqType::Peak, 1000, -6, 1}}, 0));
+        return play(path, w.caps, e);
+    };
+    // MP3: un bloque del medio con la ganancia global al máximo, que es un byte cambiado. El decodificador entrega más de 1000 veces el tope.
+    const std::string mp3 = tmpDir + "/dv.mp3", wav = tmpDir + "/dv.wav";
+    writeFile(wav, makeWav(sine(2 * rate, rate, 1000, 0.5, 16), 2, rate, 16));
+    CHECK(ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 128k"));
+    auto v = readAll(mp3);
+    size_t at = v.size() / 2;
+    while (!(v[at] == 0xFF && v[at + 1] == 0xFB && v[at + 417 + (v[at + 2] >> 1 & 1)] == 0xFF)) ++at;
+    for (int bit = 73; bit < 81; ++bit) v[at + bit / 8] |= 0x80 >> (bit % 8);
+    writeFile(tmpDir + "/dv_bad.mp3", v);
+    for (const Way& w : ways) {
+        Engine good, bad;
+        const auto a = listen(mp3, w, good), b = listen(tmpDir + "/dv_bad.mp3", w, bad);
+        size_t changed = 0;
+        for (size_t i = 0; i < std::min(a.size(), b.size()); i += 2) changed += fabs((double)a[i] - b[i]) > 4 * 256;
+        const double p = peakOf(b, 0);
+        const bool eased = p <= std::max(top * 0.5, peakOf(a, 0) * 1.5);   // ese bloque se calla: nada más fuerte que la música
+        if (!(a.size() == b.size() && changed > 100 && changed < 6000 && eased)) { fprintf(stderr, "MP3 dañado, %s: pico %.5f (la barra marca %.2f), cambian %zu cuadros\n", w.name, p, vol, changed); failures++; }
+    }
+    // Float: valores imposibles sueltos (un bit del exponente), infinitos y NaN. Lo legítimo hasta el tope sale sin tocar.
+    std::vector<float> f;
+    for (int32_t x : sine(2 * rate, rate, 1000, 0.5, 24)) f.push_back((float)(x / 8388608.0));
+    const std::vector<float> clean = f;
+    size_t huge = 0;
+    for (size_t i = 20000; i < 60000; i += 1000) { f[i] = i % 3000 ? -5e30f : 9.f; ++huge; }
+    for (size_t i = 60001; i < 80000; i += 1000) f[i] = i % 3 ? NAN : i % 2 ? INFINITY : -INFINITY;
+    f[90000] = 3.9f;
+    const std::string bad = tmpDir + "/dv_float.wav";
+    writeFile(bad, makeFloatWav(f, 2, rate));
+    CHECK(ffmpegConvert(bad, tmpDir + "/dv_float.wv", "-c:a wavpack"));
+    for (const std::string& path : {bad, tmpDir + "/dv_float.wv"})
+        for (const Way& w : ways) {
+            Engine e;
+            const auto b = listen(path, w, e);
+            const double p = peakOf(b, 0), clips = statNum(stats(e), "clips");
+            const bool alive = peakOf(b, b.size() - 8000) > vol * 0.2;   // un NaN no deja mudo lo que sigue
+            if (!(p <= top * (w.eq ? 1.3 : 1) && clips >= huge && alive && b.size() > rate * 3)) { fprintf(stderr, "%s, %s: pico %.5f (tope %.5f), recortes %.0f, sigue sonando %d\n", path.c_str(), w.name, p, top, clips, alive); failures++; }
+            if (&w == ways + 1) {   // un valor imposible no arruina todo el bloque que remuestrea soxr, solo su alrededor
+                size_t loud = 0;
+                for (int32_t x : b) loud += fabs(x / 2147483648.0) > vol * 0.5 * 1.2;
+                CHECK(loud > huge / 2 && loud < b.size() / 50);
+            }
+            if (&w != ways) continue;
+            CHECK(clips == huge);
+            double worst = 0;
+            for (size_t i = 0; i < f.size(); ++i) worst = std::max(worst, fabs(b[i] / 2147483648.0 - (std::isfinite(f[i]) ? std::clamp(f[i], -(float)kMaxPeak, (float)kMaxPeak) : 0) * vol));
+            CHECK(worst < 3e-7);
+        }
+    // En una copia convertida, un NaN también es silencio.
+    CHECK(!has(transcode(bad, tmpDir + "/dv_out.flac", TranscodeTarget::Flac16), "\"error\""));
+    std::string info;
+    const auto copy = decodeFile(tmpDir + "/dv_out.flac", info);
+    CHECK(copy.size() == f.size());
+    for (size_t i = 60001; i < std::min(copy.size(), (size_t)80000); i += 1000) CHECK(abs(copy[i] >> 16) <= 2);
+    printf("  Archivos dañados con el volumen a −40 dB: MP3, WAV y WavPack float nunca pasan de %d veces lo que marca la barra\n", kMaxPeak);
+}
+
+// Lecturas que fallan y luego responden (una nube lenta), empezando por cada una de las del archivo, en cada formato. Una o dos
+// seguidas no quitan nada ni avisan. Muchas cortan la canción, y eso siempre se avisa.
+static void testPassingReadErrors() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/pr.wav";
+    writeFile(wav, makeWav(noise(7 * rate, 16, 5, 0.6), 2, rate, 16));   // que ocupe muchas lecturas
+    struct Case { const char* name; const char* ext; const char* args; };
+    const Case cases[] = {{"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"AAC", "aac", "-c:a aac -b:a 320k"}, {"Opus", "opus", "-c:a libopus -b:a 320k"},
+        {"Vorbis", "ogg", "-c:a libvorbis -q:a 9"}, {"AAC en M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC en M4A", "alac.m4a", "-c:a alac"}, {"FLAC", "flac", "-c:a flac"},
+        {"WavPack", "wv", "-c:a wavpack"}, {"TTA", "tta", "-c:a tta"}, {"WAV", "wav", "-c:a copy"}, {"AIFF", "aiff", "-c:a pcm_s16be"}, {"CAF", "caf", "-c:a pcm_s16le"},
+        {"W64", "w64", "-c:a copy"}, {"FLAC en MP4", "mp4", "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000"},
+        {"FLAC en MP4 con bloques de 60 KB", "big.mp4", "-c:a flac -strict -2 -frame_size 16384"}, {"FLAC en MP4 con bloques de 128 KB", "huge.mp4", "-c:a flac -strict -2 -frame_size 32768"}};   // tan grandes que FFmpeg pierde uno y sigue con el que viene
+    // Lo mismo que hace una conversión: todo el audio seguido, y al final si se cortó.
+    auto decodeAll = [](const std::string& path, std::vector<int32_t>& out, std::string& why) {
+        out.clear();
+        auto d = decoderFor(path);
+        if (!d) { why = "no abre"; return false; }
+        std::vector<int32_t> b(4096 * d->format().channels);
+        while (const size_t n = d->readPcm(b.data(), 4096)) out.insert(out.end(), b.begin(), b.begin() + (long)(n * d->format().channels));
+        why = d->failure();
+        return true;
+    };
+    int recovered = 0, noticed = 0, refused = 0;
+    constexpr int kForever = 1 << 20;
+    struct Fault { const char* name; int run; bool half; };
+    const Fault failures_[] = {{"una vez", 1, false}, {"una vez, a mitad de un bloque", 1, true}, {"dos veces", 2, false}, {"para siempre", kForever, false}};
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/pr_file." + c.ext;
+        CHECK(ffmpegConvert(wav, f, c.args));
+        std::vector<int32_t> good, v;
+        std::string why;
+        faults.read = inodeOf(f);
+        faults.reads = 0;
+        CHECK(decodeAll(f, good, why) && why.empty());
+        const int reads = faults.reads;
+        faults.reads = 0;
+        decoderFor(f);
+        const int opening = faults.reads;
+        CHECK(reads > 6);
+        for (int k = 1; k <= reads; ++k)
+            for (const Fault& w : failures_) {
+                faults.reads = 0;
+                faults.failRead = k;
+                faults.failRun = w.run;
+                faults.half = w.half;
+                const bool opened = decodeAll(f, v, why), same = v == good;
+                faults.failRead = 0;
+                ++(!opened ? refused : why.empty() ? recovered : noticed);
+                const bool passing = w.run == 1 || (w.run == 2 && k > opening);   // dos fallos antes de saber qué archivo es: puede no abrir, como siempre
+                const char* wrong = passing && !opened ? "no abre" : passing && !same ? "faltan datos, y ya se podía leer" : !opened ? nullptr
+                    : !same && why.empty() ? "faltan datos y no se avisa" : same && !why.empty() ? "suena entera y se avisa"
+                    : !why.empty() && !has(why, "leyendo") ? "se le echa la culpa al archivo" : nullptr;
+                if (wrong) { fprintf(stderr, "%s, falla %s la lectura %d de %d (%d al abrir): %s (%zu de %zu, «%s»)\n", c.name, w.name, k, reads, opening, wrong, v.size(), good.size(), why.c_str()); failures++; }
+            }
+        // Lo mismo sonando en el motor, con el fallo al leer el final del archivo mientras se abre (etiquetas, duración de un Ogg).
+        faults.reads = 0;
+        faults.failRun = 1;
+        faults.half = false;
+        faults.failRead = opening;
+        const Heard h = hear(f);
+        faults.failRead = 0;
+        if (!(h.finished && h.cut.empty() && h.frames == good.size() / 2)) { fprintf(stderr, "%s, falla la lectura %d mientras se abre en el motor: %zu de %zu cuadros, terminó %d, «%s»\n", c.name, opening, h.frames, good.size() / 2, h.finished, h.cut.c_str()); failures++; }
+        faults.clear();
+    }
+    printf("  Una lectura que falla y se recupera: %d canciones enteras sin aviso, %d cortadas con aviso, %d que no abren\n", recovered, noticed, refused);
+    CHECK(recovered > 700 && noticed > 150);
+    // Lo que no se puede leer viene después del audio (una etiqueta enorme): la canción está entera.
+    const std::string tagged = tmpDir + "/pr_file.flac";
+    auto junk = readAll(tagged);
+    const size_t audio = junk.size();
+    junk.resize(audio + 300000, 0x20);
+    writeFile(tagged, junk);
+    faults.read = inodeOf(tagged);
+    faults.readFrom = (int64_t)audio + 100000;
+    faults.readError = EIO;
+    const Heard h = hear(tagged);
+    faults.clear();
+    CHECK(h.finished && h.cut.empty() && h.frames == 7 * rate);
+    // DFF: cuando se rinde no sigue, aunque ya se pueda leer: el fallo pudo dejar un canal corrido.
+    int fd = makeDff(400000);
+    std::string err;
+    auto d = openDecoder(fd, err);
+    std::vector<uint8_t> bits(8192);
+    faults.read = inodeOf(fd);
+    faults.failRead = 3;
+    faults.failRun = kInsist + 1;
+    size_t got = 0;
+    while (const size_t n = d->readDsd(bits.data(), 4096)) got += n;
+    faults.clear();
+    CHECK(d->readDsd(bits.data(), 4096) == 0);
+    close(fd);
+    CHECK(got == 8192 && d->cut() == Cut::Read && d->seek(0) && d->readDsd(bits.data(), 4096) == 4096 && d->cut() == Cut::None);
+}
+
+// D-289, la regla completa: suena entera y no hay aviso, o falta audio y lo hay. Por formato, por el momento en que empieza a fallar
+// (al abrir, a mitad, buscando el punto de un salto, cerca del final) y por cuántas lecturas seguidas fallan.
+static void testReadFailureMatrix() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/mx.wav";
+    writeFile(wav, makeWav(noise(7 * rate, 16, 5, 0.6), 2, rate, 16));
+    struct Case { const char* name; const char* ext; const char* args; };
+    const std::string frag = "-movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000";
+    const std::string fragFlac = "-c:a flac -strict -2 " + frag, fragSidx = "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -frag_duration 500000", fragAac = "-c:a aac -b:a 320k " + frag;
+    const Case cases[] = {{"FLAC", "flac", "-c:a flac"}, {"WAV", "wav", "-c:a copy"}, {"WAV 24 bits", "24.wav", "-c:a pcm_s24le"}, {"W64", "w64", "-c:a copy"}, {"AIFF", "aiff", "-c:a pcm_s16be"},
+        {"CAF", "caf", "-c:a pcm_s16le"}, {"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"AAC", "aac", "-c:a aac -b:a 320k"}, {"Ogg", "ogg", "-c:a libvorbis -q:a 9"},
+        {"Opus", "opus", "-c:a libopus -b:a 320k"}, {"M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC", "alac.m4a", "-c:a alac"}, {"FLAC en MP4 por fragmentos", "frag.mp4", fragFlac.c_str()},
+        {"FLAC en MP4 por fragmentos, con índice", "sidx.mp4", fragSidx.c_str()}, {"AAC en MP4 por fragmentos", "frag.m4a", fragAac.c_str()}, {"WavPack", "wv", "-c:a wavpack"},
+        {"DSF", "dsf", nullptr}, {"DFF", "dff", nullptr}};
+    enum When { Opening, Middle, Seeking, Ending };
+    const char* const whens[] = {"al abrir", "a mitad", "en un salto", "cerca del final"};
+    constexpr int kForever = 1 << 20;
+    int whole = 0, cut = 0, refused = 0, worstOpening = 0, worstPlaying = 0;
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/mx_file." + c.ext;
+        if (c.args) CHECK(ffmpegConvert(wav, f, c.args));
+        else {
+            const int fd = c.ext[1] == 's' ? makeDsf(400000) : makeDff(400000);
+            std::vector<uint8_t> v(1 << 20);
+            v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+            close(fd);
+            writeFile(f, v);
+        }
+        const bool dsd = !c.args;
+        struct Result { bool opened = false, sought = true; std::vector<int32_t> audio; std::string why; int before = 0, opening = 0, failedOpening = 0; };
+        // El mismo recorrido siempre; las lecturas empiezan a fallar en la número k de su momento.
+        auto listen = [&](When when, int k, int run) {
+            Result r;
+            faults.clear();
+            faults.read = inodeOf(f);
+            auto arm = [&] { r.before = faults.reads; faults.failRun = run; faults.failRead = k > 0 ? faults.reads + k : 0; };
+            if (when == Opening) arm();
+            std::string err;
+            const int fd = open(f.c_str(), O_RDONLY);
+            auto d = openDecoder(fd, err);
+            close(fd);
+            r.opening = faults.reads;
+            r.failedOpening = faults.failed;
+            if (!d) { r.why = err; return r; }
+            r.opened = true;
+            const uint64_t total = dsd ? 400000 : 7 * rate;
+            std::vector<int32_t> pcm(4096 * 2);
+            std::vector<uint8_t> bits(4096 * 2);
+            auto read = [&](uint64_t frames) {
+                for (uint64_t done = 0; done < frames;) {
+                    const size_t n = dsd ? d->readDsd(bits.data(), 4096) : d->readPcm(pcm.data(), 4096);
+                    if (n == 0) return;
+                    if (dsd) r.audio.insert(r.audio.end(), bits.begin(), bits.begin() + (long)n * 2);
+                    else r.audio.insert(r.audio.end(), pcm.begin(), pcm.begin() + (long)n * 2);
+                    done += n;
+                }
+            };
+            read(when == Middle ? total / 2 : when == Ending ? total * 9 / 10 : 4096);
+            if (when == Seeking) {
+                arm();
+                r.audio.clear();
+                r.sought = d->seek(total / 5 * 3);
+            } else if (when != Opening) arm();
+            read(total * 2);
+            r.why = d->failure();
+            return r;
+        };
+        for (const When when : {Opening, Middle, Seeking, Ending}) {
+            const Result good = listen(when, 0, 0);
+            const int reads = faults.reads - good.before;
+            CHECK(good.opened && good.sought && good.why.empty() && good.audio.size() > 10000);
+            for (int k = 1; k <= (when == Opening ? good.opening : std::min(reads, 6)); ++k)
+                for (const int run : {1, 2, kInsist + 1, 2 * kInsist + 2, kForever}) {
+                    if (run > kInsist && run < kForever && (when == Middle || when == Ending)) continue;   // sonando, a esa altura ya se rindió
+                    const Result r = listen(when, k, run);
+                    const int failed = faults.failed;
+                    ++(!r.opened ? refused : r.why.empty() ? whole : cut);
+                    // Tras un salto, el primer bloque de un MP3 o un AAC cambia un poco según desde cuál se empezó a decodificar.
+                    const long skip = when == Seeking && c.args && (has(c.args, "aac") || has(c.args, "mp3")) ? 9216 : 0;
+                    const bool same = r.audio.size() == good.audio.size() && std::equal(good.audio.begin() + skip, good.audio.end(), r.audio.begin() + skip), again = when == Seeking && k <= 3 && (!strcmp(c.name, "FLAC") || !strcmp(c.name, "Ogg") || !strcmp(c.name, "Opus"));   // leen para buscar el punto: si ya se puede, lo buscan de nuevo
+                    const bool passing = run == 1 || (run == 2 && when != Opening) || (run == kInsist + 1 && again);
+                    const char* wrong = passing && !same ? "faltan datos, y ya se podía leer" : !r.opened ? nullptr : !same && r.why.empty() ? "faltan datos y no se avisa"
+                        : same && !r.why.empty() ? "suena entera y se avisa" : !r.why.empty() && !has(r.why, "leyendo") ? "se le echa la culpa al archivo" : nullptr;
+                    if (wrong) {
+                        fprintf(stderr, "%s, %d lecturas fallan %s (la %d): %s (%zu de %zu, «%s»)\n", c.name, run, whens[when], k, wrong, r.audio.size(), good.audio.size(), r.why.c_str());
+                        failures++;
+                    }
+                    if (run != kForever) continue;
+                    if (when == Opening) worstOpening = std::max(worstOpening, r.failedOpening);
+                    else if (when != Seeking && !dsd) worstPlaying = std::max(worstPlaying, failed);
+                }
+        }
+        faults.clear();
+    }
+    // Un punto que tarda más en volver de lo que se insiste, en cada parte del archivo, al abrir o al saltar. El decodificador se
+    // las arregla sin él, a veces con un índice incompleto: si no recupera todo, lo dice.
+    int patched = 0;
+    const std::string brief = tmpDir + "/mx_brief.wav";
+    writeFile(brief, makeWav(noise(3 * rate, 16, 5, 0.6), 2, rate, 16));
+    for (const Case& c : cases) {
+        const bool fragments = has(c.name, "fragmentos");
+        if (!fragments && strcmp(c.name, "FLAC") && strcmp(c.name, "Ogg")) continue;   // los que leen en muchas partes
+        const std::string f = tmpDir + "/mx_short." + c.ext;
+        CHECK(ffmpegConvert(brief, f, c.args));
+        const int64_t size = (int64_t)readAll(f).size();
+        std::vector<int32_t> good[5];
+        for (int i = -1; i < 24; ++i)
+            for (const int times : {kInsist + 1, kInsist + 2, kInsist + 5, kForever})
+                for (const int seeking : {0, 1, 2, 3, 4}) {   // 2 y 4: otro salto antes (a poco menos, o más allá), que es el que falla. 3: falla al abrir, y después se salta
+                    auto arm = [&] {
+                        if (i < 0) return;
+                        faults.read = inodeOf(f);
+                        faults.readFrom = size * i / 24 + 5;
+                        faults.readTo = faults.readFrom + (seeking == 4 || times == kForever ? 65536 : 4096);
+                        faults.readTimes = times;
+                        faults.readError = EIO;
+                    };
+                    if (seeking == 0 || seeking == 3) arm();
+                    std::string err;
+                    const int fd = open(f.c_str(), O_RDONLY);
+                    auto d = openDecoder(fd, err);
+                    close(fd);
+                    if (seeking == 1 || seeking == 2 || seeking == 4) arm();
+                    if (!d) { faults.clear(); continue; }
+                    if (times == kForever && seeking != 1) { faults.clear(); continue; }   // un salto que nunca puede leer por donde pasa
+                    if (seeking == 2 || seeking == 4) d->seek(rate * (seeking == 2 ? 19 : 26) / 10);
+                    if ((seeking == 2 || seeking == 4) && !fragments) faults.clear();
+                    if (seeking) d->seek(seeking == 3 ? rate / 10 : seeking == 4 ? rate * 17 / 10 : rate * 2);
+                    std::vector<int32_t> b(4096 * 2), v;
+                    while (const size_t n = d->readPcm(b.data(), 4096)) v.insert(v.end(), b.begin(), b.begin() + (long)n * 2);
+                    faults.clear();
+                    if (i < 0) { good[seeking] = v; continue; }
+                    // Sin saber dónde termina, un AAC puede sonar además con el relleno del último bloque. Y tras un salto, su
+                    // primer bloque cambia un poco según desde cuál se empezó a decodificar.
+                    const std::vector<int32_t>& g = good[seeking];
+                    const long skip = seeking && has(c.args, "aac") ? 4096 : 0;
+                    const bool same = v.size() >= g.size() && v.size() < g.size() + 2 * 2048 && std::equal(g.begin() + skip, g.end(), v.begin() + skip), quiet = d->cut() == Cut::None;
+                    patched += same && quiet;
+                    if (same != quiet) { fprintf(stderr, "%s, el punto %d de 24 falla %d veces %s: %zu de %zu, «%s»\n", c.name, i, times, seeking == 1 ? "al saltar" : seeking == 2 || seeking == 4 ? "en el salto anterior" : seeking ? "al abrir, y después se salta" : "al abrir", v.size(), g.size(), d->failure().c_str()); failures++; }
+                }
+    }
+    CHECK(patched > 200);
+    // Estaba en el final y el salto hacia atrás no resulta porque no se puede leer: no suena nada más, y no es que terminara.
+    {
+        const std::string f = tmpDir + "/mx_short.flac";
+        auto d = decoderFor(f);
+        std::vector<int32_t> b(4096 * 2);
+        CHECK(d->seek(3 * rate) && d->readPcm(b.data(), 4096) == 0 && d->cut() == Cut::None);
+        faults.read = inodeOf(f);
+        faults.readFrom = 5000;
+        faults.readError = EIO;
+        CHECK(!d->seek(rate) && d->readPcm(b.data(), 4096) == 0 && d->cut() == Cut::Read);
+        faults.clear();
+        CHECK(d->seek(rate) && d->readPcm(b.data(), 4096) == 4096 && d->cut() == Cut::None);
+    }
+    // Un WAV incompleto se nota aunque lo que falle sea leer cuánto promete su cabecera.
+    {
+        const std::string half = cutFile(brief, 0.55, "mx_half");
+        for (int k = 1; k <= 16; ++k) {
+            faults.read = inodeOf(half);
+            faults.failRead = k;
+            faults.failRun = kInsist + 1;
+            const Heard h = hear(half);
+            faults.clear();
+            CHECK(has(h.cut, "\"error\":"));
+        }
+    }
+    // Un punto ilegible para siempre (tarjeta dañada) en un MP4 con bloques enormes: FFmpeg pierde uno y sigue. Es un hueco y se
+    // avisa; tras volver al principio, ya sano, el aviso viejo no vuelve.
+    {
+        const std::string f = tmpDir + "/mx_huge.mp4";
+        CHECK(ffmpegConvert(wav, f, "-c:a flac -strict -2 -frame_size 32768"));
+        std::vector<int32_t> b(4096 * 2);
+        auto rest = [&](Decoder& d) { size_t n = 0; while (const size_t got = d.readPcm(b.data(), 4096)) n += got; return n; };
+        int holes = 0;
+        const int64_t size = (int64_t)readAll(f).size();
+        for (int64_t at = size / 5; at < size * 4 / 5; at += 20000) {
+            auto d = decoderFor(f);
+            faults.read = inodeOf(f);
+            faults.readFrom = at;
+            faults.readTo = at + 4096;
+            faults.readError = EIO;
+            const size_t got = rest(*d);
+            faults.clear();
+            CHECK(got < (size_t)7 * rate && d->cut() == Cut::Read && has(d->failure(), strerror(EIO)));
+            holes += got > (size_t)(7 * rate * at / size) + 32768;
+            CHECK(d->seek(0) && rest(*d) == (size_t)7 * rate && d->cut() == Cut::None);
+        }
+        CHECK(holes > 2);
+    }
+    printf("  Lecturas que fallan, %zu formatos: %d veces entera sin aviso, %d cortada con aviso, %d no abre. Sin red se rinde tras %d lecturas al abrir y %d sonando\n",
+           std::size(cases), whole, cut, refused, worstOpening, worstPlaying);
+    CHECK(whole > 700 && cut > 200);
+    CHECK(worstOpening <= 9 && worstPlaying <= kInsist + 2);
+}
+
+// Hace [what] en otro hilo y dice si terminó sin esperar a la lectura colgada. Si no termina, la suelta para poder seguir.
+static bool promptly(const char* what, const std::function<void()>& f) {
+    std::atomic<bool> done{false};
+    std::thread t([&] { f(); done = true; });
+    for (int i = 0; i < 10000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool ok = done;
+    if (!ok) { fprintf(stderr, "FALLO: %s espera a una lectura colgada\n", what); failures++; faults.hang = false; }
+    t.join();
+    return ok;
+}
+
+static void untilHung(Engine& e) {
+    int32_t none[2];
+    // La salida pide 0 cuadros: no gasta nada, pero descarta la cola que un salto ya resuelto (DFF) dejó llena.
+    for (int i = 0; i < 10000 && !faults.hung; ++i) { e.pull(none, 0); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    CHECK(faults.hung == 1);
+}
+
+// Insistir no hace esperar a nadie: detener, saltar, cambiar de canción o cancelar una conversión solo aguardan la lectura en curso.
+static void testNobodyWaitsForRetries() {
+    const int rate = 48000;
+    const size_t frames = 6 * rate;
+    auto ref = refSignal(frames, 2, 24, rate);
+    const std::string song = makeFlac("nw_song", ref, rate, 24), other = makeFlac("nw_other", refSignal(rate, 2, 24, rate), rate, 24);
+    const int64_t half = (int64_t)readAll(song).size() / 2;
+    auto now = [] { return std::chrono::steady_clock::now(); };
+    auto ms = [&](std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(now() - t0).count(); };
+    constexpr int kSlow = 300;
+    // Suena la primera mitad y el decodificador queda insistiendo con una lectura que tarda en fallar.
+    auto stuckEngine = [&](Engine& e) {
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.slowMs = kSlow;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        std::vector<int32_t> b(4096);
+        for (int i = 0; faults.failed == 0 && i < 20000; ++i) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::microseconds(500)); }
+        CHECK(faults.failed == 1);
+    };
+    {
+        Engine e;
+        stuckEngine(e);
+        const auto t0 = now();
+        e.stop();
+        CHECK(faults.failed <= 2 && ms(t0) < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // la app avisa que va a detener antes de poder hacerlo: rendirse por eso no es un corte, ni el final
+        Engine e;
+        stuckEngine(e);
+        std::vector<int32_t> b(4096);
+        while (e.pull(b.data(), 2048) > 0) {}
+        e.hurryUp();
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 50));
+        CHECK(!e.finished() && interruptedIn(stats(e)).empty());
+        e.stop();
+        faults.clear();
+    }
+    {   // saltar a lo que sí se puede leer, y después a otra canción: suenan enseguida, y de un corte que no llegó a ser no se avisa
+        Engine e;
+        stuckEngine(e);
+        std::vector<int32_t> b(4096);
+        while (e.pull(b.data(), 2048) > 0) {}   // la cola se vació y sigue insistiendo
+        CHECK(!e.finished());
+        CHECK(e.seek(7, 1.0));
+        const auto t0 = now();
+        while (e.pull(b.data(), 2048) == 0 && ms(t0) < 5000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(ms(t0) < kSlow * 1.8);
+        CHECK(interruptedIn(stats(e)).empty());
+        std::unique_ptr<Decoder> next = decoderFor(other);
+        faults.failed = 0;
+        for (int i = 0; faults.failed == 0 && i < 20000; ++i) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::microseconds(500)); }
+        CHECK(e.jump(next, 8));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 100));
+        auto v = drain(e, 1u << 24);
+        CHECK(v.size() / 2 == (size_t)rate && interruptedIn(stats(e)).empty());
+        faults.clear();
+    }
+    {   // buscar un punto sin red son decenas de lecturas: tampoco se esperan
+        Engine e;
+        stuckEngine(e);
+        CHECK(e.seek(7, 5.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow * 2));   // ya está buscando
+        const int before = faults.failed;
+        const auto t0 = now();
+        e.stop();
+        CHECK(before > 1 && faults.failed <= before + 1 && ms(t0) < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // convertir: se cancela, no «falla»
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.slowMs = kSlow;
+        TranscodeJob job;
+        std::chrono::steady_clock::time_point t0;
+        std::thread stopper([&] { while (faults.failed == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1)); t0 = now(); job.cancel = true; });
+        const std::string j = transcode(song, tmpDir + "/nw_out.flac", TranscodeTarget::Flac16, &job);
+        const double waited = ms(t0);
+        stopper.join();
+        CHECK(has(j, "\"cancelled\":true") && faults.failed <= 2 && waited < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // Un DFF no guarda nada por entregar: cuando deja de insistir, lo siguiente que entrega es el final. No es un corte.
+        const int fd = makeDff(400000);
+        std::vector<uint8_t> v(1 << 20);
+        v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+        const int64_t audio = (int64_t)v.size() - 800000;
+        auto offline = [&] { faults.read = inodeOf(fd); faults.readFrom = audio + 8192 * 20; faults.readError = EIO; faults.slowMs = kSlow; };
+        offline();
+        // La lectura queda colgada hasta que llegue el salto, así no se agotan antes los intentos por lenta que vaya la máquina.
+        faults.slowMs = 0;
+        faults.failed = 0;
+        faults.hang = true;
+        Engine e;
+        e.openFile(fd, 7);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        untilHung(e);
+        std::vector<int32_t> b(4096);
+        while (e.pull(b.data(), 2048) > 0) {}
+        CHECK(!e.finished() && e.seek(7, 0.1));
+        // Termina en error solo la que estaba colgada: una repetición se colgaría otra vez y el salto no llegaría a sonar.
+        ++faults.release;
+        const auto t0 = now();
+        size_t got = 0;
+        while ((got = e.pull(b.data(), 2048)) == 0 && ms(t0) < 10000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(got > 0 && faults.failed == 1);
+        CHECK(!e.finished() && interruptedIn(stats(e)).empty());
+        faults.hang = false;
+        e.stop();
+        faults.clear();
+        // Y convertirlo: se cancela, no «falla».
+        offline();
+        TranscodeJob job;
+        std::thread stopper([&] { while (faults.failed == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1)); job.cancel = true; });
+        const std::string j = transcodeFile(fd, tmpDir + "/nw_out.flac", TranscodeTarget::Flac16, {}, &job);
+        stopper.join();
+        faults.clear();
+        close(fd);
+        CHECK(has(j, "\"cancelled\":true"));
+    }
+    // Lo que no se arregla solo (un descriptor cerrado) no se repite, y una tarjeta dañada termina.
+    for (const int e : {EBADF, EIO}) {
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = e;
+        const Heard h = hear(song);
+        const int failed = faults.failed;
+        faults.clear();
+        if (!(h.finished && has(h.cut, strerror(e)) && failed <= (e == EBADF ? 2 : kInsist + 2))) { fprintf(stderr, "%s: %d lecturas, terminó %d, %s\n", strerror(e), failed, h.finished, h.cut.c_str()); failures++; }
+    }
+    printf("  Detener, saltar, cambiar de canción y cancelar mientras se insiste con una lectura: nadie espera las repeticiones\n");
+}
+
+// Una orden que llega mientras otro salto todavía lee el archivo (D-289): nadie espera, manda la última y no queda rastro de la
+// primera. Con una lectura que no contesta hasta que se la suelta, así que no depende de tiempos.
+static void testOrdersDuringASlowSeek() {
+    const int rate = 48000;
+    const size_t frames = 6 * rate, ramp = rate / 100;
+    auto ref = refSignal(frames, 2, 24, rate), refB = refSignal(rate, 2, 16, rate), refC = refSignal(rate / 2, 2, 24, rate);
+    const std::string song = makeFlac("os_song", ref, rate, 24), b = makeFlac("os_b", refB, rate, 16), c = makeFlac("os_c", refC, rate, 24);
+    const int64_t half = (int64_t)readAll(song).size() / 2;
+    auto from = [&](double s) { return slice(ref, (size_t)(s * rate), frames - (size_t)(s * rate)); };
+    auto openSong = [&](Engine& e) {
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+    };
+    // La segunda mitad deja de contestar, se pide el segundo 5 y ese salto se queda esperando su lectura.
+    auto hangSeek = [&](Engine& e, double seconds = 5) {
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.hang = true;
+        faults.failed = 0;
+        promptly("Saltar", [&] { CHECK(e.seek(7, seconds)); });
+        untilHung(e);
+        promptly("Los informes", [&] { CHECK(fabs(statNum(stats(e), "position") - seconds) < 1e-6); });   // la barra se queda donde se pidió, aunque suene lo de antes
+    };
+    // Vuelve la red: la lectura colgada termina en error y las que sigan ya resultan.
+    auto release = [&] {
+        faults.readTimes = 1;
+        faults.hang = false;
+    };
+    auto position = [&](Engine& e, int track, double seconds) {
+        const std::string st = stats(e);
+        const bool ok = statNum(st, "trackId") == track && statNum(st, "decoderTrack") == track && fabs(statNum(st, "position") - seconds) < 1e-6;
+        if (!ok) { fprintf(stderr, "Se esperaba la pista %d en %.3f: %s\n", track, seconds, st.c_str()); failures++; }
+    };
+    auto whole = [&](Engine& e, const std::vector<int32_t>& want, int bits, const char* what) {
+        auto v = drain(e, 1u << 20);
+        const std::string cut = interruptedIn(stats(e));
+        CHECK(sameWire(v, want, bits, ramp, what) && e.finished());
+        if (!cut.empty()) { fprintf(stderr, "%s: avisa de un corte que no hubo: %s\n", what, cut.c_str()); failures++; }
+    };
+    std::vector<int32_t> buf(8192);
+    {   // Saltar muchas veces: ninguna espera y suena solo la última. Lo que quedaba en la cola sigue sonando mientras tanto.
+        Engine e;
+        openSong(e);
+        auto before = drain(e, 5000);
+        for (int i = 0; i < 5000 && statNum(stats(e), "buffered") < rate; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        hangSeek(e);
+        while (const size_t n = e.pull(buf.data(), 4096)) before.insert(before.end(), buf.begin(), buf.begin() + (long)n * 2);
+        CHECK(before.size() / 2 > (size_t)rate && sameWire(before, slice(ref, 0, before.size() / 2), 24, 0, "Lo que ya estaba en la cola"));
+        promptly("Saltar otra vez, los informes, la pausa o el volumen", [&] {
+            for (double s = 0.1; s < 5.9; s += 0.1) { CHECK(e.seek(7, s)); position(e, 7, s); }
+            e.setPaused(true);
+            e.setPaused(false);
+            e.setVolume(0.5);
+            e.setVolume(1);
+            CHECK(e.seek(7, 1.0));
+        });
+        CHECK(faults.hung == 1 && faults.failed == 0 && !e.finished());
+        CHECK(e.pull(buf.data(), 4096) == 0);
+        release();
+        auto v = drain(e, 2400);
+        CHECK(fabs(statNum(e.statsJson(4800), "position") - 1) < 1e-6);   // a la salida todavía le queda por sonar lo de antes: la barra no vuelve
+        CHECK(fabs(statNum(e.statsJson(480), "position") - 1.04) < 1e-6);
+        CHECK(sameWire(v, slice(ref, rate, 2400), 24, ramp, "Dos saltos seguidos"));
+        whole(e, slice(ref, rate + 2400, frames - rate - 2400), 24, "Dos saltos seguidos, hasta el final");
+        position(e, 7, 6.0);
+    }
+    {   // Con la red todavía caída: del salto abandonado solo se espera la lectura en curso, y el nuevo suena.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        promptly("Saltar otra vez", [&] { CHECK(e.seek(7, 1.0)); });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        faults.hang = false;
+        auto v = drain(e, rate / 4);
+        CHECK(sameWire(v, slice(ref, rate, rate / 4), 24, ramp, "Saltar sin red a lo ya bajado"));
+        faults.clear();
+    }
+    {   // Otra canción: suena entera, con la siguiente que se le entregó mientras esperaba, y la siguiente vieja no.
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(song), 99);
+        hangSeek(e);
+        auto db = decoderFor(b);
+        promptly("Cambiar de canción", [&] {
+            CHECK(e.jump(db, 8));
+            CHECK(has(stats(e), "\"hasNext\":false") && statNum(stats(e), "position") == 0 && fabs(statNum(stats(e), "duration") - 1) < 1e-6);
+            CHECK(statNum(stats(e), "decoderTrack") == 8 && !e.seek(7, 1.0));
+            CHECK(has(e.setNext(decoderFor(b), 10, 7), "taken") && has(e.setNext(decoderFor(c), 9, 8), "\"gapless\":true"));
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        release();
+        auto v = drain(e, rate);
+        CHECK(sameWire(v, refB, 16, ramp, "Otra canción durante un salto"));
+        whole(e, refC, 24, "La que sigue a la nueva");
+    }
+    {   // La prisa no se queda puesta: a la canción nueva se le repiten las lecturas que fallan.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        auto db = decoderFor(b);
+        CHECK(e.jump(db, 8));
+        while (e.pull(buf.data(), 4096) > 0) {}
+        faults.readError = 0;
+        faults.failRun = kInsist;
+        faults.hang = false;   // desde aquí falla la nueva, cada vez que lee
+        faults.read = inodeOf(b);
+        faults.failRead = 1;
+        whole(e, refB, 16, "Tropiezos en la canción nueva");
+        faults.clear();
+    }
+    {   // Detener: solo aguarda la lectura en curso.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        std::thread stopper([&] { e.stop(); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        faults.hang = false;
+        stopper.join();
+        CHECK(faults.failed == 1 && statNum(stats(e), "position") == 0);   // la orden que no se cumplió se olvida
+        faults.clear();
+        openSong(e);   // y el motor queda limpio para la siguiente
+        whole(e, from(0), 24, "Abrir después de detener un salto");
+    }
+    {   // Cambiar la siguiente mientras se espera: vale, y sale pegada.
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(b), 8);
+        hangSeek(e);
+        promptly("Cambiar la siguiente", [&] {
+            CHECK(has(e.setNext(decoderFor(b), 9, 99), "taken") && !e.clearNext(99));
+            CHECK(e.clearNext(7) && has(stats(e), "\"hasNext\":false"));
+            CHECK(has(e.setNext(decoderFor(c), 9, 7), "\"gapless\":true") && has(stats(e), "\"hasNext\":true"));
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        release();
+        auto v = drain(e, rate);
+        CHECK(sameWire(v, slice(ref, 5 * rate, rate), 24, ramp, "Salto que por fin resulta"));
+        whole(e, refC, 24, "La siguiente cambiada durante un salto");
+    }
+    // Volver a la que todavía suena cuando el decodificador ya lee la siguiente: esa vuelve a ser la siguiente, desde el principio.
+    enum { Nothing, Replace, Clear, SeekAgain, SeekNext, Late };
+    for (const int then : {Nothing, Replace, Clear, SeekAgain, SeekNext, Late}) {
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(b), 8);
+        drain(e, frames - rate / 2);
+        for (int i = 0; i < 5000 && statNum(stats(e), "decoderTrack") != 8; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(statNum(stats(e), "decoderTrack") == 8 && statNum(stats(e), "trackId") == 7);
+        if (then == Late) e.setNext(decoderFor(c), 9);   // la que iba después de la siguiente ya no va pegada a esta
+        hangSeek(e, 4.5);
+        position(e, 7, 4.5);
+        CHECK(has(stats(e), "\"hasNext\":true,\"nextId\":8"));
+        promptly("Una orden al volver a la canción anterior", [&] {
+            if (then == Replace) CHECK(has(e.setNext(decoderFor(c), 9, 7), "\"gapless\":true") && has(stats(e), "\"nextId\":9"));
+            if (then == Clear) CHECK(e.clearNext(7) && has(stats(e), "\"hasNext\":false"));
+            if (then == SeekAgain) { CHECK(e.seek(7, 5.5)); position(e, 7, 5.5); }
+            if (then == SeekNext) { CHECK(e.setNext(decoderFor(c), 9, 7) != "" && e.seek(8, 0.5)); position(e, 8, 0.5); CHECK(has(stats(e), "\"hasNext\":false")); }
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        CHECK(!e.finished());
+        release();
+        if (then == SeekNext) { whole(e, slice(refB, rate / 2, rate / 2), 16, "Saltar en la siguiente"); continue; }
+        const double at = then == SeekAgain ? 5.5 : 4.5;
+        auto v = drain(e, (size_t)((6 - at) * rate));
+        CHECK(sameWire(v, from(at), 24, ramp, "Volver a la canción anterior"));
+        if (then == Replace) whole(e, refC, 24, "La siguiente cambiada al volver");
+        else if (then == Clear) whole(e, {}, 24, "La siguiente quitada al volver");
+        else whole(e, refB, 16, "La siguiente, otra vez desde el principio");
+    }
+    {   // El decodificador ya había terminado, o se había cortado, y la cola se vacía mientras el salto espera: ni termina ni se avisa.
+        Engine e;
+        openSong(e);
+        drain(e, 1000);
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        for (int i = 0; i < 20000 && !has(stats(e), "\"eof\":true"); ++i) { e.pull(buf.data(), 1024); std::this_thread::sleep_for(std::chrono::microseconds(200)); }
+        CHECK(has(stats(e), "\"eof\":true") && interruptedIn(stats(e)).empty());
+        hangSeek(e);
+        while (e.pull(buf.data(), 4096) > 0) {}
+        CHECK(!e.finished() && has(stats(e), "\"finished\":false") && interruptedIn(stats(e)).empty());
+        release();
+        whole(e, from(5), 24, "Saltar cuando ya se había cortado");
+        CHECK(!e.seek(7, 1.0));   // ya terminó: la app la vuelve a abrir
+        faults.clear();
+    }
+    // En cada formato: se deja un salto a medias, sin red, y el siguiente suena igual que si el primero no hubiera existido.
+    const std::string wav = tmpDir + "/os.wav";
+    writeFile(wav, makeWav(noise(20 * 44100, 16, 5, 0.6), 2, 44100, 16));
+    struct Case { const char* name; const char* ext; const char* args; };
+    const Case cases[] = {{"FLAC", "flac", "-c:a flac"}, {"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"MP3 VBR", "vbr.mp3", "-c:a libmp3lame -q:a 0"}, {"AAC", "aac", "-c:a aac -b:a 320k"},
+        {"M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC", "alac.m4a", "-c:a alac"}, {"Opus", "opus", "-c:a libopus -b:a 320k"}, {"Vorbis", "ogg", "-c:a libvorbis -q:a 9"}, {"WAV", "wav2.wav", "-c:a copy"},
+        {"WavPack", "wv", "-c:a wavpack"}, {"MP4 por fragmentos", "mp4", "-c:a aac -b:a 320k -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000"}, {"DSF", "", ""}, {"DFF", "dff", ""}};
+    for (const Case& k : cases) {
+        const bool dsd = !*k.args;
+        int fd = -1;
+        if (dsd) fd = *k.ext ? makeDff(20 * 352800) : makeDsf(20 * 352800);
+        else { const std::string f = tmpDir + "/os_file." + k.ext; CHECK(ffmpegConvert(wav, f, k.args)); fd = open(f.c_str(), O_RDONLY); }
+        struct stat st{};
+        fstat(fd, &st);
+        // Buscar el segundo 2 sin la segunda mitad del archivo puede fallar lecturas por sí solo: se compara con ese salto sin otro antes.
+        std::vector<int32_t> alone, v;
+        int own = 0;
+        for (const bool after : {false, true}) {
+            Engine e;
+            e.openFile(fd, 7);
+            faults.read = st.st_ino;
+            faults.readFrom = st.st_size / 2;
+            std::string err;
+            if (!after) { faults.readError = EIO; CHECK(e.seek(7, 2)); own = faults.failed; }
+            CHECK(e.prepare(DsdMode::DoP, err));
+            const size_t n = e.wire().sampleRate / 4;
+            if (after) {
+                faults.readError = EIO;
+                faults.hang = true;
+                promptly(k.name, [&] { CHECK(e.seek(7, 16)); });
+                untilHung(e);
+                promptly(k.name, [&] { CHECK(e.seek(7, 2)); });
+                while (e.pull(buf.data(), 4096) > 0) {}
+                faults.hang = false;
+            }
+            (after ? v : alone) = drain(e, n);
+            const int failed = faults.failed;
+            const long skip = 4 * 2048;   // la rampa, y el primer bloque de AAC, que depende de lo que sonaba antes
+            if (after && (failed > own + 1 || v.size() != 2 * n || !std::equal(v.begin() + skip, v.end(), alone.begin() + skip))) {
+                fprintf(stderr, "%s: tras un salto abandonado fallaron %d lecturas (solas, %d) y salieron %zu cuadros%s\n", k.name, failed, own, v.size() / 2, v.size() == alone.size() ? " distintos" : "");
+                failures++;
+            }
+            faults.clear();
+        }
+        close(fd);
+    }
+    printf("  Saltar, cambiar de canción, la siguiente o detener mientras otro salto lee sin red: nadie espera y manda la última orden (%zu formatos)\n", std::size(cases));
+}
+
+// Cuánto se insiste con una lectura que falla (D-289): FileSource y los decodificadores, sin el motor.
+static void testInsistence() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/is.wav";
+    writeFile(wav, makeWav(noise(10 * rate, 16, 5, 0.6), 2, rate, 16));
+    auto decodeAll = [](Decoder& d) {
+        std::vector<int32_t> out, b(4096 * 2);
+        std::vector<uint8_t> bits(4096 * 2);
+        const bool dsd = d.format().kind == StreamKind::Dsd;
+        while (const size_t n = dsd ? d.readDsd(bits.data(), 4096) : d.readPcm(b.data(), 4096)) {
+            if (dsd) out.insert(out.end(), bits.begin(), bits.begin() + (long)n * 2);
+            else out.insert(out.end(), b.begin(), b.begin() + (long)n * 2);
+        }
+        return out;
+    };
+    auto openFd = [](int fd, const std::atomic<bool>* hurry = nullptr) { std::string err; return openDecoder(fd, err, hurry); };
+    const std::string flac = tmpDir + "/is.flac", mp3 = tmpDir + "/is.mp3";
+    CHECK(ffmpegConvert(wav, flac, "-c:a flac") && ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 320k -id3v2_version 0 -write_id3v1 1 -metadata title=x"));
+    struct Song { const char* name; int fd; int patience; };
+    const Song songs[] = {{"FLAC", open(flac.c_str(), O_RDONLY), 3}, {"MP3", open(mp3.c_str(), O_RDONLY), 3}, {"DSF", makeDsf(400000), 9}, {"DFF", makeDff(400000), 3}};
+    for (const Song& s : songs) {
+        const auto good = decodeAll(*openFd(s.fd));
+        // Muchos tropiezos sueltos no se suman: cada lectura que resulta devuelve las repeticiones.
+        auto d = openFd(s.fd);
+        faults.read = inodeOf(s.fd);
+        faults.failEvery = 2;
+        CHECK(decodeAll(*d) == good && d->cut() == Cut::None && faults.failed > s.patience + 1);
+        faults.clear();
+        // Fallos seguidos: con los justos sigue entera, con dos más se corta. Con cualquiera de los que se arreglan solos.
+        // (Dos más: si el primero corta una lectura a la mitad, FFmpeg pide el resto y es un intento aparte.)
+        for (const int error : {EIO, EAGAIN, ETIMEDOUT})
+            for (const int run : {s.patience, s.patience + 2}) {
+                d = openFd(s.fd);
+                struct stat st{};
+                fstat(s.fd, &st);
+                faults.read = st.st_ino;
+                faults.readFrom = st.st_size / 2;
+                faults.readTimes = run;
+                faults.readError = error;
+                const bool whole = decodeAll(*d) == good, cut = d->cut() == Cut::Read;
+                if (faults.failed < s.patience || whole != (run == s.patience) || cut == whole) {
+                    fprintf(stderr, "%s, %d fallos seguidos (%s): fallaron %d, entera %d, cortada %d\n", s.name, run, strerror(error), faults.failed.load(), whole, cut);
+                    failures++;
+                }
+                faults.clear();
+            }
+    }
+    // Buscando el punto de un salto se insiste en total, no en cada una de las lecturas: sin red serían minutos.
+    // FFmpeg vuelve por su cuenta a algunos puntos: eso se mide con un error que no se repite.
+    for (const char* ext : {"flac", "ogg", "opus"}) {
+        const std::string f = tmpDir + "/is_seek." + ext;
+        CHECK(ffmpegConvert(wav, f, *ext == 'f' ? "-c:a flac" : ext[1] == 'g' ? "-c:a libvorbis -q:a 9" : "-c:a libopus -b:a 320k"));
+        int count[2] = {};
+        for (const int k : {0, 1}) {
+            auto d = decoderFor(f);
+            faults.read = inodeOf(f);
+            faults.readFrom = (int64_t)readAll(f).size() / 4;
+            faults.readError = k ? EIO : EBADF;
+            d->seek(d->format().totalFrames * 9 / 10);
+            count[k] = faults.failed;
+            faults.clear();
+        }
+        CHECK(count[0] > 2);
+        if (count[1] > count[0] + 2 * kInsist) { fprintf(stderr, "%s: buscar sin red son %d lecturas, y repitiendo %d\n", ext, count[0], count[1]); failures++; }   // las del salto, y las de donde se queda
+    }
+    // Lo que falló al abrir y sigue sin contestar no quita la paciencia después: aquí, la etiqueta del final de un MP3.
+    {
+        const int fd = songs[1].fd;
+        const auto good = decodeAll(*openFd(fd));
+        const int64_t size = (int64_t)readAll(mp3).size();
+        faults.read = inodeOf(fd);
+        faults.readFrom = size - 128;
+        faults.readError = EIO;
+        auto d = openFd(fd);
+        CHECK(d && faults.failed > 0);
+        faults.readFrom = size / 2;
+        faults.readTimes = kInsist;
+        CHECK(decodeAll(*d) == good && d->cut() == Cut::None);
+        faults.clear();
+        // Y si alguien espera, lo que se abrió a medias no se abre otra vez.
+        faults.read = inodeOf(fd);
+        d = openFd(fd);
+        const int once = faults.reads;
+        std::atomic<bool> hurry{true};
+        for (int k = 2; k <= once; ++k) {
+            faults.reads = 0;
+            faults.failRead = k;
+            d = openFd(fd, &hurry);
+            if (faults.reads > once + 1) { fprintf(stderr, "Abrir con prisa, falla la lectura %d: %d lecturas en vez de %d\n", k, faults.reads.load(), once); failures++; }
+        }
+        faults.clear();
+    }
+    for (const Song& s : songs) close(s.fd);
+    printf("  Repeticiones: 3 en cada tropiezo (9 en DSF) por muchos que haya; al buscar un punto, en total\n");
+}
+
+// Cabeceras DSD dañadas: ni cierran la app ni la dejan en un bucle.
+static void testLyingDsdHeaders() {
+    auto bytesOf = [](int fd) { std::vector<uint8_t> v(1 << 20); v.resize((size_t)pread(fd, v.data(), v.size(), 0)); close(fd); return v; };
+    const auto dsf = bytesOf(makeDsf(20000)), dff = bytesOf(makeDff(20000));
+    auto tryIt = [](const std::vector<uint8_t>& v) {
+        const int fd = writeTemp(v);
+        std::string err;
+        auto d = openDecoder(fd, err);
+        close(fd);
+        std::vector<uint8_t> b(4096 * 8);
+        size_t n = 0;
+        while (const size_t got = d && n < (1u << 24) ? d->readDsd(b.data(), 4096) : 0) n += got;
+        return n;
+    };
+    CHECK(tryIt(dsf) == 20000 && tryIt(dff) == 20000);
+    for (const uint32_t block : {0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu, 1u << 28}) {
+        auto v = dsf;
+        for (int b = 0; b < 4; ++b) v[28 + 44 + b] = (uint8_t)(block >> (8 * b));
+        CHECK(tryIt(v) == 0);
+    }
+    for (const size_t at : {(size_t)4, (size_t)12, (size_t)32, (size_t)64, (size_t)84})   // tamaños y cuenta de muestras
+        for (const uint64_t size : {0ull, 1ull, ~0ull, 1ull << 63, (1ull << 63) - 1, (1ull << 63) - 20}) {
+            auto v = dsf;
+            for (int b = 0; b < 8; ++b) v[at + b] = (uint8_t)(size >> (8 * b));
+            tryIt(v);
+        }
+    // Cada parte del DFF con un tamaño que lleva hacia atrás o fuera del archivo.
+    int parts = 0;
+    for (const char* name : {"FRM8", "FVER", "PROP", "FS  ", "CHNL", "CMPR"}) {
+        const size_t at = (size_t)(std::search(dff.begin(), dff.end(), name, name + 4) - dff.begin());
+        CHECK(at < 200);
+        for (const uint64_t size : {~0ull, ~0ull - 11, ~0ull - 15, ~0ull - 23, 1ull << 63, (1ull << 63) - 1, 1ull << 40}) {
+            auto v = dff;
+            for (int b = 0; b < 8; ++b) v[at + 4 + b] = (uint8_t)(size >> (56 - 8 * b));
+            tryIt(v);   // basta con que vuelva
+            ++parts;
+        }
+    }
+    printf("  Cabeceras DSF y DFF dañadas: %d tamaños mentirosos, sin cierres ni bucles\n", parts + 34);
+}
+
+// Saltar casi al final de un FLAC: FFmpeg no encuentra a dónde ir y la canción termina ahí. No está incompleta.
+static void testSeekNearTheEnd() {
+    const int rate = 44100;
+    const size_t frames = 20 * rate;
+    const std::string whole = makeFlac("se_whole", refSignal(frames, 2, 16, rate), rate, 16);
+    int failed = 0;
+    for (double back = 0.02; back < 0.4; back += 0.02) {
+        Engine e;
+        int fd = open(whole.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4096);
+        CHECK(e.seek(1, 20 - back));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        drain(e, 1u << 24);
+        const std::string cut = interruptedIn(stats(e));
+        if (!e.finished() || !cut.empty()) { fprintf(stderr, "FLAC íntegro, salto a %.2f s del final: %s\n", back, cut.c_str()); failures++; }
+        auto d = decoderFor(whole);
+        failed += !d->seek(frames - (uint64_t)(back * rate));
+    }
+    // Y un salto que sí resulta vuelve a mirar la duración.
+    const std::string cut = cutFile(whole, 0.55, "se_cut");
+    auto d = decoderFor(cut);
+    std::vector<int32_t> b(8192);
+    d->seek(frames - rate / 6);
+    while (d->readPcm(b.data(), 4096)) {}
+    CHECK(d->seek(rate));
+    while (d->readPcm(b.data(), 4096)) {}
+    CHECK(d->cut() == Cut::Short);
+    printf("  Saltos cerca del final de un FLAC íntegro: sin aviso (FFmpeg no pudo con %d de 19)\n", failed);
+}
+
+// ---------------------------------------------------------------- D-292: un DAC USB completo, con el kernel simulado
+
+// Lo que ofrece un DAC simulado: cada alt setting con sus bits, sus bytes por muestra y sus propias frecuencias.
+struct FakeAlt { int bits, subslot; std::vector<uint32_t> rates; bool raw = false; int packet = 0; int channels = 2; };
+struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true; };
+
+static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
+    const uint8_t v = m.uac2 ? 0x20 : 0;
+    std::vector<uint8_t> d = {
+        18, 1, 0x00, (uint8_t)(m.uac2 ? 0x02 : 0x01), 0xEF, 0x02, 0x01, 64, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01, 1, 2, 3, 1,
+        9, 2, 0, 0, 2, 1, 0, 0x80, 50,
+        9, 4, 0, 0, 0, 1, 1, v, 0,
+    };
+    auto add = [&](std::initializer_list<int> b) { for (int x : b) d.push_back((uint8_t)x); };
+    // UAC2: la frecuencia es del reloj. Cada alt tiene su terminal con el suyo, así puede ofrecer otras frecuencias.
+    for (size_t i = 0; m.uac2 && i < m.alts.size(); ++i) {
+        add({8, 0x24, 0x0A, 0x40 + (int)i, 0x03, 0x07, 0, 0});
+        add({17, 0x24, 0x02, 0x20 + (int)i, 0x01, 0x01, 0, 0x40 + (int)i, 2, 3, 0, 0, 0, 0, 0, 0, 0});
+    }
+    add({9, 4, 1, 0, 0, 1, 2, v, 0});
+    for (size_t i = 0; i < m.alts.size(); ++i) {
+        const FakeAlt& a = m.alts[i];
+        add({9, 4, 1, (int)i + 1, 1, 1, 2, v, 0});
+        if (m.uac2) {
+            add({16, 0x24, 1, 0x20 + (int)i, 0, 1, a.raw ? 0 : 1, 0, 0, a.raw ? 0x80 : 0, a.channels, 3, 0, 0, 0, 0});
+            add({6, 0x24, 2, 1, a.subslot, a.bits});
+        } else {
+            add({7, 0x24, 1, 1, 1, 1, 0});
+            add({8 + 3 * (int)a.rates.size(), 0x24, 2, 1, a.channels, a.subslot, a.bits, (int)a.rates.size()});
+            for (uint32_t r : a.rates) add({(int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16)});
+        }
+        const int packet = a.packet ? a.packet : m.uac2 ? 1024 : 1023;
+        add({m.uac2 ? 7 : 9, 5, 0x01, 0x09, packet & 0xFF, packet >> 8, 1});   // OUT iso adaptativo
+        if (!m.uac2) add({0, 0});
+    }
+    return d;
+}
+
+// El ejecutable define ioctl: con el descriptor del DAC simulado hace de kernel y de DAC; con los demás, nada cambia.
+static struct FakeUsb {
+    std::atomic<int> fd{-1};
+    const FakeModel* model = nullptr;
+    FakeDac clock;                          // UAC2
+    uint32_t endpointRate = 0;              // UAC1
+    int alt = 0;                            // el alt setting activo, y el que llevó la música
+    std::vector<uint8_t> sent;              // todo lo que salió por el cable, en orden
+    std::vector<std::string> trouble;       // cosas que un DAC de verdad no perdona
+    std::deque<usbdevfs_urb*> flying, done;
+    Engine* engine = nullptr;
+    std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
+
+    void plug(const FakeModel& m, int newFd) {
+        model = &m;
+        clock = {};
+        for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
+        endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear();
+        fd = newFd;
+    }
+    uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
+    // El DAC consume al instante: antes de pedir más se espera a que el motor lo tenga, o a que no quede nada por venir.
+    void wait() {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (std::chrono::steady_clock::now() < until) {
+            const std::string st = engine->statsJson();
+            if ((!more && st.find("\"eof\":true") != std::string::npos) || statNum(st, "buffered") >= statNum(st, "wireRate") / 200) return;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        trouble.push_back("el motor no entregó audio");
+    }
+    int call(unsigned long req, void* p) {
+        switch (req) {
+            case USBDEVFS_GET_SPEED: return model->uac2 ? USB_SPEED_HIGH : USB_SPEED_FULL;
+            case USBDEVFS_SETINTERFACE: {
+                const auto* s = static_cast<usbdevfs_setinterface*>(p);
+                if (s->interface != 1 || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
+                alt = (int)s->altsetting;
+                if (alt) wait();   // la salida está por pedir el primer audio
+                return 0;
+            }
+            case USBDEVFS_CONTROL: {
+                const auto* c = static_cast<usbdevfs_ctrltransfer*>(p);
+                auto* b = static_cast<uint8_t*>(c->data);
+                int r = -1;
+                if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
+                else if (alt > 0 && c->wIndex == 0x01 && c->wValue == 0x0100) {
+                    const auto& rates = model->alts[alt - 1].rates;
+                    if (c->bRequestType == 0x22 && c->bRequest == 0x01) {
+                        const uint32_t f = b[0] | (b[1] << 8) | (b[2] << 16);
+                        if (std::find(rates.begin(), rates.end(), f) != rates.end()) { endpointRate = f; r = 3; }
+                    } else if (c->bRequestType == 0xA2 && c->bRequest == 0x81) { for (int i = 0; i < 3; ++i) b[i] = endpointRate >> (8 * i); r = 3; }
+                }
+                if (r < 0) errno = EPIPE;
+                return r;
+            }
+            case USBDEVFS_SUBMITURB: {
+                auto* u = static_cast<usbdevfs_urb*>(p);
+                const FakeAlt& a = model->alts[alt - 1];
+                int total = 0;
+                for (int k = 0; k < u->number_of_packets; ++k) {
+                    const int n = (int)u->iso_frame_desc[k].length;
+                    if (n > (a.packet ? a.packet : 1024) || n % (a.subslot * a.channels)) trouble.push_back("paquete de " + std::to_string(n) + " bytes");
+                    total += n;
+                }
+                if (total != u->buffer_length || u->endpoint != 0x01) trouble.push_back("transferencia mal armada");
+                sent.insert(sent.end(), static_cast<uint8_t*>(u->buffer), static_cast<uint8_t*>(u->buffer) + total);
+                flying.push_back(u);
+                wait();
+                return 0;
+            }
+            case USBDEVFS_REAPURB: case USBDEVFS_REAPURBNDELAY: {
+                auto& from = done.empty() ? flying : done;
+                if (from.empty()) { errno = EAGAIN; return -1; }
+                usbdevfs_urb* u = from.front();
+                from.pop_front();
+                *static_cast<usbdevfs_urb**>(p) = u;
+                return 0;
+            }
+            case USBDEVFS_DISCARDURB: {
+                const auto it = std::find(flying.begin(), flying.end(), static_cast<usbdevfs_urb*>(p));
+                if (it == flying.end()) { errno = EINVAL; return -1; }
+                done.push_back(*it);
+                flying.erase(it);
+                return 0;
+            }
+        }
+        errno = ENOTTY;
+        return -1;
+    }
+} fakeUsb;
+
+extern "C" int ioctl(int fd, unsigned long req, ...) noexcept {
+    va_list ap;
+    va_start(ap, req);
+    void* p = va_arg(ap, void*);
+    va_end(ap);
+    return fd >= 0 && fd == fakeUsb.fd ? fakeUsb.call(req, p) : (int)syscall(SYS_ioctl, fd, req, p);
+}
+
+// Lo que salió por el cable en una reproducción completa, y lo que el motor dijo de ella.
+struct CableRun {
+    std::string error;                      // no abrió: por qué
+    int bits = 0, subslot = 0;              // del alt activo mientras sonaba
+    uint32_t rate = 0;                      // la que quedó puesta en el DAC
+    std::vector<int32_t> samples;           // justificadas a la izquierda, solo música
+    std::vector<int32_t> tail;              // lo que siguió, hasta cerrar
+    std::vector<bool> chained;              // si cada canción que sigue a la primera entró sin reabrir
+    std::vector<std::string> signals;       // Engine::signalJson de cada una
+    std::string stats;
+};
+struct CableWay { bool reduce = false, dsdToPcm = false; DsdMode mode = DsdMode::DoP; int alt = -1; double volume = 1; bool eq = false; };
+
+static bool until(const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    return true;
+}
+
+static OutputCaps capsOf(const UsbAudioOutput& usb, const CableWay& way) {
+    OutputCaps c;
+    c.dsdToPcm = way.dsdToPcm;
+    c.dac = true;
+    c.formats = usb.pcmFormats(way.alt);
+    c.reduceBits = way.reduce || way.alt >= 0;   // como nativePrepareUsb
+    return c;
+}
+
+static CableRun playToDac(const FakeModel& m, const std::vector<std::string>& songs, const CableWay& way = {}) {
+    CableRun r;
+    const int fd = open("/dev/null", O_RDONLY);
+    const auto d = descriptorsOf(m);
+    fakeUsb.plug(m, fd);
+    {
+        Engine e;
+        fakeUsb.engine = &e;
+        UsbAudioOutput usb(fd, d.data(), d.size());
+        const int file = open(songs[0].c_str(), O_RDONLY);
+        e.openFile(file, 0);
+        close(file);
+        e.setVolume(way.volume);
+        if (way.eq) e.setDsp(eqOf({{EqType::Peak, 1000, 3, 1}}, -3));
+        const OutputCaps caps = capsOf(usb, way);
+        if (!e.prepare(way.mode, caps, r.error)) {
+            if (wireFor(e.source(), way.mode, caps).refused) r.error = Engine::refusalJson(e.source(), caps);
+        } else if (fakeUsb.more = songs.size() > 1; usb.start(&e, way.alt, r.error)) {
+            r.error.clear();
+            r.signals.push_back(e.signalJson(e.source()));
+            const FakeAlt& a = m.alts[fakeUsb.alt - 1];
+            r.bits = a.bits; r.subslot = a.subslot; r.rate = fakeUsb.rate();
+            for (size_t i = 1; i < songs.size(); ++i) {
+                auto next = decoderFor(songs[i]);
+                r.signals.push_back(e.signalJson(next->format()));
+                r.chained.push_back(has(e.setNext(std::move(next), (int)i), "\"gapless\":true"));
+                if (!r.chained.back()) break;
+                CHECK(until([&] { return statNum(e.statsJson(), "decoderTrack") == (double)i; }));
+            }
+            fakeUsb.more = false;
+            CHECK(until([&] { return !has(usb.statsJson(), "\"running\":true"); }));
+            r.stats = e.statsJson();
+            CHECK(statNum(usb.statsJson(), "confirmedRate") == r.rate && statNum(usb.statsJson(), "wireRate") == r.rate);
+            CHECK(statNum(r.stats, "underruns") == 0);
+            usb.stop();
+            const size_t music = (size_t)statNum(r.stats, "framesReal") * 2, all = fakeUsb.sent.size() / a.subslot;
+            CHECK(all >= music);
+            for (size_t i = 0; i < all; ++i) {
+                uint32_t v = 0;
+                for (int b = 0; b < a.subslot; ++b) v |= (uint32_t)fakeUsb.sent[i * a.subslot + b] << (8 * (4 - a.subslot + b));
+                (i < music ? r.samples : r.tail).push_back((int32_t)v);
+            }
+        } else CHECK(!r.error.empty() && fakeUsb.sent.empty());   // si no abre, no sale nada
+    }
+    for (const auto& t : fakeUsb.trouble) { fprintf(stderr, "%s: %s\n", m.name, t.c_str()); failures++; }
+    fakeUsb.fd = -1;
+    close(fd);
+    return r;
+}
+
+// Qué relación hay entre el cable y el original (en −1…1): el error, en LSB de los bits del cable.
+struct CableError { bool same; double worst, mean, rms; };
+static CableError cableError(const std::vector<int32_t>& wire, const std::vector<double>& ref, int bits, double gain = 1) {
+    CableError e{wire.size() == ref.size(), 0, 0, 0};
+    if (!e.same) { fprintf(stderr, "%zu muestras por el cable, se esperaban %zu\n", wire.size(), ref.size()); return {false, 1e9, 1e9, 1e9}; }
+    const double lsb = std::ldexp(1.0, bits - 1);
+    size_t n = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double want = ref[i] * gain;
+        if (wire[i] & ((1ll << (32 - bits)) - 1)) e.worst = 1e9;   // bits que el DAC no declaró
+        e.same &= wire[i] == toWire(want);
+        if (std::fabs(want) > 1 - 3 / lsb) continue;   // en el tope no hay lugar para el dither
+        const double x = (wire[i] / 2147483648.0 - want) * lsb;
+        e.worst = std::max(e.worst, std::fabs(x)); e.mean += x; e.rms += x * x; ++n;
+    }
+    e.mean /= std::max<size_t>(1, n);
+    e.rms = std::sqrt(e.rms / std::max<size_t>(1, n));
+    return e;
+}
+// Dither TPDF bien hecho: nunca a más de 1,5 LSB, sin desvío (truncar da −0,5) y con 0,5 LSB de error RMS (redondear sin dither da 0,29).
+static bool dithered(const CableError& e) { return !e.same && e.worst <= 1.501 && std::fabs(e.mean) < 0.03 && std::fabs(e.rms - 0.5) < 0.03; }
+
+static std::vector<double> scaled(const std::vector<int32_t>& v, int bits) {
+    std::vector<double> o;
+    for (int32_t x : v) o.push_back(std::ldexp((double)x, 1 - bits));
+    return o;
+}
+
+// Lo que entrega el decodificador de un archivo en float, en estéreo.
+static std::vector<double> floatsOf(const std::string& path) {
+    auto d = decoderFor(path);
+    std::vector<float> buf(4096 * d->format().channels);
+    std::vector<double> o;
+    while (const size_t n = d->readFloat(buf.data(), 4096)) o.insert(o.end(), buf.begin(), buf.begin() + n * d->format().channels);
+    return o;
+}
+
+static const std::vector<uint32_t> kUsual = {44100, 48000, 96000};
+static const FakeModel kOnly16{"solo 16", {{16, 2, kUsual}}}, kOnly24{"solo 24", {{24, 3, kUsual}}}, kOnly32{"solo 32", {{32, 4, kUsual}}},
+    k24in32{"24 en 4 bytes", {{24, 4, kUsual}}}, k16and24{"16 y 24", {{16, 2, kUsual}, {24, 3, kUsual}}}, k16and32{"16 y 32", {{32, 4, kUsual}, {16, 2, kUsual}}},
+    kAll{"16, 24 y 32", {{32, 4, kUsual}, {24, 4, kUsual}, {24, 3, kUsual}, {16, 2, kUsual}}},
+    kByDepth{"96 solo a 16", {{24, 3, {44100, 48000}}, {16, 2, kUsual}}};   // más bits, menos frecuencia
+
+// Fuente × DAC × clase de audio USB × ajuste: qué formato se abre y qué bytes salen por el cable.
+static void testUsbFormatMatrix() {
+    const int rate = 48000;
+    const size_t frames = 9000;
+    auto wide = refSignal(frames, 2, 24, rate);
+    for (size_t i = 0; i < wide.size(); ++i) wide[i] = (int32_t)(((uint32_t)wide[i] << 8) | (i * 37 & 0xFF));
+    std::vector<float> fl;
+    for (int32_t x : refSignal(frames, 2, 24, rate)) fl.push_back((float)(x / 8388608.0 * 0.9));
+    const std::string dir = tmpDir + "/uf_";
+    writeFile(dir + "i32.wav", makeWav(wide, 2, rate, 32));
+    writeFile(dir + "f32.wav", makeFloatWav(fl, 2, rate));
+    writeFile(dir + "src.wav", makeWav(refSignal(rate / 2, 2, 16, rate), 2, rate, 16));
+    const auto r16 = refSignal(frames, 2, 16, rate), r24 = refSignal(frames, 2, 24, rate);
+    // Lo primero es la canción de la auditoría: un MP3 de 48 kHz contra un DAC que solo ofrece 24 bits.
+    struct Lossy { const char* name; const char* file; const char* args; };
+    const Lossy lossy[] = {{"MP3", "s.mp3", "-c:a libmp3lame -b:a 192k"}, {"AAC", "s.m4a", "-c:a aac -b:a 192k"},
+                           {"Opus", "s.opus", "-c:a libopus -b:a 128k"}, {"Vorbis", "s.ogg", "-c:a libvorbis -q:a 5"}};
+    struct Song { const char* name; std::string path; int bits; std::vector<double> ref; };
+    std::vector<Song> songs;
+    for (const Lossy& l : lossy) {
+        CHECK(ffmpegConvert(dir + "src.wav", dir + l.file, l.args));
+        songs.push_back({l.name, dir + l.file, 32, floatsOf(dir + l.file)});
+        CHECK(songs.back().ref.size() > (size_t)rate / 2);
+    }
+    songs.push_back({"WAV float", dir + "f32.wav", 32, floatsOf(dir + "f32.wav")});
+    songs.push_back({"FLAC 16", makeFlac("uf_16", r16, rate, 16), 16, scaled(r16, 16)});
+    songs.push_back({"FLAC 24", makeFlac("uf_24", r24, rate, 24), 24, scaled(r24, 24)});
+    songs.push_back({"WAV 32", dir + "i32.wav", 32, scaled(wide, 32)});
+
+    // Los bits que recibe el DAC. Negativo: solo si el ajuste lo permite (sin él no abre).
+    struct Row { const FakeModel* dac; int lossy, wavFloat, flac16, flac24, wav32; };
+    const Row rows[] = {{&kOnly24, 24, 24, 24, 24, -24}, {&kOnly16, 16, -16, 16, -16, -16}, {&kOnly32, 32, 32, 32, 32, 32},
+                        {&k24in32, 24, 24, 24, 24, -24}, {&k16and24, 24, 24, 16, 24, -24}, {&k16and32, 32, 32, 16, 32, 32},
+                        {&kAll, 32, 32, 16, 24, 32}};
+    int runs = 0, refused = 0;
+    for (const bool uac2 : {true, false})
+        for (const Row& row : rows) {
+            FakeModel m = *row.dac;
+            m.uac2 = uac2;
+            std::string line;
+            for (const Song& s : songs) {
+                const bool isLossy = &s < &songs[4];
+                const int cell = isLossy ? row.lossy : s.bits == 16 ? row.flac16 : s.bits == 24 ? row.flac24 : !strcmp(s.name, "WAV 32") ? row.wav32 : row.wavFloat;
+                const std::string what = std::string(uac2 ? "UAC2 " : "UAC1 ") + m.name + ", " + s.name;
+                for (const bool reduce : {false, true}) {
+                    const CableRun r = playToDac(m, {s.path}, {.reduce = reduce});
+                    ++runs;
+                    bool ok;
+                    if (cell < 0 && !reduce) {
+                        ++refused;
+                        ok = has(r.error, "\"reason\":\"bits\"") && statNum(r.error, "needBits") == (s.bits == 32 && strcmp(s.name, "WAV 32") ? 24 : s.bits) &&
+                             statNum(r.error, "hereBits") == -cell && statNum(r.error, "rate") == rate;
+                    } else {
+                        const int bits = std::abs(cell);
+                        const bool fewer = bits < s.bits;
+                        const CableError e = cableError(r.samples, s.ref, bits);
+                        const std::string& sig = r.signals.empty() ? r.error : r.signals[0];
+                        ok = r.error.empty() && r.bits == bits && r.rate == (uint32_t)rate && (fewer ? dithered(e) : e.same) &&
+                             statNum(sig, "sentBits") == bits && has(sig, "\"conversion\":\"none\"") &&
+                             has(sig, fewer ? "\"processing\":[\"bits\"]" : "\"processing\":[]");
+                        for (int32_t x : r.tail) ok &= x == 0;
+                        if (!ok) fprintf(stderr, "error máx %.3f, medio %.3f, RMS %.3f LSB\n", e.worst, e.mean, e.rms);
+                    }
+                    if (!ok) { fprintf(stderr, "%s, ajuste %d: %d bits a %u Hz (tocaban %d). %s %s\n", what.c_str(), reduce, r.bits, r.rate, cell,
+                                       r.error.c_str(), r.signals.empty() ? "" : r.signals[0].c_str()); failures++; }
+                }
+                if (uac2) line += std::string(line.empty() ? "" : " · ") + s.name + " " + (cell < 0 ? "no (" + std::to_string(-cell) + ")" : std::to_string(cell));
+            }
+            if (uac2) printf("  DAC %-14s → %s\n", m.name, line.c_str());
+        }
+    printf("  Formato USB: %d reproducciones completas, bytes del cable revisados; %d rechazadas con su motivo\n", runs, refused);
+}
+
+// Un DAC que ofrece otras frecuencias según los bits, y todo lo que se convierte.
+static void testUsbRateAndDepthTogether() {
+    auto cable = [&](const FakeModel& m, const std::string& path, const CableWay& way, int bits, uint32_t rate, const char* processing, const char* what) {
+        const CableRun r = playToDac(m, {path}, way);
+        const std::string sig = r.signals.empty() ? "" : r.signals[0];
+        if (!(r.error.empty() && r.bits == bits && r.rate == rate && statNum(sig, "sentRate") == rate && statNum(sig, "sentBits") == bits &&
+              has(sig, (std::string("\"processing\":[") + processing + "]").c_str()))) {
+            fprintf(stderr, "%s en \"%s\": %d bits a %u Hz (tocaban %d a %u). %s%s\n", what, m.name, r.bits, r.rate, bits, rate, r.error.c_str(), sig.c_str());
+            failures++;
+        }
+        return r;
+    };
+    const auto r16 = refSignal(12000, 2, 16, 96000), r24 = refSignal(12000, 2, 24, 96000);
+    const std::string hi16 = makeFlac("ur_16", r16, 96000, 16), hi24 = makeFlac("ur_24", r24, 96000, 24);
+    const std::string wav = tmpDir + "/ur.wav", ogg = tmpDir + "/ur.ogg";
+    writeFile(wav, makeWav(refSignal(48000, 2, 16, 96000), 2, 96000, 16));
+    CHECK(ffmpegConvert(wav, ogg, "-c:a libvorbis -q:a 6"));
+    for (const bool uac2 : {true, false}) {
+        FakeModel m = kByDepth;
+        m.uac2 = uac2;
+        // 96 kHz solo existe a 16 bits: el de 16 sale igual; el de 24 no se reduce sin permiso, y el rechazo lo cuenta todo.
+        CHECK(cableError(cable(m, hi16, {}, 16, 96000, "", "FLAC 16/96").samples, scaled(r16, 16), 16).same);
+        const CableRun no = playToDac(m, {hi24});
+        CHECK(has(no.error, "\"reason\":\"bits\",\"rate\":96000,\"needBits\":24,\"hereBits\":16,\"offers\":[{\"bits\":16,\"maxRate\":96000},{\"bits\":24,\"maxRate\":48000}]"));
+        CHECK(dithered(cableError(cable(m, hi24, {.reduce = true}, 16, 96000, "\"bits\"", "FLAC 24/96 con permiso").samples, scaled(r24, 24), 16)));
+        // Con pérdida: a su frecuencia, con lo que haya. No se remuestrea por ganar bits.
+        CHECK(dithered(cableError(cable(m, ogg, {}, 16, 96000, "\"bits\"", "Vorbis 96").samples, floatsOf(ogg), 16)));
+    }
+    // Lo que se remuestrea va a una frecuencia con 24 bits si hay alguna, y también se cuantiza con dither.
+    const FakeModel split{"48 a 24, 96 a 16", {{16, 2, {48000, 96000}}, {24, 3, {48000}}}}, plain16{"48 a 16", {{16, 2, {48000}}}};
+    const std::string tone = makeFlac("ur_tone", sine(22050, 44100, 1000, 0.3, 24), 44100, 24), tone88 = makeFlac("ur_88", sine(44100, 88200, 1000, 0.3, 16), 88200, 16);
+    for (const FakeModel* m : {&split, &plain16}) {
+        const int bits = m == &split ? 24 : 16;
+        for (const std::string& path : {tone, tone88}) {
+            const CableRun r = cable(*m, path, {}, bits, 48000, "\"conversion\",\"bits\"", "Remuestreado");
+            const size_t n = r.samples.size() / 2;
+            const Tone t = n > 9600 ? fitTone(r.samples, 0, 2400, n - 2400, 1000, 48000) : Tone{};
+            // Ruido de un TPDF: 0,5 LSB RMS. Con 0,3 de pico, 104,5 dB a 16 bits sobre el original de 24 (el FLAC de 16 trae el suyo).
+            const double noise = 20 * log10(0.3 / sqrt(2)) + 20 * log10(std::ldexp(1.0, bits - 1) * 2);
+            CHECK(fabs(t.amp - 0.3) < 1e-4);
+            if (path == tone) CHECK(fabs(t.snrDb - noise) < (bits == 16 ? 0.5 : 2));
+        }
+    }
+    // DSD → PCM: antes un DAC de 16 bits se quedaba sin sonido.
+    {
+        const int fd = makeDsf(4096 * 40);
+        std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+        const std::string dsf = tmpDir + "/ur.dsf";
+        writeFile(dsf, raw);
+        cable(kOnly24, dsf, {.dsdToPcm = true}, 24, 96000, "\"conversion\",\"bits\"", "DSD a PCM");
+        cable(kOnly16, dsf, {.dsdToPcm = true}, 16, 96000, "\"conversion\",\"bits\"", "DSD a PCM");
+        cable(kOnly32, dsf, {.dsdToPcm = true}, 32, 96000, "\"conversion\"", "DSD a PCM");
+        cable(kByDepth, dsf, {.dsdToPcm = true}, 24, 48000, "\"conversion\",\"bits\"", "DSD a PCM");
+    }
+    // Un alt que anuncia una frecuencia que no cabe en sus paquetes no la ofrece de verdad (con un reloj común, UAC2 las anuncia todas).
+    const FakeModel narrow{"32 bits con paquetes chicos", {{32, 4, kUsual, false, 100}, {24, 3, kUsual, false, 100}}};   // 96 kHz: 12 frames por paquete, y uno de margen
+    cable(narrow, ogg, {}, 24, 96000, "\"bits\"", "Vorbis 96");
+    CHECK(cableError(cable(narrow, makeFlac("ur_48", r16, 48000, 16), {}, 24, 48000, "", "FLAC 16/48").samples, scaled(r16, 16), 24).same);
+    // Dos alts con los mismos bits y solo uno con lugar en sus paquetes: se abre ese, aunque su muestra ocupe más.
+    const FakeModel twins{"24 bits dos veces", {{24, 3, kUsual, false, 60}, {24, 4, kUsual}}};
+    const CableRun wide = cable(twins, hi24, {}, 24, 96000, "", "FLAC 24/96");
+    CHECK(wide.subslot == 4 && cableError(wide.samples, scaled(r24, 24), 24).same);
+    // Muestras de 2 bytes que dicen tener 24 bits: son 16, y los otros 8 no se pierden en silencio.
+    const FakeModel liar{"24 bits en 2 bytes", {{24, 2, kUsual}}};
+    CHECK(has(playToDac(liar, {hi24}).error, "\"hereBits\":16"));
+    // Sin salida estéreo PCM.
+    const FakeModel mono{"mono", {{16, 2, kUsual, false, 0, 1}}};
+    CHECK(has(playToDac(mono, {hi16}).error, "\"reason\":\"noPcm\""));
+    // UAC1 con frecuencias raras: antes sonaba solo lo que ya venía así, y sigue sonando.
+    const FakeModel odd{"UAC1 a 32 kHz", {{16, 2, {32000}}}, false};
+    cable(odd, makeFlac("ur_32", refSignal(9000, 2, 16, 32000), 32000, 16), {}, 16, 32000, "", "FLAC 16/32");
+    printf("  Frecuencia y bits juntos: 96 kHz solo a 16 bits, conversiones a la mejor salida, paquetes que no alcanzan y descriptores raros\n");
+}
+
+// El dither no trunca: un tono de un cuarto de LSB de 16 bits, que redondeado sin más desaparece, sigue ahí y sin armónicos.
+static void testUsbDitherSpectrum() {
+    const int rate = 48000;
+    const double lsb = 1 / 32768.0, amp = 0.25 * lsb;
+    std::vector<int32_t> quiet;
+    for (int i = 0; i < 10 * rate; ++i) { const int32_t x = (int32_t)lrint(amp * 8388608 * sin(2 * M_PI * 1000 * i / rate)); quiet.push_back(x); quiet.push_back(x); }
+    const CableRun r = playToDac(kOnly16, {makeFlac("ud_quiet", quiet, rate, 24)}, {.reduce = true});
+    CHECK(r.samples.size() == quiet.size());
+    if (r.samples.size() != quiet.size()) return;
+    const size_t n = quiet.size() / 2;
+    const double first = fitTone(r.samples, 0, 0, n, 1000, rate).amp / lsb;
+    double worst = 0;
+    for (int k = 2; k <= 9; ++k) worst = std::max(worst, fitTone(r.samples, 0, 0, n, 1000 * k, rate).amp / lsb);
+    // Los dos canales llevan dither propio: su diferencia es ruido y no cero.
+    size_t differ = 0;
+    for (size_t i = 0; i < n; ++i) differ += r.samples[2 * i] != r.samples[2 * i + 1];
+    CHECK(fabs(first - 0.25) < 0.01 && worst < 0.01 && differ > n / 4);
+    printf("  Dither a 16 bits: un tono de 0,25 LSB sale de %.3f LSB; el armónico más fuerte, %.4f\n", first, worst);
+}
+
+// DoP y DSD nativo no pasan por nada de esto: los mismos bytes con cualquier ajuste, y si el formato no sirve, no se abre.
+static void testUsbDsdUntouched() {
+    const size_t bytes = 4096 * 20;
+    std::vector<uint8_t> raw;
+    {
+        const int fd = makeDsf(bytes);
+        raw.resize((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+    }
+    const std::string dsf = tmpDir + "/uu.dsf";
+    writeFile(dsf, raw);
+    const std::vector<uint32_t> hi = {44100, 88200, 176400};
+    const FakeModel d24{"24 bits", {{16, 2, hi}, {24, 3, hi}}}, d2432{"24 en 4 bytes", {{24, 4, hi}}}, d32{"32 bits", {{32, 4, hi}}},
+        native{"con DSD nativo", {{16, 2, hi}, {24, 3, hi}, {32, 4, hi}, {32, 4, {88200}, true}}}, d16{"solo 16", {{16, 2, hi}}};
+    auto intact = [&](const CableRun& r, bool dop) {
+        size_t bad = r.samples.size() == (dop ? bytes : bytes / 2) ? 0 : 1;
+        for (size_t f = 0; !bad && f < r.samples.size() / 2; ++f)
+            for (int c = 0; c < 2; ++c) {
+                const uint32_t v = (uint32_t)r.samples[2 * f + c];
+                bad += dop ? v != ((uint32_t)(f % 2 ? 0xFA : 0x05) << 24 | dsdByte(c, 2 * f) << 16 | dsdByte(c, 2 * f + 1) << 8)
+                           : v != (uint32_t)(dsdByte(c, 4 * f) | dsdByte(c, 4 * f + 1) << 8 | dsdByte(c, 4 * f + 2) << 16 | (uint32_t)dsdByte(c, 4 * f + 3) << 24);
+            }
+        // Después de la música, el silencio de cada formato, con los marcadores en su turno.
+        for (size_t i = 0; !bad && i < r.tail.size(); ++i)
+            bad += (uint32_t)r.tail[i] != (dop ? (((r.samples.size() + i) / 2 % 2 ? 0xFAu : 0x05u) << 24 | 0x696900u) : 0x69696969u);
+        return bad == 0 && r.signals.size() == 1 && has(r.signals[0], "\"processing\":[]");
+    };
+    int runs = 0;
+    for (const bool reduce : {false, true})
+        for (const double volume : {1.0, 0.25})
+            for (const FakeModel* m : {&d24, &d2432, &d32, &native}) {
+                const CableRun r = playToDac(*m, {dsf}, {.reduce = reduce, .volume = volume, .eq = volume < 1});
+                if (!(r.error.empty() && r.rate == 176400 && r.bits == (m == &d32 ? 32 : 24) && r.subslot == (m == &d24 || m == &native ? 3 : 4) && intact(r, true)))
+                    { fprintf(stderr, "DoP en \"%s\" (ajuste %d, volumen %.2f): %d bits. %s\n", m->name, reduce, volume, r.bits, r.error.c_str()); failures++; }
+                ++runs;
+            }
+    for (const bool reduce : {false, true}) {
+        const CableRun r = playToDac(native, {dsf}, {.reduce = reduce, .mode = DsdMode::NativeMsbFirst, .volume = 0.25, .eq = true});
+        CHECK(r.error.empty() && r.rate == 88200 && r.subslot == 4 && intact(r, false));
+        // Un DAC sin sitio para DoP o sin DSD nativo: error, y ni un byte (playToDac lo comprueba).
+        CHECK(!playToDac(d16, {dsf}, {.reduce = reduce}).error.empty());
+        CHECK(!playToDac(d24, {dsf}, {.reduce = reduce, .mode = DsdMode::NativeMsbFirst}).error.empty());
+    }
+    // Con el alt forzado a mano: el que sirve suena igual, y el que cortaría los marcadores o las palabras no se abre.
+    const CableRun by32 = playToDac(native, {dsf}, {.alt = 3});
+    CHECK(by32.error.empty() && by32.bits == 32 && intact(by32, true));
+    CHECK(has(playToDac(native, {dsf}, {.alt = 1}).error, "DoP necesita 3 o 4"));
+    CHECK(has(playToDac(native, {dsf}, {.mode = DsdMode::NativeMsbFirst, .alt = 2}).error, "DSD nativo necesita 4"));
+    CHECK(playToDac(native, {dsf}, {.mode = DsdMode::NativeMsbFirst, .alt = 3}).error.empty());   // un DAC que no anuncia RAW_DATA
+    printf("  DoP y DSD nativo: marcadores, orden y silencio intactos en %d casos con volumen, ecualizador y el ajuste; un alt que no sirve no se abre\n", runs + 2);
+}
+
+// Un alt forzado a mano: el cable lleva lo de ese alt, y lo que no cabe se reduce con dither y se dice.
+static void testUsbForcedAlt() {
+    const auto r24 = refSignal(12000, 2, 24, 48000);
+    const std::string flac = makeFlac("ua_24", r24, 48000, 24);
+    const auto ref = scaled(r24, 24);
+    const CableRun as32 = playToDac(kAll, {flac}, {.alt = 1}), as16 = playToDac(kAll, {flac}, {.alt = 4});
+    CHECK(as32.error.empty() && as32.bits == 32 && cableError(as32.samples, ref, 32).same && statNum(as32.signals.front(), "sentBits") == 32);
+    CHECK(as16.error.empty() && as16.bits == 16 && dithered(cableError(as16.samples, ref, 16)) && has(as16.signals.front(), "\"processing\":[\"bits\"]"));
+    CHECK(!playToDac(kAll, {flac}, {.alt = 9}).error.empty());
+    // Un alt que no declara sus bits no se elige solo; a mano, cuentan los que caben en su muestra.
+    const FakeModel shy{"sin declarar", {{0, 3, kUsual}}};
+    CHECK(has(playToDac(shy, {flac}).error, "noPcm"));
+    CHECK(cableError(playToDac(shy, {flac}, {.alt = 1}).samples, ref, 24).same);
+    printf("  Alt forzado a mano: 24 → 32 sin tocar, 24 → 16 con dither y dicho\n");
+}
+
+// Cadenas: qué se une sin reabrir, y con qué bytes sale cada canción.
+static void testUsbChains() {
+    const int rate = 48000;
+    const size_t frames = 9000;
+    struct Song { std::string path; int bits; std::vector<double> ref; };   // ref vacío: se remuestrea
+    std::map<std::string, Song> songs;
+    const auto a16 = refSignal(frames, 2, 16, rate), a24 = refSignal(frames, 2, 24, rate);
+    songs["16"] = {makeFlac("uc_16", a16, rate, 16), 16, scaled(a16, 16)};
+    songs["24"] = {makeFlac("uc_24", a24, rate, 24), 24, scaled(a24, 24)};
+    auto w32 = a24;
+    for (auto& x : w32) x = (int32_t)((uint32_t)x << 8 | 0x5A);
+    writeFile(tmpDir + "/uc_32.wav", makeWav(w32, 2, rate, 32));
+    songs["32"] = {tmpDir + "/uc_32.wav", 32, scaled(w32, 32)};
+    std::vector<float> fl;
+    for (int32_t x : a24) fl.push_back((float)(x / 8388608.0 * 0.7));
+    writeFile(tmpDir + "/uc_f.wav", makeFloatWav(fl, 2, rate));
+    songs["float"] = {tmpDir + "/uc_f.wav", 32, floatsOf(tmpDir + "/uc_f.wav")};
+    writeFile(tmpDir + "/uc_src.wav", makeWav(refSignal(rate / 4, 2, 16, rate), 2, rate, 16));
+    CHECK(ffmpegConvert(tmpDir + "/uc_src.wav", tmpDir + "/uc.mp3", "-c:a libmp3lame -b:a 192k"));
+    songs["mp3"] = {tmpDir + "/uc.mp3", 32, floatsOf(tmpDir + "/uc.mp3")};
+    songs["44"] = {makeFlac("uc_44", refSignal(frames, 2, 16, 44100), 44100, 16), 16, {}};
+
+    const FakeModel all48{"16, 24 y 32 a 48", {{16, 2, {48000}}, {24, 3, {48000}}, {32, 4, {48000}}}}, only48{"24 a 48", {{24, 3, {48000}}}},
+        small48{"16 a 48", {{16, 2, {48000}}}};
+    // joins: 's' entra sin reabrir, 'n' no. Los bits del cable son los de la primera.
+    struct Chain { const FakeModel* dac; bool reduce; std::vector<const char*> songs; int bits; const char* joins; };
+    const Chain chains[] = {
+        {&all48, false, {"24", "mp3", "24", "16", "mp3"}, 24, "ssss"},      // el MP3 cabe en el cable de 24; los FLAC, intactos
+        {&all48, false, {"mp3", "24", "mp3", "16", "32"}, 32, "ssss"},
+        {&all48, false, {"44", "mp3", "44", "24", "mp3"}, 24, "ssss"},      // remuestreada y MP3, en los dos sentidos
+        {&all48, false, {"mp3", "44", "mp3"}, 32, "ss"},
+        {&all48, false, {"16", "mp3"}, 16, "n"}, {&all48, false, {"16", "24"}, 16, "n"}, {&all48, false, {"16", "44"}, 16, "n"},
+        {&all48, false, {"24", "32"}, 24, "n"}, {&all48, false, {"24", "float"}, 24, "n"},   // sin pérdida y el DAC ofrece más: se reabre
+        {&all48, true, {"16", "24"}, 16, "n"}, {&all48, true, {"24", "32"}, 24, "n"},         // el permiso no es para ahorrarse reabrir
+        {&only48, false, {"16", "24", "mp3", "float", "44", "16"}, 24, "sssss"},              // en 24 bits cabe todo, sin reabrir de más
+        {&only48, false, {"24", "32"}, 24, "n"}, {&only48, true, {"24", "32", "16"}, 24, "ss"},
+        {&small48, false, {"16", "mp3", "44", "16"}, 16, "sss"},
+        {&small48, false, {"16", "24"}, 16, "n"}, {&small48, false, {"mp3", "float"}, 16, "n"},   // ni encadenadas se reducen a escondidas
+        {&small48, true, {"16", "24", "16", "32", "float", "mp3"}, 16, "sssss"},
+    };
+    int joined = 0;
+    for (const Chain& c : chains) {
+        std::string what = c.dac->name;
+        std::vector<std::string> paths;
+        for (const char* s : c.songs) { paths.push_back(songs[s].path); what += std::string(" › ") + s; }
+        const CableRun r = playToDac(*c.dac, paths, {.reduce = c.reduce});
+        std::string joins;
+        for (const bool j : r.chained) joins += j ? 's' : 'n';
+        size_t at = 0;
+        bool ok = r.error.empty() && r.bits == c.bits && r.rate == (uint32_t)rate && joins == c.joins;
+        for (size_t i = 0; ok && i <= r.chained.size() && (i == 0 || r.chained[i - 1]); ++i) {
+            const Song& s = songs[c.songs[i]];
+            const bool converted = s.ref.empty(), fewer = converted ? c.bits < 32 : s.bits > c.bits;
+            const size_t n = converted ? (size_t)llround(frames * 48000.0 / 44100) * 2 : s.ref.size();
+            ok = r.samples.size() >= at + n;
+            if (!ok) break;
+            const CableError e = converted ? CableError{} : cableError({r.samples.begin() + at, r.samples.begin() + at + n}, s.ref, c.bits);
+            ok = (converted || (fewer ? dithered(e) : e.same)) && has(r.signals[i], "\"bits\"") == fewer && statNum(r.signals[i], "sentBits") == c.bits;
+            if (!ok) fprintf(stderr, "La %zu: máx %.3f, media %.3f, RMS %.3f LSB; %s\n", i + 1, e.worst, e.mean, e.rms, r.signals[i].c_str());
+            at += n;
+            joined += i > 0;
+        }
+        ok = ok && at == r.samples.size();   // ni una muestra de más entre canciones
+        if (!ok) { fprintf(stderr, "Cadena \"%s\", ajuste %d: %d bits, \"%s\" (tocaba \"%s\"), %zu muestras. %s\n", what.c_str(), c.reduce, r.bits, joins.c_str(), c.joins, r.samples.size(), r.error.c_str()); failures++; }
+    }
+    // Por Android no cambia lo que sale, pero un MP3 también se une a una remuestreada; tras una de 16 bits (se abre a 16) sigue sin caber.
+    const OutputCaps android{{48000}, false};
+    for (const auto& [first, fits] : std::vector<std::pair<const char*, bool>>{{"44", true}, {"24", true}, {"16", false}}) {
+        Engine e;
+        const int fd = open(songs[first].path.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, android, err));
+        const std::string next = e.setNext(decoderFor(songs["mp3"].path), 1);
+        CHECK(has(next, "\"gapless\":true") == fits);
+        // Sin pérdida en float: sola se abriría a 32, así que se reabre. Da igual si el MP3 ya se empezó a leer.
+        CHECK(has(e.setNext(decoderFor(songs["float"].path), 2), "\"gapless\":false"));
+    }
+    // Saltar a mano a otra canción sigue la misma regla.
+    {
+        Engine e;
+        const int fd = open(songs["16"].path.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err;
+        OutputCaps caps;
+        caps.dac = true;
+        caps.formats = {{48000, 16}, {48000, 24}};
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        for (const char* s : {"mp3", "24"}) { auto d = decoderFor(songs[s].path); CHECK(!e.jump(d, 1)); }
+        auto d = decoderFor(songs["16"].path);
+        CHECK(e.jump(d, 1));
+    }
+    printf("  Cadenas: %zu colas mezcladas, %d canciones unidas sin una muestra de más ni de menos y con sus bytes correctos\n", std::size(chains), joined);
+}
+
+// Con volumen o ecualizador, una canción a la que le faltan bits se redondea una sola vez, y sin ellos la siguiente vuelve a salir intacta.
+static void testUsbReducedWithVolume() {
+    const auto r24 = refSignal(24000, 2, 24, 48000);
+    const std::string flac = makeFlac("uv_24", r24, 48000, 24);
+    const CableRun r = playToDac(kOnly16, {flac}, {.reduce = true, .volume = 0.5});
+    CHECK(r.bits == 16 && dithered(cableError(r.samples, scaled(r24, 24), 16, 0.5)));
+    CHECK(r.signals.size() == 1 && has(r.signals[0], "\"processing\":[\"bits\",\"volume\"]"));
+    CHECK(statNum(r.stats, "clips") == 0);
+    printf("  Con volumen 0,5, 24 → 16 bits: un solo redondeo con dither\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -1697,6 +4087,30 @@ int main() {
     testReplayGain();
     testAnalyzer();
     testTranscode();
+    testInterruptedReads();
+    testDamagedButWhole();
+    testTruncatedFormats();
+    testTranscodeOnlyPublishesWhole();
+    testHeadroom();
+    testGainPerTrack();
+    testChangesWhilePlaying();
+    testHeardSignal();
+    testShapeChangesMidFile();
+    testDamageStaysNearTheVolume();
+    testPassingReadErrors();
+    testReadFailureMatrix();
+    testNobodyWaitsForRetries();
+    testOrdersDuringASlowSeek();
+    testInsistence();
+    testLyingDsdHeaders();
+    testSeekNearTheEnd();
+    testUsbFormatMatrix();
+    testUsbRateAndDepthTogether();
+    testUsbDitherSpectrum();
+    testUsbDsdUntouched();
+    testUsbForcedAlt();
+    testUsbChains();
+    testUsbReducedWithVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

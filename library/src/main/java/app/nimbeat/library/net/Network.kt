@@ -1,5 +1,6 @@
 package app.nimbeat.library.net
 
+import app.nimbeat.library.publish
 import app.nimbeat.library.tr
 
 import android.net.Uri
@@ -103,10 +104,11 @@ class Network internal constructor(
     }
 
     internal suspend fun downloadTo(s: SourceEntity, inst: InstanceEntity, target: File) = withContext(Dispatchers.IO) {
-        val tmp = File(target.path + ".part")
-        tmp.parentFile?.mkdirs()
-        tmp.outputStream().use { out -> retrying(s) { fs -> fs.stream(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
-        if (!tmp.renameTo(target)) throw IOException(tr("No se pudo guardar la descarga", "Couldn't save the download"))
+        // Un FTP que se corta parece un archivo que terminó: se compara con lo que mide ahora o, si no lo dice, al escanear.
+        publish(target, atLeast = if (s.kind == SourceKind.FTP) retrying(s) { it.size(inst.location) } ?: inst.size else 0) { tmp ->
+            // El temporal se abre en cada intento: si el primero se cortó, el segundo empieza de cero y no a continuación.
+            retrying(s) { fs -> tmp.outputStream().use { out -> fs.stream(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
+        }
     }
 
     /** Un archivo pequeño entero (la letra .lrc junto a la canción), o null. */

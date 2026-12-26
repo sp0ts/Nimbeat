@@ -35,7 +35,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | Una canción: arrastrar, quitar y tocar | `PlayingScreen.kt` | `QueueLine` | 844-891 |
 | Menú al mantener presionada | `PlayingScreen.kt` | `QueueMenu` | 895-914 |
 | Quitar y vaciar, con «Deshacer» | `PlayingScreen.kt` | `QueueActions` | 766-783 |
-| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 787-790, 793-798, 813, 807-810 |
+| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 823-826, 829-834, 849, 843-846 |
 
 ## Ruta de señal
 
@@ -50,7 +50,8 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | Nombres y explicación de cada etapa | `PlayingScreen.kt` | `stepName`, `stageTitle`, `stageExplanation` | 1259-1269, 1272-1280, 1106-1113 |
 | «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1047-1069 |
 | Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1148-1159, 1165-1182 |
-| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2133-2241, 113-131 |
+| → lo que dice el motor de la canción que se oye | `Player.kt` | `Signal`, `Evidence` | 205-221, 200 |
+| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2202-2322, 113-132 |
 
 ## Letras
 
@@ -77,7 +78,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 
 ## Antes de tocar
 
-- El motor nombra las etapas en español («Fuente», «Volumen», «Ecualizador») y la pantalla las reconoce por ese texto. Si cambias un nombre en `buildPath` o en el motor, cambia también `stepOf`, `stageTitle`, `stageExplanation` y `PROCESSING_STAGES`.
+- `buildPath` nombra las etapas en español («Fuente», «Volumen», «Ecualizador») y la pantalla las reconoce por ese texto. Si cambias un nombre ahí, cambia también `stepOf`, `stageTitle`, `stageExplanation` y `PROCESSING_STAGES`.
 - El verde solo se muestra si la app sabe que nada cambió: ante la duda, no se afirma (D-158).
 - `shownSteps` es la única agrupación de pasos: la usan la franja, la hoja de Sonido y la ruta.
 - **Cómo comprobarlo:** `SignalPathTextTest.kt`, `PathStepsTest.kt`, `CoverColorTest.kt`, `AppScreensTest.kt` y las capturas de `FidelityShotsTest.kt`. El sonido real solo se comprueba en tus teléfonos.

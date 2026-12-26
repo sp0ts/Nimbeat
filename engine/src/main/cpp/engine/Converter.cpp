@@ -33,12 +33,16 @@ std::string khz(uint32_t hz) {
 
 // ---------------------------------------------------------------- DSD → PCM (primera etapa)
 
-void DsdDecimator::init(uint32_t dsdRate, uint32_t channels) {
-    channels_ = std::clamp<uint32_t>(channels, 1, 2);
+uint32_t DsdDecimator::rateFor(uint32_t dsdRate) {
     const uint32_t bytesPerSec = dsdRate / 8;
     const uint32_t base = bytesPerSec % 44100 == 0 ? 352800 : bytesPerSec % 48000 == 0 ? 384000 : 352800;
-    bytesPerOut_ = std::max<uint32_t>(1, bytesPerSec / base);
-    outRate_ = bytesPerSec / bytesPerOut_;
+    return bytesPerSec / std::max<uint32_t>(1, bytesPerSec / base);
+}
+
+void DsdDecimator::init(uint32_t dsdRate, uint32_t channels) {
+    channels_ = std::clamp<uint32_t>(channels, 1, 2);
+    outRate_ = rateFor(dsdRate);
+    bytesPerOut_ = dsdRate / 8 / outRate_;
     tables_ = kTablesPerByte * bytesPerOut_;
     // Fase lineal: retardo de (L−1)/2 bits. Se descartan esas muestras al principio para que el PCM quede
     // alineado con el DSD (queda medio bit de diferencia: 0,2 µs en DSD64).
@@ -147,10 +151,11 @@ uint64_t Converter::pending() const {
     return expected > outFrames_ ? expected - outFrames_ : 0;
 }
 
-std::string Converter::describe() const {
+std::string Converter::describe(const Signature& sig) {
     std::string s;
-    if (sig_.dsd) s = "DSD" + std::to_string(sig_.inRate / 44100) + " → PCM " + khz(midRate_) + " (FIR propio)";
-    if (soxr_) s += (s.empty() ? "" : " → ") + std::string("soxr muy alta calidad ") + khz(midRate_) + " → " + khz(sig_.outRate);
+    const uint32_t mid = sig.dsd ? DsdDecimator::rateFor(sig.inRate) : sig.inRate;
+    if (sig.dsd) s = "DSD" + std::to_string(sig.inRate / 44100) + " → PCM " + khz(mid) + " (FIR propio)";
+    if (mid != sig.outRate) s += (s.empty() ? "" : " → ") + std::string("soxr muy alta calidad ") + khz(mid) + " → " + khz(sig.outRate);
     return s;
 }
 
@@ -159,7 +164,7 @@ void Converter::appendInt(const double* in, size_t frames, std::vector<int32_t>&
     outFrames_ += frames;
     out.resize(base + frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) {
-        const double s = std::nearbyint(in[i] * 2147483648.0);
+        const double s = std::nearbyint(in[i] * scale_);
         out[base + i] = s >= 2147483647.0 ? INT32_MAX : s <= -2147483648.0 ? INT32_MIN : (int32_t)s;
     }
 }
@@ -185,6 +190,12 @@ void Converter::pushPcm(const int32_t* in, size_t frames, std::vector<int32_t>& 
     inUnits_ += frames;
     in_.resize(frames * 2);
     for (size_t i = 0; i < frames * 2; ++i) in_[i] = in[i] / 2147483648.0;
+    resample(in_.data(), frames, out);
+}
+
+void Converter::pushFloat(const float* in, size_t frames, std::vector<int32_t>& out) {
+    inUnits_ += frames;
+    in_.assign(in, in + frames * 2);
     resample(in_.data(), frames, out);
 }
 

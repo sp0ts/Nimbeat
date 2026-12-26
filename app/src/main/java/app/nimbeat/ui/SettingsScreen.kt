@@ -132,6 +132,7 @@ internal fun settingsIndex(): List<SettingsEntry> {
         SettingsEntry(str(R.string.idx_output_mode), sound, "exclusivo compartido sistema automatico usb dac bit perfect exclusive shared system automatic", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.volume), sound, "volumen dac software exclusivo volume software exclusive", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_dsd_dop), sound, "dsd dop nativo native", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.dac_reduce_bits), sound, "dac exclusivo profundidad dither 16 24 bit exclusive depth", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_dac_settings), sound, "perfil perfiles dispositivo dac olvidar profile profiles device forget", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_rename_output), sound, "renombrar nombre salida altavoz audifonos rename name output speaker headphones", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.out_bt_codec), sound, "ldac aptx aac sbc audifonos inalambricos wireless headphones codec", SettingsPage.Outputs()),

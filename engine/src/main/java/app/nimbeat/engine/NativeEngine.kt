@@ -20,16 +20,30 @@ class NativeEngine : AutoCloseable {
     fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String = nativeReplaceNext(handle, fd, trackId, ifDecoding)
     /** Tras terminar en un cambio de formato: la siguiente pasa a ser la actual. Después: prepare + salida. */
     fun advance(): String = nativeAdvance(handle)
-    /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless"); si no, "restart". */
+    /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless", con "signal": ver [prepare]); si no, "restart". */
     fun jump(fd: Int, trackId: Int): String = nativeJump(handle, fd, trackId)
+    /**
+     * false: esa pista ya no se puede mover y hay que abrirla de nuevo. Sonando no espera a que se encuentre el punto, y manda el último
+     * salto: hasta que se oye, [stats] ya da la posición pedida. Antes de [prepare] sí lee el archivo.
+     */
     fun seek(trackId: Int, seconds: Double): Boolean = nativeSeek(handle, trackId, seconds)
     fun setPaused(paused: Boolean) = nativeSetPaused(handle, paused)
     /**
      * Arranca el decodificador para la salida que se va a abrir. [rates]: frecuencias que acepta (vacío = cualquiera;
-     * si la del archivo no está, el motor remuestrea con soxr). [dsdToPcm]: el DSD se convierte a PCM.
+     * si la del archivo no está, el motor remuestrea con soxr). [dsdToPcm]: el DSD se convierte a PCM. El JSON trae el
+     * formato de cable y "signal": qué le hace el motor a esta pista (frecuencias, bits, conversión, ganancia y motivos;
+     * los campos están en `Engine::signalJson`). [stats] trae lo mismo, en "heard", de la pista que se oye (D-291).
      */
     fun prepare(dsdMode: DsdMode, rates: IntArray = IntArray(0), dsdToPcm: Boolean = false): String =
         nativePrepare(handle, dsdMode.code, rates, dsdToPcm)
+    /**
+     * Lo mismo para el DAC de [usbAttach], antes de [usbStart] (D-292): elige frecuencia y bits juntos entre los formatos que
+     * ofrece. Una pista sin pérdida que no cabe solo pierde bits, con dither, si [reduceBits]; si no, el JSON trae "error" y
+     * por qué, con datos ("reason", "needBits", "hereBits", "offers": ver `Engine::refusalJson`). [altOverride]: el mismo que se
+     * le dará a [usbStart].
+     */
+    fun prepareUsb(dsdMode: DsdMode, dsdToPcm: Boolean = false, reduceBits: Boolean = false, altOverride: Int = -1): String =
+        nativePrepareUsb(handle, dsdMode.code, dsdToPcm, reduceBits, altOverride)
     /** Volumen por software, ganancia lineal 0..1 (1 = sin tocar la señal). */
     fun setVolume(gain: Double) = nativeSetVolume(handle, gain)
     /** Ecualizador, crossfeed y balance: [eqOn, preampDb, balance, crossfeed, bandas, (tipo, Hz, dB, Q)…]. */
@@ -85,6 +99,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeSeek(h: Long, trackId: Int, seconds: Double): Boolean
         @JvmStatic external fun nativeSetPaused(h: Long, paused: Boolean)
         @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int, rates: IntArray, dsdToPcm: Boolean): String
+        @JvmStatic external fun nativePrepareUsb(h: Long, dsdMode: Int, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int): String
         @JvmStatic external fun nativeSetVolume(h: Long, gain: Double)
         @JvmStatic external fun nativeSetDsp(h: Long, config: DoubleArray)
         @JvmStatic external fun nativeSetReplayGain(h: Long, mode: Int, untaggedDb: Double, preventClip: Boolean)

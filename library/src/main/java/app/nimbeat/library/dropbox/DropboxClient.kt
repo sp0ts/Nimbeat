@@ -2,6 +2,7 @@
 // Cambios de Nimbeat: org.json en vez de Gson, descarga completa a archivo y prioridad de la reproducción.
 package app.nimbeat.library.dropbox
 
+import app.nimbeat.library.publish
 import app.nimbeat.library.tr
 
 import kotlinx.coroutines.Dispatchers
@@ -197,23 +198,14 @@ class DropboxClient(
     suspend fun downloadTo(pathOrId: String, target: File, priority: Boolean = true) {
         if (priority) playbackDownloads.incrementAndGet()
         try {
-            val tmp = File(target.path + ".part")
-            call("files/download", contentHost, { b ->
-                b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId))).post(EMPTY)
-            }) { resp ->
-                val body = resp.body ?: throw IOException(tr("Dropbox respondió sin contenido", "Dropbox sent an empty answer"))
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(1 shl 16)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                        }
-                    }
+            publish(target) { tmp ->
+                call("files/download", contentHost, { b ->
+                    b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId))).post(EMPTY)
+                }) { resp ->
+                    val body = resp.body ?: throw IOException(tr("Dropbox respondió sin contenido", "Dropbox sent an empty answer"))
+                    body.byteStream().use { input -> tmp.outputStream().use { out -> input.copyTo(out, 1 shl 16) } }
                 }
             }
-            if (!tmp.renameTo(target)) { tmp.delete(); throw IOException(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}")) }
         } finally {
             if (priority) playbackDownloads.decrementAndGet()
         }

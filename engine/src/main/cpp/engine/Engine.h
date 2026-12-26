@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -23,7 +24,7 @@ size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst
 
 // Formato de cable que necesita un archivo con el modo DSD dado y lo que acepta la salida
 // (canales: siempre 2, el mono se duplica). Si la salida no admite la frecuencia, el motor remuestrea (D-15);
-// con caps.dsdToPcm, el DSD se convierte a PCM (D-30).
+// con caps.dsdToPcm, el DSD se convierte a PCM (D-30). Con un DAC (caps.dac) elige frecuencia y bits juntos (D-292).
 WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps = {});
 
 // Un hilo decodifica y llena la cola; la salida consume a su ritmo y es el reloj (D-11).
@@ -44,6 +45,10 @@ public:
     bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
     bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }
     void stop();
+    // Alguien espera al motor (detener, otra canción): si está insistiendo con una lectura que falla, que lo deje (D-289).
+    // Lo borra stop(). hurry() es esa señal, para abrir con ella los decodificadores que se le entregan.
+    void hurryUp() { hurry_ = true; }
+    const std::atomic<bool>* hurry() const { return &hurry_; }
 
     // Pista siguiente, ya abierta. JSON con su formato y "gapless" (si se encadenará sin pausa).
     // Con ifDecoding >= 0 solo se cambia si el decodificador sigue en esa pista (la siguiente no se empezó a
@@ -54,7 +59,8 @@ public:
     std::string advance();
     // Cambia de pista sin cerrar la salida si el formato cabe. false: la app debe reabrir todo.
     bool jump(std::unique_ptr<Decoder>& dec, int trackId);
-    // Posición dentro de una pista que esté sonando o en la cola. false: no se puede (la app reabre).
+    // Posición dentro de una pista que esté sonando o en la cola. false: no se puede (la app reabre). Sonando no espera al
+    // archivo: lo hace el hilo decodificador, y si llega otra orden antes de que termine, manda la nueva.
     bool seek(int trackId, double seconds);
     // En pausa la salida recibe el silencio de su formato. Pedida antes de prepare(), la salida arranca callada (D-288):
     // se decide el volumen y, al quitarla, la música empieza ya con él, sin rampa.
@@ -62,17 +68,27 @@ public:
     bool paused() const { return paused_.load(); }
     // Volumen por software (D-26), ganancia lineal 0..1. Con 1 no se toca la señal (bit-perfect); por debajo se
     // calcula en 64 bits con dither TPDF al nivel de bits de la salida. Los cambios entran con una rampa de 10 ms.
+    // ReplayGain, ecualizador, volumen y fundidos se calculan juntos y se redondean una sola vez, al final (D-290).
     void setVolume(double gain);
     double volume() const { return volTarget_.load(); }
     // Ecualizador, crossfeed y balance (D-126): entran al instante, con fundido. Solo afectan al PCM.
     void setDsp(const DspConfig& c) { dsp_.set(c); }
     // ReplayGain (D-126): 0 apagado, 1 pista, 2 álbum. untaggedDb: ganancia para archivos sin etiquetas.
-    // preventClip: no subir más de lo que permite el pico. Se aplica al decodificar (entra en ~1 s, lo que hay en la cola).
+    // preventClip: no subir más de lo que permite el pico. Cada pista lleva la suya desde su primera muestra (D-290);
+    // un cambio de ajustes entra al momento, con la misma rampa que el volumen.
     void setReplayGain(int mode, double untaggedDb, bool preventClip);
-    // Bits que realmente llegan al DAC (para el dither). Lo fija la salida al arrancar.
-    void setOutputBits(uint32_t bits) { outBits_ = bits; }
-    // Descripción de la conversión activa ("" si no hay).
+    // Lo fija la salida al arrancar. bits: donde se redondea lo procesado, con dither. cable: los bits del formato abierto en
+    // el DAC; a una pista con más precisión se le quitan ahí, también con dither, aunque no haya nada que procesar (D-292).
+    // 0: la salida no es un DAC negociado, y lo que no se procesa pasa tal cual.
+    void setOutputBits(uint32_t bits, uint32_t cable = 0) { outBits_ = bits; cable_ = cable; }
+    // Descripción de la conversión de la pista que se decodifica ("" si no hay). La de la que se oye: "heard" en statsJson.
     std::string conversion() const;
+    // Qué le pasa a una pista en el cable abierto (D-291), con datos y no con textos:
+    // {"dsd", "sourceRate", "sourceBits", "sentRate", "sentBits", "carrier":"pcm"|"dop"|"dsd", "conversion":"none"|"resample"|"dsd",
+    //  "conversionText", "gainDb", "processing":["conversion","bits","replayGain","equalizer","crossfeed","balance","volume"]}.
+    // "bits": no caben todos en el formato del DAC y se cuantiza con dither (D-292).
+    // "processing" son los motivos por los que las muestras salen distintas; vacío: salen tal cual.
+    std::string signalJson(const SourceFormat& s) const;
 
     const SourceFormat& source() const { return src_; }
     const WireFormat& wire() const { return wire_; }
@@ -85,32 +101,65 @@ public:
 
     // true cuando el decodificador terminó y la salida consumió todo (o terminó en un cambio de formato).
     bool finished() const;
-    // latencyFrames: lo que la salida tiene pedido pero aún no suena (para calcular la posición audible).
+    // latencyFrames: lo que la salida tiene pedido pero aún no suena (para calcular la posición audible). Tras un salto,
+    // la posición es la pedida hasta que se oiga, y "trackId", "decoderTrack" y "hasNext" cuentan con que ya se cumplió.
     std::string statsJson(int64_t latencyFrames = 0) const;
     std::string analysisJson(int trackId) const;   // D-140: el análisis de esa pista, o "" si todavía no hay
 
     static std::string formatJson(const SourceFormat& s);
+    // Por qué un DAC no puede recibir esta pista (wireFor dio `refused`), con datos: {"error", "reason":"bits"|"noPcm", "rate",
+    // "needBits", "hereBits": lo más que ofrece a esa frecuencia, "offers":[{"bits","maxRate"}]}.
+    static std::string refusalJson(const SourceFormat& s, const OutputCaps& caps);
 
 private:
     enum EndState : int { kProducing = 0, kEof = 1, kEnded = 2 };
     enum PauseState { kPlaying, kFadingOut, kPaused };
-    struct Segment { uint64_t start; int trackId; uint64_t offset; uint64_t total; };   // en frames de cable
+    // Cómo están las muestras de un segmento en la cola, que es siempre de int32: palabras de cable, los bits de un
+    // float32 (decodificadores en float) o palabras divididas por Converter::kHeadroom (convertidas).
+    enum class Samples : uint8_t { Wire, Float, Headroom };
+    // Un tramo de la cola: una pista, o lo que sigue a un salto. Lo crea el decodificador antes de escribir su primera
+    // muestra; el consumidor lo recorre por `next` sin candado y solo le cambia `clips`.
+    struct Segment {
+        uint64_t start = 0; int trackId = 0; uint64_t offset = 0; uint64_t total = 0;   // en frames de cable
+        SourceFormat source;
+        Samples samples = Samples::Wire;
+        uint32_t bits = 0;                       // precisión de sus muestras en la cola
+        bool seek = false;                       // sigue la misma pista en otro punto: conserva su cuenta de recortes
+        std::atomic<uint64_t> clips{0};          // muestras recortadas de esta pista
+        std::atomic<Segment*> next{nullptr};
+        Cut cut = Cut::None;      // la lectura se cortó (D-289): por qué, y en qué punto de la cola deja de sonar
+        std::string failure;
+        uint64_t failedAt = 0;
+    };
     struct Command { enum Type { None, Seek, Jump } type = None; int trackId = 0; double seconds = 0; std::unique_ptr<Decoder> dec; };
+    // A dónde manda la última orden (saltar, otra canción). Cumplirla puede tardar, porque hay que leer el archivo, y mientras
+    // tanto suena lo que quedaba en la cola: desde que se acepta hasta que se oye, la posición que se informa es esta.
+    struct Goal { int trackId = 0; bool seek = false; uint64_t offset = 0, total = 0, from = 0; };   // en frames de cable; from: dónde empieza en la cola
+    static constexpr uint64_t kPending = ~0ull;   // Goal::from hasta que el decodificador la cumple
 
     void decodeLoop();
     size_t decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof);
     bool fits(const SourceFormat& s) const;
     bool chainNext();                       // con mu_ tomado
+    void markFailure(Decoder& d);           // con mu_ tomado: si d no terminó sino que se cortó, queda en su segmento
     void handleCommand();
-    void startSegment(uint64_t offset, uint64_t delay = 0);     // con mu_ tomado
+    bool order(Command::Type type, int trackId, const SourceFormat& s, uint64_t offset);   // con mu_ tomado. false: la pista ya terminó
+    bool pending() const { return goal_.from == kPending; }                                // con mu_ tomado
+    int aim() const { return pending() ? goal_.trackId : curId_; }                         // con mu_ tomado: dónde está, o va a estar, el decodificador
+    void startSegment(uint64_t offset, uint64_t delay = 0, bool seek = false);     // con mu_ tomado
+    const Segment* segmentAt(int64_t frame) const;              // con mu_ tomado: el que contiene ese frame de la cola
     void flushRing();
     bool needsConversion(const SourceFormat& s) const;
+    uint32_t precision(const SourceFormat& s) const;    // bits que ocupan de verdad sus muestras en la cola
     bool sameConversion(const SourceFormat& s) const;   // la pista s usaría el conversor actual tal cual
     bool setupConverter(const SourceFormat& s);         // deja el conversor listo y limpio para la pista s
     bool writeOut(const std::vector<int32_t>& v);       // false si un comando interrumpió la escritura
     void endOfTrack();
-    void applyVolume(int32_t* out, size_t frames);
-    void applyGain(const SourceFormat* s, std::vector<int32_t>& v);   // nullptr: la ganancia ya calculada   // ReplayGain, en el decodificador
+    // Consumidor
+    Segment* enter(uint64_t frame, uint64_t& end);              // el segmento de ese frame, y dónde empieza el siguiente
+    void process(int32_t* out, size_t frames, uint64_t at);
+    std::string describe(const SourceFormat& s) const;          // la conversión que necesita esa pista ("" si ninguna)
+    double replayGain(const SourceFormat& s) const;             // ganancia lineal de esa pista con los ajustes de ahora
     uint64_t wireFrames(const SourceFormat& s, uint64_t srcUnits) const;
     uint64_t sourceUnits(const SourceFormat& s, double seconds) const;
     int32_t applyDop(int32_t v);
@@ -123,24 +172,30 @@ private:
     OutputCaps caps_;
     std::unique_ptr<Converter> conv_;      // del hilo decodificador
     bool eofWait_ = false;                 // del hilo decodificador: fin de pista convertida, esperando la siguiente
-    mutable std::mutex descMu_;
-    std::string convDesc_;
+    bool rewind_ = false;                  // del hilo decodificador: cur_ ya se había empezado a leer, y suena desde el principio
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo
 
-    mutable std::mutex mu_;                // protege next_, cmd_ y segments_
+    // Protege next_, cmd_, goal_ y segments_, y los cambios de cur_ y prev_. Nadie lee un archivo con él tomado: sin red serían
+    // muchos segundos, y lo piden saltar, los informes y la salida al terminar.
+    mutable std::mutex mu_;
     std::unique_ptr<Decoder> next_;
     mutable std::mutex anMu_;              // protege analyses_
     std::map<int, std::string> analyses_;  // D-140: por pista (trackId), cuando el análisis terminó
     void analyze(Decoder& d, const int32_t* pcm, size_t frames);   // del hilo decodificador
     int nextId_ = -1;
+    bool rewindNext_ = false;              // next_ ya se había empezado a leer (ver rewind_)
+    bool nextIsNew_ = false;               // next_ se cambió con una orden pendiente: es la que sigue a su destino
     Command cmd_;
-    std::vector<Segment> segments_;
+    Goal goal_;
+    std::list<Segment> segments_;
+    std::atomic<Segment*> heard_{nullptr};   // por dónde va el consumidor: los anteriores ya no los mira
 
     std::unique_ptr<RingBuffer<int32_t>> ring_;
     std::thread thread_;
     std::atomic<bool> running_{false};
+    std::atomic<bool> hurry_{false};       // también con una orden en cmd_ esperando al decodificador
     mutable std::atomic<int> endState_{kProducing};
-    std::atomic<int> decoderTrack_{0}, prevTrack_{-1};
+    std::atomic<int> decoderTrack_{0};
     std::atomic<bool> flushPending_{false};
     std::atomic<size_t> flushUpTo_{0};
     std::atomic<bool> paused_{false};
@@ -151,23 +206,22 @@ private:
     uint8_t dopMarker_ = 0x05;
     std::vector<int32_t> scratch_;
     std::atomic<double> volTarget_{1.0};
-    std::atomic<uint32_t> outBits_{24};
+    std::atomic<uint32_t> outBits_{24}, cable_{0};
     double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
     uint32_t gainLeft_ = 0;
     uint64_t rng_ = 0x9E3779B97F4A7C15ull;
-    Dsp dsp_;
-    std::vector<double> dbuf_;
-    std::atomic<uint64_t> clips_{0};
+    mutable Dsp dsp_;
+    std::vector<double> dbuf_;                // un bloque de Dsp::kBlock, reservado en prepare()
+    std::atomic<uint64_t> clips_{0};          // desde que se abrió la salida
 
-    // ReplayGain
+    // ReplayGain: los ajustes. La ganancia sale de las etiquetas del segmento.
     std::atomic<int> rgMode_{0};
     std::atomic<double> rgUntagged_{0};
     std::atomic<bool> rgClip_{true};
     std::atomic<uint64_t> rgVersion_{0};
-    std::atomic<double> rgAppliedDb_{0};
-    SourceFormat rgKey_;                    // del hilo decodificador
-    uint64_t rgSeen_ = ~0ull;
-    double rgGain_ = 1;
+    uint64_t rgSeen_ = ~0ull;                 // del consumidor
+    double rg_ = 1, rgGoal_ = 1, rgInc_ = 0;
+    uint32_t rgLeft_ = 0;
 
     std::atomic<uint64_t> framesReal_{0};
     std::atomic<uint64_t> framesSilence_{0};

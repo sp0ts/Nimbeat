@@ -14,46 +14,48 @@
 | Qué pasa al tocarla | `Outputs.kt` | `playOn` | 266-280 |
 | Hoja de opciones de una salida | `Outputs.kt` | `OutputSheet`, `RenameField` | 317-379, 383-405 |
 | Resumen del ecualizador y del DAC | `Outputs.kt` | `equalizerNow`, `dacSummary` | 245-248, 251-263 |
-| Interruptor de crossfeed | `Outputs.kt` | `OutputsPage` › `R.string.crossfeed`, `CROSSFEED_ON` | 215, 782 |
+| Interruptor de crossfeed | `Outputs.kt` | `OutputsPage` › `R.string.crossfeed`, `CROSSFEED_ON` | 215, 790 |
 | Interruptor de DSD nativo | `Outputs.kt` | `OutputsPage` › `R.string.sound_dsd_native` | 219 |
-| Búsqueda de equipos en la red | `Outputs.kt` | `NetworkLine`, `remoteList` | 606-618, 598-602 |
-| Explicación de cada tipo de salida | `Outputs.kt` | `explainLocal`, `explainOutput` | 729-734, 997-1002 |
+| Búsqueda de equipos en la red | `Outputs.kt` | `NetworkLine`, `remoteList` | 614-626, 606-610 |
+| Explicación de cada tipo de salida | `Outputs.kt` | `explainLocal`, `explainOutput` | 737-742, 1005-1010 |
 
 ## Página del DAC USB
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La página | `Outputs.kt` | `DacPage` | 427-532 |
-| Cómo está ahora | `Outputs.kt` | `DacState` | 536-557 |
+| La página | `Outputs.kt` | `DacPage` | 427-540 |
+| Cómo está ahora | `Outputs.kt` | `DacState` | 544-565 |
 | Modo (automático, exclusivo, compartido, sistema) | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_mode))` | 457 |
-| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1179-1199, 1604-1610 |
-| Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 573-581 |
-| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1239-1252, 1324-1342, 1257-1276 |
+| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1216-1236, 1648-1654 |
+| Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 581-589 |
+| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1282-1295, 1367-1385, 1300-1319 |
 | DSD | `Outputs.kt` | `DacPage` › `Player.DsdPref.AUTO` | 501 |
-| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1210-1213, 1797-1805 |
-| Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 510 |
-| → qué hace | `Player.kt` | `selectClock` | 1221-1236 |
-| Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 585-595 |
+| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1247-1250, 1843-1851 |
+| Reducir bits si el DAC no llega (D-292) | `Outputs.kt` | `DacPage` › `R.string.dac_reduce_bits` | 511 |
+| → qué hace, y el aviso cuando no suena | `Player.kt` | `changeReduceBits`, `refusal` | 1253-1256, 1824-1832 |
+| Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 518 |
+| → qué hace | `Player.kt` | `selectClock` | 1264-1279 |
+| Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 593-603 |
 | Ajustes de un DAC desconectado | `Outputs.kt` | `StoredDac` | 409-419 |
 
 ## Bluetooth y Quad DAC
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Hoja del códec Bluetooth | `Outputs.kt` | `BtCodecSheet` | 622-694 |
+| Hoja del códec Bluetooth | `Outputs.kt` | `BtCodecSheet` | 630-702 |
 | → leer y cambiar el códec | `BtCodecs.kt` | `BtCodecs` | 45-275 |
-| Hoja del Quad DAC de LG | `Outputs.kt` | `QuadDacSheet`, `quadNow` | 719-727, 710-715 |
-| → qué hace | `Player.kt` | `changeQuadDirect` | 1202-1208 |
+| Hoja del Quad DAC de LG | `Outputs.kt` | `QuadDacSheet`, `quadNow` | 727-735, 718-723 |
+| → qué hace | `Player.kt` | `changeQuadDirect` | 1239-1245 |
 
 ## Hoja «Sonido»
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La hoja | `Outputs.kt` | `SoundSheet` | 744-779 |
-| Aviso del nivel y su botón | `Outputs.kt` | `SoundLevel`, `switchTo` | 806-826, 829-838 |
-| Lista de salidas | `Outputs.kt` | `SoundOutputs`, `SoundOutput` | 864-889, 892-905 |
-| Volumen | `Outputs.kt` | `SoundVolume`, `VolumeRow` | 929-945, 957-962 |
-| Deslizador | `Outputs.kt` | `RangeSlider` | 967-995 |
+| La hoja | `Outputs.kt` | `SoundSheet` | 752-787 |
+| Aviso del nivel y su botón | `Outputs.kt` | `SoundLevel`, `switchTo` | 814-834, 837-846 |
+| Lista de salidas | `Outputs.kt` | `SoundOutputs`, `SoundOutput` | 872-897, 900-913 |
+| Volumen | `Outputs.kt` | `SoundVolume`, `VolumeRow` | 937-953, 965-970 |
+| Deslizador | `Outputs.kt` | `RangeSlider` | 975-1003 |
 
 ## Ecualizador
 
@@ -70,8 +72,8 @@
 | Bandas de cada tipo y presets incluidos | `Eq.kt` | `Eq.Kind`, `Eq.BUILT_IN` | 41-50, 72-79 |
 | Leer un archivo de AutoEQ o Equalizer APO | `Eq.kt` | `Eq.parse` | 201-259 |
 | Preamplificación automática | `Eq.kt` | `Eq.autoPreamp` | 169-172 |
-| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2618-2627, 2635-2641, 2644-2649, 2651-2654 |
-| El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-83 |
+| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2699-2708, 2716-2722, 2725-2730, 2732-2735 |
+| El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-84 |
 
 ## Antes de tocar
 

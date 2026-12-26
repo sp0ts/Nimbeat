@@ -3,6 +3,7 @@
 #include "engine/Analyzer.h"
 #include <chrono>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include "core/Json.h"
@@ -17,24 +18,69 @@ constexpr int32_t kDopSilence = 0x00696900;   // el marcador lo pone pull()
 constexpr size_t kChunk = 2048;               // frames por vuelta del decodificador
 constexpr size_t kDsdPcmChunk = 4096;         // bytes por canal por vuelta en DSD → PCM
 constexpr uint32_t kConvertedBits = 24;       // resolución que se declara tras remuestrear o convertir DSD
+constexpr uint32_t kFloatBits = 24;           // precisión de un float32: con 24 bits en el DAC no se pierde nada que se oiga
+
+// Cuántos bits necesita una pista en el DAC (D-292). exact: con esos sale tal cual. enough: con esos basta y no hace falta
+// permiso. strict: por debajo de enough no se baja sin permiso, porque es sin pérdida y sale sin convertir.
+struct Depth { uint32_t exact, enough; bool strict; };
+Depth depthOf(const SourceFormat& s, bool converted) {
+    if (converted) return {kConvertedBits, kConvertedBits, false};
+    if (s.floatSource) return {32, kFloatBits, s.lossless};
+    return {s.bitsPerSample, s.lossless ? s.bitsPerSample : std::min(s.bitsPerSample, kFloatBits), s.lossless};
+}
+
+// Los bits del DAC para esa pista a esa frecuencia: los justos si los hay; si no, los más que ofrezca. 0: no se puede.
+uint32_t bitsAt(const OutputCaps& caps, uint32_t rate, const Depth& d) {
+    uint32_t exact = 0, most = 0;
+    for (const PcmFormat& f : caps.formats) {
+        if (f.rate != rate) continue;
+        most = std::max(most, f.bits);
+        if (f.bits >= d.exact && (exact == 0 || f.bits < exact)) exact = f.bits;
+    }
+    if (exact) return exact;
+    return most >= d.enough || !d.strict || caps.reduceBits ? most : 0;
+}
+
+// A qué frecuencia se convierte: si el DAC ofrece alguna con 24 bits o más, entre esas; si no, entre todas.
+uint32_t convertedRate(uint32_t rate, const OutputCaps& caps) {
+    if (!caps.dac) return pickRate(rate, caps.rates);
+    std::vector<uint32_t> good, all;
+    for (const PcmFormat& f : caps.formats) {
+        all.push_back(f.rate);
+        if (f.bits >= kConvertedBits) good.push_back(f.rate);
+    }
+    return pickRate(rate, good.empty() ? all : good);
+}
+
+// Con un DAC: los bits que recibe, a la frecuencia ya elegida.
+void negotiateBits(WireFormat& w, const SourceFormat& s, const OutputCaps& caps) {
+    const Depth d = depthOf(s, w.resampled || w.dsdToPcm);
+    w.cableBits = bitsAt(caps, w.sampleRate, d);
+    w.validBits = std::min(d.exact, w.cableBits);
+    w.refused = w.cableBits == 0;
+}
 }
 
 WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps) {
     WireFormat w;
     w.channels = 2;   // el mono se duplica a los dos canales
     if (s.kind == StreamKind::Pcm) {
-        w.sampleRate = pickRate(s.sampleRate, caps.rates);
+        // Convertir la frecuencia solo si el DAC no la ofrece con ningunos bits (D-15): si la ofrece con menos, manda depthOf.
+        const bool offered = std::any_of(caps.formats.begin(), caps.formats.end(), [&](const PcmFormat& f) { return f.rate == s.sampleRate; });
+        w.sampleRate = offered ? s.sampleRate : convertedRate(s.sampleRate, caps);
         w.validBits = s.bitsPerSample;
         if (w.sampleRate != s.sampleRate) {
             w.resampled = true;
             w.sourceRate = s.sampleRate;
             w.validBits = kConvertedBits;
         }
+        if (caps.dac) negotiateBits(w, s, caps);
     } else if (caps.dsdToPcm) {
-        w.sampleRate = pickRate(pcmRateForDsd(s.sampleRate), caps.rates);
+        w.sampleRate = convertedRate(pcmRateForDsd(s.sampleRate), caps);
         w.validBits = kConvertedBits;
         w.dsdToPcm = true;
         w.sourceRate = s.sampleRate;
+        if (caps.dac) negotiateBits(w, s, caps);
     } else if (mode == DsdMode::DoP) {
         w.sampleRate = s.sampleRate / 16;   // 16 bits DSD por muestra de 24 bit
         w.validBits = 24;
@@ -67,6 +113,23 @@ std::string Engine::formatJson(const SourceFormat& s) {
     return j.text();
 }
 
+std::string Engine::refusalJson(const SourceFormat& s, const OutputCaps& caps) {
+    const uint32_t need = depthOf(s, false).enough;
+    uint32_t here = 0;
+    std::map<uint32_t, uint32_t> top;   // bits → la frecuencia más alta con esos bits
+    for (const PcmFormat& f : caps.formats) {
+        if (f.rate == s.sampleRate) here = std::max(here, f.bits);
+        top[f.bits] = std::max(top[f.bits], f.rate);
+    }
+    Json j;
+    j.begin().str("error", top.empty() ? "El DAC no anuncia una salida PCM estéreo" : "El DAC no ofrece " + std::to_string(need) + " bits a " +
+        std::to_string(s.sampleRate) + " Hz: llega a " + std::to_string(here)).str("reason", top.empty() ? "noPcm" : "bits")
+        .num("rate", s.sampleRate).num("needBits", need).num("hereBits", here).beginArray("offers");
+    for (auto [bits, rate] : top) j.beginItem().num("bits", bits).num("maxRate", rate).end();
+    j.endArray().end();
+    return j.text();
+}
+
 void Engine::analyze(Decoder& d, const int32_t* pcm, size_t frames) {
     if (!d.analyzer) d.analyzer = std::make_unique<Analyzer>(d.format());
     Analyzer& a = *d.analyzer;
@@ -92,7 +155,7 @@ std::string Engine::openFile(int fd, int trackId) {
         analyses_.clear();
     }
     std::string err;
-    cur_ = openDecoder(fd, err);
+    cur_ = openDecoder(fd, err, &hurry_);
     prev_.reset();
     prevId_ = -1;
     {
@@ -110,7 +173,7 @@ std::string Engine::openFile(int fd, int trackId) {
     }
     curId_ = trackId;
     decoderTrack_ = trackId;
-    prevTrack_ = -1;
+    rewind_ = false;
     startOffset_ = 0;
     src_ = cur_->format();
     return formatJson(src_);
@@ -123,10 +186,12 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
         error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
         return false;
     }
+    if (wireFor(src_, mode, caps).refused) { error = "El DAC no ofrece un formato para esta pista"; return false; }
     dsp_.reset();   // salida nueva: filtros limpios (el consumidor está detenido)
     dsdMode_ = mode;
     caps_ = caps;
     wire_ = wireFor(src_, mode, caps);
+    cable_ = wire_.cableBits;   // hasta que la salida confirme el suyo
     conv_.reset();
     if (!setupConverter(src_)) { error = "No se pudo preparar la conversión de " + src_.codec; return false; }
     ring_ = std::make_unique<RingBuffer<int32_t>>(nextPow2(std::max<size_t>(1 << 17, wire_.sampleRate * wire_.channels)));
@@ -140,11 +205,16 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
     rampLen_ = std::max<uint32_t>(1, wire_.sampleRate / 100);   // 10 ms
     rampIn_ = rampOut_ = 0;
     gain_ = gainGoal_ = volTarget_.load();
-    gainLeft_ = 0;
+    gainLeft_ = rgLeft_ = 0;
+    clips_ = 0;
+    dbuf_.resize(Dsp::kBlock * wire_.channels);
     {
         std::lock_guard<std::mutex> g(mu_);
         segments_.clear();
         startSegment(wireFrames(src_, startOffset_));
+        heard_ = &segments_.front();
+        rgSeen_ = rgVersion_;
+        rg_ = rgGoal_ = replayGain(src_);
     }
     startOffset_ = 0;
     running_ = true;
@@ -158,7 +228,12 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
 
 void Engine::stop() {
     running_ = false;
+    hurry_ = true;
     if (thread_.joinable()) thread_.join();
+    hurry_ = false;
+    std::lock_guard<std::mutex> g(mu_);
+    cmd_ = {};   // la orden que no alcanzó a cumplirse
+    goal_ = {};
 }
 
 // ---------------------------------------------------------------- cola de pistas
@@ -166,14 +241,20 @@ void Engine::stop() {
 bool Engine::fits(const SourceFormat& s) const {
     if (s.channels == 0 || s.channels > 2) return false;
     const WireFormat w = wireFor(s, dsdMode_, caps_);
-    return w.sampleRate == wire_.sampleRate && w.dop == wire_.dop && w.nativeDsd == wire_.nativeDsd &&
-           w.dsdRate == wire_.dsdRate && w.validBits <= wire_.validBits;
+    if (w.refused || w.sampleRate != wire_.sampleRate || w.dop != wire_.dop || w.nativeDsd != wire_.nativeDsd || w.dsdRate != wire_.dsdRate) return false;
+    if (w.dop || w.nativeDsd) return w.validBits <= wire_.validBits;
+    // Lo que tendría abriendo la salida para ella sola. Sin pérdida no acepta menos que eso; a lo demás le basta con 24 bits.
+    const Depth d = depthOf(s, w.resampled || w.dsdToPcm);
+    const uint32_t own = w.cableBits ? w.cableBits : w.validBits, cable = cable_.load();
+    return std::min(d.strict ? d.exact : d.enough, own) <= (cable ? cable : wire_.validBits);
 }
 
 bool Engine::needsConversion(const SourceFormat& s) const {
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     return w.resampled || w.dsdToPcm;
 }
+
+uint32_t Engine::precision(const SourceFormat& s) const { return needsConversion(s) ? 32 : s.bitsPerSample; }
 
 bool Engine::sameConversion(const SourceFormat& s) const {
     const WireFormat w = wireFor(s, dsdMode_, caps_);
@@ -195,18 +276,49 @@ bool Engine::setupConverter(const SourceFormat& s) {
             auto c = std::make_unique<Converter>();
             std::string e;
             ok = c->init(sig, e);
+            c->leaveHeadroom();
             if (ok) conv_ = std::move(c);
             else { conv_.reset(); LOGE("%s", e.c_str()); }
         }
     }
-    std::lock_guard<std::mutex> g(descMu_);
-    convDesc_ = conv_ ? conv_->describe() : "";
     return ok;
 }
 
+std::string Engine::describe(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    return w.resampled || w.dsdToPcm ? Converter::describe({w.dsdToPcm, s.sampleRate, w.sampleRate}) : "";
+}
+
 std::string Engine::conversion() const {
-    std::lock_guard<std::mutex> g(descMu_);
-    return convDesc_;
+    std::lock_guard<std::mutex> g(mu_);
+    return segments_.empty() ? "" : describe(segments_.back().source);
+}
+
+std::string Engine::signalJson(const SourceFormat& s) const {
+    const WireFormat w = wireFor(s, dsdMode_, caps_);
+    const bool pcm = !w.dop && !w.nativeDsd, converted = w.resampled || w.dsdToPcm;
+    const double gain = replayGain(s);
+    const uint32_t cable = pcm ? cable_.load() : 0;
+    Json j;
+    j.begin().boolean("dsd", s.kind == StreamKind::Dsd).num("sourceRate", s.sampleRate).num("sourceBits", s.bitsPerSample)
+        .num("sentRate", wire_.sampleRate).num("sentBits", cable ? cable : wire_.validBits).str("carrier", w.nativeDsd ? "dsd" : w.dop ? "dop" : "pcm")
+        .str("conversion", w.dsdToPcm ? "dsd" : w.resampled ? "resample" : "none").str("conversionText", describe(s))
+        .num("gainDb", 20 * std::log10(gain)).beginArray("processing");
+    if (converted) j.itemStr("conversion");
+    if (cable && precision(s) > cable) j.itemStr("bits");
+    if (gain != 1.0) j.itemStr("replayGain");
+    if (pcm) {   // el DSD tal cual no pasa por aquí
+        const DspConfig c = dsp_.config();
+        DspConfig eq = c;
+        eq.crossfeed = 0;
+        eq.balance = 0;
+        if (eq.active()) j.itemStr("equalizer");
+        if (c.crossfeed > 0) j.itemStr("crossfeed");
+        if (c.balance != 0) j.itemStr("balance");
+        if (volTarget_.load() != 1.0) j.itemStr("volume");
+    }
+    j.endArray().end();
+    return j.text();
 }
 
 std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDecoding) {
@@ -216,9 +328,11 @@ std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDec
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     {
         std::lock_guard<std::mutex> g(mu_);
-        if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return "{\"error\":\"taken\"}";
-        next_ = std::move(dec);
+        if (ifDecoding >= 0 && aim() != ifDecoding) return "{\"error\":\"taken\"}";
+        next_.swap(dec);   // la anterior se cierra al salir, sin el candado
         nextId_ = trackId;
+        rewindNext_ = false;
+        nextIsNew_ = pending();
     }
     std::string j = formatJson(s);
     j.insert(j.size() - 1, std::string(",\"gapless\":") + (gapless ? "true" : "false") +
@@ -228,10 +342,12 @@ std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDec
 }
 
 bool Engine::clearNext(int ifDecoding) {
+    std::unique_ptr<Decoder> gone;
     std::lock_guard<std::mutex> g(mu_);
-    if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return false;
-    next_.reset();
+    if (ifDecoding >= 0 && aim() != ifDecoding) return false;
+    gone = std::move(next_);
     nextId_ = -1;
+    nextIsNew_ = pending();
     return true;
 }
 
@@ -244,7 +360,6 @@ std::string Engine::advance() {
         n = std::move(next_);
         id = nextId_;
         nextId_ = -1;
-        cmd_ = {};
     }
     if (!n) return "{\"error\":\"No hay pista siguiente\"}";
     cur_ = std::move(n);
@@ -252,18 +367,33 @@ std::string Engine::advance() {
     decoderTrack_ = id;
     prev_.reset();
     prevId_ = -1;
-    prevTrack_ = -1;
+    rewind_ = rewindNext_;
     startOffset_ = 0;
     src_ = cur_->format();
     return formatJson(src_);
 }
 
-bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
-    if (!dec || !running_ || endState_ == kEnded || !fits(dec->format())) return false;
-    std::lock_guard<std::mutex> g(mu_);
-    cmd_.type = Command::Jump;
+// Una orden aceptada manda desde ya: el final de la pista la espera, y un corte que quedaba por oírse no se va a oír ni a avisar.
+bool Engine::order(Command::Type type, int trackId, const SourceFormat& s, uint64_t offset) {
+    int state = kEof;
+    if (!endState_.compare_exchange_strong(state, kProducing) && state == kEnded) return false;
+    cmd_.type = type;
     cmd_.trackId = trackId;
-    cmd_.dec = std::move(dec);
+    goal_ = {trackId, type == Command::Seek, offset, wireFrames(s, s.totalFrames), kPending};
+    for (Segment& g : segments_) if (g.failedAt > ring_->readCount() / wire_.channels) g.cut = Cut::None;
+    hurry_ = true;
+    return true;
+}
+
+bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
+    if (!dec || !running_ || !fits(dec->format())) return false;
+    std::unique_ptr<Decoder> gone;
+    std::lock_guard<std::mutex> g(mu_);
+    if (!order(Command::Jump, trackId, dec->format(), 0)) return false;
+    cmd_.dec.swap(dec);
+    gone = std::move(next_);   // seguía a la que se deja
+    nextId_ = -1;
+    nextIsNew_ = false;
     return true;
 }
 
@@ -271,16 +401,22 @@ bool Engine::seek(int trackId, double seconds) {
     if (!running_) {   // antes de prepare(): se empieza desde ahí
         if (!cur_ || trackId != curId_) return false;
         startOffset_ = sourceUnits(src_, seconds);
+        rewind_ = false;
         return cur_->seek(startOffset_);
     }
-    if (endState_ == kEnded) return false;
-    if (trackId != decoderTrack_.load() && trackId != prevTrack_.load()) return false;
+    std::unique_ptr<Decoder> gone;
     std::lock_guard<std::mutex> g(mu_);
-    if (cmd_.type == Command::Jump) return false;   // un salto pendiente manda
-    cmd_.type = Command::Seek;
-    cmd_.trackId = trackId;
-    cmd_.dec.reset();
-    cmd_.seconds = seconds;   // se pasa a unidades del archivo en el hilo, con el formato de esa pista
+    if (cmd_.type == Command::Jump) return false;   // un cambio de canción pendiente manda
+    if (trackId != curId_ && trackId != prevId_) return false;
+    const int was = aim();
+    const SourceFormat& s = (trackId == curId_ ? cur_ : prev_)->format();
+    if (!order(Command::Seek, trackId, s, wireFrames(s, sourceUnits(s, seconds)))) return false;
+    cmd_.seconds = seconds;
+    if (nextIsNew_ && trackId != was) {   // la siguiente era para el destino anterior
+        gone = std::move(next_);
+        nextId_ = -1;
+        nextIsNew_ = false;
+    }
     return true;
 }
 
@@ -305,11 +441,27 @@ uint64_t Engine::wireFrames(const SourceFormat& s, uint64_t srcUnits) const {
 
 // Con mu_ tomado. Empieza un segmento de posición en el punto actual de escritura, o [delay] frames después si
 // el conversor sigue entre pistas y todavía tiene dentro el final de la anterior (retardo del filtro).
-void Engine::startSegment(uint64_t offset, uint64_t delay) {
-    const uint64_t start = (ring_ ? ring_->writeCount() / wire_.channels : 0) + delay;
-    const SourceFormat& s = cur_->format();
-    segments_.push_back({start, curId_, offset, wireFrames(s, s.totalFrames)});
-    if (segments_.size() > 16) segments_.erase(segments_.begin());
+void Engine::startSegment(uint64_t offset, uint64_t delay, bool seek) {
+    const SourceFormat& f = cur_->format();
+    Segment* last = segments_.empty() ? nullptr : &segments_.back();
+    Segment& s = segments_.emplace_back();
+    s.start = (ring_ ? ring_->writeCount() / wire_.channels : 0) + delay;
+    s.trackId = curId_;
+    s.offset = offset;
+    s.total = wireFrames(f, f.totalFrames);
+    s.source = f;
+    s.samples = needsConversion(f) ? Samples::Headroom : cur_->readsFloat() ? Samples::Float : Samples::Wire;
+    s.bits = precision(f);
+    s.seek = seek;
+    if (last) last->next.store(&s, std::memory_order_release);
+    while (segments_.size() > 16 && &segments_.front() != heard_.load(std::memory_order_acquire)) segments_.pop_front();
+}
+
+// Puede haber tramos que un salto dejó sin escribir y que "empiezan" más adelante: manda el último que ya empezó.
+const Engine::Segment* Engine::segmentAt(int64_t frame) const {
+    const Segment* seg = nullptr;
+    for (const Segment& s : segments_) if ((int64_t)s.start <= frame) seg = &s;
+    return !seg && !segments_.empty() ? &segments_.front() : seg;
 }
 
 // Con mu_ tomado: si la siguiente pista cabe en el formato actual, se encadena (gapless).
@@ -321,57 +473,71 @@ bool Engine::chainNext() {
     cur_ = std::move(next_);
     curId_ = nextId_;
     nextId_ = -1;
+    rewind_ = rewindNext_;
+    rewindNext_ = false;
     return true;
 }
 
+void Engine::markFailure(Decoder& d) {
+    if (d.cut() == Cut::None || segments_.empty()) return;
+    segments_.back().cut = d.cut();
+    segments_.back().failure = d.failure();
+    segments_.back().failedAt = ring_->writeCount() / wire_.channels;
+}
+
+// Con mu_ tomado. Lo que estaba en la cola ya no va a sonar.
 void Engine::flushRing() {
     flushUpTo_.store(ring_->writeCount(), std::memory_order_release);
     flushPending_.store(true, std::memory_order_release);
 }
 
+// Cumple la orden que espera, si hay. Un salto lee el archivo y sin red puede tardar mucho: se busca el punto sin mu_ y sin
+// cambiar nada de lo que otros ven, y al final se aplica de una vez. Si mientras tanto llegó otra orden, o stop(), se abandona.
 void Engine::handleCommand() {
-    std::lock_guard<std::mutex> g(mu_);
-    if (cmd_.type == Command::None) return;
-    Command c = std::move(cmd_);
-    cmd_ = {};
-    eofWait_ = false;
-    if (c.type == Command::Jump) {
-        cur_ = std::move(c.dec);
-        curId_ = c.trackId;
-        prev_.reset();
-        prevId_ = -1;
-        next_.reset();
-        nextId_ = -1;
-        prevTrack_ = -1;
-        decoderTrack_ = curId_;
-        setupConverter(cur_->format());
-        flushRing();
-        startSegment(0);
-    } else {
-        if (c.trackId != curId_) {
-            // Seek en la pista que todavía suena aunque el decodificador ya pasó a la siguiente.
-            if (!prev_ || c.trackId != prevId_) return;
-            next_ = std::move(cur_);
-            nextId_ = curId_;
-            next_->seek(0);
-            cur_ = std::move(prev_);
-            curId_ = prevId_;
-            prevId_ = -1;
-            prevTrack_ = -1;
-            decoderTrack_ = curId_;
+    std::unique_ptr<Decoder> gone, before;   // se cierran al salir, sin el candado
+    std::unique_lock<std::mutex> g(mu_);
+    while (cmd_.type != Command::None) {
+        Command c = std::move(cmd_);
+        cmd_ = {};
+        hurry_ = false;
+        if (!running_) { hurry_ = true; return; }   // stop() pudo llegar justo antes
+        if (c.type == Command::Jump) {
+            gone = std::move(cur_);
+            cur_ = std::move(c.dec);
+            curId_ = c.trackId;
+        } else {
+            // La pista que todavía suena puede ser la anterior, si el decodificador ya pasó a la siguiente.
+            const bool back = c.trackId != curId_;
+            Decoder& d = back ? *prev_ : *cur_;
+            const uint64_t pos = sourceUnits(d.format(), c.seconds);
+            g.unlock();
+            d.seek(pos);
+            g.lock();
+            if (cmd_.type != Command::None || !running_) continue;
+            if (back) {
+                if (nextIsNew_) {
+                    gone = std::move(cur_);
+                } else {   // vuelve a ser la siguiente, desde el principio
+                    gone = std::move(next_);
+                    next_ = std::move(cur_);
+                    nextId_ = curId_;
+                    rewindNext_ = true;
+                }
+                cur_ = std::move(prev_);
+                curId_ = c.trackId;
+            }
         }
-        prev_.reset();   // lo que quedaba de la pista anterior se descarta con la cola
+        before = std::move(prev_);   // lo que quedaba de la pista anterior se descarta con la cola
         prevId_ = -1;
-        prevTrack_ = -1;
-        const SourceFormat& s = cur_->format();
-        const uint64_t pos = sourceUnits(s, c.seconds);
-        cur_->seek(pos);
-        setupConverter(s);   // el filtro empieza limpio en el punto nuevo
+        nextIsNew_ = false;
+        rewind_ = false;
+        eofWait_ = false;
+        decoderTrack_ = curId_;
+        setupConverter(cur_->format());   // el filtro empieza limpio en el punto nuevo
         flushRing();
-        startSegment(wireFrames(s, pos));
+        startSegment(goal_.offset, 0, c.type == Command::Seek);
+        goal_.from = segments_.back().start;
     }
-    int expected = kEof;
-    endState_.compare_exchange_strong(expected, kProducing);
 }
 
 // ---------------------------------------------------------------- hilo decodificador
@@ -381,6 +547,7 @@ size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
     const uint32_t ch = s.channels;
     thread_local std::vector<int32_t> pcm, st;
     thread_local std::vector<uint8_t> dsd;
+    thread_local std::vector<float> flt;
     out.clear();
     eof = false;
     size_t got = 0;
@@ -392,6 +559,16 @@ size_t Engine::decodeChunk(Decoder& d, std::vector<int32_t>& out, bool& eof) {
         if (bytes == 0) { eof = true; return 0; }
         if (conv_) conv_->pushDsd(dsd.data(), bytes, ch, out);
         return out.size() / 2;
+    }
+    if (s.kind == StreamKind::Pcm && d.readsFloat()) {
+        flt.resize(kChunk * 2);
+        got = d.readFloat(flt.data(), kChunk);
+        if (got == 0) { eof = true; return 0; }
+        if (ch == 1) for (size_t f = got; f-- > 0;) flt[2 * f] = flt[2 * f + 1] = flt[f];   // mono → estéreo
+        if (conv_) { conv_->pushFloat(flt.data(), got, out); return out.size() / 2; }
+        out.resize(got * 2);
+        for (size_t i = 0; i < got * 2; ++i) out[i] = std::bit_cast<int32_t>(flt[i]);
+        return got;
     }
     if (s.kind == StreamKind::Pcm) {
         pcm.resize(kChunk * ch);
@@ -452,22 +629,25 @@ bool Engine::writeOut(const std::vector<int32_t>& v) {
 // escribe lo que queda dentro de su filtro, para que la pista termine completa.
 void Engine::endOfTrack() {
     bool chained, keepConv;
+    Decoder* ended;
     {
         std::lock_guard<std::mutex> g(mu_);
+        if (cmd_.type != Command::None) return;   // una orden nueva descarta esta pista: ni terminó ni se cortó
         keepConv = next_ && fits(next_->format()) && sameConversion(next_->format());
-        chained = chainNext();
-        if (!chained && conv_ == nullptr) { endState_ = kEof; return; }
+        ended = cur_.get();
+        chained = chainNext();   // la que termina queda en prev_
+        if (!chained && conv_ == nullptr) { markFailure(*ended); endState_ = kEof; return; }
     }
     if (conv_ && !keepConv) {
         std::vector<int32_t> tail;
         conv_->drain(tail);
-        applyGain(nullptr, tail);   // la cola del filtro: con la ganancia de la pista que termina
         writeOut(tail);
     }
     std::lock_guard<std::mutex> g(mu_);
+    if (cmd_.type != Command::None) return;
+    markFailure(*ended);
     if (!chained) { endState_ = kEof; return; }
     if (!keepConv) setupConverter(cur_->format());
-    prevTrack_ = prevId_;
     decoderTrack_ = curId_;
     startSegment(0, keepConv && conv_ ? conv_->pending() : 0);
 }
@@ -478,6 +658,12 @@ void Engine::decodeLoop() {
     out.reserve(kChunk * wch * 4);
     while (running_) {
         handleCommand();
+        if (!running_) break;   // no hay que seguir desde donde quedó un salto abandonado
+        if (rewind_) {
+            rewind_ = false;
+            cur_->seek(0);
+            continue;   // si otra orden lo apuró, el decodificador quedó en cualquier parte: primero se cumple
+        }
         if (endState_ != kProducing) {
             // Fin del archivo: si llega tarde una pista compatible, todavía se puede encadenar.
             {
@@ -486,7 +672,6 @@ void Engine::decodeLoop() {
                 if (next_ && fits(next_->format()) && endState_.compare_exchange_strong(expected, kProducing)) {
                     chainNext();
                     setupConverter(cur_->format());   // el conversor ya se vació: empieza limpio
-                    prevTrack_ = prevId_;
                     decoderTrack_ = curId_;
                     startSegment(0);
                 }
@@ -516,7 +701,10 @@ void Engine::decodeLoop() {
         }
         bool eof = false;
         decodeChunk(*cur_, out, eof);
-        if (!eof) applyGain(&cur_->format(), out);
+        if (eof && hurry_) {   // una orden nueva manda: que se quedara sin audio puede ser solo por no insistir
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
         if (eof) {
             // Con conversión, vaciar el filtro corta la continuidad con la pista siguiente. Si la app todavía no la
             // entregó (pistas cortas), se espera mientras queden más de 200 ms en la cola.
@@ -557,33 +745,23 @@ size_t Engine::pull(int32_t* out, size_t frames) {
     } else if (!wantPause && pauseState_ != kPlaying) {
         if (pauseState_ == kPaused) {   // D-288: no sonaba nada, así que el volumen vigente entra de golpe
             gain_ = gainGoal_ = volTarget_.load();
-            gainLeft_ = 0;
+            rgSeen_ = rgVersion_.load(std::memory_order_acquire);
+            rg_ = rgGoal_ = replayGain(heard_.load(std::memory_order_relaxed)->source);
+            gainLeft_ = rgLeft_ = 0;
         }
         pauseState_ = kPlaying;
         // El fundido es para reanudar (D-29). La primera música tras abrir la salida pasa intacta desde su primer cuadro.
         if (pcm && framesReal_.load(std::memory_order_relaxed) > 0) rampIn_ = rampLen_;
     }
     size_t want = pauseState_ == kPaused ? 0 : pauseState_ == kFadingOut ? std::min<size_t>(frames, rampOut_) : frames;
+    const uint64_t at = ring_->readCount() / ch;
     // Solo frames completos: el productor puede haber escrito un frame a medias en este instante.
     const size_t avail = ring_->available() / ch;
     const size_t got = ring_->read(out, std::min(want, avail) * ch) / ch;
 
-    if (pauseState_ == kFadingOut) {
-        for (size_t f = 0; f < got; ++f) {
-            const double g = (double)(rampOut_ - f) / rampLen_;
-            for (uint32_t c = 0; c < ch; ++c) out[f * ch + c] = (int32_t)std::lrint(out[f * ch + c] * g);
-        }
-        rampOut_ -= (uint32_t)got;
-        if (rampOut_ == 0) pauseState_ = kPaused;
-    } else if (rampIn_ > 0) {
-        const size_t n = std::min<size_t>(got, rampIn_);
-        for (size_t f = 0; f < n; ++f) {
-            const double g = (double)(rampLen_ - rampIn_ + f) / rampLen_;
-            for (uint32_t c = 0; c < ch; ++c) out[f * ch + c] = (int32_t)std::lrint(out[f * ch + c] * g);
-        }
-        rampIn_ -= (uint32_t)n;
-    }
-    if (pcm) applyVolume(out, got);
+    if (pcm) process(out, got, at);
+    else if (uint64_t end; got > 0) enter(at + got - 1, end);
+    if (pauseState_ == kFadingOut && rampOut_ == 0) pauseState_ = kPaused;
     const int32_t silence = wire_.nativeDsd ? (int32_t)kDsdSilence : wire_.dop ? kDopSilence : 0;
     std::fill(out + got * ch, out + frames * ch, silence);
     if (wire_.dop) {
@@ -604,9 +782,28 @@ size_t Engine::pull(int32_t* out, size_t frames) {
 
 void Engine::setVolume(double gain) { volTarget_ = std::clamp(gain, 0.0, 1.0); }
 
-// Consumidor. Al 100 %, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect.
-// Si no, pasa a doble precisión: DSP (ecualizador, crossfeed, balance), volumen y dither TPDF de ±1 LSB de la salida.
-void Engine::applyVolume(int32_t* out, size_t frames) {
+// Consumidor. El segmento del frame `frame` de la cola, y dónde empieza el que le sigue.
+Engine::Segment* Engine::enter(uint64_t frame, uint64_t& end) {
+    Segment* const was = heard_.load(std::memory_order_relaxed);
+    Segment* s = was;
+    for (Segment* n = s->next.load(std::memory_order_acquire); n; n = n->next.load(std::memory_order_acquire)) if (n->start <= frame) s = n;
+    end = UINT64_MAX;
+    for (Segment* n = s->next.load(std::memory_order_acquire); n; n = n->next.load(std::memory_order_acquire)) if (n->start > frame) end = std::min(end, n->start);
+    if (s != was) {
+        if (s->seek && s->trackId == was->trackId) s->clips.store(was->clips.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        // La ganancia de la pista entra entera en su primera muestra: ni un cuadro con la de la vecina.
+        rg_ = rgGoal_ = replayGain(s->source);
+        rgLeft_ = 0;
+        heard_.store(s, std::memory_order_release);
+    }
+    return s;
+}
+
+// Consumidor. Sin volumen, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect. Tampoco si a la pista le sobran
+// bits en el DAC (van en cero); si le faltan, se redondea como todo lo demás, con dither (D-292).
+// Si no, pasa a doble precisión, donde la música no se recorta: ReplayGain de esa pista, DSP (ecualizador, crossfeed,
+// balance), volumen y fundido. Lo que pase de kMaxPeak tras ReplayGain es un archivo dañado: ahí se para, y cuenta como recorte. Al final se redondea una sola vez, con dither TPDF de ±1 LSB de la salida, y se cuenta lo que no cupo.
+void Engine::process(int32_t* out, size_t frames, uint64_t at) {
     const double target = volTarget_.load(std::memory_order_relaxed);
     if (target != gainGoal_) {
         gainGoal_ = target;
@@ -614,56 +811,76 @@ void Engine::applyVolume(int32_t* out, size_t frames) {
         gainInc_ = (target - gain_) / rampLen_;
     }
     const bool dsp = wire_.sampleRate > 0 && dsp_.update(wire_.sampleRate);
-    const bool rg = rgMode_.load(std::memory_order_relaxed) != 0;   // ya aplicado al decodificar: aquí solo falta el dither
-    if (gain_ == 1.0 && gainLeft_ == 0 && !dsp && !rg) return;
     const uint32_t ch = wire_.channels;
+    const uint32_t cable = cable_.load(std::memory_order_relaxed);
     const uint32_t bits = std::clamp<uint32_t>(outBits_.load(std::memory_order_relaxed), 8, 32);
     const double lsb = std::ldexp(1.0, 32 - (int)bits);
     const double maxQ = std::ldexp(1.0, (int)bits - 1) - 1, minQ = -std::ldexp(1.0, (int)bits - 1);
+    // Recorte es pasar de 0 dBFS más de lo que explican el dither y el redondeo de la etiqueta de pico.
+    const double limit = 1 + std::max(1e-5, 2 * lsb / 2147483648.0);
     auto uniform = [this]() {   // xorshift64*, [0, 1)
         rng_ ^= rng_ >> 12; rng_ ^= rng_ << 25; rng_ ^= rng_ >> 27;
         return (double)((rng_ * 2685821657736338717ull) >> 11) * (1.0 / 9007199254740992.0);
     };
-    if (!dsp && !rg) {   // solo volumen (como antes)
-        for (size_t f = 0; f < frames; ++f) {
-            if (gainLeft_ > 0) {
-                gain_ += gainInc_;
-                if (--gainLeft_ == 0) gain_ = gainGoal_;
-            }
-            if (gain_ == 1.0 && gainLeft_ == 0) break;   // la rampa llegó al 100 %: el resto pasa intacto
-            for (uint32_t c = 0; c < ch; ++c) {
-                int32_t& v = out[f * ch + c];
-                double q = std::nearbyint((double)v * gain_ / lsb + uniform() - uniform());
-                q = std::clamp(q, minQ, maxQ);
-                v = (int32_t)(q * lsb);
-            }
-        }
-        return;
-    }
-    constexpr double kIn = 1.0 / 2147483648.0;
-    const double scale = 2147483648.0 / lsb;
-    if (dbuf_.size() < Dsp::kBlock * ch) dbuf_.resize(Dsp::kBlock * ch);   // solo la primera vez
-    uint64_t clipped = 0;
+    uint64_t end = 0;
     for (size_t done = 0; done < frames;) {
-        const size_t n = std::min(frames - done, Dsp::kBlock);
-        int32_t* o = out + done * ch;
-        double* d = dbuf_.data();
-        for (size_t i = 0; i < n * ch; ++i) d[i] = (double)o[i] * kIn;
-        if (dsp) dsp_.process(d, n, ch);
-        for (size_t f = 0; f < n; ++f) {
-            if (gainLeft_ > 0) {
-                gain_ += gainInc_;
-                if (--gainLeft_ == 0) gain_ = gainGoal_;
-            }
-            for (uint32_t c = 0; c < ch; ++c) {
-                double q = std::nearbyint(d[f * ch + c] * gain_ * scale + uniform() - uniform());
-                if (q > maxQ) { q = maxQ; ++clipped; } else if (q < minQ) { q = minQ; ++clipped; }
-                o[f * ch + c] = (int32_t)(q * lsb);
-            }
+        Segment& s = *enter(at + done, end);
+        if (const uint64_t ver = rgVersion_.load(std::memory_order_acquire); ver != rgSeen_) {   // cambiaron los ajustes
+            rgSeen_ = ver;
+            rgGoal_ = replayGain(s.source);
+            rgLeft_ = framesReal_.load(std::memory_order_relaxed) > 0 ? rampLen_ : 0;
+            rgInc_ = rgLeft_ ? (rgGoal_ - rg_) / rampLen_ : 0;
+            if (!rgLeft_) rg_ = rgGoal_;
         }
+        const bool fadeOut = pauseState_ == kFadingOut;
+        // Un tramo en que nada empieza ni termina a mitad.
+        size_t n = (size_t)std::min<uint64_t>({frames - done, Dsp::kBlock, end - (at + done)});
+        if (fadeOut) n = std::min<size_t>(n, rampOut_); else if (rampIn_ > 0) n = std::min<size_t>(n, rampIn_);
+        if (gainLeft_ > 0) n = std::min<size_t>(n, gainLeft_);
+        if (rgLeft_ > 0) n = std::min<size_t>(n, rgLeft_);
+        int32_t* o = out + done * ch;
         done += n;
+        const bool untouched = !dsp && !fadeOut && rampIn_ == 0 && gain_ == 1.0 && gainLeft_ == 0 && rg_ == 1.0 && rgLeft_ == 0 && (cable == 0 || s.bits <= cable);
+        if (untouched && s.samples == Samples::Wire) continue;
+        double* d = dbuf_.data();
+        switch (s.samples) {
+            case Samples::Wire: for (size_t i = 0; i < n * ch; ++i) d[i] = o[i] * (1.0 / 2147483648.0); break;
+            case Samples::Float: for (size_t i = 0; i < n * ch; ++i) d[i] = std::bit_cast<float>(o[i]); break;
+            case Samples::Headroom: for (size_t i = 0; i < n * ch; ++i) d[i] = o[i] * (Converter::kHeadroom / 2147483648.0); break;
+        }
+        uint64_t clipped = 0;
+        if (untouched) {   // solo hay que ponerlas a escala de cable
+            for (size_t i = 0; i < n * ch; ++i) { clipped += std::fabs(d[i]) > limit; o[i] = toWire(d[i]); }
+        } else {
+            uint64_t over = 0;
+            for (size_t f = 0; f < n; ++f) {
+                if (rgLeft_ > 0) { rg_ += rgInc_; if (--rgLeft_ == 0) rg_ = rgGoal_; }
+                for (uint32_t c = 0; c < ch; ++c) {
+                    double& x = d[f * ch + c];
+                    x *= rg_;
+                    if (std::fabs(x) > kMaxPeak) { x = std::copysign(kMaxPeak, x); ++over; }
+                }
+            }
+            if (dsp) dsp_.process(d, n, ch);
+            for (size_t f = 0; f < n; ++f) {
+                if (gainLeft_ > 0) { gain_ += gainInc_; if (--gainLeft_ == 0) gain_ = gainGoal_; }
+                double g = gain_;
+                if (fadeOut) g *= (double)rampOut_-- / rampLen_;
+                else if (rampIn_ > 0) g *= (double)(rampLen_ - rampIn_--) / rampLen_;
+                for (uint32_t c = 0; c < ch; ++c) {
+                    const double x = d[f * ch + c] * g;
+                    clipped += std::fabs(x) > limit;
+                    const double q = std::nearbyint(x * (2147483648.0 / lsb) + uniform() - uniform());
+                    o[f * ch + c] = (int32_t)(std::clamp(q, minQ, maxQ) * lsb);
+                }
+            }
+            clipped = std::max(clipped, over);   // con el volumen a tope, lo que pasó del primer límite pasa también del segundo
+        }
+        if (clipped) {
+            clips_.fetch_add(clipped, std::memory_order_relaxed);
+            s.clips.fetch_add(clipped, std::memory_order_relaxed);
+        }
     }
-    if (clipped) clips_.fetch_add(clipped, std::memory_order_relaxed);
 }
 
 void Engine::setReplayGain(int mode, double untaggedDb, bool preventClip) {
@@ -673,37 +890,17 @@ void Engine::setReplayGain(int mode, double untaggedDb, bool preventClip) {
     rgVersion_.fetch_add(1);
 }
 
-// Decodificador: ganancia de la pista (o del álbum) sobre el PCM, en doble precisión y redondeada a 32 bits
-// (el dither a los bits del DAC lo hace el consumidor). No toca DSD nativo ni DoP.
-static bool sameRg(const SourceFormat& a, const SourceFormat& b) {
-    auto eq = [](double x, double y) { return (std::isnan(x) && std::isnan(y)) || x == y; };
-    return eq(a.rgTrackGain, b.rgTrackGain) && eq(a.rgAlbumGain, b.rgAlbumGain) && a.rgTrackPeak == b.rgTrackPeak && a.rgAlbumPeak == b.rgAlbumPeak;
-}
-
-void Engine::applyGain(const SourceFormat* s, std::vector<int32_t>& v) {
+// Sale solo de las etiquetas de la pista y de los ajustes. DSD nativo y DoP no se tocan.
+double Engine::replayGain(const SourceFormat& s) const {
     const int mode = rgMode_.load(std::memory_order_relaxed);
-    if (mode == 0 || wire_.dop || wire_.nativeDsd || v.empty()) { if (mode == 0) rgAppliedDb_ = 0; return; }
-    const uint64_t ver = rgVersion_.load();
-    // La ganancia depende solo de los valores de las etiquetas y de los ajustes: con eso se decide si recalcular.
-    if (s && (ver != rgSeen_ || !sameRg(*s, rgKey_))) {
-        rgKey_ = *s;
-        rgSeen_ = ver;
-        const SourceFormat& k = *s;
-        double g = NAN, peak = 0;
-        if (mode == 2 && !std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
-        else if (!std::isnan(k.rgTrackGain)) { g = k.rgTrackGain; peak = k.rgTrackPeak; }
-        else if (!std::isnan(k.rgAlbumGain)) { g = k.rgAlbumGain; peak = k.rgAlbumPeak; }
-        if (std::isnan(g)) { g = rgUntagged_.load(); peak = 0; }
-        double lin = std::pow(10.0, g / 20.0);
-        if (rgClip_.load() && peak > 0 && lin * peak > 1.0) lin = 1.0 / peak;
-        rgGain_ = lin;
-        rgAppliedDb_ = 20 * std::log10(lin);
-    }
-    if (rgGain_ == 1.0) return;
-    for (int32_t& x : v) {
-        const double y = std::nearbyint((double)x * rgGain_);
-        x = (int32_t)std::clamp(y, -2147483648.0, 2147483647.0);
-    }
+    if (mode == 0 || wire_.dop || wire_.nativeDsd) return 1;
+    double g = NAN, peak = 0;
+    if (mode == 2 && !std::isnan(s.rgAlbumGain)) { g = s.rgAlbumGain; peak = s.rgAlbumPeak; }
+    else if (!std::isnan(s.rgTrackGain)) { g = s.rgTrackGain; peak = s.rgTrackPeak; }
+    else if (!std::isnan(s.rgAlbumGain)) { g = s.rgAlbumGain; peak = s.rgAlbumPeak; }
+    if (std::isnan(g)) { g = rgUntagged_.load(std::memory_order_relaxed); peak = 0; }
+    const double lin = std::pow(10.0, g / 20.0);
+    return rgClip_.load(std::memory_order_relaxed) && peak > 0 && lin * peak > 1.0 ? 1.0 / peak : lin;
 }
 
 int Engine::readWire(uint8_t* dst, size_t maxBytes, Container c) {
@@ -746,25 +943,47 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
     const uint32_t ch = std::max(1u, wire_.channels);
     const bool ended = finished();
     // Posición audible: lo leído de la cola menos lo que la salida aún no hizo sonar.
-    int trackId = decoderTrack_.load();
+    int trackId = decoderTrack_.load(), decoderTrack = trackId;
     double position = 0, duration = 0;
     bool hasNext = false;
     int nextId = -1;
+    std::string interrupted, heard, conversion;
     if (ring_) {
+        const Segment* cut = nullptr;
         const int64_t played = std::max<int64_t>(0, (int64_t)(ring_->readCount() / ch) - std::max<int64_t>(0, latencyFrames));
         std::lock_guard<std::mutex> g(mu_);
-        const Segment* seg = nullptr;
-        for (const auto& s : segments_) if ((int64_t)s.start <= played) seg = &s;
-        if (!seg && !segments_.empty()) seg = &segments_.front();
+        const Segment* seg = segmentAt(played);
         if (seg) {
             trackId = seg->trackId;
             const uint64_t at = seg->offset + (uint64_t)std::max<int64_t>(0, played - (int64_t)seg->start);
             const double rate = std::max(1u, wire_.sampleRate);
             position = std::min<double>(at, seg->total) / rate;
             duration = (double)seg->total / rate;
+            heard = signalJson(seg->source);
+            heard.insert(1, "\"trackId\":" + std::to_string(seg->trackId) + ",\"clips\":" + std::to_string(seg->clips.load()) + ",");
+            conversion = describe(seg->source);
+        }
+        for (const auto& s : segments_) if (s.cut != Cut::None && (ended || (int64_t)s.failedAt <= played)) cut = &s;
+        if (cut) {
+            Json c;
+            c.begin().num("trackId", cut->trackId).num("at", (unsigned long long)cut->failedAt)
+                .num("position", (double)(cut->offset + (cut->failedAt > cut->start ? cut->failedAt - cut->start : 0)) / std::max(1u, wire_.sampleRate))
+                .str("reason", cut->cut == Cut::Read ? "read" : "short").str("error", cut->failure).end();
+            interrupted = c.text();
         }
         hasNext = next_ != nullptr;
         nextId = nextId_;
+        decoderTrack = pending() ? goal_.trackId : decoderTrack_.load();
+        if (goal_.from > (uint64_t)played) {   // la última orden todavía no se oye
+            const double rate = std::max(1u, wire_.sampleRate);
+            if (goal_.seek) trackId = goal_.trackId;
+            position = std::min(goal_.offset, goal_.total) / rate;
+            duration = goal_.total / rate;
+            if (pending() && goal_.seek && goal_.trackId != curId_ && !nextIsNew_) {   // la que ya se lee vuelve a ser la siguiente
+                hasNext = true;
+                nextId = curId_;
+            }
+        }
     }
     Json j;
     j.begin().num("wireRate", wire_.sampleRate).num("framesReal", (unsigned long long)framesReal_.load())
@@ -772,12 +991,14 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("underruns", (unsigned long long)underruns_.load())
         .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
         .num("trackId", trackId).num("position", position).num("duration", duration)
-        .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
-        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion())
+        .num("decoderTrack", decoderTrack).boolean("hasNext", hasNext).num("nextId", nextId)
+        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
-        .num("clips", (unsigned long long)clips_.load()).num("rgDb", rgAppliedDb_.load());
+        .num("clips", (unsigned long long)clips_.load());   // desde que se abrió la salida
+    if (!heard.empty()) j.raw("heard", heard);           // la pista que se oye ahora (ver signalJson)
     const std::string an = analysisJson(trackId);
     if (!an.empty()) j.raw("analysis", an);
+    if (!interrupted.empty()) j.raw("interrupted", interrupted);   // el último corte que ya se oyó (D-289)
     j.end();
     return j.text();
 }

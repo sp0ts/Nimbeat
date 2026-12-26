@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +35,9 @@ class NetworkTest {
         "/dav/Música/Soda Stereo/Signos/03 - Persiana Americana.flac" to flac("TITLE=Persiana Americana", "ARTIST=Soda Stereo", "ALBUM=Signos", "TRACKNUMBER=3"),
         "/dav/Música/Soda Stereo/Signos/01 - Prófugos.lrc" to "[00:01.00]Tengo un gato en la cabeza".toByteArray(),
     )
+    /** Las descargas enteras entregan esto; las primeras [cuts] se cortan a mitad. */
+    private var big: ByteArray? = null
+    private var cuts = 0
     private val auth = "Basic " + Base64.getEncoder().encodeToString("ana:clave".toByteArray())
 
     private fun enc(p: String) = p.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
@@ -62,7 +66,8 @@ class NetworkTest {
                     return if (files.keys.any { it.startsWith("$dir/") }) MockResponse().setResponseCode(207).setBody(multistatus(dir)) else MockResponse().setResponseCode(404)
                 }
                 val body = files[path] ?: return MockResponse().setResponseCode(404)
-                val range = request.getHeader("Range")?.removePrefix("bytes=") ?: return MockResponse().setBody(Buffer().write(body))
+                val range = request.getHeader("Range")?.removePrefix("bytes=") ?: return MockResponse().setBody(Buffer().write(big ?: body))
+                    .apply { if (cuts-- > 0) socketPolicy = SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY }
                 val start = range.substringBefore('-').toInt()
                 val end = minOf(range.substringAfter('-').toIntOrNull() ?: (body.size - 1), body.size - 1)
                 return MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes $start-$end/${body.size}")
@@ -118,4 +123,102 @@ class NetworkTest {
         library.remove(id).join()
         assertEquals(null, credentials.get("net.$id"))
     }
+
+    /** D-289: una descarga cortada se repite desde cero, y si no llega entera no deja nada ni pisa la que había. */
+    @Test fun aCutDownloadLeavesNothingBehind() = runBlocking(Dispatchers.IO) {
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials())
+        val id = library.addNetworkFolder(NetAddress.parse("http://${server.hostName}:${server.port}/dav/M%C3%BAsica"), "ana", "clave", null)
+        withTimeout(20_000) { library.scans.first { it[id]?.phase == ScanState.Phase.DONE } }
+        val inst = library.dao.sourceInstances(id).first { it.number == 1 }
+        val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "cut").apply { deleteRecursively(); mkdirs() }
+        val target = java.io.File(dir, "song.flac")
+        val s = library.dao.source(id)!!
+        big = ByteArray(700_000) { (it * 31).toByte() }
+        cuts = 1
+        library.network.downloadTo(s, inst, target)
+        assertTrue("al reintentar, el archivo sale entero y una sola vez (${target.length()} bytes)", big!!.contentEquals(target.readBytes()))
+        target.writeText("la copia buena")
+        cuts = 100
+        try { library.network.downloadTo(s, inst, target); org.junit.Assert.fail() } catch (e: java.io.IOException) { }
+        assertEquals(listOf("song.flac"), dir.list()!!.toList())
+        assertEquals("la copia buena", target.readText())
+    }
+
+    /** Un FTP cortado parece un archivo que terminó: manda lo que mide ahora en el servidor, no lo que medía al escanear. */
+    @Test fun anFtpDownloadIsCheckedAgainstTheSizeItHasNow() = runBlocking(Dispatchers.IO) {
+        val library = Library(ApplicationProvider.getApplicationContext(), "clave", MemoryCredentials())
+        val dav = library.addNetworkFolder(NetAddress.parse("http://${server.hostName}:${server.port}/dav/M%C3%BAsica"), "ana", "clave", null)
+        withTimeout(20_000) { library.scans.first { it[dav]?.phase == ScanState.Phase.DONE } }
+        FakeFtp().use { ftp ->
+            val id = library.dao.insertSource(app.nimbeat.library.db.SourceEntity(kind = SourceKind.FTP, name = "NAS", root = "ftp://127.0.0.1:${ftp.port}/Musica"))
+            val s = library.dao.source(id)!!
+            val scanned = library.dao.sourceInstances(dav).first().copy(sourceId = id, location = "song.flac", size = 500_000)
+            val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "ftp").apply { deleteRecursively(); mkdirs() }
+            val target = java.io.File(dir, "song.flac")
+            suspend fun refused() {
+                try { library.network.downloadTo(s, scanned, target); org.junit.Assert.fail() } catch (e: java.io.IOException) { }
+            }
+
+            ftp.body = ByteArray(300_000) { (it * 7).toByte() }   // se achicó desde el escaneo (le quitaron la portada)
+            library.network.downloadTo(s, scanned, target)
+            assertTrue(ftp.body.contentEquals(target.readBytes()))
+
+            target.writeText("la copia buena")
+            ftp.body = ByteArray(700_000) { (it * 11).toByte() }   // creció: cortada donde medía antes tampoco vale
+            ftp.cutAt = 600_000
+            refused()
+            ftp.tellsSize = false                                  // si el servidor no lo dice, vale lo del escaneo
+            ftp.cutAt = 400_000
+            refused()
+            assertEquals(listOf("song.flac"), dir.list()!!.toList())
+            assertEquals("la copia buena", target.readText())
+            ftp.cutAt = Int.MAX_VALUE
+            library.network.downloadTo(s, scanned, target)
+            assertTrue(ftp.body.contentEquals(target.readBytes()))
+        }
+        library.network.forget(dav)
+    }
+}
+
+/** Lo justo de un servidor FTP: un archivo, que puede cortarse a mitad diciendo que terminó bien. */
+private class FakeFtp : java.io.Closeable {
+    @Volatile var body = ByteArray(0)
+    @Volatile var cutAt = Int.MAX_VALUE
+    @Volatile var tellsSize = true
+    private val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+    val port: Int get() = server.localPort
+
+    init {
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val c = try { server.accept() } catch (e: java.io.IOException) { break }
+                kotlin.concurrent.thread(isDaemon = true) { runCatching { c.use(::talk) } }
+            }
+        }
+    }
+
+    private fun talk(c: java.net.Socket) {
+        val out = c.getOutputStream()
+        fun say(line: String) { out.write("$line\r\n".toByteArray()); out.flush() }
+        var data: java.net.ServerSocket? = null
+        say("220 hola")
+        for (line in c.getInputStream().bufferedReader().lineSequence()) when (line.substringBefore(' ').uppercase()) {
+            "USER" -> say("331 clave")
+            "PASS" -> say("230 adentro")
+            "TYPE" -> say("200 bien")
+            "PASV" -> {
+                data = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+                say("227 Entering Passive Mode (127,0,0,1,${data.localPort / 256},${data.localPort % 256})")
+            }
+            "SIZE" -> if (tellsSize && line.endsWith("/Musica/song.flac")) say("213 ${body.size}") else say("502 no")
+            "RETR" -> {
+                say("150 va")
+                data!!.use { d -> d.accept().use { it.getOutputStream().write(body, 0, minOf(cutAt, body.size)) } }
+                say("226 listo")
+            }
+            else -> say("502 no")
+        }
+    }
+
+    override fun close() = server.close()
 }

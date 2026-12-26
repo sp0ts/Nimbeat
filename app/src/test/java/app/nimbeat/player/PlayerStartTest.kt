@@ -68,6 +68,15 @@ class PlayerStartTest {
         @Volatile var usbEnded = false
         @Volatile var next = -1
         @Volatile var track = 0
+        /** Lo que informa la salida USB al abrirse, y campos que se agregan al formato de cable. */
+        @Volatile var usb = "{}"
+        @Volatile var wire = ""
+        /** Lo que responde un DAC que no puede recibir la canción entera; con permiso para quitarle bits, suena (D-292). */
+        @Volatile var refusal: String? = null
+        /** Una canción que no es el FLAC de siempre: lo que informa el motor al abrirla. */
+        @Volatile var source: String? = null
+        /** Lo demás que informa el motor (campos JSON que se agregan a "engine"). */
+        @Volatile var engine = ""
         /** Se llama en el momento justo en que empieza a salir música. */
         @Volatile var onSound: (Sound) -> Unit = {}
         val sounding get() = out != null && !paused
@@ -75,7 +84,7 @@ class PlayerStartTest {
         fun reset() {
             sounds.clear(); calls.clear(); out = null; paused = false; gain = 1.0; db = null; hardware = true; accepts = true
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
-            preparing = null; relinking = null; dsd = false; onSound = {}; focus = false
+            preparing = null; relinking = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; onSound = {}; focus = false
         }
 
         /** Se llama después de cada cambio: anota si con él empezó a salir música. */
@@ -103,7 +112,7 @@ class PlayerStartTest {
     class FakeEngine {
         @Implementation fun __constructor__() {}
         private val wire = """{"sampleRate":96000,"channels":2,"validBits":24,"dop":false,"nativeDsd":false,"resampled":false,"dsdToPcm":false,"sourceRate":0,"conversion":""}"""
-        private val source get() = """{"codec":"FLAC","kind":"${if (Bench.dsd) "DSD" else "PCM"}","sampleRate":96000,"channels":2,"bits":24,"seconds":200.0,"lossless":true,"floatSource":false,"bitrate":0"""
+        private val source get() = Bench.source ?: """{"codec":"FLAC","kind":"${if (Bench.dsd) "DSD" else "PCM"}","sampleRate":96000,"channels":2,"bits":24,"seconds":200.0,"lossless":true,"floatSource":false,"bitrate":0"""
         @Implementation fun openFile(fd: Int, trackId: Int): String { Bench.change("openFile") { Bench.out = null; Bench.usbEnded = false; Bench.track = trackId; Bench.next = -1 }; return "$source}" }
         @Implementation fun setNext(fd: Int, trackId: Int): String { Bench.next = trackId; return "$source,\"gapless\":${Bench.gapless}}" }
         @Implementation fun clearNext() { Bench.next = -1 }
@@ -115,7 +124,11 @@ class PlayerStartTest {
         }
         @Implementation fun seek(trackId: Int, seconds: Double) = true
         @Implementation fun setPaused(paused: Boolean) = Bench.change("setPaused $paused") { Bench.paused = paused }
-        @Implementation fun prepare(dsdMode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): String { Bench.preparing?.await(10, TimeUnit.SECONDS); Bench.change("prepare") { Bench.out = null }; return wire }
+        @Implementation fun prepare(dsdMode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): String { Bench.preparing?.await(10, TimeUnit.SECONDS); Bench.change("prepare") { Bench.out = null }; return wire.dropLast(1) + Bench.wire + "}" }
+        @Implementation fun prepareUsb(dsdMode: NativeEngine.DsdMode, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int): String {
+            Bench.calls += "prepareUsb reduceBits=$reduceBits"
+            return Bench.refusal?.takeUnless { reduceBits } ?: prepare(dsdMode, IntArray(0), dsdToPcm)
+        }
         @Implementation fun setVolume(gain: Double) = Bench.change("setVolume") { Bench.gain = gain }
         @Implementation fun setDsp(config: DoubleArray) {}
         @Implementation fun setReplayGain(mode: Int, untaggedDb: Double, preventClip: Boolean) {}
@@ -131,11 +144,11 @@ class PlayerStartTest {
         @Implementation fun usbSetClock(id: Int): String = """{"id":"dac"}"""
         @Implementation fun usbDetach() = Bench.change("usbDetach") { if (Bench.out == "usb") Bench.out = null }
         // El DAC vuelve a su propio volumen al abrir el flujo: el peor caso.
-        @Implementation fun usbStart(altOverride: Int): String { Bench.change("usbStart") { Bench.db = null; Bench.out = "usb" }; return "{}" }
+        @Implementation fun usbStart(altOverride: Int): String { Bench.change("usbStart") { Bench.db = null; Bench.out = "usb" }; return Bench.usb }
         @Implementation fun androidStart(deviceId: Int, container: NativeEngine.Container): String { Bench.change("androidStart") { Bench.out = "android" }; return "{}" }
         @Implementation fun directStart(): String { Bench.change("directStart") { Bench.out = "direct" }; return "{}" }
         @Implementation fun stop() = Bench.change("stop") { Bench.out = null }
-        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0},"usb":{"running":${!Bench.usbEnded}}}"""
+        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0${Bench.engine}},"usb":{"running":${!Bench.usbEnded}}}"""
         @Implementation fun usbReconnectKernel(fd: Int, interfaces: IntArray) = ""
     }
 
