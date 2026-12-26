@@ -46,17 +46,30 @@ public:
     // Volumen del propio DAC por USB (Feature Unit, D-26). La señal no se toca.
     bool hasVolume() const { return vol_.available; }
     std::string volumeJson() const;
-    bool setVolumeDb(double db);          // se ajusta al rango y paso que anuncia el DAC
+    // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido. false: no la aceptó, o quedó más
+    // fuerte que lo pedido (D-294).
+    bool setVolumeDb(double db);
 
 private:
     struct VolumeControl {
+        struct Range { int min, max, step; };   // en 1/256 dB, como por USB
         bool available = false;
-        uint8_t unit = 0;
+        uint8_t control = 0, unit = 0;
         std::vector<uint8_t> channels;   // 0 = maestro; si no hay, cada canal
+        std::vector<Range> ranges;
         double minDb = 0, maxDb = 0, resDb = 0, currentDb = 0;
+        // Lo que contesta el DAC cuando se le pregunta en cuánto quedó
+        bool answers = false;            // contestó al conectarlo; si no, no se le pregunta más
+        bool moved = false;              // alguna vez contestó dos cosas distintas: su respuesta sigue al volumen
+        bool confirmed = false;          // la última orden quedó comprobada
+        int seen = kUnknown;             // su última respuesta
+        static constexpr int kUnknown = 1 << 20;
+        int atMost(int want, int& step) const;   // lo más fuerte que admite sin pasar de want
     };
-    void probeVolume();
-    bool volumeRange(uint8_t unit, uint8_t ch, int16_t& mn, int16_t& mx, int16_t& res);
+    void probeVolume(const usb::AltSetting& a);
+    std::vector<VolumeControl::Range> volumeRanges(const VolumeControl& v);
+    int volumeControl(uint8_t type, uint8_t req, const VolumeControl& v, uint8_t channel, void* data, uint16_t len);
+    int readVolume();
     // Una transferencia. Mientras el kernel la tenga (flying) su memoria no se libera ni se mueve: al devolverla escribe en ella.
     struct Urb {
         Urb(size_t packets, size_t bytes, bool isFeedback);
@@ -155,6 +168,7 @@ private:
     uint32_t rateBeforeAlt_ = 0;         // UAC2: lo que dijo el DAC antes de activar el alt setting
     bool rateSetAgain_ = false;          // el DAC cambió de frecuencia al activar el alt: se volvió a fijar
     VolumeControl vol_;
+    int volFor_ = -1;                    // la terminal del alt para el que se buscó vol_
 };
 
 }  // namespace nimbeat

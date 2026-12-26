@@ -23,6 +23,7 @@ struct AltSetting {
     uint8_t alt = 0;
     bool uac2 = false;
     uint8_t terminalLink = 0;
+    uint8_t control = 0xFF;      // la interfaz de control de su función de audio
     uint32_t formats = 0;        // UAC2 bmFormats (bit 0 PCM, bit 31 RAW_DATA). UAC1: 1 si es PCM.
     uint16_t formatTag = 0;      // UAC1 wFormatTag
     uint8_t channels = 0;
@@ -51,14 +52,28 @@ struct Terminal {
     uint8_t clockSource = 0;
 };
 
+// Una pieza del camino del audio dentro del DAC, terminal o unidad: de quién recibe la señal. Con esto se sabe qué volumen es
+// el de la reproducción y cuál el del micrófono (D-294).
+struct Entity {
+    enum Kind : uint8_t { Input, Output, Unit } kind = Unit;
+    uint8_t control = 0xFF, id = 0;     // los números se repiten entre funciones de audio: solo valen dentro de su interfaz
+    uint16_t type = 0;                  // terminales: 0x01xx es USB; lo demás, algo físico
+    std::vector<uint8_t> sources;
+    bool usb() const { return type >> 8 == 0x01; }
+};
+
 // Feature Unit: controles por canal (índice 0 = maestro). Solo interesa Volumen (D-26).
 struct FeatureUnit {
-    uint8_t id = 0;
+    uint8_t control = 0xFF, id = 0;
     std::vector<uint32_t> controls;
     // UAC2: 2 bits por control, volumen en los bits 3..2 (0b11 = programable). UAC1: bit 1.
     bool hasVolume(size_t ch, bool uac2) const {
         if (ch >= controls.size()) return false;
         return uac2 ? ((controls[ch] >> 2) & 3) == 3 : (controls[ch] & 2) != 0;
+    }
+    bool anyVolume(bool uac2) const {
+        for (size_t c = 0; c < controls.size(); ++c) if (hasVolume(c, uac2)) return true;
+        return false;
     }
 };
 
@@ -70,8 +85,13 @@ struct Device {
     std::vector<ClockEntity> clocks;
     std::vector<Terminal> inputTerminals;
     std::vector<FeatureUnit> featureUnits;
+    std::vector<Entity> entities;
 };
 
 Device parseDescriptors(const uint8_t* d, size_t n);
+
+// Las Feature Units con volumen por las que pasa lo que se reproduce con ese alt setting, primero las que llegan a más salidas.
+// Vacío: ninguna, o el descriptor no deja saberlo.
+std::vector<FeatureUnit> playbackVolumes(const Device& d, const AltSetting& a);
 
 }  // namespace nimbeat::usb

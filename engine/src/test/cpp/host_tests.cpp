@@ -4544,6 +4544,230 @@ static void testDirectStumbles() {
     printf("  Quad DAC: una escritura que no entra se repite sin perder audio; la que no se arregla dice su código\n");
 }
 
+// ---------------------------------------------------------------- D-294: el volumen de la reproducción
+
+// Piezas de un descriptor de audio, para armar el camino que se quiera. v2: UAC2.
+using Bytes = std::vector<uint8_t>;
+struct Parts {
+    bool v2;
+    Bytes in(uint8_t id, uint16_t type) const {
+        const uint8_t lo = (uint8_t)type, hi = (uint8_t)(type >> 8);
+        return v2 ? Bytes{17, 0x24, 2, id, lo, hi, 0, 0x10, 2, 3, 0, 0, 0, 0, 0, 0, 0} : Bytes{12, 0x24, 2, id, lo, hi, 0, 2, 3, 0, 0, 0};
+    }
+    Bytes out(uint8_t id, uint16_t type, uint8_t from) const {
+        const uint8_t lo = (uint8_t)type, hi = (uint8_t)(type >> 8);
+        return v2 ? Bytes{12, 0x24, 3, id, lo, hi, 0, from, 0x10, 0, 0, 0} : Bytes{9, 0x24, 3, id, lo, hi, 0, from, 0};
+    }
+    Bytes volume(uint8_t id, uint8_t from, bool master = true) const {
+        const uint8_t m = master ? (v2 ? 0x0F : 3) : 0, c = master ? 0 : (v2 ? 0x0F : 3);
+        return v2 ? Bytes{18, 0x24, 6, id, from, m, 0, 0, 0, c, 0, 0, 0, c, 0, 0, 0, 0} : Bytes{10, 0x24, 6, id, from, 1, m, c, c, 0};
+    }
+    Bytes mixer(uint8_t id, uint8_t a, uint8_t b) const {
+        return v2 ? Bytes{15, 0x24, 4, id, 2, a, b, 2, 3, 0, 0, 0, 0, 0, 0} : Bytes{13, 0x24, 4, id, 2, a, b, 2, 3, 0, 0, 0, 0};
+    }
+    Bytes selector(uint8_t id, uint8_t a, uint8_t b) const { return v2 ? Bytes{9, 0x24, 5, id, 2, a, b, 0, 0} : Bytes{8, 0x24, 5, id, 2, a, b, 0}; }
+    Bytes process(uint8_t id, uint8_t from) const {
+        return v2 ? Bytes{17, 0x24, 8, id, 1, 0, 1, from, 2, 3, 0, 0, 0, 0, 0, 0, 0} : Bytes{15, 0x24, 7, id, 1, 0, 1, from, 2, 3, 0, 0, 1, 1, 0};
+    }
+    Bytes extension(uint8_t id, uint8_t from) const {
+        return v2 ? Bytes{16, 0x24, 9, id, 1, 0, 1, from, 2, 3, 0, 0, 0, 0, 0, 0} : Bytes{14, 0x24, 8, id, 1, 0, 1, from, 2, 3, 0, 0, 0, 0};
+    }
+    Bytes effect(uint8_t id, uint8_t from) const { return {16, 0x24, 7, id, 1, 0, from, 0, 0, 0, 0, 0, 0, 0, 0, 0}; }   // solo UAC2
+    // El DAC entero: con esas piezas y un alt de 16/48 por cada terminal de entrada.
+    Bytes device(const std::vector<Bytes>& parts, const std::vector<uint8_t>& links, bool mic = false) const {
+        const uint8_t v = v2 ? 0x20 : 0;
+        Bytes d = {18, 1, 0x00, (uint8_t)(v2 ? 2 : 1), 0xEF, 2, 1, 64, 9, 0x12, 5, 0, 0, 1, 1, 2, 3, 1, 9, 2, 0, 0, 2, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 1, 1, v, 0};
+        auto add = [&](const Bytes& b) { d.insert(d.end(), b.begin(), b.end()); };
+        if (v2) add({8, 0x24, 0x0A, 0x10, 3, 7, 0, 0});
+        for (const Bytes& p : parts) add(p);
+        auto stream = [&](uint8_t iface, uint8_t alt, uint8_t link, uint8_t ep) {
+            add({9, 4, iface, alt, 1, 1, 2, v, 0});
+            if (v2) { add({16, 0x24, 1, link, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0}); add({6, 0x24, 2, 1, 2, 16}); add({7, 5, ep, 0x09, 0, 2, 1}); }
+            else { add({7, 0x24, 1, link, 1, 1, 0}); add({11, 0x24, 2, 1, 2, 2, 16, 1, 0x80, 0xBB, 0}); add({9, 5, ep, 0x09, 0, 2, 1, 0, 0}); }
+        };
+        if (mic) stream(1, 1, 0x7F, 0x82);   // la captura va primero, como en los DAC con micrófono de verdad
+        for (size_t i = 0; i < links.size(); ++i) stream(mic ? 2 : 1, (uint8_t)(i + 1), links[i], 0x01);
+        return d;
+    }
+};
+
+// Las unidades de volumen de un DAC de mentira: qué rango dicen, qué hacen con una orden y qué contestan.
+struct FakeVolumes {
+    bool v2 = true;
+    struct Range { int16_t min, max, res; };
+    std::vector<Range> ranges = {{-60 * 256, 0, 128}};
+    std::map<int, int> now;             // (unidad, canal) → 1/256 dB
+    std::map<int, int> sets;            // órdenes por unidad
+    int gets = 0;
+    std::function<int(int)> applies = [](int v) { return v; };          // en cuánto queda de verdad
+    std::function<int(int)> says = [](int v) { return v; };             // lo que contesta GET_CUR
+    int getBytes = 2;                   // bytes que contesta (menos de 0: error)
+    int late = 0, wait = 0, target = 0; // lecturas que tarda en llegar al volumen pedido
+    int operator()(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len) {
+        const int unit = index >> 8, key = unit << 8 | (value & 0xFF);
+        auto* b = static_cast<uint8_t*>(data);
+        if (value >> 8 != 2) return -1;
+        if (type == 0x21) {
+            const int v = applies((int16_t)(b[0] | b[1] << 8));
+            ++sets[unit];
+            if (late) { wait = late; target = v; } else now[key] = v;
+            return len;
+        }
+        if (v2 && req == 2) {
+            Bytes o = {(uint8_t)ranges.size(), 0};
+            for (const Range& r : ranges) for (int16_t x : {r.min, r.max, r.res}) { o.push_back((uint8_t)x); o.push_back((uint8_t)(x >> 8)); }
+            memcpy(b, o.data(), std::min<size_t>(len, o.size()));
+            return (int)std::min<size_t>(len, o.size());
+        }
+        int v = 0;
+        if (!v2 && req >= 0x82) v = req == 0x82 ? ranges[0].min : req == 0x83 ? ranges[0].max : ranges[0].res;
+        else {
+            ++gets;
+            if (getBytes < 0) return -1;
+            if (wait > 0 && --wait == 0) now[key] = target;
+            v = says(now[key]);
+        }
+        b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8);
+        return req == 1 || req == 0x81 ? getBytes : 2;
+    }
+};
+
+static void testPlaybackVolumeUnit() {
+    int checked = 0;
+    for (const bool v2 : {true, false}) {
+        const Parts p{v2};
+        // unit: la que tiene que elegir; 0: ninguna, y entonces no se dice que hay volumen en el DAC.
+        auto expect = [&](const char* what, const std::vector<Bytes>& parts, int unit, bool mic = false, uint8_t link = 2) {
+            const Bytes d = p.device(parts, {link}, mic);
+            FakeVolumes dac;
+            dac.v2 = v2;
+            UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+            const int got = out.hasVolume() ? (int)statNum(out.volumeJson(), "unit") : 0;
+            if (out.hasVolume()) CHECK(out.setVolumeDb(-20) && dac.sets.size() == 1 && dac.sets.count(unit)); else CHECK(!out.setVolumeDb(-20) && dac.sets.empty());
+            if (got != unit) { fprintf(stderr, "%s, %s: unidad %d (tocaba %d)\n", v2 ? "UAC2" : "UAC1", what, got, unit); failures++; }
+            ++checked;
+        };
+        const auto usbIn = p.in(2, 0x0101), micIn = p.in(1, 0x0201), phones = p.out(8, 0x0302, 7), capture = p.out(6, 0x0101, 5);
+        const auto play = p.volume(7, 2), mic = p.volume(5, 1);
+        expect("un DAC normal", {usbIn, play, phones}, 7);
+        expect("sin salida en el descriptor, una sola unidad", {usbIn, play}, 7);
+        expect("con micrófono, su unidad primero", {micIn, usbIn, mic, play, capture, phones}, 7, true);
+        expect("la única unidad es la del micrófono", {micIn, usbIn, mic, capture, p.out(8, 0x0302, 2)}, 0, true);
+        // Lo que entra por el micrófono se oye en los audífonos: esa unidad llega a la salida, pero no la atraviesa la música.
+        expect("con retorno del micrófono", {micIn, usbIn, p.volume(9, 1), mic, play, p.mixer(10, 9, 7), capture, p.out(8, 0x0302, 10)}, 7, true);
+        expect("volumen después de la mezcla", {micIn, usbIn, p.volume(5, 1), p.mixer(10, 5, 2), p.volume(11, 10), p.out(8, 0x0302, 11)}, 11, true);
+        expect("por un selector, un proceso y una extensión", {usbIn, micIn, mic, p.selector(20, 1, 2), p.process(21, 20), p.extension(22, 21), p.volume(7, 22), phones}, 7, true);
+        if (v2) expect("por un efecto", {usbIn, p.effect(20, 2), p.volume(7, 20), phones}, 7);
+        expect("una salida digital sin volumen", {usbIn, p.out(9, 0x0605, 2), play, phones}, 7);
+        expect("dos salidas: la que manda en las dos", {usbIn, play, p.volume(12, 13), p.volume(13, 2), p.out(8, 0x0302, 12), p.out(9, 0x0301, 13)}, 13);
+        expect("el alt dice una terminal que no existe", {micIn, usbIn, mic, play, capture, phones}, 7, true, 0x55);
+        expect("un descriptor en círculo", {usbIn, p.mixer(10, 7, 2), p.volume(7, 10), phones}, 7);
+        // Sin recorrido: solo si no hay duda.
+        expect("roto, una sola y sin captura", {usbIn, p.volume(7, 99), phones}, 7);
+        expect("roto, una sola y con micrófono", {micIn, usbIn, p.volume(7, 99), phones, capture}, 0, true);
+        expect("roto, una sola y con entrada de captura", {usbIn, p.volume(7, 99), phones}, 0, true);
+        expect("roto, dos unidades", {usbIn, p.volume(7, 99), p.volume(5, 98), phones}, 0);
+        expect("la reproducción llega sin pasar por ninguna", {usbIn, p.volume(7, 99), p.out(8, 0x0302, 2)}, 0);
+        // Dos entradas de reproducción (juego y chat), cada una con su volumen: manda el de la que suena.
+        {
+            const Bytes d = p.device({usbIn, p.in(3, 0x0101), p.volume(7, 2), p.volume(9, 3), p.mixer(10, 7, 9), p.out(8, 0x0302, 10)}, {3, 2});
+            FakeVolumes dac;
+            dac.v2 = v2;
+            UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+            CHECK(statNum(out.volumeJson(), "unit") == 9);
+            if (!v2) {
+                const std::string song = makeFlac("pv_16", refSignal(9000, 2, 16, 48000), 48000, 16);
+                const FakeModel two{"juego y chat", {{16, 2, {48000}}, {16, 2, {48000}}}, false};
+                UsbBench b(song, two);
+                fakeUsb.volume = std::ref(dac);
+                b.usb = std::make_unique<UsbAudioOutput>(b.fd, d.data(), d.size());
+                CHECK(statNum(b.usb->volumeJson(), "unit") == 9);
+                std::string err;
+                CHECK(b.usb->start(&b.e, 2, err) && statNum(b.usb->volumeJson(), "unit") == 7);
+                b.usb->stop();
+                b.load(song);
+                CHECK(b.usb->start(&b.e, 1, err) && statNum(b.usb->volumeJson(), "unit") == 9);
+            }
+        }
+    }
+    printf("  Volumen del DAC: la unidad de la reproducción en %d caminos (micrófono, retorno, mezcla, selector…); con dudas, ninguna\n", checked);
+}
+
+static void testUsbVolumeSteps() {
+    const Parts p{true};
+    const Bytes d = p.device({p.in(2, 0x0101), p.volume(7, 2), p.out(8, 0x0302, 7)}, {2});
+    const Bytes stereo = p.device({p.in(2, 0x0101), p.volume(7, 2, false), p.out(8, 0x0302, 7)}, {2});
+    auto db = [](double v) { return (int)std::lround(v * 256); };
+    // Al paso del DAC, hacia abajo.
+    struct Step { std::vector<FakeVolumes::Range> ranges; double ask, gets; };
+    for (const Step& c : {Step{{{-60 * 256, 0, 128}}, -30, -30}, Step{{{-60 * 256, 0, 128}}, -30.1, -30.5}, Step{{{-60 * 256, 0, 128}}, -30.49, -30.5},
+                          Step{{{-60 * 256, 0, 128}}, 0, 0}, Step{{{-60 * 256, 0, 128}}, 5, 0}, Step{{{-60 * 256, 0, 128}}, -200, -60},
+                          Step{{{-127 * 256, 0, 1}}, -30.25, -30.25}, Step{{{-100 * 256, 10 * 256, 128}}, 0, 0}, Step{{{-60 * 256, -64, 128}}, 0, -0.25},
+                          Step{{{-60 * 256, -64, 128}}, -0.3, -0.5}, Step{{{-80 * 256, -40 * 256, 512}, {-40 * 256, 0, 64}}, -41, -42},
+                          Step{{{-80 * 256, -40 * 256, 512}, {-40 * 256, 0, 64}}, -10.3, -10.5}, Step{{{-32768, 0, 256}}, -200, -128},
+                          Step{{{-60 * 256, 0, 256}}, (double)(-60.f * (1.f - 0.5f)) - 1e-6, -30}}) {
+        FakeVolumes dac;
+        dac.ranges = c.ranges;
+        dac.now[7 << 8] = db(-50);
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        const bool ok = out.setVolumeDb(c.ask);
+        if (!ok || dac.now[7 << 8] != db(c.gets)) { fprintf(stderr, "Se pidieron %.2f dB: quedó en %.2f (tocaba %.2f)\n", c.ask, dac.now[7 << 8] / 256.0, c.gets); failures++; }
+        CHECK(statNum(out.volumeJson(), "currentDb") == c.gets);
+    }
+    // Un DAC que acepta la orden y no la cumple, después de haber cumplido otra: la orden falló, y se dice en cuánto está.
+    {
+        FakeVolumes dac;
+        UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
+        CHECK(out.setVolumeDb(-20) && dac.now[7 << 8 | 1] == db(-20) && dac.now[7 << 8 | 2] == db(-20) && has(out.volumeJson(), "\"confirmed\":true"));
+        dac.applies = [&](int) { return db(-20); };
+        CHECK(!out.setVolumeDb(-40) && statNum(out.volumeJson(), "currentDb") == -20 && has(out.volumeJson(), "\"confirmed\":false"));
+        CHECK(out.setVolumeDb(-20.4));   // quedó a menos de un paso
+        CHECK(out.setVolumeDb(-10));     // más bajo que lo pedido no es un fallo
+        dac.applies = [](int v) { return v; };
+        CHECK(out.setVolumeDb(-40) && dac.now[7 << 8 | 1] == db(-40));
+    }
+    // Un canal que se queda atrás también cuenta.
+    {
+        FakeVolumes dac;
+        UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
+        CHECK(out.setVolumeDb(-20));
+        dac.says = [n = 0](int v) mutable { return ++n % 2 ? v : -20 * 256; };
+        CHECK(!out.setVolumeDb(-40));
+    }
+    // Los que no contesta o contesta cualquier cosa: su volumen funciona hoy y sigue funcionando.
+    struct Odd { const char* what; int bytes; int says; };
+    for (const Odd& o : {Odd{"no contesta", -1, 0}, Odd{"contesta un byte", 1, 0}, Odd{"siempre 0", 2, 0}, Odd{"siempre lo mismo", 2, -5 * 256},
+                         Odd{"0x7FFF", 2, 0x7FFF}, Odd{"fuera de rango", 2, -90 * 256}}) {
+        FakeVolumes dac;
+        dac.getBytes = o.bytes;
+        if (o.bytes == 2) dac.says = [&](int) { return o.says; };
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        for (const double v : {-10.0, -30.0, -50.0, -20.0}) {
+            const bool ok = out.setVolumeDb(v) && dac.now[7 << 8] == db(v) && statNum(out.volumeJson(), "currentDb") == v && has(out.volumeJson(), "\"confirmed\":false");
+            if (!ok) { fprintf(stderr, "GET_CUR %s: %.0f dB no se dio por bueno. %s\n", o.what, v, out.volumeJson().c_str()); failures++; }
+        }
+        if (o.bytes != 2) CHECK(dac.gets == 1);   // no se le vuelve a preguntar: cada pregunta sin respuesta cuesta 1 s
+    }
+    // Uno que redondea hacia arriba a un paso que no declara: se le pide menos hasta que no quede más fuerte.
+    for (const auto& [declared, real] : {std::pair{128, 512}, std::pair{1, 512}, std::pair{1, 256}}) {
+        FakeVolumes dac;
+        dac.ranges = {{-60 * 256, 0, (int16_t)declared}};
+        dac.applies = [real = real](int v) { return -(-v / real * real); };
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        CHECK(out.setVolumeDb(-50));
+        for (double v = -49.7; v < 0; v += 1.3)
+            if (!out.setVolumeDb(v) || dac.now[7 << 8] > db(v) + std::max(declared, declared == 1 ? 256 : 0)) { fprintf(stderr, "Pasos de %d que son de %d: %.1f dB → %.2f\n", declared, real, v, dac.now[7 << 8] / 256.0); failures++; }
+    }
+    // Uno que llega de a poco: al preguntarle enseguida todavía dice el de antes.
+    {
+        FakeVolumes dac;
+        dac.late = 3;
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        for (const double v : {-10.0, -30.0, -50.0}) CHECK(out.setVolumeDb(v) && dac.sets[7] <= 3);
+    }
+    printf("  Volumen del DAC: al paso de abajo; si acepta y no cumple, la orden falla; y uno que no contesta o contesta cualquier cosa sigue igual\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4612,6 +4836,8 @@ int main() {
     testClockSelector();
     testClockGuess();
     testUsbVolume();
+    testPlaybackVolumeUnit();
+    testUsbVolumeSteps();
     testElfSymbols();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
