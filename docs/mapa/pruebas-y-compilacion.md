@@ -45,6 +45,6 @@ El módulo `lab` es otra app, pequeña, para probar el motor y el DAC sin la bib
 
 | Contenido | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Su pantalla | `lab/MainActivity.kt` | `LabScreen` | 124-403 |
+| Su pantalla | `lab/MainActivity.kt` | `LabScreen` | 124-404 |
 | Salida de Android de prueba | `AndroidOutput.kt` | `AndroidOutput` | 22-227 |
 | Informe del dispositivo | `DeviceProbe.kt` | `DeviceProbe` | 17-67 |
