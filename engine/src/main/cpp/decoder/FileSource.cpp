@@ -26,8 +26,13 @@ size_t FileSource::read(void* dst, size_t n) {
     auto* p = static_cast<uint8_t*>(dst);
     while (done < n) {
         const int64_t r = readAt(p + done, n - done, pos_);
-        if (r < 0) error_ = errno ? errno : EIO;
+        if (r < 0 && size_ > 0 && pos_ >= size_) break;   // ya no quedaba nada por leer
+        if (r < 0) {
+            error_ = errno ? errno : EIO;
+            if (std::find(missing_.begin(), missing_.end(), pos_) == missing_.end()) missing_.push_back(pos_);
+        }
         if (r <= 0) break;
+        std::erase_if(missing_, [&](int64_t at) { return at >= pos_ && at < pos_ + r; });
         done += (size_t)r;
         pos_ += r;
     }

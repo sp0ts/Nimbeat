@@ -1676,10 +1676,13 @@ static struct Faults {
     std::atomic<ino_t> read{0}, write{0};
     std::atomic<int64_t> readFrom{0};      // las lecturas que pasan de aquí fallan con readError
     std::atomic<int> readError{0};         // 0: no fallan
+    std::atomic<int> reads{0}, failRead{0};   // falla solo la lectura número failRead
+    enum Pass { Once, Twice, Half };       // Twice: también la siguiente. Half: esa entrega la mitad, y falla la siguiente
+    std::atomic<int> pass{Once};
     std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
     std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
     std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
-    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; interrupt = false; writeRoom = -1; writes = 0; failWrite = -1; }
+    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; reads = 0; failRead = 0; pass = Once; interrupt = false; writeRoom = -1; writes = 0; failWrite = -1; }
 } faults;
 
 static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
@@ -1690,6 +1693,10 @@ extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
         thread_local bool again = false;
         if (faults.interrupt && !(again = !again)) { errno = EINTR; return -1; }
         if (faults.interrupt && n > 1) n /= 2;
+        if (const int k = ++faults.reads - faults.failRead; faults.failRead && (k == 0 || k == 1)) {
+            if (k == 0 && faults.pass == Faults::Half) n = std::max<size_t>(1, n / 2);
+            else if (k == 0 || faults.pass != Faults::Once) { errno = EIO; return -1; }
+        }
         if (faults.readError) {
             if (at >= faults.readFrom) { errno = faults.readError; return -1; }
             n = std::min<size_t>(n, (size_t)(faults.readFrom - at));   // lo que alcanzó a llegar
@@ -1901,14 +1908,37 @@ static void testDamagedButWhole() {
         writeFile(tmpDir + "/dm_head.wav", w);
         whole(tmpDir + "/dm_head.wav", frames, 0, ("WAV que declara " + std::to_string(declared) + " bytes").c_str());
     }
-    printf("  Daños aislados, basura al final y cabeceras de WAV mal puestas: suenan y se convierten como siempre\n");
+    // W64: con otra parte antes del audio, sin el tamaño escrito y con basura al final.
+    const std::string w64 = tmpDir + "/dm.w64";
+    CHECK(ffmpegConvert(wav, w64, "-c:a copy -metadata title=Prueba"));
+    const auto good64 = readAll(w64);
+    whole(w64, frames, 0, "W64");
+    whole(with(good64, 5001, true, "dm_junk.w64"), frames, 0, "W64 con basura al final");
+    const uint8_t dataGuid[] = {'d', 'a', 't', 'a', 0xF3, 0xAC, 0xD3, 0x11};
+    const size_t at = (size_t)(std::search(good64.begin(), good64.end(), dataGuid, dataGuid + 8) - good64.begin());
+    CHECK(at < 1000);
+    for (uint64_t declared : {(uint64_t)1 << 60, (uint64_t)data + 24 + 2000}) {
+        auto v = good64;
+        for (int b = 0; b < 8; ++b) v[at + 16 + b] = (uint8_t)(declared >> (8 * b));
+        writeFile(tmpDir + "/dm_head.w64", v);
+        whole(tmpDir + "/dm_head.w64", frames, 0, ("W64 que declara " + std::to_string(declared) + " bytes").c_str());
+    }
+    auto extra = good64;   // una parte desconocida de 29 bytes, que ocupa 32
+    std::vector<uint8_t> part(32, 0x42);
+    part[16] = 29;
+    std::fill(part.begin() + 17, part.begin() + 24, 0);
+    extra.insert(extra.begin() + (long)at, part.begin(), part.end());
+    writeFile(tmpDir + "/dm_part.w64", extra);
+    whole(tmpDir + "/dm_part.w64", frames, 0, "W64 con otra parte antes");
+    CHECK(has(hear(cutFile(tmpDir + "/dm_part.w64", 0.7, "dm_partcut")).cut, "short"));
+    printf("  Daños aislados, basura al final y cabeceras de WAV mal puestas (WAV y W64): suenan y se convierten como siempre\n");
 }
 
 // Cuánto se nota un archivo cortado, formato por formato.
 static void testTruncatedFormats() {
     struct Case { const char* name; const char* ext; const char* args; bool noticed; };
     const Case cases[] = {
-        {"FLAC", "flac", "-c:a flac", true}, {"WAV", "wav", "-c:a copy", true}, {"AIFF", "aiff", "-c:a pcm_s24be", true},
+        {"FLAC", "flac", "-c:a flac", true}, {"WAV", "wav", "-c:a copy", true}, {"W64", "w64", "-c:a copy", true}, {"AIFF", "aiff", "-c:a pcm_s24be", true},
         {"WavPack", "wv", "-c:a wavpack", true}, {"TTA", "tta", "-c:a tta", true},
         {"ALAC (m4a)", "m4a", "-c:a alac -movflags +faststart", true}, {"AAC (m4a)", "m4a", "-c:a aac -movflags +faststart", true},
         {"MP3", "mp3", "-c:a libmp3lame -b:a 192k", false}, {"Opus", "opus", "-c:a libopus", false},   // su duración es estimada: no se acusa
@@ -1951,7 +1981,7 @@ static void testTruncatedFormats() {
         for (size_t f = 0; f < bytes / 2 - 50; ++f) for (int ch = 0; ch < 2; ++ch) same &= (((uint32_t)wire[f * 2 + ch] >> 16) & 0xFF) == dsdByte(ch, 2 * f);
         CHECK(same);
     }
-    printf("  Archivos cortados: se nota en FLAC, WAV, AIFF, WavPack, TTA, M4A, DSF y DFF; MP3 y Opus terminan como siempre\n");
+    printf("  Archivos cortados: se nota en FLAC, WAV, W64, AIFF, WavPack, TTA, M4A, DSF y DFF; MP3 y Opus terminan como siempre\n");
 }
 
 // Solo una conversión completa deja un archivo, y nunca pisa uno bueno con uno a medias.
@@ -2457,6 +2487,131 @@ static void testDamageStaysNearTheVolume() {
     printf("  Archivos dañados con el volumen a −40 dB: MP3, WAV y WavPack float nunca pasan de %d veces lo que marca la barra\n", kMaxPeak);
 }
 
+// Una lectura que falla una vez y luego responde (una nube lenta). Si no se perdió audio, no es un corte; si se perdió, lo es,
+// y la conversión no se publica. Se prueba con cada una de las lecturas del archivo, en cada formato.
+static void testPassingReadErrors() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/pr.wav";
+    writeFile(wav, makeWav(noise(12 * rate, 16, 5, 0.6), 2, rate, 16));   // que ocupe muchas lecturas
+    struct Case { const char* name; const char* ext; const char* args; };
+    const Case cases[] = {{"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"AAC", "aac", "-c:a aac -b:a 320k"}, {"Opus", "opus", "-c:a libopus -b:a 320k"},
+        {"Vorbis", "ogg", "-c:a libvorbis -q:a 9"}, {"AAC en M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC en M4A", "alac.m4a", "-c:a alac"}, {"FLAC", "flac", "-c:a flac"},
+        {"WavPack", "wv", "-c:a wavpack"}, {"TTA", "tta", "-c:a tta"}, {"WAV", "wav", "-c:a copy"}, {"AIFF", "aiff", "-c:a pcm_s16be"}, {"CAF", "caf", "-c:a pcm_s16le"},
+        {"W64", "w64", "-c:a copy"}, {"FLAC en MP4", "mp4", "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000"},
+        {"FLAC en MP4 con bloques de 60 KB", "big.mp4", "-c:a flac -strict -2 -frame_size 16384"}};   // tan grandes que FFmpeg pierde uno y sigue con el que viene
+    // Lo mismo que hace una conversión: todo el audio seguido, y al final si se cortó.
+    auto decodeAll = [](const std::string& path, std::vector<int32_t>& out, std::string& why) {
+        out.clear();
+        auto d = decoderFor(path);
+        if (!d) { why = "no abre"; return false; }
+        std::vector<int32_t> b(4096 * d->format().channels);
+        while (const size_t n = d->readPcm(b.data(), 4096)) out.insert(out.end(), b.begin(), b.begin() + (long)(n * d->format().channels));
+        why = d->failure();
+        return true;
+    };
+    int recovered = 0, noticed = 0, refused = 0;
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/pr_file." + c.ext;
+        CHECK(ffmpegConvert(wav, f, c.args));
+        std::vector<int32_t> good, v;
+        std::string why;
+        faults.read = inodeOf(f);
+        faults.reads = 0;
+        CHECK(decodeAll(f, good, why) && why.empty());
+        const int reads = faults.reads;
+        faults.reads = 0;
+        decoderFor(f);
+        const int opening = faults.reads;
+        CHECK(reads > 6);
+        for (int k = 1; k <= reads; ++k)
+            for (const int pass : {Faults::Once, Faults::Twice, Faults::Half}) {
+                faults.reads = 0;
+                faults.failRead = k;
+                faults.pass = pass;
+                const bool opened = decodeAll(f, v, why);
+                faults.failRead = 0;
+                if (!opened) { ++refused; continue; }
+                const bool same = v == good;
+                ++(why.empty() ? recovered : noticed);
+                if (!same && why.empty()) { fprintf(stderr, "%s, falla la lectura %d de %d (%d al abrir): faltan datos y no se avisa (%zu de %zu)\n", c.name, k, reads, opening, v.size(), good.size()); failures++; }
+                if (!why.empty() && !has(why, "leyendo")) { fprintf(stderr, "%s, falla la lectura %d de %d: se le echa la culpa al archivo, «%s»\n", c.name, k, reads, why.c_str()); failures++; }
+                if (same && !why.empty() && !(pass == Faults::Twice && k <= opening)) {   // si falla también al abrir de nuevo, se avisa por las dudas
+                    fprintf(stderr, "%s, falla la lectura %d de %d (%d al abrir): sonó entera y se avisa «%s»\n", c.name, k, reads, opening, why.c_str());
+                    failures++;
+                }
+            }
+        // Lo mismo sonando en el motor, con el fallo al leer el final del archivo mientras se abre (etiquetas, duración de un Ogg).
+        if (opening <= 2) { faults.clear(); continue; }   // MP3: solo se lee el principio, y sin él no se sabe qué archivo es
+        faults.reads = 0;
+        faults.pass = Faults::Once;
+        faults.failRead = opening;
+        const Heard h = hear(f);
+        faults.failRead = 0;
+        if (!(h.finished && h.cut.empty() && h.frames == good.size() / 2)) { fprintf(stderr, "%s, falla la lectura %d mientras se abre en el motor: %zu de %zu cuadros, terminó %d, «%s»\n", c.name, opening, h.frames, good.size() / 2, h.finished, h.cut.c_str()); failures++; }
+        faults.clear();
+    }
+    printf("  Una lectura que falla y se recupera: %d canciones enteras sin aviso, %d cortadas con aviso, %d que no abren\n", recovered, noticed, refused);
+    CHECK(recovered > 20 && noticed > 20);
+    // Lo que no se puede leer viene después del audio (una etiqueta enorme): la canción está entera.
+    const std::string tagged = tmpDir + "/pr_file.flac";
+    auto junk = readAll(tagged);
+    const size_t audio = junk.size();
+    junk.resize(audio + 300000, 0x20);
+    writeFile(tagged, junk);
+    faults.read = inodeOf(tagged);
+    faults.readFrom = (int64_t)audio + 100000;
+    faults.readError = EIO;
+    const Heard h = hear(tagged);
+    faults.clear();
+    CHECK(h.finished && h.cut.empty() && h.frames == 12 * rate);
+    // DFF: tampoco sigue después de un fallo, que pudo dejar un canal corrido.
+    int fd = makeDff(400000);
+    std::string err;
+    auto d = openDecoder(fd, err);
+    std::vector<uint8_t> bits(8192);
+    faults.read = inodeOf(fd);
+    faults.failRead = 3;
+    size_t got = 0;
+    while (const size_t n = d->readDsd(bits.data(), 4096)) got += n;
+    faults.clear();
+    close(fd);
+    CHECK(got == 8192 && d->cut() == Cut::Read && d->seek(0) && d->readDsd(bits.data(), 4096) == 4096 && d->cut() == Cut::None);
+}
+
+// Saltar casi al final de un FLAC: FFmpeg no encuentra a dónde ir y la canción termina ahí. No está incompleta.
+static void testSeekNearTheEnd() {
+    const int rate = 44100;
+    const size_t frames = 20 * rate;
+    const std::string whole = makeFlac("se_whole", refSignal(frames, 2, 16, rate), rate, 16);
+    int failed = 0;
+    for (double back = 0.02; back < 0.4; back += 0.02) {
+        Engine e;
+        int fd = open(whole.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4096);
+        CHECK(e.seek(1, 20 - back));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        drain(e, 1u << 24);
+        const std::string cut = interruptedIn(stats(e));
+        if (!e.finished() || !cut.empty()) { fprintf(stderr, "FLAC íntegro, salto a %.2f s del final: %s\n", back, cut.c_str()); failures++; }
+        auto d = decoderFor(whole);
+        failed += !d->seek(frames - (uint64_t)(back * rate));
+    }
+    // Y un salto que sí resulta vuelve a mirar la duración.
+    const std::string cut = cutFile(whole, 0.55, "se_cut");
+    auto d = decoderFor(cut);
+    std::vector<int32_t> b(8192);
+    d->seek(frames - rate / 6);
+    while (d->readPcm(b.data(), 4096)) {}
+    CHECK(d->seek(rate));
+    while (d->readPcm(b.data(), 4096)) {}
+    CHECK(d->cut() == Cut::Short);
+    printf("  Saltos cerca del final de un FLAC íntegro: sin aviso (FFmpeg no pudo con %d de 19)\n", failed);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -2500,6 +2655,8 @@ int main() {
     testHeardSignal();
     testShapeChangesMidFile();
     testDamageStaysNearTheVolume();
+    testPassingReadErrors();
+    testSeekNearTheEnd();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

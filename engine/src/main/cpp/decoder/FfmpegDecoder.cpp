@@ -103,6 +103,7 @@ public:
         // final del AAC, que FFmpeg no recorta (gapless). En otros contenedores puede ser una estimación.
         mov_ = strncmp(fmt_->iformat->name, "mov", 3) == 0;
         if (mov_ && !fmt.lossless && st->duration > 0) limit_ = fmt.totalFrames;
+        headerError_ = failed_ != 0;
         declared_ = declaredFrames(st);
         return true;
     }
@@ -112,27 +113,33 @@ public:
     uint64_t declaredFrames(AVStream* st) {
         if (mov_) return st->duration > 0 ? fmt.totalFrames : 0;   // la tabla de muestras (ver finish)
         const std::string box = fmt_->iformat->name;
-        if (fmt.lossless && box == "wav") return wavFrames(st->codecpar->block_align);
+        if (fmt.lossless && (box == "wav" || box == "w64")) return wavFrames(st->codecpar->block_align, box == "w64");
         if (!fmt.lossless || fmt_->duration_estimation_method == AVFMT_DURATION_FROM_BITRATE) return 0;
-        for (const char* exact : {"flac", "aiff", "w64", "ape", "wv", "tta"}) if (box == exact) return st->duration > 0 ? fmt.totalFrames : 0;
+        for (const char* exact : {"flac", "aiff", "ape", "wv", "tta"}) if (box == exact) return st->duration > 0 ? fmt.totalFrames : 0;
         return 0;
     }
 
-    // WAV: si el archivo es más corto que lo que dice su cabecera, FFmpeg usa el tamaño real y el corte no se nota.
-    uint64_t wavFrames(int align) {
+    // WAV y W64: si el archivo es más corto que lo que dice su cabecera, FFmpeg usa el tamaño real y el corte no se nota.
+    // En W64 el nombre de cada parte ocupa 16 bytes y su tamaño 8, cuenta también esos 24 y se redondea a 8.
+    uint64_t wavFrames(int align, bool w64) {
         const int64_t back = file_.tell();
+        const bool clean = !file_.error();
         uint64_t frames = 0;
-        uint8_t h[8];
-        file_.seek(12, 0);
-        while (align > 0 && file_.read(h, 8) == 8) {
-            const uint32_t size = h[4] | (h[5] << 8) | (h[6] << 16) | ((uint32_t)h[7] << 24);
+        uint8_t h[24];
+        const size_t head = w64 ? 24 : 8;
+        file_.seek(w64 ? 40 : 12, 0);
+        while (align > 0 && file_.read(h, head) == head) {
+            uint64_t size = 0;
+            for (size_t i = head; i-- > (w64 ? 16 : 4);) size = size << 8 | h[i];
+            if (w64) size = size < 24 ? 0 : size - 24;
             if (memcmp(h, "data", 4) == 0) {
-                if (size < 0x7FFF0000u) frames = size / (uint32_t)align;   // más: el programa que lo escribió no lo sabía
+                if (size < (w64 ? 1ull << 40 : 0x7FFF0000u)) frames = size / (uint32_t)align;   // más: el programa que lo escribió no lo sabía
                 break;
             }
-            if (!file_.seek((int64_t)size + (size & 1), 1)) break;
+            if (size > (uint64_t)file_.size() || !file_.seek((int64_t)(w64 ? (size + 7) & ~7ull : size + (size & 1)), 1)) break;
         }
         file_.seek(back, 0);
+        if (clean) file_.clearError();   // si esto no se pudo leer, no se sabe cuánto promete; el audio no tiene culpa
         return frames;
     }
 
@@ -173,11 +180,14 @@ public:
     }
 
     const SourceFormat& format() const override { return fmt; }
+    bool stumbled() const { return headerError_; }   // al abrir falló alguna lectura: puede haber entendido el archivo a medias
 
     // Seek exacto a la muestra: el demuxer salta a un punto anterior y se decodifica descartando hasta `pos`.
     bool seek(uint64_t pos) override {
         cutHere(Cut::None, "");
         file_.clearError();
+        failed_ = 0;
+        hole_ = false;
         io_->error = 0;
         if (fmt.totalFrames > 0) pos = std::min<uint64_t>(pos, fmt.totalFrames);
         AVStream* st = fmt_->streams[stream_];
@@ -186,7 +196,8 @@ public:
         const int64_t ts = start + av_rescale_q((int64_t)pos, samples, st->time_base);
         int r = avformat_seek_file(fmt_, stream_, INT64_MIN, ts, ts, 0);
         if (r < 0) r = av_seek_frame(fmt_, stream_, ts, AVSEEK_FLAG_BACKWARD);
-        if (r < 0) return false;
+        judged_ = r >= 0;
+        if (r < 0) return false;   // FFmpeg quedó sin saber dónde está: hasta otro salto, dónde termina no dice nada de la canción
         avcodec_flush_buffers(codec_);
         drained_ = false;
         short_ = false;
@@ -263,8 +274,10 @@ private:
                 continue;
             }
             if (packet_->stream_index == stream_) {
-                if (packet_->flags & AV_PKT_FLAG_CORRUPT) short_ = true;   // el archivo se acabó a mitad del paquete
-                else lost_ = packet_->duration > 0 ? samplesOf(packet_->duration) : 0;
+                if (packet_->flags & AV_PKT_FLAG_CORRUPT) {   // el archivo se acabó a mitad del paquete, o la lectura falló ahí
+                    short_ = true;
+                    hole_ |= failed_ != 0;                    // y FFmpeg puede seguir con el que viene: faltará un pedazo
+                } else lost_ = packet_->duration > 0 ? samplesOf(packet_->duration) : 0;
                 if (avcodec_send_packet(codec_, packet_) == AVERROR(ENOMEM)) { av_packet_unref(packet_); finish(AVERROR(ENOMEM)); return false; }
             }
             av_packet_unref(packet_);
@@ -300,10 +313,13 @@ private:
     // decodificar: no hay cómo distinguir uno dañado de uno cortado, y hasta ahora sonaba así.
     void finish(int r) {
         const int64_t has = std::max<int64_t>(reached_, (int64_t)delivered_);
-        if (declared_ > 0 && has >= (int64_t)declared_) return;   // salió todo: lo que falló venía después del audio
-        if (file_.error()) { cutHere(Cut::Read, readFailure(file_.error())); return; }
+        if (hole_) { cutHere(Cut::Read, readFailure(failed_)); return; }
+        // Salió todo: lo que falló venía después del audio. En un MP4 leído a medias tampoco se sabe cuánto es todo.
+        if (declared_ > 0 && has >= (int64_t)declared_ && !(mov_ && headerError_)) return;
+        const int error = failed_ && readEnd_ == AVERROR(failed_) ? failed_ : file_.error();
+        if (error) { cutHere(Cut::Read, readFailure(error)); return; }
         if (r == AVERROR(ENOMEM) || readEnd_ == AVERROR(ENOMEM)) { cutHere(Cut::Read, "Sin memoria para decodificar"); return; }
-        if (declared_ == 0) return;
+        if (declared_ == 0 || !judged_) return;
         // En MP4 la duración puede no calzar con las muestras: solo cuenta si además faltaron bytes.
         if (mov_ && !short_ && (readEnd_ == 0 || readEnd_ == AVERROR_EOF)) return;
         if (has + std::max<int64_t>(lost_, fmt.sampleRate / 50) >= (int64_t)declared_) return;
@@ -362,7 +378,8 @@ private:
     static int readCb(void* opaque, uint8_t* buf, int size) {
         auto* self = static_cast<FfmpegDecoder*>(opaque);
         size_t n = self->file_.read(buf, (size_t)size);
-        if (n == 0) return self->file_.error() ? AVERROR(self->file_.error()) : AVERROR_EOF;
+        if (n == 0 && self->file_.error()) return AVERROR(self->failed_ = self->file_.error());
+        if (n == 0) return AVERROR_EOF;
         return (int)n;
     }
 
@@ -395,6 +412,10 @@ private:
     int readEnd_ = 0;          // lo que dijo FFmpeg al no poder leer más paquetes
     bool short_ = false;       // el archivo se acabó a mitad de un paquete
     bool mov_ = false;
+    bool headerError_ = false; // al abrir falló alguna lectura
+    bool judged_ = true;       // se sabe por dónde va: el último salto resultó
+    int failed_ = 0;           // errno de la última lectura que dejó a FFmpeg sin datos
+    bool hole_ = false;        // un fallo de lectura se llevó parte de la canción
 };
 
 }  // namespace
@@ -403,6 +424,11 @@ std::unique_ptr<Decoder> openFfmpeg(int fd, std::string& error) {
     av_log_set_level(AV_LOG_ERROR);
     auto d = std::make_unique<FfmpegDecoder>(fd);
     if (!d->open(error)) return nullptr;
+    if (d->stumbled()) {   // un fallo pasajero de la nube: se abre de nuevo, desde cero, y normalmente la canción sale entera
+        auto again = std::make_unique<FfmpegDecoder>(fd);
+        std::string e;
+        if (again->open(e)) return again;
+    }
     return d;
 }
 

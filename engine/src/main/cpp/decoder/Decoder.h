@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 #include "core/Format.h"
 #include "engine/Analyzer.h"
 
@@ -17,8 +18,9 @@ public:
     // Bytes leídos: menos de n si se acabó el archivo o si la lectura falló; error() dice cuál de las dos.
     size_t read(void* dst, size_t n);
     bool seek(int64_t offset, int origin);  // origin: 0 inicio, 1 actual, 2 fin
-    int error() const { return error_; }    // errno de la lectura que falló; 0 si ninguna. Queda hasta clearError()
-    void clearError() { error_ = 0; }
+    // errno de una lectura que falló, mientras esos bytes sigan sin llegar. Si después se leen, el error quedó superado.
+    int error() const { return missing_.empty() ? 0 : error_; }
+    void clearError() { error_ = 0; missing_.clear(); }
     int64_t tell() const { return pos_; }
     int64_t size() const { return size_; }
     bool ok() const { return fd_ >= 0; }
@@ -28,6 +30,7 @@ private:
     int64_t pos_ = 0;
     int64_t size_ = 0;
     int error_ = 0;
+    std::vector<int64_t> missing_;   // dónde falló cada lectura que todavía no se recupera
 };
 
 // Por qué se cortó una canción (D-289): la lectura falló (tarjeta, nube, memoria) o al archivo le falta audio.

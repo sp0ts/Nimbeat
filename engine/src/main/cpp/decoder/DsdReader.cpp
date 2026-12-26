@@ -102,6 +102,7 @@ public:
     }
     const SourceFormat& format() const override { return fmt_; }
     size_t readDsd(uint8_t* out, size_t frames) override {
+        if (cut() != Cut::None) return 0;
         size_t n = std::min<uint64_t>(frames, fmt_.totalFrames - delivered_);
         size_t got = src_->read(out, n * fmt_.channels) / fmt_.channels;
         delivered_ += got;
