@@ -1,5 +1,6 @@
 #include "output/AAudioOutput.h"
 #include <algorithm>
+#include <chrono>
 #include "core/Json.h"
 #include "core/Log.h"
 
@@ -25,6 +26,8 @@ const char* formatName(aaudio_format_t f) {
         default: return "otro";
     }
 }
+
+int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }  // namespace
 
 bool AAudioOutput::start(Engine* engine, std::string& error) {
@@ -40,6 +43,7 @@ bool AAudioOutput::start(Engine* engine, std::string& error) {
     requestedRate_ = w.sampleRate;
     finished_ = disconnected_ = false;
     lastError_ = 0;
+    calledMs_ = nowMs();
 
     AAudioStreamBuilder* b = nullptr;
     aaudio_result_t r = AAudio_createStreamBuilder(&b);
@@ -90,6 +94,7 @@ void AAudioOutput::stop() {
 aaudio_data_callback_result_t AAudioOutput::dataCb(AAudioStream*, void* user, void* data, int32_t frames) {
     auto* self = static_cast<AAudioOutput*>(user);
     auto* dst = static_cast<uint8_t*>(data);
+    self->calledMs_.store(nowMs(), std::memory_order_relaxed);
     const size_t ch = self->channels_;
     const size_t bpf = containerBytes(self->container_) * ch;
     const size_t cap = self->scratch_.size() / ch;
@@ -110,6 +115,7 @@ aaudio_data_callback_result_t AAudioOutput::dataCb(AAudioStream*, void* user, vo
 
 void AAudioOutput::errorCb(AAudioStream*, void* user, aaudio_result_t error) {
     auto* self = static_cast<AAudioOutput*>(user);
+    if (self->finished_) return;   // ya había sonado todo
     self->lastError_ = error;
     if (error == AAUDIO_ERROR_DISCONNECTED) self->disconnected_ = true;
     self->running_ = false;   // el stream se cierra desde fuera del callback (stop)
@@ -117,8 +123,10 @@ void AAudioOutput::errorCb(AAudioStream*, void* user, aaudio_result_t error) {
 
 std::string AAudioOutput::statsJson() const {
     Json j;
-    j.begin().boolean("running", running_.load()).boolean("finished", finished_.load())
-        .boolean("disconnected", disconnected_.load()).num("requestedRate", requestedRate_)
+    const bool running = running_.load();
+    const int error = lastError_.load();
+    j.begin().boolean("running", running).boolean("finished", finished_.load())
+        .boolean("disconnected", disconnected_.load()).boolean("died", error != 0).num("sinceCallbackMs", (long long)(nowMs() - calledMs_.load())).num("requestedRate", requestedRate_)
         .str("requestedFormat", formatName(toAAudio(container_)));
     if (stream_) {
         j.num("sampleRate", AAudioStream_getSampleRate(stream_))
@@ -130,7 +138,7 @@ std::string AAudioOutput::statsJson() const {
             .num("xruns", AAudioStream_getXRunCount(stream_))
             .num("framesPlayed", (long long)AAudioStream_getFramesRead(stream_));
     }
-    if (lastError_.load() != 0) j.str("error", AAudio_convertResultToText(lastError_.load()));
+    if (error != 0) j.str("stage", "callback").num("code", error).str("error", AAudio_convertResultToText(error));
     j.end();
     return j.text();
 }

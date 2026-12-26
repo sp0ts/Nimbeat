@@ -30,6 +30,8 @@
 #include "engine/Engine.h"
 #include "engine/Analyzer.h"
 #include "engine/Transcoder.h"
+#include "output/AAudioOutput.h"
+#include "output/DirectOutput.h"
 #include "output/UsbAudioOutput.h"
 #include "output/UsbDescriptors.h"
 #include "output/ElfSymbols.h"
@@ -3500,7 +3502,8 @@ static struct FakeUsb {
     // Lo que puede salir mal. Los fallos empiezan solos en la transferencia que se diga: así caen siempre en el mismo punto.
     enum State { Healthy, Silent, Gone };   // Silent: las transferencias no vuelven. Gone: se desconectó el cable
     std::atomic<int> state{Healthy};
-    int submits = 0, returned = 0, silentAt = -1, goneAt = -1;
+    std::atomic<int> submits{0};
+    int returned = 0, silentAt = -1, goneAt = -1;
     std::atomic<bool> keeps{false};         // cancelar una transferencia tampoco la trae de vuelta
     std::deque<usbdevfs_urb*> kept;         // las que el kernel se quedó
     std::atomic<bool> release{false};       // suelta a quien espera para siempre en REAPURB
@@ -3511,6 +3514,7 @@ static struct FakeUsb {
     std::function<uint32_t()> feedback;     // lo que pide el DAC, en Q16.16 por microframe
     std::function<void(int)> consumed;      // cuadros que llegaron en una transferencia que ya sonó
     bool keepBytes = true, impatient = false;   // impatient: consume a su ritmo, tenga el motor audio o no
+    std::function<int(uint8_t, uint8_t, uint16_t, uint16_t, void*, uint16_t)> volume;   // UAC1: quién atiende las órdenes de volumen
     int slowMs = 0;                         // lo que tarda en contestar cada orden de control
     Engine* engine = nullptr;
     std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
@@ -3521,7 +3525,7 @@ static struct FakeUsb {
         for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
         endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear(); kept.clear();
         state = Healthy; submits = 0; silentAt = goneAt = -1; keeps = release = false; calls = rests = 0; slowMs = 0;
-        failAt = -1; failTimes = badStatus = 0; noFeedback = 0; feedback = nullptr; consumed = nullptr; keepBytes = true; impatient = false;
+        failAt = -1; failTimes = badStatus = 0; noFeedback = 0; feedback = nullptr; consumed = nullptr; volume = nullptr; keepBytes = true; impatient = false;
         fd = newFd;
     }
     uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
@@ -3559,6 +3563,7 @@ static struct FakeUsb {
                 int r = -1;
                 if (slowMs) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
                 if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
+                else if (volume && c->wIndex >> 8) r = volume(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
                 else if (alt > 0 && c->wIndex == 0x01 && c->wValue == 0x0100) {
                     const auto& rates = model->alts[alt - 1].rates;
                     if (c->bRequestType == 0x22 && c->bRequest == 0x01) {
@@ -3627,6 +3632,8 @@ static struct FakeUsb {
     void revive() { done.insert(done.end(), kept.begin(), kept.end()); kept.clear(); keeps = false; silentAt = -1; state = Healthy; }
 } fakeUsb;
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"   // glibc declara poll como si solo escribiera en p
 extern "C" int poll(struct pollfd* p, nfds_t n, int ms) noexcept {
     if (n != 1 || p->fd < 0 || p->fd != fakeUsb.fd) return (int)syscall(SYS_poll, p, n, ms);
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
@@ -3639,6 +3646,7 @@ extern "C" int poll(struct pollfd* p, nfds_t n, int ms) noexcept {
     }
 }
 extern "C" int __poll_chk(struct pollfd* p, nfds_t n, int ms, size_t) { return poll(p, n, ms); }   // así la llama glibc al compilar con optimización
+#pragma GCC diagnostic pop
 
 extern "C" int ioctl(int fd, unsigned long req, ...) noexcept {
     va_list ap;
@@ -4368,6 +4376,174 @@ static void testUsbStumbles() {
     printf("  Tropiezos USB: un envío rechazado se repite con el mismo audio, y ni un error suelto, ni el feedback, ni quedarse sin red cortan la música\n");
 }
 
+// Muchas canciones seguidas en un DAC con su propio reloj, un poco más rápido o más lento que el del teléfono: nada se acumula.
+// Con NIMBEAT_HOURS se alarga la prueba (por defecto, seis minutos de música por reloj, a velocidad acelerada).
+static void testUsbLongListening() {
+    const char* env = getenv("NIMBEAT_HOURS");
+    const double hours = env ? atof(env) : 0.1;
+    struct Clock { double ppm; int interval, rate; };
+    for (const Clock& c : {Clock{200, 1, 44100}, Clock{-200, 4, 48000}}) {
+        const int rate = c.rate;
+        const size_t each = rate * 20;
+        const std::string song = makeFlac("ul_" + std::to_string(rate), refSignal(each, 2, 16, rate), rate, 16);
+        FakeModel m = kOnly16;
+        m.name = "reloj propio";
+        m.feedback = true;
+        m.interval = c.interval;
+        UsbBench b(song, m);
+        const double perUframe = rate / 8000.0 * (1 + c.ppm * 1e-6);
+        // El búfer del DAC: entra lo que llega y sale lo que marca su reloj. Pide más o menos para dejarlo en la mitad (4 ms).
+        double level = 192, least = 1e9, most = 0;
+        uint64_t frames = 0, uframes = 0;
+        fakeUsb.keepBytes = false;
+        fakeUsb.consumed = [&](int n) {
+            frames += (uint64_t)n;
+            level += n - perUframe * 16;
+            uframes += 16;
+            if (frames > (uint64_t)rate) { least = std::min(least, level); most = std::max(most, level); }
+        };
+        fakeUsb.feedback = [&] { return (uint32_t)((perUframe + (192 - level) / 8000) * 65536); };
+        fakeUsb.more = true;
+        CHECK(b.start());
+        const int songs = std::max(2, (int)(hours * 3600 / 20));
+        int given = 0;
+        double lastAt = -1;
+        int lastTrack = 0, back = 0;
+        while (b.running()) {
+            const std::string st = b.e.statsJson();
+            if (given < songs - 1 && !has(st, "\"hasNext\":true")) {
+                b.e.setNext(decoderFor(song), ++given);
+                if (given == songs - 1) fakeUsb.more = false;
+            }
+            const int track = (int)statNum(st, "trackId");
+            const double at = statNum(st, "position");
+            back += track < lastTrack || (track == lastTrack && at < lastAt - 1e-9) || at > 20;
+            lastTrack = track; lastAt = at;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const std::string st = b.stats(), es = b.e.statsJson();
+        const bool ok = has(st, "\"finished\":true") && !has(st, "\"error\"") && statNum(es, "framesReal") == (double)each * songs && frames >= each * songs &&
+                        frames < each * songs + rate / 10 && statNum(es, "underruns") == 0 && back == 0 && least > 96 && most < 288 && statNum(st, "feedbackRejected") == 0;
+        if (!ok) { fprintf(stderr, "%s\n%s\n%d saltos atrás, búfer del DAC entre %.1f y %.1f, %llu cuadros\n", st.c_str(), es.c_str(), back, least, most, (unsigned long long)frames); failures++; }
+        printf("  %.1f h seguidas a %d Hz en un DAC con el reloj corrido %+.0f ppm: %d canciones enteras; su búfer, entre %.0f y %.0f cuadros de 384\n",
+               uframes / 8000.0 / 3600, rate, c.ppm, songs, least, most);
+    }
+}
+
+// ---------------------------------------------------------------- D-293: las salidas de Android que mueren solas
+
+// Android llama al callback pidiendo cuadros, como en el teléfono. Devuelve lo que contestó y deja los bytes en [out].
+static int askAAudio(std::vector<uint8_t>& out, int frames) {
+    const size_t bpf = (fakeAAudio->format == AAUDIO_FORMAT_PCM_I16 ? 2 : fakeAAudio->format == AAUDIO_FORMAT_PCM_I24_PACKED ? 3 : 4) * (size_t)fakeAAudio->channels;
+    out.assign((size_t)frames * bpf, 0xEE);
+    const int r = fakeAAudio->data(fakeAAudio, fakeAAudio->user, out.data(), frames);
+    fakeAAudio->written += frames;
+    return r;
+}
+
+static void testAAudioDies() {
+    const int rate = 48000;
+    const std::string song = makeFlac("aa_16", refSignal(rate, 2, 16, rate), rate, 16);
+    for (const int code : {0, (int)AAUDIO_ERROR_DISCONNECTED, (int)AAUDIO_ERROR_TIMEOUT, (int)AAUDIO_ERROR_INTERNAL}) {
+        Engine e;
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        AAudioOutput out(0, Container::Float);
+        CHECK(out.start(&e, err));
+        std::vector<uint8_t> b;
+        for (int i = 0; i < 10; ++i) CHECK(askAAudio(b, 480) == AAUDIO_CALLBACK_RESULT_CONTINUE);
+        CHECK(has(out.statsJson(), "\"died\":false") && !has(out.statsJson(), "\"error\""));
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        CHECK(statNum(out.statsJson(), "sinceCallbackMs") >= 50);
+        if (code) fakeAAudio->error(fakeAAudio, fakeAAudio->user, code);
+        else while (askAAudio(b, 480) == AAUDIO_CALLBACK_RESULT_CONTINUE) {}
+        const std::string st = out.statsJson();
+        CHECK(!out.running() && has(st, "\"died\":true") == (code != 0) && has(st, "\"finished\":true") == (code == 0));
+        CHECK(has(st, "\"disconnected\":true") == (code == AAUDIO_ERROR_DISCONNECTED));
+        if (code) CHECK(statNum(st, "code") == code && has(st, "\"stage\":\"callback\"") && has(st, AAudio_convertResultToText(code)));
+        if (!code) {   // un error cuando ya había terminado no la convierte en un fallo
+            fakeAAudio->error(fakeAAudio, fakeAAudio->user, AAUDIO_ERROR_DISCONNECTED);
+            CHECK(has(out.statsJson(), "\"died\":false"));
+        }
+        out.stop();
+    }
+    printf("  AAudio: un error que no es desconexión también dice que la salida murió, con su código\n");
+}
+
+// La pista de Android del Quad DAC, de mentira: escribe a un vector, y a veces no acepta.
+static struct FakeTrack {
+    std::vector<uint8_t> got;
+    std::vector<int> answers;     // lo que contesta en vez de aceptar, en orden, desde la escritura número [from]
+    size_t from = 5, calls = 0, used = 0;
+    bool half = false;            // acepta la mitad cada vez
+    Engine* engine = nullptr;     // antes de aceptar más se espera a que el motor lo tenga: el DAC de verdad va más lento
+    void clear() { got.clear(); answers.clear(); calls = used = 0; from = 5; half = false; }
+} fakeTrack;
+namespace nimbeat::legacy {
+bool ready() { return true; }
+int sdk() { return 30; }
+const std::string& error() { static const std::string none; return none; }
+OutputInfo outputInfo(int32_t output) { return {output, 48000, 1024, 20}; }
+Mixers mixers() { return {1, 2}; }
+int32_t Track::open(uint32_t, uint32_t, uint32_t, bool) { mem_ = &fakeTrack; return 0; }
+int32_t Track::output() const { return 9; }
+int32_t Track::start() { return 0; }
+void Track::stop() {}
+ssize_t Track::write(const void* p, size_t n) {
+    if (fakeTrack.calls++ >= fakeTrack.from && fakeTrack.used < fakeTrack.answers.size()) return fakeTrack.answers[fakeTrack.used++];
+    for (int i = 0; i < 5000; ++i) {
+        const std::string st = fakeTrack.engine->statsJson();
+        if (has(st, "\"eof\":true") || statNum(st, "buffered") > 480) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (fakeTrack.half && n > 6) n = n / 12 * 6;
+    fakeTrack.got.insert(fakeTrack.got.end(), (const uint8_t*)p, (const uint8_t*)p + n);
+    return (ssize_t)n;
+}
+bool Track::position(uint32_t&) const { return false; }
+int32_t Track::routedDevice() const { return 3; }
+uint32_t Track::underruns() const { return 0; }
+void Track::close() { mem_ = nullptr; }
+}
+
+static void testDirectStumbles() {
+    const int rate = 48000;
+    const auto ref = refSignal(rate / 2, 2, 24, rate);
+    const std::string song = makeFlac("di_24", ref, rate, 24);
+    struct Case { const char* what; std::vector<int> answers; bool half; int dies; };
+    for (const Case& c : {Case{"sin tropiezos", {}, false, 0}, Case{"a medias", {}, true, 0}, Case{"no acepta un momento", {-11, -11, 0, -4}, true, 0},
+                          Case{"no acepta nunca", std::vector<int>(100000, -11), false, -11}, Case{"murió", {-32}, false, -32}, Case{"otro error", {-38}, false, -38}}) {
+        fakeTrack.clear();
+        fakeTrack.answers = c.answers;
+        fakeTrack.half = c.half;
+        Engine e;
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err, reason;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        fakeTrack.engine = &e;
+        DirectOutput out;
+        const auto from = std::chrono::steady_clock::now();
+        CHECK(out.start(&e, err, reason));
+        CHECK(until([&] { return !out.running(); }));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        const std::string st = out.statsJson();
+        out.stop();
+        bool ok = s < 4 && has(st, "\"finished\":true") == (c.dies == 0) && has(st, "\"disconnected\":true") == (c.dies == -32);
+        if (c.dies) ok &= statNum(st, "writeError") == c.dies && statNum(st, "code") == c.dies && has(st, "\"stage\":\"write\"");
+        else {
+            ok &= !has(st, "\"error\"") && fakeTrack.got.size() >= ref.size() * 3;
+            for (size_t i = 0; ok && i < ref.size(); ++i) ok = (((int32_t)((uint32_t)fakeTrack.got[3 * i] << 8 | (uint32_t)fakeTrack.got[3 * i + 1] << 16 | (uint32_t)fakeTrack.got[3 * i + 2] << 24)) >> 8) == ref[i];
+        }
+        if (!ok) { fprintf(stderr, "Quad DAC, %s (%.1f s): %zu bytes. %s\n", c.what, s, fakeTrack.got.size(), st.c_str()); failures++; }
+    }
+    printf("  Quad DAC: una escritura que no entra se repite sin perder audio; la que no se arregla dice su código\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4427,6 +4603,9 @@ int main() {
     testUsbReducedWithVolume();
     testUsbEndings();
     testUsbStumbles();
+    testUsbLongListening();
+    testAAudioDies();
+    testDirectStumbles();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

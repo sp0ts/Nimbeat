@@ -2102,8 +2102,9 @@ class Player(private val context: Context) {
                         reopenHere("Salida directa cerrada")
                         return
                     }
-                    if (a.optBoolean("disconnected")) {
-                        fail(str(R.string.pl_android_out_gone))
+                    if (a.optBoolean("disconnected") || a.optBoolean("died")) {   // murió: no es el final de la canción (D-293)
+                        add("Salida de Android cerrada", "${a.optString("error")} (paso ${a.optString("stage")}, código ${a.optInt("code")})")
+                        fail(if (a.optBoolean("disconnected")) str(R.string.pl_android_out_gone) else str(R.string.pl_android_out_died, a.optString("error")))
                         ops.withLock { stopLocked() }
                         return
                     }

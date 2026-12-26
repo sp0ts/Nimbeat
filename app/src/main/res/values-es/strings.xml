@@ -1556,6 +1556,7 @@
     <string name="pl_other_copy">otra copia</string>
     <string name="pl_not_mqa">No es MQA</string>
     <string name="pl_android_out_gone">La salida de Android se desconectó. Reproducción detenida.</string>
+    <string name="pl_android_out_died">Android cortó la salida de audio (%1$s). Toca Reproducir para volver a abrirla.</string>
     <string name="pl_stalled">El audio está atascado: Android no le está entregando sonido al DAC. Desconecta y vuelve a conectar el cable.</string>
     <string name="pl_dot_lossless">\u0020· sin pérdida</string>
     <string name="pl_dsd_reader">Lector DSD de Nimbeat</string>

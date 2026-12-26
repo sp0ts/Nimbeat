@@ -77,6 +77,8 @@ class PlayerStartTest {
         @Volatile var source: String? = null
         /** Lo demás que informa el motor (campos JSON que se agregan a "engine"). */
         @Volatile var engine = ""
+        /** Lo que informa la salida de Android (JSON), si suena por ahí. */
+        @Volatile var android = ""
         /** Se llama en el momento justo en que empieza a salir música. */
         @Volatile var onSound: (Sound) -> Unit = {}
         val sounding get() = out != null && !paused
@@ -84,7 +86,7 @@ class PlayerStartTest {
         fun reset() {
             sounds.clear(); calls.clear(); out = null; paused = false; gain = 1.0; db = null; hardware = true; accepts = true
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
-            preparing = null; relinking = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; onSound = {}; focus = false
+            preparing = null; relinking = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; android = ""; onSound = {}; focus = false
         }
 
         /** Se llama después de cada cambio: anota si con él empezó a salir música. */
@@ -148,7 +150,7 @@ class PlayerStartTest {
         @Implementation fun androidStart(deviceId: Int, container: NativeEngine.Container): String { Bench.change("androidStart") { Bench.out = "android" }; return "{}" }
         @Implementation fun directStart(): String { Bench.change("directStart") { Bench.out = "direct" }; return "{}" }
         @Implementation fun stop() = Bench.change("stop") { Bench.out = null }
-        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0${Bench.engine}},"usb":{"running":${!Bench.usbEnded}}}"""
+        @Implementation fun stats(): String = """{"engine":{"underruns":0,"buffered":0,"trackId":${Bench.track},"decoderTrack":${Bench.track},"hasNext":${Bench.next >= 0},"position":1.0,"duration":200.0${Bench.engine}},"usb":{"running":${!Bench.usbEnded}}${if (Bench.android.isEmpty()) "" else ",\"android\":" + Bench.android}}"""
         @Implementation fun usbReconnectKernel(fd: Int, interfaces: IntArray) = ""
     }
 
@@ -275,6 +277,19 @@ class PlayerStartTest {
         slow.countDown()
         until("música") { Bench.sounding }
         assertEquals(-30.0, Bench.sounds.single().db!!, 1e-3)
+    }
+
+    /** Android corta la salida del teléfono con un error que no es una desconexión: se detiene y dice por qué, no se queda esperando (D-293). */
+    @Test fun aDeadAndroidOutputStopsAndSaysWhy() {
+        player = Player(context)
+        player.setQueue(tracks)
+        until("música") { Bench.sounding }
+        assertEquals("android", Bench.out)
+        Bench.android = """{"running":false,"finished":false,"disconnected":false,"died":true,"stage":"callback","code":-896,"error":"AAUDIO_ERROR_INTERNAL"}"""
+        until("que se detenga") { !player.playing }
+        assertEquals(context.getString(app.nimbeat.R.string.pl_android_out_died, "AAUDIO_ERROR_INTERNAL"), player.message)
+        assertTrue(player.log.any { it.toString().contains("callback") && it.toString().contains("-896") })
+        assertEquals(0, player.index)
     }
 
     @Test fun refusedVolumePausesAndPlayRetries() {

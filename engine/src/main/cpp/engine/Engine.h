@@ -199,7 +199,7 @@ private:
     mutable std::atomic<int> endState_{kProducing};
     std::atomic<int> decoderTrack_{0};
     std::atomic<bool> flushPending_{false};
-    std::atomic<size_t> flushUpTo_{0};
+    std::atomic<uint64_t> flushUpTo_{0};
     std::atomic<bool> paused_{false};
 
     // Estado del consumidor (solo lo toca pull)
