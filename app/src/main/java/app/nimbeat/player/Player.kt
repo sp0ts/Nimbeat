@@ -1798,17 +1798,20 @@ class Player(private val context: Context) {
                 abandonFocus()
                 return@withLock
             }
-            add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
-            val info = withContext(Dispatchers.IO) { JSONObject(engine.advance()) }
-            if (info.has("error")) { fullStart(n, 0.0); return@withLock }
-            val src = parseSource(info)
-            formats[n] = src
-            index = n
-            decoderAt = n
-            source = src
-            loadMeta(n)
+            // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-298).
             busy = true
-            try { startOutput(src) } finally {
+            try {
+                add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
+                val info = withContext(Dispatchers.IO) { JSONObject(engine.advance()) }
+                if (info.has("error")) { fullStart(n, 0.0); return@withLock }
+                val src = parseSource(info)
+                formats[n] = src
+                index = n
+                decoderAt = n
+                source = src
+                loadMeta(n)
+                startOutput(src)
+            } finally {
                 busy = false
                 if (!playing && wakeLock.isHeld) wakeLock.release()
             }

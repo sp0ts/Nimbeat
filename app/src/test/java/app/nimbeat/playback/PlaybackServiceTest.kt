@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.hardware.usb.UsbDevice
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -32,7 +33,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -108,9 +112,55 @@ class PlaybackServiceTest {
         until("en pausa") { app.player.paused && !controller.playWhenReady }
         assertEquals("en pausa la notificación sigue", "Canción 2", shown?.title())
 
+        // Al detener, Media3 deja la notificación y mantiene el primer plano durante su plazo de gracia (10 minutos).
         controller.stop()
-        until("al detener, la notificación se quita") { !app.player.playing && notifications.allNotifications.isEmpty() }
-        assertFalse(foreground)
+        until("detenido") { !app.player.playing && controller.playbackState == androidx.media3.common.Player.STATE_IDLE }
+        shadowOf(Looper.getMainLooper()).idleFor(9, TimeUnit.MINUTES)
+        assertTrue("sigue en primer plano dentro del plazo", foreground)
+        shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.MINUTES)
+        until("fuera del primer plano") { !foreground }
+        val left = shown!!
+        assertEquals("se puede descartar", 0, left.flags and Notification.FLAG_ONGOING_EVENT)
+    }
+
+    @Test fun alReabrirLaSalidaEntreCancionesNoSeSueltaElPrimerPlano() {
+        // Con un DAC, que es donde el motor avisa que hay que reabrir: la siguiente tiene otro formato.
+        PlayerStartTest.Bench.gapless = false
+        PlayerStartTest.Bench.dac = Shadow.newInstanceOf(UsbDevice::class.java).also {
+            ReflectionHelpers.setField(it, "mName", "/dev/bus/usb/001/002")
+            ReflectionHelpers.setField(it, "mVendorId", 0x2972)
+            ReflectionHelpers.setField(it, "mProductId", 1)
+            ReflectionHelpers.setField(it, "mProductName", "DAC")
+        }
+        play()
+        until("la siguiente entregada") { PlayerStartTest.Bench.next >= 0 }
+        until("el controlador suena") { controller.playbackState == androidx.media3.common.Player.STATE_READY && controller.playWhenReady }
+
+        val seen = mutableListOf<Pair<Int, Boolean>>()
+        var left = false
+        controller.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                seen += player.playbackState to player.playWhenReady
+                if (!foreground) left = true
+            }
+        })
+        // El motor no termina de pasar de canción: lo que la sesión diga mientras tanto se ve entero.
+        val hold = CountDownLatch(1)
+        PlayerStartTest.Bench.advancing = hold
+        PlayerStartTest.Bench.usbEnded = true
+        until("se reabre") { app.player.log.any { "Cambio de formato" in it } }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS); Thread.sleep(2) }
+        val meanwhile = controller.playbackState to controller.playWhenReady
+        val heldForeground = foreground
+        hold.countDown()
+        until("la segunda suena") { app.player.index == 1 && app.player.playing && !app.player.busy && shown?.title() == "Canción 2" }
+        until("el controlador suena") { controller.playbackState == androidx.media3.common.Player.STATE_READY }
+
+        assertEquals("mientras se reabre", androidx.media3.common.Player.STATE_BUFFERING to true, meanwhile)
+        assertTrue("primer plano mientras se reabre", heldForeground)
+        assertTrue(seen.toString(), seen.none { it.first == androidx.media3.common.Player.STATE_IDLE || !it.second })
+        assertFalse("dejó el primer plano", left)
+        assertTrue(foreground)
     }
 
     @Test fun meGustaSoloParaLosControladoresDeConfianza() {

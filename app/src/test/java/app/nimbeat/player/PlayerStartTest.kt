@@ -59,6 +59,8 @@ class PlayerStartTest {
         @Volatile var preparing: CountDownLatch? = null
         /** Mientras esté cerrado, el motor no termina de recibir otra canción siguiente. */
         @Volatile var relinking: CountDownLatch? = null
+        /** Mientras esté cerrado, el motor no termina de pasar a una canción que obliga a reabrir la salida. */
+        @Volatile var advancing: CountDownLatch? = null
         /** Las canciones son DSD: cambiar el modo de volumen puede reabrir la salida. */
         @Volatile var dsd = false
         @Volatile var connection = 0
@@ -84,7 +86,7 @@ class PlayerStartTest {
         fun reset() {
             sounds.clear(); calls.clear(); out = null; paused = false; gain = 1.0; db = null; hardware = true; accepts = true
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
-            preparing = null; relinking = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; onSound = {}; focus = false
+            preparing = null; relinking = null; advancing = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; onSound = {}; focus = false
         }
 
         /** Se llama después de cada cambio: anota si con él empezó a salir música. */
@@ -117,7 +119,7 @@ class PlayerStartTest {
         @Implementation fun setNext(fd: Int, trackId: Int): String { Bench.next = trackId; return "$source,\"gapless\":${Bench.gapless}}" }
         @Implementation fun clearNext() { Bench.next = -1 }
         @Implementation fun replaceNext(fd: Int, trackId: Int, ifDecoding: Int): String { Bench.relinking?.await(10, TimeUnit.SECONDS); Bench.next = if (fd < 0) -1 else trackId; return "$source,\"gapless\":true}" }
-        @Implementation fun advance(): String { Bench.change("advance") { Bench.out = null; Bench.usbEnded = false; Bench.track = Bench.next; Bench.next = -1 }; return "$source}" }
+        @Implementation fun advance(): String { Bench.advancing?.await(10, TimeUnit.SECONDS); Bench.change("advance") { Bench.out = null; Bench.usbEnded = false; Bench.track = Bench.next; Bench.next = -1 }; return "$source}" }
         @Implementation fun jump(fd: Int, trackId: Int): String {
             if (Bench.gapless) { Bench.calls += "jump"; Bench.usbEnded = false; Bench.track = trackId }
             return "$source," + (if (Bench.gapless) "\"gapless\":true}" else "\"restart\":true}")

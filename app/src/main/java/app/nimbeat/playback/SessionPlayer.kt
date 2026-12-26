@@ -78,7 +78,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             p.busy -> STATE_BUFFERING
             p.playing || p.suspended -> STATE_READY
             p.ended -> STATE_ENDED
-            else -> STATE_IDLE   // detenido: la notificación se quita
+            else -> STATE_IDLE   // detenido: la notificación queda, se puede descartar, y el primer plano se suelta al rato (D-298)
         }
         b.setPlaybackState(state)
         b.setPlayWhenReady((p.busy || p.playing) && !p.paused, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
