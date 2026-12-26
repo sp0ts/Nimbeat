@@ -3,6 +3,7 @@
 Qué cambió:
 
 - Si una canción se corta (se fue la red, el archivo está incompleto), Nimbeat lo dice. Antes parecía que había terminado.
+- Si la red se va solo unos segundos, la canción sigue entera cuando vuelve, sin aviso.
 - Una descarga que no llegó entera ya no queda guardada.
 - ReplayGain y los archivos muy fuertes ya no se aplastan antes de bajar el volumen.
 - Un archivo dañado ya no puede sonar mucho más fuerte de lo que marca la barra de volumen: el trozo ilegible se calla.
@@ -39,10 +40,13 @@ Para esta prueba, Nimbeat tiene que convertir una canción y la otra no. Con el 
 
 1. Elige una canción larga de la nube que **no** hayas escuchado antes ni descargado. Que sea lo último de la cola.
 2. A los 5 segundos de sonar, activa el **modo avión**.
-3. La música sigue un rato con lo que ya había bajado, y puede quedar en silencio unos segundos mientras lo reintenta. Después se detiene y aparece un aviso como «La nube dejó de responder y "…" se cortó en 1:32 (¿sin conexión?)».
+3. La música sigue un rato con lo que ya había bajado, y puede quedar en silencio unos segundos mientras lo reintenta (hasta 15; en un DSF, medio minuto). Después se detiene y aparece un aviso como «La nube dejó de responder y "…" se cortó en 1:32 (¿sin conexión?)».
 4. Si la canción alcanza a bajar entera antes del modo avión, suena completa y no hay aviso: repite con una más larga o con una red más lenta.
 5. Quita el modo avión y reprodúcela de nuevo: suena entera, sin aviso.
-6. En un FLAC que esté entero, arrastra la barra de avance casi hasta el final, tres o cuatro veces. Puede pasar a la siguiente antes de tiempo, pero no aparece «se cortó».
+6. **Corte corto.** Con otra canción larga que no hayas escuchado, a los 5 segundos activa el modo avión, cuenta de 4 a 6 segundos y quítalo. La canción sigue hasta el final. Puede haber un silencio breve mientras vuelve la red, pero no salta a la siguiente ni aparece «se cortó». Si el teléfono tarda más de 10 segundos en recuperar la red, puede cortarse con aviso: repite.
+7. **Saltar con mala red.** Con otra canción que no hayas escuchado, activa el modo avión, arrastra enseguida la barra hacia el final y a los 4 a 6 segundos quítalo. Suena desde donde la soltaste, y al terminar no aparece «se cortó».
+8. Repite el paso 2 y, mientras está en silencio reintentando, toca **Detener** o una canción descargada: responde en unos 3 segundos o menos.
+9. En un FLAC que esté entero, arrastra la barra de avance casi hasta el final, tres o cuatro veces. Puede pasar a la siguiente antes de tiempo, pero no aparece «se cortó».
 
 ### 5. Descargas
 
