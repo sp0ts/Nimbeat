@@ -4022,7 +4022,8 @@ static void testUsbChains() {
         CHECK(e.prepare(DsdMode::DoP, android, err));
         const std::string next = e.setNext(decoderFor(songs["mp3"].path), 1);
         CHECK(has(next, "\"gapless\":true") == fits);
-        CHECK(has(e.setNext(decoderFor(songs["float"].path), 2, 0), "\"gapless\":false") || !fits);
+        // Sin pérdida en float: sola se abriría a 32, así que se reabre. Da igual si el MP3 ya se empezó a leer.
+        CHECK(has(e.setNext(decoderFor(songs["float"].path), 2), "\"gapless\":false"));
     }
     // Saltar a mano a otra canción sigue la misma regla.
     {
