@@ -114,8 +114,9 @@ public:
     std::string analysisJson(int trackId) const;   // D-140: el análisis de esa pista, o "" si todavía no hay
 
     static std::string formatJson(const SourceFormat& s);
-    // Por qué un DAC no puede recibir esta pista (wireFor dio `refused`), con datos: {"error", "reason":"bits"|"noPcm", "rate",
-    // "needBits", "hereBits": lo más que ofrece a esa frecuencia, "offers":[{"bits","maxRate"}]}.
+    // Por qué un DAC no puede recibir esta pista (wireFor dio `refused`), con datos: {"error", "reason":"bits"|"noPcm"|"packet"|"noRate", "rate",
+    // "needBits", "hereBits": lo más que ofrece a esa frecuencia, "offers":[{"bits","maxRate"}]}. "packet": lo que
+    // anuncia no cabe en sus propios paquetes USB. "noRate": es el archivo, que no dice su frecuencia.
     static std::string refusalJson(const SourceFormat& s, const OutputCaps& caps);
 
 private:

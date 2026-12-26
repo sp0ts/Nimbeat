@@ -162,7 +162,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepareUsb(
     OutputCaps caps;
     caps.dsdToPcm = dsdToPcm == JNI_TRUE;
     caps.dac = true;
-    caps.formats = x->usb->pcmFormats(altOverride);
+    caps.formats = x->usb->pcmFormats(altOverride, &caps.tight);
     caps.reduceBits = reduceBits == JNI_TRUE || altOverride >= 0;
     return S(env, prepared(x, static_cast<DsdMode>(dsdMode), caps));
 }

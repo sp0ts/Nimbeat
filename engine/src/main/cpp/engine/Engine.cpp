@@ -64,6 +64,7 @@ void negotiateBits(WireFormat& w, const SourceFormat& s, const OutputCaps& caps)
 WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps) {
     WireFormat w;
     w.channels = 2;   // el mono se duplica a los dos canales
+    if (s.sampleRate == 0) { w.refused = true; return w; }
     if (s.kind == StreamKind::Pcm) {
         // Convertir la frecuencia solo si el DAC no la ofrece con ningunos bits (D-15): si la ofrece con menos, manda depthOf.
         const bool offered = std::any_of(caps.formats.begin(), caps.formats.end(), [&](const PcmFormat& f) { return f.rate == s.sampleRate; });
@@ -121,7 +122,18 @@ std::string Engine::refusalJson(const SourceFormat& s, const OutputCaps& caps) {
         if (f.rate == s.sampleRate) here = std::max(here, f.bits);
         top[f.bits] = std::max(top[f.bits], f.rate);
     }
+    std::string packet;
+    if (s.sampleRate && top.empty() && !caps.tight.empty()) {
+        PcmFormat f = caps.tight.front();
+        for (const PcmFormat& t : caps.tight) if (t.rate == s.sampleRate && (f.rate != t.rate || t.bits > f.bits)) f = t;
+        packet = "El DAC anuncia " + std::to_string(f.bits) + " bits a " + std::to_string(f.rate) + " Hz, pero no caben en los paquetes USB que declara";
+    }
     Json j;
+    if (s.sampleRate == 0 || !packet.empty()) {
+        j.begin().str("error", s.sampleRate ? packet : "El archivo no dice su frecuencia").str("reason", s.sampleRate ? "packet" : "noRate")
+            .num("rate", s.sampleRate).end();
+        return j.text();
+    }
     j.begin().str("error", top.empty() ? "El DAC no anuncia una salida PCM estéreo" : "El DAC no ofrece " + std::to_string(need) + " bits a " +
         std::to_string(s.sampleRate) + " Hz: llega a " + std::to_string(here)).str("reason", top.empty() ? "noPcm" : "bits")
         .num("rate", s.sampleRate).num("needBits", need).num("hereBits", here).beginArray("offers");
@@ -186,7 +198,7 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
         error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
         return false;
     }
-    if (wireFor(src_, mode, caps).refused) { error = "El DAC no ofrece un formato para esta pista"; return false; }
+    if (wireFor(src_, mode, caps).refused) { error = src_.sampleRate ? "El DAC no ofrece un formato para esta pista" : "El archivo no dice su frecuencia"; return false; }
     dsp_.reset();   // salida nueva: filtros limpios (el consumidor está detenido)
     dsdMode_ = mode;
     caps_ = caps;

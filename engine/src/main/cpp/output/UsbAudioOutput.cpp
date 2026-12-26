@@ -504,13 +504,16 @@ uint32_t UsbAudioOutput::packetRate(const usb::AltSetting& a) const {
     return (speed_ >= USB_SPEED_HIGH ? 8000 : 1000) / packetInterval(a);
 }
 
-// Un paquete lleva los frames nominales y tiene que quedar lugar para uno más: el DAC pide de más o de menos (feedback).
+// Un paquete lleva los frames nominales y tiene que quedar lugar para uno más: el DAC pide de más o de menos (feedback), o la
+// frecuencia no da frames enteros. Uno adaptativo o síncrono sigue el ritmo del teléfono y no pide nada: si da enteros, basta con
+// los justos (los DAC viejos de 48 kHz y 16 bits declaran 192 bytes, D-297).
 bool UsbAudioOutput::fitsPacket(const usb::AltSetting& a, uint32_t rate) const {
-    const uint32_t frame = a.subslot * a.channels;
-    return frame > 0 && a.data.maxBytes() / frame > rate / packetRate(a);
+    const uint32_t frame = a.subslot * a.channels, perSecond = packetRate(a);
+    const bool steady = (a.data.syncType() == 2 || a.data.syncType() == 3) && rate % perSecond == 0;
+    return frame > 0 && a.data.maxBytes() / frame >= rate / perSecond + (steady ? 0 : 1);
 }
 
-std::vector<PcmFormat> UsbAudioOutput::pcmFormats(int altOverride) const {
+std::vector<PcmFormat> UsbAudioOutput::pcmFormats(int altOverride, std::vector<PcmFormat>* tight) const {
     std::vector<PcmFormat> out;
     for (auto& a : dev_.alts) {
         if (!a.hasData || a.channels != 2 || a.subslot < 2 || a.subslot > 4) continue;
@@ -518,7 +521,10 @@ std::vector<PcmFormat> UsbAudioOutput::pcmFormats(int altOverride) const {
         const uint32_t bits = altBits(a) ? altBits(a) : a.subslot * 8u;
         std::vector<uint32_t> rates = ratesFor(a);
         if (rates.empty() && !a.ratesContinuous) rates = a.rates;   // UAC1 que solo ofrece frecuencias poco comunes
-        for (uint32_t r : rates) if (fitsPacket(a, r)) out.push_back({r, bits});
+        for (uint32_t r : rates) {
+            if (fitsPacket(a, r)) out.push_back({r, bits});
+            else if (tight) tight->push_back({r, bits});
+        }
         if (altOverride >= 0) break;   // el mismo que toma chooseAlt
     }
     return out;
@@ -643,7 +649,7 @@ bool UsbAudioOutput::open(int altOverride, std::string& error) {
     accQ16_ = 0;
     accExact_ = 0;
     maxFramesPerPacket_ = std::min<uint32_t>((uint32_t)(nominalQ16_ >> 16) + 2, alt_->data.maxBytes() / bytesPerFrame_);
-    if (maxFramesPerPacket_ <= (nominalQ16_ >> 16)) {
+    if (!fitsPacket(*alt_, wire_.sampleRate)) {
         error = "El paquete USB máximo del DAC es demasiado chico para esta frecuencia";
         return false;
     }

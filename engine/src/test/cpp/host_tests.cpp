@@ -3683,7 +3683,7 @@ static OutputCaps capsOf(const UsbAudioOutput& usb, const CableWay& way) {
     OutputCaps c;
     c.dsdToPcm = way.dsdToPcm;
     c.dac = true;
-    c.formats = usb.pcmFormats(way.alt);
+    c.formats = usb.pcmFormats(way.alt, &c.tight);
     c.reduceBits = way.reduce || way.alt >= 0;   // como nativePrepareUsb
     return c;
 }
@@ -3911,7 +3911,10 @@ static void testUsbRateAndDepthTogether() {
         cable(kByDepth, dsf, {.dsdToPcm = true}, 24, 48000, "\"conversion\",\"bits\"", "DSD a PCM");
     }
     // Un alt que anuncia una frecuencia que no cabe en sus paquetes no la ofrece de verdad (con un reloj común, UAC2 las anuncia todas).
-    const FakeModel narrow{"32 bits con paquetes chicos", {{32, 4, kUsual, false, 100}, {24, 3, kUsual, false, 100}}};   // 96 kHz: 12 frames por paquete, y uno de margen
+    // A 96 kHz son 12 cuadros por paquete, y con feedback hace falta uno de margen. Sin él (adaptativo) caben justos (D-297).
+    FakeModel narrow{"32 bits con paquetes chicos", {{32, 4, kUsual, false, 100}, {24, 3, kUsual, false, 100}}};
+    cable(narrow, ogg, {}, 32, 96000, "", "Vorbis 96, paquete justo");
+    narrow.feedback = true;
     cable(narrow, ogg, {}, 24, 96000, "\"bits\"", "Vorbis 96");
     CHECK(cableError(cable(narrow, makeFlac("ur_48", r16, 48000, 16), {}, 24, 48000, "", "FLAC 16/48").samples, scaled(r16, 16), 24).same);
     // Dos alts con los mismos bits y solo uno con lugar en sus paquetes: se abre ese, aunque su muestra ocupe más.
@@ -4949,6 +4952,51 @@ static void testPositionTellsTheTruth() {
     printf("  Saltos: lo que se oye es lo de la posición que se dice, en %zu formatos enteros y cortados (%d con audio); %d no se lograron y la canción siguió donde iba\n", files.size(), heard, missed);
 }
 
+// Un DAC viejo que declara el paquete justo (192 bytes: 48 cuadros de 16 bits por milisegundo). Si no pide ajustes de ritmo, cabe.
+static void testUsbTightPacket() {
+    const auto ref = refSignal(9000, 2, 16, 48000);
+    const std::string at48 = makeFlac("tp_48", ref, 48000, 16), at44 = makeFlac("tp_44", refSignal(9000, 2, 16, 44100), 44100, 16);
+    for (const bool uac2 : {false, true}) {
+        const int packet = uac2 ? 24 : 192;
+        FakeModel m{"paquete justo", {{16, 2, {48000}, false, packet}}, uac2};
+        const CableRun r = playToDac(m, {at48});
+        CHECK(r.error.empty() && r.rate == 48000 && cableError(r.samples, scaled(ref, 16), 16).same);
+        // 44,1 kHz da 44 y 45 cuadros por paquete: con sitio para 44 no cabe, y con 45 sí.
+        FakeModel k{"44,1 kHz", {{16, 2, {44100}, false, uac2 ? 20 : 176}}, uac2};
+        const std::string no = playToDac(k, {at44}).error;
+        k.alts[0].packet = uac2 ? 24 : 180;
+        CHECK(!no.empty() && playToDac(k, {at44}).error.empty());
+        // El motivo dice la verdad: lo anuncia, y lo que no alcanza es el paquete.
+        if (!has(no, "\"reason\":\"packet\"") || !has(no, "44100") || has(no, "no anuncia")) { fprintf(stderr, "Motivo: %s\n", no.c_str()); failures++; }
+    }
+    // Uno con reloj propio puede pedir un cuadro de más: ahí el paquete justo no alcanza.
+    FakeModel own{"paquete justo con reloj propio", {{16, 2, {48000}, false, 24}}};
+    own.feedback = true;
+    const std::string e = playToDac(own, {at48}).error;
+    CHECK(has(e, "\"reason\":\"packet\"") && has(e, "48000"));
+    // Con otra frecuencia que sí cabe, se convierte a esa.
+    own.alts[0].rates = {44100, 48000};
+    CHECK(playToDac(own, {at48}).error.empty() && playToDac(own, {at48}).rate == 44100);
+    CHECK(has(playToDac(FakeModel{"nada", {}}, {at48}).error, "noPcm"));
+    // Un archivo sin frecuencia no divide por cero.
+    SourceFormat odd;
+    odd.channels = 2;
+    odd.bitsPerSample = 16;
+    OutputCaps caps;
+    CHECK(wireFor(odd, DsdMode::DoP, caps).refused);
+    caps.dac = true;
+    caps.formats = {{44100, 16}, {48000, 24}};
+    CHECK(wireFor(odd, DsdMode::DoP, caps).refused);
+    caps.dac = false;
+    caps.rates = {44100, 48000};
+    CHECK(wireFor(odd, DsdMode::DoP, caps).refused);
+    CHECK(has(Engine::refusalJson(odd, caps), "no dice su frecuencia"));
+    odd.kind = StreamKind::Dsd;
+    caps.dsdToPcm = true;
+    CHECK(wireFor(odd, DsdMode::DoP, caps).refused);
+    printf("  Paquete USB justo: suena si el DAC no pide ajustes de ritmo, y si no alcanza el motivo es ese\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -5008,6 +5056,7 @@ int main() {
     testUsbForcedAlt();
     testUsbChains();
     testUsbReducedWithVolume();
+    testUsbTightPacket();
     testUsbEndings();
     testUsbStumbles();
     testUsbLongListening();

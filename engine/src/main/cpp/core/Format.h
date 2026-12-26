@@ -47,7 +47,7 @@ struct WireFormat {
     // Con un DAC USB (D-292): los bits del formato que recibe, elegidos junto con la frecuencia. Pueden ser más que validBits
     // (relleno con ceros) o menos que los de la pista (se cuantiza con dither). 0: la salida no se negocia así.
     uint32_t cableBits = 0;
-    bool refused = false;        // el DAC no ofrece un formato que sirva sin quitarle bits, y nadie lo permitió
+    bool refused = false;        // el DAC no ofrece un formato que sirva sin quitarle bits, y nadie lo permitió; o la pista no dice su frecuencia
 };
 
 // Lo más que puede pasar una muestra de 0 dBFS antes del volumen: +12 dB. La música muy fuerte en MP3 llega a 1,2–1,4, y lo
@@ -72,6 +72,7 @@ struct OutputCaps {
     // DAC USB (D-292): `formats` es todo lo que ofrece y `rates` no cuenta.
     bool dac = false;
     std::vector<PcmFormat> formats;
+    std::vector<PcmFormat> tight;   // los anuncia y no se pueden usar: no caben en sus paquetes USB. Solo para explicarlo
     bool reduceBits = false;     // se permite quitarle bits, con dither, a una pista sin pérdida que no cabe
 };
 

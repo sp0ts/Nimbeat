@@ -35,7 +35,8 @@ public:
     std::string reportJson();                         // descriptores, formatos y frecuencias admitidas
     // Los formatos PCM estéreo que de verdad se le pueden enviar, para OutputCaps::formats (D-292): cada alt setting con sus
     // bits y las frecuencias que su reloj admite y que caben en sus paquetes. altOverride >= 0: solo los de ese alt.
-    std::vector<PcmFormat> pcmFormats(int altOverride = -1) const;
+    // tight: los que anuncia y no caben (OutputCaps::tight).
+    std::vector<PcmFormat> pcmFormats(int altOverride = -1, std::vector<PcmFormat>* tight = nullptr) const;
     // altOverride < 0: el alt del formato que negoció el motor (WireFormat::cableBits), o el que alcance si no negoció.
     // Deja de insistir con un DAC que tarda si mientras tanto alguien espera para detener (Engine::hurryUp).
     bool start(Engine* engine, int altOverride, std::string& error);
