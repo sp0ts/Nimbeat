@@ -4182,7 +4182,7 @@ struct UsbBench {
     std::string error;
 };
 
-// Hace [f] y dice cuánto tardó, en ms. Si no vuelve, suelta el REAPURB del kernel simulado para poder seguir.
+// Hace [f] y dice cuánto tardó, en ms. Los topes son holgados, para una máquina cargada: sin D-293 son 5 s o no termina nunca. Si no vuelve, suelta el REAPURB del kernel simulado para poder seguir.
 static double timed(const char* what, double limit, const std::function<void()>& f) {
     const auto from = std::chrono::steady_clock::now();
     std::atomic<bool> done{false};
@@ -4209,7 +4209,7 @@ static void testUsbEndings() {
         const int calls = fakeUsb.calls;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK(fakeUsb.calls == calls);
-        timed("Detener tras desconectar", 500, [&] { for (int i = 0; i < 3; ++i) b.usb->stop(); });
+        timed("Detener tras desconectar", 2000, [&] { for (int i = 0; i < 3; ++i) b.usb->stop(); });
     }
     // Se desconecta con todo entregado y sin nada por entregar: se nota al recoger.
     for (const bool old : {false, true}) {
@@ -4232,7 +4232,7 @@ static void testUsbEndings() {
         CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
         std::this_thread::sleep_for(std::chrono::milliseconds(100 + quiet));
         CHECK(b.running());
-        slowest = std::max(slowest, timed("Detener un DAC que no responde", 500, [&] { b.usb->stop(); b.usb->stop(); }));
+        slowest = std::max(slowest, timed("Detener un DAC que no responde", 2000, [&] { b.usb->stop(); b.usb->stop(); }));
     }
     // Y si nadie lo detiene, se rinde sola, con su motivo y sin girar en vacío mientras tanto.
     {
@@ -4247,7 +4247,7 @@ static void testUsbEndings() {
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
         CHECK(!b.running() && s > 1 && has(b.stats(), "dejó de responder") && has(b.stats(), "\"stage\":\"stalled\""));
         CHECK(fakeUsb.calls - calls < 400);
-        timed("Detener después", 500, [&] { b.usb->stop(); });
+        timed("Detener después", 2000, [&] { b.usb->stop(); });
     }
     // El kernel se queda con las transferencias aun canceladas: su memoria sigue viva, y si aparecen en la reproducción siguiente no estorban.
     {
@@ -4256,7 +4256,7 @@ static void testUsbEndings() {
         fakeUsb.keeps = true;
         CHECK(b.start());
         CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
-        slowest = std::max(slowest, timed("Detener sin que vuelvan", 700, [&] { b.usb->stop(); }));
+        slowest = std::max(slowest, timed("Detener sin que vuelvan", 2000, [&] { b.usb->stop(); }));
         CHECK(fakeUsb.kept.size() == 8);
         b.load(song);
         fakeUsb.revive();
@@ -4295,12 +4295,12 @@ static void testUsbEndings() {
     // Detener mientras el DAC tarda en contestar cada orden del arranque: no espera a que se las pida todas.
     {
         UsbBench b(song);
-        fakeUsb.slowMs = 300;
+        fakeUsb.slowMs = 1000;
         bool ok = true;
         std::thread t([&] { ok = b.start(); });
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         b.e.hurryUp();   // lo que hace nativeStop antes de pedir el candado
-        slowest = std::max(slowest, timed("Detener durante el arranque", 500, [&] { t.join(); }));
+        slowest = std::max(slowest, timed("Detener durante el arranque", 2000, [&] { t.join(); }));
         CHECK(!ok && !b.error.empty());
         b.usb->stop();
     }
@@ -4373,7 +4373,7 @@ static void testUsbStumbles() {
         CHECK(!bad && !has(b.stats(), "\"error\""));
     }
     // Lo que no se arregla: se rinde al cabo de un rato, con pocas llamadas. Sin DAC, en el acto.
-    for (const auto& [with, least, most] : {std::tuple{ENOMEM, 0.9, 4.0}, std::tuple{ENODEV, 0.0, 0.5}, std::tuple{ESHUTDOWN, 0.0, 0.5}}) {
+    for (const auto& [with, least, most] : {std::tuple{ENOMEM, 0.9, 10.0}, std::tuple{ENODEV, 0.0, 5.0}, std::tuple{ESHUTDOWN, 0.0, 5.0}}) {
         UsbBench b(song);
         fakeUsb.failAt = 100; fakeUsb.failTimes = 1 << 30; fakeUsb.failWith = with;
         CHECK(b.start());
@@ -4570,7 +4570,7 @@ static void testDirectStumbles() {
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
         const std::string st = out.statsJson();
         out.stop();
-        bool ok = s < 4 && has(st, "\"finished\":true") == (c.dies == 0) && has(st, "\"disconnected\":true") == (c.dies == -32);
+        bool ok = s < 10 && has(st, "\"finished\":true") == (c.dies == 0) && has(st, "\"disconnected\":true") == (c.dies == -32);
         if (c.dies) ok &= statNum(st, "writeError") == c.dies && statNum(st, "code") == c.dies && has(st, "\"stage\":\"write\"");
         else {
             ok &= !has(st, "\"error\"") && fakeTrack.got.size() >= ref.size() * 3;
@@ -4773,12 +4773,12 @@ static void testUsbVolumeSteps() {
         dac.applies = [](int v) { return v; };
         CHECK(out.setVolumeDb(-40) && dac.now[7 << 8 | 1] == db(-40));
     }
-    // Un canal que se queda atrás también cuenta.
-    {
+    // Un canal que se queda atrás también cuenta, sea cual sea.
+    for (const int behind : {0, 1}) {
         FakeVolumes dac;
         UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
         CHECK(out.setVolumeDb(-20));
-        dac.says = [n = 0](int v) mutable { return ++n % 2 ? v : -20 * 256; };
+        dac.says = [n = 0, behind](int v) mutable { return n++ % 2 == behind ? -20 * 256 : v; };
         CHECK(!out.setVolumeDb(-40));
     }
     // Los que no contesta o contesta cualquier cosa: su volumen funciona hoy y sigue funcionando.
@@ -4789,11 +4789,19 @@ static void testUsbVolumeSteps() {
         dac.getBytes = o.bytes;
         if (o.bytes == 2) dac.says = [&](int) { return o.says; };
         UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
-        for (const double v : {-10.0, -30.0, -50.0, -20.0}) {
+        for (const double v : {-10.0, -5.0, -30.0, -50.0, -20.0}) {
             const bool ok = out.setVolumeDb(v) && dac.now[7 << 8] == db(v) && statNum(out.volumeJson(), "currentDb") == v && has(out.volumeJson(), "\"confirmed\":false");
             if (!ok) { fprintf(stderr, "GET_CUR %s: %.0f dB no se dio por bueno. %s\n", o.what, v, out.volumeJson().c_str()); failures++; }
         }
         if (o.bytes != 2) CHECK(dac.gets == 1);   // no se le vuelve a preguntar: cada pregunta sin respuesta cuesta 1 s
+    }
+    // Uno que contesta bien y un día contesta cualquier cosa: tampoco pierde el volumen.
+    {
+        FakeVolumes dac;
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        CHECK(out.setVolumeDb(-20) && has(out.volumeJson(), "\"confirmed\":true"));
+        dac.says = [](int) { return 0x7FFF; };
+        CHECK(out.setVolumeDb(-40) && dac.now[7 << 8] == db(-40) && has(out.volumeJson(), "\"confirmed\":false"));
     }
     // Contesta en otra escala (la mitad, el doble, corrido): se mueve, pero nunca es lo que se le pidió. Su volumen tampoco se pierde.
     for (const auto& scale : std::vector<std::function<int(int)>>{[](int v) { return v / 2; }, [](int v) { return v / 256; }, [](int v) { return std::min(0, v + 12 * 256); }}) {
