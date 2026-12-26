@@ -2439,8 +2439,15 @@ static void testShapeChangesMidFile() {
     // WavPack dice en cada bloque el total y por dónde va: al unir dos archivos hay que ponerlos de acuerdo.
     auto follow = [&](const std::string& name, const std::string& a, const std::string& b) {
         auto v = readAll(a), w = readAll(b);
-        v.resize(v.size() - 93);   // la etiqueta APE que pone ffmpeg al final
-        const size_t second = v.size();
+        // Tras los bloques va la etiqueta que pone ffmpeg, y su largo cambia con la versión: se corta donde acaban los bloques.
+        size_t second = 0;
+        while (second + 32 <= v.size() && memcmp(&v[second], "wvpk", 4) == 0) {
+            uint32_t size;
+            memcpy(&size, &v[second + 4], 4);
+            second += size + 8;
+        }
+        CHECK(second > 0 && second <= v.size());
+        v.resize(second);
         v.insert(v.end(), w.begin(), w.end());
         for (size_t at = 0; at + 32 <= v.size() && memcmp(&v[at], "wvpk", 4) == 0;) {
             uint32_t size, index, total = (uint32_t)frames * 2;
