@@ -1685,6 +1685,7 @@ static struct Faults {
     std::atomic<int> failEvery{0};         // falla una de cada tantas, y la siguiente ya no
     std::atomic<bool> hang{false};         // las que pasan de readFrom no contestan (conexión colgada) hasta quitarlo
     std::atomic<int> hung{0};              // cuántas están así ahora
+    std::atomic<int> release{0};           // al subirlo se sueltan las que ya estaban colgadas; las nuevas se cuelgan igual
     std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
     std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
     std::atomic<int> syncError{0};         // 0: fsync no falla
@@ -1712,8 +1713,9 @@ extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
         }
         if (faults.failEvery && faults.reads % faults.failEvery == 0) return fail(EIO);
         if (faults.hang && at >= faults.readFrom) {
+            const int released = faults.release;
             ++faults.hung;
-            while (faults.hang) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            while (faults.hang && faults.release == released) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             --faults.hung;
         }
         if (faults.readError && faults.readTimes > 0) {
@@ -2361,7 +2363,9 @@ static void testHeardSignal() {
     std::vector<int32_t> buf(step * 2);
     int64_t pulled = 0, changes = 0;
     int before = -1;
-    for (int i = 0; i < 400 && pulled < (int64_t)(3 * frames); ++i) {
+    // El límite es de tiempo y holgado: sin procesador para el decodificador, muchas vueltas seguidas no traen nada.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (pulled < (int64_t)(3 * frames) && std::chrono::steady_clock::now() < deadline) {
         const int64_t heard = std::max<int64_t>(0, pulled - latency);
         const int track = (int)std::min<int64_t>(2, heard / (int64_t)frames);
         const std::string st = e.statsJson(latency);
@@ -2375,7 +2379,9 @@ static void testHeardSignal() {
         if (!ok) { fprintf(stderr, "Cuadro %lld (se oye la pista %d): %s\n", (long long)heard, track, st.c_str()); failures++; break; }
         changes += track != before;
         before = track;
-        pulled += (int64_t)e.pull(buf.data(), step);
+        const size_t n = e.pull(buf.data(), step);
+        pulled += (int64_t)n;
+        if (!n) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     CHECK(changes == 3);
     printf("  44,1 → 48 → 44,1 con salida a 48 kHz, 100 ms de retraso y precarga: el estado cambia con la pista que se oye (%lld veces)\n", (long long)changes);
@@ -2858,6 +2864,24 @@ static void testReadFailureMatrix() {
     CHECK(worstOpening <= 9 && worstPlaying <= kInsist + 2);
 }
 
+// Hace [what] en otro hilo y dice si terminó sin esperar a la lectura colgada. Si no termina, la suelta para poder seguir.
+static bool promptly(const char* what, const std::function<void()>& f) {
+    std::atomic<bool> done{false};
+    std::thread t([&] { f(); done = true; });
+    for (int i = 0; i < 10000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool ok = done;
+    if (!ok) { fprintf(stderr, "FALLO: %s espera a una lectura colgada\n", what); failures++; faults.hang = false; }
+    t.join();
+    return ok;
+}
+
+static void untilHung(Engine& e) {
+    int32_t none[2];
+    // La salida pide 0 cuadros: no gasta nada, pero descarta la cola que un salto ya resuelto (DFF) dejó llena.
+    for (int i = 0; i < 10000 && !faults.hung; ++i) { e.pull(none, 0); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    CHECK(faults.hung == 1);
+}
+
 // Insistir no hace esperar a nadie: detener, saltar, cambiar de canción o cancelar una conversión solo aguardan la lectura en curso.
 static void testNobodyWaitsForRetries() {
     const int rate = 48000;
@@ -2954,16 +2978,26 @@ static void testNobodyWaitsForRetries() {
         const int64_t audio = (int64_t)v.size() - 800000;
         auto offline = [&] { faults.read = inodeOf(fd); faults.readFrom = audio + 8192 * 20; faults.readError = EIO; faults.slowMs = kSlow; };
         offline();
+        // La lectura queda colgada hasta que llegue el salto, así no se agotan antes los intentos por lenta que vaya la máquina.
+        faults.slowMs = 0;
+        faults.failed = 0;
+        faults.hang = true;
         Engine e;
         e.openFile(fd, 7);
         std::string err;
         CHECK(e.prepare(DsdMode::DoP, err));
+        untilHung(e);
         std::vector<int32_t> b(4096);
-        while (faults.failed == 0) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         while (e.pull(b.data(), 2048) > 0) {}
         CHECK(!e.finished() && e.seek(7, 0.1));
-        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 50));
-        CHECK(interruptedIn(stats(e)).empty());
+        // Termina en error solo la que estaba colgada: una repetición se colgaría otra vez y el salto no llegaría a sonar.
+        ++faults.release;
+        const auto t0 = now();
+        size_t got = 0;
+        while ((got = e.pull(b.data(), 2048)) == 0 && ms(t0) < 10000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(got > 0 && faults.failed == 1);
+        CHECK(!e.finished() && interruptedIn(stats(e)).empty());
+        faults.hang = false;
         e.stop();
         faults.clear();
         // Y convertirlo: se cancela, no «falla».
@@ -2987,24 +3021,6 @@ static void testNobodyWaitsForRetries() {
         if (!(h.finished && has(h.cut, strerror(e)) && failed <= (e == EBADF ? 2 : kInsist + 2))) { fprintf(stderr, "%s: %d lecturas, terminó %d, %s\n", strerror(e), failed, h.finished, h.cut.c_str()); failures++; }
     }
     printf("  Detener, saltar, cambiar de canción y cancelar mientras se insiste con una lectura: nadie espera las repeticiones\n");
-}
-
-// Hace [what] en otro hilo y dice si terminó sin esperar a la lectura colgada. Si no termina, la suelta para poder seguir.
-static bool promptly(const char* what, const std::function<void()>& f) {
-    std::atomic<bool> done{false};
-    std::thread t([&] { f(); done = true; });
-    for (int i = 0; i < 10000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    const bool ok = done;
-    if (!ok) { fprintf(stderr, "FALLO: %s espera a una lectura colgada\n", what); failures++; faults.hang = false; }
-    t.join();
-    return ok;
-}
-
-static void untilHung(Engine& e) {
-    int32_t none[2];
-    // La salida pide 0 cuadros: no gasta nada, pero descarta la cola que un salto ya resuelto (DFF) dejó llena.
-    for (int i = 0; i < 10000 && !faults.hung; ++i) { e.pull(none, 0); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-    CHECK(faults.hung == 1);
 }
 
 // Una orden que llega mientras otro salto todavía lee el archivo (D-289): nadie espera, manda la última y no queda rastro de la
