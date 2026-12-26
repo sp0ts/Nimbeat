@@ -40,10 +40,11 @@ class NativeEngine : AutoCloseable {
      * Lo mismo para el DAC de [usbAttach], antes de [usbStart] (D-292): elige frecuencia y bits juntos entre los formatos que
      * ofrece. Una pista sin pérdida que no cabe solo pierde bits, con dither, si [reduceBits]; si no, el JSON trae "error" y
      * por qué, con datos ("reason", "needBits", "hereBits", "offers": ver `Engine::refusalJson`). [altOverride]: el mismo que se
-     * le dará a [usbStart].
+     * le dará a [usbStart]. [processed]: Nimbeat va a cambiar las muestras (volumen, ecualizador, ReplayGain), así que el DAC se
+     * abre con 24 bits o más si los ofrece a esa frecuencia, aunque la canción sea de 16 (D-341). Vale hasta la próxima apertura.
      */
-    fun prepareUsb(dsdMode: DsdMode, dsdToPcm: Boolean = false, reduceBits: Boolean = false, altOverride: Int = -1): String =
-        nativePrepareUsb(handle, dsdMode.code, dsdToPcm, reduceBits, altOverride)
+    fun prepareUsb(dsdMode: DsdMode, dsdToPcm: Boolean = false, reduceBits: Boolean = false, altOverride: Int = -1, processed: Boolean = false): String =
+        nativePrepareUsb(handle, dsdMode.code, dsdToPcm, reduceBits, altOverride, processed)
     /** Volumen por software, ganancia lineal 0..1 (1 = sin tocar la señal). */
     fun setVolume(gain: Double) = nativeSetVolume(handle, gain)
     /**
@@ -107,7 +108,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeSeek(h: Long, trackId: Int, seconds: Double): Boolean
         @JvmStatic external fun nativeSetPaused(h: Long, paused: Boolean)
         @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int, rates: IntArray, dsdToPcm: Boolean): String
-        @JvmStatic external fun nativePrepareUsb(h: Long, dsdMode: Int, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int): String
+        @JvmStatic external fun nativePrepareUsb(h: Long, dsdMode: Int, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int, processed: Boolean): String
         @JvmStatic external fun nativeSetVolume(h: Long, gain: Double)
         @JvmStatic external fun nativeSetMuted(h: Long, muted: Boolean)
         @JvmStatic external fun nativeSetDsp(h: Long, config: DoubleArray)

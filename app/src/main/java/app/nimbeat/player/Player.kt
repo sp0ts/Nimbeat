@@ -336,6 +336,8 @@ class Player(private val context: Context) {
     private val mixer = AndroidMixer(am)
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
     private var usbVolume: JSONObject? = null
+    /** El DAC abierto deja mover su volumen por USB. */
+    private val dacVolume get() = usbVolume?.optBoolean("available") == true
     private val gate = SoundGate(object : SoundGate.Out {
         override fun silence(on: Boolean) { if (engineUsed) engine.setPaused(on) }
         override fun gain(gain: Double) = engine.setVolume(gain)
@@ -1363,12 +1365,13 @@ class Player(private val context: Context) {
         VolumeControl.REMOTE -> str(R.string.pl_vol_remote, target?.name ?: str(R.string.pl_the_device), Math.round(remoteVolume * 100))
     }
 
+    private suspend fun readDacVolume() { usbVolume = withContext(Dispatchers.IO) { runCatching { JSONObject(engine.usbVolume()) }.getOrNull() } }
+
     /** Decide qué controla el volumen para la salida que acaba de abrirse. */
     private fun setupVolume(w: JSONObject?) {
         val out = playingOutput
         if (out == Output.EXCLUSIVE) {
-            usbVolume = runCatching { JSONObject(engine.usbVolume()) }.getOrNull()
-            val hw = usbVolume?.optBoolean("available") == true
+            val hw = dacVolume
             val pcm = w != null && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
             volumeControl = when (volumeMode) {
                 VolumeMode.AUTO -> if (hw) VolumeControl.HARDWARE else if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
@@ -1655,6 +1658,7 @@ class Player(private val context: Context) {
 
     private suspend fun startExclusive(src: Source): Boolean {
         attachDac()?.let { fail(it); return false }
+        readDacVolume()
         val nativeDsd = when (dsdPref) {
             DsdPref.NATIVE -> true
             DsdPref.DOP -> false
@@ -1672,8 +1676,8 @@ class Player(private val context: Context) {
             else -> null
         }
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
-        // El motor elige frecuencia y bits juntos entre lo que ofrece el DAC (D-292).
-        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepareUsb(mode, dsdPcmReason != null, reduceBits)) }
+        // El motor elige frecuencia y bits juntos entre lo que ofrece el DAC (D-292), con más bits si va a calcular (D-341).
+        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepareUsb(mode, dsdPcmReason != null, reduceBits, processed = processes())) }
         if (w.has("error")) { fail(refusal(w) ?: w.getString("error")); return false }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
@@ -1681,6 +1685,7 @@ class Player(private val context: Context) {
             fail(usbError(r.getString("error")))
             return false
         }
+        readDacVolume()   // la unidad es la de la entrada que quedó abierta (D-294)
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
         signal = signalOf(w)
@@ -1688,6 +1693,13 @@ class Player(private val context: Context) {
         path = buildPath(src)
         return true
     }
+
+    /**
+     * Nimbeat va a cambiar las muestras (D-341): el volumen lo lleva él, o hay ecualizador, crossfeed, balance o ReplayGain. Se
+     * mira al abrir el DAC; mover la barra o encender algo después no reabre la salida.
+     */
+    private fun processes(): Boolean = volumeMode == VolumeMode.SOFTWARE || volumeMode == VolumeMode.AUTO && !dacVolume ||
+        dsp.active || rgMode != RgMode.OFF
 
     /**
      * Salida de Android. Compartido: el motor convierte lo que Android no ofrece para el DAC (frecuencias, DSD).

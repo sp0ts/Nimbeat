@@ -114,6 +114,8 @@ public:
     std::string analysisJson(int trackId) const;   // D-140: el análisis de esa pista, o "" si todavía no hay
 
     static std::string formatJson(const SourceFormat& s);
+    // Por qué openDecoder no abrió un archivo, en este hilo: {"error"}, y "reason":"read" si fue por no poder leerlo (D-342).
+    static std::string openErrorJson(const std::string& error);
     // Por qué un DAC no puede recibir esta pista (wireFor dio `refused`), con datos: {"error", "reason":"bits"|"noPcm"|"packet"|"noRate", "rate",
     // "needBits", "hereBits": lo más que ofrece a esa frecuencia, "offers":[{"bits","maxRate"}]}. "packet": lo que
     // anuncia no cabe en sus propios paquetes USB. "noRate": es el archivo, que no dice su frecuencia.

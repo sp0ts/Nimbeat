@@ -77,7 +77,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetNext(JNI
     auto* x = H(h);
     std::string e;
     auto dec = openDecoder(fd, e, x->engine.hurry());
-    if (!dec) return S(env, err(e));
+    if (!dec) return S(env, Engine::openErrorJson(e));
     std::lock_guard<std::mutex> g(x->lock);
     return S(env, x->engine.setNext(std::move(dec), trackId));
 }
@@ -98,7 +98,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReplaceNext
     }
     std::string e;
     auto dec = openDecoder(fd, e, x->engine.hurry());
-    if (!dec) return S(env, err(e));
+    if (!dec) return S(env, Engine::openErrorJson(e));
     std::lock_guard<std::mutex> g(x->lock);
     return S(env, x->engine.setNext(std::move(dec), trackId, ifDecoding));
 }
@@ -116,7 +116,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeJump(JNIEnv
     auto* x = H(h);
     std::string e;
     auto dec = openDecoder(fd, e, x->engine.hurry());
-    if (!dec) return S(env, err(e));
+    if (!dec) return S(env, Engine::openErrorJson(e));
     const SourceFormat fmt = dec->format();
     std::string j = Engine::formatJson(fmt);
     std::lock_guard<std::mutex> g(x->lock);
@@ -154,7 +154,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNI
 // Para el DAC USB abierto (D-292): frecuencia y bits se eligen juntos entre los formatos que ofrece. Un alt forzado a mano
 // (altOverride >= 0) ya es un permiso para quitarle bits a lo que no quepa en él.
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepareUsb(JNIEnv* env, jclass, jlong h, jint dsdMode,
-                                                                              jboolean dsdToPcm, jboolean reduceBits, jint altOverride) {
+                                                                              jboolean dsdToPcm, jboolean reduceBits, jint altOverride, jboolean processed) {
     auto* x = H(h);
     std::lock_guard<std::mutex> g(x->lock);
     if (!x->usb) return S(env, err("No hay un DAC USB conectado"));
@@ -164,6 +164,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepareUsb(
     caps.dac = true;
     caps.formats = x->usb->pcmFormats(altOverride, &caps.tight);
     caps.reduceBits = reduceBits == JNI_TRUE || altOverride >= 0;
+    caps.processed = processed == JNI_TRUE;
     return S(env, prepared(x, static_cast<DsdMode>(dsdMode), caps));
 }
 

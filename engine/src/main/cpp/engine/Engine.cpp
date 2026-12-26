@@ -18,6 +18,7 @@ constexpr int32_t kDopSilence = 0x00696900;   // el marcador lo pone pull()
 constexpr size_t kChunk = 2048;               // frames por vuelta del decodificador
 constexpr size_t kDsdPcmChunk = 4096;         // bytes por canal por vuelta en DSD → PCM
 constexpr uint32_t kConvertedBits = 24;       // resolución que se declara tras remuestrear o convertir DSD
+constexpr uint32_t kProcessedBits = 24;       // los que se piden al DAC si Nimbeat va a cambiar las muestras (D-341)
 constexpr uint32_t kFloatBits = 24;           // precisión de un float32: con 24 bits en el DAC no se pierde nada que se oiga
 
 // Cuántos bits necesita una pista en el DAC (D-292). exact: con esos sale tal cual. enough: con esos basta y no hace falta
@@ -29,14 +30,17 @@ Depth depthOf(const SourceFormat& s, bool converted) {
     return {s.bitsPerSample, s.lossless ? s.bitsPerSample : std::min(s.bitsPerSample, kFloatBits), s.lossless};
 }
 
-// Los bits del DAC para esa pista a esa frecuencia: los justos si los hay; si no, los más que ofrezca. 0: no se puede.
+// Los bits del DAC para esa pista a esa frecuencia: los justos si los hay (o 24, si Nimbeat va a procesar y los hay); si no, los
+// más que ofrezca. 0: no se puede.
 uint32_t bitsAt(const OutputCaps& caps, uint32_t rate, const Depth& d) {
-    uint32_t exact = 0, most = 0;
+    uint32_t exact = 0, wide = 0, most = 0;
     for (const PcmFormat& f : caps.formats) {
         if (f.rate != rate) continue;
         most = std::max(most, f.bits);
         if (f.bits >= d.exact && (exact == 0 || f.bits < exact)) exact = f.bits;
+        if (f.bits >= std::max(d.exact, kProcessedBits) && (wide == 0 || f.bits < wide)) wide = f.bits;
     }
+    if (caps.processed && wide) return wide;
     if (exact) return exact;
     return most >= d.enough || !d.strict || caps.reduceBits ? most : 0;
 }
@@ -114,6 +118,14 @@ std::string Engine::formatJson(const SourceFormat& s) {
     return j.text();
 }
 
+std::string Engine::openErrorJson(const std::string& error) {
+    Json j;
+    j.begin().str("error", error);
+    if (openReadError()) j.str("reason", "read");
+    j.end();
+    return j.text();
+}
+
 std::string Engine::refusalJson(const SourceFormat& s, const OutputCaps& caps) {
     const uint32_t need = depthOf(s, false).enough;
     uint32_t here = 0;
@@ -178,11 +190,7 @@ std::string Engine::openFile(int fd, int trackId) {
         segments_.clear();
     }
     ring_.reset();
-    if (!cur_) {
-        Json j;
-        j.begin().str("error", err).end();
-        return j.text();
-    }
+    if (!cur_) return openErrorJson(err);
     curId_ = trackId;
     decoderTrack_ = trackId;
     rewind_ = false;

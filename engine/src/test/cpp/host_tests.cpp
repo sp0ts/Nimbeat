@@ -2593,6 +2593,40 @@ static void testDamageStaysNearTheVolume() {
 
 // Lecturas que fallan y luego responden (una nube lenta), empezando por cada una de las del archivo, en cada formato. Una o dos
 // seguidas no quitan nada ni avisan. Muchas cortan la canción, y eso siempre se avisa.
+// D-342: al no poder abrir una canción se sabe si fue por no poder leerla (vale la pena reintentar) o porque el archivo no sirve.
+static void testWhyItDidNotOpen() {
+    const int rate = 44100;
+    const auto ref = refSignal(rate, 2, 16, rate);
+    std::vector<uint8_t> junk(200000);
+    for (size_t i = 0; i < junk.size(); ++i) junk[i] = (uint8_t)(i * 2654435761u >> 13);
+    const std::string bad = tmpDir + "/why_bad.flac", nothing = tmpDir + "/why_empty.flac", dsf = tmpDir + "/why.dsf";
+    writeFile(bad, junk);
+    writeFile(nothing, {0});
+    std::vector<uint8_t> head = {'D', 'S', 'D', ' '};
+    head.resize(100);
+    writeFile(dsf, head);
+    auto open = [](const std::string& path) {
+        Engine e;
+        const int fd = ::open(path.c_str(), O_RDONLY);
+        const std::string j = e.openFile(fd, 0);
+        close(fd);
+        return j;
+    };
+    for (const std::string& path : {bad, nothing, dsf}) CHECK(has(open(path), "\"error\"") && !has(open(path), "\"reason\""));
+    const std::string good = makeFlac("why", ref, rate, 16);
+    for (const std::string& path : {good, dsf})
+        for (const int64_t from : {(int64_t)0, (int64_t)4}) {
+            faults.read = inodeOf(path);
+            faults.readFrom = from;
+            faults.readError = EIO;
+            CHECK(has(open(path), "\"reason\":\"read\""));
+            faults.clear();
+        }
+    CHECK(!has(open(good), "\"error\""));                              // y al volver la red, abre
+    CHECK(!has(open(bad), "\"reason\""));                              // el fallo de antes no se le pega a la siguiente
+    printf("  Por qué no se abrió: un archivo que no sirve y uno que no se pudo leer se distinguen\n");
+}
+
 static void testPassingReadErrors() {
     const int rate = 44100;
     const std::string wav = tmpDir + "/pr.wav";
@@ -3685,7 +3719,7 @@ struct CableRun {
     std::vector<std::string> signals;       // Engine::signalJson de cada una
     std::string stats;
 };
-struct CableWay { bool reduce = false, dsdToPcm = false; DsdMode mode = DsdMode::DoP; int alt = -1; double volume = 1; bool eq = false; };
+struct CableWay { bool reduce = false, dsdToPcm = false; DsdMode mode = DsdMode::DoP; int alt = -1; double volume = 1; bool eq = false, processed = false; };
 
 static bool until(const std::function<bool()>& done) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
@@ -3702,6 +3736,7 @@ static OutputCaps capsOf(const UsbAudioOutput& usb, const CableWay& way) {
     c.dac = true;
     c.formats = usb.pcmFormats(way.alt, &c.tight);
     c.reduceBits = way.reduce || way.alt >= 0;   // como nativePrepareUsb
+    c.processed = way.processed;
     return c;
 }
 
@@ -4145,6 +4180,62 @@ static void testUsbReducedWithVolume() {
     CHECK(r.signals.size() == 1 && has(r.signals[0], "\"processing\":[\"bits\",\"volume\"]"));
     CHECK(statNum(r.stats, "clips") == 0);
     printf("  Con volumen 0,5, 24 → 16 bits: un solo redondeo con dither\n");
+}
+
+// D-341: si Nimbeat va a procesar, el DAC se abre con 24 bits o más donde los ofrece. Lo que no se toca sale igual; lo demás se
+// redondea a 24, y sin el aviso (o en un DAC de 16) no cambia nada.
+static void testUsbProcessed() {
+    const int rate = 48000;
+    const auto r16 = refSignal(12000, 2, 16, rate), r24 = refSignal(12000, 2, 24, rate);
+    const std::string s16 = makeFlac("up_16", r16, rate, 16), s24 = makeFlac("up_24", r24, rate, 24);
+    const auto ref16 = scaled(r16, 16), ref24 = scaled(r24, 24);
+    struct Row { const FakeModel* dac; int plain, wide; };   // los bits que se abren para la de 16, sin aviso y con él
+    int runs = 0;
+    for (const bool uac2 : {true, false})
+        for (const Row& row : {Row{&kAll, 16, 24}, {&k16and24, 16, 24}, {&k16and32, 16, 32}, {&kOnly16, 16, 16}, {&kOnly24, 24, 24}, {&kOnly32, 32, 32}}) {
+            FakeModel m = *row.dac;
+            m.uac2 = uac2;
+            for (const double volume : {1.0, 0.0625, 0.5}) {
+                const CableRun plain = playToDac(m, {s16}, {.volume = volume}), wide = playToDac(m, {s16}, {.volume = volume, .processed = true});
+                ++runs;
+                bool ok = plain.error.empty() && wide.error.empty() && plain.bits == row.plain && wide.bits == row.wide &&
+                          statNum(wide.signals.at(0), "sentBits") == row.wide && !has(wide.signals.at(0), "\"bits\"");
+                if (volume == 1) ok &= plain.samples == wide.samples && cableError(wide.samples, ref16, row.wide).same && has(wide.signals.at(0), "\"processing\":[]");
+                else ok &= dithered(cableError(wide.samples, ref16, std::min(row.wide, 24), volume)) && dithered(cableError(plain.samples, ref16, std::min(row.plain, 24), volume));
+                if (!ok) { fprintf(stderr, "%s, volumen %.4f: %d y %d bits (tocaban %d y %d). %s%s\n", m.name, volume, plain.bits, wide.bits, row.plain, row.wide,
+                                   plain.error.c_str(), wide.error.c_str()); failures++; }
+            }
+            // La de 24 se abre como siempre: con lo justo.
+            const CableRun a = playToDac(m, {s24}, {.reduce = true, .volume = 0.5}), b = playToDac(m, {s24}, {.reduce = true, .volume = 0.5, .processed = true});
+            CHECK(a.bits == b.bits && dithered(cableError(b.samples, ref24, std::min(b.bits, 24), 0.5)));
+            CHECK(playToDac(m, {s24}, {.processed = true}).error == playToDac(m, {s24}).error);   // el aviso no es un permiso para quitar bits
+        }
+    // Donde a esa frecuencia no hay 24, los de siempre: no se cambia de frecuencia por ganar bits.
+    const CableRun hi = playToDac(kByDepth, {makeFlac("up_96", r16, 96000, 16)}, {.volume = 0.5, .processed = true});
+    CHECK(hi.error.empty() && hi.bits == 16 && hi.rate == 96000 && dithered(cableError(hi.samples, ref16, 16, 0.5)));
+    // 16 y 24 se encadenan sin reabrir, y cada una sale intacta al 100 %. Sin el aviso se sigue reabriendo.
+    for (const FakeModel* m : {&k16and24, &kAll, &k16and32}) {
+        const CableRun r = playToDac(*m, {s16, s24, s16}, {.processed = true});
+        std::vector<double> all = ref16;
+        all.insert(all.end(), ref24.begin(), ref24.end());
+        all.insert(all.end(), ref16.begin(), ref16.end());
+        CHECK(r.chained == std::vector<bool>({true, true}) && cableError(r.samples, all, r.bits).same);
+        CHECK(playToDac(*m, {s16, s24}).chained == std::vector<bool>({false}));
+    }
+    CHECK(playToDac(kOnly16, {s16, s24}, {.processed = true}).chained == std::vector<bool>({false}));
+    // DoP y DSD nativo: los mismos bytes, con el aviso y sin él.
+    const int fd = makeDsf(4096 * 20);
+    std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+    CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+    close(fd);
+    const std::string dsf = tmpDir + "/up.dsf";
+    writeFile(dsf, raw);
+    const FakeModel dsd{"con DSD nativo", {{16, 2, {176400}}, {24, 3, {176400}}, {32, 4, {176400}}, {32, 4, {88200}, true}}};
+    for (const DsdMode mode : {DsdMode::DoP, DsdMode::NativeMsbFirst}) {
+        const CableRun a = playToDac(dsd, {dsf}, {.mode = mode}), b = playToDac(dsd, {dsf}, {.mode = mode, .processed = true});
+        CHECK(a.error.empty() && b.error.empty() && a.bits == b.bits && a.subslot == b.subslot && a.samples == b.samples && !a.samples.empty());
+    }
+    printf("  Con volumen o ecualizador, 16 bits en un cable de 24 o más: %d formatos revisados, intactos al 100 %% y con dither a 24\n", runs);
 }
 
 // ---------------------------------------------------------------- D-293: cómo termina la salida USB cuando algo sale mal
@@ -5229,6 +5320,7 @@ int main() {
     testShapeChangesMidFile();
     testDamageStaysNearTheVolume();
     testPassingReadErrors();
+    testWhyItDidNotOpen();
     testReadFailureMatrix();
     testNobodyWaitsForRetries();
     testOrdersDuringASlowSeek();
@@ -5243,6 +5335,7 @@ int main() {
     testUsbForcedAlt();
     testUsbChains();
     testUsbReducedWithVolume();
+    testUsbProcessed();
     testUsbTightPacket();
     testHiMax();
     testUsbEndings();

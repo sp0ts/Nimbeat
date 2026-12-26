@@ -8,6 +8,10 @@
 
 namespace nimbeat {
 
+namespace { thread_local int gaveUp = 0; }
+int openReadError() { return gaveUp; }
+void forgetReadErrors() { gaveUp = 0; }
+
 FileSource::FileSource(int fd, const std::atomic<bool>* hurry) : fd_(dup(fd)), hurry_(hurry) {
     struct stat st{};
     if (fd_ >= 0 && fstat(fd_, &st) == 0) size_ = st.st_size;
@@ -33,7 +37,7 @@ size_t FileSource::read(void* dst, size_t n) {
             const int e = errno ? errno : EIO;
             const bool passing = e == EIO || e == EAGAIN || e == ETIMEDOUT;   // los demás (descriptor cerrado, sin permiso) no se arreglan solos
             if (passing && spare_ > 0 && !hurried()) { --spare_; continue; }
-            error_ = e;
+            error_ = gaveUp = e;
         }
         if (r <= 0) break;
         spare_ = std::max(spare_, each_);

@@ -74,6 +74,9 @@ struct OutputCaps {
     std::vector<PcmFormat> formats;
     std::vector<PcmFormat> tight;   // los anuncia y no se pueden usar: no caben en sus paquetes USB. Solo para explicarlo
     bool reduceBits = false;     // se permite quitarle bits, con dither, a una pista sin pérdida que no cabe
+    // Nimbeat va a calcular sobre lo que suene (volumen, ecualizador, ReplayGain): con 24 bits o más, si los hay a esa frecuencia,
+    // el redondeo queda muy por debajo de la música (D-341). Una pista de 16 que no se toque sale igual, con ceros detrás.
+    bool processed = false;
 };
 
 }  // namespace nimbeat

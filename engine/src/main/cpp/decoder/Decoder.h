@@ -78,5 +78,8 @@ std::string incomplete(double has, double wants);
 
 // Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla. hurry: ver FileSource.
 std::unique_ptr<Decoder> openDecoder(int fd, std::string& error, const std::atomic<bool>* hurry = nullptr);
+// Tras un openDecoder que falló en este hilo: el errno de una lectura que no llegó (sin red, tarjeta), o 0 si todo se leyó y el
+// problema es el archivo. Con lo primero vale la pena volver a intentarlo (D-342).
+int openReadError();
 
 }  // namespace nimbeat
