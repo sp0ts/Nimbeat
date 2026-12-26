@@ -136,8 +136,9 @@ std::unique_ptr<Decoder> openDsf(int fd, std::string& error, const std::atomic<b
     uint32_t formatId = le32(f + 16), channels = le32(f + 24), rate = le32(f + 28), bits = le32(f + 32);
     uint64_t samples = le64(f + 36);
     uint32_t block = le32(f + 44);
+    constexpr uint32_t kMaxBlock = 1 << 20;   // el formato dice 4096: uno mayor es una cabecera dañada, y se reservaría esa memoria
     if (formatId != 0) { error = "DSF con formato no DSD raw"; return nullptr; }
-    if (channels == 0 || channels > 8 || block == 0 || (bits != 1 && bits != 8)) { error = "DSF con cabecera inválida"; return nullptr; }
+    if (channels == 0 || channels > 8 || block == 0 || block > kMaxBlock || rate == 0 || (bits != 1 && bits != 8)) { error = "DSF con cabecera inválida"; return nullptr; }
     int64_t fmtEnd = 28 + (int64_t)le64(f + 4);
     src->seek(fmtEnd, 0);
     uint8_t d[12];
@@ -167,6 +168,8 @@ std::unique_ptr<Decoder> openDff(int fd, std::string& error, const std::atomic<b
         if (src->read(c, 12) != 12) break;
         uint64_t size = be64(c + 4);
         int64_t start = src->tell();
+        // Un tamaño mentiroso no puede llevar hacia atrás ni fuera del archivo. El del audio sí puede pasarse: es uno cortado.
+        if (memcmp(c, "DSD ", 4) != 0 && size > (uint64_t)(src->size() - start)) break;
         if (memcmp(c, "PROP", 4) == 0) {
             uint8_t t[4];
             src->read(t, 4);
@@ -175,6 +178,7 @@ std::unique_ptr<Decoder> openDff(int fd, std::string& error, const std::atomic<b
                 if (src->read(s, 12) != 12) break;
                 uint64_t ss = be64(s + 4);
                 int64_t sstart = src->tell();
+                if (ss > size) break;
                 uint8_t v[6] = {};
                 if (memcmp(s, "FS  ", 4) == 0 && src->read(v, 4) == 4) fmt.sampleRate = be32(v);
                 else if (memcmp(s, "CHNL", 4) == 0 && src->read(v, 2) == 2) fmt.channels = be16(v);

@@ -2953,6 +2953,41 @@ static void testNobodyWaitsForRetries() {
     printf("  Detener, saltar, cambiar de canción y cancelar mientras se insiste con una lectura: nadie espera las repeticiones\n");
 }
 
+// Cabeceras DSD dañadas: ni cierran la app ni la dejan en un bucle.
+static void testLyingDsdHeaders() {
+    auto bytesOf = [](int fd) { std::vector<uint8_t> v(1 << 20); v.resize((size_t)pread(fd, v.data(), v.size(), 0)); close(fd); return v; };
+    const auto dsf = bytesOf(makeDsf(20000)), dff = bytesOf(makeDff(20000));
+    auto tryIt = [](const std::vector<uint8_t>& v) {
+        const int fd = writeTemp(v);
+        std::string err;
+        auto d = openDecoder(fd, err);
+        close(fd);
+        std::vector<uint8_t> b(4096 * 8);
+        size_t n = 0;
+        while (const size_t got = d && n < (1u << 24) ? d->readDsd(b.data(), 4096) : 0) n += got;
+        return n;
+    };
+    CHECK(tryIt(dsf) == 20000 && tryIt(dff) == 20000);
+    for (const uint32_t block : {0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu, 1u << 28}) {
+        auto v = dsf;
+        for (int b = 0; b < 4; ++b) v[28 + 44 + b] = (uint8_t)(block >> (8 * b));
+        CHECK(tryIt(v) == 0);
+    }
+    // Cada parte del DFF con un tamaño que lleva hacia atrás o fuera del archivo.
+    int parts = 0;
+    for (const char* name : {"FVER", "PROP", "FS  ", "CHNL", "CMPR"}) {
+        const size_t at = (size_t)(std::search(dff.begin(), dff.end(), name, name + 4) - dff.begin());
+        CHECK(at < 200);
+        for (const uint64_t size : {~0ull, ~0ull - 11, ~0ull - 15, ~0ull - 23, 1ull << 63, (1ull << 63) - 1, 1ull << 40}) {
+            auto v = dff;
+            for (int b = 0; b < 8; ++b) v[at + 4 + b] = (uint8_t)(size >> (56 - 8 * b));
+            tryIt(v);   // basta con que vuelva
+            ++parts;
+        }
+    }
+    printf("  Cabeceras DSF y DFF dañadas: %d tamaños mentirosos, sin cierres ni bucles\n", parts + 4);
+}
+
 // Saltar casi al final de un FLAC: FFmpeg no encuentra a dónde ir y la canción termina ahí. No está incompleta.
 static void testSeekNearTheEnd() {
     const int rate = 44100;
@@ -3033,6 +3068,7 @@ int main() {
     testPassingReadErrors();
     testReadFailureMatrix();
     testNobodyWaitsForRetries();
+    testLyingDsdHeaders();
     testSeekNearTheEnd();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
