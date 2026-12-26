@@ -72,6 +72,11 @@ public:
     // ReplayGain, ecualizador, volumen y fundidos se calculan juntos y se redondean una sola vez, al final (D-290).
     void setVolume(double gain);
     double volume() const { return volTarget_.load(); }
+    // Callar del todo sin detener ni pausar: la música sigue corriendo y no se oye (D-295). Es para la barra en 0 cuando el volumen
+    // no lo lleva el motor (el mínimo de un DAC puede oírse) o va en DSD, que no se puede bajar. PCM: rampa de 10 ms y ceros
+    // exactos. DoP y DSD nativo: su silencio desde el cuadro siguiente, como en pausa. Se conserva entre canciones y salidas.
+    void setMuted(bool muted) { muted_ = muted; }
+    bool muted() const { return muted_.load(); }
     // Ecualizador, crossfeed y balance (D-126): entran al instante, con fundido. Solo afectan al PCM.
     void setDsp(const DspConfig& c) { dsp_.set(c); }
     // ReplayGain (D-126): 0 apagado, 1 pista, 2 álbum. untaggedDb: ganancia para archivos sin etiquetas.
@@ -86,7 +91,7 @@ public:
     std::string conversion() const;
     // Qué le pasa a una pista en el cable abierto (D-291), con datos y no con textos:
     // {"dsd", "sourceRate", "sourceBits", "sentRate", "sentBits", "carrier":"pcm"|"dop"|"dsd", "conversion":"none"|"resample"|"dsd",
-    //  "conversionText", "gainDb", "processing":["conversion","bits","replayGain","equalizer","crossfeed","balance","volume"]}.
+    //  "conversionText", "gainDb", "processing":["conversion","bits","replayGain","equalizer","crossfeed","balance","volume","mute"]}.
     // "bits": no caben todos en el formato del DAC y se cuantiza con dither (D-292).
     // "processing" son los motivos por los que las muestras salen distintas; vacío: salen tal cual.
     std::string signalJson(const SourceFormat& s) const;
@@ -208,6 +213,8 @@ private:
     uint8_t dopMarker_ = 0x05;
     std::vector<int32_t> scratch_;
     std::atomic<double> volTarget_{1.0};
+    std::atomic<bool> muted_{false};
+    double wantedGain() const { return muted_.load(std::memory_order_relaxed) ? 0 : volTarget_.load(std::memory_order_relaxed); }
     std::atomic<uint32_t> outBits_{24}, cable_{0};
     double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
     uint32_t gainLeft_ = 0;

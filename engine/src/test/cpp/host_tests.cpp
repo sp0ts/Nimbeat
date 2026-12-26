@@ -40,6 +40,7 @@
 using namespace nimbeat;
 
 static int failures = 0;
+static bool until(const std::function<bool()>& done);
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FALLO %s:%d  %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static void put32le(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; ++i) v.push_back((x >> (8 * i)) & 0xFF); }
@@ -4768,6 +4769,114 @@ static void testUsbVolumeSteps() {
     printf("  Volumen del DAC: al paso de abajo; si acepta y no cumple, la orden falla; y uno que no contesta o contesta cualquier cosa sigue igual\n");
 }
 
+// ---------------------------------------------------------------- D-295: callado es callado
+
+static void testSilence(int dsf) {
+    const int rate = 48000;
+    const auto ref = refSignal(rate * 3, 2, 24, rate);
+    const std::string song = makeFlac("mu_24", ref, rate, 24);
+    std::string err;
+    auto openIt = [&](Engine& e, const std::string& path) {
+        const int fd = open(path.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        CHECK(e.prepare(DsdMode::DoP, err));
+        e.setOutputBits(24);
+    };
+    auto pull = [](Engine& e, size_t frames) {
+        CHECK(until([&] { const std::string st = e.statsJson(); return statNum(st, "buffered") >= frames || has(st, "\"eof\":true"); }));
+        std::vector<int32_t> v(frames * 2, 1); 
+        v.resize(e.pull(v.data(), frames) * 2);
+        return v;
+    };
+    auto zeros = [](const std::vector<int32_t>& v, size_t from = 0) { return std::count_if(v.begin() + (long)std::min(from, v.size()), v.end(), [](int32_t x) { return x != 0; }); };
+    const size_t ramp = rate / 100;
+
+    // El hallazgo de la auditoría: con el volumen en 0 el dither dejaba una de cada cuatro muestras distinta de cero.
+    for (const bool eq : {false, true}) {
+        Engine e;
+        openIt(e, song);
+        if (eq) { e.setDsp(eqOf({{EqType::Peak, 1000, 6, 1}}, -3)); e.setReplayGain(1, -4, false); }
+        pull(e, 4800);
+        e.setVolume(0);
+        const auto fade = pull(e, ramp);
+        CHECK(zeros(fade) > (long)ramp);   // baja de a poco, sin un clic
+        CHECK(zeros(pull(e, rate)) == 0);
+    }
+    {   // desde el primer cuadro
+        Engine e;
+        openIt(e, song);
+        Engine quiet;
+        quiet.setVolume(0);
+        openIt(quiet, song);
+        CHECK(zeros(pull(quiet, rate)) == 0);
+    }
+    // setMuted con el volumen al 100 % (el que lleva el DAC): baja en 10 ms, ceros, la música sigue corriendo y al volver sale intacta.
+    {
+        Engine e;
+        openIt(e, song);
+        CHECK(sameWire(pull(e, 4800), slice(ref, 0, 4800), 24, 0, "Antes de callar"));
+        CHECK(has(e.signalJson(e.source()), "\"processing\":[]"));
+        e.setMuted(true);
+        CHECK(has(e.signalJson(e.source()), "\"processing\":[\"mute\"]") && has(e.statsJson(), "\"muted\":true"));
+        const auto fade = pull(e, ramp);
+        double jump = 0;
+        for (size_t i = 0; i < fade.size(); ++i) jump = std::max(jump, fabs(fade[i] / 2147483648.0) - fabs(ref[4800 * 2 + i] / 8388608.0) * (1 - (i / 2) / (double)ramp));
+        CHECK(jump < 1e-3);
+        CHECK(zeros(pull(e, 9600)) == 0);
+        CHECK(fabs(statNum(e.statsJson(), "position") - (4800.0 + ramp + 9600) / rate) < 1e-9);
+        e.setPaused(true);          // pausar y seguir no lo despierta
+        pull(e, 480);
+        e.setPaused(false);
+        CHECK(zeros(pull(e, 4800)) == 0);
+        CHECK(e.seek(1, 1.0));      // ni un salto
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(zeros(pull(e, 4800)) == 0);
+        e.setMuted(false);
+        const size_t back = rate + 4800;
+        const auto rise = pull(e, ramp);
+        CHECK(abs(rise[0]) < abs(ref[2 * back] * 256) / 100 + 1024);
+        CHECK(sameWire(pull(e, 9600), slice(ref, back + ramp, 9600), 24, 0, "Al volver"));
+    }
+    // Callado antes de abrir: ni un cuadro de música.
+    {
+        Engine e;
+        e.setMuted(true);
+        openIt(e, song);
+        CHECK(zeros(pull(e, 9600)) == 0);
+        e.setVolume(0.5);           // el volumen que se ponga mientras tanto espera
+        CHECK(zeros(pull(e, 4800)) == 0);
+    }
+    // DSD: el silencio de su formato, con los marcadores DoP en su turno. Al volver sigue donde iba, desde un cuadro entero.
+    for (const DsdMode mode : {DsdMode::DoP, DsdMode::NativeMsbFirst}) {
+        const bool dop = mode == DsdMode::DoP;
+        Engine e;
+        lseek(dsf, 0, SEEK_SET);
+        e.openFile(dsf, 1);
+        CHECK(e.prepare(mode, err));
+        std::vector<int32_t> all;
+        const size_t parts[] = {101, 203, 97};
+        for (int k = 0; k < 3; ++k) {
+            e.setMuted(k == 1);
+            CHECK(has(e.signalJson(e.source()), "\"mute\"") == (k == 1));
+            const auto v = pull(e, parts[k]);
+            CHECK(v.size() == parts[k] * 2);
+            all.insert(all.end(), v.begin(), v.end());
+        }
+        CHECK(has(e.signalJson(e.source()), "\"processing\":[]"));
+        size_t bad = 0;
+        for (size_t f = 0; f < all.size() / 2; ++f)
+            for (int c = 0; c < 2; ++c) {
+                const bool quiet = f >= 101 && f < 304;
+                const uint32_t v = (uint32_t)all[2 * f + c];
+                bad += dop ? v != ((uint32_t)(f % 2 ? 0xFA : 0x05) << 24 | (quiet ? 0x696900u : (uint32_t)dsdByte(c, 2 * f) << 16 | (uint32_t)dsdByte(c, 2 * f + 1) << 8))
+                           : v != (quiet ? 0x69696969u : (uint32_t)(dsdByte(c, 4 * f) | dsdByte(c, 4 * f + 1) << 8 | dsdByte(c, 4 * f + 2) << 16 | (uint32_t)dsdByte(c, 4 * f + 3) << 24));
+            }
+        CHECK(bad == 0);
+    }
+    printf("  Silencio: con ganancia 0 y al callar, ceros exactos tras 10 ms; en DoP y DSD nativo, su silencio con los marcadores en orden\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4794,6 +4903,7 @@ int main() {
     testPosition();
     testVolume();
     testArmedStart(dsf);
+    testSilence(dsf);
     testEqResponse();
     testEqFlatIsBitPerfect();
     testEqChangeWithoutClick();

@@ -171,6 +171,10 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetVolume(JNIE
     H(h)->engine.setVolume(gain);
 }
 
+JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetMuted(JNIEnv*, jclass, jlong h, jboolean muted) {
+    H(h)->engine.setMuted(muted == JNI_TRUE);
+}
+
 // [eqOn, preampDb, balance, crossfeed, bandas, (tipo, frecuencia, ganancia, Q) × bandas]
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetDsp(JNIEnv* env, jclass, jlong h, jdoubleArray cfg) {
     const jsize n = env->GetArrayLength(cfg);

@@ -46,6 +46,13 @@ class NativeEngine : AutoCloseable {
         nativePrepareUsb(handle, dsdMode.code, dsdToPcm, reduceBits, altOverride)
     /** Volumen por software, ganancia lineal 0..1 (1 = sin tocar la señal). */
     fun setVolume(gain: Double) = nativeSetVolume(handle, gain)
+    /**
+     * Callar del todo sin pausar (D-295): PCM en ceros exactos tras 10 ms; DoP y DSD nativo, con su silencio. No manda nada al DAC.
+     * Uso: `setMuted(barra == 0f)` con el volumen en el DAC o fijo, también en DSD, además de la orden de volumen de siempre; y
+     * `setMuted(false)` al subir la barra (**después** de que el DAC acepte el volumen nuevo) y al pasar a una salida cuyo volumen
+     * no es la barra de Nimbeat. Vale enseguida, en cualquier momento y sin esperar; se conserva al cambiar de canción o de salida.
+     */
+    fun setMuted(muted: Boolean) = nativeSetMuted(handle, muted)
     /** Ecualizador, crossfeed y balance: [eqOn, preampDb, balance, crossfeed, bandas, (tipo, Hz, dB, Q)…]. */
     fun setDsp(config: DoubleArray) = nativeSetDsp(handle, config)
     /** ReplayGain: modo 0 apagado, 1 pista, 2 álbum. */
@@ -102,6 +109,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativePrepare(h: Long, dsdMode: Int, rates: IntArray, dsdToPcm: Boolean): String
         @JvmStatic external fun nativePrepareUsb(h: Long, dsdMode: Int, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int): String
         @JvmStatic external fun nativeSetVolume(h: Long, gain: Double)
+        @JvmStatic external fun nativeSetMuted(h: Long, muted: Boolean)
         @JvmStatic external fun nativeSetDsp(h: Long, config: DoubleArray)
         @JvmStatic external fun nativeSetReplayGain(h: Long, mode: Int, untaggedDb: Double, preventClip: Boolean)
         @JvmStatic external fun nativeUsbVolume(h: Long): String

@@ -204,7 +204,7 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
     pauseState_ = paused_ ? kPaused : kPlaying;
     rampLen_ = std::max<uint32_t>(1, wire_.sampleRate / 100);   // 10 ms
     rampIn_ = rampOut_ = 0;
-    gain_ = gainGoal_ = volTarget_.load();
+    gain_ = gainGoal_ = wantedGain();
     gainLeft_ = rgLeft_ = 0;
     clips_ = 0;
     dbuf_.resize(Dsp::kBlock * wire_.channels);
@@ -317,6 +317,7 @@ std::string Engine::signalJson(const SourceFormat& s) const {
         if (c.balance != 0) j.itemStr("balance");
         if (volTarget_.load() != 1.0) j.itemStr("volume");
     }
+    if (muted_) j.itemStr("mute");
     j.endArray().end();
     return j.text();
 }
@@ -744,7 +745,7 @@ size_t Engine::pull(int32_t* out, size_t frames) {
         rampOut_ = rampLen_;
     } else if (!wantPause && pauseState_ != kPlaying) {
         if (pauseState_ == kPaused) {   // D-288: no sonaba nada, así que el volumen vigente entra de golpe
-            gain_ = gainGoal_ = volTarget_.load();
+            gain_ = gainGoal_ = wantedGain();
             rgSeen_ = rgVersion_.load(std::memory_order_acquire);
             rg_ = rgGoal_ = replayGain(heard_.load(std::memory_order_relaxed)->source);
             gainLeft_ = rgLeft_ = 0;
@@ -759,10 +760,13 @@ size_t Engine::pull(int32_t* out, size_t frames) {
     const size_t avail = ring_->available() / ch;
     const size_t got = ring_->read(out, std::min(want, avail) * ch) / ch;
 
-    if (pcm) process(out, got, at);
-    else if (uint64_t end; got > 0) enter(at + got - 1, end);
-    if (pauseState_ == kFadingOut && rampOut_ == 0) pauseState_ = kPaused;
     const int32_t silence = wire_.nativeDsd ? (int32_t)kDsdSilence : wire_.dop ? kDopSilence : 0;
+    if (pcm) process(out, got, at);
+    else {
+        if (uint64_t end; got > 0) enter(at + got - 1, end);
+        if (muted_.load(std::memory_order_relaxed)) std::fill(out, out + got * ch, silence);
+    }
+    if (pauseState_ == kFadingOut && rampOut_ == 0) pauseState_ = kPaused;
     std::fill(out + got * ch, out + frames * ch, silence);
     if (wire_.dop) {
         for (size_t f = 0; f < frames; ++f) {
@@ -804,7 +808,7 @@ Engine::Segment* Engine::enter(uint64_t frame, uint64_t& end) {
 // Si no, pasa a doble precisión, donde la música no se recorta: ReplayGain de esa pista, DSP (ecualizador, crossfeed,
 // balance), volumen y fundido. Lo que pase de kMaxPeak tras ReplayGain es un archivo dañado: ahí se para, y cuenta como recorte. Al final se redondea una sola vez, con dither TPDF de ±1 LSB de la salida, y se cuenta lo que no cupo.
 void Engine::process(int32_t* out, size_t frames, uint64_t at) {
-    const double target = volTarget_.load(std::memory_order_relaxed);
+    const double target = wantedGain();
     if (target != gainGoal_) {
         gainGoal_ = target;
         gainLeft_ = rampLen_;
@@ -867,6 +871,10 @@ void Engine::process(int32_t* out, size_t frames, uint64_t at) {
                 double g = gain_;
                 if (fadeOut) g *= (double)rampOut_-- / rampLen_;
                 else if (rampIn_ > 0) g *= (double)(rampLen_ - rampIn_--) / rampLen_;
+                if (gain_ == 0) {   // volumen en 0: ceros exactos, el dither también se oiría (D-295)
+                    std::fill(o + f * ch, o + (f + 1) * ch, 0);
+                    continue;
+                }
                 for (uint32_t c = 0; c < ch; ++c) {
                     const double x = d[f * ch + c] * g;
                     clipped += std::fabs(x) > limit;
@@ -992,7 +1000,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
         .num("trackId", trackId).num("position", position).num("duration", duration)
         .num("decoderTrack", decoderTrack).boolean("hasNext", hasNext).num("nextId", nextId)
-        .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
+        .boolean("paused", paused_.load()).boolean("muted", muted_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
         .num("clips", (unsigned long long)clips_.load());   // desde que se abrió la salida
     if (!heard.empty()) j.raw("heard", heard);           // la pista que se oye ahora (ver signalJson)
