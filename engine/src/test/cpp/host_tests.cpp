@@ -5250,14 +5250,14 @@ int main() {
     testUsbLongListening();
     testAAudioDies();
     testDirectStumbles();
+    testPlaybackVolumeUnit();
+    testUsbVolumeSteps();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();
     testClockSelector();
     testClockGuess();
     testUsbVolume();
-    testPlaybackVolumeUnit();
-    testUsbVolumeSteps();
     testElfSymbols();
     close(dsf); close(dff);
     printf(failures ? "\n%d FALLOS\n" : "\nTodo correcto\n", failures);
