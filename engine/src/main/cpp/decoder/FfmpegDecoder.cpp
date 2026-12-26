@@ -335,7 +335,7 @@ private:
         const bool all = declared_ > 0 && has >= (int64_t)declared_ && !(fragments_ && blind_);
         // Lo que no se pudo leer solo se perdona si venía después del audio. Si FFmpeg siguió a ciegas, puede creer que terminó
         // antes de tiempo: se mira la duración y, donde no se sabe, si llegó al final del archivo.
-        const bool early = blind_ && !all && (declared_ > 0 && !fragments_ ? has + fmt.sampleRate / 50 < (int64_t)declared_ : !atTheEnd());
+        const bool early = blind_ && !failed_ && !all && (declared_ > 0 && !fragments_ ? has + fmt.sampleRate / 50 < (int64_t)declared_ : !atTheEnd());
         if (hole_ || (failed_ && !all) || early) { cutHere(Cut::Read, readFailure(failed_ ? failed_ : blind_)); return; }
         if (all) return;
         if (r == AVERROR(ENOMEM) || readEnd_ == AVERROR(ENOMEM)) { cutHere(Cut::Read, "Sin memoria para decodificar"); return; }
@@ -415,11 +415,13 @@ private:
     enum class Phase { Opening, Seeking, Playing };
     void playFromHere() { phase_ = Phase::Playing; stuck_ = -1; if (failed_) blind_ = failed_; failed_ = 0; hole_ = false; file_.insist(kInsist, true); }
 
+    // Alguien espera y ya falló una lectura: con esa basta, y lo que se lea ya no lo va a oír nadie. Buscar un punto sin red son decenas.
+    bool unwanted() const { return file_.hurried() && (failed_ || file_.error()); }
+
     static int readCb(void* opaque, uint8_t* buf, int size) {
         auto* self = static_cast<FfmpegDecoder*>(opaque);
         if (self->file_.tell() == self->stuck_) return AVERROR_EOF;
-        // Buscar un punto sin red son decenas de lecturas: si alguien espera, con la primera que falla basta.
-        if (self->phase_ == Phase::Seeking && self->failed_ && self->file_.hurried()) return AVERROR_EOF;
+        if (self->phase_ != Phase::Opening && self->unwanted()) return AVERROR_EOF;
         const bool playing = self->phase_ == Phase::Playing;
         const size_t n = self->file_.read(buf, (size_t)size);
         if (n > 0) { self->hole_ |= playing && self->failed_; return (int)n; }

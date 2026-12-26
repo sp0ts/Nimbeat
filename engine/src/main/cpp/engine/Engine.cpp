@@ -111,7 +111,7 @@ std::string Engine::openFile(int fd, int trackId) {
     }
     curId_ = trackId;
     decoderTrack_ = trackId;
-    prevTrack_ = -1;
+    rewind_ = false;
     startOffset_ = 0;
     src_ = cur_->format();
     return formatJson(src_);
@@ -167,6 +167,9 @@ void Engine::stop() {
     hurry_ = true;
     if (thread_.joinable()) thread_.join();
     hurry_ = false;
+    std::lock_guard<std::mutex> g(mu_);
+    cmd_ = {};   // la orden que no alcanzó a cumplirse
+    goal_ = {};
 }
 
 // ---------------------------------------------------------------- cola de pistas
@@ -253,9 +256,11 @@ std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDec
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     {
         std::lock_guard<std::mutex> g(mu_);
-        if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return "{\"error\":\"taken\"}";
-        next_ = std::move(dec);
+        if (ifDecoding >= 0 && aim() != ifDecoding) return "{\"error\":\"taken\"}";
+        next_.swap(dec);   // la anterior se cierra al salir, sin el candado
         nextId_ = trackId;
+        rewindNext_ = false;
+        nextIsNew_ = pending();
     }
     std::string j = formatJson(s);
     j.insert(j.size() - 1, std::string(",\"gapless\":") + (gapless ? "true" : "false") +
@@ -265,10 +270,12 @@ std::string Engine::setNext(std::unique_ptr<Decoder> dec, int trackId, int ifDec
 }
 
 bool Engine::clearNext(int ifDecoding) {
+    std::unique_ptr<Decoder> gone;
     std::lock_guard<std::mutex> g(mu_);
-    if (ifDecoding >= 0 && (curId_ != ifDecoding || cmd_.type != Command::None)) return false;
-    next_.reset();
+    if (ifDecoding >= 0 && aim() != ifDecoding) return false;
+    gone = std::move(next_);
     nextId_ = -1;
+    nextIsNew_ = pending();
     return true;
 }
 
@@ -281,7 +288,6 @@ std::string Engine::advance() {
         n = std::move(next_);
         id = nextId_;
         nextId_ = -1;
-        cmd_ = {};
     }
     if (!n) return "{\"error\":\"No hay pista siguiente\"}";
     cur_ = std::move(n);
@@ -289,19 +295,33 @@ std::string Engine::advance() {
     decoderTrack_ = id;
     prev_.reset();
     prevId_ = -1;
-    prevTrack_ = -1;
+    rewind_ = rewindNext_;
     startOffset_ = 0;
     src_ = cur_->format();
     return formatJson(src_);
 }
 
-bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
-    if (!dec || !running_ || endState_ == kEnded || !fits(dec->format())) return false;
-    std::lock_guard<std::mutex> g(mu_);
-    cmd_.type = Command::Jump;
+// Una orden aceptada manda desde ya: el final de la pista la espera, y un corte que quedaba por oírse no se va a oír ni a avisar.
+bool Engine::order(Command::Type type, int trackId, const SourceFormat& s, uint64_t offset) {
+    int state = kEof;
+    if (!endState_.compare_exchange_strong(state, kProducing) && state == kEnded) return false;
+    cmd_.type = type;
     cmd_.trackId = trackId;
-    cmd_.dec = std::move(dec);
+    goal_ = {trackId, type == Command::Seek, offset, wireFrames(s, s.totalFrames), kPending};
+    for (Segment& g : segments_) if (g.failedAt > ring_->readCount() / wire_.channels) g.cut = Cut::None;
     hurry_ = true;
+    return true;
+}
+
+bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
+    if (!dec || !running_ || !fits(dec->format())) return false;
+    std::unique_ptr<Decoder> gone;
+    std::lock_guard<std::mutex> g(mu_);
+    if (!order(Command::Jump, trackId, dec->format(), 0)) return false;
+    cmd_.dec.swap(dec);
+    gone = std::move(next_);   // seguía a la que se deja
+    nextId_ = -1;
+    nextIsNew_ = false;
     return true;
 }
 
@@ -309,17 +329,22 @@ bool Engine::seek(int trackId, double seconds) {
     if (!running_) {   // antes de prepare(): se empieza desde ahí
         if (!cur_ || trackId != curId_) return false;
         startOffset_ = sourceUnits(src_, seconds);
+        rewind_ = false;
         return cur_->seek(startOffset_);
     }
-    if (endState_ == kEnded) return false;
-    if (trackId != decoderTrack_.load() && trackId != prevTrack_.load()) return false;
+    std::unique_ptr<Decoder> gone;
     std::lock_guard<std::mutex> g(mu_);
-    if (cmd_.type == Command::Jump) return false;   // un salto pendiente manda
-    cmd_.type = Command::Seek;
-    cmd_.trackId = trackId;
-    cmd_.dec.reset();
-    cmd_.seconds = seconds;   // se pasa a unidades del archivo en el hilo, con el formato de esa pista
-    hurry_ = true;
+    if (cmd_.type == Command::Jump) return false;   // un cambio de canción pendiente manda
+    if (trackId != curId_ && trackId != prevId_) return false;
+    const int was = aim();
+    const SourceFormat& s = (trackId == curId_ ? cur_ : prev_)->format();
+    if (!order(Command::Seek, trackId, s, wireFrames(s, sourceUnits(s, seconds)))) return false;
+    cmd_.seconds = seconds;
+    if (nextIsNew_ && trackId != was) {   // la siguiente era para el destino anterior
+        gone = std::move(next_);
+        nextId_ = -1;
+        nextIsNew_ = false;
+    }
     return true;
 }
 
@@ -375,6 +400,8 @@ bool Engine::chainNext() {
     cur_ = std::move(next_);
     curId_ = nextId_;
     nextId_ = -1;
+    rewind_ = rewindNext_;
+    rewindNext_ = false;
     return true;
 }
 
@@ -385,58 +412,59 @@ void Engine::markFailure(Decoder& d) {
     segments_.back().failedAt = ring_->writeCount() / wire_.channels;
 }
 
-// Con mu_ tomado. Lo que estaba en la cola ya no va a sonar: un corte que nadie llegó a oír no se avisa.
+// Con mu_ tomado. Lo que estaba en la cola ya no va a sonar.
 void Engine::flushRing() {
-    for (Segment& s : segments_) if (s.failedAt > ring_->readCount() / wire_.channels) s.cut = Cut::None;
     flushUpTo_.store(ring_->writeCount(), std::memory_order_release);
     flushPending_.store(true, std::memory_order_release);
 }
 
+// Cumple la orden que espera, si hay. Un salto lee el archivo y sin red puede tardar mucho: se busca el punto sin mu_ y sin
+// cambiar nada de lo que otros ven, y al final se aplica de una vez. Si mientras tanto llegó otra orden, o stop(), se abandona.
 void Engine::handleCommand() {
-    std::lock_guard<std::mutex> g(mu_);
-    if (cmd_.type == Command::None) return;
-    Command c = std::move(cmd_);
-    cmd_ = {};
-    hurry_ = false;
-    if (!running_) hurry_ = true;   // stop() pudo llegar justo antes
-    eofWait_ = false;
-    if (c.type == Command::Jump) {
-        cur_ = std::move(c.dec);
-        curId_ = c.trackId;
-        prev_.reset();
-        prevId_ = -1;
-        next_.reset();
-        nextId_ = -1;
-        prevTrack_ = -1;
-        decoderTrack_ = curId_;
-        setupConverter(cur_->format());
-        flushRing();
-        startSegment(0);
-    } else {
-        if (c.trackId != curId_) {
-            // Seek en la pista que todavía suena aunque el decodificador ya pasó a la siguiente.
-            if (!prev_ || c.trackId != prevId_) return;
-            next_ = std::move(cur_);
-            nextId_ = curId_;
-            next_->seek(0);
-            cur_ = std::move(prev_);
-            curId_ = prevId_;
-            prevId_ = -1;
-            prevTrack_ = -1;
-            decoderTrack_ = curId_;
+    std::unique_ptr<Decoder> gone, before;   // se cierran al salir, sin el candado
+    std::unique_lock<std::mutex> g(mu_);
+    while (cmd_.type != Command::None) {
+        Command c = std::move(cmd_);
+        cmd_ = {};
+        hurry_ = false;
+        if (!running_) { hurry_ = true; return; }   // stop() pudo llegar justo antes
+        if (c.type == Command::Jump) {
+            gone = std::move(cur_);
+            cur_ = std::move(c.dec);
+            curId_ = c.trackId;
+        } else {
+            // La pista que todavía suena puede ser la anterior, si el decodificador ya pasó a la siguiente.
+            const bool back = c.trackId != curId_;
+            Decoder& d = back ? *prev_ : *cur_;
+            const uint64_t pos = sourceUnits(d.format(), c.seconds);
+            g.unlock();
+            d.seek(pos);
+            g.lock();
+            if (cmd_.type != Command::None || !running_) continue;
+            if (back) {
+                if (nextIsNew_) {
+                    gone = std::move(cur_);
+                } else {   // vuelve a ser la siguiente, desde el principio
+                    gone = std::move(next_);
+                    next_ = std::move(cur_);
+                    nextId_ = curId_;
+                    rewindNext_ = true;
+                }
+                cur_ = std::move(prev_);
+                curId_ = c.trackId;
+            }
         }
-        prev_.reset();   // lo que quedaba de la pista anterior se descarta con la cola
+        before = std::move(prev_);   // lo que quedaba de la pista anterior se descarta con la cola
         prevId_ = -1;
-        prevTrack_ = -1;
-        const SourceFormat& s = cur_->format();
-        const uint64_t pos = sourceUnits(s, c.seconds);
-        cur_->seek(pos);
-        setupConverter(s);   // el filtro empieza limpio en el punto nuevo
+        nextIsNew_ = false;
+        rewind_ = false;
+        eofWait_ = false;
+        decoderTrack_ = curId_;
+        setupConverter(cur_->format());   // el filtro empieza limpio en el punto nuevo
         flushRing();
-        startSegment(wireFrames(s, pos), 0, true);
+        startSegment(goal_.offset, 0, c.type == Command::Seek);
+        goal_.from = segments_.back().start;
     }
-    int expected = kEof;
-    endState_.compare_exchange_strong(expected, kProducing);
 }
 
 // ---------------------------------------------------------------- hilo decodificador
@@ -531,6 +559,7 @@ void Engine::endOfTrack() {
     Decoder* ended;
     {
         std::lock_guard<std::mutex> g(mu_);
+        if (cmd_.type != Command::None) return;   // una orden nueva descarta esta pista: ni terminó ni se cortó
         keepConv = next_ && fits(next_->format()) && sameConversion(next_->format());
         ended = cur_.get();
         chained = chainNext();   // la que termina queda en prev_
@@ -542,10 +571,10 @@ void Engine::endOfTrack() {
         writeOut(tail);
     }
     std::lock_guard<std::mutex> g(mu_);
+    if (cmd_.type != Command::None) return;
     markFailure(*ended);
     if (!chained) { endState_ = kEof; return; }
     if (!keepConv) setupConverter(cur_->format());
-    prevTrack_ = prevId_;
     decoderTrack_ = curId_;
     startSegment(0, keepConv && conv_ ? conv_->pending() : 0);
 }
@@ -556,6 +585,12 @@ void Engine::decodeLoop() {
     out.reserve(kChunk * wch * 4);
     while (running_) {
         handleCommand();
+        if (!running_) break;   // no hay que seguir desde donde quedó un salto abandonado
+        if (rewind_) {
+            rewind_ = false;
+            cur_->seek(0);
+            continue;   // si otra orden lo apuró, el decodificador quedó en cualquier parte: primero se cumple
+        }
         if (endState_ != kProducing) {
             // Fin del archivo: si llega tarde una pista compatible, todavía se puede encadenar.
             {
@@ -564,7 +599,6 @@ void Engine::decodeLoop() {
                 if (next_ && fits(next_->format()) && endState_.compare_exchange_strong(expected, kProducing)) {
                     chainNext();
                     setupConverter(cur_->format());   // el conversor ya se vació: empieza limpio
-                    prevTrack_ = prevId_;
                     decoderTrack_ = curId_;
                     startSegment(0);
                 }
@@ -834,7 +868,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
     const uint32_t ch = std::max(1u, wire_.channels);
     const bool ended = finished();
     // Posición audible: lo leído de la cola menos lo que la salida aún no hizo sonar.
-    int trackId = decoderTrack_.load();
+    int trackId = decoderTrack_.load(), decoderTrack = trackId;
     double position = 0, duration = 0;
     bool hasNext = false;
     int nextId = -1;
@@ -864,6 +898,17 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         }
         hasNext = next_ != nullptr;
         nextId = nextId_;
+        decoderTrack = pending() ? goal_.trackId : decoderTrack_.load();
+        if (goal_.from > (uint64_t)played) {   // la última orden todavía no se oye
+            const double rate = std::max(1u, wire_.sampleRate);
+            if (goal_.seek) trackId = goal_.trackId;
+            position = std::min(goal_.offset, goal_.total) / rate;
+            duration = goal_.total / rate;
+            if (pending() && goal_.seek && goal_.trackId != curId_ && !nextIsNew_) {   // la que ya se lee vuelve a ser la siguiente
+                hasNext = true;
+                nextId = curId_;
+            }
+        }
     }
     Json j;
     j.begin().num("wireRate", wire_.sampleRate).num("framesReal", (unsigned long long)framesReal_.load())
@@ -871,7 +916,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("underruns", (unsigned long long)underruns_.load())
         .num("buffered", (unsigned long long)(ring_ ? ring_->available() / ch : 0))
         .num("trackId", trackId).num("position", position).num("duration", duration)
-        .num("decoderTrack", decoderTrack_.load()).boolean("hasNext", hasNext).num("nextId", nextId)
+        .num("decoderTrack", decoderTrack).boolean("hasNext", hasNext).num("nextId", nextId)
         .boolean("paused", paused_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
         .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
         .num("clips", (unsigned long long)clips_.load());   // desde que se abrió la salida

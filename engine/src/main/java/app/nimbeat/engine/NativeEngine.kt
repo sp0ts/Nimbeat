@@ -22,6 +22,10 @@ class NativeEngine : AutoCloseable {
     fun advance(): String = nativeAdvance(handle)
     /** Cambia de pista sin cerrar la salida si el formato cabe ("gapless", con "signal": ver [prepare]); si no, "restart". */
     fun jump(fd: Int, trackId: Int): String = nativeJump(handle, fd, trackId)
+    /**
+     * false: esa pista ya no se puede mover y hay que abrirla de nuevo. Sonando no espera a que se encuentre el punto, y manda el último
+     * salto: hasta que se oye, [stats] ya da la posición pedida. Antes de [prepare] sí lee el archivo.
+     */
     fun seek(trackId: Int, seconds: Double): Boolean = nativeSeek(handle, trackId, seconds)
     fun setPaused(paused: Boolean) = nativeSetPaused(handle, paused)
     /**

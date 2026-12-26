@@ -1682,11 +1682,14 @@ static struct Faults {
     std::atomic<bool> half{false};         // antes de fallar, una entrega la mitad
     std::atomic<int> failed{0};            // cuántas fallaron
     std::atomic<int> slowMs{0};            // lo que tarda en fallar cada una (la nube reintentando)
+    std::atomic<int> failEvery{0};         // falla una de cada tantas, y la siguiente ya no
+    std::atomic<bool> hang{false};         // las que pasan de readFrom no contestan (conexión colgada) hasta quitarlo
+    std::atomic<int> hung{0};              // cuántas están así ahora
     std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
     std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
     std::atomic<int> syncError{0};         // 0: fsync no falla
     std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
-    void clear() { read = 0; write = 0; readFrom = 0; readTo = INT64_MAX; readTimes = 1 << 30; readError = 0; reads = 0; failRead = 0; failRun = 1; half = false; failed = 0; slowMs = 0; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
+    void clear() { read = 0; write = 0; readFrom = 0; readTo = INT64_MAX; readTimes = 1 << 30; readError = 0; hang = false; failEvery = 0; reads = 0; failRead = 0; failRun = 1; half = false; failed = 0; slowMs = 0; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
 } faults;
 
 static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
@@ -1706,6 +1709,12 @@ extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
         if (const int k = ++faults.reads - faults.failRead; faults.failRead && k >= 0) {
             if (k == 0 && faults.half) n = std::max<size_t>(1, n / 2);
             else if (k - faults.half < faults.failRun) return fail(EIO);
+        }
+        if (faults.failEvery && faults.reads % faults.failEvery == 0) return fail(EIO);
+        if (faults.hang && at >= faults.readFrom) {
+            ++faults.hung;
+            while (faults.hang) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            --faults.hung;
         }
         if (faults.readError && faults.readTimes > 0) {
             if (at >= faults.readFrom && at < faults.readTo && faults.readTimes > 0) { --faults.readTimes; return fail(faults.readError); }
@@ -2882,6 +2891,17 @@ static void testNobodyWaitsForRetries() {
         CHECK(faults.failed <= 2 && ms(t0) < kSlow * 1.8);
         faults.clear();
     }
+    {   // la app avisa que va a detener antes de poder hacerlo: rendirse por eso no es un corte, ni el final
+        Engine e;
+        stuckEngine(e);
+        std::vector<int32_t> b(4096);
+        while (e.pull(b.data(), 2048) > 0) {}
+        e.hurryUp();
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 50));
+        CHECK(!e.finished() && interruptedIn(stats(e)).empty());
+        e.stop();
+        faults.clear();
+    }
     {   // saltar a lo que sí se puede leer, y después a otra canción: suenan enseguida, y de un corte que no llegó a ser no se avisa
         Engine e;
         stuckEngine(e);
@@ -2967,6 +2987,359 @@ static void testNobodyWaitsForRetries() {
         if (!(h.finished && has(h.cut, strerror(e)) && failed <= (e == EBADF ? 2 : kInsist + 2))) { fprintf(stderr, "%s: %d lecturas, terminó %d, %s\n", strerror(e), failed, h.finished, h.cut.c_str()); failures++; }
     }
     printf("  Detener, saltar, cambiar de canción y cancelar mientras se insiste con una lectura: nadie espera las repeticiones\n");
+}
+
+// Hace [what] en otro hilo y dice si terminó sin esperar a la lectura colgada. Si no termina, la suelta para poder seguir.
+static bool promptly(const char* what, const std::function<void()>& f) {
+    std::atomic<bool> done{false};
+    std::thread t([&] { f(); done = true; });
+    for (int i = 0; i < 10000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const bool ok = done;
+    if (!ok) { fprintf(stderr, "FALLO: %s espera a una lectura colgada\n", what); failures++; faults.hang = false; }
+    t.join();
+    return ok;
+}
+
+static void untilHung(Engine& e) {
+    int32_t none[2];
+    // La salida pide 0 cuadros: no gasta nada, pero descarta la cola que un salto ya resuelto (DFF) dejó llena.
+    for (int i = 0; i < 10000 && !faults.hung; ++i) { e.pull(none, 0); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    CHECK(faults.hung == 1);
+}
+
+// Una orden que llega mientras otro salto todavía lee el archivo (D-289): nadie espera, manda la última y no queda rastro de la
+// primera. Con una lectura que no contesta hasta que se la suelta, así que no depende de tiempos.
+static void testOrdersDuringASlowSeek() {
+    const int rate = 48000;
+    const size_t frames = 6 * rate, ramp = rate / 100;
+    auto ref = refSignal(frames, 2, 24, rate), refB = refSignal(rate, 2, 16, rate), refC = refSignal(rate / 2, 2, 24, rate);
+    const std::string song = makeFlac("os_song", ref, rate, 24), b = makeFlac("os_b", refB, rate, 16), c = makeFlac("os_c", refC, rate, 24);
+    const int64_t half = (int64_t)readAll(song).size() / 2;
+    auto from = [&](double s) { return slice(ref, (size_t)(s * rate), frames - (size_t)(s * rate)); };
+    auto openSong = [&](Engine& e) {
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+    };
+    // La segunda mitad deja de contestar, se pide el segundo 5 y ese salto se queda esperando su lectura.
+    auto hangSeek = [&](Engine& e, double seconds = 5) {
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.hang = true;
+        faults.failed = 0;
+        promptly("Saltar", [&] { CHECK(e.seek(7, seconds)); });
+        untilHung(e);
+        promptly("Los informes", [&] { CHECK(fabs(statNum(stats(e), "position") - seconds) < 1e-6); });   // la barra se queda donde se pidió, aunque suene lo de antes
+    };
+    // Vuelve la red: la lectura colgada termina en error y las que sigan ya resultan.
+    auto release = [&] {
+        faults.readTimes = 1;
+        faults.hang = false;
+    };
+    auto position = [&](Engine& e, int track, double seconds) {
+        const std::string st = stats(e);
+        const bool ok = statNum(st, "trackId") == track && statNum(st, "decoderTrack") == track && fabs(statNum(st, "position") - seconds) < 1e-6;
+        if (!ok) { fprintf(stderr, "Se esperaba la pista %d en %.3f: %s\n", track, seconds, st.c_str()); failures++; }
+    };
+    auto whole = [&](Engine& e, const std::vector<int32_t>& want, int bits, const char* what) {
+        auto v = drain(e, 1u << 20);
+        const std::string cut = interruptedIn(stats(e));
+        CHECK(sameWire(v, want, bits, ramp, what) && e.finished());
+        if (!cut.empty()) { fprintf(stderr, "%s: avisa de un corte que no hubo: %s\n", what, cut.c_str()); failures++; }
+    };
+    std::vector<int32_t> buf(8192);
+    {   // Saltar muchas veces: ninguna espera y suena solo la última. Lo que quedaba en la cola sigue sonando mientras tanto.
+        Engine e;
+        openSong(e);
+        auto before = drain(e, 5000);
+        for (int i = 0; i < 5000 && statNum(stats(e), "buffered") < rate; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        hangSeek(e);
+        while (const size_t n = e.pull(buf.data(), 4096)) before.insert(before.end(), buf.begin(), buf.begin() + (long)n * 2);
+        CHECK(before.size() / 2 > (size_t)rate && sameWire(before, slice(ref, 0, before.size() / 2), 24, 0, "Lo que ya estaba en la cola"));
+        promptly("Saltar otra vez, los informes, la pausa o el volumen", [&] {
+            for (double s = 0.1; s < 5.9; s += 0.1) { CHECK(e.seek(7, s)); position(e, 7, s); }
+            e.setPaused(true);
+            e.setPaused(false);
+            e.setVolume(0.5);
+            e.setVolume(1);
+            CHECK(e.seek(7, 1.0));
+        });
+        CHECK(faults.hung == 1 && faults.failed == 0 && !e.finished());
+        CHECK(e.pull(buf.data(), 4096) == 0);
+        release();
+        auto v = drain(e, 2400);
+        CHECK(fabs(statNum(e.statsJson(4800), "position") - 1) < 1e-6);   // a la salida todavía le queda por sonar lo de antes: la barra no vuelve
+        CHECK(fabs(statNum(e.statsJson(480), "position") - 1.04) < 1e-6);
+        CHECK(sameWire(v, slice(ref, rate, 2400), 24, ramp, "Dos saltos seguidos"));
+        whole(e, slice(ref, rate + 2400, frames - rate - 2400), 24, "Dos saltos seguidos, hasta el final");
+        position(e, 7, 6.0);
+    }
+    {   // Con la red todavía caída: del salto abandonado solo se espera la lectura en curso, y el nuevo suena.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        promptly("Saltar otra vez", [&] { CHECK(e.seek(7, 1.0)); });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        faults.hang = false;
+        auto v = drain(e, rate / 4);
+        CHECK(sameWire(v, slice(ref, rate, rate / 4), 24, ramp, "Saltar sin red a lo ya bajado"));
+        faults.clear();
+    }
+    {   // Otra canción: suena entera, con la siguiente que se le entregó mientras esperaba, y la siguiente vieja no.
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(song), 99);
+        hangSeek(e);
+        auto db = decoderFor(b);
+        promptly("Cambiar de canción", [&] {
+            CHECK(e.jump(db, 8));
+            CHECK(has(stats(e), "\"hasNext\":false") && statNum(stats(e), "position") == 0 && fabs(statNum(stats(e), "duration") - 1) < 1e-6);
+            CHECK(statNum(stats(e), "decoderTrack") == 8 && !e.seek(7, 1.0));
+            CHECK(has(e.setNext(decoderFor(b), 10, 7), "taken") && has(e.setNext(decoderFor(c), 9, 8), "\"gapless\":true"));
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        release();
+        auto v = drain(e, rate);
+        CHECK(sameWire(v, refB, 16, ramp, "Otra canción durante un salto"));
+        whole(e, refC, 24, "La que sigue a la nueva");
+    }
+    {   // La prisa no se queda puesta: a la canción nueva se le repiten las lecturas que fallan.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        auto db = decoderFor(b);
+        CHECK(e.jump(db, 8));
+        while (e.pull(buf.data(), 4096) > 0) {}
+        faults.readError = 0;
+        faults.failRun = kInsist;
+        faults.hang = false;   // desde aquí falla la nueva, cada vez que lee
+        faults.read = inodeOf(b);
+        faults.failRead = 1;
+        whole(e, refB, 16, "Tropiezos en la canción nueva");
+        faults.clear();
+    }
+    {   // Detener: solo aguarda la lectura en curso.
+        Engine e;
+        openSong(e);
+        hangSeek(e);
+        std::thread stopper([&] { e.stop(); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        faults.hang = false;
+        stopper.join();
+        CHECK(faults.failed == 1 && statNum(stats(e), "position") == 0);   // la orden que no se cumplió se olvida
+        faults.clear();
+        openSong(e);   // y el motor queda limpio para la siguiente
+        whole(e, from(0), 24, "Abrir después de detener un salto");
+    }
+    {   // Cambiar la siguiente mientras se espera: vale, y sale pegada.
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(b), 8);
+        hangSeek(e);
+        promptly("Cambiar la siguiente", [&] {
+            CHECK(has(e.setNext(decoderFor(b), 9, 99), "taken") && !e.clearNext(99));
+            CHECK(e.clearNext(7) && has(stats(e), "\"hasNext\":false"));
+            CHECK(has(e.setNext(decoderFor(c), 9, 7), "\"gapless\":true") && has(stats(e), "\"hasNext\":true"));
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        release();
+        auto v = drain(e, rate);
+        CHECK(sameWire(v, slice(ref, 5 * rate, rate), 24, ramp, "Salto que por fin resulta"));
+        whole(e, refC, 24, "La siguiente cambiada durante un salto");
+    }
+    // Volver a la que todavía suena cuando el decodificador ya lee la siguiente: esa vuelve a ser la siguiente, desde el principio.
+    enum { Nothing, Replace, Clear, SeekAgain, SeekNext, Late };
+    for (const int then : {Nothing, Replace, Clear, SeekAgain, SeekNext, Late}) {
+        Engine e;
+        openSong(e);
+        e.setNext(decoderFor(b), 8);
+        drain(e, frames - rate / 2);
+        for (int i = 0; i < 5000 && statNum(stats(e), "decoderTrack") != 8; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(statNum(stats(e), "decoderTrack") == 8 && statNum(stats(e), "trackId") == 7);
+        if (then == Late) e.setNext(decoderFor(c), 9);   // la que iba después de la siguiente ya no va pegada a esta
+        hangSeek(e, 4.5);
+        position(e, 7, 4.5);
+        CHECK(has(stats(e), "\"hasNext\":true,\"nextId\":8"));
+        promptly("Una orden al volver a la canción anterior", [&] {
+            if (then == Replace) CHECK(has(e.setNext(decoderFor(c), 9, 7), "\"gapless\":true") && has(stats(e), "\"nextId\":9"));
+            if (then == Clear) CHECK(e.clearNext(7) && has(stats(e), "\"hasNext\":false"));
+            if (then == SeekAgain) { CHECK(e.seek(7, 5.5)); position(e, 7, 5.5); }
+            if (then == SeekNext) { CHECK(e.setNext(decoderFor(c), 9, 7) != "" && e.seek(8, 0.5)); position(e, 8, 0.5); CHECK(has(stats(e), "\"hasNext\":false")); }
+        });
+        while (e.pull(buf.data(), 4096) > 0) {}
+        CHECK(!e.finished());
+        release();
+        if (then == SeekNext) { whole(e, slice(refB, rate / 2, rate / 2), 16, "Saltar en la siguiente"); continue; }
+        const double at = then == SeekAgain ? 5.5 : 4.5;
+        auto v = drain(e, (size_t)((6 - at) * rate));
+        CHECK(sameWire(v, from(at), 24, ramp, "Volver a la canción anterior"));
+        if (then == Replace) whole(e, refC, 24, "La siguiente cambiada al volver");
+        else if (then == Clear) whole(e, {}, 24, "La siguiente quitada al volver");
+        else whole(e, refB, 16, "La siguiente, otra vez desde el principio");
+    }
+    {   // El decodificador ya había terminado, o se había cortado, y la cola se vacía mientras el salto espera: ni termina ni se avisa.
+        Engine e;
+        openSong(e);
+        drain(e, 1000);
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        for (int i = 0; i < 20000 && !has(stats(e), "\"eof\":true"); ++i) { e.pull(buf.data(), 1024); std::this_thread::sleep_for(std::chrono::microseconds(200)); }
+        CHECK(has(stats(e), "\"eof\":true") && interruptedIn(stats(e)).empty());
+        hangSeek(e);
+        while (e.pull(buf.data(), 4096) > 0) {}
+        CHECK(!e.finished() && has(stats(e), "\"finished\":false") && interruptedIn(stats(e)).empty());
+        release();
+        whole(e, from(5), 24, "Saltar cuando ya se había cortado");
+        CHECK(!e.seek(7, 1.0));   // ya terminó: la app la vuelve a abrir
+        faults.clear();
+    }
+    // En cada formato: se deja un salto a medias, sin red, y el siguiente suena igual que si el primero no hubiera existido.
+    const std::string wav = tmpDir + "/os.wav";
+    writeFile(wav, makeWav(noise(20 * 44100, 16, 5, 0.6), 2, 44100, 16));
+    struct Case { const char* name; const char* ext; const char* args; };
+    const Case cases[] = {{"FLAC", "flac", "-c:a flac"}, {"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"MP3 VBR", "vbr.mp3", "-c:a libmp3lame -q:a 0"}, {"AAC", "aac", "-c:a aac -b:a 320k"},
+        {"M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC", "alac.m4a", "-c:a alac"}, {"Opus", "opus", "-c:a libopus -b:a 320k"}, {"Vorbis", "ogg", "-c:a libvorbis -q:a 9"}, {"WAV", "wav2.wav", "-c:a copy"},
+        {"WavPack", "wv", "-c:a wavpack"}, {"MP4 por fragmentos", "mp4", "-c:a aac -b:a 320k -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000"}, {"DSF", "", ""}, {"DFF", "dff", ""}};
+    for (const Case& k : cases) {
+        const bool dsd = !*k.args;
+        int fd = -1;
+        if (dsd) fd = *k.ext ? makeDff(20 * 352800) : makeDsf(20 * 352800);
+        else { const std::string f = tmpDir + "/os_file." + k.ext; CHECK(ffmpegConvert(wav, f, k.args)); fd = open(f.c_str(), O_RDONLY); }
+        struct stat st{};
+        fstat(fd, &st);
+        // Buscar el segundo 2 sin la segunda mitad del archivo puede fallar lecturas por sí solo: se compara con ese salto sin otro antes.
+        std::vector<int32_t> alone, v;
+        int own = 0;
+        for (const bool after : {false, true}) {
+            Engine e;
+            e.openFile(fd, 7);
+            faults.read = st.st_ino;
+            faults.readFrom = st.st_size / 2;
+            std::string err;
+            if (!after) { faults.readError = EIO; CHECK(e.seek(7, 2)); own = faults.failed; }
+            CHECK(e.prepare(DsdMode::DoP, err));
+            const size_t n = e.wire().sampleRate / 4;
+            if (after) {
+                faults.readError = EIO;
+                faults.hang = true;
+                promptly(k.name, [&] { CHECK(e.seek(7, 16)); });
+                untilHung(e);
+                promptly(k.name, [&] { CHECK(e.seek(7, 2)); });
+                while (e.pull(buf.data(), 4096) > 0) {}
+                faults.hang = false;
+            }
+            (after ? v : alone) = drain(e, n);
+            const int failed = faults.failed;
+            const long skip = 4 * 2048;   // la rampa, y el primer bloque de AAC, que depende de lo que sonaba antes
+            if (after && (failed > own + 1 || v.size() != 2 * n || !std::equal(v.begin() + skip, v.end(), alone.begin() + skip))) {
+                fprintf(stderr, "%s: tras un salto abandonado fallaron %d lecturas (solas, %d) y salieron %zu cuadros%s\n", k.name, failed, own, v.size() / 2, v.size() == alone.size() ? " distintos" : "");
+                failures++;
+            }
+            faults.clear();
+        }
+        close(fd);
+    }
+    printf("  Saltar, cambiar de canción, la siguiente o detener mientras otro salto lee sin red: nadie espera y manda la última orden (%zu formatos)\n", std::size(cases));
+}
+
+// Cuánto se insiste con una lectura que falla (D-289): FileSource y los decodificadores, sin el motor.
+static void testInsistence() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/is.wav";
+    writeFile(wav, makeWav(noise(10 * rate, 16, 5, 0.6), 2, rate, 16));
+    auto decodeAll = [](Decoder& d) {
+        std::vector<int32_t> out, b(4096 * 2);
+        std::vector<uint8_t> bits(4096 * 2);
+        const bool dsd = d.format().kind == StreamKind::Dsd;
+        while (const size_t n = dsd ? d.readDsd(bits.data(), 4096) : d.readPcm(b.data(), 4096)) {
+            if (dsd) out.insert(out.end(), bits.begin(), bits.begin() + (long)n * 2);
+            else out.insert(out.end(), b.begin(), b.begin() + (long)n * 2);
+        }
+        return out;
+    };
+    auto openFd = [](int fd, const std::atomic<bool>* hurry = nullptr) { std::string err; return openDecoder(fd, err, hurry); };
+    const std::string flac = tmpDir + "/is.flac", mp3 = tmpDir + "/is.mp3";
+    CHECK(ffmpegConvert(wav, flac, "-c:a flac") && ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 320k -id3v2_version 0 -write_id3v1 1 -metadata title=x"));
+    struct Song { const char* name; int fd; int patience; };
+    const Song songs[] = {{"FLAC", open(flac.c_str(), O_RDONLY), 3}, {"MP3", open(mp3.c_str(), O_RDONLY), 3}, {"DSF", makeDsf(400000), 9}, {"DFF", makeDff(400000), 3}};
+    for (const Song& s : songs) {
+        const auto good = decodeAll(*openFd(s.fd));
+        // Muchos tropiezos sueltos no se suman: cada lectura que resulta devuelve las repeticiones.
+        auto d = openFd(s.fd);
+        faults.read = inodeOf(s.fd);
+        faults.failEvery = 2;
+        CHECK(decodeAll(*d) == good && d->cut() == Cut::None && faults.failed > s.patience + 1);
+        faults.clear();
+        // Fallos seguidos: con los justos sigue entera, con dos más se corta. Con cualquiera de los que se arreglan solos.
+        // (Dos más: si el primero corta una lectura a la mitad, FFmpeg pide el resto y es un intento aparte.)
+        for (const int error : {EIO, EAGAIN, ETIMEDOUT})
+            for (const int run : {s.patience, s.patience + 2}) {
+                d = openFd(s.fd);
+                struct stat st{};
+                fstat(s.fd, &st);
+                faults.read = st.st_ino;
+                faults.readFrom = st.st_size / 2;
+                faults.readTimes = run;
+                faults.readError = error;
+                const bool whole = decodeAll(*d) == good, cut = d->cut() == Cut::Read;
+                if (faults.failed < s.patience || whole != (run == s.patience) || cut == whole) {
+                    fprintf(stderr, "%s, %d fallos seguidos (%s): fallaron %d, entera %d, cortada %d\n", s.name, run, strerror(error), faults.failed.load(), whole, cut);
+                    failures++;
+                }
+                faults.clear();
+            }
+    }
+    // Buscando el punto de un salto se insiste en total, no en cada una de las lecturas: sin red serían minutos.
+    // FFmpeg vuelve por su cuenta a algunos puntos: eso se mide con un error que no se repite.
+    for (const char* ext : {"flac", "ogg", "opus"}) {
+        const std::string f = tmpDir + "/is_seek." + ext;
+        CHECK(ffmpegConvert(wav, f, *ext == 'f' ? "-c:a flac" : ext[1] == 'g' ? "-c:a libvorbis -q:a 9" : "-c:a libopus -b:a 320k"));
+        int count[2] = {};
+        for (const int k : {0, 1}) {
+            auto d = decoderFor(f);
+            faults.read = inodeOf(f);
+            faults.readFrom = (int64_t)readAll(f).size() / 4;
+            faults.readError = k ? EIO : EBADF;
+            d->seek(d->format().totalFrames * 9 / 10);
+            count[k] = faults.failed;
+            faults.clear();
+        }
+        CHECK(count[0] > 2);
+        if (count[1] > count[0] + 2 * kInsist) { fprintf(stderr, "%s: buscar sin red son %d lecturas, y repitiendo %d\n", ext, count[0], count[1]); failures++; }   // las del salto, y las de donde se queda
+    }
+    // Lo que falló al abrir y sigue sin contestar no quita la paciencia después: aquí, la etiqueta del final de un MP3.
+    {
+        const int fd = songs[1].fd;
+        const auto good = decodeAll(*openFd(fd));
+        const int64_t size = (int64_t)readAll(mp3).size();
+        faults.read = inodeOf(fd);
+        faults.readFrom = size - 128;
+        faults.readError = EIO;
+        auto d = openFd(fd);
+        CHECK(d && faults.failed > 0);
+        faults.readFrom = size / 2;
+        faults.readTimes = kInsist;
+        CHECK(decodeAll(*d) == good && d->cut() == Cut::None);
+        faults.clear();
+        // Y si alguien espera, lo que se abrió a medias no se abre otra vez.
+        faults.read = inodeOf(fd);
+        d = openFd(fd);
+        const int once = faults.reads;
+        std::atomic<bool> hurry{true};
+        for (int k = 2; k <= once; ++k) {
+            faults.reads = 0;
+            faults.failRead = k;
+            d = openFd(fd, &hurry);
+            if (faults.reads > once + 1) { fprintf(stderr, "Abrir con prisa, falla la lectura %d: %d lecturas en vez de %d\n", k, faults.reads.load(), once); failures++; }
+        }
+        faults.clear();
+    }
+    for (const Song& s : songs) close(s.fd);
+    printf("  Repeticiones: 3 en cada tropiezo (9 en DSF) por muchos que haya; al buscar un punto, en total\n");
 }
 
 // Cabeceras DSD dañadas: ni cierran la app ni la dejan en un bucle.
@@ -3090,6 +3463,8 @@ int main() {
     testPassingReadErrors();
     testReadFailureMatrix();
     testNobodyWaitsForRetries();
+    testOrdersDuringASlowSeek();
+    testInsistence();
     testLyingDsdHeaders();
     testSeekNearTheEnd();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());

@@ -1453,7 +1453,7 @@ class Player(private val context: Context) {
             source = src
             loadMeta(i)
             add("Pista ${i + 1}: ${queue[i].name}", info.toString(2))
-            if (at > 0) engine.seek(i, at)
+            if (at > 0) withContext(Dispatchers.IO) { engine.seek(i, at) }   // lee el archivo: sin red puede tardar
             startOutput(src, at)
         } finally {
             busy = false
