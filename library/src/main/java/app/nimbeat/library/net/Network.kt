@@ -104,8 +104,8 @@ class Network internal constructor(
     }
 
     internal suspend fun downloadTo(s: SourceEntity, inst: InstanceEntity, target: File) = withContext(Dispatchers.IO) {
-        // Un FTP que se corta parece un archivo que terminó: se compara con el tamaño que dio al escanear.
-        publish(target, atLeast = if (s.kind == SourceKind.FTP) inst.size else 0) { tmp ->
+        // Un FTP que se corta parece un archivo que terminó: se compara con lo que mide ahora o, si no lo dice, al escanear.
+        publish(target, atLeast = if (s.kind == SourceKind.FTP) retrying(s) { it.size(inst.location) } ?: inst.size else 0) { tmp ->
             // El temporal se abre en cada intento: si el primero se cortó, el segundo empieza de cero y no a continuación.
             retrying(s) { fs -> tmp.outputStream().use { out -> fs.stream(inst.location, 0) { it.copyTo(out, 256 * 1024) } } }
         }

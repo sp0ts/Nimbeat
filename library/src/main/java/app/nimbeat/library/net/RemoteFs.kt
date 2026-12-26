@@ -27,6 +27,8 @@ interface RemoteFs : Closeable {
     fun folders(path: String): Pair<List<NetFolder>, Int>
     fun read(path: String, offset: Long, length: Int): ByteArray
     fun stream(path: String, offset: Long, consume: (InputStream) -> Unit)
+    /** Cuánto mide el archivo ahora, o null si no se sabe. Solo hace falta donde un corte no se nota (FTP). */
+    fun size(path: String): Long? = null
 }
 
 /** Usuario o clave incorrectos, o el servidor no deja entrar. */
