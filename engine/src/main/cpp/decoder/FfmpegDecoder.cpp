@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 #include "decoder/Decoder.h"
 
 extern "C" {
@@ -81,6 +82,7 @@ public:
         if (!nextFrame()) { error = file_.error() ? failure() : "El archivo no contiene audio decodificable"; return false; }
         const AVSampleFormat sf = codec_->sample_fmt;
         const bool isFloat = sf == AV_SAMPLE_FMT_FLT || sf == AV_SAMPLE_FMT_FLTP || sf == AV_SAMPLE_FMT_DBL || sf == AV_SAMPLE_FMT_DBLP;
+        float_ = av_get_packed_sample_fmt(sf) == AV_SAMPLE_FMT_FLT;
         if (isFloat) {
             fmt.bitsPerSample = 32;   // se entrega en 32 bits para no perder resolución (ver toWire)
             fmt.floatSource = true;
@@ -94,9 +96,9 @@ public:
         }
         readReplayGain(st);
         if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
-            fmt.totalFrames = (uint64_t)av_rescale_q(st->duration, st->time_base, AVRational{1, codec_->sample_rate});
+            fmt.totalFrames = (uint64_t)av_rescale_q(st->duration, st->time_base, AVRational{1, (int)fmt.sampleRate});
         else if (fmt_->duration > 0)
-            fmt.totalFrames = (uint64_t)av_rescale(fmt_->duration, codec_->sample_rate, AV_TIME_BASE);
+            fmt.totalFrames = (uint64_t)av_rescale(fmt_->duration, fmt.sampleRate, AV_TIME_BASE);
         // MP4/M4A: la duración del contenedor (lista de edición) es exacta; sirve para quitar el relleno
         // final del AAC, que FFmpeg no recorta (gapless). En otros contenedores puede ser una estimación.
         mov_ = strncmp(fmt_->iformat->name, "mov", 3) == 0;
@@ -179,7 +181,7 @@ public:
         io_->error = 0;
         if (fmt.totalFrames > 0) pos = std::min<uint64_t>(pos, fmt.totalFrames);
         AVStream* st = fmt_->streams[stream_];
-        const AVRational samples{1, codec_->sample_rate};
+        const AVRational samples{1, (int)fmt.sampleRate};
         const int64_t start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
         const int64_t ts = start + av_rescale_q((int64_t)pos, samples, st->time_base);
         int r = avformat_seek_file(fmt_, stream_, INT64_MIN, ts, ts, 0);
@@ -207,7 +209,8 @@ public:
         return read(frames, [&](size_t at, size_t from, size_t n) { convert(out + at * fmt.channels, from, n); });
     }
 
-    bool readsFloat() const override { return av_get_packed_sample_fmt(codec_->sample_fmt) == AV_SAMPLE_FMT_FLT; }
+    // Lo fija el primer bloque: la cola guarda cómo viene la pista entera, y uno dañado puede llegar en otro formato.
+    bool readsFloat() const override { return float_; }
     size_t readFloat(float* out, size_t frames) override {
         return read(frames, [&](size_t at, size_t from, size_t n) { copyFloat(out + at * fmt.channels, from, n); });
     }
@@ -268,7 +271,7 @@ private:
         }
     }
 
-    int64_t samplesOf(int64_t ts) const { return av_rescale_q(ts, fmt_->streams[stream_]->time_base, AVRational{1, codec_->sample_rate}); }
+    int64_t samplesOf(int64_t ts) const { return av_rescale_q(ts, fmt_->streams[stream_]->time_base, AVRational{1, (int)fmt.sampleRate}); }
 
     // Hasta dónde llega el audio decodificado. Con la marca de tiempo del bloque: así uno dañado que se saltó no resta.
     void track() {
@@ -293,15 +296,18 @@ private:
         cutHere(Cut::Short, incomplete((double)has / fmt.sampleRate, (double)declared_ / fmt.sampleRate));
     }
 
+    // Aquí y en copyFloat manda el bloque: uno dañado (o un archivo hecho de dos) puede traer otros canales u otro tipo de
+    // muestra que los de la pista. Si faltan canales, se repite el último que hay.
     void convert(int32_t* dst, size_t from, size_t n) {
-        const int ch = (int)fmt.channels;
+        const int ch = (int)fmt.channels, has = frame_->ch_layout.nb_channels;
         const auto sf = (AVSampleFormat)frame_->format;
         const bool planar = av_sample_fmt_is_planar(sf);
         for (size_t i = 0; i < n; ++i) {
             const size_t s = from + i;
             for (int c = 0; c < ch; ++c) {
-                const uint8_t* base = planar ? frame_->extended_data[c] : frame_->extended_data[0];
-                const size_t idx = planar ? s : s * ch + c;
+                const int k = std::min(c, has - 1);
+                const uint8_t* base = frame_->extended_data[planar ? k : 0];
+                const size_t idx = planar ? s : s * has + k;
                 int32_t v = 0;
                 switch (av_get_packed_sample_fmt(sf)) {
                     case AV_SAMPLE_FMT_U8: v = (int32_t)((uint32_t)(base[idx] ^ 0x80) << 24); break;
@@ -318,11 +324,19 @@ private:
     }
 
     void copyFloat(float* dst, size_t from, size_t n) {
-        const int ch = (int)fmt.channels;
-        const bool planar = av_sample_fmt_is_planar((AVSampleFormat)frame_->format);
+        const int ch = (int)fmt.channels, has = frame_->ch_layout.nb_channels;
+        const auto sf = (AVSampleFormat)frame_->format;
+        if (av_get_packed_sample_fmt(sf) != AV_SAMPLE_FMT_FLT) {   // leído como float sería ruido a todo volumen
+            other_.resize(n * ch);
+            convert(other_.data(), from, n);
+            for (size_t i = 0; i < n * ch; ++i) dst[i] = (float)(other_[i] / 2147483648.0);
+            return;
+        }
+        const bool planar = av_sample_fmt_is_planar(sf);
         for (size_t i = 0; i < n; ++i)
             for (int c = 0; c < ch; ++c) {
-                const float v = reinterpret_cast<const float*>(frame_->extended_data[planar ? c : 0])[planar ? from + i : (from + i) * ch + c];
+                const int k = std::min(c, has - 1);
+                const float v = reinterpret_cast<const float*>(frame_->extended_data[planar ? k : 0])[planar ? from + i : (from + i) * has + k];
                 dst[i * ch + c] = std::isfinite(v) ? v : 0;   // un archivo dañado no puede dejar mudo el ecualizador
             }
     }
@@ -351,6 +365,8 @@ private:
     int stream_ = -1;
     size_t pos_ = 0;
     bool drained_ = false;
+    bool float_ = false;       // la pista se lee en float (ver readsFloat)
+    std::vector<int32_t> other_;
     uint64_t delivered_ = 0;   // frames entregados
     uint64_t limit_ = 0;       // 0 = sin límite
     // Para saber si la canción terminó o se cortó (ver finish)

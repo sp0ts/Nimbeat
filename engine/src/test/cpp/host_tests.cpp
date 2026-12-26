@@ -2299,6 +2299,89 @@ static void testHeardSignal() {
     close(dsf);
 }
 
+// ---------------------------------------------------------------- archivos dañados: lo que cambia o explota a mitad
+
+static std::string joined(const std::string& name, std::initializer_list<std::string> parts) {
+    std::vector<uint8_t> v;
+    for (const auto& p : parts) { const auto x = readAll(p); v.insert(v.end(), x.begin(), x.end()); }
+    writeFile(tmpDir + "/" + name, v);
+    return tmpDir + "/" + name;
+}
+
+// Un archivo que cambia de tipo de muestra, canales o frecuencia a mitad: cada bloque se lee como lo que es, o se calla.
+static void testShapeChangesMidFile() {
+    const int rate = 44100;
+    const size_t frames = 30000;
+    const std::string dir = tmpDir + "/sh_";
+    auto enc = [&](const std::string& name, int channels, int r, const std::string& args) {
+        const std::string wav = dir + "src.wav";
+        writeFile(wav, makeWav(refSignal(frames, channels, 16, r), channels, r, 16));
+        CHECK(ffmpegConvert(wav, dir + name, args));
+        return dir + name;
+    };
+    auto rmsOf = [](const std::vector<int32_t>& v, size_t from, size_t to) {
+        double a = 0;
+        for (size_t i = from * 2; i < to * 2; ++i) a += pow(v[i] / 2147483648.0, 2);
+        return sqrt(a / ((to - from) * 2));
+    };
+    // WavPack dice en cada bloque el total y por dónde va: al unir dos archivos hay que ponerlos de acuerdo.
+    auto follow = [&](const std::string& name, const std::string& a, const std::string& b) {
+        auto v = readAll(a), w = readAll(b);
+        v.resize(v.size() - 93);   // la etiqueta APE que pone ffmpeg al final
+        const size_t second = v.size();
+        v.insert(v.end(), w.begin(), w.end());
+        for (size_t at = 0; at + 32 <= v.size() && memcmp(&v[at], "wvpk", 4) == 0;) {
+            uint32_t size, index, total = (uint32_t)frames * 2;
+            memcpy(&size, &v[at + 4], 4);
+            memcpy(&index, &v[at + 16], 4);
+            if (at >= second) index += (uint32_t)frames;
+            memcpy(&v[at + 12], &total, 4);
+            memcpy(&v[at + 16], &index, 4);
+            at += size + 8;
+        }
+        writeFile(tmpDir + "/" + name, v);
+        return tmpDir + "/" + name;
+    };
+    // Enteros leídos como float (y al revés) son ruido a fondo de escala. Las dos partes son la misma música y suenan igual.
+    const std::string whole = enc("i.wv", 2, rate, "-sample_fmt s32p -c:a wavpack"), real = enc("f.wv", 2, rate, "-sample_fmt fltp -c:a wavpack");
+    for (const auto& [name, path] : {std::pair<const char*, std::string>{"float y después enteros", follow("sh_fi.wv", real, whole)},
+                                     {"enteros y después float", follow("sh_if.wv", whole, real)}}) {
+        for (const OutputCaps& caps : {OutputCaps{}, OutputCaps{{96000}, false}}) {   // directo y convertido
+            Engine e;
+            const auto v = play(path, caps, e);
+            const size_t n = v.size() / 2, half = n / 2;
+            const double a = rmsOf(v, 0, half - 2000), b = rmsOf(v, half + 2000, n);
+            if (!(n > frames * 2 * 0.95 && a > 0.05 && fabs(b - a) < 0.01)) { fprintf(stderr, "WavPack %s: %zu frames, rms %.3f y %.3f\n", name, n, a, b); failures++; }
+        }
+    }
+    // Canales y frecuencia: suena todo lo que se decodifica, el mono por los dos lados, sin leer memoria ajena.
+    struct Codec { const char* ext; const char* args; };
+    for (const Codec& c : {Codec{"mp3", "-c:a libmp3lame"}, {"aac", "-c:a aac"}, {"opus", "-c:a libopus"}, {"ogg", "-c:a libvorbis"}, {"flac", "-c:a flac"}, {"wv", "-c:a wavpack"}, {"tta", "-c:a tta"}}) {
+        const std::string ext = std::string(".") + c.ext;
+        const std::string st = enc("st" + ext, 2, rate, c.args), mono = enc("mono" + ext, 1, rate, c.args), other = enc("other" + ext, 2, 48000, c.args);
+        const std::string files[] = {joined("sh_sm" + ext, {st, mono}), joined("sh_ms" + ext, {mono, st}), joined("sh_rate" + ext, {st, other}), joined("sh_all" + ext, {mono, other, st, mono})};
+        for (const std::string& path : files) {
+            Engine e;
+            const auto v = play(path, OutputCaps{}, e);
+            CHECK(v.size() / 2 > frames * 0.9 && e.finished());
+            Engine conv;
+            play(path, OutputCaps{{96000}, false}, conv);
+            const std::string out = dir + "out.flac";
+            transcode(path, out, TranscodeTarget::Flac16);
+            unlink(out.c_str());
+        }
+        if (ext == ".mp3" || ext == ".aac") {   // los que de verdad cambian a mitad de la misma pista
+            Engine e;
+            const auto v = play(files[0], OutputCaps{}, e);
+            const size_t n = v.size() / 2;
+            bool same = n > frames * 1.9;
+            for (size_t i = n - 20000; same && i < n - 4000; ++i) same = v[i * 2] == v[i * 2 + 1];
+            CHECK(same && rmsOf(v, n - 20000, n - 4000) > 0.05);
+        }
+    }
+    printf("  Cambios de tipo de muestra, canales y frecuencia a mitad de archivo: sin ruido y sin cierres\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -2340,6 +2423,7 @@ int main() {
     testGainPerTrack();
     testChangesWhilePlaying();
     testHeardSignal();
+    testShapeChangesMidFile();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();
