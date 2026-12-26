@@ -2382,6 +2382,81 @@ static void testShapeChangesMidFile() {
     printf("  Cambios de tipo de muestra, canales y frecuencia a mitad de archivo: sin ruido y sin cierres\n");
 }
 
+static std::vector<uint8_t> makeFloatWav(const std::vector<float>& s, int channels, int rate) {
+    auto v = makeWav({}, channels, rate, 32);
+    v[20] = 3;   // IEEE float
+    const uint32_t bytes = (uint32_t)(s.size() * 4), riff = 36 + bytes;
+    memcpy(&v[4], &riff, 4);
+    memcpy(&v[40], &bytes, 4);
+    v.resize(44 + bytes);
+    memcpy(&v[44], s.data(), bytes);
+    return v;
+}
+
+// Con el volumen por software bajo, un archivo dañado no suena a todo volumen: nada pasa de kMaxPeak veces lo que marca la barra.
+static void testDamageStaysNearTheVolume() {
+    const int rate = 44100;
+    const double vol = 0.01, top = kMaxPeak * vol + 1e-6;   // −40 dB; el dither de 24 bits cabe en el margen
+    struct Way { const char* name; OutputCaps caps; int rg; bool eq; };
+    const Way ways[] = {{"directo", {}, 0, false}, {"convertido", OutputCaps{{48000}, false}, 0, false}, {"ReplayGain +20 dB", {}, 1, false},
+                        {"convertido con ReplayGain", OutputCaps{{48000}, false}, 1, false}, {"ecualizador", {}, 0, true}};
+    auto listen = [&](const std::string& path, const Way& w, Engine& e) {
+        e.setVolume(vol);
+        e.setReplayGain(w.rg, 20, false);   // ganancia para archivos sin etiquetas
+        if (w.eq) e.setDsp(eqOf({EqBand{EqType::Peak, 1000, -6, 1}}, 0));
+        return play(path, w.caps, e);
+    };
+    // MP3: un bloque del medio con la ganancia global al máximo, que es un byte cambiado. El decodificador entrega más de 1000 veces el tope.
+    const std::string mp3 = tmpDir + "/dv.mp3", wav = tmpDir + "/dv.wav";
+    writeFile(wav, makeWav(sine(2 * rate, rate, 1000, 0.5, 16), 2, rate, 16));
+    CHECK(ffmpegConvert(wav, mp3, "-c:a libmp3lame -b:a 128k"));
+    auto v = readAll(mp3);
+    size_t at = v.size() / 2;
+    while (!(v[at] == 0xFF && v[at + 1] == 0xFB && v[at + 417 + (v[at + 2] >> 1 & 1)] == 0xFF)) ++at;
+    for (int bit = 73; bit < 81; ++bit) v[at + bit / 8] |= 0x80 >> (bit % 8);
+    writeFile(tmpDir + "/dv_bad.mp3", v);
+    for (const Way& w : ways) {
+        Engine good, bad;
+        const auto a = listen(mp3, w, good), b = listen(tmpDir + "/dv_bad.mp3", w, bad);
+        size_t changed = 0;
+        for (size_t i = 0; i < std::min(a.size(), b.size()); i += 2) changed += fabs((double)a[i] - b[i]) > 4 * 256;
+        const double p = peakOf(b, 0);
+        const bool eased = p <= std::max(top * 0.5, peakOf(a, 0) * 1.5);   // ese bloque se calla: nada más fuerte que la música
+        if (!(a.size() == b.size() && changed > 100 && changed < 6000 && eased)) { fprintf(stderr, "MP3 dañado, %s: pico %.5f (la barra marca %.2f), cambian %zu cuadros\n", w.name, p, vol, changed); failures++; }
+    }
+    // Float: valores imposibles sueltos (un bit del exponente), infinitos y NaN. Lo legítimo hasta el tope sale sin tocar.
+    std::vector<float> f;
+    for (int32_t x : sine(2 * rate, rate, 1000, 0.5, 24)) f.push_back((float)(x / 8388608.0));
+    const std::vector<float> clean = f;
+    size_t huge = 0;
+    for (size_t i = 20000; i < 60000; i += 1000) { f[i] = i % 3000 ? -5e30f : 9.f; ++huge; }
+    for (size_t i = 60001; i < 80000; i += 1000) f[i] = i % 3 ? NAN : i % 2 ? INFINITY : -INFINITY;
+    f[90000] = 3.9f;
+    const std::string bad = tmpDir + "/dv_float.wav";
+    writeFile(bad, makeFloatWav(f, 2, rate));
+    CHECK(ffmpegConvert(bad, tmpDir + "/dv_float.wv", "-c:a wavpack"));
+    for (const std::string& path : {bad, tmpDir + "/dv_float.wv"})
+        for (const Way& w : ways) {
+            Engine e;
+            const auto b = listen(path, w, e);
+            const double p = peakOf(b, 0), clips = statNum(stats(e), "clips");
+            const bool alive = peakOf(b, b.size() - 8000) > vol * 0.2;   // un NaN no deja mudo lo que sigue
+            if (!(p <= top * (w.eq ? 1.3 : 1) && clips >= huge && alive && b.size() > rate * 3)) { fprintf(stderr, "%s, %s: pico %.5f (tope %.5f), recortes %.0f, sigue sonando %d\n", path.c_str(), w.name, p, top, clips, alive); failures++; }
+            if (&w != ways) continue;
+            CHECK(clips == huge);
+            double worst = 0;
+            for (size_t i = 0; i < f.size(); ++i) worst = std::max(worst, fabs(b[i] / 2147483648.0 - (std::isfinite(f[i]) ? std::clamp(f[i], -(float)kMaxPeak, (float)kMaxPeak) : 0) * vol));
+            CHECK(worst < 3e-7);
+        }
+    // En una copia convertida, un NaN también es silencio.
+    CHECK(!has(transcode(bad, tmpDir + "/dv_out.flac", TranscodeTarget::Flac16), "\"error\""));
+    std::string info;
+    const auto copy = decodeFile(tmpDir + "/dv_out.flac", info);
+    CHECK(copy.size() == f.size());
+    for (size_t i = 60001; i < std::min(copy.size(), (size_t)80000); i += 1000) CHECK(abs(copy[i] >> 16) <= 2);
+    printf("  Archivos dañados con el volumen a −40 dB: MP3, WAV y WavPack float nunca pasan de %d veces lo que marca la barra\n", kMaxPeak);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -2424,6 +2499,7 @@ int main() {
     testChangesWhilePlaying();
     testHeardSignal();
     testShapeChangesMidFile();
+    testDamageStaysNearTheVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

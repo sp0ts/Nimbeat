@@ -46,6 +46,10 @@ struct WireFormat {
     bool dsdToPcm = false;
 };
 
+// Lo más que puede pasar una muestra de 0 dBFS antes del volumen: +12 dB. La música muy fuerte en MP3 llega a 1,2–1,4, y lo
+// peor que se pudo fabricar, a 3,9. Más que eso es un archivo dañado, y no puede sonar muy por encima del volumen puesto.
+inline constexpr int kMaxPeak = 4;
+
 // De −1…1 a una palabra de cable, con saturación. float32 tiene 24 bits de mantisa: la conversión no pierde nada.
 inline int32_t toWire(double v) {
     const double s = std::nearbyint(v * 2147483648.0);

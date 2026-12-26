@@ -277,8 +277,22 @@ private:
     void track() {
         const AVStream* st = fmt_->streams[stream_];
         const int64_t pts = frame_->best_effort_timestamp != AV_NOPTS_VALUE ? frame_->best_effort_timestamp : frame_->pts;
+        mute_ = absurd();
         reached_ = pts == AV_NOPTS_VALUE ? 0 : samplesOf(pts - (st->start_time != AV_NOPTS_VALUE ? st->start_time : 0)) + frame_->nb_samples;
         lost_ = 0;
+    }
+
+    // MP3, AAC, Opus y Vorbis: un bit dañado puede multiplicar por miles un bloque entero (20 a 50 ms). Eso no es música:
+    // el bloque se calla (D-290). Recortarlo a kMaxPeak sonaría 10 dB más fuerte que la canción.
+    bool absurd() const {
+        const auto sf = (AVSampleFormat)frame_->format;
+        if (fmt.lossless || av_get_packed_sample_fmt(sf) != AV_SAMPLE_FMT_FLT) return false;
+        const int has = frame_->ch_layout.nb_channels, planes = av_sample_fmt_is_planar(sf) ? has : 1;
+        for (int p = 0; p < planes; ++p) {
+            const auto* v = reinterpret_cast<const float*>(frame_->extended_data[p]);
+            for (int i = 0; i < frame_->nb_samples * (has / planes); ++i) if (!(std::fabs(v[i]) <= kMaxPeak)) return true;   // también NaN
+        }
+        return false;
     }
 
     // No hay más audio. ¿Terminó la canción o se cortó? (D-289). Manda la lectura: si falló, se cortó. La duración de la
@@ -302,6 +316,8 @@ private:
         const int ch = (int)fmt.channels, has = frame_->ch_layout.nb_channels;
         const auto sf = (AVSampleFormat)frame_->format;
         const bool planar = av_sample_fmt_is_planar(sf);
+        if (mute_) { std::fill(dst, dst + n * ch, 0); return; }
+        auto wire = [](double v) { return std::isfinite(v) ? toWire(v) : 0; };
         for (size_t i = 0; i < n; ++i) {
             const size_t s = from + i;
             for (int c = 0; c < ch; ++c) {
@@ -313,8 +329,8 @@ private:
                     case AV_SAMPLE_FMT_U8: v = (int32_t)((uint32_t)(base[idx] ^ 0x80) << 24); break;
                     case AV_SAMPLE_FMT_S16: v = (int32_t)((uint32_t)(uint16_t)reinterpret_cast<const int16_t*>(base)[idx] << 16); break;
                     case AV_SAMPLE_FMT_S32: v = reinterpret_cast<const int32_t*>(base)[idx]; break;
-                    case AV_SAMPLE_FMT_FLT: v = toWire(reinterpret_cast<const float*>(base)[idx]); break;
-                    case AV_SAMPLE_FMT_DBL: v = toWire(reinterpret_cast<const double*>(base)[idx]); break;
+                    case AV_SAMPLE_FMT_FLT: v = wire(reinterpret_cast<const float*>(base)[idx]); break;
+                    case AV_SAMPLE_FMT_DBL: v = wire(reinterpret_cast<const double*>(base)[idx]); break;
                     case AV_SAMPLE_FMT_S64: v = (int32_t)(reinterpret_cast<const int64_t*>(base)[idx] >> 32); break;
                     default: break;
                 }
@@ -332,12 +348,14 @@ private:
             for (size_t i = 0; i < n * ch; ++i) dst[i] = (float)(other_[i] / 2147483648.0);
             return;
         }
+        if (mute_) { std::fill(dst, dst + n * ch, 0.f); return; }
+        constexpr float kLimit = 2 * kMaxPeak;   // el tope lo pone la salida, que además lo cuenta: aquí solo se quita lo que rompería el remuestreo
         const bool planar = av_sample_fmt_is_planar(sf);
         for (size_t i = 0; i < n; ++i)
             for (int c = 0; c < ch; ++c) {
                 const int k = std::min(c, has - 1);
                 const float v = reinterpret_cast<const float*>(frame_->extended_data[planar ? k : 0])[planar ? from + i : (from + i) * has + k];
-                dst[i * ch + c] = std::isfinite(v) ? v : 0;   // un archivo dañado no puede dejar mudo el ecualizador
+                dst[i * ch + c] = std::isfinite(v) ? std::clamp(v, -kLimit, kLimit) : 0;   // un archivo dañado no puede dejar mudo el ecualizador
             }
     }
 
@@ -367,6 +385,7 @@ private:
     bool drained_ = false;
     bool float_ = false;       // la pista se lee en float (ver readsFloat)
     std::vector<int32_t> other_;
+    bool mute_ = false;        // el bloque actual no se puede escuchar (ver absurd)
     uint64_t delivered_ = 0;   // frames entregados
     uint64_t limit_ = 0;       // 0 = sin límite
     // Para saber si la canción terminó o se cortó (ver finish)

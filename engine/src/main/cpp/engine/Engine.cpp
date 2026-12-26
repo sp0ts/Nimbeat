@@ -683,8 +683,8 @@ Engine::Segment* Engine::enter(uint64_t frame, uint64_t& end) {
 }
 
 // Consumidor. Sin volumen, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect.
-// Si no, pasa a doble precisión, donde nada recorta: ReplayGain de esa pista, DSP (ecualizador, crossfeed, balance),
-// volumen y fundido. Al final se redondea una sola vez, con dither TPDF de ±1 LSB de la salida, y se cuenta lo que no cupo.
+// Si no, pasa a doble precisión, donde la música no se recorta: ReplayGain de esa pista, DSP (ecualizador, crossfeed,
+// balance), volumen y fundido. Lo que pase de kMaxPeak tras ReplayGain es un archivo dañado: ahí se para, y cuenta como recorte. Al final se redondea una sola vez, con dither TPDF de ±1 LSB de la salida, y se cuenta lo que no cupo.
 void Engine::process(int32_t* out, size_t frames, uint64_t at) {
     const double target = volTarget_.load(std::memory_order_relaxed);
     if (target != gainGoal_) {
@@ -733,9 +733,14 @@ void Engine::process(int32_t* out, size_t frames, uint64_t at) {
         if (untouched) {   // solo hay que ponerlas a escala de cable
             for (size_t i = 0; i < n * ch; ++i) { clipped += std::fabs(d[i]) > limit; o[i] = toWire(d[i]); }
         } else {
+            uint64_t over = 0;
             for (size_t f = 0; f < n; ++f) {
                 if (rgLeft_ > 0) { rg_ += rgInc_; if (--rgLeft_ == 0) rg_ = rgGoal_; }
-                if (rg_ != 1.0) for (uint32_t c = 0; c < ch; ++c) d[f * ch + c] *= rg_;
+                for (uint32_t c = 0; c < ch; ++c) {
+                    double& x = d[f * ch + c];
+                    x *= rg_;
+                    if (std::fabs(x) > kMaxPeak) { x = std::copysign(kMaxPeak, x); ++over; }
+                }
             }
             if (dsp) dsp_.process(d, n, ch);
             for (size_t f = 0; f < n; ++f) {
@@ -750,6 +755,7 @@ void Engine::process(int32_t* out, size_t frames, uint64_t at) {
                     o[f * ch + c] = (int32_t)(std::clamp(q, minQ, maxQ) * lsb);
                 }
             }
+            clipped = std::max(clipped, over);   // con el volumen a tope, lo que pasó del primer límite pasa también del segundo
         }
         if (clipped) {
             clips_.fetch_add(clipped, std::memory_order_relaxed);
