@@ -199,6 +199,7 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
     flushPending_ = false;
     eofWait_ = false;
     framesReal_ = framesSilence_ = underruns_ = 0;
+    missedSeeks_ = 0;
     inUnderrun_ = false;
     dopMarker_ = 0x05;
     pauseState_ = paused_ ? kPaused : kPlaying;
@@ -403,7 +404,10 @@ bool Engine::seek(int trackId, double seconds) {
         if (!cur_ || trackId != curId_) return false;
         startOffset_ = sourceUnits(src_, seconds);
         rewind_ = false;
-        return cur_->seek(startOffset_);
+        if (reach(*cur_, startOffset_)) return true;
+        startOffset_ = 0;
+        cur_->seek(0);
+        return false;
     }
     std::unique_ptr<Decoder> gone;
     std::lock_guard<std::mutex> g(mu_);
@@ -419,6 +423,14 @@ bool Engine::seek(int trackId, double seconds) {
         nextIsNew_ = false;
     }
     return true;
+}
+
+// Un salto que falla casi al final termina la canción, como siempre: ahí FFmpeg a veces no puede, y ya no quedaba qué oír (D-289).
+// Uno que falla por no poder leer se corta en ese punto y se avisa. Con cualquier otro no hay audio de ahí: quien llama elige otro.
+bool Engine::reach(Decoder& d, uint64_t to) const {
+    if (d.seek(to) || d.cut() != Cut::None || hurry_) return true;
+    const SourceFormat& s = d.format();
+    return to + 2ull * (s.kind == StreamKind::Dsd ? s.sampleRate / 8 : s.sampleRate) >= s.totalFrames;
 }
 
 uint64_t Engine::sourceUnits(const SourceFormat& s, double seconds) const {
@@ -512,9 +524,19 @@ void Engine::handleCommand() {
             Decoder& d = back ? *prev_ : *cur_;
             const uint64_t pos = sourceUnits(d.format(), c.seconds);
             g.unlock();
-            d.seek(pos);
+            bool there = reach(d, pos);
+            uint64_t at = 0;
+            if (!there) {   // sigue donde se oye, y eso es lo que se informa
+                g.lock();
+                const int64_t now = (int64_t)(ring_->readCount() / wire_.channels);
+                const Segment* s = segmentAt(now);
+                if (s && s->trackId == c.trackId) at = s->offset + (uint64_t)std::max<int64_t>(0, now - (int64_t)s->start);
+                g.unlock();
+                d.seek(sourceUnits(d.format(), (double)at / wire_.sampleRate));
+            }
             g.lock();
             if (cmd_.type != Command::None || !running_) continue;
+            if (!there) { goal_.offset = at; missedSeeks_++; }
             if (back) {
                 if (nextIsNew_) {
                     gone = std::move(cur_);
@@ -955,6 +977,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
     double position = 0, duration = 0;
     bool hasNext = false;
     int nextId = -1;
+    bool seeking = false;
     std::string interrupted, heard, conversion;
     if (ring_) {
         const Segment* cut = nullptr;
@@ -981,6 +1004,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         }
         hasNext = next_ != nullptr;
         nextId = nextId_;
+        seeking = pending();
         decoderTrack = pending() ? goal_.trackId : decoderTrack_.load();
         if (goal_.from > (uint64_t)played) {   // la última orden todavía no se oye
             const double rate = std::max(1u, wire_.sampleRate);
@@ -1001,7 +1025,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         .num("trackId", trackId).num("position", position).num("duration", duration)
         .num("decoderTrack", decoderTrack).boolean("hasNext", hasNext).num("nextId", nextId)
         .boolean("paused", paused_.load()).boolean("muted", muted_.load()).num("volume", volTarget_.load()).str("conversion", conversion)
-        .boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
+        .boolean("seeking", seeking).num("missedSeeks", missedSeeks_.load()).boolean("eof", endState_.load() != kProducing).boolean("finished", ended)
         .num("clips", (unsigned long long)clips_.load());   // desde que se abrió la salida
     if (!heard.empty()) j.raw("heard", heard);           // la pista que se oye ahora (ver signalJson)
     const std::string an = analysisJson(trackId);

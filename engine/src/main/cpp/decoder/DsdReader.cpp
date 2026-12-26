@@ -57,7 +57,7 @@ public:
         cutHere(Cut::None, "");
         if (pos >= fmt_.totalFrames) { delivered_ = fmt_.totalFrames; return true; }
         const uint64_t group = pos / block_;
-        if (!src_->seek(dataStart_ + (int64_t)(group * group_.size()), 0)) return false;
+        if (!src_->seek(dataStart_ + (int64_t)(group * group_.size()), 0)) { delivered_ = fmt_.totalFrames; return false; }   // el archivo no llega
         delivered_ = pos;
         loaded_ = false;
         pos_ = block_;   // fuerza la lectura del grupo en readDsd
@@ -102,7 +102,7 @@ public:
     bool seek(uint64_t pos) override {
         cutHere(Cut::None, "");
         pos = std::min<uint64_t>(pos, fmt_.totalFrames);
-        if (!src_->seek(dataStart_ + (int64_t)(pos * fmt_.channels), 0)) return false;
+        if (!src_->seek(dataStart_ + (int64_t)(pos * fmt_.channels), 0)) { delivered_ = fmt_.totalFrames; return false; }   // el archivo no llega
         delivered_ = pos;
         return true;
     }

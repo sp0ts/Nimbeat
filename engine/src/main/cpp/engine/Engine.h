@@ -61,7 +61,8 @@ public:
     // Cambia de pista sin cerrar la salida si el formato cabe. false: la app debe reabrir todo.
     bool jump(std::unique_ptr<Decoder>& dec, int trackId);
     // Posición dentro de una pista que esté sonando o en la cola. false: no se puede (la app reabre). Sonando no espera al
-    // archivo: lo hace el hilo decodificador, y si llega otra orden antes de que termine, manda la nueva.
+    // archivo: lo hace el hilo decodificador, y si llega otra orden antes de que termine, manda la nueva. Si el punto no se puede
+    // alcanzar, la canción sigue donde iba y "missedSeeks" sube en statsJson; antes de prepare() devuelve false y empieza de cero (D-296).
     bool seek(int trackId, double seconds);
     // En pausa la salida recibe el silencio de su formato. Pedida antes de prepare(), la salida arranca callada (D-288):
     // se decide el volumen y, al quitarla, la música empieza ya con él, sin rampa.
@@ -150,6 +151,7 @@ private:
     void markFailure(Decoder& d);           // con mu_ tomado: si d no terminó sino que se cortó, queda en su segmento
     void handleCommand();
     bool order(Command::Type type, int trackId, const SourceFormat& s, uint64_t offset);   // con mu_ tomado. false: la pista ya terminó
+    bool reach(Decoder& d, uint64_t to) const;                                              // lleva d a ese punto. false: no se puede
     bool pending() const { return goal_.from == kPending; }                                // con mu_ tomado
     int aim() const { return pending() ? goal_.trackId : curId_; }                         // con mu_ tomado: dónde está, o va a estar, el decodificador
     void startSegment(uint64_t offset, uint64_t delay = 0, bool seek = false);     // con mu_ tomado
@@ -235,6 +237,7 @@ private:
     std::atomic<uint64_t> framesReal_{0};
     std::atomic<uint64_t> framesSilence_{0};
     std::atomic<uint64_t> underruns_{0};
+    std::atomic<int> missedSeeks_{0};         // saltos que no se pudieron cumplir
     bool inUnderrun_ = false;
 };
 

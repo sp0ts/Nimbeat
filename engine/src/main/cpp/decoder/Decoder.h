@@ -59,7 +59,8 @@ public:
     // Un salto lo borra.
     Cut cut() const { return cut_; }
     const std::string& failure() const { return failure_; }
-    // Posición exacta en unidades del archivo (PCM: frames; DSD: bytes por canal). false si no se pudo.
+    // Posición exacta en unidades del archivo (PCM: frames; DSD: bytes por canal). false si no se pudo: entonces no entrega más
+    // audio hasta otro salto, porque no sería el de esa posición (D-296). Si fue por no poder leer, lo dice cut().
     virtual bool seek(uint64_t pos) { return false; }
     // Análisis de la pista (D-140): lo crea y alimenta el motor mientras decodifica.
     std::unique_ptr<Analyzer> analyzer;

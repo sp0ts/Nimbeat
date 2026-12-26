@@ -210,11 +210,10 @@ public:
         file_.insist(kInsist, false);
         int r = avformat_seek_file(fmt_, stream_, INT64_MIN, ts, ts, 0);
         if (r < 0) r = av_seek_frame(fmt_, stream_, ts, AVSEEK_FLAG_BACKWARD);
-        judged_ = r >= 0;
-        const bool lost = r < 0 && failed_;
+        nowhere_ = r < 0;          // FFmpeg quedó sin saber dónde está, y lo que tenía a medias es de antes: no suena nada hasta otro salto
+        if (nowhere_ && failed_) cutHere(Cut::Read, readFailure(failed_));
         playFromHere();
-        hole_ = lost;              // siga donde siga, no es donde se pidió
-        if (r < 0) return false;   // FFmpeg quedó sin saber dónde está: hasta otro salto, dónde termina no dice nada de la canción
+        if (nowhere_) { av_frame_unref(frame_); pos_ = 0; return false; }
         avcodec_flush_buffers(codec_);
         drained_ = false;
         short_ = false;
@@ -275,6 +274,7 @@ private:
     bool nextFrame() {
         av_frame_unref(frame_);
         pos_ = 0;
+        if (nowhere_) return false;
         while (true) {
             int r = avcodec_receive_frame(codec_, frame_);
             if (r == 0) {
@@ -339,7 +339,7 @@ private:
         if (hole_ || (failed_ && !all) || early) { cutHere(Cut::Read, readFailure(failed_ ? failed_ : blind_)); return; }
         if (all) return;
         if (r == AVERROR(ENOMEM) || readEnd_ == AVERROR(ENOMEM)) { cutHere(Cut::Read, "Sin memoria para decodificar"); return; }
-        if (declared_ == 0 || !judged_) return;
+        if (declared_ == 0) return;
         // En MP4 la duración puede no calzar con las muestras: solo cuenta si además faltaron bytes.
         if (mov_ && !short_ && (readEnd_ == 0 || readEnd_ == AVERROR_EOF)) return;
         if (has + std::max<int64_t>(lost_, fmt.sampleRate / 50) >= (int64_t)declared_) return;
@@ -463,7 +463,7 @@ private:
     bool short_ = false;       // el archivo se acabó a mitad de un paquete
     bool mov_ = false;
     bool fragments_ = false;   // MP4 por fragmentos: su duración puede ser solo la de los que ya leyó
-    bool judged_ = true;       // se sabe por dónde va: el último salto resultó
+    bool nowhere_ = false;     // el último salto no resultó
     // Lecturas que no llegaron ni repitiéndolas (ver readCb)
     Phase phase_ = Phase::Opening;
     int failed_ = 0;           // errno de la última, en este momento

@@ -4877,6 +4877,78 @@ static void testSilence(int dsf) {
     printf("  Silencio: con ganancia 0 y al callar, ceros exactos tras 10 ms; en DoP y DSD nativo, su silencio con los marcadores en orden\n");
 }
 
+// ---------------------------------------------------------------- D-296: un salto que no se logra
+
+// Lo que se oye después de un salto es siempre lo de la posición que se informa, llegue el archivo hasta ahí o no.
+static void testPositionTellsTheTruth() {
+    const int rate = 44100;
+    const size_t frames = rate * 12;
+    const auto ref = refSignal(frames, 2, 16, rate);
+    writeFile(tmpDir + "/pt.wav", makeWav(ref, 2, rate, 16));
+    std::map<std::string, std::string> files;
+    for (const char* args : {"flac -c:a flac", "tta -c:a tta", "wv -c:a wavpack", "aiff -f aiff", "w64 -f w64"}) {
+        const std::string a = args, ext = a.substr(0, a.find(' '));
+        CHECK(ffmpegConvert(tmpDir + "/pt.wav", tmpDir + "/pt." + ext, a.substr(ext.size() + 1)));
+        files[ext] = tmpDir + "/pt." + ext;
+    }
+    files["wav"] = tmpDir + "/pt.wav";
+    for (const auto& [name, fd] : {std::pair{"dsf", makeDsf(4096 * 1000)}, std::pair{"dff", makeDff(4096 * 1000)}}) {
+        std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+        files[name] = tmpDir + "/pt." + name;
+        writeFile(files[name], raw);
+    }
+    int missed = 0, heard = 0;
+    for (const auto& [ext, whole] : files) {
+        const bool dsd = ext[0] == 'd';
+        for (const bool cut : {false, true}) {
+            const std::string path = cut ? cutFile(whole, 0.55, "pt_cut." + ext) : whole;
+            for (const double to : {0.2, 0.7, 0.9, 0.97, 0.99}) for (const bool before : {false, true}) {
+                Engine e;
+                const int fd = open(path.c_str(), O_RDONLY);
+                e.openFile(fd, 1);
+                close(fd);
+                const double total = dsd ? e.source().totalFrames * 8.0 / e.source().sampleRate : (double)e.source().totalFrames / rate;
+                const double asked = total * to + 0.0137;   // el patrón de los DSD se repite: que no caiga en el mismo punto
+                std::string err;
+                bool said = true;
+                std::vector<int32_t> b(2048);
+                const auto ready = [&] { CHECK(until([&] { const std::string st = e.statsJson(); return statNum(st, "buffered") >= 1024 || has(st, "\"eof\":true"); })); };
+                if (before) said = e.seek(1, asked);
+                CHECK(e.prepare(DsdMode::DoP, err));
+                if (!before) {
+                    ready();
+                    e.pull(b.data(), 1024);
+                    CHECK(e.seek(1, asked));
+                    CHECK(until([&] { e.pull(b.data(), 0); return has(e.statsJson(), "\"seeking\":false"); }));
+                    e.pull(b.data(), 0);   // lo de antes del salto se descarta
+                }
+                ready();
+                const size_t got = e.pull(b.data(), 1024);
+                const std::string st = e.statsJson();
+                const double wire = statNum(st, "wireRate"), at = statNum(st, "position") * wire - (double)got;
+                const size_t first = (size_t)std::llround(at);
+                size_t bad = 0;
+                for (size_t f = 0; f < got; ++f)
+                    for (int c = 0; c < 2; ++c) {
+                        const uint32_t v = (uint32_t)b[2 * f + c];
+                        const size_t k = first + f;
+                        if (dsd) bad += (v & 0xFFFFFF) != ((uint32_t)dsdByte(c, 2 * k) << 16 | (uint32_t)dsdByte(c, 2 * k + 1) << 8);
+                        else if (f >= (size_t)rate / 100) bad += (int32_t)v >> 16 != ref[2 * k + c];   // antes, la rampa del salto
+                    }
+                const double landed = first / wire;
+                const bool there = std::fabs(asked - landed) < 1e-3;
+                missed += !there; heard += got > 0;
+                // Si no quedó donde se pidió: antes de abrir se dice, y sonando se cuenta y la canción sigue donde iba.
+                bool ok = !bad && (there || (before ? !said && landed < 1e-3 : statNum(st, "missedSeeks") == 1 && landed < 1)) && (there || got > 0) && (cut || there);
+                if (!ok) { fprintf(stderr, "%s%s, salto al %.0f %% %s: se pidió %.3f s, dice %.3f s; %zu cuadros, %zu distintos\n", ext.c_str(), cut ? " cortado" : "", to * 100, before ? "antes de abrir" : "sonando", asked, landed, got, bad); failures++; }
+            }
+        }
+    }
+    printf("  Saltos: lo que se oye es lo de la posición que se dice, en %zu formatos enteros y cortados (%d con audio); %d no se lograron y la canción siguió donde iba\n", files.size(), heard, missed);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4928,6 +5000,7 @@ int main() {
     testInsistence();
     testLyingDsdHeaders();
     testSeekNearTheEnd();
+    testPositionTellsTheTruth();
     testUsbFormatMatrix();
     testUsbRateAndDepthTogether();
     testUsbDitherSpectrum();
