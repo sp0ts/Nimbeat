@@ -2725,12 +2725,14 @@ static void testReadFailureMatrix() {
             const int reads = faults.reads - good.before;
             CHECK(good.opened && good.sought && good.why.empty() && good.audio.size() > 10000);
             for (int k = 1; k <= (when == Opening ? good.opening : std::min(reads, 6)); ++k)
-                for (const int run : {1, 2, kInsist + 1, kForever}) {
-                    if (run == kInsist + 1 && (when == Middle || when == Ending)) continue;   // sonando, a esa altura ya se rindió
+                for (const int run : {1, 2, kInsist + 1, 2 * kInsist + 2, kForever}) {
+                    if (run > kInsist && run < kForever && (when == Middle || when == Ending)) continue;   // sonando, a esa altura ya se rindió
                     const Result r = listen(when, k, run);
                     const int failed = faults.failed;
                     ++(!r.opened ? refused : r.why.empty() ? whole : cut);
-                    const bool same = r.audio == good.audio, again = when == Seeking && k <= 3 && (!strcmp(c.name, "FLAC") || !strcmp(c.name, "Ogg") || !strcmp(c.name, "Opus"));   // leen para buscar el punto: si ya se puede, lo buscan de nuevo
+                    // Tras un salto, el primer bloque de un MP3 o un AAC cambia un poco según desde cuál se empezó a decodificar.
+                    const long skip = when == Seeking && c.args && (has(c.args, "aac") || has(c.args, "mp3")) ? 9216 : 0;
+                    const bool same = r.audio.size() == good.audio.size() && std::equal(good.audio.begin() + skip, good.audio.end(), r.audio.begin() + skip), again = when == Seeking && k <= 3 && (!strcmp(c.name, "FLAC") || !strcmp(c.name, "Ogg") || !strcmp(c.name, "Opus"));   // leen para buscar el punto: si ya se puede, lo buscan de nuevo
                     const bool passing = run == 1 || (run == 2 && when != Opening) || (run == kInsist + 1 && again);
                     const char* wrong = passing && !same ? "faltan datos, y ya se podía leer" : !r.opened ? nullptr : !same && r.why.empty() ? "faltan datos y no se avisa"
                         : same && !r.why.empty() ? "suena entera y se avisa" : !r.why.empty() && !has(r.why, "leyendo") ? "se le echa la culpa al archivo" : nullptr;
@@ -2758,13 +2760,13 @@ static void testReadFailureMatrix() {
         const int64_t size = (int64_t)readAll(f).size();
         std::vector<int32_t> good[5];
         for (int i = -1; i < 24; ++i)
-            for (const int times : {kInsist + 1, kInsist + 2, kInsist + 5})
+            for (const int times : {kInsist + 1, kInsist + 2, kInsist + 5, kForever})
                 for (const int seeking : {0, 1, 2, 3, 4}) {   // 2 y 4: otro salto antes (a poco menos, o más allá), que es el que falla. 3: falla al abrir, y después se salta
                     auto arm = [&] {
                         if (i < 0) return;
                         faults.read = inodeOf(f);
                         faults.readFrom = size * i / 24 + 5;
-                        faults.readTo = faults.readFrom + (seeking == 4 ? 65536 : 4096);
+                        faults.readTo = faults.readFrom + (seeking == 4 || times == kForever ? 65536 : 4096);
                         faults.readTimes = times;
                         faults.readError = EIO;
                     };
@@ -2775,6 +2777,7 @@ static void testReadFailureMatrix() {
                     close(fd);
                     if (seeking == 1 || seeking == 2 || seeking == 4) arm();
                     if (!d) { faults.clear(); continue; }
+                    if (times == kForever && seeking != 1) { faults.clear(); continue; }   // un salto que nunca puede leer por donde pasa
                     if (seeking == 2 || seeking == 4) d->seek(rate * (seeking == 2 ? 19 : 26) / 10);
                     if ((seeking == 2 || seeking == 4) && !fragments) faults.clear();
                     if (seeking) d->seek(seeking == 3 ? rate / 10 : seeking == 4 ? rate * 17 / 10 : rate * 2);
@@ -2792,6 +2795,19 @@ static void testReadFailureMatrix() {
                 }
     }
     CHECK(patched > 200);
+    // Estaba en el final y el salto hacia atrás no resulta porque no se puede leer: no suena nada más, y no es que terminara.
+    {
+        const std::string f = tmpDir + "/mx_short.flac";
+        auto d = decoderFor(f);
+        std::vector<int32_t> b(4096 * 2);
+        CHECK(d->seek(3 * rate) && d->readPcm(b.data(), 4096) == 0 && d->cut() == Cut::None);
+        faults.read = inodeOf(f);
+        faults.readFrom = 5000;
+        faults.readError = EIO;
+        CHECK(!d->seek(rate) && d->readPcm(b.data(), 4096) == 0 && d->cut() == Cut::Read);
+        faults.clear();
+        CHECK(d->seek(rate) && d->readPcm(b.data(), 4096) == 4096 && d->cut() == Cut::None);
+    }
     // Un WAV incompleto se nota aunque lo que falle sea leer cuánto promete su cabecera.
     {
         const std::string half = cutFile(brief, 0.55, "mx_half");
@@ -2830,7 +2846,7 @@ static void testReadFailureMatrix() {
     printf("  Lecturas que fallan, %zu formatos: %d veces entera sin aviso, %d cortada con aviso, %d no abre. Sin red se rinde tras %d lecturas al abrir y %d sonando\n",
            std::size(cases), whole, cut, refused, worstOpening, worstPlaying);
     CHECK(whole > 700 && cut > 200);
-    CHECK(worstOpening <= 12 && worstPlaying <= kInsist + 2);
+    CHECK(worstOpening <= 9 && worstPlaying <= kInsist + 2);
 }
 
 // Insistir no hace esperar a nadie: detener, saltar, cambiar de canción o cancelar una conversión solo aguardan la lectura en curso.

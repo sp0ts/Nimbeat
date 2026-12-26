@@ -54,6 +54,7 @@ public:
         int r = avformat_open_input(&fmt_, nullptr, nullptr, nullptr);
         if (r < 0) { fmt_ = nullptr; error = failed_ ? readFailure(failed_) : "Formato no reconocido (" + avError(r) + ")"; return false; }
         playFromHere();   // desde aquí lee seguido, y lo que lee es lo primero que va a sonar
+        if (blind_) file_.insist(kInsistOpen, false);   // ya faltó algo: probablemente no hay red, y abrir no puede tardar tanto
         if ((r = avformat_find_stream_info(fmt_, nullptr)) < 0) { error = "No se pudo leer el archivo (" + avError(r) + ")"; return false; }
         const AVCodec* codec = nullptr;
         stream_ = av_find_best_stream(fmt_, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
@@ -107,6 +108,7 @@ public:
         declared_ = declaredFrames(st);
         fragments_ = mov_ && st->nb_frames == 0;
         if (fragments_ && blind_) limit_ = 0;   // le faltan fragmentos: no se sabe dónde termina
+        file_.insist(kInsist, true);
         return true;
     }
 
@@ -201,7 +203,6 @@ public:
         const AVRational samples{1, (int)fmt.sampleRate};
         const int64_t start = st->start_time != AV_NOPTS_VALUE ? st->start_time : 0;
         const int64_t ts = start + av_rescale_q((int64_t)pos, samples, st->time_base);
-        const int before = blind_;
         phase_ = Phase::Seeking;
         stuck_ = -1;
         failed_ = 0;
@@ -210,9 +211,9 @@ public:
         int r = avformat_seek_file(fmt_, stream_, INT64_MIN, ts, ts, 0);
         if (r < 0) r = av_seek_frame(fmt_, stream_, ts, AVSEEK_FLAG_BACKWARD);
         judged_ = r >= 0;
+        const bool lost = r < 0 && failed_;
         playFromHere();
-        if (r < 0) hole_ = blind_ != 0;        // siga donde siga, no es donde se pidió
-        if (fragments_ && !blind_) blind_ = before;   // el fragmento que no se pudo mirar queda saltado para siempre
+        hole_ = lost;              // siga donde siga, no es donde se pidió
         if (r < 0) return false;   // FFmpeg quedó sin saber dónde está: hasta otro salto, dónde termina no dice nada de la canción
         avcodec_flush_buffers(codec_);
         drained_ = false;
@@ -226,7 +227,7 @@ public:
             const int64_t first = av_rescale_q(pts - start, st->time_base, samples);
             const int64_t end = first + frame_->nb_samples;
             if (end <= (int64_t)pos) continue;          // bloque entero antes del destino: se descarta
-            if (blind_ && first > (int64_t)pos) hole_ = true;   // se pasó
+            if (blind_ && first > (int64_t)(pos + (fmt.lossless ? 0 : fmt.sampleRate / 10))) hole_ = true;   // se pasó (Ogg, un poco, siempre)
             pos_ = (int64_t)pos > first ? (size_t)((int64_t)pos - first) : 0;
             return true;
         }
@@ -333,8 +334,9 @@ private:
         const int64_t has = std::max<int64_t>(reached_, (int64_t)delivered_);
         const bool all = declared_ > 0 && has >= (int64_t)declared_ && !(fragments_ && blind_);
         // Lo que no se pudo leer solo se perdona si venía después del audio. Si FFmpeg siguió a ciegas, puede creer que terminó
-        // sin haber llegado al final del archivo.
-        if (hole_ || (failed_ && !all) || (blind_ && !all && !atTheEnd())) { cutHere(Cut::Read, readFailure(failed_ ? failed_ : blind_)); return; }
+        // antes de tiempo: se mira la duración y, donde no se sabe, si llegó al final del archivo.
+        const bool early = blind_ && !all && (declared_ > 0 && !fragments_ ? has + fmt.sampleRate / 50 < (int64_t)declared_ : !atTheEnd());
+        if (hole_ || (failed_ && !all) || early) { cutHere(Cut::Read, readFailure(failed_ ? failed_ : blind_)); return; }
         if (all) return;
         if (r == AVERROR(ENOMEM) || readEnd_ == AVERROR(ENOMEM)) { cutHere(Cut::Read, "Sin memoria para decodificar"); return; }
         if (declared_ == 0 || !judged_) return;
@@ -347,12 +349,12 @@ private:
     // FFmpeg consumió el archivo entero, o solo falta el índice que un MP4 por fragmentos lleva al final.
     bool atTheEnd() {
         const int64_t at = avio_tell(io_), back = file_.tell();
-        if (at >= file_.size()) return true;
+        if (at >= file_.size() || !fragments_) return at >= file_.size();
         uint8_t box[8] = {};
         file_.seek(at, 0);
         file_.read(box, sizeof box);
         file_.seek(back, 0);
-        return fragments_ && memcmp(box + 4, "mfra", 4) == 0;
+        return memcmp(box + 4, "mfra", 4) == 0;
     }
 
     // Aquí y en copyFloat manda el bloque: uno dañado (o un archivo hecho de dos) puede traer otros canales u otro tipo de
@@ -411,7 +413,7 @@ private:
     // - Sonando es el fin: ahí se queda (stuck_) aunque FFmpeg insista. Así ve el archivo entero o cortado en un punto, nunca con
     //   un pedazo menos en medio. Solo si salta a otra parte vuelve a leer: eso es un hueco (hole_).
     enum class Phase { Opening, Seeking, Playing };
-    void playFromHere() { phase_ = Phase::Playing; stuck_ = -1; blind_ = failed_; failed_ = 0; hole_ = false; file_.insist(kInsist, true); }
+    void playFromHere() { phase_ = Phase::Playing; stuck_ = -1; if (failed_) blind_ = failed_; failed_ = 0; hole_ = false; file_.insist(kInsist, true); }
 
     static int readCb(void* opaque, uint8_t* buf, int size) {
         auto* self = static_cast<FfmpegDecoder*>(opaque);
@@ -464,7 +466,7 @@ private:
     Phase phase_ = Phase::Opening;
     int failed_ = 0;           // errno de la última, en este momento
     int64_t lostAt_ = -1;      // abriendo: dónde faltó la primera
-    int blind_ = 0;            // errno de la que faltó abriendo o buscando, si FFmpeg siguió sin ella
+    int blind_ = 0;            // errno de la que faltó abriendo o buscando: FFmpeg siguió sin ella, y lo que entendió mal no lo revisa
     int64_t stuck_ = -1;       // sonando: dónde se acabó el archivo para FFmpeg
     bool hole_ = false;        // sonando: falta un pedazo aunque después haya más
 };
