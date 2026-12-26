@@ -7,7 +7,10 @@ import kotlinx.coroutines.Delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -20,6 +23,7 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.random.Random
@@ -133,6 +137,7 @@ class RemoteStreamTest {
             }, quick)
             s.start()
             var failed = 0
+            val t0 = System.nanoTime()
             val out = ByteArray(65536)
             fun insist(offset: Long): Int { while (true) try { return s.read(offset, out.size, out) } catch (e: IOException) { if (++failed > 3) throw e } }
             assertEquals(out.size, insist(0))
@@ -140,9 +145,38 @@ class RemoteStreamTest {
             assertEquals(out.size, insist(from))
             assertArrayEquals(data.copyOfRange(from.toInt(), from.toInt() + out.size), out)
             assertTrue("con un corte de $seconds s fallaron $failed lecturas", failed in 1..2)   // el motor repite hasta 3 veces
+            // Aquí 4,5 s son 0,2. Lo que se busca es que ninguna repetición espere el plazo entero (20 s) a una descarga que ya se rindió.
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue("con un corte de $seconds s la lectura tardó $ms ms", ms < 10_000)
             s.close()
             part.delete()
         }
+        quick.cancel()
+    }
+
+    /**
+     * La lectura que falla se repite al instante, cuando la descarga que se rindió todavía figura activa: aquí se queda así a
+     * propósito, con una tarea hija que no termina. Tiene que pedir el archivo de nuevo, no esperar a quien ya no va a avisar.
+     */
+    @Test fun repeatingAtOnceStartsANewDownload() {
+        val quick = CoroutineScope(SupervisorJob() + Hurried(1000))
+        val asked = AtomicInteger()
+        val s = RemoteStream(data.size.toLong(), file, { offset, consume ->
+            if (asked.incrementAndGet() <= 2 * TRIES) {   // las dos primeras descargas se rinden
+                CoroutineScope(currentCoroutineContext()).launch { awaitCancellation() }
+                throw IOException("sin red ${asked.get()}")
+            }
+            fetcher(delayMs = 0).fetch(offset, consume)
+        }, quick)
+        val t0 = System.nanoTime()
+        val out = ByteArray(1000)
+        for (k in 1..2) try { s.read(0, out.size, out); fail() } catch (e: IOException) { assertEquals("sin red ${k * TRIES}", e.message) }
+        assertEquals(2 * TRIES, asked.get())   // una descarga por lectura, ni una más
+        assertEquals(out.size, s.read(0, out.size, out))
+        assertArrayEquals(data.copyOfRange(0, out.size), out)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue("tardó $ms ms", ms < 10_000)
+        s.close()
         quick.cancel()
     }
 
@@ -155,6 +189,8 @@ class RemoteStreamTest {
             timer.schedule({ continuation.resume(Unit) }, timeMillis / speed, TimeUnit.MILLISECONDS)
         }
     }
+
+    private companion object { const val TRIES = 3 }   // las que hace una descarga antes de rendirse
 
     @Test fun closeWakesAWaitingReader() {
         val s = RemoteStream(data.size.toLong(), file, fetcher(delayMs = 500), scope)
