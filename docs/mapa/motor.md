@@ -8,28 +8,30 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-106 |
+| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-110 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 54-60 |
 | Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
-| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 33-472 |
+| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 33-474 |
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 27-92, 95-129 |
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 333-347 |
-| → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 418-432 |
+| → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 421-434 |
 | → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 25-44 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 381-386 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 408-413 |
 | Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 51 |
 | → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 319-328 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 23-51, 120-163 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 777-782, 785-795 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 676, 698-775 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 347-360, 679-693 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 623-674 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 249-265, 371-379 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 308-324 |
-| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 224-247 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 833-884 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 811-816, 819-829 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 710, 732-809 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 372-385, 713-727 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 657-708 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 252-270, 396-406 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 328-349 |
+| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 305-314 |
+| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 423-468 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 227-250 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 867-929 |
 
 ## Salidas
 
@@ -77,5 +79,6 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - La app arma la ruta con los campos de `signalJson` («signal» al preparar o saltar, «heard» en los informes). Un dato nuevo va ahí y en `Player.Signal`, no en un texto.
 - Las etapas las nombra `Player.buildPath` en español y las pantallas las reconocen por ese texto: mira [Ruta de señal](reproduciendo.md#ruta-de-señal).
 - Un decodificador que se queda sin audio dice por qué con `Decoder::cut` (D-289): un formato nuevo tiene que distinguir el final de un error de lectura.
+- Nadie lee un archivo con `Engine::mu_` tomado: sin red son muchos segundos, y lo piden órdenes que llegan desde el hilo principal. Lo que el hilo decodificador hace sin él (buscar el punto de un salto) no cambia nada de lo que otros ven hasta que termina, y antes de aplicarlo mira si llegó otra orden.
 - Una lectura puede tardar y repetirse: quien haga esperar al decodificador (detener, saltar, cancelar) lo dice con `Engine::hurryUp` o con la señal que recibe `openDecoder`, y ya no se repite.
 - **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.

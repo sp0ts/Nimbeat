@@ -40,13 +40,15 @@ Para esta prueba, Nimbeat tiene que convertir una canción y la otra no. Con el 
 
 1. Elige una canción larga de la nube que **no** hayas escuchado antes ni descargado. Que sea lo último de la cola.
 2. A los 5 segundos de sonar, activa el **modo avión**.
-3. La música sigue un rato con lo que ya había bajado, y puede quedar en silencio unos segundos mientras lo reintenta (hasta 15; en un DSF, medio minuto). Después se detiene y aparece un aviso como «La nube dejó de responder y "…" se cortó en 1:32 (¿sin conexión?)».
+3. La música sigue un rato con lo que ya había bajado, y puede quedar en silencio unos segundos mientras lo reintenta (hasta 15; en un DSF, medio minuto; si la conexión se queda colgada en vez de cortarse, puede pasar de un minuto). Después se detiene y aparece un aviso como «La nube dejó de responder y "…" se cortó en 1:32 (¿sin conexión?)».
 4. Si la canción alcanza a bajar entera antes del modo avión, suena completa y no hay aviso: repite con una más larga o con una red más lenta.
 5. Quita el modo avión y reprodúcela de nuevo: suena entera, sin aviso.
 6. **Corte corto.** Con otra canción larga que no hayas escuchado, a los 5 segundos activa el modo avión, cuenta de 4 a 6 segundos y quítalo. La canción sigue hasta el final. Puede haber un silencio breve mientras vuelve la red, pero no salta a la siguiente ni aparece «se cortó». Si el teléfono tarda más de 10 segundos en recuperar la red, puede cortarse con aviso: repite.
 7. **Saltar con mala red.** Con otra canción que no hayas escuchado, activa el modo avión, arrastra enseguida la barra hacia el final y a los 4 a 6 segundos quítalo. Suena desde donde la soltaste, y al terminar no aparece «se cortó».
-8. Repite el paso 2 y, mientras está en silencio reintentando, toca **Detener** o una canción descargada: responde en unos 3 segundos o menos.
-9. En un FLAC que esté entero, arrastra la barra de avance casi hasta el final, tres o cuatro veces. Puede pasar a la siguiente antes de tiempo, pero no aparece «se cortó».
+8. **Mover la barra sin red.** Con otra canción larga que no hayas escuchado, a los 5 segundos activa el modo avión. Mueve la barra hacia el final y, sin esperar, muévela cinco o seis veces más a distintos puntos. Toca también pausa y reproducir, y sal y vuelve a entrar a la pantalla. Todo responde enseguida: la app no se congela, Android no dice que Nimbeat no responde y la barra se queda donde la soltaste la última vez. Que no suene nada mientras tanto es normal, y si esperas mucho aparece «se cortó»: también.
+9. Repite el paso 8 y enseguida, sin quitar el modo avión, lleva la barra casi al principio, a una parte que ya habías escuchado. Suena desde ahí en unos segundos (en algunos FLAC puede tardar mucho más: si pasa medio minuto en silencio, déjalo). Quita el modo avión, espera a que vuelva la red y mueve la barra a la mitad: suena desde ahí. Si ya había aparecido «se cortó», reproduce la canción de nuevo.
+10. Repite el paso 2 y, mientras está en silencio reintentando, toca **Detener** o una canción descargada: responde en unos 3 segundos o menos.
+11. En un FLAC que esté entero, arrastra la barra de avance casi hasta el final, tres o cuatro veces. Puede pasar a la siguiente antes de tiempo, pero no aparece «se cortó».
 
 ### 5. Descargas
 
