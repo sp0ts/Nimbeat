@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -36,7 +37,9 @@ public:
     // bits y las frecuencias que su reloj admite y que caben en sus paquetes. altOverride >= 0: solo los de ese alt.
     std::vector<PcmFormat> pcmFormats(int altOverride = -1) const;
     // altOverride < 0: el alt del formato que negoció el motor (WireFormat::cableBits), o el que alcance si no negoció.
+    // Deja de insistir con un DAC que tarda si mientras tanto alguien espera para detener (Engine::hurryUp).
     bool start(Engine* engine, int altOverride, std::string& error);
+    // No espera a un DAC que no responde. Se puede repetir.
     void stop();
     std::string statsJson() const;
 
@@ -54,11 +57,20 @@ private:
     };
     void probeVolume();
     bool volumeRange(uint8_t unit, uint8_t ch, int16_t& mn, int16_t& mx, int16_t& res);
+    // Una transferencia. Mientras el kernel la tenga (flying) su memoria no se libera ni se mueve: al devolverla escribe en ella.
     struct Urb {
-        usbdevfs_urb* urb = nullptr;
+        Urb(size_t packets, size_t bytes, bool isFeedback);
+        ~Urb();
+        Urb(const Urb&) = delete;
+        Urb& operator=(const Urb&) = delete;
+        usbdevfs_urb* urb;
         std::vector<uint8_t> buffer;
-        bool feedback = false;
+        const bool feedback;
+        bool flying = false;
+        bool lost = false;               // de una reproducción anterior: no volvió al cancelarla
     };
+    // Por qué terminó sola la salida, y en qué paso.
+    enum class Stage : uint8_t { None, Submit, Reap, Stalled };
 
     // Una fuente de reloj alcanzable desde la terminal, con los selectores (selector, entrada) que llevan a ella.
     struct ClockLeaf {
@@ -92,7 +104,12 @@ private:
     uint32_t readRate(const usb::AltSetting& a);
     int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len);
     bool setInterface(uint8_t iface, uint8_t alt);
+    bool open(int altOverride, std::string& error);
+    bool stopping() const;
     void streamLoop();
+    int reap(Urb*& done, int waitMs);
+    void failed(Stage stage, int code) { fault_ = (uint32_t)stage << 16 | (uint32_t)code; }
+    void drop();
     void fillUrb(Urb& u);
     void handleFeedback(const Urb& u);
     bool submit(Urb& u);
@@ -120,15 +137,19 @@ private:
     std::atomic<uint64_t> currentQ16_{0};
     uint64_t accQ16_ = 0;
     uint64_t accExact_ = 0;              // sin feedback: frames exactos (resto de rate / paquetes por segundo)
-    std::vector<Urb> urbs_;
-    Urb fbUrb_;
+    std::vector<std::unique_ptr<Urb>> urbs_;
+    std::unique_ptr<Urb> fbUrb_;
+    std::vector<std::unique_ptr<Urb>> lost_;   // las que el kernel no devolvió: esperan a que lo haga
+    int silence_ = 0;                    // esperas seguidas sin que vuelva ninguna transferencia (del hilo USB)
+    bool opening_ = false;
+    bool active_ = false;                // la interfaz lleva un alt setting con ancho de banda
     std::vector<int32_t> frameScratch_;
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<uint64_t> urbsDone_{0}, packetsSent_{0}, feedbackCount_{0}, feedbackRejected_{0}, urbErrors_{0};
     std::atomic<uint32_t> lastRawFeedback_{0};
     std::atomic<int> fbShift_{0};
-    std::string lastError_;
+    std::atomic<uint32_t> fault_{0};     // Stage y errno juntos: lo escribe el hilo USB; el texto lo arma quien lo lee
     uint32_t confirmedRate_ = 0;
     uint32_t rateBeforeAlt_ = 0;         // UAC2: lo que dijo el DAC antes de activar el alt setting
     bool rateSetAgain_ = false;          // el DAC cambió de frecuencia al activar el alt: se volvió a fijar

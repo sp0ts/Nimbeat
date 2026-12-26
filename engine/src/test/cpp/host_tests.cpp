@@ -4,6 +4,7 @@
 // Los archivos de prueba se generan con el programa ffmpeg del sistema.
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
+#include <poll.h>
 #include <linux/usbdevice_fs.h>
 #include <linux/usb/ch9.h>
 #include <sys/ioctl.h>
@@ -3494,6 +3495,15 @@ static struct FakeUsb {
     std::vector<uint8_t> sent;              // todo lo que salió por el cable, en orden
     std::vector<std::string> trouble;       // cosas que un DAC de verdad no perdona
     std::deque<usbdevfs_urb*> flying, done;
+    // Lo que puede salir mal. Los fallos empiezan solos en la transferencia que se diga: así caen siempre en el mismo punto.
+    enum State { Healthy, Silent, Gone };   // Silent: las transferencias no vuelven. Gone: se desconectó el cable
+    std::atomic<int> state{Healthy};
+    int submits = 0, silentAt = -1, goneAt = -1;
+    std::atomic<bool> keeps{false};         // cancelar una transferencia tampoco la trae de vuelta
+    std::deque<usbdevfs_urb*> kept;         // las que el kernel se quedó
+    std::atomic<bool> release{false};       // suelta a quien espera para siempre en REAPURB
+    std::atomic<int> calls{0}, rests{0};    // llamadas al kernel, y veces que se dejó la interfaz en reposo
+    int slowMs = 0;                         // lo que tarda en contestar cada orden de control
     Engine* engine = nullptr;
     std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
 
@@ -3501,7 +3511,8 @@ static struct FakeUsb {
         model = &m;
         clock = {};
         for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
-        endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear();
+        endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear(); kept.clear();
+        state = Healthy; submits = 0; silentAt = goneAt = -1; keeps = release = false; calls = rests = 0; slowMs = 0;
         fd = newFd;
     }
     uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
@@ -3515,13 +3526,20 @@ static struct FakeUsb {
         }
         trouble.push_back("el motor no entregó audio");
     }
+    // Al desconectar, el kernel da por terminadas todas las transferencias.
+    void unplug() { state = Gone; done.insert(done.end(), flying.begin(), flying.end()); flying.clear(); }
+    bool ready() const { return !done.empty() || (state == Healthy && !flying.empty()); }
     int call(unsigned long req, void* p) {
+        ++calls;
+        if (state == Gone && req != USBDEVFS_REAPURB && req != USBDEVFS_REAPURBNDELAY) { errno = ENODEV; return -1; }
         switch (req) {
             case USBDEVFS_GET_SPEED: return model->uac2 ? USB_SPEED_HIGH : USB_SPEED_FULL;
             case USBDEVFS_SETINTERFACE: {
                 const auto* s = static_cast<usbdevfs_setinterface*>(p);
                 if (s->interface != 1 || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
+                if (state == Silent) { std::this_thread::sleep_for(std::chrono::seconds(5)); errno = ETIMEDOUT; return -1; }   // lo que espera el kernel
                 alt = (int)s->altsetting;
+                if (!alt) ++rests;
                 if (alt) wait();   // la salida está por pedir el primer audio
                 return 0;
             }
@@ -3529,6 +3547,7 @@ static struct FakeUsb {
                 const auto* c = static_cast<usbdevfs_ctrltransfer*>(p);
                 auto* b = static_cast<uint8_t*>(c->data);
                 int r = -1;
+                if (slowMs) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
                 if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
                 else if (alt > 0 && c->wIndex == 0x01 && c->wValue == 0x0100) {
                     const auto& rates = model->alts[alt - 1].rates;
@@ -3542,6 +3561,9 @@ static struct FakeUsb {
             }
             case USBDEVFS_SUBMITURB: {
                 auto* u = static_cast<usbdevfs_urb*>(p);
+                if (submits == goneAt) { unplug(); errno = ENODEV; return -1; }
+                if (submits++ == silentAt) state = Silent;
+                if (std::find(flying.begin(), flying.end(), u) != flying.end()) trouble.push_back("transferencia enviada dos veces");
                 const FakeAlt& a = model->alts[alt - 1];
                 int total = 0;
                 for (int k = 0; k < u->number_of_packets; ++k) {
@@ -3556,17 +3578,22 @@ static struct FakeUsb {
                 return 0;
             }
             case USBDEVFS_REAPURB: case USBDEVFS_REAPURBNDELAY: {
+                while (req == USBDEVFS_REAPURB && !ready() && state != Gone) {   // espera sin límite, como el kernel
+                    if (release) { errno = EINTR; return -1; }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if (!ready()) { errno = state == Gone ? ENODEV : EAGAIN; return -1; }
                 auto& from = done.empty() ? flying : done;
-                if (from.empty()) { errno = EAGAIN; return -1; }
                 usbdevfs_urb* u = from.front();
                 from.pop_front();
+                u->status = state == Gone ? -ESHUTDOWN : 0;   // el kernel escribe aquí recién ahora
                 *static_cast<usbdevfs_urb**>(p) = u;
                 return 0;
             }
             case USBDEVFS_DISCARDURB: {
                 const auto it = std::find(flying.begin(), flying.end(), static_cast<usbdevfs_urb*>(p));
                 if (it == flying.end()) { errno = EINVAL; return -1; }
-                done.push_back(*it);
+                (keeps ? kept : done).push_back(*it);
                 flying.erase(it);
                 return 0;
             }
@@ -3574,7 +3601,22 @@ static struct FakeUsb {
         errno = ENOTTY;
         return -1;
     }
+    // Las transferencias que el kernel se había quedado terminan por fin, y el DAC vuelve a responder.
+    void revive() { done.insert(done.end(), kept.begin(), kept.end()); kept.clear(); keeps = false; silentAt = -1; state = Healthy; }
 } fakeUsb;
+
+extern "C" int poll(struct pollfd* p, nfds_t n, int ms) noexcept {
+    if (n != 1 || p->fd < 0 || p->fd != fakeUsb.fd) return (int)syscall(SYS_poll, p, n, ms);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    ++fakeUsb.calls;
+    while (true) {
+        p->revents = (short)((fakeUsb.ready() ? p->events & (POLLOUT | POLLWRNORM) : 0) | (fakeUsb.state == FakeUsb::Gone ? POLLHUP | POLLERR : 0));
+        if (p->revents) return 1;
+        if (ms >= 0 && std::chrono::steady_clock::now() >= end) return 0;
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+}
+extern "C" int __poll_chk(struct pollfd* p, nfds_t n, int ms, size_t) { return poll(p, n, ms); }   // así la llama glibc al compilar con optimización
 
 extern "C" int ioctl(int fd, unsigned long req, ...) noexcept {
     va_list ap;
@@ -4054,6 +4096,164 @@ static void testUsbReducedWithVolume() {
     printf("  Con volumen 0,5, 24 → 16 bits: un solo redondeo con dither\n");
 }
 
+// ---------------------------------------------------------------- D-293: cómo termina la salida USB cuando algo sale mal
+
+// Un DAC de 16/48 abierto y sonando (o por abrir), con la avería que se le ponga a fakeUsb antes de start().
+struct UsbBench {
+    FakeModel model;
+    int fd;
+    Engine e;
+    std::unique_ptr<UsbAudioOutput> usb;
+    explicit UsbBench(const std::string& song, FakeModel m = kOnly16, DsdMode mode = DsdMode::DoP) : model(std::move(m)), fd(open("/dev/null", O_RDONLY)) {
+        fakeUsb.plug(model, fd);
+        fakeUsb.engine = &e;
+        const auto d = descriptorsOf(model);
+        usb = std::make_unique<UsbAudioOutput>(fd, d.data(), d.size());
+        load(song, mode);
+    }
+    ~UsbBench() {
+        fakeUsb.release = true;
+        usb.reset();
+        for (const auto& t : fakeUsb.trouble) { fprintf(stderr, "%s: %s\n", model.name, t.c_str()); failures++; }
+        fakeUsb.fd = -1;
+        close(fd);
+    }
+    void load(const std::string& song, DsdMode mode = DsdMode::DoP) {
+        const int file = open(song.c_str(), O_RDONLY);
+        e.openFile(file, 0);
+        close(file);
+        std::string err;
+        CHECK(e.prepare(mode, capsOf(*usb, {}), err));
+    }
+    bool start() { std::string err; const bool ok = usb->start(&e, -1, err); error = err; return ok; }
+    std::string stats() const { return usb->statsJson(); }
+    bool running() const { return has(stats(), "\"running\":true"); }
+    std::string error;
+};
+
+// Hace [f] y dice cuánto tardó, en ms. Si no vuelve, suelta el REAPURB del kernel simulado para poder seguir.
+static double timed(const char* what, double limit, const std::function<void()>& f) {
+    const auto from = std::chrono::steady_clock::now();
+    std::atomic<bool> done{false};
+    std::thread t([&] { f(); done = true; });
+    for (int i = 0; i < 8000 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (!done) fakeUsb.release = true;
+    t.join();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    if (ms > limit) { fprintf(stderr, "FALLO: %s tardó %.0f ms (tope %.0f)\n", what, ms, limit); failures++; }
+    return ms;
+}
+
+static void testUsbEndings() {
+    const std::string song = makeFlac("ue_16", refSignal(48000 * 4, 2, 16, 48000), 48000, 16);
+    // El cable se desconecta mientras suena: la salida termina sola, dice por qué y no insiste.
+    {
+        UsbBench b(song);
+        fakeUsb.goneAt = 100;
+        CHECK(b.start());
+        CHECK(until([&] { return !b.running(); }));
+        const std::string st = b.stats();
+        CHECK(has(st, "No such device") && has(st, "\"stage\":\"submit\""));
+        CHECK(fakeUsb.submits == 100);   // ni una transferencia más
+        const int calls = fakeUsb.calls;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(fakeUsb.calls == calls);
+        timed("Detener tras desconectar", 500, [&] { for (int i = 0; i < 3; ++i) b.usb->stop(); });
+    }
+    // Se desconecta con todo entregado y sin nada por entregar: se nota al recoger.
+    {
+        UsbBench b(song);
+        fakeUsb.silentAt = 60;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        fakeUsb.state = FakeUsb::Gone;
+        CHECK(until([&] { return !b.running(); }));
+        CHECK(has(b.stats(), "No such device"));
+    }
+    // El DAC deja de responder: detener no lo espera, ni a él ni a sus órdenes de control, y repetirlo tampoco.
+    double slowest = 0;
+    for (const int quiet : {0, 100}) {
+        UsbBench b(song);
+        fakeUsb.silentAt = 100;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100 + quiet));
+        CHECK(b.running());
+        slowest = std::max(slowest, timed("Detener un DAC que no responde", 500, [&] { b.usb->stop(); b.usb->stop(); }));
+    }
+    // Y si nadie lo detiene, se rinde sola, con su motivo y sin girar en vacío mientras tanto.
+    {
+        UsbBench b(song);
+        fakeUsb.silentAt = 100;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
+        const int calls = fakeUsb.calls;
+        const auto from = std::chrono::steady_clock::now();
+        const auto limit = from + std::chrono::seconds(5);
+        while (b.running() && std::chrono::steady_clock::now() < limit) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        CHECK(!b.running() && s > 1 && has(b.stats(), "dejó de responder") && has(b.stats(), "\"stage\":\"stalled\""));
+        CHECK(fakeUsb.calls - calls < 400);
+        timed("Detener después", 500, [&] { b.usb->stop(); });
+    }
+    // El kernel se queda con las transferencias aun canceladas: su memoria sigue viva, y si aparecen en la reproducción siguiente no estorban.
+    {
+        UsbBench b(song);
+        fakeUsb.silentAt = 100;
+        fakeUsb.keeps = true;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
+        slowest = std::max(slowest, timed("Detener sin que vuelvan", 700, [&] { b.usb->stop(); }));
+        CHECK(fakeUsb.kept.size() == 8);
+        b.load(song);
+        fakeUsb.revive();
+        fakeUsb.sent.clear();
+        CHECK(b.start());
+        CHECK(until([&] { return !b.running(); }));
+        CHECK(fakeUsb.sent.size() >= 48000 * 4 * 4 && !has(b.stats(), "\"error\""));
+        const auto ref = refSignal(48000 * 4, 2, 16, 48000);
+        size_t bad = 0;
+        for (size_t i = 0; i < ref.size() && 2 * i + 1 < fakeUsb.sent.size(); ++i) bad += (int16_t)(fakeUsb.sent[2 * i] | fakeUsb.sent[2 * i + 1] << 8) != ref[i];
+        CHECK(bad == 0);
+        // Y si se cierra la conexión con ellas todavía fuera, nadie toca memoria liberada.
+        b.load(song);
+        fakeUsb.submits = 0; fakeUsb.silentAt = 20; fakeUsb.keeps = true;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
+        b.usb.reset();
+        usbdevfs_urb* late = nullptr;
+        fakeUsb.revive();
+        while (ioctl(b.fd, USBDEVFS_REAPURBNDELAY, &late) == 0) CHECK(late != nullptr);
+    }
+    // Detener recién arrancada, muchas veces: la interfaz queda siempre en reposo y no se pierde ninguna transferencia.
+    {
+        UsbBench b(song);
+        for (int i = 0; i < 20; ++i) {
+            CHECK(b.start());
+            if (i % 2) std::this_thread::sleep_for(std::chrono::microseconds(i * 50));
+            b.usb->stop();
+            CHECK(fakeUsb.alt == 0 && fakeUsb.flying.empty());
+        }
+        const int rests = fakeUsb.rests;
+        b.usb->stop();
+        CHECK(fakeUsb.rests == rests);   // ya estaba en reposo: no se le pide otra vez
+    }
+    // Detener mientras el DAC tarda en contestar cada orden del arranque: no espera a que se las pida todas.
+    {
+        UsbBench b(song);
+        fakeUsb.slowMs = 300;
+        bool ok = true;
+        std::thread t([&] { ok = b.start(); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        b.e.hurryUp();   // lo que hace nativeStop antes de pedir el candado
+        slowest = std::max(slowest, timed("Detener durante el arranque", 500, [&] { t.join(); }));
+        CHECK(!ok && !b.error.empty());
+        b.usb->stop();
+    }
+    printf("  Salida USB que falla: desconectado, mudo o arrancando, se detiene en %.0f ms como mucho y dice por qué; la memoria en curso no se libera\n", slowest);
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4111,6 +4311,7 @@ int main() {
     testUsbForcedAlt();
     testUsbChains();
     testUsbReducedWithVolume();
+    testUsbEndings();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

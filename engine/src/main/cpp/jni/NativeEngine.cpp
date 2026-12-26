@@ -243,7 +243,13 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbStart(JN
     std::lock_guard<std::mutex> g(x->lock);
     if (!x->usb) return S(env, err("No hay un DAC USB conectado"));
     std::string e;
-    if (!x->usb->start(&x->engine, altOverride, e)) return S(env, err(e));
+    if (!x->usb->start(&x->engine, altOverride, e)) {
+        Json j;
+        j.begin().str("error", e);
+        if (x->engine.leaving()) j.str("reason", "stopped");   // no es un fallo: se pidió detener mientras abría
+        j.end();
+        return S(env, j.text());
+    }
     return S(env, x->usb->statsJson());
 }
 

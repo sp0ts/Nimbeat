@@ -57,6 +57,7 @@ class NativeEngine : AutoCloseable {
     /** Informe del DAC, con "connection": el número de esta conexión. */
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
+    /** Abre la salida. "error" con "reason":"stopped": se llamó a [stop] mientras abría, no es un fallo del DAC (D-293). */
     fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
     /** Reloj del DAC a mano (avanzado). sourceId < 0: automático. Devuelve el informe del DAC actualizado. */
     fun usbSetClock(sourceId: Int): String = nativeUsbSetClock(handle, sourceId)

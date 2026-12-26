@@ -230,7 +230,7 @@ void Engine::stop() {
     running_ = false;
     hurry_ = true;
     if (thread_.joinable()) thread_.join();
-    hurry_ = false;
+    hurry_ = leaving_ = false;
     std::lock_guard<std::mutex> g(mu_);
     cmd_ = {};   // la orden que no alcanzó a cumplirse
     goal_ = {};

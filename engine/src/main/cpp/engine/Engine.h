@@ -47,7 +47,8 @@ public:
     void stop();
     // Alguien espera al motor (detener, otra canción): si está insistiendo con una lectura que falla, que lo deje (D-289).
     // Lo borra stop(). hurry() es esa señal, para abrir con ella los decodificadores que se le entregan.
-    void hurryUp() { hurry_ = true; }
+    void hurryUp() { leaving_ = true; hurry_ = true; }
+    bool leaving() const { return leaving_.load(); }   // también para la salida que se está abriendo
     const std::atomic<bool>* hurry() const { return &hurry_; }
 
     // Pista siguiente, ya abierta. JSON con su formato y "gapless" (si se encadenará sin pausa).
@@ -194,6 +195,7 @@ private:
     std::thread thread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> hurry_{false};       // también con una orden en cmd_ esperando al decodificador
+    std::atomic<bool> leaving_{false};     // hurry_ por hurryUp(), no por una orden
     mutable std::atomic<int> endState_{kProducing};
     std::atomic<int> decoderTrack_{0};
     std::atomic<bool> flushPending_{false};
