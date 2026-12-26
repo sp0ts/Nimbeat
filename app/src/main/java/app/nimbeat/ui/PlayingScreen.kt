@@ -470,7 +470,7 @@ internal fun soundTone(level: Player.Level, stages: List<Player.Stage>): SoundTo
     level == Player.Level.RESAMPLED || level == Player.Level.RATE_MISMATCH || level == Player.Level.CLOCK_INVALID ||
         stages.any { it.title == "Bluetooth" } -> SoundTone.BAD
     level == Player.Level.PROCESSED || level == Player.Level.DIGITAL_VOLUME || level == Player.Level.RESAMPLED_NIMBEAT ||
-        level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> SoundTone.WARN
+        level == Player.Level.REDUCED_BITS || level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> SoundTone.WARN
     else -> SoundTone.OK
 }
 
@@ -538,7 +538,7 @@ private fun changedStages(player: Player, path: Player.Path): Set<Int> {
         val changed = when (s.title) {
             // Con la ruta bit-perfect solo queda el DSD intacto: las etapas dicen que no se aplicaron.
             in PROCESSING_STAGES -> s.applied && level != Player.Level.PATH_BIT_PERFECT
-            "Motor" -> level == Player.Level.RESAMPLED_NIMBEAT || level == Player.Level.DSD_TO_PCM
+            "Motor" -> level == Player.Level.RESAMPLED_NIMBEAT || level == Player.Level.DSD_TO_PCM || level == Player.Level.REDUCED_BITS
             "Volumen" -> level == Player.Level.DIGITAL_VOLUME ||
                 player.volumeControl == Player.VolumeControl.SOFTWARE && player.exclusiveVolume < 1f && level != Player.Level.PATH_BIT_PERFECT ||
                 android in 0 until i && !player.directNow

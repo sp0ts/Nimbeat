@@ -778,7 +778,7 @@ private fun PathLine(path: SetupPath) {
 private fun DacOptions(player: Player, dac: Player.LocalOutput) {
     val live = dac.key == player.deviceKey
     var stored by remember(dac.key, live) { mutableStateOf(player.profileOf(dac.key)) }
-    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume) else stored
+    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume, player.reduceBits) else stored
     fun save(n: Player.Profile) { stored = n; player.editProfile(dac.key, n) }
     val enabled = !live || !player.busy
     Label(str(R.string.setup_usb_mode))

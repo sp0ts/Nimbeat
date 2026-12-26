@@ -1271,6 +1271,7 @@
     <string name="level_resampled">Android resamples</string>
     <string name="level_digital_volume">Digital volume with dither</string>
     <string name="level_resampled_nimbeat">Resampled by Nimbeat</string>
+    <string name="level_reduced_bits">Fewer bits, with dither</string>
     <string name="level_dsd_to_pcm">DSD converted to PCM</string>
     <string name="level_rate_mismatch">The DAC runs at a different rate</string>
     <string name="level_clock_invalid">The DAC clock didn\'t lock</string>
@@ -1558,7 +1559,7 @@
     <string name="pl_stalled">Audio is stuck: Android isn\'t delivering sound to the DAC. Unplug and replug the cable.</string>
     <string name="pl_dot_lossless">\u0020· lossless</string>
     <string name="pl_dsd_reader">Nimbeat DSD reader</string>
-    <string name="pl_float_decode">\u0020(decodes in float; delivered in 32 bit without clipping)</string>
+    <string name="pl_float_decode">\u0020(decodes in float, without clipping)</string>
     <string name="pl_mono_dup">\u0020· mono duplicated to stereo</string>
     <string name="pl_dop_intact">If the DAC shows DSD, the DoP arrived intact.</string>
     <string name="pl_dsd_to_pcm">DSD is converted to PCM.</string>
@@ -1632,6 +1633,15 @@
     <string name="pl_dac_confirmed">\u0020· the DAC confirmed %1$s</string>
     <string name="pl_dac_silent">\u0020· the DAC doesn\'t report its rate (that isn\'t a fault)</string>
     <string name="pl_dac_no_rate">The DAC doesn\'t advertise %1$s: Nimbeat resamples with soxr at very high quality.</string>
+    <string name="pl_dac_no_pcm">The DAC doesn\'t offer any stereo PCM output. Try Shared.</string>
+    <string name="pl_dac_offer">%1$d bits up to %2$s</string>
+    <string name="pl_dac_no_bits">This song needs %1$d bits at %2$s and your DAC tops out at %3$d there (it offers %4$s). Bits aren\'t removed without your permission, so it won\'t play. You can turn on \"%5$s\" on the DAC page, or use Shared.</string>
+    <string name="pl_with_dither">\u0020· with dither</string>
+    <string name="pl_bits_dither">\u0020· %1$d bit with dither</string>
+    <string name="pl_float_wire">PCM %1$d bit / %2$s · rounded with dither from the float decoder</string>
+    <string name="pl_reduced_wire">Reduced from %1$d to %2$d bit with dither / %3$s</string>
+    <string name="pl_float_note">This song decodes in float and has no bits of its own: Nimbeat rounds it to the %1$d the DAC receives, with dither.</string>
+    <string name="pl_reduced_note">The DAC doesn\'t offer %1$d bits at %2$s: Nimbeat reduces the song to %3$d with dither, because the DAC setting allows it.</string>
     <string name="pl_mixer_x">Mixer %1$s</string>
     <string name="pl_android_vol_low">Android at %1$d%%: for the best quality, raise it to 100%% and control the volume on the DAC.</string>
     <string name="pl_usb_via_android">USB DAC through Android · AAudio %1$s %2$s</string>
@@ -1968,6 +1978,9 @@
     <string name="dac_dsd_auto_note">Native if the DAC supports it; if not, DoP</string>
     <string name="dac_dsd_dop_note">DoP lets you verify bit-perfect</string>
     <string name="dac_dsd_native_note">DSD goes as is, if the DAC accepts it</string>
+    <string name="dac_reduce_bits">Reduce bits if the DAC falls short</string>
+    <string name="dac_reduce_bits_note">Off, a lossless song with more bits than the DAC takes won\'t play in exclusive</string>
+    <string name="dac_reduce_bits_body">Some DACs take fewer bits than the song has; for example, 16 for a 24-bit one.\n\nOff: in exclusive mode that song won\'t play and Nimbeat says what the DAC offers. That way it never changes without you knowing.\n\nOn: Nimbeat reduces it to the DAC\'s bits with dither, a tiny noise that avoids distortion, and the signal path says so.\n\nMP3, AAC, Opus and Vorbis have no bits of their own and always play. Untouched DSD isn\'t affected. Saved only for this DAC.</string>
 
     <!-- Paso 10: Sources y Tidal (D-274) -->
     <string name="sources_update_all">Update all sources</string>

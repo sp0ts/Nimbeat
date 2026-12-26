@@ -117,6 +117,7 @@ class Player(private val context: Context) {
         RESAMPLED(R.string.level_resampled, Tone.WARN),
         DIGITAL_VOLUME(R.string.level_digital_volume, Tone.GOOD),
         RESAMPLED_NIMBEAT(R.string.level_resampled_nimbeat, Tone.NEUTRAL),
+        REDUCED_BITS(R.string.level_reduced_bits, Tone.NEUTRAL),
         DSD_TO_PCM(R.string.level_dsd_to_pcm, Tone.NEUTRAL),
         RATE_MISMATCH(R.string.level_rate_mismatch, Tone.WARN),
         CLOCK_INVALID(R.string.level_clock_invalid, Tone.WARN),
@@ -147,8 +148,11 @@ class Player(private val context: Context) {
     /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
     data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
 
-    /** Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. */
-    data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float)
+    /**
+     * Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. [reduceBits]: en
+     * exclusivo, una canción sin pérdida con más bits de los que ofrece el DAC se reduce con dither en vez de no sonar (D-292).
+     */
+    data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float, val reduceBits: Boolean)
 
     enum class Tone { GOOD, WARN, NEUTRAL }
 
@@ -204,6 +208,9 @@ class Player(private val context: Context) {
     ) {
         enum class Conversion { NONE, RESAMPLE, DSD_TO_PCM }
 
+        /** El formato del DAC tiene menos bits que las muestras de la canción: se redondean ahí, con dither (D-292). */
+        val reduced: Boolean get() = "bits" in processing
+
         companion object {
             fun of(j: JSONObject): Signal = Signal(
                 when (j.optString("conversion")) { "resample" -> Conversion.RESAMPLE; "dsd" -> Conversion.DSD_TO_PCM; else -> Conversion.NONE },
@@ -229,6 +236,7 @@ class Player(private val context: Context) {
     var output by mutableStateOf(Output.AUTO); private set
     var dsdPref by mutableStateOf(DsdPref.AUTO)
     var volumeMode by mutableStateOf(VolumeMode.AUTO); private set
+    var reduceBits by mutableStateOf(false); private set
     var volumeControl by mutableStateOf(VolumeControl.NONE); private set
     /** Posición de la barra en exclusivo, 0..1 (1 = 0 dB). */
     var exclusiveVolume by mutableStateOf(1f); private set
@@ -572,11 +580,12 @@ class Player(private val context: Context) {
         runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO),
         runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO),
         prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f),
+        reduceBits = false,   // es un permiso para ese DAC: uno nuevo no lo hereda (D-292)
     )
 
     /** Los ajustes guardados de [key] (o, si es nuevo, los del último DAC). El teléfono siempre va en Automático. */
     fun profileOf(key: String): Profile =
-        if (key == deviceKey) Profile(output, volumeMode, dsdPref, exclusiveVolume) else stored(key)
+        if (key == deviceKey) Profile(output, volumeMode, dsdPref, exclusiveVolume, reduceBits) else stored(key)
 
     private fun stored(key: String): Profile {
         val p = prefs.getString("profile:$key", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o ->
@@ -585,6 +594,7 @@ class Player(private val context: Context) {
                 runCatching { VolumeMode.valueOf(o.getString("volumeMode")) }.getOrDefault(VolumeMode.AUTO),
                 runCatching { DsdPref.valueOf(o.getString("dsdPref")) }.getOrDefault(DsdPref.AUTO),
                 o.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
+                o.optBoolean("reduceBits"),
             )
         } ?: template()
         return if (key == PHONE) p.copy(output = Output.AUTO) else p
@@ -595,16 +605,18 @@ class Player(private val context: Context) {
         volumeMode = p.volumeMode
         dsdPref = p.dsdPref
         exclusiveVolume = p.volume
+        reduceBits = p.reduceBits
     }
 
     private fun writeProfile(key: String, p: Profile) {
         val o = JSONObject().put("output", p.output.name).put("volumeMode", p.volumeMode.name).put("dsdPref", p.dsdPref.name).put("volume", p.volume.toDouble())
+            .put("reduceBits", p.reduceBits)
         prefs.edit().putString("profile:$key", o.toString()).apply()
     }
 
     /** Guarda los ajustes del dispositivo actual (y, si es un DAC, los deja como punto de partida para un DAC nuevo). */
     private fun saveProfile() {
-        val p = Profile(output, volumeMode, dsdPref, exclusiveVolume)
+        val p = Profile(output, volumeMode, dsdPref, exclusiveVolume, reduceBits)
         writeProfile(deviceKey, p)
         if (deviceKey != PHONE) prefs.edit().putString("output", p.output.name).putString("volumeMode", p.volumeMode.name)
             .putString("dsdPref", p.dsdPref.name).putFloat("exclusiveVolume", p.volume).apply()
@@ -613,7 +625,7 @@ class Player(private val context: Context) {
     /** Cambia los ajustes de un DAC que no está conectado (se aplican al conectarlo). */
     fun editProfile(key: String, p: Profile) {
         if (key == deviceKey) {
-            selectOutput(p.output); selectVolumeMode(p.volumeMode); setDsdPreference(p.dsdPref)
+            selectOutput(p.output); selectVolumeMode(p.volumeMode); setDsdPreference(p.dsdPref); changeReduceBits(p.reduceBits)
             return
         }
         writeProfile(key, p)
@@ -1237,6 +1249,12 @@ class Player(private val context: Context) {
         saveProfile()
     }
 
+    /** Permiso para quitarle bits, con dither, a lo que el DAC no puede recibir entero (D-292). Vale desde la próxima vez que se abra la salida. */
+    fun changeReduceBits(on: Boolean) {
+        reduceBits = on
+        saveProfile()
+    }
+
     private fun clockKey(report: JSONObject) = "clock:" + report.optString("id")
 
     /**
@@ -1635,19 +1653,6 @@ class Player(private val context: Context) {
         return null
     }
 
-    /** Frecuencias PCM que anuncia el DAC por USB (vacío = no se sabe: se le envía la del archivo). */
-    private fun dacRates(): IntArray {
-        val alts = usbReport?.optJSONArray("alts") ?: return IntArray(0)
-        val set = sortedSetOf<Int>()
-        for (k in 0 until alts.length()) {
-            val a = alts.getJSONObject(k)
-            if (!a.optBoolean("pcm")) continue
-            val r = a.optJSONArray("rates") ?: continue
-            for (j in 0 until r.length()) set += r.getInt(j)
-        }
-        return set.toIntArray()
-    }
-
     private suspend fun startExclusive(src: Source): Boolean {
         attachDac()?.let { fail(it); return false }
         val nativeDsd = when (dsdPref) {
@@ -1667,7 +1672,9 @@ class Player(private val context: Context) {
             else -> null
         }
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
-        val w = prepare(mode, dacRates(), dsdToPcm = dsdPcmReason != null) ?: return false
+        // El motor elige frecuencia y bits juntos entre lo que ofrece el DAC (D-292).
+        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepareUsb(mode, dsdPcmReason != null, reduceBits)) }
+        if (w.has("error")) { fail(refusal(w) ?: w.getString("error")); return false }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
             engine.stop()
@@ -1811,6 +1818,17 @@ class Player(private val context: Context) {
     private fun fail(text: String) {
         message = text
         add("Error", text)
+    }
+
+    /** Por qué el DAC no puede recibir la canción (D-292), con lo que sí ofrece y qué se puede hacer. null: el error es otro. */
+    private fun refusal(w: JSONObject): String? = when (w.optString("reason")) {
+        "noPcm" -> str(R.string.pl_dac_no_pcm)
+        "bits" -> {
+            val offers = w.getJSONArray("offers").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+                .joinToString(", ") { str(R.string.pl_dac_offer, it.getInt("bits"), khz(it.getInt("maxRate"))) }
+            str(R.string.pl_dac_no_bits, w.getInt("needBits"), khz(w.getInt("rate")), w.getInt("hereBits"), offers, str(R.string.dac_reduce_bits))
+        }
+        else -> null
     }
 
     private fun usbError(e: String) = when {
@@ -2184,8 +2202,9 @@ class Player(private val context: Context) {
     private fun buildPath(src: Source): Path? {
         val w = lastWire ?: return null
         val stages = mutableListOf<Stage>()
+        // Un MP3, AAC, Opus o Vorbis no tiene bits propios: los de `bits` son los del decodificador.
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
-            "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy_kbps, src.bitrate / 1000)))
+            (if (src.floatSource && !src.lossless) "" else "${src.bits} bit / ") + khz(src.sampleRate) + (if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy_kbps, src.bitrate / 1000)))
         if (analysisFor != index) loadAnalysis(index)
         analysis?.takeIf { it.mqa >= 2 }?.let { stages += Stage("MQA", analysisText(it)) }
         stages += Stage("Decodificador", when {
@@ -2194,15 +2213,18 @@ class Player(private val context: Context) {
                 (if (src.channels == 1) str(R.string.pl_mono_dup) else "")
         })
         val wRate = w.getInt("sampleRate")
-        val wBits = w.getInt("validBits")
+        val wBits = signal?.sentBits?.takeIf { it > 0 } ?: w.getInt("validBits")   // los de esta canción: puede ir encadenada a otra
+        val dithered = signal?.reduced == true
         val conversion = signal?.conversionText.orEmpty()
         val resampled = signal?.conversion == Signal.Conversion.RESAMPLE
         val dsdPcm = signal?.conversion == Signal.Conversion.DSD_TO_PCM
         stages += Stage("Motor", when {
             w.optBoolean("dop") -> str(R.string.pl_dop_wire, khz(wRate))
             w.optBoolean("nativeDsd") -> str(R.string.pl_native_dsd_wire, khz(wRate))
-            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion"
-            resampled -> str(R.string.pl_resample_wire, khz(src.sampleRate), khz(wRate), conversion)
+            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion" + (if (dithered) str(R.string.pl_with_dither) else "")
+            resampled -> str(R.string.pl_resample_wire, khz(src.sampleRate), khz(wRate), conversion) + (if (dithered) str(R.string.pl_bits_dither, wBits) else "")
+            dithered && src.floatSource -> str(R.string.pl_float_wire, wBits, khz(wRate))
+            dithered -> str(R.string.pl_reduced_wire, src.bits, wBits, khz(wRate))
             else -> str(R.string.pl_pcm_wire, wBits, khz(wRate)) +
                 (if (!src.floatSource && src.bits < wBits) str(R.string.pl_padded, src.bits, wBits) else "")
         })
@@ -2210,6 +2232,8 @@ class Player(private val context: Context) {
         stages += processingStages(src, pcmWire)
         val processed = pcmWire && (dsp.active || gainOf(src) != 0.0)
         val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
+        // Lo procesado se redondea a 24 bits de todos modos: ahí solo cuenta como reducción quedar por debajo.
+        val reduced = dithered && (wBits < 24 || !processed && !digitalVolume)
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
                 (if (digitalVolume) str(R.string.pl_tpdf, usbStatsBits()) else ""))
@@ -2229,6 +2253,7 @@ class Player(private val context: Context) {
                 usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
                 dsdPcm -> Level.DSD_TO_PCM
                 resampled -> Level.RESAMPLED_NIMBEAT
+                reduced -> Level.REDUCED_BITS
                 digitalVolume -> Level.DIGITAL_VOLUME
                 else -> Level.PATH_BIT_PERFECT
             }
@@ -2236,6 +2261,7 @@ class Player(private val context: Context) {
                 Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) str(R.string.pl_dop_intact) else null
                 Level.DSD_TO_PCM -> dsdPcmReason ?: str(R.string.pl_dsd_to_pcm)
                 Level.RESAMPLED_NIMBEAT -> str(R.string.pl_dac_no_rate, khz(src.sampleRate))
+                Level.REDUCED_BITS -> if (src.floatSource) str(R.string.pl_float_note, wBits) else str(R.string.pl_reduced_note, src.bits, khz(wRate), wBits)
                 Level.DIGITAL_VOLUME -> str(R.string.pl_at_100)
                 Level.CLOCK_INVALID -> str(R.string.pl_clock_bad) +
                     str(R.string.pl_clock_bad2)

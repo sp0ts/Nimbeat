@@ -138,6 +138,95 @@ class PlayerSignalTest {
         until("la pista 3, remuestreada") { player.index == 2 && player.path!!.level == Player.Level.RESAMPLED_NIMBEAT }
     }
 
+    private fun bits(source: Int, sent: Int, processing: String = "") =
+        """"sourceRate":96000,"sourceBits":$source,"sentRate":96000,"sentBits":$sent,"conversion":"none","conversionText":"","gainDb":0,"processing":[$processing]"""
+    private val mp3 = """{"codec":"MP3","kind":"PCM","sampleRate":44100,"channels":2,"bits":32,"seconds":200.0,"lossless":false,"floatSource":true,"bitrate":320000"""
+    private fun engineStage() = player.path!!.stages.single { it.title == "Motor" }.detail
+
+    /** D-292: lo que pierde bits lo dice, y nunca es bit-perfect; lo que solo se rellena con ceros lo sigue siendo. */
+    @Test fun fewerBitsAreNeverBitPerfect() {
+        Bench.wire = ""","signal":{${bits(24, 16, "\"bits\"")}}"""
+        Bench.usb = """{"confirmedRate":96000,"bits":16,"mode":"PCM"}"""
+        play()
+        assertEquals(Player.Level.REDUCED_BITS, player.path!!.level)
+        assertEquals("Reducido de 24 a 16 bit con dither / 96 kHz", engineStage())
+        assertEquals(context.getString(R.string.pl_reduced_note, 24, "96 kHz", 16), player.path!!.note)
+        // Con la siguiente encadenada en el mismo cable, la etiqueta es de la que se oye (D-291).
+        Bench.track = 1; Bench.next = 2
+        Bench.engine = ""","heard":{"trackId":1,${bits(16, 16)}}"""
+        until("la de 16, intacta") { player.index == 1 && player.path!!.level == Player.Level.PATH_BIT_PERFECT }
+        Bench.engine = ""","heard":{"trackId":1,${bits(16, 24)}}"""   // 16 dentro de 24: relleno con ceros
+        until("el relleno") { "PCM 24 bit" in engineStage() }
+        assertEquals(Player.Level.PATH_BIT_PERFECT, player.path!!.level)
+        // El ecualizador no tapa que faltan bits.
+        Bench.engine = ""","heard":{"trackId":1,${bits(24, 16, "\"bits\"")}}"""
+        player.updateDsp(player.dsp.copy(crossfeed = 2))
+        until("reducida y procesada") { player.path!!.level == Player.Level.REDUCED_BITS }
+    }
+
+    /** Un MP3 se redondea a los bits del DAC: se dice, sin inventarle bits al archivo. */
+    @Test fun lossySongsAreRoundedAndSayIt() {
+        Bench.source = mp3
+        Bench.wire = ""","signal":{${bits(32, 24, "\"bits\"")}}"""
+        play()
+        assertEquals(Player.Level.REDUCED_BITS, player.path!!.level)
+        assertEquals(context.getString(R.string.pl_float_note, 24), player.path!!.note)
+        assertEquals("PCM 24 bit / 96 kHz · redondeado con dither desde el decodificador en float", engineStage())
+        assertTrue(player.path!!.stages.first().detail, player.path!!.stages.first().detail.startsWith("MP3 · 44.1 kHz") || player.path!!.stages.first().detail.startsWith("MP3 · 44,1 kHz"))
+        // Procesado, todo se redondea a 24 bits igual: manda el procesado.
+        player.updateDsp(player.dsp.copy(crossfeed = 2))
+        assertEquals(Player.Level.PROCESSED, player.path!!.level)
+        player.updateDsp(player.dsp.copy(crossfeed = 0))
+        // En un DAC de 32 bits no se redondea nada.
+        Bench.engine = ""","heard":{"trackId":0,${bits(32, 32)}}"""
+        until("a 32") { player.path!!.level == Player.Level.PATH_BIT_PERFECT }
+    }
+
+    /** Lo convertido dice también con cuántos bits sale. */
+    @Test fun aConversionSaysItsBits() {
+        Bench.wire = ""","signal":{${resampled.replace("[\"conversion\"]", "[\"conversion\",\"bits\"]").replace("\"sentBits\":24", "\"sentBits\":16")}}"""
+        play()
+        assertEquals(Player.Level.RESAMPLED_NIMBEAT, player.path!!.level)
+        assertTrue(engineStage(), engineStage().endsWith("· 16 bit con dither"))
+    }
+
+    /** Sin permiso no suena y el aviso dice qué ofrece el DAC y qué hacer. Con permiso, suena. Es de ese DAC. */
+    @Test fun aSongTheDacCannotTakeWaitsForPermission() {
+        Bench.refusal = """{"error":"no","reason":"bits","rate":96000,"needBits":24,"hereBits":16,"offers":[{"bits":16,"maxRate":96000},{"bits":24,"maxRate":48000}]}"""
+        player = Player(context)
+        player.setQueue(tracks)
+        until("el aviso") { player.message != null }
+        polls()
+        assertEquals("Esta canción necesita 24 bits a 96 kHz y ahí tu DAC llega a 16 (ofrece 16 bits hasta 96 kHz, 24 bits hasta 48 kHz). " +
+            "No se le quitan bits sin tu permiso, así que no suena. Puedes encender «Reducir bits si el DAC no llega» en la página del DAC, o usar Compartido.", player.message)
+        assertTrue(!player.playing && Bench.sounds.isEmpty() && "usbStart" !in Bench.calls)
+        assertTrue("prepareUsb reduceBits=false" in Bench.calls)
+        assertEquals(false, player.reduceBits)
+        player.changeReduceBits(true)
+        player.playIndex(0)
+        until("música") { Bench.sounding }
+        assertTrue("prepareUsb reduceBits=true" in Bench.calls)
+        // Se guarda para ese DAC: otro no lo hereda, y volver a abrir la app lo conserva.
+        assertEquals(false, player.profileOf("usb:2972:0002").reduceBits)
+        assertEquals(true, Player(context).run { cancelBackgroundWorkForTest(); reduceBits })
+        player.editProfile("usb:2972:0002", player.profileOf("usb:2972:0002").copy(reduceBits = true))
+        assertEquals(true, player.profileOf("usb:2972:0002").reduceBits)
+        // Otro ajuste no lo pisa.
+        player.selectVolumeMode(Player.VolumeMode.SOFTWARE)
+        assertEquals(true, player.profileOf("usb:2972:0001").reduceBits)
+    }
+
+    /** Un DAC sin salida estéreo PCM, y un error que no es de formato. */
+    @Test fun otherReasonsKeepTheirText() {
+        Bench.refusal = """{"error":"no","reason":"noPcm","rate":96000,"needBits":24,"hereBits":0,"offers":[]}"""
+        player = Player(context)
+        player.setQueue(tracks)
+        until("el aviso") { player.message == context.getString(R.string.pl_dac_no_pcm) }
+        Bench.refusal = """{"error":"otra cosa"}"""
+        player.playIndex(0)
+        until("el error") { player.message == "otra cosa" }
+    }
+
     /** Un DAC que no dice su frecuencia no es un fallo; uno que dice otra, sí. */
     @Test fun anUnconfirmedRateIsNotAFault() {
         Bench.wire = ""","signal":{$intact}"""

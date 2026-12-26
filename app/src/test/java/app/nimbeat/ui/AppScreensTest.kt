@@ -1183,7 +1183,7 @@ class AppScreensTest {
         // Lo que se ve al llegar, cuando el título de la entrada no es el de la fila.
         val lands = mapOf(
             "Modo de salida" to "Ajustes de FiiO Q11", "Volumen" to "Ajustes de FiiO Q11", "DSD nativo o DoP" to "Ajustes de FiiO Q11",
-            "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
+            "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Reducir bits si el DAC no llega" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
             "Chromecast y DLNA" to "Buscar de nuevo", "AutoEQ" to "Busca tus audífonos en AutoEQ",
             "Artistas del álbum o de cada canción" to "Artistas según", "Biblioteca al abrir Nimbeat" to "Al abrir Nimbeat",
             "MQA" to "Buscar MQA en segundo plano", "Imágenes de los artistas" to "Imágenes de artistas de internet",
@@ -1276,6 +1276,9 @@ class AppScreensTest {
         }
         scrollTo("Fijo (Solo el DAC): usa la perilla del DAC")
         scrollTo("Nativo"); tap("Nativo"); assertEquals(Player.DsdPref.NATIVE, player.dsdPref)
+        // Un solo interruptor para quitarle bits a lo que no cabe, apagado de entrada (D-292).
+        val reduce = "Reducir bits si el DAC no llega"
+        scrollTo(reduce); assertFalse(player.reduceBits); tap(reduce); assertTrue(player.reduceBits)
         // En uso no se olvida: lo explica y no se va.
         scrollTo("Olvidar este DAC"); tap("Olvidar este DAC")
         waitFor { idleMain(); sheets.open }
@@ -1288,6 +1291,10 @@ class AppScreensTest {
         val phone = player.output
         scrollTo("Compartido"); tap("Compartido")
         assertEquals(Player.Output.SHARED, player.profileOf(dac).output); assertEquals(phone, player.output)
+        compose.waitForIdle(); compose.onNodeWithText(reduce).assertDoesNotExist()   // solo cuenta en exclusivo
+        scrollTo("Exclusivo"); tap("Exclusivo"); scrollTo(reduce)
+        assertTrue(player.profileOf(dac).reduceBits)   // lo que se eligió para ese DAC, y se puede cambiar sin tenerlo conectado
+        tap(reduce); assertFalse(player.profileOf(dac).reduceBits); assertTrue(player.reduceBits)
         scrollTo("Olvidar este DAC"); tap("Olvidar este DAC"); tap("Olvidar")
         assertEquals(1, backs); assertFalse(player.knownDacs.containsKey(dac))
     }

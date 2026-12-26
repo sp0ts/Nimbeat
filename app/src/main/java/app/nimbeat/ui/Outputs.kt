@@ -441,7 +441,7 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
     val live = key == player.deviceKey
     val here = live && player.target == null
     var stored by remember(key, live) { mutableStateOf(player.profileOf(key)) }
-    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume) else stored
+    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume, player.reduceBits) else stored
     fun save(n: Player.Profile) { stored = n; player.editProfile(key, n) }
     val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
     val before = remember { player.message }
@@ -503,6 +503,14 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
                     Player.DsdPref.NATIVE -> R.string.dac_dsd_native_note
                 }))
                 if (locked) DacNote(str(R.string.out_change_when_stopped))
+            }
+        }
+        if (exclusive) item {
+            val locked = live && player.playing
+            GlassGroup {
+                SettingSwitch(str(R.string.dac_reduce_bits), p.reduceBits, { on -> if (live) player.changeReduceBits(on) else save(p.copy(reduceBits = on)) },
+                    note = str(if (locked) R.string.out_change_when_stopped else R.string.dac_reduce_bits_note), first = true, enabled = !locked,
+                    info = str(R.string.dac_reduce_bits_body))
             }
         }
         if (here && exclusiveNow && player.dacClocks.size > 1) item {

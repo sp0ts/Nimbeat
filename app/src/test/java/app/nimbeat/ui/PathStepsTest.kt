@@ -73,6 +73,14 @@ class PathStepsTest {
         assertEquals(listOf(4), changed(active))
     }
 
+    /** D-292: quitarle bits a la canción es un cambio del paso de proceso, en ámbar. */
+    @Test fun fewerBitsIsAChange() {
+        val path = play(Player.Level.REDUCED_BITS, onDac)
+        assertEquals(listOf(4), changed(path))
+        assertEquals(SoundTone.WARN, soundTone(Player.Level.REDUCED_BITS, onDac))
+        assertEquals("1 of 6 steps changes the sound", soundSummary(player, path))
+    }
+
     @Test fun bluetoothIsOneOutputStep() {
         val path = play(Player.Level.MIXED, file + stage("Salida") + stage("Bluetooth"), Player.VolumeControl.ANDROID, "bt:wh1000")
         assertEquals(six, titles(path))

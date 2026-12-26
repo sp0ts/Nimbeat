@@ -1271,6 +1271,7 @@
     <string name="level_resampled">Android remuestrea</string>
     <string name="level_digital_volume">Volumen digital con dither</string>
     <string name="level_resampled_nimbeat">Remuestreado por Nimbeat</string>
+    <string name="level_reduced_bits">Menos bits, con dither</string>
     <string name="level_dsd_to_pcm">DSD convertido a PCM</string>
     <string name="level_rate_mismatch">El DAC trabaja a otra frecuencia</string>
     <string name="level_clock_invalid">El reloj del DAC no quedó válido</string>
@@ -1558,7 +1559,7 @@
     <string name="pl_stalled">El audio está atascado: Android no le está entregando sonido al DAC. Desconecta y vuelve a conectar el cable.</string>
     <string name="pl_dot_lossless">\u0020· sin pérdida</string>
     <string name="pl_dsd_reader">Lector DSD de Nimbeat</string>
-    <string name="pl_float_decode">\u0020(decodifica en float; se entrega en 32 bit sin recortar)</string>
+    <string name="pl_float_decode">\u0020(decodifica en float, sin recortar)</string>
     <string name="pl_mono_dup">\u0020· mono duplicado a estéreo</string>
     <string name="pl_dop_intact">Si el DAC muestra DSD, el DoP llegó intacto.</string>
     <string name="pl_dsd_to_pcm">El DSD se convierte a PCM.</string>
@@ -1632,6 +1633,15 @@
     <string name="pl_dac_confirmed">\u0020· el DAC confirmó %1$s</string>
     <string name="pl_dac_silent">\u0020· el DAC no informa a qué frecuencia trabaja (no es un fallo)</string>
     <string name="pl_dac_no_rate">El DAC no anuncia %1$s: Nimbeat remuestrea con soxr en muy alta calidad.</string>
+    <string name="pl_dac_no_pcm">El DAC no ofrece ninguna salida PCM estéreo. Prueba con Compartido.</string>
+    <string name="pl_dac_offer">%1$d bits hasta %2$s</string>
+    <string name="pl_dac_no_bits">Esta canción necesita %1$d bits a %2$s y ahí tu DAC llega a %3$d (ofrece %4$s). No se le quitan bits sin tu permiso, así que no suena. Puedes encender «%5$s» en la página del DAC, o usar Compartido.</string>
+    <string name="pl_with_dither">\u0020· con dither</string>
+    <string name="pl_bits_dither">\u0020· %1$d bit con dither</string>
+    <string name="pl_float_wire">PCM %1$d bit / %2$s · redondeado con dither desde el decodificador en float</string>
+    <string name="pl_reduced_wire">Reducido de %1$d a %2$d bit con dither / %3$s</string>
+    <string name="pl_float_note">Esta canción se decodifica en float y no tiene bits propios: Nimbeat la redondea a los %1$d que recibe el DAC, con dither.</string>
+    <string name="pl_reduced_note">El DAC no ofrece %1$d bits a %2$s: Nimbeat reduce la canción a %3$d con dither, porque lo permite el ajuste del DAC.</string>
     <string name="pl_mixer_x">Mezclador %1$s</string>
     <string name="pl_android_vol_low">Android al %1$d %%: para la mejor calidad, súbelo al 100 %% y controla el volumen con el DAC.</string>
     <string name="pl_usb_via_android">DAC USB por Android · AAudio %1$s %2$s</string>
@@ -1968,6 +1978,9 @@
     <string name="dac_dsd_auto_note">Nativo si el DAC lo admite; si no, DoP</string>
     <string name="dac_dsd_dop_note">Con DoP puedes comprobar el bit-perfect</string>
     <string name="dac_dsd_native_note">El DSD va tal cual, si el DAC lo acepta</string>
+    <string name="dac_reduce_bits">Reducir bits si el DAC no llega</string>
+    <string name="dac_reduce_bits_note">Apagado, una canción sin pérdida con más bits de los que recibe el DAC no suena en exclusivo</string>
+    <string name="dac_reduce_bits_body">Algunos DAC reciben menos bits que los de la canción; por ejemplo, 16 en una de 24.\n\nApagado: en exclusivo esa canción no suena y Nimbeat dice qué ofrece el DAC. Así nunca se cambia sin que lo sepas.\n\nEncendido: Nimbeat la reduce a los bits del DAC con dither, un ruido mínimo que evita la distorsión, y la ruta de señal lo dice.\n\nLos MP3, AAC, Opus y Vorbis no tienen bits propios y suenan siempre. El DSD tal cual no se toca. Se guarda solo para este DAC.</string>
 
     <!-- Paso 10: Sources y Tidal (D-274) -->
     <string name="sources_update_all">Actualizar todas las fuentes</string>
