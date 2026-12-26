@@ -21,7 +21,8 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 | Reproductor y ecualizador | `PlayerStartTest.kt`, `PlayerSignalTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `DirectProbeRunnerTest.kt` |
 | Chromecast y DLNA | `RemoteTest.kt` |
 | Lectura, etiquetas y fuentes | carpeta `library/src/test` |
-| Motor | `host_tests.cpp` |
+| Tomar el DAC en exclusivo | `UsbDacTest.kt` |
+| Motor | `host_tests.cpp`, con el AAudio de mentira de `fake/aaudio/AAudio.h` |
 
 ## Compilar
 

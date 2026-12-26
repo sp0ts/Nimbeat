@@ -8,7 +8,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-119 |
+| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-128 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 67-73 |
 | Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
 | FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 33-474 |
@@ -16,40 +16,47 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 333-347 |
 | → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 421-434 |
 | → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 25-44 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 481-486 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 506-511 |
 | Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 55 |
 | → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 319-328 |
-| Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 64-96, 182-227 |
+| Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 64-97, 194-240 |
 | → cuántos bits pide cada clase de canción, y con cuántos se conforma (D-292) | `Engine.cpp` | `depthOf`, `bitsAt` | 26-30, 33-42 |
-| → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 116-131 |
+| → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 117-143 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 886-891, 894-904 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 783, 806-884 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 444-458, 786-800 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 730-781 |
-| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 241-250 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 324-342, 469-479 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 400-421 |
-| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 377-386 |
-| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 496-541 |
-| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 297-322 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 942-1004 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 928-933, 936-946 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 821, 844-926 |
+| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 79, 220 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 469-483, 824-838 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 765-819 |
+| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 254-263 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 338-356, 494-504 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 414-438 |
+| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 391-400 |
+| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 442-446 |
+| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 521-576 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 310-336 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 984-1048 |
 
 ## Salidas
 
 | Salida | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 516-588, 674-720 |
-| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 450-462, 445-448 |
-| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 464-489 |
-| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 290-349, 254-273 |
-| Volumen del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolumeDb` | 98-111 |
-| Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 11-101 |
-| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-101 |
-| Salida de Android | `AAudioOutput.cpp` | `AAudioOutput::start` | 30-78 |
+| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 590-601, 775-834 |
+| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 759-773 |
+| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 844-851, 837-842 |
+| → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 87, 125 |
+| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 516-531, 510-514 |
+| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 533-558 |
+| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 353-412, 317-336 |
+| Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolumeDb` | 136-171 |
+| → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes` | 125-175 |
+| Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 32-123 |
+| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-110 |
+| → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-75 |
+| Salida de Android | `AAudioOutput.cpp` | `AAudioOutput::start` | 33-82 |
 | Mezclador bit-perfect de Android | `AndroidMixer.kt` | `AndroidMixer.request` | 24-48 |
-| Quad DAC de LG | `DirectOutput.cpp` | `DirectOutput::start` | 12-65 |
+| Quad DAC de LG | `DirectOutput.cpp` | `DirectOutput::start` | 16-69 |
 | Funciones del sistema que usa el Quad DAC | `LegacyTrack.cpp`, `ElfSymbols.cpp` | | |
 
 ## Otras tareas
@@ -86,4 +93,6 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - Un decodificador que se queda sin audio dice por qué con `Decoder::cut` (D-289): un formato nuevo tiene que distinguir el final de un error de lectura.
 - Nadie lee un archivo con `Engine::mu_` tomado: sin red son muchos segundos, y lo piden órdenes que llegan desde el hilo principal. Lo que el hilo decodificador hace sin él (buscar el punto de un salto) no cambia nada de lo que otros ven hasta que termina, y antes de aplicarlo mira si llegó otra orden.
 - Una lectura puede tardar y repetirse: quien haga esperar al decodificador (detener, saltar, cancelar) lo dice con `Engine::hurryUp` o con la señal que recibe `openDecoder`, y ya no se repite.
-- **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. Las pruebas `testUsb…` simulan el kernel y el DAC, y revisan los bytes que salen por el cable: `playToDac` reproduce una cola en el DAC que le describas. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.
+- Una salida que muere sola tiene que decirlo en su `statsJson`: `stage`, `code` y `error` (y `died` en AAudio). El código se guarda en un atómico y el texto lo arma quien lee: el hilo de audio no toca cadenas. `finished` es solo para cuando sonó todo.
+- Un error pasajero de la salida se repite con el mismo audio y un tope; uno definitivo (el DAC ya no está) termina en el acto. No se libera una transferencia USB que el sistema todavía tiene.
+- **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. Las pruebas `testUsb…` simulan el kernel y el DAC, y revisan los bytes que salen por el cable: `playToDac` reproduce una cola en el DAC que le describas, y `UsbBench` lo hace fallar donde quieras. AAudio y la pista del Quad DAC también son de mentira (`fake/aaudio/AAudio.h` y `FakeTrack`). `NIMBEAT_HOURS=12` alarga el ensayo de muchas horas. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.
