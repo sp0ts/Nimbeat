@@ -428,6 +428,39 @@ std::string UsbAudioOutput::reportJson() {
     return j.text();
 }
 
+namespace {
+// Bits que de verdad viajan en ese alt: los que declara, sin pasar de los que caben en su muestra. 0: no los declara.
+uint32_t altBits(const usb::AltSetting& a) { return std::min<uint32_t>(a.bitResolution, a.subslot * 8u); }
+}
+
+uint32_t UsbAudioOutput::packetInterval(const usb::AltSetting& a) const {
+    return speed_ >= USB_SPEED_HIGH ? (1u << std::min<uint32_t>(std::max<uint32_t>(a.data.interval, 1) - 1, 3)) : 1;
+}
+
+uint32_t UsbAudioOutput::packetRate(const usb::AltSetting& a) const {
+    return (speed_ >= USB_SPEED_HIGH ? 8000 : 1000) / packetInterval(a);
+}
+
+// Un paquete lleva los frames nominales y tiene que quedar lugar para uno más: el DAC pide de más o de menos (feedback).
+bool UsbAudioOutput::fitsPacket(const usb::AltSetting& a, uint32_t rate) const {
+    const uint32_t frame = a.subslot * a.channels;
+    return frame > 0 && a.data.maxBytes() / frame > rate / packetRate(a);
+}
+
+std::vector<PcmFormat> UsbAudioOutput::pcmFormats(int altOverride) const {
+    std::vector<PcmFormat> out;
+    for (auto& a : dev_.alts) {
+        if (!a.hasData || a.channels != 2 || a.subslot < 2 || a.subslot > 4) continue;
+        if (altOverride >= 0 ? a.alt != altOverride : !a.isPcm() || altBits(a) == 0) continue;
+        const uint32_t bits = altBits(a) ? altBits(a) : a.subslot * 8u;
+        std::vector<uint32_t> rates = ratesFor(a);
+        if (rates.empty() && !a.ratesContinuous) rates = a.rates;   // UAC1 que solo ofrece frecuencias poco comunes
+        for (uint32_t r : rates) if (fitsPacket(a, r)) out.push_back({r, bits});
+        if (altOverride >= 0) break;   // el mismo que toma chooseAlt
+    }
+    return out;
+}
+
 const usb::AltSetting* UsbAudioOutput::chooseAlt(const WireFormat& w, int altOverride, std::string& error) const {
     const usb::AltSetting* best = nullptr;
     for (auto& a : dev_.alts) {
@@ -437,7 +470,9 @@ const usb::AltSetting* UsbAudioOutput::chooseAlt(const WireFormat& w, int altOve
         if (w.nativeDsd) {
             if (!a.isRawDsd() || a.subslot != 4) continue;
         } else {
-            if (!a.isPcm() || a.bitResolution < w.validBits) continue;
+            if (!a.isPcm() || altBits(a) < w.validBits) continue;
+            // Lo que negoció el motor, exacto: con otros bits el cable no llevaría lo que el motor cree (D-292).
+            if (w.cableBits && (altBits(a) != w.cableBits || !fitsPacket(a, w.sampleRate))) continue;
         }
         if (!rateSupported(a, w.sampleRate)) continue;
         // Preferir la resolución justa (16 bit en 16 bit) y el contenedor más chico.
@@ -486,7 +521,14 @@ bool UsbAudioOutput::start(Engine* engine, int altOverride, std::string& error) 
     if (!alt_) return false;
     if (alt_->channels != wire_.channels) { error = "El alt setting elegido tiene otro número de canales"; return false; }
     if (alt_->subslot < 2 || alt_->subslot > 4) { error = "Tamaño de muestra USB no admitido"; return false; }
-    engine->setOutputBits(std::min<uint32_t>(alt_->bitResolution ? alt_->bitResolution : alt_->subslot * 8, 24));
+    // Con un alt forzado a mano: cortar los marcadores de DoP o una palabra de DSD nativo suena como ruido a todo volumen.
+    if (wire_.nativeDsd ? alt_->subslot != 4 : wire_.dop && alt_->subslot < 3) {
+        error = "El alt setting " + std::to_string(alt_->alt) + " lleva muestras de " + std::to_string(alt_->subslot) +
+                (wire_.nativeDsd ? " bytes: el DSD nativo necesita 4" : " bytes: DoP necesita 3 o 4");
+        return false;
+    }
+    const uint32_t bits = altBits(*alt_) ? altBits(*alt_) : alt_->subslot * 8u;
+    engine->setOutputBits(std::min<uint32_t>(bits, 24), wire_.dop || wire_.nativeDsd ? 0 : bits);
 
     // Orden: interfaz en reposo → frecuencia → alt setting → (UAC1) frecuencia en el endpoint.
     setInterface(alt_->interface, 0);
@@ -508,11 +550,8 @@ bool UsbAudioOutput::start(Engine* engine, int altOverride, std::string& error) 
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
-    const bool high = speed_ >= USB_SPEED_HIGH;
-    const uint32_t unitsPerSecond = high ? 8000 : 1000;
-    const uint32_t interval = high ? (1u << std::min<uint32_t>(std::max<uint32_t>(alt_->data.interval, 1) - 1, 3)) : 1;
-    fbIntervalUnits_ = interval;
-    packetsPerSecond_ = unitsPerSecond / interval;
+    fbIntervalUnits_ = packetInterval(*alt_);
+    packetsPerSecond_ = packetRate(*alt_);
     bytesPerFrame_ = alt_->subslot * wire_.channels;
     nominalQ16_ = ((uint64_t)wire_.sampleRate << 16) / packetsPerSecond_;
     currentQ16_ = nominalQ16_;

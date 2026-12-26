@@ -32,7 +32,10 @@ public:
     int clockValid() const { return clockValid_; }   // 1 válido, 0 no válido, -1 el DAC no lo informa
 
     std::string reportJson();                         // descriptores, formatos y frecuencias admitidas
-    // altOverride < 0: elección automática.
+    // Los formatos PCM estéreo que de verdad se le pueden enviar, para OutputCaps::formats (D-292): cada alt setting con sus
+    // bits y las frecuencias que su reloj admite y que caben en sus paquetes. altOverride >= 0: solo los de ese alt.
+    std::vector<PcmFormat> pcmFormats(int altOverride = -1) const;
+    // altOverride < 0: el alt del formato que negoció el motor (WireFormat::cableBits), o el que alcance si no negoció.
     bool start(Engine* engine, int altOverride, std::string& error);
     void stop();
     std::string statsJson() const;
@@ -81,6 +84,9 @@ private:
     int readClockValid(uint8_t source);
     std::vector<uint32_t> ratesFor(const usb::AltSetting& a) const;
     bool rateSupported(const usb::AltSetting& a, uint32_t rate) const;
+    uint32_t packetInterval(const usb::AltSetting& a) const;     // en (micro)frames
+    uint32_t packetRate(const usb::AltSetting& a) const;         // paquetes por segundo
+    bool fitsPacket(const usb::AltSetting& a, uint32_t rate) const;
     const usb::AltSetting* chooseAlt(const WireFormat& w, int altOverride, std::string& error) const;
     bool setRate(const usb::AltSetting& a, uint32_t rate, std::string& error);
     uint32_t readRate(const usb::AltSetting& a);

@@ -44,6 +44,10 @@ struct WireFormat {
     uint32_t sourceRate = 0;     // frecuencia original si se remuestrea (PCM) o frecuencia de bits si es DSD → PCM
     bool resampled = false;
     bool dsdToPcm = false;
+    // Con un DAC USB (D-292): los bits del formato que recibe, elegidos junto con la frecuencia. Pueden ser más que validBits
+    // (relleno con ceros) o menos que los de la pista (se cuantiza con dither). 0: la salida no se negocia así.
+    uint32_t cableBits = 0;
+    bool refused = false;        // el DAC no ofrece un formato que sirva sin quitarle bits, y nadie lo permitió
 };
 
 // Lo más que puede pasar una muestra de 0 dBFS antes del volumen: +12 dB. La música muy fuerte en MP3 llega a 1,2–1,4, y lo
@@ -58,10 +62,17 @@ inline int32_t toWire(double v) {
     return (int32_t)s;
 }
 
-// Lo que acepta la salida elegida. Sin frecuencias = acepta cualquiera (USB directo).
+// Un formato PCM estéreo que el DAC ofrece de verdad: esos bits a esa frecuencia, juntos.
+struct PcmFormat { uint32_t rate = 0, bits = 0; };
+
+// Lo que acepta la salida elegida. Sin frecuencias = acepta cualquiera.
 struct OutputCaps {
     std::vector<uint32_t> rates;
     bool dsdToPcm = false;       // DSD convertido a PCM en vez de DoP o nativo
+    // DAC USB (D-292): `formats` es todo lo que ofrece y `rates` no cuenta.
+    bool dac = false;
+    std::vector<PcmFormat> formats;
+    bool reduceBits = false;     // se permite quitarle bits, con dither, a una pista sin pérdida que no cabe
 };
 
 }  // namespace nimbeat

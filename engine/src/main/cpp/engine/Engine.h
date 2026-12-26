@@ -24,7 +24,7 @@ size_t convertWire(const int32_t* src, size_t samples, Container c, uint8_t* dst
 
 // Formato de cable que necesita un archivo con el modo DSD dado y lo que acepta la salida
 // (canales: siempre 2, el mono se duplica). Si la salida no admite la frecuencia, el motor remuestrea (D-15);
-// con caps.dsdToPcm, el DSD se convierte a PCM (D-30).
+// con caps.dsdToPcm, el DSD se convierte a PCM (D-30). Con un DAC (caps.dac) elige frecuencia y bits juntos (D-292).
 WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps = {});
 
 // Un hilo decodifica y llena la cola; la salida consume a su ritmo y es el reloj (D-11).
@@ -77,13 +77,16 @@ public:
     // preventClip: no subir más de lo que permite el pico. Cada pista lleva la suya desde su primera muestra (D-290);
     // un cambio de ajustes entra al momento, con la misma rampa que el volumen.
     void setReplayGain(int mode, double untaggedDb, bool preventClip);
-    // Bits que realmente llegan al DAC (para el dither). Lo fija la salida al arrancar.
-    void setOutputBits(uint32_t bits) { outBits_ = bits; }
+    // Lo fija la salida al arrancar. bits: donde se redondea lo procesado, con dither. cable: los bits del formato abierto en
+    // el DAC; a una pista con más precisión se le quitan ahí, también con dither, aunque no haya nada que procesar (D-292).
+    // 0: la salida no es un DAC negociado, y lo que no se procesa pasa tal cual.
+    void setOutputBits(uint32_t bits, uint32_t cable = 0) { outBits_ = bits; cable_ = cable; }
     // Descripción de la conversión de la pista que se decodifica ("" si no hay). La de la que se oye: "heard" en statsJson.
     std::string conversion() const;
     // Qué le pasa a una pista en el cable abierto (D-291), con datos y no con textos:
     // {"dsd", "sourceRate", "sourceBits", "sentRate", "sentBits", "carrier":"pcm"|"dop"|"dsd", "conversion":"none"|"resample"|"dsd",
-    //  "conversionText", "gainDb", "processing":["conversion","replayGain","equalizer","crossfeed","balance","volume"]}.
+    //  "conversionText", "gainDb", "processing":["conversion","bits","replayGain","equalizer","crossfeed","balance","volume"]}.
+    // "bits": no caben todos en el formato del DAC y se cuantiza con dither (D-292).
     // "processing" son los motivos por los que las muestras salen distintas; vacío: salen tal cual.
     std::string signalJson(const SourceFormat& s) const;
 
@@ -104,6 +107,9 @@ public:
     std::string analysisJson(int trackId) const;   // D-140: el análisis de esa pista, o "" si todavía no hay
 
     static std::string formatJson(const SourceFormat& s);
+    // Por qué un DAC no puede recibir esta pista (wireFor dio `refused`), con datos: {"error", "reason":"bits"|"noPcm", "rate",
+    // "needBits", "hereBits": lo más que ofrece a esa frecuencia, "offers":[{"bits","maxRate"}]}.
+    static std::string refusalJson(const SourceFormat& s, const OutputCaps& caps);
 
 private:
     enum EndState : int { kProducing = 0, kEof = 1, kEnded = 2 };
@@ -117,6 +123,7 @@ private:
         uint64_t start = 0; int trackId = 0; uint64_t offset = 0; uint64_t total = 0;   // en frames de cable
         SourceFormat source;
         Samples samples = Samples::Wire;
+        uint32_t bits = 0;                       // precisión de sus muestras en la cola
         bool seek = false;                       // sigue la misma pista en otro punto: conserva su cuenta de recortes
         std::atomic<uint64_t> clips{0};          // muestras recortadas de esta pista
         std::atomic<Segment*> next{nullptr};
@@ -143,6 +150,7 @@ private:
     const Segment* segmentAt(int64_t frame) const;              // con mu_ tomado: el que contiene ese frame de la cola
     void flushRing();
     bool needsConversion(const SourceFormat& s) const;
+    uint32_t precision(const SourceFormat& s) const;    // bits que ocupan de verdad sus muestras en la cola
     bool sameConversion(const SourceFormat& s) const;   // la pista s usaría el conversor actual tal cual
     bool setupConverter(const SourceFormat& s);         // deja el conversor listo y limpio para la pista s
     bool writeOut(const std::vector<int32_t>& v);       // false si un comando interrumpió la escritura
@@ -198,7 +206,7 @@ private:
     uint8_t dopMarker_ = 0x05;
     std::vector<int32_t> scratch_;
     std::atomic<double> volTarget_{1.0};
-    std::atomic<uint32_t> outBits_{24};
+    std::atomic<uint32_t> outBits_{24}, cable_{0};
     double gain_ = 1.0, gainGoal_ = 1.0, gainInc_ = 0;
     uint32_t gainLeft_ = 0;
     uint64_t rng_ = 0x9E3779B97F4A7C15ull;

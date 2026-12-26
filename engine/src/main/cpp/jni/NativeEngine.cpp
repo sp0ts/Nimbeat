@@ -36,6 +36,19 @@ struct Handle {
 Handle* H(jlong h) { return reinterpret_cast<Handle*>(h); }
 jstring S(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_str()); }
 std::string err(const std::string& m) { Json j; j.begin().str("error", m).end(); return j.text(); }
+// Con el candado y las salidas detenidas. Un DAC que no puede con la pista responde con datos (Engine::refusalJson).
+std::string prepared(Handle* x, DsdMode mode, const OutputCaps& caps) {
+    std::string e;
+    if (!x->engine.prepare(mode, caps, e))
+        return wireFor(x->engine.source(), mode, caps).refused ? Engine::refusalJson(x->engine.source(), caps) : err(e);
+    const auto& w = x->engine.wire();
+    Json j;
+    j.begin().num("sampleRate", w.sampleRate).num("channels", w.channels).num("validBits", w.validBits)
+        .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).boolean("resampled", w.resampled)
+        .boolean("dsdToPcm", w.dsdToPcm).num("sourceRate", w.sourceRate).str("conversion", x->engine.conversion())
+        .raw("signal", x->engine.signalJson(x->engine.source())).end();
+    return j.text();
+}
 }
 
 extern "C" {
@@ -135,15 +148,23 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepare(JNI
     caps.dsdToPcm = dsdToPcm == JNI_TRUE;
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
-    std::string e;
-    if (!x->engine.prepare(static_cast<DsdMode>(dsdMode), caps, e)) return S(env, err(e));
-    const auto& w = x->engine.wire();
-    Json j;
-    j.begin().num("sampleRate", w.sampleRate).num("channels", w.channels).num("validBits", w.validBits)
-        .boolean("dop", w.dop).boolean("nativeDsd", w.nativeDsd).boolean("resampled", w.resampled)
-        .boolean("dsdToPcm", w.dsdToPcm).num("sourceRate", w.sourceRate).str("conversion", x->engine.conversion())
-        .raw("signal", x->engine.signalJson(x->engine.source())).end();
-    return S(env, j.text());
+    return S(env, prepared(x, static_cast<DsdMode>(dsdMode), caps));
+}
+
+// Para el DAC USB abierto (D-292): frecuencia y bits se eligen juntos entre los formatos que ofrece. Un alt forzado a mano
+// (altOverride >= 0) ya es un permiso para quitarle bits a lo que no quepa en él.
+JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativePrepareUsb(JNIEnv* env, jclass, jlong h, jint dsdMode,
+                                                                              jboolean dsdToPcm, jboolean reduceBits, jint altOverride) {
+    auto* x = H(h);
+    std::lock_guard<std::mutex> g(x->lock);
+    if (!x->usb) return S(env, err("No hay un DAC USB conectado"));
+    x->stopOutputs();
+    OutputCaps caps;
+    caps.dsdToPcm = dsdToPcm == JNI_TRUE;
+    caps.dac = true;
+    caps.formats = x->usb->pcmFormats(altOverride);
+    caps.reduceBits = reduceBits == JNI_TRUE || altOverride >= 0;
+    return S(env, prepared(x, static_cast<DsdMode>(dsdMode), caps));
 }
 
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetVolume(JNIEnv*, jclass, jlong h, jdouble gain) {

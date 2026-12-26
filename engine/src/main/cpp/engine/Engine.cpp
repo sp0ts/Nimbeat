@@ -18,24 +18,69 @@ constexpr int32_t kDopSilence = 0x00696900;   // el marcador lo pone pull()
 constexpr size_t kChunk = 2048;               // frames por vuelta del decodificador
 constexpr size_t kDsdPcmChunk = 4096;         // bytes por canal por vuelta en DSD → PCM
 constexpr uint32_t kConvertedBits = 24;       // resolución que se declara tras remuestrear o convertir DSD
+constexpr uint32_t kFloatBits = 24;           // precisión de un float32: con 24 bits en el DAC no se pierde nada que se oiga
+
+// Cuántos bits necesita una pista en el DAC (D-292). exact: con esos sale tal cual. enough: con esos basta y no hace falta
+// permiso. strict: por debajo de enough no se baja sin permiso, porque es sin pérdida y sale sin convertir.
+struct Depth { uint32_t exact, enough; bool strict; };
+Depth depthOf(const SourceFormat& s, bool converted) {
+    if (converted) return {kConvertedBits, kConvertedBits, false};
+    if (s.floatSource) return {32, kFloatBits, s.lossless};
+    return {s.bitsPerSample, s.lossless ? s.bitsPerSample : std::min(s.bitsPerSample, kFloatBits), s.lossless};
+}
+
+// Los bits del DAC para esa pista a esa frecuencia: los justos si los hay; si no, los más que ofrezca. 0: no se puede.
+uint32_t bitsAt(const OutputCaps& caps, uint32_t rate, const Depth& d) {
+    uint32_t exact = 0, most = 0;
+    for (const PcmFormat& f : caps.formats) {
+        if (f.rate != rate) continue;
+        most = std::max(most, f.bits);
+        if (f.bits >= d.exact && (exact == 0 || f.bits < exact)) exact = f.bits;
+    }
+    if (exact) return exact;
+    return most >= d.enough || !d.strict || caps.reduceBits ? most : 0;
+}
+
+// A qué frecuencia se convierte: si el DAC ofrece alguna con 24 bits o más, entre esas; si no, entre todas.
+uint32_t convertedRate(uint32_t rate, const OutputCaps& caps) {
+    if (!caps.dac) return pickRate(rate, caps.rates);
+    std::vector<uint32_t> good, all;
+    for (const PcmFormat& f : caps.formats) {
+        all.push_back(f.rate);
+        if (f.bits >= kConvertedBits) good.push_back(f.rate);
+    }
+    return pickRate(rate, good.empty() ? all : good);
+}
+
+// Con un DAC: los bits que recibe, a la frecuencia ya elegida.
+void negotiateBits(WireFormat& w, const SourceFormat& s, const OutputCaps& caps) {
+    const Depth d = depthOf(s, w.resampled || w.dsdToPcm);
+    w.cableBits = bitsAt(caps, w.sampleRate, d);
+    w.validBits = std::min(d.exact, w.cableBits);
+    w.refused = w.cableBits == 0;
+}
 }
 
 WireFormat wireFor(const SourceFormat& s, DsdMode mode, const OutputCaps& caps) {
     WireFormat w;
     w.channels = 2;   // el mono se duplica a los dos canales
     if (s.kind == StreamKind::Pcm) {
-        w.sampleRate = pickRate(s.sampleRate, caps.rates);
+        // Convertir la frecuencia solo si el DAC no la ofrece con ningunos bits (D-15): si la ofrece con menos, manda depthOf.
+        const bool offered = std::any_of(caps.formats.begin(), caps.formats.end(), [&](const PcmFormat& f) { return f.rate == s.sampleRate; });
+        w.sampleRate = offered ? s.sampleRate : convertedRate(s.sampleRate, caps);
         w.validBits = s.bitsPerSample;
         if (w.sampleRate != s.sampleRate) {
             w.resampled = true;
             w.sourceRate = s.sampleRate;
             w.validBits = kConvertedBits;
         }
+        if (caps.dac) negotiateBits(w, s, caps);
     } else if (caps.dsdToPcm) {
-        w.sampleRate = pickRate(pcmRateForDsd(s.sampleRate), caps.rates);
+        w.sampleRate = convertedRate(pcmRateForDsd(s.sampleRate), caps);
         w.validBits = kConvertedBits;
         w.dsdToPcm = true;
         w.sourceRate = s.sampleRate;
+        if (caps.dac) negotiateBits(w, s, caps);
     } else if (mode == DsdMode::DoP) {
         w.sampleRate = s.sampleRate / 16;   // 16 bits DSD por muestra de 24 bit
         w.validBits = 24;
@@ -65,6 +110,23 @@ std::string Engine::formatJson(const SourceFormat& s) {
     if (s.rgTrackPeak > 0) j.num("rgTrackPeak", s.rgTrackPeak);
     if (s.rgAlbumPeak > 0) j.num("rgAlbumPeak", s.rgAlbumPeak);
     j.end();
+    return j.text();
+}
+
+std::string Engine::refusalJson(const SourceFormat& s, const OutputCaps& caps) {
+    const uint32_t need = depthOf(s, false).enough;
+    uint32_t here = 0;
+    std::map<uint32_t, uint32_t> top;   // bits → la frecuencia más alta con esos bits
+    for (const PcmFormat& f : caps.formats) {
+        if (f.rate == s.sampleRate) here = std::max(here, f.bits);
+        top[f.bits] = std::max(top[f.bits], f.rate);
+    }
+    Json j;
+    j.begin().str("error", top.empty() ? "El DAC no anuncia una salida PCM estéreo" : "El DAC no ofrece " + std::to_string(need) + " bits a " +
+        std::to_string(s.sampleRate) + " Hz: llega a " + std::to_string(here)).str("reason", top.empty() ? "noPcm" : "bits")
+        .num("rate", s.sampleRate).num("needBits", need).num("hereBits", here).beginArray("offers");
+    for (auto [bits, rate] : top) j.beginItem().num("bits", bits).num("maxRate", rate).end();
+    j.endArray().end();
     return j.text();
 }
 
@@ -124,10 +186,12 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
         error = "El archivo tiene " + std::to_string(src_.channels) + " canales; por ahora Nimbeat reproduce 1 o 2.";
         return false;
     }
+    if (wireFor(src_, mode, caps).refused) { error = "El DAC no ofrece un formato para esta pista"; return false; }
     dsp_.reset();   // salida nueva: filtros limpios (el consumidor está detenido)
     dsdMode_ = mode;
     caps_ = caps;
     wire_ = wireFor(src_, mode, caps);
+    cable_ = wire_.cableBits;   // hasta que la salida confirme el suyo
     conv_.reset();
     if (!setupConverter(src_)) { error = "No se pudo preparar la conversión de " + src_.codec; return false; }
     ring_ = std::make_unique<RingBuffer<int32_t>>(nextPow2(std::max<size_t>(1 << 17, wire_.sampleRate * wire_.channels)));
@@ -177,14 +241,20 @@ void Engine::stop() {
 bool Engine::fits(const SourceFormat& s) const {
     if (s.channels == 0 || s.channels > 2) return false;
     const WireFormat w = wireFor(s, dsdMode_, caps_);
-    return w.sampleRate == wire_.sampleRate && w.dop == wire_.dop && w.nativeDsd == wire_.nativeDsd &&
-           w.dsdRate == wire_.dsdRate && w.validBits <= wire_.validBits;
+    if (w.refused || w.sampleRate != wire_.sampleRate || w.dop != wire_.dop || w.nativeDsd != wire_.nativeDsd || w.dsdRate != wire_.dsdRate) return false;
+    if (w.dop || w.nativeDsd) return w.validBits <= wire_.validBits;
+    // Lo que tendría abriendo la salida para ella sola. Sin pérdida no acepta menos que eso; a lo demás le basta con 24 bits.
+    const Depth d = depthOf(s, w.resampled || w.dsdToPcm);
+    const uint32_t own = w.cableBits ? w.cableBits : w.validBits, cable = cable_.load();
+    return std::min(d.strict ? d.exact : d.enough, own) <= (cable ? cable : wire_.validBits);
 }
 
 bool Engine::needsConversion(const SourceFormat& s) const {
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     return w.resampled || w.dsdToPcm;
 }
+
+uint32_t Engine::precision(const SourceFormat& s) const { return needsConversion(s) ? 32 : s.bitsPerSample; }
 
 bool Engine::sameConversion(const SourceFormat& s) const {
     const WireFormat w = wireFor(s, dsdMode_, caps_);
@@ -228,12 +298,14 @@ std::string Engine::signalJson(const SourceFormat& s) const {
     const WireFormat w = wireFor(s, dsdMode_, caps_);
     const bool pcm = !w.dop && !w.nativeDsd, converted = w.resampled || w.dsdToPcm;
     const double gain = replayGain(s);
+    const uint32_t cable = pcm ? cable_.load() : 0;
     Json j;
     j.begin().boolean("dsd", s.kind == StreamKind::Dsd).num("sourceRate", s.sampleRate).num("sourceBits", s.bitsPerSample)
-        .num("sentRate", wire_.sampleRate).num("sentBits", wire_.validBits).str("carrier", w.nativeDsd ? "dsd" : w.dop ? "dop" : "pcm")
+        .num("sentRate", wire_.sampleRate).num("sentBits", cable ? cable : wire_.validBits).str("carrier", w.nativeDsd ? "dsd" : w.dop ? "dop" : "pcm")
         .str("conversion", w.dsdToPcm ? "dsd" : w.resampled ? "resample" : "none").str("conversionText", describe(s))
         .num("gainDb", 20 * std::log10(gain)).beginArray("processing");
     if (converted) j.itemStr("conversion");
+    if (cable && precision(s) > cable) j.itemStr("bits");
     if (gain != 1.0) j.itemStr("replayGain");
     if (pcm) {   // el DSD tal cual no pasa por aquí
         const DspConfig c = dsp_.config();
@@ -379,6 +451,7 @@ void Engine::startSegment(uint64_t offset, uint64_t delay, bool seek) {
     s.total = wireFrames(f, f.totalFrames);
     s.source = f;
     s.samples = needsConversion(f) ? Samples::Headroom : cur_->readsFloat() ? Samples::Float : Samples::Wire;
+    s.bits = precision(f);
     s.seek = seek;
     if (last) last->next.store(&s, std::memory_order_release);
     while (segments_.size() > 16 && &segments_.front() != heard_.load(std::memory_order_acquire)) segments_.pop_front();
@@ -726,7 +799,8 @@ Engine::Segment* Engine::enter(uint64_t frame, uint64_t& end) {
     return s;
 }
 
-// Consumidor. Sin volumen, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect.
+// Consumidor. Sin volumen, sin rampa, sin DSP y sin ReplayGain no toca nada: bit-perfect. Tampoco si a la pista le sobran
+// bits en el DAC (van en cero); si le faltan, se redondea como todo lo demás, con dither (D-292).
 // Si no, pasa a doble precisión, donde la música no se recorta: ReplayGain de esa pista, DSP (ecualizador, crossfeed,
 // balance), volumen y fundido. Lo que pase de kMaxPeak tras ReplayGain es un archivo dañado: ahí se para, y cuenta como recorte. Al final se redondea una sola vez, con dither TPDF de ±1 LSB de la salida, y se cuenta lo que no cupo.
 void Engine::process(int32_t* out, size_t frames, uint64_t at) {
@@ -738,6 +812,7 @@ void Engine::process(int32_t* out, size_t frames, uint64_t at) {
     }
     const bool dsp = wire_.sampleRate > 0 && dsp_.update(wire_.sampleRate);
     const uint32_t ch = wire_.channels;
+    const uint32_t cable = cable_.load(std::memory_order_relaxed);
     const uint32_t bits = std::clamp<uint32_t>(outBits_.load(std::memory_order_relaxed), 8, 32);
     const double lsb = std::ldexp(1.0, 32 - (int)bits);
     const double maxQ = std::ldexp(1.0, (int)bits - 1) - 1, minQ = -std::ldexp(1.0, (int)bits - 1);
@@ -765,7 +840,7 @@ void Engine::process(int32_t* out, size_t frames, uint64_t at) {
         if (rgLeft_ > 0) n = std::min<size_t>(n, rgLeft_);
         int32_t* o = out + done * ch;
         done += n;
-        const bool untouched = !dsp && !fadeOut && rampIn_ == 0 && gain_ == 1.0 && gainLeft_ == 0 && rg_ == 1.0 && rgLeft_ == 0;
+        const bool untouched = !dsp && !fadeOut && rampIn_ == 0 && gain_ == 1.0 && gainLeft_ == 0 && rg_ == 1.0 && rgLeft_ == 0 && (cable == 0 || s.bits <= cable);
         if (untouched && s.samples == Samples::Wire) continue;
         double* d = dbuf_.data();
         switch (s.samples) {

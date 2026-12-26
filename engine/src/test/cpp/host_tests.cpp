@@ -1,19 +1,25 @@
 // Pruebas del motor en el PC (sin Android ni hardware): lectores DSD, DoP, DSD nativo, decodificación con FFmpeg
-// (bit a bit en los formatos sin pérdida, duración exacta en los con pérdida), mono a estéreo y descriptores USB.
+// (bit a bit en los formatos sin pérdida, duración exacta en los con pérdida), mono a estéreo, descriptores USB y los
+// bytes que recibe un DAC USB, con el kernel simulado.
 // Los archivos de prueba se generan con el programa ffmpeg del sistema.
 // Compilar: ver engine/src/test/cpp/run.sh
 #include <fcntl.h>
+#include <linux/usbdevice_fs.h>
+#include <linux/usb/ch9.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
+#include <cstdarg>
 #include <cmath>
 #include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <string>
 #include <thread>
@@ -3440,6 +3446,612 @@ static void testSeekNearTheEnd() {
     printf("  Saltos cerca del final de un FLAC íntegro: sin aviso (FFmpeg no pudo con %d de 19)\n", failed);
 }
 
+// ---------------------------------------------------------------- D-292: un DAC USB completo, con el kernel simulado
+
+// Lo que ofrece un DAC simulado: cada alt setting con sus bits, sus bytes por muestra y sus propias frecuencias.
+struct FakeAlt { int bits, subslot; std::vector<uint32_t> rates; bool raw = false; int packet = 0; int channels = 2; };
+struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true; };
+
+static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
+    const uint8_t v = m.uac2 ? 0x20 : 0;
+    std::vector<uint8_t> d = {
+        18, 1, 0x00, (uint8_t)(m.uac2 ? 0x02 : 0x01), 0xEF, 0x02, 0x01, 64, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01, 1, 2, 3, 1,
+        9, 2, 0, 0, 2, 1, 0, 0x80, 50,
+        9, 4, 0, 0, 0, 1, 1, v, 0,
+    };
+    auto add = [&](std::initializer_list<int> b) { for (int x : b) d.push_back((uint8_t)x); };
+    // UAC2: la frecuencia es del reloj. Cada alt tiene su terminal con el suyo, así puede ofrecer otras frecuencias.
+    for (size_t i = 0; m.uac2 && i < m.alts.size(); ++i) {
+        add({8, 0x24, 0x0A, 0x40 + (int)i, 0x03, 0x07, 0, 0});
+        add({17, 0x24, 0x02, 0x20 + (int)i, 0x01, 0x01, 0, 0x40 + (int)i, 2, 3, 0, 0, 0, 0, 0, 0, 0});
+    }
+    add({9, 4, 1, 0, 0, 1, 2, v, 0});
+    for (size_t i = 0; i < m.alts.size(); ++i) {
+        const FakeAlt& a = m.alts[i];
+        add({9, 4, 1, (int)i + 1, 1, 1, 2, v, 0});
+        if (m.uac2) {
+            add({16, 0x24, 1, 0x20 + (int)i, 0, 1, a.raw ? 0 : 1, 0, 0, a.raw ? 0x80 : 0, a.channels, 3, 0, 0, 0, 0});
+            add({6, 0x24, 2, 1, a.subslot, a.bits});
+        } else {
+            add({7, 0x24, 1, 1, 1, 1, 0});
+            add({8 + 3 * (int)a.rates.size(), 0x24, 2, 1, a.channels, a.subslot, a.bits, (int)a.rates.size()});
+            for (uint32_t r : a.rates) add({(int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16)});
+        }
+        const int packet = a.packet ? a.packet : m.uac2 ? 1024 : 1023;
+        add({m.uac2 ? 7 : 9, 5, 0x01, 0x09, packet & 0xFF, packet >> 8, 1});   // OUT iso adaptativo
+        if (!m.uac2) add({0, 0});
+    }
+    return d;
+}
+
+// El ejecutable define ioctl: con el descriptor del DAC simulado hace de kernel y de DAC; con los demás, nada cambia.
+static struct FakeUsb {
+    std::atomic<int> fd{-1};
+    const FakeModel* model = nullptr;
+    FakeDac clock;                          // UAC2
+    uint32_t endpointRate = 0;              // UAC1
+    int alt = 0;                            // el alt setting activo, y el que llevó la música
+    std::vector<uint8_t> sent;              // todo lo que salió por el cable, en orden
+    std::vector<std::string> trouble;       // cosas que un DAC de verdad no perdona
+    std::deque<usbdevfs_urb*> flying, done;
+    Engine* engine = nullptr;
+    std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
+
+    void plug(const FakeModel& m, int newFd) {
+        model = &m;
+        clock = {};
+        for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
+        endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear();
+        fd = newFd;
+    }
+    uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
+    // El DAC consume al instante: antes de pedir más se espera a que el motor lo tenga, o a que no quede nada por venir.
+    void wait() {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (std::chrono::steady_clock::now() < until) {
+            const std::string st = engine->statsJson();
+            if ((!more && st.find("\"eof\":true") != std::string::npos) || statNum(st, "buffered") >= statNum(st, "wireRate") / 200) return;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        trouble.push_back("el motor no entregó audio");
+    }
+    int call(unsigned long req, void* p) {
+        switch (req) {
+            case USBDEVFS_GET_SPEED: return model->uac2 ? USB_SPEED_HIGH : USB_SPEED_FULL;
+            case USBDEVFS_SETINTERFACE: {
+                const auto* s = static_cast<usbdevfs_setinterface*>(p);
+                if (s->interface != 1 || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
+                alt = (int)s->altsetting;
+                return 0;
+            }
+            case USBDEVFS_CONTROL: {
+                const auto* c = static_cast<usbdevfs_ctrltransfer*>(p);
+                auto* b = static_cast<uint8_t*>(c->data);
+                int r = -1;
+                if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
+                else if (alt > 0 && c->wIndex == 0x01 && c->wValue == 0x0100) {
+                    const auto& rates = model->alts[alt - 1].rates;
+                    if (c->bRequestType == 0x22 && c->bRequest == 0x01) {
+                        const uint32_t f = b[0] | (b[1] << 8) | (b[2] << 16);
+                        if (std::find(rates.begin(), rates.end(), f) != rates.end()) { endpointRate = f; r = 3; }
+                    } else if (c->bRequestType == 0xA2 && c->bRequest == 0x81) { for (int i = 0; i < 3; ++i) b[i] = endpointRate >> (8 * i); r = 3; }
+                }
+                if (r < 0) errno = EPIPE;
+                return r;
+            }
+            case USBDEVFS_SUBMITURB: {
+                auto* u = static_cast<usbdevfs_urb*>(p);
+                const FakeAlt& a = model->alts[alt - 1];
+                int total = 0;
+                for (int k = 0; k < u->number_of_packets; ++k) {
+                    const int n = (int)u->iso_frame_desc[k].length;
+                    if (n > (a.packet ? a.packet : 1024) || n % (a.subslot * a.channels)) trouble.push_back("paquete de " + std::to_string(n) + " bytes");
+                    total += n;
+                }
+                if (total != u->buffer_length || u->endpoint != 0x01) trouble.push_back("transferencia mal armada");
+                sent.insert(sent.end(), static_cast<uint8_t*>(u->buffer), static_cast<uint8_t*>(u->buffer) + total);
+                flying.push_back(u);
+                wait();
+                return 0;
+            }
+            case USBDEVFS_REAPURB: case USBDEVFS_REAPURBNDELAY: {
+                auto& from = done.empty() ? flying : done;
+                if (from.empty()) { errno = EAGAIN; return -1; }
+                usbdevfs_urb* u = from.front();
+                from.pop_front();
+                *static_cast<usbdevfs_urb**>(p) = u;
+                return 0;
+            }
+            case USBDEVFS_DISCARDURB: {
+                const auto it = std::find(flying.begin(), flying.end(), static_cast<usbdevfs_urb*>(p));
+                if (it == flying.end()) { errno = EINVAL; return -1; }
+                done.push_back(*it);
+                flying.erase(it);
+                return 0;
+            }
+        }
+        errno = ENOTTY;
+        return -1;
+    }
+} fakeUsb;
+
+extern "C" int ioctl(int fd, unsigned long req, ...) noexcept {
+    va_list ap;
+    va_start(ap, req);
+    void* p = va_arg(ap, void*);
+    va_end(ap);
+    return fd >= 0 && fd == fakeUsb.fd ? fakeUsb.call(req, p) : (int)syscall(SYS_ioctl, fd, req, p);
+}
+
+// Lo que salió por el cable en una reproducción completa, y lo que el motor dijo de ella.
+struct CableRun {
+    std::string error;                      // no abrió: por qué
+    int bits = 0, subslot = 0;              // del alt activo mientras sonaba
+    uint32_t rate = 0;                      // la que quedó puesta en el DAC
+    std::vector<int32_t> samples;           // justificadas a la izquierda, solo música
+    std::vector<int32_t> tail;              // lo que siguió, hasta cerrar
+    std::vector<bool> chained;              // si cada canción que sigue a la primera entró sin reabrir
+    std::vector<std::string> signals;       // Engine::signalJson de cada una
+    std::string stats;
+};
+struct CableWay { bool reduce = false, dsdToPcm = false; DsdMode mode = DsdMode::DoP; int alt = -1; double volume = 1; bool eq = false; };
+
+static bool until(const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+    }
+    return true;
+}
+
+static OutputCaps capsOf(const UsbAudioOutput& usb, const CableWay& way) {
+    OutputCaps c;
+    c.dsdToPcm = way.dsdToPcm;
+    c.dac = true;
+    c.formats = usb.pcmFormats(way.alt);
+    c.reduceBits = way.reduce || way.alt >= 0;   // como nativePrepareUsb
+    return c;
+}
+
+static CableRun playToDac(const FakeModel& m, const std::vector<std::string>& songs, const CableWay& way = {}) {
+    CableRun r;
+    const int fd = open("/dev/null", O_RDONLY);
+    const auto d = descriptorsOf(m);
+    fakeUsb.plug(m, fd);
+    {
+        Engine e;
+        fakeUsb.engine = &e;
+        UsbAudioOutput usb(fd, d.data(), d.size());
+        const int file = open(songs[0].c_str(), O_RDONLY);
+        e.openFile(file, 0);
+        close(file);
+        e.setVolume(way.volume);
+        if (way.eq) e.setDsp(eqOf({{EqType::Peak, 1000, 3, 1}}, -3));
+        const OutputCaps caps = capsOf(usb, way);
+        if (!e.prepare(way.mode, caps, r.error)) {
+            if (wireFor(e.source(), way.mode, caps).refused) r.error = Engine::refusalJson(e.source(), caps);
+        } else if (fakeUsb.more = songs.size() > 1; usb.start(&e, way.alt, r.error)) {
+            r.error.clear();
+            r.signals.push_back(e.signalJson(e.source()));
+            const FakeAlt& a = m.alts[fakeUsb.alt - 1];
+            r.bits = a.bits; r.subslot = a.subslot; r.rate = fakeUsb.rate();
+            for (size_t i = 1; i < songs.size(); ++i) {
+                auto next = decoderFor(songs[i]);
+                r.signals.push_back(e.signalJson(next->format()));
+                r.chained.push_back(has(e.setNext(std::move(next), (int)i), "\"gapless\":true"));
+                if (!r.chained.back()) break;
+                CHECK(until([&] { return statNum(e.statsJson(), "decoderTrack") == (double)i; }));
+            }
+            fakeUsb.more = false;
+            CHECK(until([&] { return !has(usb.statsJson(), "\"running\":true"); }));
+            r.stats = e.statsJson();
+            CHECK(statNum(usb.statsJson(), "confirmedRate") == r.rate && statNum(usb.statsJson(), "wireRate") == r.rate);
+            CHECK(statNum(r.stats, "underruns") == 0);
+            usb.stop();
+            const size_t music = (size_t)statNum(r.stats, "framesReal") * 2, all = fakeUsb.sent.size() / a.subslot;
+            CHECK(all >= music);
+            for (size_t i = 0; i < all; ++i) {
+                uint32_t v = 0;
+                for (int b = 0; b < a.subslot; ++b) v |= (uint32_t)fakeUsb.sent[i * a.subslot + b] << (8 * (4 - a.subslot + b));
+                (i < music ? r.samples : r.tail).push_back((int32_t)v);
+            }
+        } else CHECK(!r.error.empty() && fakeUsb.sent.empty());   // si no abre, no sale nada
+    }
+    for (const auto& t : fakeUsb.trouble) { fprintf(stderr, "%s: %s\n", m.name, t.c_str()); failures++; }
+    fakeUsb.fd = -1;
+    close(fd);
+    return r;
+}
+
+// Qué relación hay entre el cable y el original (en −1…1): el error, en LSB de los bits del cable.
+struct CableError { bool same; double worst, mean, rms; };
+static CableError cableError(const std::vector<int32_t>& wire, const std::vector<double>& ref, int bits, double gain = 1) {
+    CableError e{wire.size() == ref.size(), 0, 0, 0};
+    if (!e.same) { fprintf(stderr, "%zu muestras por el cable, se esperaban %zu\n", wire.size(), ref.size()); return {false, 1e9, 1e9, 1e9}; }
+    const double lsb = std::ldexp(1.0, bits - 1);
+    size_t n = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        const double want = ref[i] * gain;
+        if (wire[i] & ((1ll << (32 - bits)) - 1)) e.worst = 1e9;   // bits que el DAC no declaró
+        e.same &= wire[i] == toWire(want);
+        if (std::fabs(want) > 1 - 3 / lsb) continue;   // en el tope no hay lugar para el dither
+        const double x = (wire[i] / 2147483648.0 - want) * lsb;
+        e.worst = std::max(e.worst, std::fabs(x)); e.mean += x; e.rms += x * x; ++n;
+    }
+    e.mean /= std::max<size_t>(1, n);
+    e.rms = std::sqrt(e.rms / std::max<size_t>(1, n));
+    return e;
+}
+// Dither TPDF bien hecho: nunca a más de 1,5 LSB, sin desvío (truncar da −0,5) y con 0,5 LSB de error RMS (redondear sin dither da 0,29).
+static bool dithered(const CableError& e) { return !e.same && e.worst <= 1.501 && std::fabs(e.mean) < 0.03 && std::fabs(e.rms - 0.5) < 0.03; }
+
+static std::vector<double> scaled(const std::vector<int32_t>& v, int bits) {
+    std::vector<double> o;
+    for (int32_t x : v) o.push_back(std::ldexp((double)x, 1 - bits));
+    return o;
+}
+
+// Lo que entrega el decodificador de un archivo en float, en estéreo.
+static std::vector<double> floatsOf(const std::string& path) {
+    auto d = decoderFor(path);
+    std::vector<float> buf(4096 * d->format().channels);
+    std::vector<double> o;
+    while (const size_t n = d->readFloat(buf.data(), 4096)) o.insert(o.end(), buf.begin(), buf.begin() + n * d->format().channels);
+    return o;
+}
+
+static const std::vector<uint32_t> kUsual = {44100, 48000, 96000};
+static const FakeModel kOnly16{"solo 16", {{16, 2, kUsual}}}, kOnly24{"solo 24", {{24, 3, kUsual}}}, kOnly32{"solo 32", {{32, 4, kUsual}}},
+    k24in32{"24 en 4 bytes", {{24, 4, kUsual}}}, k16and24{"16 y 24", {{16, 2, kUsual}, {24, 3, kUsual}}}, k16and32{"16 y 32", {{32, 4, kUsual}, {16, 2, kUsual}}},
+    kAll{"16, 24 y 32", {{32, 4, kUsual}, {24, 4, kUsual}, {24, 3, kUsual}, {16, 2, kUsual}}},
+    kByDepth{"96 solo a 16", {{24, 3, {44100, 48000}}, {16, 2, kUsual}}};   // más bits, menos frecuencia
+
+// Fuente × DAC × clase de audio USB × ajuste: qué formato se abre y qué bytes salen por el cable.
+static void testUsbFormatMatrix() {
+    const int rate = 48000;
+    const size_t frames = 9000;
+    auto wide = refSignal(frames, 2, 24, rate);
+    for (size_t i = 0; i < wide.size(); ++i) wide[i] = (int32_t)(((uint32_t)wide[i] << 8) | (i * 37 & 0xFF));
+    std::vector<float> fl;
+    for (int32_t x : refSignal(frames, 2, 24, rate)) fl.push_back((float)(x / 8388608.0 * 0.9));
+    const std::string dir = tmpDir + "/uf_";
+    writeFile(dir + "i32.wav", makeWav(wide, 2, rate, 32));
+    writeFile(dir + "f32.wav", makeFloatWav(fl, 2, rate));
+    writeFile(dir + "src.wav", makeWav(refSignal(rate / 2, 2, 16, rate), 2, rate, 16));
+    const auto r16 = refSignal(frames, 2, 16, rate), r24 = refSignal(frames, 2, 24, rate);
+    // Lo primero es la canción de la auditoría: un MP3 de 48 kHz contra un DAC que solo ofrece 24 bits.
+    struct Lossy { const char* name; const char* file; const char* args; };
+    const Lossy lossy[] = {{"MP3", "s.mp3", "-c:a libmp3lame -b:a 192k"}, {"AAC", "s.m4a", "-c:a aac -b:a 192k"},
+                           {"Opus", "s.opus", "-c:a libopus -b:a 128k"}, {"Vorbis", "s.ogg", "-c:a libvorbis -q:a 5"}};
+    struct Song { const char* name; std::string path; int bits; std::vector<double> ref; };
+    std::vector<Song> songs;
+    for (const Lossy& l : lossy) {
+        CHECK(ffmpegConvert(dir + "src.wav", dir + l.file, l.args));
+        songs.push_back({l.name, dir + l.file, 32, floatsOf(dir + l.file)});
+        CHECK(songs.back().ref.size() > (size_t)rate / 2);
+    }
+    songs.push_back({"WAV float", dir + "f32.wav", 32, floatsOf(dir + "f32.wav")});
+    songs.push_back({"FLAC 16", makeFlac("uf_16", r16, rate, 16), 16, scaled(r16, 16)});
+    songs.push_back({"FLAC 24", makeFlac("uf_24", r24, rate, 24), 24, scaled(r24, 24)});
+    songs.push_back({"WAV 32", dir + "i32.wav", 32, scaled(wide, 32)});
+
+    // Los bits que recibe el DAC. Negativo: solo si el ajuste lo permite (sin él no abre).
+    struct Row { const FakeModel* dac; int lossy, wavFloat, flac16, flac24, wav32; };
+    const Row rows[] = {{&kOnly24, 24, 24, 24, 24, -24}, {&kOnly16, 16, -16, 16, -16, -16}, {&kOnly32, 32, 32, 32, 32, 32},
+                        {&k24in32, 24, 24, 24, 24, -24}, {&k16and24, 24, 24, 16, 24, -24}, {&k16and32, 32, 32, 16, 32, 32},
+                        {&kAll, 32, 32, 16, 24, 32}};
+    int runs = 0, refused = 0;
+    for (const bool uac2 : {true, false})
+        for (const Row& row : rows) {
+            FakeModel m = *row.dac;
+            m.uac2 = uac2;
+            std::string line;
+            for (const Song& s : songs) {
+                const bool isLossy = &s < &songs[4];
+                const int cell = isLossy ? row.lossy : s.bits == 16 ? row.flac16 : s.bits == 24 ? row.flac24 : !strcmp(s.name, "WAV 32") ? row.wav32 : row.wavFloat;
+                const std::string what = std::string(uac2 ? "UAC2 " : "UAC1 ") + m.name + ", " + s.name;
+                for (const bool reduce : {false, true}) {
+                    const CableRun r = playToDac(m, {s.path}, {.reduce = reduce});
+                    ++runs;
+                    bool ok;
+                    if (cell < 0 && !reduce) {
+                        ++refused;
+                        ok = has(r.error, "\"reason\":\"bits\"") && statNum(r.error, "needBits") == (s.bits == 32 && strcmp(s.name, "WAV 32") ? 24 : s.bits) &&
+                             statNum(r.error, "hereBits") == -cell && statNum(r.error, "rate") == rate;
+                    } else {
+                        const int bits = std::abs(cell);
+                        const bool fewer = bits < s.bits;
+                        const CableError e = cableError(r.samples, s.ref, bits);
+                        const std::string& sig = r.signals.empty() ? r.error : r.signals[0];
+                        ok = r.error.empty() && r.bits == bits && r.rate == (uint32_t)rate && (fewer ? dithered(e) : e.same) &&
+                             statNum(sig, "sentBits") == bits && has(sig, "\"conversion\":\"none\"") &&
+                             has(sig, fewer ? "\"processing\":[\"bits\"]" : "\"processing\":[]");
+                        for (int32_t x : r.tail) ok &= x == 0;
+                        if (!ok) fprintf(stderr, "error máx %.3f, medio %.3f, RMS %.3f LSB\n", e.worst, e.mean, e.rms);
+                    }
+                    if (!ok) { fprintf(stderr, "%s, ajuste %d: %d bits a %u Hz (tocaban %d). %s %s\n", what.c_str(), reduce, r.bits, r.rate, cell,
+                                       r.error.c_str(), r.signals.empty() ? "" : r.signals[0].c_str()); failures++; }
+                }
+                if (uac2) line += std::string(line.empty() ? "" : " · ") + s.name + " " + (cell < 0 ? "no (" + std::to_string(-cell) + ")" : std::to_string(cell));
+            }
+            if (uac2) printf("  DAC %-14s → %s\n", m.name, line.c_str());
+        }
+    printf("  Formato USB: %d reproducciones completas, bytes del cable revisados; %d rechazadas con su motivo\n", runs, refused);
+}
+
+// Un DAC que ofrece otras frecuencias según los bits, y todo lo que se convierte.
+static void testUsbRateAndDepthTogether() {
+    auto cable = [&](const FakeModel& m, const std::string& path, const CableWay& way, int bits, uint32_t rate, const char* processing, const char* what) {
+        const CableRun r = playToDac(m, {path}, way);
+        const std::string sig = r.signals.empty() ? "" : r.signals[0];
+        if (!(r.error.empty() && r.bits == bits && r.rate == rate && statNum(sig, "sentRate") == rate && statNum(sig, "sentBits") == bits &&
+              has(sig, (std::string("\"processing\":[") + processing + "]").c_str()))) {
+            fprintf(stderr, "%s en \"%s\": %d bits a %u Hz (tocaban %d a %u). %s%s\n", what, m.name, r.bits, r.rate, bits, rate, r.error.c_str(), sig.c_str());
+            failures++;
+        }
+        return r;
+    };
+    const auto r16 = refSignal(12000, 2, 16, 96000), r24 = refSignal(12000, 2, 24, 96000);
+    const std::string hi16 = makeFlac("ur_16", r16, 96000, 16), hi24 = makeFlac("ur_24", r24, 96000, 24);
+    const std::string wav = tmpDir + "/ur.wav", ogg = tmpDir + "/ur.ogg";
+    writeFile(wav, makeWav(refSignal(48000, 2, 16, 96000), 2, 96000, 16));
+    CHECK(ffmpegConvert(wav, ogg, "-c:a libvorbis -q:a 6"));
+    for (const bool uac2 : {true, false}) {
+        FakeModel m = kByDepth;
+        m.uac2 = uac2;
+        // 96 kHz solo existe a 16 bits: el de 16 sale igual; el de 24 no se reduce sin permiso, y el rechazo lo cuenta todo.
+        CHECK(cableError(cable(m, hi16, {}, 16, 96000, "", "FLAC 16/96").samples, scaled(r16, 16), 16).same);
+        const CableRun no = playToDac(m, {hi24});
+        CHECK(has(no.error, "\"reason\":\"bits\",\"rate\":96000,\"needBits\":24,\"hereBits\":16,\"offers\":[{\"bits\":16,\"maxRate\":96000},{\"bits\":24,\"maxRate\":48000}]"));
+        CHECK(dithered(cableError(cable(m, hi24, {.reduce = true}, 16, 96000, "\"bits\"", "FLAC 24/96 con permiso").samples, scaled(r24, 24), 16)));
+        // Con pérdida: a su frecuencia, con lo que haya. No se remuestrea por ganar bits.
+        CHECK(dithered(cableError(cable(m, ogg, {}, 16, 96000, "\"bits\"", "Vorbis 96").samples, floatsOf(ogg), 16)));
+    }
+    // Lo que se remuestrea va a una frecuencia con 24 bits si hay alguna, y también se cuantiza con dither.
+    const FakeModel split{"48 a 24, 96 a 16", {{16, 2, {48000, 96000}}, {24, 3, {48000}}}}, plain16{"48 a 16", {{16, 2, {48000}}}};
+    const std::string tone = makeFlac("ur_tone", sine(22050, 44100, 1000, 0.3, 24), 44100, 24), tone88 = makeFlac("ur_88", sine(44100, 88200, 1000, 0.3, 16), 88200, 16);
+    for (const FakeModel* m : {&split, &plain16}) {
+        const int bits = m == &split ? 24 : 16;
+        for (const std::string& path : {tone, tone88}) {
+            const CableRun r = cable(*m, path, {}, bits, 48000, "\"conversion\",\"bits\"", "Remuestreado");
+            const size_t n = r.samples.size() / 2;
+            const Tone t = n > 9600 ? fitTone(r.samples, 0, 2400, n - 2400, 1000, 48000) : Tone{};
+            // Ruido de un TPDF: 0,5 LSB RMS. Con 0,3 de pico, 104,5 dB a 16 bits sobre el original de 24 (el FLAC de 16 trae el suyo).
+            const double noise = 20 * log10(0.3 / sqrt(2)) + 20 * log10(std::ldexp(1.0, bits - 1) * 2);
+            CHECK(fabs(t.amp - 0.3) < 1e-4);
+            if (path == tone) CHECK(fabs(t.snrDb - noise) < (bits == 16 ? 0.5 : 2));
+        }
+    }
+    // DSD → PCM: antes un DAC de 16 bits se quedaba sin sonido.
+    {
+        const int fd = makeDsf(4096 * 40);
+        std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+        const std::string dsf = tmpDir + "/ur.dsf";
+        writeFile(dsf, raw);
+        cable(kOnly24, dsf, {.dsdToPcm = true}, 24, 96000, "\"conversion\",\"bits\"", "DSD a PCM");
+        cable(kOnly16, dsf, {.dsdToPcm = true}, 16, 96000, "\"conversion\",\"bits\"", "DSD a PCM");
+        cable(kOnly32, dsf, {.dsdToPcm = true}, 32, 96000, "\"conversion\"", "DSD a PCM");
+        cable(kByDepth, dsf, {.dsdToPcm = true}, 24, 48000, "\"conversion\",\"bits\"", "DSD a PCM");
+    }
+    // Un alt que anuncia una frecuencia que no cabe en sus paquetes no la ofrece de verdad (con un reloj común, UAC2 las anuncia todas).
+    const FakeModel narrow{"32 bits con paquetes chicos", {{32, 4, kUsual, false, 100}, {24, 3, kUsual, false, 100}}};   // 96 kHz: 12 frames por paquete, y uno de margen
+    cable(narrow, ogg, {}, 24, 96000, "\"bits\"", "Vorbis 96");
+    CHECK(cableError(cable(narrow, makeFlac("ur_48", r16, 48000, 16), {}, 24, 48000, "", "FLAC 16/48").samples, scaled(r16, 16), 24).same);
+    // Dos alts con los mismos bits y solo uno con lugar en sus paquetes: se abre ese, aunque su muestra ocupe más.
+    const FakeModel twins{"24 bits dos veces", {{24, 3, kUsual, false, 60}, {24, 4, kUsual}}};
+    const CableRun wide = cable(twins, hi24, {}, 24, 96000, "", "FLAC 24/96");
+    CHECK(wide.subslot == 4 && cableError(wide.samples, scaled(r24, 24), 24).same);
+    // Muestras de 2 bytes que dicen tener 24 bits: son 16, y los otros 8 no se pierden en silencio.
+    const FakeModel liar{"24 bits en 2 bytes", {{24, 2, kUsual}}};
+    CHECK(has(playToDac(liar, {hi24}).error, "\"hereBits\":16"));
+    // Sin salida estéreo PCM.
+    const FakeModel mono{"mono", {{16, 2, kUsual, false, 0, 1}}};
+    CHECK(has(playToDac(mono, {hi16}).error, "\"reason\":\"noPcm\""));
+    // UAC1 con frecuencias raras: antes sonaba solo lo que ya venía así, y sigue sonando.
+    const FakeModel odd{"UAC1 a 32 kHz", {{16, 2, {32000}}}, false};
+    cable(odd, makeFlac("ur_32", refSignal(9000, 2, 16, 32000), 32000, 16), {}, 16, 32000, "", "FLAC 16/32");
+    printf("  Frecuencia y bits juntos: 96 kHz solo a 16 bits, conversiones a la mejor salida, paquetes que no alcanzan y descriptores raros\n");
+}
+
+// El dither no trunca: un tono de un cuarto de LSB de 16 bits, que redondeado sin más desaparece, sigue ahí y sin armónicos.
+static void testUsbDitherSpectrum() {
+    const int rate = 48000;
+    const double lsb = 1 / 32768.0, amp = 0.25 * lsb;
+    std::vector<int32_t> quiet;
+    for (int i = 0; i < 10 * rate; ++i) { const int32_t x = (int32_t)lrint(amp * 8388608 * sin(2 * M_PI * 1000 * i / rate)); quiet.push_back(x); quiet.push_back(x); }
+    const CableRun r = playToDac(kOnly16, {makeFlac("ud_quiet", quiet, rate, 24)}, {.reduce = true});
+    CHECK(r.samples.size() == quiet.size());
+    if (r.samples.size() != quiet.size()) return;
+    const size_t n = quiet.size() / 2;
+    const double first = fitTone(r.samples, 0, 0, n, 1000, rate).amp / lsb;
+    double worst = 0;
+    for (int k = 2; k <= 9; ++k) worst = std::max(worst, fitTone(r.samples, 0, 0, n, 1000 * k, rate).amp / lsb);
+    // Los dos canales llevan dither propio: su diferencia es ruido y no cero.
+    size_t differ = 0;
+    for (size_t i = 0; i < n; ++i) differ += r.samples[2 * i] != r.samples[2 * i + 1];
+    CHECK(fabs(first - 0.25) < 0.01 && worst < 0.01 && differ > n / 4);
+    printf("  Dither a 16 bits: un tono de 0,25 LSB sale de %.3f LSB; el armónico más fuerte, %.4f\n", first, worst);
+}
+
+// DoP y DSD nativo no pasan por nada de esto: los mismos bytes con cualquier ajuste, y si el formato no sirve, no se abre.
+static void testUsbDsdUntouched() {
+    const size_t bytes = 4096 * 20;
+    std::vector<uint8_t> raw;
+    {
+        const int fd = makeDsf(bytes);
+        raw.resize((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+    }
+    const std::string dsf = tmpDir + "/uu.dsf";
+    writeFile(dsf, raw);
+    const std::vector<uint32_t> hi = {44100, 88200, 176400};
+    const FakeModel d24{"24 bits", {{16, 2, hi}, {24, 3, hi}}}, d2432{"24 en 4 bytes", {{24, 4, hi}}}, d32{"32 bits", {{32, 4, hi}}},
+        native{"con DSD nativo", {{16, 2, hi}, {24, 3, hi}, {32, 4, hi}, {32, 4, {88200}, true}}}, d16{"solo 16", {{16, 2, hi}}};
+    auto intact = [&](const CableRun& r, bool dop) {
+        size_t bad = r.samples.size() == (dop ? bytes : bytes / 2) ? 0 : 1;
+        for (size_t f = 0; !bad && f < r.samples.size() / 2; ++f)
+            for (int c = 0; c < 2; ++c) {
+                const uint32_t v = (uint32_t)r.samples[2 * f + c];
+                bad += dop ? v != ((uint32_t)(f % 2 ? 0xFA : 0x05) << 24 | dsdByte(c, 2 * f) << 16 | dsdByte(c, 2 * f + 1) << 8)
+                           : v != (uint32_t)(dsdByte(c, 4 * f) | dsdByte(c, 4 * f + 1) << 8 | dsdByte(c, 4 * f + 2) << 16 | (uint32_t)dsdByte(c, 4 * f + 3) << 24);
+            }
+        // Después de la música, el silencio de cada formato, con los marcadores en su turno.
+        for (size_t i = 0; !bad && i < r.tail.size(); ++i)
+            bad += (uint32_t)r.tail[i] != (dop ? (((r.samples.size() + i) / 2 % 2 ? 0xFAu : 0x05u) << 24 | 0x696900u) : 0x69696969u);
+        return bad == 0 && r.signals.size() == 1 && has(r.signals[0], "\"processing\":[]");
+    };
+    int runs = 0;
+    for (const bool reduce : {false, true})
+        for (const double volume : {1.0, 0.25})
+            for (const FakeModel* m : {&d24, &d2432, &d32, &native}) {
+                const CableRun r = playToDac(*m, {dsf}, {.reduce = reduce, .volume = volume, .eq = volume < 1});
+                if (!(r.error.empty() && r.rate == 176400 && r.bits == (m == &d32 ? 32 : 24) && r.subslot == (m == &d24 || m == &native ? 3 : 4) && intact(r, true)))
+                    { fprintf(stderr, "DoP en \"%s\" (ajuste %d, volumen %.2f): %d bits. %s\n", m->name, reduce, volume, r.bits, r.error.c_str()); failures++; }
+                ++runs;
+            }
+    for (const bool reduce : {false, true}) {
+        const CableRun r = playToDac(native, {dsf}, {.reduce = reduce, .mode = DsdMode::NativeMsbFirst, .volume = 0.25, .eq = true});
+        CHECK(r.error.empty() && r.rate == 88200 && r.subslot == 4 && intact(r, false));
+        // Un DAC sin sitio para DoP o sin DSD nativo: error, y ni un byte (playToDac lo comprueba).
+        CHECK(!playToDac(d16, {dsf}, {.reduce = reduce}).error.empty());
+        CHECK(!playToDac(d24, {dsf}, {.reduce = reduce, .mode = DsdMode::NativeMsbFirst}).error.empty());
+    }
+    // Con el alt forzado a mano: el que sirve suena igual, y el que cortaría los marcadores o las palabras no se abre.
+    const CableRun by32 = playToDac(native, {dsf}, {.alt = 3});
+    CHECK(by32.error.empty() && by32.bits == 32 && intact(by32, true));
+    CHECK(has(playToDac(native, {dsf}, {.alt = 1}).error, "DoP necesita 3 o 4"));
+    CHECK(has(playToDac(native, {dsf}, {.mode = DsdMode::NativeMsbFirst, .alt = 2}).error, "DSD nativo necesita 4"));
+    CHECK(playToDac(native, {dsf}, {.mode = DsdMode::NativeMsbFirst, .alt = 3}).error.empty());   // un DAC que no anuncia RAW_DATA
+    printf("  DoP y DSD nativo: marcadores, orden y silencio intactos en %d casos con volumen, ecualizador y el ajuste; un alt que no sirve no se abre\n", runs + 2);
+}
+
+// Un alt forzado a mano: el cable lleva lo de ese alt, y lo que no cabe se reduce con dither y se dice.
+static void testUsbForcedAlt() {
+    const auto r24 = refSignal(12000, 2, 24, 48000);
+    const std::string flac = makeFlac("ua_24", r24, 48000, 24);
+    const auto ref = scaled(r24, 24);
+    const CableRun as32 = playToDac(kAll, {flac}, {.alt = 1}), as16 = playToDac(kAll, {flac}, {.alt = 4});
+    CHECK(as32.error.empty() && as32.bits == 32 && cableError(as32.samples, ref, 32).same && statNum(as32.signals.front(), "sentBits") == 32);
+    CHECK(as16.error.empty() && as16.bits == 16 && dithered(cableError(as16.samples, ref, 16)) && has(as16.signals.front(), "\"processing\":[\"bits\"]"));
+    CHECK(!playToDac(kAll, {flac}, {.alt = 9}).error.empty());
+    // Un alt que no declara sus bits no se elige solo; a mano, cuentan los que caben en su muestra.
+    const FakeModel shy{"sin declarar", {{0, 3, kUsual}}};
+    CHECK(has(playToDac(shy, {flac}).error, "noPcm"));
+    CHECK(cableError(playToDac(shy, {flac}, {.alt = 1}).samples, ref, 24).same);
+    printf("  Alt forzado a mano: 24 → 32 sin tocar, 24 → 16 con dither y dicho\n");
+}
+
+// Cadenas: qué se une sin reabrir, y con qué bytes sale cada canción.
+static void testUsbChains() {
+    const int rate = 48000;
+    const size_t frames = 9000;
+    struct Song { std::string path; int bits; std::vector<double> ref; };   // ref vacío: se remuestrea
+    std::map<std::string, Song> songs;
+    const auto a16 = refSignal(frames, 2, 16, rate), a24 = refSignal(frames, 2, 24, rate);
+    songs["16"] = {makeFlac("uc_16", a16, rate, 16), 16, scaled(a16, 16)};
+    songs["24"] = {makeFlac("uc_24", a24, rate, 24), 24, scaled(a24, 24)};
+    auto w32 = a24;
+    for (auto& x : w32) x = (int32_t)((uint32_t)x << 8 | 0x5A);
+    writeFile(tmpDir + "/uc_32.wav", makeWav(w32, 2, rate, 32));
+    songs["32"] = {tmpDir + "/uc_32.wav", 32, scaled(w32, 32)};
+    std::vector<float> fl;
+    for (int32_t x : a24) fl.push_back((float)(x / 8388608.0 * 0.7));
+    writeFile(tmpDir + "/uc_f.wav", makeFloatWav(fl, 2, rate));
+    songs["float"] = {tmpDir + "/uc_f.wav", 32, floatsOf(tmpDir + "/uc_f.wav")};
+    writeFile(tmpDir + "/uc_src.wav", makeWav(refSignal(rate / 4, 2, 16, rate), 2, rate, 16));
+    CHECK(ffmpegConvert(tmpDir + "/uc_src.wav", tmpDir + "/uc.mp3", "-c:a libmp3lame -b:a 192k"));
+    songs["mp3"] = {tmpDir + "/uc.mp3", 32, floatsOf(tmpDir + "/uc.mp3")};
+    songs["44"] = {makeFlac("uc_44", refSignal(frames, 2, 16, 44100), 44100, 16), 16, {}};
+
+    const FakeModel all48{"16, 24 y 32 a 48", {{16, 2, {48000}}, {24, 3, {48000}}, {32, 4, {48000}}}}, only48{"24 a 48", {{24, 3, {48000}}}},
+        small48{"16 a 48", {{16, 2, {48000}}}};
+    // joins: 's' entra sin reabrir, 'n' no. Los bits del cable son los de la primera.
+    struct Chain { const FakeModel* dac; bool reduce; std::vector<const char*> songs; int bits; const char* joins; };
+    const Chain chains[] = {
+        {&all48, false, {"24", "mp3", "24", "16", "mp3"}, 24, "ssss"},      // el MP3 cabe en el cable de 24; los FLAC, intactos
+        {&all48, false, {"mp3", "24", "mp3", "16", "32"}, 32, "ssss"},
+        {&all48, false, {"44", "mp3", "44", "24", "mp3"}, 24, "ssss"},      // remuestreada y MP3, en los dos sentidos
+        {&all48, false, {"mp3", "44", "mp3"}, 32, "ss"},
+        {&all48, false, {"16", "mp3"}, 16, "n"}, {&all48, false, {"16", "24"}, 16, "n"}, {&all48, false, {"16", "44"}, 16, "n"},
+        {&all48, false, {"24", "32"}, 24, "n"}, {&all48, false, {"24", "float"}, 24, "n"},   // sin pérdida y el DAC ofrece más: se reabre
+        {&all48, true, {"16", "24"}, 16, "n"}, {&all48, true, {"24", "32"}, 24, "n"},         // el permiso no es para ahorrarse reabrir
+        {&only48, false, {"16", "24", "mp3", "float", "44", "16"}, 24, "sssss"},              // en 24 bits cabe todo, sin reabrir de más
+        {&only48, false, {"24", "32"}, 24, "n"}, {&only48, true, {"24", "32", "16"}, 24, "ss"},
+        {&small48, false, {"16", "mp3", "44", "16"}, 16, "sss"},
+        {&small48, false, {"16", "24"}, 16, "n"}, {&small48, false, {"mp3", "float"}, 16, "n"},   // ni encadenadas se reducen a escondidas
+        {&small48, true, {"16", "24", "16", "32", "float", "mp3"}, 16, "sssss"},
+    };
+    int joined = 0;
+    for (const Chain& c : chains) {
+        std::string what = c.dac->name;
+        std::vector<std::string> paths;
+        for (const char* s : c.songs) { paths.push_back(songs[s].path); what += std::string(" › ") + s; }
+        const CableRun r = playToDac(*c.dac, paths, {.reduce = c.reduce});
+        std::string joins;
+        for (const bool j : r.chained) joins += j ? 's' : 'n';
+        size_t at = 0;
+        bool ok = r.error.empty() && r.bits == c.bits && r.rate == (uint32_t)rate && joins == c.joins;
+        for (size_t i = 0; ok && i <= r.chained.size() && (i == 0 || r.chained[i - 1]); ++i) {
+            const Song& s = songs[c.songs[i]];
+            const bool converted = s.ref.empty(), fewer = converted ? c.bits < 32 : s.bits > c.bits;
+            const size_t n = converted ? (size_t)llround(frames * 48000.0 / 44100) * 2 : s.ref.size();
+            ok = r.samples.size() >= at + n;
+            if (!ok) break;
+            const CableError e = converted ? CableError{} : cableError({r.samples.begin() + at, r.samples.begin() + at + n}, s.ref, c.bits);
+            ok = (converted || (fewer ? dithered(e) : e.same)) && has(r.signals[i], "\"bits\"") == fewer && statNum(r.signals[i], "sentBits") == c.bits;
+            if (!ok) fprintf(stderr, "La %zu: máx %.3f, media %.3f, RMS %.3f LSB; %s\n", i + 1, e.worst, e.mean, e.rms, r.signals[i].c_str());
+            at += n;
+            joined += i > 0;
+        }
+        ok = ok && at == r.samples.size();   // ni una muestra de más entre canciones
+        if (!ok) { fprintf(stderr, "Cadena \"%s\", ajuste %d: %d bits, \"%s\" (tocaba \"%s\"), %zu muestras. %s\n", what.c_str(), c.reduce, r.bits, joins.c_str(), c.joins, r.samples.size(), r.error.c_str()); failures++; }
+    }
+    // Por Android no cambia lo que sale, pero un MP3 también se une a una remuestreada; tras una de 16 bits (se abre a 16) sigue sin caber.
+    const OutputCaps android{{48000}, false};
+    for (const auto& [first, fits] : std::vector<std::pair<const char*, bool>>{{"44", true}, {"24", true}, {"16", false}}) {
+        Engine e;
+        const int fd = open(songs[first].path.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, android, err));
+        const std::string next = e.setNext(decoderFor(songs["mp3"].path), 1);
+        CHECK(has(next, "\"gapless\":true") == fits);
+        CHECK(has(e.setNext(decoderFor(songs["float"].path), 2, 0), "\"gapless\":false") || !fits);
+    }
+    // Saltar a mano a otra canción sigue la misma regla.
+    {
+        Engine e;
+        const int fd = open(songs["16"].path.c_str(), O_RDONLY);
+        e.openFile(fd, 0);
+        close(fd);
+        std::string err;
+        OutputCaps caps;
+        caps.dac = true;
+        caps.formats = {{48000, 16}, {48000, 24}};
+        CHECK(e.prepare(DsdMode::DoP, caps, err));
+        for (const char* s : {"mp3", "24"}) { auto d = decoderFor(songs[s].path); CHECK(!e.jump(d, 1)); }
+        auto d = decoderFor(songs["16"].path);
+        CHECK(e.jump(d, 1));
+    }
+    printf("  Cadenas: %zu colas mezcladas, %d canciones unidas sin una muestra de más ni de menos y con sus bytes correctos\n", std::size(chains), joined);
+}
+
+// Con volumen o ecualizador, una canción a la que le faltan bits se redondea una sola vez, y sin ellos la siguiente vuelve a salir intacta.
+static void testUsbReducedWithVolume() {
+    const auto r24 = refSignal(24000, 2, 24, 48000);
+    const std::string flac = makeFlac("uv_24", r24, 48000, 24);
+    const CableRun r = playToDac(kOnly16, {flac}, {.reduce = true, .volume = 0.5});
+    CHECK(r.bits == 16 && dithered(cableError(r.samples, scaled(r24, 24), 16, 0.5)));
+    CHECK(r.signals.size() == 1 && has(r.signals[0], "\"processing\":[\"bits\",\"volume\"]"));
+    CHECK(statNum(r.stats, "clips") == 0);
+    printf("  Con volumen 0,5, 24 → 16 bits: un solo redondeo con dither\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -3490,6 +4102,13 @@ int main() {
     testInsistence();
     testLyingDsdHeaders();
     testSeekNearTheEnd();
+    testUsbFormatMatrix();
+    testUsbRateAndDepthTogether();
+    testUsbDitherSpectrum();
+    testUsbDsdUntouched();
+    testUsbForcedAlt();
+    testUsbChains();
+    testUsbReducedWithVolume();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();
