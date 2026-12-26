@@ -451,6 +451,7 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
                 DacState(player, connected = dac.connected, here = here, exclusiveNow = exclusiveNow)
                 // Lo que avisa el reproductor al cambiar de modo (p. ej. que hay que reconectar el cable).
                 if (here) listOfNotNull(player.message?.takeIf { it != before }, player.warning).distinct().forEach { Banner(it, icon = LineIcons.Info) }
+                if (here) LoudBanner(player, before)
             }
         }
         item {
@@ -764,6 +765,7 @@ internal fun SoundSheet(player: Player, onSettings: () -> Unit, onSignalPath: ()
     if (path?.level != null) SoundLevel(player, path, path.level, onSignalPath)
     // Un aviso que llega con la hoja abierta (p. ej. no se pudo conectar a un equipo) quedaría tapado: se dice aquí.
     player.message?.takeIf { it != before }?.let { SheetNotice(it) }
+    LoudBanner(player, before)
     SoundOutputs(player)
     NetworkState(player)
     SoundVolume(player)
@@ -852,6 +854,16 @@ private fun BannerButton(text: String, color: Color, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape).background(color, shape).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
         Text(text, style = NbType.button, color = Nb.sheet, textAlign = TextAlign.Center)
+    }
+}
+
+/** Las opciones de una canción que sonaría al máximo (D-340). Si el aviso ya estaba al abrir la página ([before]), se repite aquí. */
+@Composable
+private fun LoudBanner(player: Player, before: String?) {
+    if (player.loudAsk == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        player.message?.takeIf { it == before }?.let { Banner(it, icon = LineIcons.Info) }
+        LoudChoice(player) { label, main, onClick -> BannerButton(label, if (main) Nb.ink else Nb.muted, onClick) }
     }
 }
 

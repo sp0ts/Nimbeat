@@ -212,7 +212,11 @@ private fun NowPlaying(
     }
     val bottom: @Composable () -> Unit = {
         val c = LocalPlayerColors.current
-        player.message?.let { PlayerBanner(it) }
+        player.message?.let { text ->
+            PlayerBanner(text) {
+                if (player.loudAsk != null) LoudChoice(player) { label, main, onClick -> PlayerPill(label, null, Modifier.fillMaxWidth(), filled = main, onClick = onClick) }
+            }
+        }
         player.warning?.let { PlayerBanner(it) }
         TitleRow(player, track, library, open)
         if (player.busy) LoadingStrip(track) else SignalStrip(player, track, onSignalPath)
@@ -386,13 +390,26 @@ private fun Stage(player: Player, library: Library, track: Player.Track, panel: 
 
 /** `.banner.pg`: un aviso del reproductor (p. ej. que suena otra copia), encima del título. */
 @Composable
-private fun PlayerBanner(text: String) {
+private fun PlayerBanner(text: String, below: @Composable () -> Unit = {}) {
     val c = LocalPlayerColors.current
     val shape = RoundedCornerShape(16.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(c.glass).border(1.dp, c.glassLine, shape).padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(LineIcons.Info, null, tint = c.ink, modifier = Modifier.size(18.dp))
-        Text(text, style = NbType.body.copy(fontSize = 13.5.sp), color = c.ink, modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.glass).border(1.dp, c.glassLine, shape).padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(LineIcons.Info, null, tint = c.ink, modifier = Modifier.size(18.dp))
+            Text(text, style = NbType.body.copy(fontSize = 13.5.sp), color = c.ink, modifier = Modifier.weight(1f))
+        }
+        below()
+    }
+}
+
+/** Las dos salidas del aviso de que una canción sonaría al máximo (D-340): el modo que sí deja bajarla, o confirmar. */
+@Composable
+internal fun LoudChoice(player: Player, button: @Composable (label: String, main: Boolean, onClick: () -> Unit) -> Unit) {
+    val other = player.loudAsk ?: return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        button(stringResource(R.string.loud_use, other.label), true) { player.playSofter() }
+        button(stringResource(R.string.loud_play), false) { player.playLoud() }
     }
 }
 

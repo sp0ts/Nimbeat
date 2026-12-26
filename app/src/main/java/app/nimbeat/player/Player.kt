@@ -341,7 +341,15 @@ class Player(private val context: Context) {
     private val gate = SoundGate(object : SoundGate.Out {
         override fun silence(on: Boolean) { if (engineUsed) engine.setPaused(on) }
         override fun gain(gain: Double) = engine.setVolume(gain)
-        override suspend fun order(connection: Int, db: Double) = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
+        override fun mute(on: Boolean) { if (engineUsed) engine.setMuted(on) }
+        // Una rampa de 10 ms y unos 16 en camino por USB; el resto es margen.
+        override suspend fun heard() = delay(100)
+        override suspend fun order(connection: Int, db: Double): Boolean {
+            if (db < 0) dacLowered = true
+            val ok = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
+            if (ok && db >= 0) dacLowered = false
+            return ok
+        }
         override fun focus() = requestFocus()
         override fun refused() {
             if (stopping?.isActive == true) return   // ya se pidió Detener: no hay nada que avisar
@@ -350,6 +358,20 @@ class Player(private val context: Context) {
             setPausedState(true)
         }
     })
+    /**
+     * Nimbeat le bajó el volumen a este DAC, que lo recuerda aunque la app se cierre (D-340): al pasar a Software hay que devolverlo
+     * a 0 dB o las dos bajadas se suman. Si nunca se lo bajó, su volumen no se toca.
+     */
+    private var dacLowered: Boolean
+        get() = prefs.getBoolean("dacLowered:$heldDac", false)
+        set(v) { if (v != dacLowered) prefs.edit().apply { if (v) putBoolean("dacLowered:$heldDac", true) else remove("dacLowered:$heldDac") }.apply() }
+    private var heldDac = ""            // la clave del DAC tomado en exclusivo
+    private var loudAllowed = false     // la persona confirmó que este DAC suene a tope, mientras siga conectado
+    /**
+     * La canción está en pausa porque sonaría al máximo (D-340): el volumen del DAC no se puede mover y la barra está más abajo. Es
+     * el otro modo de volumen que se ofrece; [playLoud] es la confirmación.
+     */
+    var loudAsk by mutableStateOf<VolumeMode?>(null); private set
     private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
     private var signal: Signal? = null   // de la canción que se oye: cambia con ella, aunque vaya encadenada (D-291)
     private val formats = HashMap<Int, Source>()
@@ -1036,6 +1058,7 @@ class Player(private val context: Context) {
     /** Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. */
     private suspend fun letSound() {
         if (paused || !gate.held) return
+        if (tooLoud()) return askLoud()
         gate.agree()
         if (paused || !gate.held || !playing || target != null) return
         if (gate.release()) {
@@ -1048,6 +1071,7 @@ class Player(private val context: Context) {
     private fun clearSilenceNotice() {
         if (message != null && message == silenceNotice) message = null
         silenceNotice = null
+        loudAsk = null
     }
 
     fun pause() {
@@ -1158,6 +1182,7 @@ class Player(private val context: Context) {
         playingOutput = null
         directNow = false
         volumeControl = VolumeControl.NONE
+        loudAsk = null
         gate.forget()
         setPausedState(false)
         if (wakeLock.isHeld) wakeLock.release()
@@ -1280,20 +1305,60 @@ class Player(private val context: Context) {
         }
     }
 
-    /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
+    /**
+     * Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. Con una canción
+     * abriéndose no hace falta nada más: usa el modo nuevo ([startExclusive]).
+     */
     fun selectVolumeMode(m: VolumeMode) {
         if (m == volumeMode) return
         val reopen = playing && playingOutput == Output.EXCLUSIVE && source?.dsd == true &&
             (m == VolumeMode.SOFTWARE || volumeMode == VolumeMode.SOFTWARE)
         volumeMode = m
+        loudAllowed = false
         saveProfile()
         add("Volumen en exclusivo", m.label)
         if (reopen) reopenHere("Volumen en exclusivo")
-        else if (playingOutput == Output.EXCLUSIVE) {
+        else if (playing && playingOutput == Output.EXCLUSIVE) {
             setupVolume(lastWire)
             pushVolume()
             source?.let { path = buildPath(it) }
         }
+    }
+
+    /** El volumen no se puede bajar, la barra pide menos que el máximo y nadie confirmó que suene así (D-340). */
+    private fun tooLoud() = volumeControl == VolumeControl.FIXED && exclusiveVolume < 1f && !loudAllowed
+
+    /** En pausa, con un aviso que ofrece bajar el volumen de otra forma o confirmar. No toca la ganancia. */
+    private fun askLoud() {
+        gate.block()
+        if (volumeMode == VolumeMode.SOFTWARE) return   // un DSD que empezó antes de elegir Software: ya se reabre convertido
+        resumeOnFocus = false
+        setPausedState(true)
+        // En Automático solo pasa con DSD sin convertir (D-26): lo que lo baja es Software.
+        loudAsk = if (volumeMode == VolumeMode.DAC && source?.dsd != true) VolumeMode.AUTO else VolumeMode.SOFTWARE
+        silenceNotice = str(if (volumeMode == VolumeMode.DAC) R.string.pl_loud_dac else R.string.pl_loud_dsd).also {
+            if (message != it) add("En pausa por el volumen", it)
+            message = it
+        }
+    }
+
+    /** Confirma que suene al máximo del DAC. Vale hasta desconectarlo o cambiar el modo de volumen. */
+    fun playLoud() {
+        if (loudAsk == null) return
+        loudAllowed = true
+        add("Volumen", "Se confirmó que suene al máximo del DAC")
+        if (playing) pushVolume()
+        play()
+    }
+
+    /** Cambia al modo de volumen que ofrece el aviso y sigue la canción. */
+    fun playSofter() {
+        val mode = loudAsk ?: return
+        loudAsk = null
+        halted = false
+        val dsd = source?.dsd == true
+        selectVolumeMode(mode)
+        if (!playing || !dsd) play()   // con DSD, la reapertura ya la hace sonar
     }
 
     // ---------------------------------------------------------------- volumen (D-26)
@@ -1390,10 +1455,11 @@ class Player(private val context: Context) {
     /** Aplica el volumen a la salida abierta. En el DAC, espera a que lo acepte. */
     private suspend fun applyVolume() {
         when (volumeControl) {
-            VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume))
-            VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume))
+            VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume), lift = dacVolume && dacLowered)
+            VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume), mute = exclusiveVolume <= 0f)
             VolumeControl.NONE, VolumeControl.REMOTE -> {}   // no hay salida abierta aquí: al abrirse se aplica
-            VolumeControl.FIXED, VolumeControl.ANDROID -> gate.digital(1.0)
+            VolumeControl.FIXED -> if (tooLoud()) askLoud() else gate.digital(1.0)
+            VolumeControl.ANDROID -> gate.digital(1.0)
         }
     }
 
@@ -1438,6 +1504,8 @@ class Player(private val context: Context) {
             add("Reloj del DAC", "Elegido a mano para este modelo: fuente $saved (Avanzado)")
         }
         usbReport = report
+        heldDac = usbKey(dev)
+        loudAllowed = false
         dacName = listOfNotNull(dev.manufacturerName, dev.productName).joinToString(" ").ifBlank { usb.describe(dev) }
         add("DAC USB: ${usb.describe(dev)}", report.toString(2))
         return null
@@ -1658,6 +1726,19 @@ class Player(private val context: Context) {
 
     private suspend fun startExclusive(src: Source): Boolean {
         attachDac()?.let { fail(it); return false }
+        // Pasar a Software (o salir) mientras se abre un DSD cambia cómo se envía: se vuelve a preparar, todavía callada (D-340).
+        while (true) {
+            val software = volumeMode == VolumeMode.SOFTWARE
+            val w = openDac(src) ?: return false
+            if (src.dsd && software != (volumeMode == VolumeMode.SOFTWARE)) continue
+            began(Output.EXCLUSIVE, w)
+            path = buildPath(src)
+            return true
+        }
+    }
+
+    /** Prepara la canción para el DAC tomado y abre su salida, callada. El formato de cable, o null si no se pudo. */
+    private suspend fun openDac(src: Source): JSONObject? {
         readDacVolume()
         val nativeDsd = when (dsdPref) {
             DsdPref.NATIVE -> true
@@ -1678,20 +1759,18 @@ class Player(private val context: Context) {
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
         // El motor elige frecuencia y bits juntos entre lo que ofrece el DAC (D-292), con más bits si va a calcular (D-341).
         val w = withContext(Dispatchers.IO) { JSONObject(engine.prepareUsb(mode, dsdPcmReason != null, reduceBits, processed = processes())) }
-        if (w.has("error")) { fail(refusal(w) ?: w.getString("error")); return false }
+        if (w.has("error")) { fail(refusal(w) ?: w.getString("error")); return null }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
             engine.stop()
             fail(usbError(r.getString("error")))
-            return false
+            return null
         }
         readDacVolume()   // la unidad es la de la entrada que quedó abierta (D-294)
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
         signal = signalOf(w)
-        began(Output.EXCLUSIVE, w)
-        path = buildPath(src)
-        return true
+        return w
     }
 
     /**

@@ -151,7 +151,7 @@ class PlayerStartTest {
     @Implements(NativeEngine::class)
     class FakeEngine {
         @Implementation fun __constructor__() {}
-        private val wire = """{"sampleRate":96000,"channels":2,"validBits":24,"dop":false,"nativeDsd":false,"resampled":false,"dsdToPcm":false,"sourceRate":0,"conversion":""}"""
+        private val wire get() = """{"sampleRate":96000,"channels":2,"validBits":24,"dop":${Bench.dsd && !Bench.toPcm},"nativeDsd":false,"resampled":false,"dsdToPcm":false,"sourceRate":0,"conversion":""}"""
         private val source get() = Bench.source ?: """{"codec":"FLAC","kind":"${if (Bench.dsd) "DSD" else "PCM"}","sampleRate":96000,"channels":2,"bits":24,"seconds":200.0,"lossless":true,"floatSource":false,"bitrate":0"""
         @Implementation fun openFile(fd: Int, trackId: Int): String { Bench.broken(trackId)?.let { Bench.calls += "openFile no"; return it }; Bench.change("openFile") { Bench.out = null; Bench.usbEnded = false; Bench.track = trackId; Bench.next = -1 }; return "$source}" }
         @Implementation fun setNext(fd: Int, trackId: Int): String { Bench.asked += trackId; Bench.broken(trackId)?.let { return it }; Bench.next = trackId; return "$source,\"gapless\":${Bench.gapless}}" }
@@ -165,7 +165,7 @@ class PlayerStartTest {
         }
         @Implementation fun seek(trackId: Int, seconds: Double) = true
         @Implementation fun setPaused(paused: Boolean) = Bench.change("setPaused $paused") { Bench.paused = paused }
-        @Implementation fun prepare(dsdMode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): String { Bench.preparing?.await(10, TimeUnit.SECONDS); Bench.change("prepare") { Bench.out = null }; return wire.dropLast(1) + Bench.wire + "}" }
+        @Implementation fun prepare(dsdMode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): String { Bench.toPcm = dsdToPcm; Bench.preparing?.await(10, TimeUnit.SECONDS); Bench.change("prepare") { Bench.out = null }; return wire.dropLast(1) + Bench.wire + "}" }
         @Implementation fun prepareUsb(dsdMode: NativeEngine.DsdMode, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int, processed: Boolean): String {
             Bench.calls += "prepareUsb reduceBits=$reduceBits"
             Bench.processed = processed

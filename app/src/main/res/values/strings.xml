@@ -1534,6 +1534,10 @@
     <string name="pl_release_dac">Nimbeat used the DAC in exclusive mode: for Android to use it again, unplug and replug the cable.</string>
     <string name="pl_fixed_volume">Fixed volume: use the DAC\'s knob. To lower it from the phone, choose Volume · Software.</string>
     <string name="pl_volume_refused">The DAC didn\'t accept the volume, so playback was paused to avoid full volume. Press Play to try again, or choose Volume · Software.</string>
+    <string name="pl_loud_dac">Your DAC doesn\'t let the phone lower its volume: the song would play at full volume, so it\'s paused. If it has a knob, turn it down before letting it play.</string>
+    <string name="pl_loud_dsd">This DSD goes unconverted and your DAC doesn\'t let the phone lower its volume: it would play at full volume, so it\'s paused. If it has a knob, turn it down before letting it play.</string>
+    <string name="loud_use">Use %1$s</string>
+    <string name="loud_play">Play at full volume</string>
     <string name="pl_digital_100">Digital at 100%: the signal passes untouched (bit-perfect)</string>
     <string name="pl_dsd_unconverted">unconverted DSD</string>
     <string name="pl_the_device">the device</string>

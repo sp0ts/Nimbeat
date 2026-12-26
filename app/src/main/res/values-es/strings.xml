@@ -1534,6 +1534,10 @@
     <string name="pl_release_dac">Nimbeat usó el DAC en exclusivo: para que Android vuelva a usarlo, desconecta y vuelve a conectar el cable.</string>
     <string name="pl_fixed_volume">Volumen fijo: usa la perilla del DAC. Para bajarlo desde el teléfono, elige Volumen · Software.</string>
     <string name="pl_volume_refused">El DAC no aceptó el volumen: quedó en pausa para no sonar al máximo. Toca Reproducir para reintentar, o elige Volumen · Software.</string>
+    <string name="pl_loud_dac">Tu DAC no deja bajar el volumen desde el teléfono: la canción sonaría al máximo y quedó en pausa. Si tiene perilla, bájala antes de dejarla sonar.</string>
+    <string name="pl_loud_dsd">Este DSD va sin convertir y tu DAC no deja bajar el volumen desde el teléfono: sonaría al máximo y quedó en pausa. Si tiene perilla, bájala antes de dejarlo sonar.</string>
+    <string name="loud_use">Usar %1$s</string>
+    <string name="loud_play">Sonar al máximo</string>
     <string name="pl_digital_100">Digital al 100 %: la señal pasa intacta (bit-perfect)</string>
     <string name="pl_dsd_unconverted">DSD sin convertir</string>
     <string name="pl_the_device">el equipo</string>
