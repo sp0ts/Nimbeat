@@ -3522,6 +3522,7 @@ static struct FakeUsb {
                 const auto* s = static_cast<usbdevfs_setinterface*>(p);
                 if (s->interface != 1 || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
                 alt = (int)s->altsetting;
+                if (alt) wait();   // la salida está por pedir el primer audio
                 return 0;
             }
             case USBDEVFS_CONTROL: {

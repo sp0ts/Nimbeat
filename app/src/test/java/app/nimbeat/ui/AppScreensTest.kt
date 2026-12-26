@@ -1278,7 +1278,8 @@ class AppScreensTest {
         scrollTo("Nativo"); tap("Nativo"); assertEquals(Player.DsdPref.NATIVE, player.dsdPref)
         // Un solo interruptor para quitarle bits a lo que no cabe, apagado de entrada (D-292).
         val reduce = "Reducir bits si el DAC no llega"
-        scrollTo(reduce); assertFalse(player.reduceBits); tap(reduce); assertTrue(player.reduceBits)
+        scrollTo(reduce); assertFalse(player.reduceBits)
+        for (on in listOf(true, false, true)) { tap(reduce); compose.waitForIdle(); assertEquals(on, player.reduceBits) }
         // En uso no se olvida: lo explica y no se va.
         scrollTo("Olvidar este DAC"); tap("Olvidar este DAC")
         waitFor { idleMain(); sheets.open }
