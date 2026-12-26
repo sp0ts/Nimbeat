@@ -1681,8 +1681,9 @@ static struct Faults {
     std::atomic<int> pass{Once};
     std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
     std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
+    std::atomic<int> syncError{0};         // 0: fsync no falla
     std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
-    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; reads = 0; failRead = 0; pass = Once; interrupt = false; writeRoom = -1; writes = 0; failWrite = -1; }
+    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; reads = 0; failRead = 0; pass = Once; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
 } faults;
 
 static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
@@ -1703,6 +1704,11 @@ extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
         }
     }
     return syscall(SYS_pread64, fd, dst, n, at);
+}
+
+extern "C" int fsync(int fd) {
+    if (faults.syncError) { errno = faults.syncError; return -1; }
+    return (int)syscall(SYS_fsync, fd);
 }
 
 extern "C" ssize_t write(int fd, const void* src, size_t n) {
@@ -2033,8 +2039,16 @@ static void testTranscodeOnlyPublishesWhole() {
         }
         faults.clear();
 
+        // El disco que acepta todo y falla recién al guardar.
+        for (int e : {EIO, ENOSPC}) {
+            faults.syncError = e;
+            CHECK(has(refused(transcode(src, out, t), "Falla fsync"), strerror(e)));
+        }
+        faults.syncError = EINVAL;   // hay sistemas de archivos sin fsync: no es un fallo
+
         // Y la íntegra sí reemplaza a la anterior.
         j = transcode(src, out, t);
+        faults.clear();
         CHECK(!has(j, "\"error\"") && filesIn(dir) == std::vector<std::string>{"song.flac"});
         std::string info;
         CHECK(labs((long)decodeFile(out, info).size() / 2 - 3 * 48000) <= 4);
@@ -2197,16 +2211,60 @@ static void testGainPerTrack() {
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         drain(e, 4800);
         CHECK(heardNum(e, "clips") > before && heardNum(e, "clips") == statNum(stats(e), "clips"));
-        // Cambiar ReplayGain sonando entra al momento, con una rampa: sin escalón.
-        auto x = drain(e, 4800);
-        e.setReplayGain(1, 0, false);
+    }
+    // Cambiar ReplayGain sonando entra al momento, con una rampa: sin escalón. Se cambia en la cresta de un tono de 100 Hz,
+    // donde un salto de ganancia se nota más. En pausa no hay qué suavizar: al reanudar ya vale el ajuste nuevo.
+    {
+        const std::string slow = makeFlacMeta("gt_slow", sine(3 * rate, rate, 100, 0.4, 24), rate, 24, "-metadata REPLAYGAIN_TRACK_GAIN='+6 dB'");
+        Engine e;
+        e.setReplayGain(1, 0, true);
+        int fd = open(slow.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        auto x = drain(e, 4800 + 120);
+        CHECK(x.back() / 2147483648.0 > 0.79);
         e.setReplayGain(0, 0, true);
-        auto y = drain(e, 4800);
+        const auto y = drain(e, 4800);
         x.insert(x.end(), y.begin(), y.end());
         double step = 0;
         for (size_t i = 2; i < x.size(); i += 2) step = std::max(step, fabs((x[i] - (double)x[i - 2]) / 2147483648.0));
-        CHECK(step < 2 * M_PI * 1000 / rate * 0.8 * 2 * 1.05);
-        CHECK(peakOf(std::vector<int32_t>(y.end() - 2000, y.end()), 0) < 0.801);
+        CHECK(step < 2 * M_PI * 100 / rate * 0.8 * 1.05);   // lo que sube el tono solo, sin ganancia que salte
+        CHECK(fabs(peakOf(y, 960) - 0.4) < 0.001);           // pasados los 10 ms, la ganancia nueva entera
+    }
+    {
+        const std::string plain = makeFlac("gt_plain", sine(rate, rate, 100, 0.8, 24), rate, 24);
+        Engine e;
+        int fd = open(plain.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        drain(e, 4800);
+        std::vector<int32_t> buf(480 * 2);
+        e.setPaused(true);
+        for (int i = 0; i < 3; ++i) e.pull(buf.data(), 480);
+        e.setReplayGain(1, -40, true);   // sin etiquetas: −40 dB
+        e.setPaused(false);
+        CHECK(e.pull(buf.data(), 480) == 480 && peakOf(buf, 0) <= 0.8 * 0.01 + 1e-6 && peakOf(buf, 0) > 0.001);
+    }
+    // Muchos saltos seguidos sin que la salida pida nada: el tramo por el que va no se borra, y al volver encuentra el último.
+    {
+        auto ref = refSignal(2 * rate, 2, 24, rate);
+        const std::string many = makeFlac("gt_many", ref, rate, 24);
+        Engine e;
+        int fd = open(many.c_str(), O_RDONLY);
+        e.openFile(fd, 1);
+        close(fd);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        for (int i = 0; i < 40; ++i) {
+            CHECK(e.seek(1, 1 + i / 100.0));
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        const size_t at = (size_t)(1.39 * rate);
+        CHECK(sameWire(drain(e, rate / 4), slice(ref, at, rate / 4), 24, rate / 100, "Tras 40 saltos sin pedir audio"));
     }
 }
 
@@ -2472,6 +2530,11 @@ static void testDamageStaysNearTheVolume() {
             const double p = peakOf(b, 0), clips = statNum(stats(e), "clips");
             const bool alive = peakOf(b, b.size() - 8000) > vol * 0.2;   // un NaN no deja mudo lo que sigue
             if (!(p <= top * (w.eq ? 1.3 : 1) && clips >= huge && alive && b.size() > rate * 3)) { fprintf(stderr, "%s, %s: pico %.5f (tope %.5f), recortes %.0f, sigue sonando %d\n", path.c_str(), w.name, p, top, clips, alive); failures++; }
+            if (&w == ways + 1) {   // un valor imposible no arruina todo el bloque que remuestrea soxr, solo su alrededor
+                size_t loud = 0;
+                for (int32_t x : b) loud += fabs(x / 2147483648.0) > vol * 0.5 * 1.2;
+                CHECK(loud > huge / 2 && loud < b.size() / 50);
+            }
             if (&w != ways) continue;
             CHECK(clips == huge);
             double worst = 0;
@@ -2492,13 +2555,13 @@ static void testDamageStaysNearTheVolume() {
 static void testPassingReadErrors() {
     const int rate = 44100;
     const std::string wav = tmpDir + "/pr.wav";
-    writeFile(wav, makeWav(noise(12 * rate, 16, 5, 0.6), 2, rate, 16));   // que ocupe muchas lecturas
+    writeFile(wav, makeWav(noise(7 * rate, 16, 5, 0.6), 2, rate, 16));   // que ocupe muchas lecturas
     struct Case { const char* name; const char* ext; const char* args; };
     const Case cases[] = {{"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"AAC", "aac", "-c:a aac -b:a 320k"}, {"Opus", "opus", "-c:a libopus -b:a 320k"},
         {"Vorbis", "ogg", "-c:a libvorbis -q:a 9"}, {"AAC en M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC en M4A", "alac.m4a", "-c:a alac"}, {"FLAC", "flac", "-c:a flac"},
         {"WavPack", "wv", "-c:a wavpack"}, {"TTA", "tta", "-c:a tta"}, {"WAV", "wav", "-c:a copy"}, {"AIFF", "aiff", "-c:a pcm_s16be"}, {"CAF", "caf", "-c:a pcm_s16le"},
         {"W64", "w64", "-c:a copy"}, {"FLAC en MP4", "mp4", "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000"},
-        {"FLAC en MP4 con bloques de 60 KB", "big.mp4", "-c:a flac -strict -2 -frame_size 16384"}};   // tan grandes que FFmpeg pierde uno y sigue con el que viene
+        {"FLAC en MP4 con bloques de 60 KB", "big.mp4", "-c:a flac -strict -2 -frame_size 16384"}, {"FLAC en MP4 con bloques de 128 KB", "huge.mp4", "-c:a flac -strict -2 -frame_size 32768"}};   // tan grandes que FFmpeg pierde uno y sigue con el que viene
     // Lo mismo que hace una conversión: todo el audio seguido, y al final si se cortó.
     auto decodeAll = [](const std::string& path, std::vector<int32_t>& out, std::string& why) {
         out.clear();
@@ -2563,7 +2626,7 @@ static void testPassingReadErrors() {
     faults.readError = EIO;
     const Heard h = hear(tagged);
     faults.clear();
-    CHECK(h.finished && h.cut.empty() && h.frames == 12 * rate);
+    CHECK(h.finished && h.cut.empty() && h.frames == 7 * rate);
     // DFF: tampoco sigue después de un fallo, que pudo dejar un canal corrido.
     int fd = makeDff(400000);
     std::string err;
