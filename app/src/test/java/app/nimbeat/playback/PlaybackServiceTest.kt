@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.hardware.usb.UsbDevice
 import android.media.AudioManager
 import android.net.Uri
@@ -16,6 +19,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import androidx.media3.session.legacy.MediaSessionCompat
 import app.nimbeat.NimbeatApp
 import app.nimbeat.library.Playable
 import app.nimbeat.player.Player
@@ -33,6 +37,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
@@ -40,15 +45,17 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * D-298: el servicio con su sesión de verdad (y el motor de mentira de [PlayerStartTest]). Sin permisos para la
+ * D-299: el servicio con su sesión de verdad (y el motor de mentira de [PlayerStartTest]). Sin permisos para la
  * notificación no hay primer plano, y Android congela la app a mitad de canción.
  */
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "es", instrumentedPackages = ["app.nimbeat.engine"],
     shadows = [PlayerStartTest.FakeEngine::class, PlayerStartTest.FakeUsb::class, PlayerStartTest.FakeAudio::class])
 class PlaybackServiceTest {
     private val context = RuntimeEnvironment.getApplication()
+    private val covers = listOf(Color.RED, Color.GREEN, Color.BLUE)
     private val app get() = context as NimbeatApp
     private val notifications = shadowOf(context.getSystemService(NotificationManager::class.java))
     private lateinit var service: ServiceController<PlaybackService>
@@ -86,10 +93,31 @@ class PlaybackServiceTest {
     private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
     private fun Notification.buttons() = actions.orEmpty().map { it.title.toString() }
 
+    private fun cover(n: Int): String = File.createTempFile("portada$n", ".png").apply {
+        deleteOnExit()
+        val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(covers[n - 1]) }
+        outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }.path
+
+    /** El color de la portada que muestra la notificación. */
+    private fun Notification.coverColor(): Int? = (getLargeIcon()?.loadDrawable(context) as? BitmapDrawable)?.bitmap?.getPixel(0, 0)
+
+    /**
+     * La cola que Media3 publica en la sesión de Android (la que leen el sistema, Bluetooth y el auto). Robolectric no
+     * la devuelve por el controlador de Android: se lee de donde Media3 la guarda al publicarla.
+     */
+    private fun androidQueue(): List<MediaSessionCompat.QueueItem> {
+        val impl: Any = ReflectionHelpers.callInstanceMethod(service.get().sessions.single(), "getImpl")
+        val stub: Any = ReflectionHelpers.getField(impl, "sessionLegacyStub")
+        val session: Any = ReflectionHelpers.getField(stub, "sessionCompat")
+        val published: Any = ReflectionHelpers.getField(session, "impl")
+        return ReflectionHelpers.getField<List<MediaSessionCompat.QueueItem>?>(published, "queue").orEmpty()
+    }
+
     private fun play() {
         app.player.setQueue((1..3).map { n ->
             val uri = Uri.fromFile(File.createTempFile("pista$n", ".flac").apply { deleteOnExit() })
-            Player.Track(uri, "Canción $n.flac", "", info = Playable(n.toLong(), uri.toString(), "Canción $n", "", "", null, 200_000, ""))
+            Player.Track(uri, "Canción $n.flac", "", tags = Player.TrackMeta("Canción $n", null, null, null), artPath = cover(n), info = Playable(n.toLong(), uri.toString(), "Canción $n", "", "", null, 200_000, ""))
         })
         until("suena, con la notificación en primer plano") {
             app.player.playing && !app.player.busy && foreground && shown?.title() == "Canción 1"
@@ -161,6 +189,19 @@ class PlaybackServiceTest {
         assertTrue(seen.toString(), seen.none { it.first == androidx.media3.common.Player.STATE_IDLE || !it.second })
         assertFalse("dejó el primer plano", left)
         assertTrue(foreground)
+    }
+
+    @Test fun laColaQueVeAndroidLlevaSoloLaPortadaActual() {
+        play()
+        fun covered() = androidQueue().mapIndexedNotNull { i, item -> i.takeIf { item.description.iconBitmap != null } }
+        for (i in 0..2) {
+            if (i > 0) controller.seekToNext()
+            until("la canción ${i + 1} con su portada") {
+                app.player.index == i && !app.player.busy && app.player.meta[app.player.queue[i].uri]?.art != null &&
+                    shown?.coverColor() == covers[i] && androidQueue().size == 3 && i in covered()
+            }
+            assertEquals("solo la actual lleva imagen", listOf(i), covered())
+        }
     }
 
     @Test fun meGustaSoloParaLosControladoresDeConfianza() {

@@ -1798,7 +1798,7 @@ class Player(private val context: Context) {
                 abandonFocus()
                 return@withLock
             }
-            // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-298).
+            // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-299).
             busy = true
             try {
                 add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")

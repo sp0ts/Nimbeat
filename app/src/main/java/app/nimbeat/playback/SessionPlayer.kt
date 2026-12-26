@@ -78,7 +78,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             p.busy -> STATE_BUFFERING
             p.playing || p.suspended -> STATE_READY
             p.ended -> STATE_ENDED
-            else -> STATE_IDLE   // detenido: la notificación queda, se puede descartar, y el primer plano se suelta al rato (D-298)
+            else -> STATE_IDLE   // detenido: la notificación queda, se puede descartar, y el primer plano se suelta al rato (D-299)
         }
         b.setPlaybackState(state)
         b.setPlayWhenReady((p.busy || p.playing) && !p.paused, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
@@ -93,7 +93,9 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             .setAlbumTitle(m?.album)
             .setIsPlayable(true)
             .setIsBrowsable(false)
-        m?.art?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        // La portada, solo en la canción actual: Media3 decodifica y guarda una imagen por cada canción de la cola que la
+        // traiga (varios MB cada una, en el hilo principal), y en una cola larga Android puede cerrar la app (D-299).
+        if (i == p.index) m?.art?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
         val seconds = p.durationOf(i)
         return MediaItemData.Builder("$i|${t.uri}")
             .setMediaItem(MediaItem.Builder().setMediaId(i.toString()).setUri(t.uri).setMediaMetadata(md.build()).build())
