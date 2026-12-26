@@ -71,6 +71,7 @@ class NimbeatApp : Application() {
 
     /** Los widgets (D-142) siguen la canción, la pausa y la portada. */
     private fun watchWidgets() = MainScope().launch {
+        player   // antes de mirarlo: crearlo dentro de snapshotFlow cierra la app (pasa si Android la abre sin pantalla)
         snapshotFlow {
             val t = player.current
             listOf(t?.uri, t?.let { player.meta[it.uri]?.title }, t?.let { player.meta[it.uri]?.art != null }, player.playing && !player.paused)
@@ -110,6 +111,7 @@ class NimbeatApp : Application() {
      * es más corta). Vive con el proceso, así que cuenta también con la pantalla cerrada.
      */
     private fun recordPlays() = MainScope().launch {
+        player   // como en watchWidgets
         snapshotFlow { player.current?.takeIf { it.info != null } }.collectLatest { t ->
             val p = t?.info ?: return@collectLatest
             val need = minOf(30L, (p.durationMs / 2000).takeIf { it > 0 } ?: 30L)
