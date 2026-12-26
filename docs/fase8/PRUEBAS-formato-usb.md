@@ -45,8 +45,13 @@ Usa canciones con la **misma frecuencia** (casi siempre 44,1 kHz): si cambia, ha
 Esto no se puede ver con el Q11. Sirve un adaptador USB-C a audífonos sencillo, que muchas veces solo acepta 16 o 24 bits.
 
 1. Modo **Exclusivo** y un MP3: suena. Si el adaptador no llega a 32 bits, dice **Menos bits, con dither**.
-2. Un FLAC con más bits de los que acepta: no suena, y un aviso dice qué ofrece ese DAC y qué puedes hacer.
-3. Enciende **Reducir bits si el DAC no llega** y vuelve a ponerlo: suena, y la ruta dice de cuántos bits a cuántos, por ejemplo «Reducido de 24 a 16 bit con dither».
+2. Un **FLAC de 24 bits a 48 kHz** (casi todos los adaptadores aceptan 48 kHz). Ponlo en la cola con otra canción detrás.
+   - Si el adaptador solo acepta 16 bits: no suena y un aviso dice qué ofrece ese DAC y qué puedes hacer. La cola **se detiene en esa canción**: no salta sola a la siguiente.
+   - Si el adaptador acepta 24 bits o más: suena normal y esta prueba no se puede hacer con él; salta el paso 3.
+3. Enciende **Reducir bits si el DAC no llega** (con la música detenida) y vuelve a poner esa canción: suena, y la ruta dice de cuántos bits a cuántos, por ejemplo «Reducido de 24 a 16 bit con dither».
+
+Hay una excepción, a propósito: si el adaptador tampoco tiene la **frecuencia** de la canción (por ejemplo, un FLAC a 96 kHz en un adaptador que solo llega a 48), Nimbeat tiene que convertirla de todos modos. Entonces **suena aunque el interruptor esté apagado**, y la ruta de señal lo dice. No es un fallo. Por eso el paso 2 pide una canción a 48 kHz.
+
 4. En **Compartido** suena igual que antes, con el interruptor en cualquier posición.
 
 ## LG G7 y V50

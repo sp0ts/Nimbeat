@@ -1979,8 +1979,8 @@
     <string name="dac_dsd_dop_note">Con DoP puedes comprobar el bit-perfect</string>
     <string name="dac_dsd_native_note">El DSD va tal cual, si el DAC lo acepta</string>
     <string name="dac_reduce_bits">Reducir bits si el DAC no llega</string>
-    <string name="dac_reduce_bits_note">Apagado, una canción sin pérdida con más bits de los que recibe el DAC no suena en exclusivo</string>
-    <string name="dac_reduce_bits_body">Algunos DAC reciben menos bits que los de la canción; por ejemplo, 16 en una de 24.\n\nApagado: en exclusivo esa canción no suena y Nimbeat dice qué ofrece el DAC. Así nunca se cambia sin que lo sepas.\n\nEncendido: Nimbeat la reduce a los bits del DAC con dither, un ruido mínimo que evita la distorsión, y la ruta de señal lo dice.\n\nLos MP3, AAC, Opus y Vorbis no tienen bits propios y suenan siempre. El DSD tal cual no se toca. Se guarda solo para este DAC.</string>
+    <string name="dac_reduce_bits_note">Apagado, una canción sin pérdida con más bits de los que recibe el DAC no suena en exclusivo, salvo que igual haya que convertirla</string>
+    <string name="dac_reduce_bits_body">Algunos DAC reciben menos bits que los de la canción; por ejemplo, 16 en una de 24.\n\nApagado: en exclusivo esa canción no suena y Nimbeat dice qué ofrece el DAC. La excepción: si de todos modos hay que convertirla (a otra frecuencia, o de DSD a PCM), suena con dither y la ruta de señal lo dice. Así nunca se cambia sin que lo sepas.\n\nEncendido: Nimbeat la reduce a los bits del DAC con dither, un ruido mínimo que evita la distorsión, y la ruta de señal lo dice.\n\nLos MP3, AAC, Opus y Vorbis no tienen bits propios y suenan siempre. El DSD tal cual no se toca. Se guarda solo para este DAC.</string>
 
     <!-- Paso 10: Sources y Tidal (D-274) -->
     <string name="sources_update_all">Actualizar todas las fuentes</string>
