@@ -2973,9 +2973,15 @@ static void testLyingDsdHeaders() {
         for (int b = 0; b < 4; ++b) v[28 + 44 + b] = (uint8_t)(block >> (8 * b));
         CHECK(tryIt(v) == 0);
     }
+    for (const size_t at : {(size_t)4, (size_t)12, (size_t)32, (size_t)64, (size_t)84})   // tamaños y cuenta de muestras
+        for (const uint64_t size : {0ull, 1ull, ~0ull, 1ull << 63, (1ull << 63) - 1, (1ull << 63) - 20}) {
+            auto v = dsf;
+            for (int b = 0; b < 8; ++b) v[at + b] = (uint8_t)(size >> (8 * b));
+            tryIt(v);
+        }
     // Cada parte del DFF con un tamaño que lleva hacia atrás o fuera del archivo.
     int parts = 0;
-    for (const char* name : {"FVER", "PROP", "FS  ", "CHNL", "CMPR"}) {
+    for (const char* name : {"FRM8", "FVER", "PROP", "FS  ", "CHNL", "CMPR"}) {
         const size_t at = (size_t)(std::search(dff.begin(), dff.end(), name, name + 4) - dff.begin());
         CHECK(at < 200);
         for (const uint64_t size : {~0ull, ~0ull - 11, ~0ull - 15, ~0ull - 23, 1ull << 63, (1ull << 63) - 1, 1ull << 40}) {
@@ -2985,7 +2991,7 @@ static void testLyingDsdHeaders() {
             ++parts;
         }
     }
-    printf("  Cabeceras DSF y DFF dañadas: %d tamaños mentirosos, sin cierres ni bucles\n", parts + 4);
+    printf("  Cabeceras DSF y DFF dañadas: %d tamaños mentirosos, sin cierres ni bucles\n", parts + 34);
 }
 
 // Saltar casi al final de un FLAC: FFmpeg no encuentra a dónde ir y la canción termina ahí. No está incompleta.

@@ -14,6 +14,8 @@ uint32_t be32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | (p[1] << 16) |
 uint64_t be64(const uint8_t* p) { return ((uint64_t)be32(p) << 32) | be32(p + 4); }
 uint16_t be16(const uint8_t* p) { return (uint16_t)((p[0] << 8) | p[1]); }
 
+constexpr uint64_t kMostAudio = 1ull << 40;   // bytes por canal: más es una cabecera dañada, y las cuentas se desbordarían
+
 uint8_t reverseBits(uint8_t b) {
     b = (uint8_t)((b & 0xF0) >> 4 | (b & 0x0F) << 4);
     b = (uint8_t)((b & 0xCC) >> 2 | (b & 0x33) << 2);
@@ -139,7 +141,7 @@ std::unique_ptr<Decoder> openDsf(int fd, std::string& error, const std::atomic<b
     constexpr uint32_t kMaxBlock = 1 << 20;   // el formato dice 4096: uno mayor es una cabecera dañada, y se reservaría esa memoria
     if (formatId != 0) { error = "DSF con formato no DSD raw"; return nullptr; }
     if (channels == 0 || channels > 8 || block == 0 || block > kMaxBlock || rate == 0 || (bits != 1 && bits != 8)) { error = "DSF con cabecera inválida"; return nullptr; }
-    int64_t fmtEnd = 28 + (int64_t)le64(f + 4);
+    const int64_t fmtEnd = 28 + (int64_t)std::min<uint64_t>(le64(f + 4), (uint64_t)src->size());
     src->seek(fmtEnd, 0);
     uint8_t d[12];
     if (src->read(d, 12) != 12 || memcmp(d, "data", 4) != 0) { error = "DSF sin bloque data"; return nullptr; }
@@ -148,7 +150,7 @@ std::unique_ptr<Decoder> openDsf(int fd, std::string& error, const std::atomic<b
     fmt.sampleRate = rate;
     fmt.channels = channels;
     fmt.bitsPerSample = 1;
-    fmt.totalFrames = samples / 8;
+    fmt.totalFrames = std::min(samples / 8, kMostAudio);
     fmt.codec = "DSF";
     return std::make_unique<DsfDecoder>(std::move(src), fmt, fmtEnd + 12, block, bits == 1);
 }
@@ -161,40 +163,40 @@ std::unique_ptr<Decoder> openDff(int fd, std::string& error, const std::atomic<b
     fmt.kind = StreamKind::Dsd;
     fmt.bitsPerSample = 1;
     fmt.codec = "DFF";
-    const int64_t end = std::min<int64_t>(12 + (int64_t)be64(h + 4), src->size());
+    const int64_t end = (int64_t)std::min<uint64_t>(be64(h + 4), (uint64_t)src->size() - 12) + 12;
     bool compressed = false;
+    // Al final de una parte. Un tamaño que se sale del archivo es mentira: se sigue buscando desde donde se iba, nunca hacia atrás.
+    auto skip = [&](int64_t from, uint64_t size) { if (size <= (uint64_t)src->size()) src->seek(from + (int64_t)size + (int64_t)(size & 1), 0); };
     while (src->tell() + 12 <= end) {
         uint8_t c[12];
         if (src->read(c, 12) != 12) break;
         uint64_t size = be64(c + 4);
         int64_t start = src->tell();
-        // Un tamaño mentiroso no puede llevar hacia atrás ni fuera del archivo. El del audio sí puede pasarse: es uno cortado.
-        if (memcmp(c, "DSD ", 4) != 0 && size > (uint64_t)(src->size() - start)) break;
         if (memcmp(c, "PROP", 4) == 0) {
             uint8_t t[4];
             src->read(t, 4);
-            while (src->tell() + 12 <= start + (int64_t)size) {
+            const int64_t last = start + (int64_t)std::min<uint64_t>(size, (uint64_t)(src->size() - start));
+            while (src->tell() + 12 <= last) {
                 uint8_t s[12];
                 if (src->read(s, 12) != 12) break;
                 uint64_t ss = be64(s + 4);
                 int64_t sstart = src->tell();
-                if (ss > size) break;
                 uint8_t v[6] = {};
                 if (memcmp(s, "FS  ", 4) == 0 && src->read(v, 4) == 4) fmt.sampleRate = be32(v);
                 else if (memcmp(s, "CHNL", 4) == 0 && src->read(v, 2) == 2) fmt.channels = be16(v);
                 else if (memcmp(s, "CMPR", 4) == 0 && src->read(v, 4) == 4) compressed = memcmp(v, "DSD ", 4) != 0;
-                src->seek(sstart + (int64_t)ss + (ss & 1), 0);
+                skip(sstart, ss);
             }
         } else if (memcmp(c, "DSD ", 4) == 0) {
             if (compressed) { error = "DFF comprimido (DST): no se admite en la fase 0"; return nullptr; }
             if (fmt.channels == 0 || fmt.sampleRate == 0) { error = "DFF sin propiedades"; return nullptr; }
-            fmt.totalFrames = size / fmt.channels;
+            fmt.totalFrames = std::min(size / fmt.channels, kMostAudio);
             return std::make_unique<DffDecoder>(std::move(src), fmt, start);
         } else if (memcmp(c, "DST ", 4) == 0) {
             error = "DFF comprimido (DST): no se admite en la fase 0";
             return nullptr;
         }
-        src->seek(start + (int64_t)size + (size & 1), 0);
+        skip(start, size);
     }
     error = "DFF sin bloque de audio";
     return nullptr;
