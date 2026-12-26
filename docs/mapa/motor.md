@@ -42,16 +42,16 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Salida | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 590-601, 775-834 |
-| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 759-773 |
-| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 844-851, 837-842 |
+| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 614-625, 802-861 |
+| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 786-800 |
+| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 871-878, 864-869 |
 | → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 87, 125 |
-| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 516-531, 510-514 |
-| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 533-558 |
-| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 353-412, 317-336 |
-| Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolumeDb` | 136-171 |
-| → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes` | 125-175 |
-| Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 32-123 |
+| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 540-555, 534-538 |
+| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 557-582 |
+| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 359-418, 323-342 |
+| Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolumeDb` | 137-177 |
+| → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-206, 156-165 |
+| Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 31-122 |
 | Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-110 |
 | → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-75 |
 | Salida de Android | `AAudioOutput.cpp` | `AAudioOutput::start` | 33-82 |
@@ -95,4 +95,4 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - Una lectura puede tardar y repetirse: quien haga esperar al decodificador (detener, saltar, cancelar) lo dice con `Engine::hurryUp` o con la señal que recibe `openDecoder`, y ya no se repite.
 - Una salida que muere sola tiene que decirlo en su `statsJson`: `stage`, `code` y `error` (y `died` en AAudio). El código se guarda en un atómico y el texto lo arma quien lee: el hilo de audio no toca cadenas. `finished` es solo para cuando sonó todo.
 - Un error pasajero de la salida se repite con el mismo audio y un tope; uno definitivo (el DAC ya no está) termina en el acto. No se libera una transferencia USB que el sistema todavía tiene.
-- **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. Las pruebas `testUsb…` simulan el kernel y el DAC, y revisan los bytes que salen por el cable: `playToDac` reproduce una cola en el DAC que le describas, y `UsbBench` lo hace fallar donde quieras. AAudio y la pista del Quad DAC también son de mentira (`fake/aaudio/AAudio.h` y `FakeTrack`). `NIMBEAT_HOURS=12` alarga el ensayo de muchas horas. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.
+- **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. Las pruebas `testUsb…` simulan el kernel y el DAC, y revisan los bytes que salen por el cable: `playToDac` reproduce una cola en el DAC que le describas, `UsbBench` lo hace fallar donde quieras y `hiMax` es el adaptador real del usuario, con sus micrófonos. AAudio y la pista del Quad DAC también son de mentira (`fake/aaudio/AAudio.h` y `FakeTrack`). `NIMBEAT_HOURS=12` alarga el ensayo de muchas horas. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.

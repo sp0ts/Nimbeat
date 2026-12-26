@@ -61,7 +61,7 @@ private:
         double minDb = 0, maxDb = 0, resDb = 0, currentDb = 0;
         // Lo que contesta el DAC cuando se le pregunta en cuánto quedó
         bool answers = false;            // contestó al conectarlo; si no, no se le pregunta más
-        bool moved = false;              // alguna vez contestó dos cosas distintas: su respuesta sigue al volumen
+        bool tracks = false;             // alguna vez pasó a contestar lo que se le había pedido: su respuesta sigue al volumen
         bool confirmed = false;          // la última orden quedó comprobada
         int seen = kUnknown;             // su última respuesta
         static constexpr int kUnknown = 1 << 20;

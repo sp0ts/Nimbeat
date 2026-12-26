@@ -54,7 +54,9 @@ namespace {
 constexpr uint8_t kVolumeControl = 0x02;
 constexpr uint8_t kUac1GetMin = 0x82, kUac1GetMax = 0x83, kUac1GetRes = 0x84;
 constexpr int kDb = 256;
-constexpr int kReads = 5, kReadMs = 30, kAsks = 3;   // cuántas veces se le pregunta en cuánto quedó, y cuántas se le pide menos
+constexpr int kReadMs = 30, kStill = 5, kMoving = 50;   // cada cuánto se le pregunta en cuánto quedó, y cuántas veces: quieto, y si se sigue moviendo
+constexpr int kAsks = 3;                // veces que se le pide, cada una un poco menos
+constexpr int kLooseStep = 3 * kDb;     // lo que se perdona a uno que declara el paso mínimo (1/256 dB): ninguno lo cumple, y así no dice el suyo
 int16_t s16(const uint8_t* p) { return (int16_t)(p[0] | (p[1] << 8)); }
 int terminalOf(const usb::AltSetting& a) { return a.control << 8 | a.terminalLink; }
 }
@@ -129,7 +131,6 @@ int UsbAudioOutput::readVolume() {
         if (v != INT16_MIN && (v < vol_.ranges.front().min || v > vol_.ranges.back().max)) return VolumeControl::kUnknown;   // −32768: callado
         loudest = std::max(loudest, v);
     }
-    if (vol_.seen != VolumeControl::kUnknown && loudest != vol_.seen) vol_.moved = true;
     return vol_.seen = loudest;
 }
 
@@ -140,23 +141,28 @@ bool UsbAudioOutput::setVolumeDb(double db) {
     const int want = (int)std::clamp(std::floor(db * kDb + 0.02), -200.0 * kDb, (double)top);
     int step = 1, ask = vol_.atMost(want, step);
     const int limit = std::max(want, ask);   // más bajo que su mínimo no se puede
-    const int slack = step > 1 ? step : kDb;   // un DAC que declara 1/256 dB no dice su paso de verdad: se le perdona 1 dB
+    const int slack = step > 1 ? step : kLooseStep;
     vol_.confirmed = false;
     for (int asks = 1;; ++asks) {
         uint8_t b[2] = {(uint8_t)ask, (uint8_t)(ask >> 8)};
         for (uint8_t ch : vol_.channels)
             if (volumeControl(kReqTypeClassIfOut, dev_.uac2 ? kUac2Cur : kSetCur, vol_, ch, b, 2) < 0) return false;
-        // Algunos DAC llegan de a poco al volumen pedido: antes de dudar se espera un momento.
+        const int before = vol_.seen;
         int now = readVolume();
-        const auto loud = [&] { return now != VolumeControl::kUnknown && now > limit + slack; };
-        for (int i = 1; i < kReads && loud() && vol_.moved; ++i) {
+        // Solo cuenta en su contra la respuesta de un DAC del que se sabe que sigue al volumen: alguna vez pasó de otra cosa a lo que
+        // se le pidió. Los hay que contestan siempre lo mismo, o en otra escala, y su volumen funciona: ahí manda que aceptó la
+        // orden, como antes. El 0 no prueba nada, porque es lo que contesta uno que no sabe.
+        if (now != VolumeControl::kUnknown && before != VolumeControl::kUnknown && now != before && ask != 0 && std::abs(now - ask) <= slack) vol_.tracks = true;
+        const auto loud = [&] { return vol_.tracks && now != VolumeControl::kUnknown && now > limit + slack; };
+        // Algunos llegan de a poco: mientras se mueva se espera (1,5 s como mucho), y quieto, 0,15 s.
+        for (int i = 0, still = 0; loud() && i < kMoving && still < kStill; ++i) {
             if (!fake_) std::this_thread::sleep_for(std::chrono::milliseconds(kReadMs));
+            const int last = now;
             now = readVolume();
+            still = now == last ? still + 1 : 0;
         }
-        // Un DAC que siempre contesta lo mismo no está midiendo nada, y su volumen puede funcionar igual: manda que aceptó la
-        // orden, como antes. La respuesta solo cuenta en su contra si se sabe que sigue al volumen.
-        if (!loud() || !vol_.moved) {
-            vol_.confirmed = vol_.moved && now != VolumeControl::kUnknown;
+        if (!loud()) {
+            vol_.confirmed = vol_.tracks && now != VolumeControl::kUnknown;
             vol_.currentDb = (vol_.confirmed ? now : ask) / (double)kDb;
             return true;
         }
@@ -454,6 +460,24 @@ std::string UsbAudioOutput::reportJson() {
         j.beginItem().num("id", t.id).str("type", ty).num("clock", t.clockSource).end();
     }
     j.endArray();
+    j.beginArray("outputTerminals");
+    for (auto& e : dev_.entities) {
+        if (e.kind != usb::Entity::Output) continue;
+        char ty[8];
+        snprintf(ty, sizeof ty, "%04x", e.type);
+        j.beginItem().num("id", e.id).str("type", ty).num("source", e.sources.empty() ? 0 : e.sources[0]).end();
+    }
+    j.endArray();
+    // Las unidades de volumen: qué canales pueden cambiar y si la música pasa por ellas (D-294).
+    const auto play = std::find_if(dev_.alts.begin(), dev_.alts.end(), [](const auto& a) { return a.hasData; });
+    j.beginArray("volumeUnits");
+    for (auto& f : dev_.featureUnits) {
+        const auto e = std::find_if(dev_.entities.begin(), dev_.entities.end(), [&](const auto& x) { return x.control == f.control && x.id == f.id; });
+        j.beginItem().num("id", f.id).num("source", e == dev_.entities.end() || e->sources.empty() ? 0 : e->sources[0]).beginArray("volumeChannels");
+        for (size_t c = 0; c < f.controls.size(); ++c) if (f.hasVolume(c, dev_.uac2)) j.itemNum((long long)c);   // 0: maestro
+        j.endArray().boolean("playback", play != dev_.alts.end() && usb::onPlaybackPath(dev_, *play, f.control, f.id)).end();
+    }
+    j.endArray();
     // Árbol de reloj de la reproducción: cada fuente alcanzable, el camino de selectores y sus frecuencias.
     j.str("clockMode", clockOverride_ >= 0 ? "manual" : "automático");
     j.beginArray("clockTrees");
@@ -612,7 +636,10 @@ bool UsbAudioOutput::open(int altOverride, std::string& error) {
                 (wire_.nativeDsd ? " bytes: el DSD nativo necesita 4" : " bytes: DoP necesita 3 o 4");
         return false;
     }
-    if (terminalOf(*alt_) != volFor_) probeVolume(*alt_);   // un DAC con dos entradas de reproducción: el volumen de la que suena
+    if (terminalOf(*alt_) != volFor_) {   // un DAC con dos entradas de reproducción: el volumen de la que suena
+        probeVolume(*alt_);
+        if (stopping()) { volFor_ = -1; return false; }   // no alcanzó a contestar: se busca la próxima vez
+    }
     const uint32_t bits = altBits(*alt_) ? altBits(*alt_) : alt_->subslot * 8u;
     engine_->setOutputBits(std::min<uint32_t>(bits, 24), wire_.dop || wire_.nativeDsd ? 0 : bits);
 

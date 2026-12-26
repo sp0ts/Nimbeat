@@ -1,6 +1,5 @@
 #include "output/UsbDescriptors.h"
 #include <algorithm>
-#include <functional>
 
 namespace nimbeat::usb {
 
@@ -122,56 +121,88 @@ Device parseDescriptors(const uint8_t* d, size_t n) {
     return dev;
 }
 
-std::vector<FeatureUnit> playbackVolumes(const Device& d, const AltSetting& a) {
-    const auto find = [&](uint8_t control, uint8_t id) {
-        const auto it = std::find_if(d.entities.begin(), d.entities.end(), [&](const Entity& e) { return e.control == control && e.id == id; });
-        return it == d.entities.end() ? nullptr : &*it;
-    };
-    // Donde entra lo que envía Nimbeat: la terminal USB del alt setting. Si dice una que no existe, cualquiera de las USB.
-    const auto enters = [](const Entity* t) { return t && t->kind == Entity::Input && t->usb(); };
-    const Entity* const linked = find(a.control, a.terminalLink);
-    const auto starts = [&](const Entity& e) { return enters(linked) ? &e == linked : enters(&e); };
-    // Hacia atrás desde cada salida física: las piezas por las que además pasa la reproducción.
-    bool whole = true, reached = false;   // no falta ninguna pieza; la reproducción llega a alguna salida
-    std::vector<std::pair<const Entity*, int>> on;   // pieza y a cuántas salidas sirve
-    for (const Entity& out : d.entities) {
-        if (out.kind != Entity::Output || out.usb()) continue;
-        std::vector<std::pair<const Entity*, bool>> seen;   // pieza y si le llega la reproducción
-        std::function<bool(const Entity&)> walk = [&](const Entity& e) {
-            for (auto& [s, r] : seen) if (s == &e) return r;
-            const size_t me = seen.size();
-            seen.push_back({&e, false});   // un descriptor en círculo no da vueltas para siempre
-            bool r = starts(e);
-            if (e.kind != Entity::Input && e.sources.empty()) whole = false;
-            for (uint8_t id : e.sources) {
-                const Entity* s = find(e.control, id);
-                if (s) r |= walk(*s); else whole = false;
-            }
-            return seen[me].second = r;
-        };
-        if (!walk(out)) continue;
-        reached = true;
-        for (auto& [e, r] : seen) {
-            if (!r) continue;
-            const auto it = std::find_if(on.begin(), on.end(), [&, e = e](const auto& x) { return x.first == e; });
-            if (it == on.end()) on.push_back({e, 1}); else ++it->second;
+namespace {
+using Path = std::vector<const Entity*>;
+
+const Entity* find(const Device& d, uint8_t control, uint8_t id) {
+    for (const Entity& e : d.entities) if (e.control == control && e.id == id) return &e;
+    return nullptr;
+}
+
+// Todo lo que alimenta a una pieza, y ella misma. whole queda en falso si falta alguna.
+Path upstream(const Device& d, const Entity* e, bool& whole) {
+    Path p;
+    if (e) p.push_back(e);
+    for (size_t i = 0; i < p.size(); ++i) {
+        if (p[i]->kind != Entity::Input && p[i]->sources.empty()) whole = false;
+        for (uint8_t id : p[i]->sources) {
+            const Entity* s = find(d, p[i]->control, id);
+            if (!s) whole = false;
+            else if (std::find(p.begin(), p.end(), s) == p.end()) p.push_back(s);
         }
     }
-    const auto serves = [&](const FeatureUnit& f) {
-        for (auto& [e, n] : on) if (e == find(f.control, f.id)) return n;
-        return 0;
-    };
-    std::vector<FeatureUnit> all, out;
-    for (const FeatureUnit& f : d.featureUnits) if (f.anyVolume(d.uac2)) all.push_back(f);
-    for (const FeatureUnit& f : all) if (serves(f)) out.push_back(f);
-    std::stable_sort(out.begin(), out.end(), [&](const FeatureUnit& a, const FeatureUnit& b) { return serves(a) > serves(b); });
+    return p;
+}
+
+bool usbInput(const Entity& e) { return e.kind == Entity::Input && e.usb(); }
+
+// Si ahí entra lo que envía Nimbeat: la terminal USB del alt setting. Si dice una que no existe, cualquiera de las USB.
+bool playsInto(const Device& d, const AltSetting& a, const Path& p) {
+    const Entity* const linked = find(d, a.control, a.terminalLink);
+    return std::any_of(p.begin(), p.end(), [&](const Entity* e) { return linked && usbInput(*linked) ? e == linked : usbInput(*e); });
+}
+}  // namespace
+
+bool onPlaybackPath(const Device& d, const AltSetting& a, uint8_t control, uint8_t id) {
+    const Entity* const unit = find(d, control, id);
+    bool whole = true;
+    if (!unit || !playsInto(d, a, upstream(d, unit, whole))) return false;
+    return std::any_of(d.entities.begin(), d.entities.end(), [&](const Entity& e) {
+        if (e.kind != Entity::Output || e.usb()) return false;
+        const Path p = upstream(d, &e, whole);
+        return std::find(p.begin(), p.end(), unit) != p.end();
+    });
+}
+
+std::vector<FeatureUnit> playbackVolumes(const Device& d, const AltSetting& a) {
+    struct Candidate { FeatureUnit unit; int serves = 0; bool playback = false, capture = false; };
+    std::vector<Candidate> all;
+    bool whole = true, reached = false, captures = std::any_of(d.alts.begin(), d.alts.end(), [](const AltSetting& x) { return !x.hasData; });
+    for (const FeatureUnit& f : d.featureUnits) if (f.coversVolume(a.channels, d.uac2)) all.push_back({f});
+    for (const Entity& e : d.entities) {
+        if (e.kind == Entity::Input) captures |= !e.usb();
+        if (e.kind != Entity::Output) continue;
+        captures |= e.usb();
+        bool ignored = true;
+        const Path p = upstream(d, &e, e.usb() ? ignored : whole);
+        if (!e.usb()) reached |= playsInto(d, a, p);
+        for (Candidate& c : all) {
+            const Entity* const unit = find(d, c.unit.control, c.unit.id);
+            if (std::find(p.begin(), p.end(), unit) == p.end()) continue;
+            if (e.usb()) { c.capture = true; continue; }
+            c.playback = true;
+            c.serves += playsInto(d, a, upstream(d, unit, ignored));
+        }
+    }
+    std::vector<FeatureUnit> out;
+    std::stable_sort(all.begin(), all.end(), [](const Candidate& x, const Candidate& y) { return x.serves > y.serves; });
+    for (const Candidate& c : all) if (c.serves) out.push_back(c.unit);
     if (!out.empty() || (reached && whole)) return out;
-    // El recorrido no se puede seguir. Si solo hay una y nada en el DAC entra por otro lado, no puede ser otra cosa.
-    const bool captures = std::any_of(d.entities.begin(), d.entities.end(), [](const Entity& e) {
-        return (e.kind == Entity::Input && !e.usb()) || (e.kind == Entity::Output && e.usb());
-    }) || std::any_of(d.alts.begin(), d.alts.end(), [](const AltSetting& x) { return !x.hasData; });
-    if (all.size() == 1 && !captures) return all;
-    return {};
+
+    // El recorrido no se puede seguir entero. Se descartan las que con lo que hay ya se ve que son de la captura: van solo hacia el
+    // teléfono, o solo les llega un micrófono. Vale si queda una y, en un DAC que además captura, si algo la ata a la reproducción.
+    int left = 0;
+    for (const Candidate& c : all) {
+        bool ignored = true;
+        const Path p = upstream(d, find(d, c.unit.control, c.unit.id), ignored);
+        const bool fromUsb = std::any_of(p.begin(), p.end(), [](const Entity* e) { return usbInput(*e); }),
+                   fromMic = std::any_of(p.begin(), p.end(), [](const Entity* e) { return e->kind == Entity::Input && !e->usb(); });
+        if ((c.capture && !c.playback) || (fromMic && !fromUsb)) continue;
+        ++left;
+        if (!captures || c.playback || fromUsb) out.push_back(c.unit);
+    }
+    if (left != 1) out.clear();
+    return out;
 }
 
 }  // namespace nimbeat::usb

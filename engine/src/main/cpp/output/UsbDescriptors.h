@@ -71,9 +71,11 @@ struct FeatureUnit {
         if (ch >= controls.size()) return false;
         return uac2 ? ((controls[ch] >> 2) & 3) == 3 : (controls[ch] & 2) != 0;
     }
-    bool anyVolume(bool uac2) const {
-        for (size_t c = 0; c < controls.size(); ++c) if (hasVolume(c, uac2)) return true;
-        return false;
+    // Se puede cambiar el volumen de los `channels` canales que suenan: con el maestro, o con el de cada uno. Con menos bajaría un solo lado.
+    bool coversVolume(size_t channels, bool uac2) const {
+        if (hasVolume(0, uac2)) return true;
+        for (size_t c = 1; c <= channels; ++c) if (!hasVolume(c, uac2)) return false;
+        return channels > 0;
     }
 };
 
@@ -90,8 +92,10 @@ struct Device {
 
 Device parseDescriptors(const uint8_t* d, size_t n);
 
-// Las Feature Units con volumen por las que pasa lo que se reproduce con ese alt setting, primero las que llegan a más salidas.
-// Vacío: ninguna, o el descriptor no deja saberlo.
+// Las Feature Units por las que pasa lo que se reproduce con ese alt setting, con volumen para todos sus canales; primero las que
+// llegan a más salidas. Vacío: ninguna, o el descriptor no deja saberlo.
 std::vector<FeatureUnit> playbackVolumes(const Device& d, const AltSetting& a);
+// Si lo que se reproduce con ese alt setting pasa por esa pieza hasta una salida física.
+bool onPlaybackPath(const Device& d, const AltSetting& a, uint8_t control, uint8_t id);
 
 }  // namespace nimbeat::usb

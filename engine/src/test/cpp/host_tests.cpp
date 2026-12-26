@@ -3455,9 +3455,14 @@ static void testSeekNearTheEnd() {
 // Lo que ofrece un DAC simulado: cada alt setting con sus bits, sus bytes por muestra y sus propias frecuencias.
 struct FakeAlt { int bits, subslot; std::vector<uint32_t> rates; bool raw = false; int packet = 0; int channels = 2; };
 // feedback (UAC2): el DAC tiene su propio reloj y pide cuántos cuadros quiere. interval: un paquete cada 2^(interval−1) microframes.
-struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true, feedback = false; int interval = 1; };
+// mic: además tiene un micrófono, con su propia interfaz y su reloj, que van primero en el descriptor.
+// raw: el descriptor de un DAC de verdad, con su interfaz y su endpoint de reproducción, su reloj (uno para todos los alts) y las
+// unidades que tienen volumen.
+struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true, feedback = false; int interval = 1; bool mic = false;
+    std::vector<uint8_t> raw; int interface = 1, endpoint = 0x01, clock = -1; std::vector<uint8_t> volumes; };
 
 static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
+    if (!m.raw.empty()) return m.raw;
     const uint8_t v = m.uac2 ? 0x20 : 0;
     std::vector<uint8_t> d = {
         18, 1, 0x00, (uint8_t)(m.uac2 ? 0x02 : 0x01), 0xEF, 0x02, 0x01, 64, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01, 1, 2, 3, 1,
@@ -3465,10 +3470,19 @@ static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
         9, 4, 0, 0, 0, 1, 1, v, 0,
     };
     auto add = [&](std::initializer_list<int> b) { for (int x : b) d.push_back((uint8_t)x); };
+    if (m.mic) {
+        if (m.uac2) add({8, 0x24, 0x0A, 0x3F, 0x03, 0x07, 0, 0, 17, 0x24, 0x02, 0x1F, 0x01, 0x02, 0, 0x3F, 1, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0x24, 0x03, 0x1E, 0x01, 0x01, 0, 0x1F, 0x3F, 0, 0, 0});
+        else add({12, 0x24, 0x02, 0x1F, 0x01, 0x02, 0, 1, 0, 0, 0, 0, 9, 0x24, 0x03, 0x1E, 0x01, 0x01, 0, 0x1F, 0});
+    }
     // UAC2: la frecuencia es del reloj. Cada alt tiene su terminal con el suyo, así puede ofrecer otras frecuencias.
     for (size_t i = 0; m.uac2 && i < m.alts.size(); ++i) {
         add({8, 0x24, 0x0A, 0x40 + (int)i, 0x03, 0x07, 0, 0});
         add({17, 0x24, 0x02, 0x20 + (int)i, 0x01, 0x01, 0, 0x40 + (int)i, 2, 3, 0, 0, 0, 0, 0, 0, 0});
+    }
+    if (m.mic) {
+        add({9, 4, 2, 0, 0, 1, 2, v, 0, 9, 4, 2, 1, 1, 1, 2, v, 0});
+        if (m.uac2) add({16, 0x24, 1, 0x1E, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 0x24, 2, 1, 2, 16, 7, 5, 0x82, 0x05, 96, 0, 4});
+        else add({7, 0x24, 1, 0x1E, 1, 1, 0, 11, 0x24, 2, 1, 1, 2, 16, 1, 0x80, 0xBB, 0, 9, 5, 0x82, 0x05, 96, 0, 1, 0, 0});
     }
     add({9, 4, 1, 0, 0, 1, 2, v, 0});
     for (size_t i = 0; i < m.alts.size(); ++i) {
@@ -3505,6 +3519,8 @@ static struct FakeUsb {
     std::atomic<int> state{Healthy};
     std::atomic<int> submits{0};
     int returned = 0, silentAt = -1, goneAt = -1;
+    bool old = false;                       // un kernel viejo: sin DAC, recoger contesta EAGAIN y solo poll dice la verdad
+    size_t most = 0;                        // transferencias a la vez
     std::atomic<bool> keeps{false};         // cancelar una transferencia tampoco la trae de vuelta
     std::deque<usbdevfs_urb*> kept;         // las que el kernel se quedó
     std::atomic<bool> release{false};       // suelta a quien espera para siempre en REAPURB
@@ -3515,7 +3531,7 @@ static struct FakeUsb {
     std::function<uint32_t()> feedback;     // lo que pide el DAC, en Q16.16 por microframe
     std::function<void(int)> consumed;      // cuadros que llegaron en una transferencia que ya sonó
     bool keepBytes = true, impatient = false;   // impatient: consume a su ritmo, tenga el motor audio o no
-    std::function<int(uint8_t, uint8_t, uint16_t, uint16_t, void*, uint16_t)> volume;   // UAC1: quién atiende las órdenes de volumen
+    std::function<int(uint8_t, uint8_t, uint16_t, uint16_t, void*, uint16_t)> volume;   // quién atiende las órdenes de volumen
     int slowMs = 0;                         // lo que tarda en contestar cada orden de control
     Engine* engine = nullptr;
     std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
@@ -3523,13 +3539,13 @@ static struct FakeUsb {
     void plug(const FakeModel& m, int newFd) {
         model = &m;
         clock = {};
-        for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
+        for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[m.clock >= 0 ? m.clock : 0x40 + (int)i] = m.alts[i].rates;
         endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear(); kept.clear();
         state = Healthy; submits = 0; silentAt = goneAt = -1; keeps = release = false; calls = rests = 0; slowMs = 0;
-        failAt = -1; failTimes = badStatus = 0; noFeedback = 0; feedback = nullptr; consumed = nullptr; volume = nullptr; keepBytes = true; impatient = false;
+        failAt = -1; failTimes = badStatus = 0; noFeedback = 0; feedback = nullptr; consumed = nullptr; volume = nullptr; old = false; most = 0; keepBytes = true; impatient = false;
         fd = newFd;
     }
-    uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
+    uint32_t rate() { return model->uac2 ? clock.freq[model->clock >= 0 ? model->clock : 0x40 + alt - 1] : endpointRate; }
     // El DAC consume al instante: antes de pedir más se espera a que el motor lo tenga, o a que no quede nada por venir.
     void wait() {
         if (impatient) { std::this_thread::sleep_for(std::chrono::microseconds(200)); return; }
@@ -3551,7 +3567,7 @@ static struct FakeUsb {
             case USBDEVFS_GET_SPEED: return model->uac2 ? USB_SPEED_HIGH : USB_SPEED_FULL;
             case USBDEVFS_SETINTERFACE: {
                 const auto* s = static_cast<usbdevfs_setinterface*>(p);
-                if (s->interface != 1 || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
+                if ((int)s->interface != model->interface || s->altsetting > model->alts.size()) { errno = EINVAL; return -1; }
                 if (state == Silent) { std::this_thread::sleep_for(std::chrono::seconds(5)); errno = ETIMEDOUT; return -1; }   // lo que espera el kernel
                 alt = (int)s->altsetting;
                 if (!alt) ++rests;
@@ -3563,8 +3579,8 @@ static struct FakeUsb {
                 auto* b = static_cast<uint8_t*>(c->data);
                 int r = -1;
                 if (slowMs) std::this_thread::sleep_for(std::chrono::milliseconds(slowMs));
-                if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
-                else if (volume && c->wIndex >> 8) r = volume(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
+                if (volume && std::count(model->volumes.begin(), model->volumes.end(), c->wIndex >> 8)) r = volume(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
+                else if (model->uac2) r = clock(c->bRequestType, c->bRequest, c->wValue, c->wIndex, b, c->wLength);
                 else if (alt > 0 && c->wIndex == 0x01 && c->wValue == 0x0100) {
                     const auto& rates = model->alts[alt - 1].rates;
                     if (c->bRequestType == 0x22 && c->bRequest == 0x01) {
@@ -3594,9 +3610,10 @@ static struct FakeUsb {
                     if (n > (a.packet ? a.packet : 1024) || n % (a.subslot * a.channels)) trouble.push_back("paquete de " + std::to_string(n) + " bytes");
                     total += n;
                 }
-                if (total != u->buffer_length || u->endpoint != 0x01) trouble.push_back("transferencia mal armada");
+                if (total != u->buffer_length || u->endpoint != model->endpoint) trouble.push_back("transferencia mal armada");
                 if (keepBytes) sent.insert(sent.end(), static_cast<uint8_t*>(u->buffer), static_cast<uint8_t*>(u->buffer) + total);
                 flying.push_back(u);
+                most = std::max(most, flying.size());
                 wait();
                 return 0;
             }
@@ -3605,7 +3622,7 @@ static struct FakeUsb {
                     if (release) { errno = EINTR; return -1; }
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
-                if (!ready()) { errno = state == Gone ? ENODEV : EAGAIN; return -1; }
+                if (!ready()) { errno = state == Gone && !old ? ENODEV : EAGAIN; return -1; }
                 auto& from = done.empty() ? flying : done;
                 usbdevfs_urb* u = from.front();
                 from.pop_front();
@@ -4195,8 +4212,9 @@ static void testUsbEndings() {
         timed("Detener tras desconectar", 500, [&] { for (int i = 0; i < 3; ++i) b.usb->stop(); });
     }
     // Se desconecta con todo entregado y sin nada por entregar: se nota al recoger.
-    {
+    for (const bool old : {false, true}) {
         UsbBench b(song);
+        fakeUsb.old = old;
         fakeUsb.silentAt = 60;
         CHECK(b.start());
         CHECK(until([&] { return fakeUsb.state == FakeUsb::Silent; }));
@@ -4246,6 +4264,7 @@ static void testUsbEndings() {
         CHECK(b.start());
         CHECK(until([&] { return !b.running(); }));
         CHECK(fakeUsb.sent.size() >= 48000 * 4 * 4 && !has(b.stats(), "\"error\""));
+        CHECK(fakeUsb.most == 8);   // las viejas no entran en la rueda
         const auto ref = refSignal(48000 * 4, 2, 16, 48000);
         size_t bad = 0;
         for (size_t i = 0; i < ref.size() && 2 * i + 1 < fakeUsb.sent.size(); ++i) bad += (int16_t)(fakeUsb.sent[2 * i] | fakeUsb.sent[2 * i + 1] << 8) != ref[i];
@@ -4309,12 +4328,12 @@ static void testUsbStumbles() {
     struct Case { const char* what; int at, times, with; };
     for (const FakeModel& m : {kOnly16, own})
         for (const Case& c : {Case{"la primera", 0, 1, ENOMEM}, Case{"una vez", 100, 1, EAGAIN}, Case{"varias seguidas", 100, 40, ENOMEM},
-                              Case{"las últimas", total - 1, 5, EHOSTUNREACH}, Case{"nunca", -1, 0, 0}}) {
+                              Case{"las últimas", total - 1, 20, EHOSTUNREACH}, Case{"nunca", -1, 0, 0}}) {
             UsbBench b(song, m);
             fakeUsb.failAt = c.at; fakeUsb.failTimes = c.times; fakeUsb.failWith = c.with;
             fakeUsb.badStatus = 7;   // y de paso, una de cada siete vuelve con error
             fakeUsb.noFeedback = 2;
-            fakeUsb.feedback = [] { return 6u << 16; };
+            fakeUsb.feedback = [n = 0]() mutable { ++n; return n % 3 == 0 ? 0u : n % 3 == 1 ? 0xFFFFFFFFu : 6u << 16; };   // y a veces pide cualquier cosa
             CHECK(b.start());
             CHECK(until([&] { return !b.running(); }));
             const std::string st = b.stats();
@@ -4324,6 +4343,20 @@ static void testUsbStumbles() {
                             (statNum(st, "feedbackPackets") > 0) == m.feedback;
             if (!ok) { fprintf(stderr, "%s, un envío rechazado %s: %zu bytes. %s\n", m.name, c.what, fakeUsb.sent.size(), st.c_str()); failures++; }
         }
+    // Pide un rato más de lo que cabe en sus paquetes: se le da lo que cabe, y después no se le debe nada.
+    {
+        FakeModel tight = own;
+        tight.interval = 4;                 // 48 cuadros por paquete, y caben 49
+        tight.alts[0].packet = 49 * 4;
+        UsbBench b(song, tight);
+        int transfers = 0, most = 0, after = 0;
+        fakeUsb.keepBytes = false;
+        fakeUsb.feedback = [&] { return (transfers < 200 ? 50u : 48u) << 13; };   // por microframe
+        fakeUsb.consumed = [&](int n) { ++transfers; if (transfers < 200) most = std::max(most, n); else if (transfers > 240) after = std::max(after, n); };
+        CHECK(b.start());
+        CHECK(until([&] { return !b.running(); }));
+        CHECK(most == 98 && after == 96 && has(b.stats(), "\"finished\":true"));
+    }
     // En DoP los marcadores siguen alternados y no falta ni se repite un cuadro.
     {
         const FakeModel d24{"24 bits", {{24, 3, {176400}}}};
@@ -4668,9 +4701,19 @@ static void testPlaybackVolumeUnit() {
         expect("un descriptor en círculo", {usbIn, p.mixer(10, 7, 2), p.volume(7, 10), phones}, 7);
         // Sin recorrido: solo si no hay duda.
         expect("roto, una sola y sin captura", {usbIn, p.volume(7, 99), phones}, 7);
-        expect("roto, una sola y con micrófono", {micIn, usbIn, p.volume(7, 99), phones, capture}, 0, true);
-        expect("roto, una sola y con entrada de captura", {usbIn, p.volume(7, 99), phones}, 0, true);
+        // En un adaptador con micrófono, lo que ata la unidad a la reproducción basta aunque el recorrido esté roto por un lado.
+        expect("con micrófono, falta quién la alimenta", {micIn, usbIn, p.volume(7, 99), phones}, 7, true);
+        expect("con micrófono, falta a quién alimenta", {micIn, usbIn, mic, play, capture, p.out(8, 0x0302, 99)}, 7, true);
+        expect("con micrófono, sin ninguna salida", {micIn, usbIn, mic, play}, 7, true);
+        expect("con micrófono, sin su terminal de entrada", {usbIn, p.volume(5, 98), capture, p.volume(7, 99), phones}, 7, true);
+        expect("con micrófono, una sola y suelta", {micIn, usbIn, p.volume(7, 99), p.out(8, 0x0302, 98)}, 0, true);
+        expect("con micrófono, una sola y es la suya", {micIn, usbIn, mic, p.out(8, 0x0302, 99)}, 0, true);
         expect("roto, dos unidades", {usbIn, p.volume(7, 99), p.volume(5, 98), phones}, 0);
+        // Un adaptador de audífonos con micrófono en el mismo conector, con el retorno por un selector de captura.
+        const auto headset = p.out(8, 0x0402, 7), headsetMic = p.in(1, 0x0402);
+        expect("adaptador de manos libres", {usbIn, headsetMic, play, mic, headset, capture}, 7, true);
+        expect("adaptador de manos libres, el micrófono sin volumen", {headsetMic, usbIn, play, headset, p.out(6, 0x0101, 1)}, 7, true);
+        expect("adaptador con dos micrófonos", {micIn, p.in(3, 0x0201), usbIn, p.volume(5, 1), p.volume(9, 3), p.selector(20, 5, 9), p.out(6, 0x0101, 20), play, phones}, 7, true);
         expect("la reproducción llega sin pasar por ninguna", {usbIn, p.volume(7, 99), p.out(8, 0x0302, 2)}, 0);
         // Dos entradas de reproducción (juego y chat), cada una con su volumen: manda el de la que suena.
         {
@@ -4681,7 +4724,7 @@ static void testPlaybackVolumeUnit() {
             CHECK(statNum(out.volumeJson(), "unit") == 9);
             if (!v2) {
                 const std::string song = makeFlac("pv_16", refSignal(9000, 2, 16, 48000), 48000, 16);
-                const FakeModel two{"juego y chat", {{16, 2, {48000}}, {16, 2, {48000}}}, false};
+                const FakeModel two{"juego y chat", {{16, 2, {48000}}, {16, 2, {48000}}}, false, false, 1, false, {}, 1, 1, -1, {7, 9}};
                 UsbBench b(song, two);
                 fakeUsb.volume = std::ref(dac);
                 b.usb = std::make_unique<UsbAudioOutput>(b.fd, d.data(), d.size());
@@ -4741,7 +4784,7 @@ static void testUsbVolumeSteps() {
     // Los que no contesta o contesta cualquier cosa: su volumen funciona hoy y sigue funcionando.
     struct Odd { const char* what; int bytes; int says; };
     for (const Odd& o : {Odd{"no contesta", -1, 0}, Odd{"contesta un byte", 1, 0}, Odd{"siempre 0", 2, 0}, Odd{"siempre lo mismo", 2, -5 * 256},
-                         Odd{"0x7FFF", 2, 0x7FFF}, Odd{"fuera de rango", 2, -90 * 256}}) {
+                         Odd{"0x7FFF", 2, 0x7FFF}, Odd{"siempre −1/256", 2, -1}, Odd{"fuera de rango", 2, -90 * 256}}) {
         FakeVolumes dac;
         dac.getBytes = o.bytes;
         if (o.bytes == 2) dac.says = [&](int) { return o.says; };
@@ -4752,15 +4795,39 @@ static void testUsbVolumeSteps() {
         }
         if (o.bytes != 2) CHECK(dac.gets == 1);   // no se le vuelve a preguntar: cada pregunta sin respuesta cuesta 1 s
     }
+    // Contesta en otra escala (la mitad, el doble, corrido): se mueve, pero nunca es lo que se le pidió. Su volumen tampoco se pierde.
+    for (const auto& scale : std::vector<std::function<int(int)>>{[](int v) { return v / 2; }, [](int v) { return v / 256; }, [](int v) { return std::min(0, v + 12 * 256); }}) {
+        FakeVolumes dac;
+        dac.ranges = {{-24 * 256, 0, 256}};
+        dac.now[7 << 8] = db(-20);
+        dac.says = scale;
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        for (const double v : {0.0, -8.0, -20.0, -16.0, 0.0, -24.0}) CHECK(out.setVolumeDb(v) && dac.now[7 << 8] == db(v));
+    }
+    // Un adaptador de −24 a 0 dB en pasos gruesos: por debajo de −24 se queda en su mínimo, y ninguna posición de la barra falla.
+    for (const int real : {256, 512, 768}) for (const int declared : {real, 1}) {
+        FakeVolumes dac;
+        dac.ranges = {{-24 * 256, 0, (int16_t)declared}};
+        dac.applies = [real](int v) { return (int)std::lround((double)v / real) * real; };   // al paso más cercano, como muchos
+        dac.now[7 << 8] = db(-12);
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        for (int k = 0; k <= 120; ++k) {
+            const double v = -60 + k / 2.0;
+            const bool ok = out.setVolumeDb(v);
+            const int got = dac.now[7 << 8], today = std::clamp((int)std::lround(std::max(v, -24.0) * 256 / real) * real, -24 * 256, 0);
+            // Nunca más de un paso por debajo de lo que daba la versión anterior, ni más fuerte.
+            if (!ok || got > today || got < today - real || dac.sets[7] != k + 1) { fprintf(stderr, "Pasos de %d (dice %d): %.1f dB → %.2f, antes %.2f\n", real, declared, v, got / 256.0, today / 256.0); failures++; break; }
+        }
+    }
     // Uno que redondea hacia arriba a un paso que no declara: se le pide menos hasta que no quede más fuerte.
-    for (const auto& [declared, real] : {std::pair{128, 512}, std::pair{1, 512}, std::pair{1, 256}}) {
+    for (const auto& [declared, real] : {std::pair{128, 512}, std::pair{256, 512}, std::pair{1, 256}}) {
         FakeVolumes dac;
         dac.ranges = {{-60 * 256, 0, (int16_t)declared}};
         dac.applies = [real = real](int v) { return -(-v / real * real); };
         UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
         CHECK(out.setVolumeDb(-50));
         for (double v = -49.7; v < 0; v += 1.3)
-            if (!out.setVolumeDb(v) || dac.now[7 << 8] > db(v) + std::max(declared, declared == 1 ? 256 : 0)) { fprintf(stderr, "Pasos de %d que son de %d: %.1f dB → %.2f\n", declared, real, v, dac.now[7 << 8] / 256.0); failures++; }
+            if (!out.setVolumeDb(v) || dac.now[7 << 8] > db(v) + std::max(declared, declared == 1 ? 768 : 0)) { fprintf(stderr, "Pasos de %d que son de %d: %.1f dB → %.2f\n", declared, real, v, dac.now[7 << 8] / 256.0); failures++; }
     }
     // Uno que llega de a poco: al preguntarle enseguida todavía dice el de antes.
     {
@@ -4768,6 +4835,16 @@ static void testUsbVolumeSteps() {
         dac.late = 3;
         UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
         for (const double v : {-10.0, -30.0, -50.0}) CHECK(out.setVolumeDb(v) && dac.sets[7] <= 3);
+    }
+    {   // baja 1 dB por lectura: en un cambio grande tarda, y no se le pide otra cosa mientras tanto
+        FakeVolumes dac;
+        double real = -10;
+        dac.applies = [&](int v) { dac.target = v; return v; };
+        dac.says = [&](int) { real += std::clamp(dac.target / 256.0 - real, -1.0, 1.0); return db(real); };
+        dac.target = db(-10);
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        for (const double v : {-11.0, -12.0, -50.0, -20.0, -55.0}) CHECK(out.setVolumeDb(v));
+        CHECK(dac.sets[7] == 5);
     }
     printf("  Volumen del DAC: al paso de abajo; si acepta y no cumple, la orden falla; y uno que no contesta o contesta cualquier cosa sigue igual\n");
 }
@@ -4956,13 +5033,13 @@ static void testPositionTellsTheTruth() {
 static void testUsbTightPacket() {
     const auto ref = refSignal(9000, 2, 16, 48000);
     const std::string at48 = makeFlac("tp_48", ref, 48000, 16), at44 = makeFlac("tp_44", refSignal(9000, 2, 16, 44100), 44100, 16);
-    for (const bool uac2 : {false, true}) {
+    for (const bool uac2 : {false, true}) for (const bool mic : {false, true}) {   // también un adaptador con micrófono
         const int packet = uac2 ? 24 : 192;
-        FakeModel m{"paquete justo", {{16, 2, {48000}, false, packet}}, uac2};
+        FakeModel m{"paquete justo", {{16, 2, {48000}, false, packet}}, uac2, false, 1, mic};
         const CableRun r = playToDac(m, {at48});
-        CHECK(r.error.empty() && r.rate == 48000 && cableError(r.samples, scaled(ref, 16), 16).same);
+        if (!(r.error.empty() && r.rate == 48000 && cableError(r.samples, scaled(ref, 16), 16).same)) { fprintf(stderr, "UAC%d, micrófono %d: %s\n", 1 + uac2, mic, r.error.c_str()); failures++; }
         // 44,1 kHz da 44 y 45 cuadros por paquete: con sitio para 44 no cabe, y con 45 sí.
-        FakeModel k{"44,1 kHz", {{16, 2, {44100}, false, uac2 ? 20 : 176}}, uac2};
+        FakeModel k{"44,1 kHz", {{16, 2, {44100}, false, uac2 ? 20 : 176}}, uac2, false, 1, mic};
         const std::string no = playToDac(k, {at44}).error;
         k.alts[0].packet = uac2 ? 24 : 180;
         CHECK(!no.empty() && playToDac(k, {at44}).error.empty());
@@ -4995,6 +5072,108 @@ static void testUsbTightPacket() {
     caps.dsdToPcm = true;
     CHECK(wireFor(odd, DsdMode::DoP, caps).refused);
     printf("  Paquete USB justo: suena si el DAC no pide ajustes de ritmo, y si no alcanza el motivo es ese\n");
+}
+
+// El adaptador TTGK Hi-MAX (3302:12ca) con el que prueba el usuario, según el informe de su teléfono: dos micrófonos y la
+// reproducción por la terminal 14. Tiene tres unidades de volumen; de la 3 se sabe que es de un solo canal, −24 a 0 dB de a 1,5, y
+// que Nimbeat la usaba. De las otras dos no se sabe nada: `playback` y `other` son las que se quieran probar.
+static FakeModel hiMax(const Bytes& playback, const Bytes& other, uint8_t from, std::vector<uint8_t> volumes, bool micFirst = true) {
+    const Bytes mic = {14, 0x24, 6, 3, 1, 0, 0, 0, 0, 0x0F, 0, 0, 0, 0};   // canal 1 y nada más
+    const std::vector<uint32_t> rates = {44100, 48000, 96000, 192000, 384000};
+    FakeModel m{"Hi-MAX", {{16, 2, rates, false, 248}, {24, 3, rates, false, 372}, {32, 4, rates, false, 496}}};
+    Bytes& d = m.raw;
+    auto add = [&](const Bytes& b) { d.insert(d.end(), b.begin(), b.end()); };
+    add({18, 1, 0, 2, 0xEF, 2, 1, 64, 0x02, 0x33, 0xCA, 0x12, 0, 1, 1, 2, 3, 1, 9, 2, 0, 0, 3, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 1, 1, 0x20, 0, 9, 0x24, 1, 0, 2, 4, 0, 0, 0});
+    add({8, 0x24, 0x0A, 27, 1, 7, 0, 0, 8, 0x24, 0x0A, 30, 1, 7, 0, 0});
+    add({17, 0x24, 2, 1, 0x01, 0x02, 0, 27, 1, 0, 0, 0, 0, 0, 0, 0, 0});
+    if (micFirst) add(mic);
+    add({17, 0x24, 2, 34, 0x01, 0x02, 0, 27, 1, 0, 0, 0, 0, 0, 0, 0, 0});
+    add(other);
+    add({17, 0x24, 2, 14, 0x01, 0x01, 0, 30, 2, 3, 0, 0, 0, 0, 0, 0, 0});
+    add(playback);
+    if (!micFirst) add(mic);
+    add({12, 0x24, 3, 2, 0x01, 0x01, 0, 3, 27, 0, 0, 0});                    // hacia el teléfono: la terminal 2 de la captura
+    add({12, 0x24, 3, 16, 0x02, 0x03, 0, from, 30, 0, 0, 0});               // los audífonos
+    add({9, 4, 1, 0, 0, 1, 2, 0x20, 0});
+    for (int a : {1, 2}) add({9, 4, 1, (uint8_t)a, 1, 1, 2, 0x20, 0, 16, 0x24, 1, 2, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 0x24, 2, 1, (uint8_t)(a + 1), (uint8_t)(8 * a + 8),
+                              7, 5, 0x81, 0x05, 100, 0, 4, 8, 0x25, 1, 0, 0, 0, 0, 0});
+    add({9, 4, 2, 0, 0, 1, 2, 0x20, 0});
+    for (int a : {1, 2, 3}) add({9, 4, 2, (uint8_t)a, 1, 1, 2, 0x20, 0, 16, 0x24, 1, 14, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0, 6, 0x24, 2, 1, (uint8_t)(a + 1), (uint8_t)(8 * a + 8),
+                                 7, 5, 0x07, 0x09, (uint8_t)(124 * (a + 1)), (uint8_t)(124 * (a + 1) >> 8), 1, 8, 0x25, 1, 0, 0, 0, 0, 0});
+    m.interface = 2; m.endpoint = 7; m.clock = 30; m.volumes = std::move(volumes);
+    return m;
+}
+
+static void testHiMax() {
+    // Una unidad con volumen maestro, por canal (los que se digan) o sin volumen (solo silencio).
+    auto unit = [](uint8_t id, uint8_t from, bool master, bool left, bool right) {
+        auto c = [](bool on) { return (uint8_t)(on ? 0x0F : 0x03); };
+        return Bytes{18, 0x24, 6, id, from, c(master), 0, 0, 0, c(left), 0, 0, 0, c(right), 0, 0, 0, 0};
+    };
+    const Bytes mic2 = {14, 0x24, 6, 4, 34, 0, 0, 0, 0, 0x0F, 0, 0, 0, 0};
+    struct Case { const char* what; FakeModel m; int unit, channels; };
+    std::vector<Case> cases;
+    for (const bool micFirst : {true, false}) {
+        cases.push_back({"reproducción sin volumen", hiMax(unit(15, 14, false, false, false), mic2, 15, {3, 4, 15}, micFirst), 0, 0});
+        cases.push_back({"reproducción con maestro", hiMax(unit(15, 14, true, false, false), mic2, 15, {3, 4, 15}, micFirst), 15, 1});
+        cases.push_back({"reproducción por canal", hiMax(unit(15, 14, false, true, true), mic2, 15, {3, 4, 15}, micFirst), 15, 2});
+        cases.push_back({"reproducción con volumen en un solo canal", hiMax(unit(15, 14, false, true, false), mic2, 15, {3, 4, 15}, micFirst), 0, 0});
+        cases.push_back({"la salida no pasa por ninguna", hiMax(mic2, unit(15, 34, false, false, false), 14, {3, 4, 15}, micFirst), 0, 0});
+        cases.push_back({"dos en fila, la primera de un canal", hiMax(unit(15, 14, false, true, false), unit(17, 15, true, false, false), 17, {3, 15, 17}, micFirst), 17, 1});
+        cases.push_back({"el recorrido roto, y solo la del micrófono tiene volumen", hiMax(unit(15, 99, false, false, false), mic2, 15, {3, 4, 15}, micFirst), 0, 0});
+        cases.push_back({"el recorrido roto, y la de reproducción con maestro", hiMax(unit(15, 99, true, false, false), mic2, 15, {3, 4, 15}, micFirst), 15, 1});
+    }
+    for (const Case& c : cases) {
+        const int fd = open("/dev/null", O_RDONLY);
+        fakeUsb.plug(c.m, fd);
+        FakeVolumes dac;
+        dac.ranges = {{-24 * 256, 0, 384}};
+        fakeUsb.volume = std::ref(dac);
+        UsbAudioOutput out(fd, c.m.raw.data(), c.m.raw.size());
+        const std::string v = out.volumeJson(), rep = out.reportJson();
+        bool ok = out.hasVolume() == (c.unit != 0) && (!c.unit || (statNum(v, "unit") == c.unit && statNum(v, "channels") == c.channels));
+        for (const double db : {0.0, -10.0, -30.0, -200.0}) ok &= out.setVolumeDb(db) == (c.unit != 0);
+        for (const auto& [u, n] : dac.sets) ok &= u == c.unit;   // ni una orden a otra: menos que nunca a un micrófono
+        ok &= !c.unit || dac.now[c.unit << 8 | (c.channels == 1 ? 0 : 1)] == -24 * 256;
+        // El informe de Diagnóstico trae el recorrido entero, para poder ver un caso así sin tener el DAC.
+        ok &= has(rep, "{\"id\":3,\"source\":1,\"volumeChannels\":[1],\"playback\":false}") && has(rep, "\"outputTerminals\":[{\"id\":2,\"type\":\"0101\",\"source\":3},{\"id\":16,\"type\":\"0302\",\"source\":");
+        if (c.unit) ok &= has(rep, ("{\"id\":" + std::to_string(c.unit) + ",").c_str()) && has(rep, "\"playback\":true") == !strstr(c.what, "roto");
+        if (!ok) { fprintf(stderr, "Hi-MAX, %s: %s\n%s\n", c.what, v.c_str(), rep.c_str()); failures++; }
+        fakeUsb.fd = -1;
+        close(fd);
+    }
+    // Qué formato recibe cada canción (D-292): no tiene 88,2 ni 176,4 kHz.
+    const FakeModel dac = hiMax(unit(15, 14, false, false, false), mic2, 15, {});
+    const std::string dsf = tmpDir + "/hm.dsf", mp3 = tmpDir + "/hm.mp3";
+    {
+        const int fd = makeDsf(4096 * 40);
+        std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+        writeFile(dsf, raw);
+        writeFile(tmpDir + "/hm.wav", makeWav(refSignal(22050, 2, 16, 44100), 2, 44100, 16));
+        CHECK(ffmpegConvert(tmpDir + "/hm.wav", mp3, "-c:a libmp3lame -b:a 192k"));
+    }
+    struct Row { const char* what; std::string path; CableWay way; int bits; uint32_t rate; const char* processing; };
+    std::vector<Row> rows = {{"MP3 44,1", mp3, {}, 32, 44100, ""}, {"DSD64 a PCM", dsf, {.dsdToPcm = true}, 24, 96000, "\"conversion\",\"bits\""}};
+    std::map<std::string, std::vector<int32_t>> refs;
+    for (const uint32_t rate : {44100u, 48000u, 88200u, 96000u, 176400u, 192000u, 384000u}) for (const int bits : {16, 24}) {
+        const bool has = rate != 88200 && rate != 176400;
+        const std::string name = "hm_" + std::to_string(rate) + "_" + std::to_string(bits);
+        const auto ref = refSignal(9000, 2, bits, (int)rate);
+        rows.push_back({"FLAC", makeFlac(name, ref, (int)rate, bits), {}, has ? bits : 24, has ? rate : rate == 88200 ? 96000 : 192000, has ? "" : "\"conversion\",\"bits\""});
+        if (has) refs[rows.back().path] = ref;
+    }
+    for (const Row& r : rows) {
+        const CableRun c = playToDac(dac, {r.path}, r.way);
+        const std::string sig = c.signals.empty() ? "" : c.signals[0];
+        bool ok = c.error.empty() && c.bits == r.bits && c.rate == r.rate && has(sig, (std::string("\"processing\":[") + r.processing + "]").c_str());
+        if (const auto it = refs.find(r.path); it != refs.end()) ok &= cableError(c.samples, scaled(it->second, r.bits), r.bits).same;
+        if (!ok) { fprintf(stderr, "Hi-MAX, %s %s: %d bits a %u Hz (tocaban %d a %u). %s %s\n", r.what, r.path.c_str(), c.bits, c.rate, r.bits, r.rate, c.error.c_str(), sig.c_str()); failures++; }
+    }
+    // DoP de DSD64 necesita 176,4 kHz y DSD nativo no hay: no se abre ni sale un byte. La app lo pide en PCM (D-113).
+    for (const DsdMode mode : {DsdMode::DoP, DsdMode::NativeMsbFirst}) CHECK(!playToDac(dac, {dsf}, {.mode = mode}).error.empty());
+    printf("  Hi-MAX del usuario: nunca la unidad de un micrófono, en %zu variantes; %zu canciones con su formato, y 88,2, 176,4 y DSD convertidos\n", cases.size(), rows.size());
 }
 
 int main() {
@@ -5057,6 +5236,7 @@ int main() {
     testUsbChains();
     testUsbReducedWithVolume();
     testUsbTightPacket();
+    testHiMax();
     testUsbEndings();
     testUsbStumbles();
     testUsbLongListening();
