@@ -28,11 +28,11 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Conectar y recorrer carpetas | `Network.kt` | `Network.connect`, `Network.browse` | 39-46, 49-52 |
-| Direcciones (`smb://`, `sftp://`…) | `RemoteFs.kt` | `NetAddress` | 39-100 |
-| Lo que todo protocolo debe saber hacer | `RemoteFs.kt` | `RemoteFs` | 23-30 |
+| Direcciones (`smb://`, `sftp://`…) | `RemoteFs.kt` | `NetAddress` | 41-102 |
+| Lo que todo protocolo debe saber hacer | `RemoteFs.kt` | `RemoteFs` | 23-32 |
 | SMB | `SmbFs.kt` | `SmbFs` | 30-156 |
 | SFTP y la huella del servidor | `SftpFs.kt` | `SftpFs`, `TrustOnFirstUse` | 24-122, 128-149 |
-| FTP | `FtpFs.kt` | `FtpFs` | 20-120 |
+| FTP | `FtpFs.kt` | `FtpFs` | 20-122 |
 | WebDAV | `WebDavFs.kt` | `WebDavFs` | 25-115 |
 
 ## Tidal

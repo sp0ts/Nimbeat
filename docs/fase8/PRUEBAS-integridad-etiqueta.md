@@ -5,6 +5,7 @@ Qué cambió:
 - Si una canción se corta (se fue la red, el archivo está incompleto), Nimbeat lo dice. Antes parecía que había terminado.
 - Una descarga que no llegó entera ya no queda guardada.
 - ReplayGain y los archivos muy fuertes ya no se aplastan antes de bajar el volumen.
+- Un archivo dañado ya no puede sonar mucho más fuerte de lo que marca la barra de volumen: el trozo ilegible se calla.
 - La etiqueta de calidad es siempre de la canción que se oye, no de la que viene.
 
 **Antes de cada prueba, baja la perilla del DAC o el volumen del teléfono, y deja los audífonos fuera de los oídos los primeros segundos.** Sube después, de a poco. Si algo sale mal, mándame el informe (Tú › Diagnóstico) y dime en qué paso fue.
@@ -41,13 +42,14 @@ Para esta prueba, Nimbeat tiene que convertir una canción y la otra no. Con el 
 3. La música sigue un rato con lo que ya había bajado, y puede quedar en silencio unos segundos mientras lo reintenta. Después se detiene y aparece un aviso como «La nube dejó de responder y "…" se cortó en 1:32 (¿sin conexión?)».
 4. Si la canción alcanza a bajar entera antes del modo avión, suena completa y no hay aviso: repite con una más larga o con una red más lenta.
 5. Quita el modo avión y reprodúcela de nuevo: suena entera, sin aviso.
+6. En un FLAC que esté entero, arrastra la barra de avance casi hasta el final, tres o cuatro veces. Puede pasar a la siguiente antes de tiempo, pero no aparece «se cortó».
 
 ### 5. Descargas
 
 1. Descarga un disco de la nube en **Intermedia** o **Bajo espacio**. A mitad, activa el **modo avión** unos 20 segundos y quítalo.
 2. Las canciones que fallaron se cuentan como fallidas, no como descargadas. Pide la descarga otra vez: completa lo que falta.
 3. En modo avión, escucha el final de dos o tres de las descargadas. Terminan donde deben y no aparece ningún aviso.
-4. Si tienes una carpeta de red (NAS), descarga de ahí un disco en **Máxima** y escucha una canción completa: no se repite el principio a mitad de la canción.
+4. Si tienes una carpeta de red (NAS), descarga de ahí un disco en **Máxima** y escucha una canción completa: no se repite el principio a mitad de la canción. Si es un **FTP**, cambia antes la portada o las etiquetas de una canción en el NAS y descárgala sin volver a escanear: se descarga.
 
 ### 6. Ecualizador con una canción fuerte
 

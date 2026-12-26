@@ -11,21 +11,23 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-106 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 54-59 |
 | Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
-| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 32-363 |
-| DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-88, 91-122 |
-| Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 284-294 |
+| FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 33-419 |
+| DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 25-88, 91-123 |
+| Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 314-327 |
 | → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 377-382 |
+| Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 51 |
+| → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 300-309 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 23-51, 120-163 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 761-766, 769-779 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 666, 688-759 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 767-772, 775-785 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 666, 688-765 |
 | Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 343-356, 669-683 |
 | Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 613-664 |
 | Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 247-263, 367-375 |
 | Saltar a un punto | `Engine.cpp` | `Engine::seek` | 305-320 |
 | Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 222-245 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 817-868 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 823-874 |
 
 ## Salidas
 
@@ -57,7 +59,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Archivo | Contenido |
 |---|---|
-| `FileSource.cpp` | Lee el archivo abierto por la app |
+| `FileSource.cpp` | Lee el archivo abierto por la app y recuerda qué parte no se pudo leer |
 | `Format.h` | Formatos de origen y de salida |
 | `RingBuffer.h` | Búfer entre el decodificador y la salida |
 | `Json.h`, `Log.h` | Informes y registro |
