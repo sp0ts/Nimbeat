@@ -45,6 +45,8 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).setChannelName(R.string.notification_channel).build()
         )
+        // Al detener, la notificación se quita (D-298); Media3, por defecto, la deja.
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         val player = SessionPlayer(nimbeat)
         val library = app.library
         // Me gusta en la notificación (D-164): un botón de corazón que marca o desmarca la canción que suena.
