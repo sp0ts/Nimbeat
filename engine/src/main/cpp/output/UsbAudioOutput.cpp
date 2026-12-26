@@ -29,7 +29,9 @@ constexpr uint8_t kSetCur = 0x01, kGetCur = 0x81, kUac2Cur = 0x01, kUac2Range = 
 constexpr int kUrbCount = 8;
 constexpr double kUrbSeconds = 0.002;   // ~2 ms por URB → ~16 ms en vuelo
 constexpr int kWaitMs = 20;             // lo más que espera cada vuelta: así quien detiene no depende de que el DAC conteste
-constexpr int kMute = 2, kDead = 100;   // esperas seguidas sin que vuelva nada: el DAC no responde (40 ms), se da por perdido (2 s)
+constexpr int kMuteMs = 40, kDeadMs = 2000;   // sin que vuelva ninguna transferencia: el DAC no responde, se da por perdido
+constexpr int kRetryMs = 5, kRetries = 200;   // un envío que el kernel no acepta: cada cuánto se repite, y cuántas veces (1 s como mínimo)
+constexpr int kFeedbackRetry = 100;     // lo mismo con el feedback, que no hace falta para sonar: vueltas hasta repetirlo, sin límite
 constexpr int kCancelMs = 200;          // lo que se espera a que el kernel devuelva lo cancelado
 
 const char* speedName(int s) {
@@ -597,7 +599,9 @@ bool UsbAudioOutput::open(int altOverride, std::string& error) {
     if (alt_->hasFeedback && alt_->data.syncType() == 1) fbUrb_ = std::make_unique<Urb>(1, std::max<uint32_t>(4, alt_->feedback.maxBytes()), true);
     urbsDone_ = packetsSent_ = feedbackCount_ = feedbackRejected_ = urbErrors_ = 0;
     fbShift_ = 0;
-    silence_ = 0;
+    silenceMs_ = 0;
+    finished_ = false;
+    retries_ = 0;
     running_ = true;
     thread_ = std::thread(&UsbAudioOutput::streamLoop, this);
     LOGI("USB start: alt %d, %u Hz, %u bytes/frame, %u paquetes/s, %u paquetes/URB", alt_->alt, wire_.sampleRate,
@@ -630,7 +634,7 @@ void UsbAudioOutput::fillUrb(Urb& u) {
         } else {
             accQ16_ += perPacket;
             frames = std::min<uint32_t>((uint32_t)(accQ16_ >> 16), maxFramesPerPacket_);
-            accQ16_ -= (uint64_t)frames << 16;
+            accQ16_ &= 0xFFFF;   // lo que no cabe en el paquete no se debe después (como Linux)
         }
         engine_->pull(frameScratch_.data(), frames);
         for (uint32_t i = 0; i < frames * ch; ++i) {
@@ -642,6 +646,19 @@ void UsbAudioOutput::fillUrb(Urb& u) {
     }
     urb->buffer = u.buffer.data();
     urb->buffer_length = (int)total;
+}
+
+void UsbAudioOutput::fillFeedback() {
+    Urb& u = *fbUrb_;
+    memset(u.urb, 0, sizeof(usbdevfs_urb) + sizeof(usbdevfs_iso_packet_desc));
+    u.urb->type = USBDEVFS_URB_TYPE_ISO;
+    u.urb->endpoint = alt_->feedback.address;
+    u.urb->flags = USBDEVFS_URB_ISO_ASAP;
+    u.urb->number_of_packets = 1;
+    u.urb->iso_frame_desc[0].length = (unsigned)u.buffer.size();
+    u.urb->buffer = u.buffer.data();
+    u.urb->buffer_length = (int)u.buffer.size();
+    u.urb->usercontext = &u;
 }
 
 void UsbAudioOutput::handleFeedback(const Urb& u) {
@@ -668,96 +685,89 @@ void UsbAudioOutput::handleFeedback(const Urb& u) {
     feedbackCount_++;
 }
 
-bool UsbAudioOutput::submit(Urb& u) {
-    if (u.feedback) {
-        memset(u.urb, 0, sizeof(usbdevfs_urb) + sizeof(usbdevfs_iso_packet_desc));
-        u.urb->type = USBDEVFS_URB_TYPE_ISO;
-        u.urb->endpoint = alt_->feedback.address;
-        u.urb->flags = USBDEVFS_URB_ISO_ASAP;
-        u.urb->number_of_packets = 1;
-        u.urb->iso_frame_desc[0].length = (unsigned)u.buffer.size();
-        u.urb->buffer = u.buffer.data();
-        u.urb->buffer_length = (int)u.buffer.size();
-        u.urb->usercontext = &u;
-    } else {
-        fillUrb(u);
-    }
-    if (ioctl(fd_, USBDEVFS_SUBMITURB, u.urb) < 0) {
-        failed(Stage::Submit, errno);
-        return false;
-    }
+// Entrega al kernel una transferencia ya llena. 0, o errno.
+int UsbAudioOutput::submit(Urb& u) {
+    if (ioctl(fd_, USBDEVFS_SUBMITURB, u.urb) < 0) return errno;
     u.flying = true;
-    return true;
+    return 0;
 }
 
 // Recoge la próxima transferencia terminada; espera como mucho waitMs. 1: vino una. 0: todavía no. −1: ya no habrá más, y errno
 // dice por qué. Con REAPURB la espera no tiene límite, y un DAC que deja de responder no la termina nunca (D-293).
 int UsbAudioOutput::reap(Urb*& done, int waitMs) {
     pollfd p{fd_, POLLOUT, 0};
-    const bool timeout = poll(&p, 1, waitMs) == 0;
+    const bool nothing = poll(&p, 1, waitMs) == 0;
     usbdevfs_urb* urb = nullptr;
     if (ioctl(fd_, USBDEVFS_REAPURBNDELAY, &urb) == 0 && urb) {
-        silence_ = 0;
+        silenceMs_ = 0;
         done = static_cast<Urb*>(urb->usercontext);
         done->flying = false;
         return 1;
     }
     if (errno != EAGAIN && errno != EINTR) return -1;
     if (p.revents & (POLLHUP | POLLERR | POLLNVAL)) { errno = ENODEV; return -1; }   // los kernel viejos responden EAGAIN también sin DAC
-    silence_ += timeout;
+    if (nothing) silenceMs_ += waitMs;
     return 0;
 }
 
 void UsbAudioOutput::streamLoop() {
     setpriority(PRIO_PROCESS, 0, -19);   // prioridad de audio urgente; si Android la niega, se sigue igual
-    int inflight = 0, inflightData = 0;
-    bool ok = true;
-    for (auto& u : urbs_) { if (!submit(*u)) { ok = false; break; } inflight++; inflightData++; }
-    if (fbUrb_ && ok && submit(*fbUrb_)) inflight++;
-    bool draining = false;   // el motor terminó: se deja sonar lo que ya está enviado y se cierra
-    while (ok && running_) {
+    const auto gone = [](int e) { return e == ENODEV || e == ESHUTDOWN || e == EBADF; };   // el DAC ya no está: insistir no sirve
+    // Las que están llenas y sin entregar, en orden. Un envío que el kernel no acepta se repite con el mismo audio: no se pierde
+    // ni se repite un cuadro, y los marcadores DoP siguen alternados (D-293).
+    Urb* waiting[kUrbCount];
+    int queued = 0, tries = 0, inflight = 0, feedbackIn = 1;   // vueltas hasta (volver a) pedir el feedback; 0: está pedido
+    bool draining = false;   // el motor terminó: se deja sonar lo que ya está lleno y se cierra
+    for (auto& u : urbs_) { fillUrb(*u); waiting[queued++] = u.get(); }
+    while (running_) {
+        int error = 0;
+        while (queued > 0 && (error = submit(*waiting[0])) == 0) {
+            std::copy(waiting + 1, waiting + queued, waiting);
+            --queued;
+            ++inflight;
+            tries = 0;
+        }
+        if (error && (gone(error) || ++tries > kRetries)) { failed(Stage::Submit, error); break; }
+        if (error && tries == 1) retries_++;
+        if (fbUrb_ && !draining && feedbackIn > 0 && --feedbackIn == 0) {
+            fillFeedback();
+            if (submit(*fbUrb_)) feedbackIn = kFeedbackRetry;
+        }
+        if (inflight == 0) silenceMs_ = 0;   // no se espera nada del DAC
         Urb* u = nullptr;
-        const int r = reap(u, kWaitMs);
+        const int r = reap(u, queued > 0 ? kRetryMs : kWaitMs);
         if (r < 0) { failed(Stage::Reap, errno); break; }
         if (r == 0) {
-            if (silence_ < kDead) continue;
+            if (silenceMs_ < kDeadMs) continue;
             failed(Stage::Stalled, ETIMEDOUT);
             break;
         }
         if (u->lost) continue;
-        inflight--;
         if (u->feedback) {
             handleFeedback(*u);
-            if (draining) continue;
-        } else {
-            inflightData--;
-            urbsDone_++;
-            packetsSent_ += packetsPerUrb_;
-            if (u->urb->status != 0) urbErrors_++;
-            if (!draining && engine_->finished()) draining = true;
-            if (draining) {
-                if (inflightData == 0) { running_ = false; break; }
-                continue;
-            }
+            feedbackIn = 1;
+            continue;
         }
-        if (!running_) break;
-        if (!submit(*u)) break;
-        inflight++;
-        if (!u->feedback) inflightData++;
+        --inflight;
+        urbsDone_++;
+        packetsSent_ += packetsPerUrb_;
+        if (u->urb->status != 0) urbErrors_++;
+        if (!draining && engine_->finished()) draining = true;
+        if (!draining) { fillUrb(*u); waiting[queued++] = u; }
+        else if (inflight == 0 && queued == 0) { finished_ = true; break; }
     }
     // Cancelar lo pendiente y recogerlo, sin quedarse esperando a un DAC que no responde: lo que no vuelva pasa a lost_.
-    int silence = silence_;
+    int silence = silenceMs_;
+    const auto pending = [&] { return (fbUrb_ && fbUrb_->flying) || std::any_of(urbs_.begin(), urbs_.end(), [](const auto& u) { return u->flying; }); };
     for (auto& u : urbs_) if (u->flying) ioctl(fd_, USBDEVFS_DISCARDURB, u->urb);
     if (fbUrb_ && fbUrb_->flying) ioctl(fd_, USBDEVFS_DISCARDURB, fbUrb_->urb);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCancelMs);
-    while (inflight > 0 && std::chrono::steady_clock::now() < deadline) {
+    while (pending()) {
         Urb* u = nullptr;
-        const int r = reap(u, 5);
-        if (r < 0) break;
-        if (r > 0 && !u->lost) inflight--;
-        if (r == 0 && silence_ * 5 >= kWaitMs * kMute) silence = kMute;
+        if (reap(u, 5) < 0) break;
+        if (std::chrono::steady_clock::now() > deadline) { silence = kMuteMs; break; }
     }
-    silence_ = silence;
+    silenceMs_ = silence;
     running_ = false;
 }
 
@@ -773,7 +783,7 @@ void UsbAudioOutput::stop() {
     running_ = false;
     if (thread_.joinable()) thread_.join();
     // A uno que no responde no se le pide nada: el kernel esperaría 5 s por la orden. Al abrir otra vez se hace de todos modos.
-    if (active_ && silence_ < kMute) setInterface(alt_->interface, 0);
+    if (active_ && silenceMs_ < kMuteMs) setInterface(alt_->interface, 0);
     active_ = false;
     drop();
 }
@@ -787,7 +797,7 @@ UsbAudioOutput::~UsbAudioOutput() {
 
 std::string UsbAudioOutput::statsJson() const {
     Json j;
-    j.begin().boolean("running", running_.load());
+    j.begin().boolean("running", running_.load()).boolean("finished", finished_.load());   // finished: sonó todo lo que había
     if (alt_) {
         const double fpp = feedbackCount_.load() == 0 ? (double)wire_.sampleRate / std::max(1u, packetsPerSecond_)
                                                       : (double)currentQ16_.load() / 65536.0;
@@ -800,7 +810,8 @@ std::string UsbAudioOutput::statsJson() const {
             .num("measuredRate", fpp * packetsPerSecond_)
             .boolean("asyncFeedback", fbUrb_ != nullptr).num("feedbackPackets", (unsigned long long)feedbackCount_.load())
             .num("feedbackRejected", (unsigned long long)feedbackRejected_.load()).num("feedbackShift", fbShift_.load())
-            .num("urbs", (unsigned long long)urbsDone_.load()).num("urbErrors", (unsigned long long)urbErrors_.load());
+            .num("urbs", (unsigned long long)urbsDone_.load()).num("urbErrors", (unsigned long long)urbErrors_.load())
+            .num("urbRetries", (unsigned long long)retries_.load());
     }
     if (const uint32_t f = fault_.load()) {   // terminó sola: el paso, el código y el texto
         const auto stage = (Stage)(f >> 16);

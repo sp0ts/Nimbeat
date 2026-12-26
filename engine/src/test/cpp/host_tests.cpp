@@ -3451,7 +3451,8 @@ static void testSeekNearTheEnd() {
 
 // Lo que ofrece un DAC simulado: cada alt setting con sus bits, sus bytes por muestra y sus propias frecuencias.
 struct FakeAlt { int bits, subslot; std::vector<uint32_t> rates; bool raw = false; int packet = 0; int channels = 2; };
-struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true; };
+// feedback (UAC2): el DAC tiene su propio reloj y pide cuántos cuadros quiere. interval: un paquete cada 2^(interval−1) microframes.
+struct FakeModel { const char* name; std::vector<FakeAlt> alts; bool uac2 = true, feedback = false; int interval = 1; };
 
 static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
     const uint8_t v = m.uac2 ? 0x20 : 0;
@@ -3469,7 +3470,7 @@ static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
     add({9, 4, 1, 0, 0, 1, 2, v, 0});
     for (size_t i = 0; i < m.alts.size(); ++i) {
         const FakeAlt& a = m.alts[i];
-        add({9, 4, 1, (int)i + 1, 1, 1, 2, v, 0});
+        add({9, 4, 1, (int)i + 1, m.feedback ? 2 : 1, 1, 2, v, 0});
         if (m.uac2) {
             add({16, 0x24, 1, 0x20 + (int)i, 0, 1, a.raw ? 0 : 1, 0, 0, a.raw ? 0x80 : 0, a.channels, 3, 0, 0, 0, 0});
             add({6, 0x24, 2, 1, a.subslot, a.bits});
@@ -3479,8 +3480,9 @@ static std::vector<uint8_t> descriptorsOf(const FakeModel& m) {
             for (uint32_t r : a.rates) add({(int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16)});
         }
         const int packet = a.packet ? a.packet : m.uac2 ? 1024 : 1023;
-        add({m.uac2 ? 7 : 9, 5, 0x01, 0x09, packet & 0xFF, packet >> 8, 1});   // OUT iso adaptativo
+        add({m.uac2 ? 7 : 9, 5, 0x01, m.feedback ? 0x05 : 0x09, packet & 0xFF, packet >> 8, m.interval});   // OUT iso asíncrono o adaptativo
         if (!m.uac2) add({0, 0});
+        if (m.feedback) add({7, 5, 0x81, 0x11, 4, 0, 4});
     }
     return d;
 }
@@ -3498,11 +3500,17 @@ static struct FakeUsb {
     // Lo que puede salir mal. Los fallos empiezan solos en la transferencia que se diga: así caen siempre en el mismo punto.
     enum State { Healthy, Silent, Gone };   // Silent: las transferencias no vuelven. Gone: se desconectó el cable
     std::atomic<int> state{Healthy};
-    int submits = 0, silentAt = -1, goneAt = -1;
+    int submits = 0, returned = 0, silentAt = -1, goneAt = -1;
     std::atomic<bool> keeps{false};         // cancelar una transferencia tampoco la trae de vuelta
     std::deque<usbdevfs_urb*> kept;         // las que el kernel se quedó
     std::atomic<bool> release{false};       // suelta a quien espera para siempre en REAPURB
     std::atomic<int> calls{0}, rests{0};    // llamadas al kernel, y veces que se dejó la interfaz en reposo
+    int failAt = -1, failTimes = 0, failWith = 0;   // desde esa transferencia, el kernel rechaza tantos envíos con ese errno
+    int badStatus = 0;                      // una de cada tantas transferencias vuelve con error
+    std::atomic<int> noFeedback{0};         // envíos del feedback que se rechazan
+    std::function<uint32_t()> feedback;     // lo que pide el DAC, en Q16.16 por microframe
+    std::function<void(int)> consumed;      // cuadros que llegaron en una transferencia que ya sonó
+    bool keepBytes = true, impatient = false;   // impatient: consume a su ritmo, tenga el motor audio o no
     int slowMs = 0;                         // lo que tarda en contestar cada orden de control
     Engine* engine = nullptr;
     std::atomic<bool> more{false};          // faltan canciones por entregar: el final de una no es el final
@@ -3513,11 +3521,13 @@ static struct FakeUsb {
         for (size_t i = 0; i < m.alts.size(); ++i) clock.rates[0x40 + (int)i] = m.alts[i].rates;
         endpointRate = 0; alt = 0; sent.clear(); trouble.clear(); flying.clear(); done.clear(); kept.clear();
         state = Healthy; submits = 0; silentAt = goneAt = -1; keeps = release = false; calls = rests = 0; slowMs = 0;
+        failAt = -1; failTimes = badStatus = 0; noFeedback = 0; feedback = nullptr; consumed = nullptr; keepBytes = true; impatient = false;
         fd = newFd;
     }
     uint32_t rate() { return model->uac2 ? clock.freq[0x40 + alt - 1] : endpointRate; }
     // El DAC consume al instante: antes de pedir más se espera a que el motor lo tenga, o a que no quede nada por venir.
     void wait() {
+        if (impatient) { std::this_thread::sleep_for(std::chrono::microseconds(200)); return; }
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
         while (std::chrono::steady_clock::now() < until) {
             const std::string st = engine->statsJson();
@@ -3561,7 +3571,14 @@ static struct FakeUsb {
             }
             case USBDEVFS_SUBMITURB: {
                 auto* u = static_cast<usbdevfs_urb*>(p);
+                if (u->endpoint == 0x81) {
+                    if (noFeedback > 0) { --noFeedback; errno = ENOMEM; return -1; }
+                    if (u->buffer_length < 4 || u->number_of_packets != 1) trouble.push_back("feedback mal pedido");
+                    flying.push_back(u);
+                    return 0;
+                }
                 if (submits == goneAt) { unplug(); errno = ENODEV; return -1; }
+                if (submits == failAt && failTimes > 0) { --failTimes; errno = failWith; return -1; }
                 if (submits++ == silentAt) state = Silent;
                 if (std::find(flying.begin(), flying.end(), u) != flying.end()) trouble.push_back("transferencia enviada dos veces");
                 const FakeAlt& a = model->alts[alt - 1];
@@ -3572,7 +3589,7 @@ static struct FakeUsb {
                     total += n;
                 }
                 if (total != u->buffer_length || u->endpoint != 0x01) trouble.push_back("transferencia mal armada");
-                sent.insert(sent.end(), static_cast<uint8_t*>(u->buffer), static_cast<uint8_t*>(u->buffer) + total);
+                if (keepBytes) sent.insert(sent.end(), static_cast<uint8_t*>(u->buffer), static_cast<uint8_t*>(u->buffer) + total);
                 flying.push_back(u);
                 wait();
                 return 0;
@@ -3586,7 +3603,12 @@ static struct FakeUsb {
                 auto& from = done.empty() ? flying : done;
                 usbdevfs_urb* u = from.front();
                 from.pop_front();
-                u->status = state == Gone ? -ESHUTDOWN : 0;   // el kernel escribe aquí recién ahora
+                u->status = state == Gone ? -ESHUTDOWN : badStatus && ++returned % badStatus == 0 ? -EPROTO : 0;   // el kernel escribe aquí recién ahora
+                if (u->endpoint == 0x81) {
+                    const uint32_t f = feedback ? feedback() : 0;
+                    for (int b = 0; b < 4; ++b) static_cast<uint8_t*>(u->buffer)[b] = (uint8_t)(f >> (8 * b));
+                    u->iso_frame_desc[0].actual_length = 4;
+                } else if (consumed) consumed(u->buffer_length / (model->alts[alt - 1].subslot * 2));
                 *static_cast<usbdevfs_urb**>(p) = u;
                 return 0;
             }
@@ -4254,6 +4276,98 @@ static void testUsbEndings() {
     printf("  Salida USB que falla: desconectado, mudo o arrancando, se detiene en %.0f ms como mucho y dice por qué; la memoria en curso no se libera\n", slowest);
 }
 
+// Un tropiezo pasajero no corta la música (D-293), y uno definitivo termina enseguida.
+static void testUsbStumbles() {
+    const int rate = 48000;
+    const auto ref = refSignal(rate * 2, 2, 16, rate);
+    const std::string song = makeFlac("us_16", ref, rate, 16);
+    const std::string dsf = tmpDir + "/us.dsf";
+    const size_t bytes = 4096 * 60;
+    {
+        const int fd = makeDsf(bytes);
+        std::vector<uint8_t> raw((size_t)lseek(fd, 0, SEEK_END));
+        CHECK(pread(fd, raw.data(), raw.size(), 0) == (ssize_t)raw.size());
+        close(fd);
+        writeFile(dsf, raw);
+    }
+    FakeModel own = kOnly16;
+    own.name = "con feedback";
+    own.feedback = true;
+    const int total = rate * 2 / 96;   // transferencias de la canción
+    struct Case { const char* what; int at, times, with; };
+    for (const FakeModel& m : {kOnly16, own})
+        for (const Case& c : {Case{"la primera", 0, 1, ENOMEM}, Case{"una vez", 100, 1, EAGAIN}, Case{"varias seguidas", 100, 40, ENOMEM},
+                              Case{"las últimas", total - 1, 5, EHOSTUNREACH}, Case{"nunca", -1, 0, 0}}) {
+            UsbBench b(song, m);
+            fakeUsb.failAt = c.at; fakeUsb.failTimes = c.times; fakeUsb.failWith = c.with;
+            fakeUsb.badStatus = 7;   // y de paso, una de cada siete vuelve con error
+            fakeUsb.noFeedback = 2;
+            fakeUsb.feedback = [] { return 6u << 16; };
+            CHECK(b.start());
+            CHECK(until([&] { return !b.running(); }));
+            const std::string st = b.stats();
+            size_t bad = fakeUsb.sent.size() < ref.size() * 2;
+            for (size_t i = 0; !bad && i < fakeUsb.sent.size() / 2; ++i) bad += (int16_t)(fakeUsb.sent[2 * i] | fakeUsb.sent[2 * i + 1] << 8) != (i < ref.size() ? ref[i] : 0);
+            const bool ok = !has(st, "\"error\"") && has(st, "\"finished\":true") && !bad && statNum(st, "urbRetries") == (c.times > 0) && statNum(st, "urbErrors") > 50 &&
+                            (statNum(st, "feedbackPackets") > 0) == m.feedback;
+            if (!ok) { fprintf(stderr, "%s, un envío rechazado %s: %zu bytes. %s\n", m.name, c.what, fakeUsb.sent.size(), st.c_str()); failures++; }
+        }
+    // En DoP los marcadores siguen alternados y no falta ni se repite un cuadro.
+    {
+        const FakeModel d24{"24 bits", {{24, 3, {176400}}}};
+        UsbBench b(dsf, d24);
+        fakeUsb.failAt = 200; fakeUsb.failTimes = 30; fakeUsb.failWith = ENOMEM;
+        CHECK(b.start());
+        CHECK(until([&] { return !b.running(); }));
+        size_t bad = fakeUsb.sent.size() < bytes * 3;
+        for (size_t i = 0; !bad && i < fakeUsb.sent.size() / 3; ++i) {
+            const uint8_t* p = &fakeUsb.sent[3 * i];
+            const size_t f = i / 2, c = i % 2;
+            bad += p[2] != (f % 2 ? 0xFA : 0x05) || p[1] != (2 * f < bytes ? dsdByte((int)c, 2 * f) : 0x69) || p[0] != (2 * f < bytes ? dsdByte((int)c, 2 * f + 1) : 0x69);
+        }
+        CHECK(!bad && !has(b.stats(), "\"error\""));
+    }
+    // Lo que no se arregla: se rinde al cabo de un rato, con pocas llamadas. Sin DAC, en el acto.
+    for (const auto& [with, least, most] : {std::tuple{ENOMEM, 0.9, 4.0}, std::tuple{ENODEV, 0.0, 0.5}, std::tuple{ESHUTDOWN, 0.0, 0.5}}) {
+        UsbBench b(song);
+        fakeUsb.failAt = 100; fakeUsb.failTimes = 1 << 30; fakeUsb.failWith = with;
+        CHECK(b.start());
+        CHECK(until([&] { return fakeUsb.submits == 100 || !b.running(); }));
+        const auto from = std::chrono::steady_clock::now();
+        CHECK(until([&] { return !b.running(); }));
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        CHECK(s >= least && s <= most && (1 << 30) - fakeUsb.failTimes <= (with == ENOMEM ? 201 : 1));
+        CHECK(has(b.stats(), strerror(with)) && has(b.stats(), "\"stage\":\"submit\"") && statNum(b.stats(), "code") == with && has(b.stats(), "\"finished\":false"));
+    }
+    // Sin red un rato: la cola se vacía, sale silencio y la canción sigue donde iba. Quedarse sin audio no es terminar.
+    {
+        const auto ref = refSignal(rate * 6, 2, 16, rate);
+        const std::string longer = makeFlac("us_long", ref, rate, 16);
+        UsbBench b(longer);
+        faults.clear();
+        faults.readFrom = (int64_t)(std::filesystem::file_size(longer) * 6 / 10);
+        faults.hang = true;
+        faults.read = inodeOf(longer);
+        fakeUsb.impatient = true;   // el DAC no espera al decodificador
+        CHECK(b.start());
+        CHECK(until([&] { return faults.hung > 0 && statNum(b.e.statsJson(), "framesSilence") > rate; }));
+        CHECK(b.running() && !b.e.finished());
+        faults.hang = false;
+        CHECK(until([&] { return !b.running(); }));
+        faults.clear();
+        std::vector<int16_t> heard;
+        for (size_t f = 0; f < fakeUsb.sent.size() / 4; ++f) {
+            const uint8_t* p = &fakeUsb.sent[4 * f];
+            const int16_t l = (int16_t)(p[0] | p[1] << 8), r = (int16_t)(p[2] | p[3] << 8);
+            if (l || r) { heard.push_back(l); heard.push_back(r); }
+        }
+        std::vector<int16_t> want;
+        for (size_t f = 0; f < ref.size() / 2; ++f) if (ref[2 * f] || ref[2 * f + 1]) { want.push_back((int16_t)ref[2 * f]); want.push_back((int16_t)ref[2 * f + 1]); }
+        CHECK(heard == want && !has(b.stats(), "\"error\"") && has(b.stats(), "\"finished\":true"));
+    }
+    printf("  Tropiezos USB: un envío rechazado se repite con el mismo audio, y ni un error suelto, ni el feedback, ni quedarse sin red cortan la música\n");
+}
+
 int main() {
     printf("Pruebas del motor Nimbeat (host)\n");
     const size_t bytes = 4096 * 3 + 1000;   // 3 bloques DSF completos más uno parcial
@@ -4312,6 +4426,7 @@ int main() {
     testUsbChains();
     testUsbReducedWithVolume();
     testUsbEndings();
+    testUsbStumbles();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
     testDescriptorsWithMic();

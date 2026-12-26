@@ -112,7 +112,8 @@ private:
     void drop();
     void fillUrb(Urb& u);
     void handleFeedback(const Urb& u);
-    bool submit(Urb& u);
+    void fillFeedback();
+    int submit(Urb& u);
 
     int fd_;
     usb::Device dev_;
@@ -140,13 +141,13 @@ private:
     std::vector<std::unique_ptr<Urb>> urbs_;
     std::unique_ptr<Urb> fbUrb_;
     std::vector<std::unique_ptr<Urb>> lost_;   // las que el kernel no devolvió: esperan a que lo haga
-    int silence_ = 0;                    // esperas seguidas sin que vuelva ninguna transferencia (del hilo USB)
+    int silenceMs_ = 0;                  // cuánto lleva sin volver ninguna transferencia (del hilo USB)
     bool opening_ = false;
     bool active_ = false;                // la interfaz lleva un alt setting con ancho de banda
     std::vector<int32_t> frameScratch_;
     std::thread thread_;
-    std::atomic<bool> running_{false};
-    std::atomic<uint64_t> urbsDone_{0}, packetsSent_{0}, feedbackCount_{0}, feedbackRejected_{0}, urbErrors_{0};
+    std::atomic<bool> running_{false}, finished_{false};
+    std::atomic<uint64_t> urbsDone_{0}, packetsSent_{0}, feedbackCount_{0}, feedbackRejected_{0}, urbErrors_{0}, retries_{0};
     std::atomic<uint32_t> lastRawFeedback_{0};
     std::atomic<int> fbShift_{0};
     std::atomic<uint32_t> fault_{0};     // Stage y errno juntos: lo escribe el hilo USB; el texto lo arma quien lo lee
