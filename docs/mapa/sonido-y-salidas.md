@@ -30,9 +30,9 @@
 | Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 581-589 |
 | → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1282-1295, 1367-1385, 1300-1319 |
 | DSD | `Outputs.kt` | `DacPage` › `Player.DsdPref.AUTO` | 501 |
-| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1247-1250, 1843-1851 |
+| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1247-1250, 1846-1854 |
 | Reducir bits si el DAC no llega (D-292) | `Outputs.kt` | `DacPage` › `R.string.dac_reduce_bits` | 511 |
-| → qué hace, y el aviso cuando no suena | `Player.kt` | `changeReduceBits`, `refusal` | 1253-1256, 1824-1832 |
+| → qué hace, y el aviso cuando no suena | `Player.kt` | `changeReduceBits`, `refusal` | 1253-1256, 1827-1835 |
 | Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 518 |
 | → qué hace | `Player.kt` | `selectClock` | 1264-1279 |
 | Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 593-603 |
@@ -72,7 +72,7 @@
 | Bandas de cada tipo y presets incluidos | `Eq.kt` | `Eq.Kind`, `Eq.BUILT_IN` | 41-50, 72-79 |
 | Leer un archivo de AutoEQ o Equalizer APO | `Eq.kt` | `Eq.parse` | 201-259 |
 | Preamplificación automática | `Eq.kt` | `Eq.autoPreamp` | 169-172 |
-| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2700-2709, 2717-2723, 2726-2731, 2733-2736 |
+| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 2703-2712, 2720-2726, 2729-2734, 2736-2739 |
 | El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-84 |
 
 ## Antes de tocar
