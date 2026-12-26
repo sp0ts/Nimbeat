@@ -45,6 +45,10 @@ public:
     bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
     bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }
     void stop();
+    // Alguien espera al motor (detener, otra canción): si está insistiendo con una lectura que falla, que lo deje (D-289).
+    // Lo borra stop(). hurry() es esa señal, para abrir con ella los decodificadores que se le entregan.
+    void hurryUp() { hurry_ = true; }
+    const std::atomic<bool>* hurry() const { return &hurry_; }
 
     // Pista siguiente, ya abierta. JSON con su formato y "gapless" (si se encadenará sin pausa).
     // Con ifDecoding >= 0 solo se cambia si el decodificador sigue en esa pista (la siguiente no se empezó a
@@ -166,6 +170,7 @@ private:
     std::unique_ptr<RingBuffer<int32_t>> ring_;
     std::thread thread_;
     std::atomic<bool> running_{false};
+    std::atomic<bool> hurry_{false};       // también con una orden en cmd_ esperando al decodificador
     mutable std::atomic<int> endState_{kProducing};
     std::atomic<int> decoderTrack_{0}, prevTrack_{-1};
     std::atomic<bool> flushPending_{false};

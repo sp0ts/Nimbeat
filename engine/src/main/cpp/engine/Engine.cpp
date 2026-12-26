@@ -93,7 +93,7 @@ std::string Engine::openFile(int fd, int trackId) {
         analyses_.clear();
     }
     std::string err;
-    cur_ = openDecoder(fd, err);
+    cur_ = openDecoder(fd, err, &hurry_);
     prev_.reset();
     prevId_ = -1;
     {
@@ -164,7 +164,9 @@ bool Engine::prepare(DsdMode mode, const OutputCaps& caps, std::string& error) {
 
 void Engine::stop() {
     running_ = false;
+    hurry_ = true;
     if (thread_.joinable()) thread_.join();
+    hurry_ = false;
 }
 
 // ---------------------------------------------------------------- cola de pistas
@@ -299,6 +301,7 @@ bool Engine::jump(std::unique_ptr<Decoder>& dec, int trackId) {
     cmd_.type = Command::Jump;
     cmd_.trackId = trackId;
     cmd_.dec = std::move(dec);
+    hurry_ = true;
     return true;
 }
 
@@ -316,6 +319,7 @@ bool Engine::seek(int trackId, double seconds) {
     cmd_.trackId = trackId;
     cmd_.dec.reset();
     cmd_.seconds = seconds;   // se pasa a unidades del archivo en el hilo, con el formato de esa pista
+    hurry_ = true;
     return true;
 }
 
@@ -393,6 +397,8 @@ void Engine::handleCommand() {
     if (cmd_.type == Command::None) return;
     Command c = std::move(cmd_);
     cmd_ = {};
+    hurry_ = false;
+    if (!running_) hurry_ = true;   // stop() pudo llegar justo antes
     eofWait_ = false;
     if (c.type == Command::Jump) {
         cur_ = std::move(c.dec);
@@ -588,6 +594,10 @@ void Engine::decodeLoop() {
         }
         bool eof = false;
         decodeChunk(*cur_, out, eof);
+        if (eof && hurry_) {   // una orden nueva manda: que se quedara sin audio puede ser solo por no insistir
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
         if (eof) {
             // Con conversión, vaciar el filtro corta la continuidad con la pista siguiente. Si la app todavía no la
             // entregó (pistas cortas), se espera mientras queden más de 200 ms en la cola.
@@ -848,7 +858,7 @@ std::string Engine::statsJson(int64_t latencyFrames) const {
         if (cut) {
             Json c;
             c.begin().num("trackId", cut->trackId).num("at", (unsigned long long)cut->failedAt)
-                .num("position", (double)(cut->offset + cut->failedAt - cut->start) / std::max(1u, wire_.sampleRate))
+                .num("position", (double)(cut->offset + (cut->failedAt > cut->start ? cut->failedAt - cut->start : 0)) / std::max(1u, wire_.sampleRate))
                 .str("reason", cut->cut == Cut::Read ? "read" : "short").str("error", cut->failure).end();
             interrupted = c.text();
         }

@@ -53,6 +53,7 @@ JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeDestroy(JNIEnv
 
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
     auto* x = H(h);
+    x->engine.hurryUp();   // quien tenga el candado puede estar abriendo sin red
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
     return S(env, x->engine.openFile(fd, trackId));
@@ -62,7 +63,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeOpenFile(JN
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeSetNext(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
     auto* x = H(h);
     std::string e;
-    auto dec = openDecoder(fd, e);
+    auto dec = openDecoder(fd, e, x->engine.hurry());
     if (!dec) return S(env, err(e));
     std::lock_guard<std::mutex> g(x->lock);
     return S(env, x->engine.setNext(std::move(dec), trackId));
@@ -83,7 +84,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeReplaceNext
         return S(env, x->engine.clearNext(ifDecoding) ? "{}" : "{\"error\":\"taken\"}");
     }
     std::string e;
-    auto dec = openDecoder(fd, e);
+    auto dec = openDecoder(fd, e, x->engine.hurry());
     if (!dec) return S(env, err(e));
     std::lock_guard<std::mutex> g(x->lock);
     return S(env, x->engine.setNext(std::move(dec), trackId, ifDecoding));
@@ -101,7 +102,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeAdvance(JNI
 JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeJump(JNIEnv* env, jclass, jlong h, jint fd, jint trackId) {
     auto* x = H(h);
     std::string e;
-    auto dec = openDecoder(fd, e);
+    auto dec = openDecoder(fd, e, x->engine.hurry());
     if (!dec) return S(env, err(e));
     const SourceFormat fmt = dec->format();
     std::string j = Engine::formatJson(fmt);
@@ -227,6 +228,7 @@ JNIEXPORT jstring JNICALL Java_app_nimbeat_engine_NativeEngine_nativeUsbStart(JN
 
 JNIEXPORT void JNICALL Java_app_nimbeat_engine_NativeEngine_nativeStop(JNIEnv*, jclass, jlong h) {
     auto* x = H(h);
+    x->engine.hurryUp();   // quien tenga el candado puede estar abriendo sin red
     std::lock_guard<std::mutex> g(x->lock);
     x->stopOutputs();
     x->android.reset();

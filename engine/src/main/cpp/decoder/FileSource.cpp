@@ -8,9 +8,10 @@
 
 namespace nimbeat {
 
-FileSource::FileSource(int fd) : fd_(dup(fd)) {
+FileSource::FileSource(int fd, const std::atomic<bool>* hurry) : fd_(dup(fd)), hurry_(hurry) {
     struct stat st{};
     if (fd_ >= 0 && fstat(fd_, &st) == 0) size_ = st.st_size;
+    insist(kInsistOpen, false);
 }
 
 FileSource::~FileSource() { if (fd_ >= 0) close(fd_); }
@@ -22,17 +23,20 @@ int64_t FileSource::readAt(void* dst, size_t n, int64_t offset) {
 }
 
 size_t FileSource::read(void* dst, size_t n) {
+    error_ = 0;
     size_t done = 0;
     auto* p = static_cast<uint8_t*>(dst);
     while (done < n) {
         const int64_t r = readAt(p + done, n - done, pos_);
         if (r < 0 && size_ > 0 && pos_ >= size_) break;   // ya no quedaba nada por leer
         if (r < 0) {
-            error_ = errno ? errno : EIO;
-            if (std::find(missing_.begin(), missing_.end(), pos_) == missing_.end()) missing_.push_back(pos_);
+            const int e = errno ? errno : EIO;
+            const bool passing = e == EIO || e == EAGAIN || e == ETIMEDOUT;   // los demás (descriptor cerrado, sin permiso) no se arreglan solos
+            if (passing && spare_ > 0 && !hurried()) { --spare_; continue; }
+            error_ = e;
         }
         if (r <= 0) break;
-        std::erase_if(missing_, [&](int64_t at) { return at >= pos_ && at < pos_ + r; });
+        spare_ = std::max(spare_, each_);
         done += (size_t)r;
         pos_ += r;
     }

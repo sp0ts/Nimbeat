@@ -1,26 +1,33 @@
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
 #include "core/Format.h"
 #include "engine/Analyzer.h"
 
 namespace nimbeat {
 
-// Lectura de un descriptor de archivo (de SAF) con pread, sin mover el cursor compartido.
+// Repeticiones de una lectura que falla. Con la nube cada intento dura unos 3 s sin red.
+constexpr int kInsist = 3;        // sonando, en cada tropiezo; buscando el punto de un salto, en total
+constexpr int kInsistOpen = 1;    // al abrir, en total: se lee en muchas partes, y sin red no se espera de más
+
+// Lectura de un descriptor de archivo (de SAF) con pread, sin mover el cursor compartido. Una lectura que falla se repite
+// en el mismo punto, porque la nube suele volver en segundos (D-289): quien lee solo se entera si no volvió.
 class FileSource {
 public:
-    explicit FileSource(int fd);
+    // hurry: mientras valga true, alguien espera (detener, otra canción, cancelar) y las lecturas que fallan no se repiten.
+    explicit FileSource(int fd, const std::atomic<bool>* hurry = nullptr);
     ~FileSource();
-    // Bytes leídos: menos de n si se acabó el archivo o si la lectura falló; error() dice cuál de las dos.
+    // Bytes leídos: menos de n si se acabó el archivo o si no se pudo leer más; error() dice cuál de las dos.
     size_t read(void* dst, size_t n);
     bool seek(int64_t offset, int origin);  // origin: 0 inicio, 1 actual, 2 fin
-    // errno de una lectura que falló, mientras esos bytes sigan sin llegar. Si después se leen, el error quedó superado.
-    int error() const { return missing_.empty() ? 0 : error_; }
-    void clearError() { error_ = 0; missing_.clear(); }
+    int error() const { return error_; }    // errno si la última lectura se rindió; 0 si llegó todo o se acabó el archivo
+    // Cuántas veces se repite lo que falla: en cada tropiezo (each) o en total desde aquí. Al crearlo, kInsistOpen en total.
+    void insist(int times, bool each) { spare_ = times; each_ = each ? times : 0; }
+    bool hurried() const { return hurry_ && hurry_->load(); }
     int64_t tell() const { return pos_; }
     int64_t size() const { return size_; }
     bool ok() const { return fd_ >= 0; }
@@ -29,8 +36,9 @@ private:
     int fd_;
     int64_t pos_ = 0;
     int64_t size_ = 0;
+    const std::atomic<bool>* hurry_;
     int error_ = 0;
-    std::vector<int64_t> missing_;   // dónde falló cada lectura que todavía no se recupera
+    int each_ = 0, spare_ = 0;   // repeticiones que devuelve cada lectura que resulta, y las que quedan
 };
 
 // Por qué se cortó una canción (D-289): la lectura falló (tarjeta, nube, memoria) o al archivo le falta audio.
@@ -67,7 +75,7 @@ std::string readFailure(int error);
 // «El archivo está incompleto: tiene 1,5 de 3,0 s».
 std::string incomplete(double has, double wants);
 
-// Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla.
-std::unique_ptr<Decoder> openDecoder(int fd, std::string& error);
+// Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla. hurry: ver FileSource.
+std::unique_ptr<Decoder> openDecoder(int fd, std::string& error, const std::atomic<bool>* hurry = nullptr);
 
 }  // namespace nimbeat

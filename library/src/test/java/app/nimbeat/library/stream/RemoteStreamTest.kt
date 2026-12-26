@@ -1,7 +1,11 @@
 package app.nimbeat.library.stream
 
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
@@ -14,7 +18,10 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
 import kotlin.random.Random
 
 /** Lectura por partes (2c): lo que se lee es lo que hay en la nube, el seek salta el descargador y todo termina en la caché. */
@@ -91,6 +98,62 @@ class RemoteStreamTest {
         try { readAll(s, 0, 100); fail() } catch (_: IOException) {}
         assertTrue((System.nanoTime() - t0) / 1_000_000 < 9_000)   // falla tras los reintentos, antes del tope
         s.close()
+    }
+
+    /**
+     * Un corte de red de 4 a 6 segundos a mitad de canción (D-289). La lectura que lo encuentra se rinde a los 3 s, y la misma
+     * lectura, repetida, ya trae los datos: por eso el motor la repite (kInsist en Decoder.h) y la canción sigue. El tiempo corre
+     * [speed] veces más rápido, también para las esperas de [RemoteStream].
+     */
+    @Test fun aShortOutageFailsOneReadAndRepeatingItWorks() {
+        val speed = 20
+        val quick = CoroutineScope(SupervisorJob() + Hurried(speed))
+        for (seconds in listOf(4.5, 5.5)) {
+            val part = File.createTempFile("outage", ".part").apply { deleteOnExit() }
+            val from = RemoteStream.CHUNK.toLong()   // el primer bloque llega; desde el segundo no hay red
+            var backAt = 0L
+            fun down(pos: Long) = pos >= from && synchronized(part) {
+                if (backAt == 0L) backAt = System.nanoTime() + (seconds * 1e9 / speed).toLong()
+                System.nanoTime() < backAt
+            }
+            val s = RemoteStream(data.size.toLong(), part, { offset, consume ->
+                if (down(offset)) throw IOException("sin red")
+                consume(object : java.io.InputStream() {
+                    var pos = offset
+                    override fun read(): Int = throw UnsupportedOperationException()
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (pos >= data.size) return -1
+                        if (down(pos)) throw IOException("se fue la red")
+                        val n = minOf(len, 64 * 1024, data.size - pos.toInt())
+                        System.arraycopy(data, pos.toInt(), b, off, n)
+                        pos += n
+                        return n
+                    }
+                })
+            }, quick)
+            s.start()
+            var failed = 0
+            val out = ByteArray(65536)
+            fun insist(offset: Long): Int { while (true) try { return s.read(offset, out.size, out) } catch (e: IOException) { if (++failed > 3) throw e } }
+            assertEquals(out.size, insist(0))
+            assertEquals(0, failed)
+            assertEquals(out.size, insist(from))
+            assertArrayEquals(data.copyOfRange(from.toInt(), from.toInt() + out.size), out)
+            assertTrue("con un corte de $seconds s fallaron $failed lecturas", failed in 1..2)   // el motor repite hasta 3 veces
+            s.close()
+            part.delete()
+        }
+        quick.cancel()
+    }
+
+    /** Dispatchers.IO, con las esperas divididas por [speed]. */
+    @OptIn(InternalCoroutinesApi::class)
+    private class Hurried(private val speed: Int) : CoroutineDispatcher(), Delay {
+        private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it).apply { isDaemon = true } }
+        override fun dispatch(context: CoroutineContext, block: Runnable) = Dispatchers.IO.dispatch(context, block)
+        override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+            timer.schedule({ continuation.resume(Unit) }, timeMillis / speed, TimeUnit.MILLISECONDS)
+        }
     }
 
     @Test fun closeWakesAWaitingReader() {

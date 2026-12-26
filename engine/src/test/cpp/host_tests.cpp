@@ -1675,15 +1675,18 @@ static void testTranscode() {
 static struct Faults {
     std::atomic<ino_t> read{0}, write{0};
     std::atomic<int64_t> readFrom{0};      // las lecturas que pasan de aquí fallan con readError
+    std::atomic<int64_t> readTo{INT64_MAX};
+    std::atomic<int> readTimes{1 << 30};   // ... tantas veces, y después ya no
     std::atomic<int> readError{0};         // 0: no fallan
-    std::atomic<int> reads{0}, failRead{0};   // falla solo la lectura número failRead
-    enum Pass { Once, Twice, Half };       // Twice: también la siguiente. Half: esa entrega la mitad, y falla la siguiente
-    std::atomic<int> pass{Once};
+    std::atomic<int> reads{0}, failRead{0}, failRun{1};   // fallan failRun lecturas seguidas desde la número failRead
+    std::atomic<bool> half{false};         // antes de fallar, una entrega la mitad
+    std::atomic<int> failed{0};            // cuántas fallaron
+    std::atomic<int> slowMs{0};            // lo que tarda en fallar cada una (la nube reintentando)
     std::atomic<bool> interrupt{false};    // cada lectura se interrumpe una vez (EINTR) y además devuelve la mitad
     std::atomic<int64_t> writeRoom{-1};    // bytes que caben en el disco (−1: sin límite)
     std::atomic<int> syncError{0};         // 0: fsync no falla
     std::atomic<int> writes{0}, failWrite{-1};   // falla la escritura número failWrite
-    void clear() { read = 0; write = 0; readFrom = 0; readError = 0; reads = 0; failRead = 0; pass = Once; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
+    void clear() { read = 0; write = 0; readFrom = 0; readTo = INT64_MAX; readTimes = 1 << 30; readError = 0; reads = 0; failRead = 0; failRun = 1; half = false; failed = 0; slowMs = 0; interrupt = false; writeRoom = -1; syncError = 0; writes = 0; failWrite = -1; }
 } faults;
 
 static ino_t inodeOf(int fd) { struct stat st{}; return fstat(fd, &st) == 0 ? st.st_ino : 0; }
@@ -1694,13 +1697,19 @@ extern "C" ssize_t pread(int fd, void* dst, size_t n, off_t at) {
         thread_local bool again = false;
         if (faults.interrupt && !(again = !again)) { errno = EINTR; return -1; }
         if (faults.interrupt && n > 1) n /= 2;
-        if (const int k = ++faults.reads - faults.failRead; faults.failRead && (k == 0 || k == 1)) {
-            if (k == 0 && faults.pass == Faults::Half) n = std::max<size_t>(1, n / 2);
-            else if (k == 0 || faults.pass != Faults::Once) { errno = EIO; return -1; }
+        auto fail = [](int e) {
+            ++faults.failed;
+            if (faults.slowMs) std::this_thread::sleep_for(std::chrono::milliseconds(faults.slowMs));
+            errno = e;
+            return (ssize_t)-1;
+        };
+        if (const int k = ++faults.reads - faults.failRead; faults.failRead && k >= 0) {
+            if (k == 0 && faults.half) n = std::max<size_t>(1, n / 2);
+            else if (k - faults.half < faults.failRun) return fail(EIO);
         }
-        if (faults.readError) {
-            if (at >= faults.readFrom) { errno = faults.readError; return -1; }
-            n = std::min<size_t>(n, (size_t)(faults.readFrom - at));   // lo que alcanzó a llegar
+        if (faults.readError && faults.readTimes > 0) {
+            if (at >= faults.readFrom && at < faults.readTo && faults.readTimes > 0) { --faults.readTimes; return fail(faults.readError); }
+            if (at < faults.readFrom) n = std::min<size_t>(n, (size_t)(faults.readFrom - at));   // lo que alcanzó a llegar
         }
     }
     return syscall(SYS_pread64, fd, dst, n, at);
@@ -2550,8 +2559,8 @@ static void testDamageStaysNearTheVolume() {
     printf("  Archivos dañados con el volumen a −40 dB: MP3, WAV y WavPack float nunca pasan de %d veces lo que marca la barra\n", kMaxPeak);
 }
 
-// Una lectura que falla una vez y luego responde (una nube lenta). Si no se perdió audio, no es un corte; si se perdió, lo es,
-// y la conversión no se publica. Se prueba con cada una de las lecturas del archivo, en cada formato.
+// Lecturas que fallan y luego responden (una nube lenta), empezando por cada una de las del archivo, en cada formato. Una o dos
+// seguidas no quitan nada ni avisan. Muchas cortan la canción, y eso siempre se avisa.
 static void testPassingReadErrors() {
     const int rate = 44100;
     const std::string wav = tmpDir + "/pr.wav";
@@ -2573,6 +2582,9 @@ static void testPassingReadErrors() {
         return true;
     };
     int recovered = 0, noticed = 0, refused = 0;
+    constexpr int kForever = 1 << 20;
+    struct Fault { const char* name; int run; bool half; };
+    const Fault failures_[] = {{"una vez", 1, false}, {"una vez, a mitad de un bloque", 1, true}, {"dos veces", 2, false}, {"para siempre", kForever, false}};
     for (const Case& c : cases) {
         const std::string f = tmpDir + "/pr_file." + c.ext;
         CHECK(ffmpegConvert(wav, f, c.args));
@@ -2587,26 +2599,24 @@ static void testPassingReadErrors() {
         const int opening = faults.reads;
         CHECK(reads > 6);
         for (int k = 1; k <= reads; ++k)
-            for (const int pass : {Faults::Once, Faults::Twice, Faults::Half}) {
+            for (const Fault& w : failures_) {
                 faults.reads = 0;
                 faults.failRead = k;
-                faults.pass = pass;
-                const bool opened = decodeAll(f, v, why);
+                faults.failRun = w.run;
+                faults.half = w.half;
+                const bool opened = decodeAll(f, v, why), same = v == good;
                 faults.failRead = 0;
-                if (!opened) { ++refused; continue; }
-                const bool same = v == good;
-                ++(why.empty() ? recovered : noticed);
-                if (!same && why.empty()) { fprintf(stderr, "%s, falla la lectura %d de %d (%d al abrir): faltan datos y no se avisa (%zu de %zu)\n", c.name, k, reads, opening, v.size(), good.size()); failures++; }
-                if (!why.empty() && !has(why, "leyendo")) { fprintf(stderr, "%s, falla la lectura %d de %d: se le echa la culpa al archivo, «%s»\n", c.name, k, reads, why.c_str()); failures++; }
-                if (same && !why.empty() && !(pass == Faults::Twice && k <= opening)) {   // si falla también al abrir de nuevo, se avisa por las dudas
-                    fprintf(stderr, "%s, falla la lectura %d de %d (%d al abrir): sonó entera y se avisa «%s»\n", c.name, k, reads, opening, why.c_str());
-                    failures++;
-                }
+                ++(!opened ? refused : why.empty() ? recovered : noticed);
+                const bool passing = w.run == 1 || (w.run == 2 && k > opening);   // dos fallos antes de saber qué archivo es: puede no abrir, como siempre
+                const char* wrong = passing && !opened ? "no abre" : passing && !same ? "faltan datos, y ya se podía leer" : !opened ? nullptr
+                    : !same && why.empty() ? "faltan datos y no se avisa" : same && !why.empty() ? "suena entera y se avisa"
+                    : !why.empty() && !has(why, "leyendo") ? "se le echa la culpa al archivo" : nullptr;
+                if (wrong) { fprintf(stderr, "%s, falla %s la lectura %d de %d (%d al abrir): %s (%zu de %zu, «%s»)\n", c.name, w.name, k, reads, opening, wrong, v.size(), good.size(), why.c_str()); failures++; }
             }
         // Lo mismo sonando en el motor, con el fallo al leer el final del archivo mientras se abre (etiquetas, duración de un Ogg).
-        if (opening <= 2) { faults.clear(); continue; }   // MP3: solo se lee el principio, y sin él no se sabe qué archivo es
         faults.reads = 0;
-        faults.pass = Faults::Once;
+        faults.failRun = 1;
+        faults.half = false;
         faults.failRead = opening;
         const Heard h = hear(f);
         faults.failRead = 0;
@@ -2614,7 +2624,7 @@ static void testPassingReadErrors() {
         faults.clear();
     }
     printf("  Una lectura que falla y se recupera: %d canciones enteras sin aviso, %d cortadas con aviso, %d que no abren\n", recovered, noticed, refused);
-    CHECK(recovered > 20 && noticed > 20);
+    CHECK(recovered > 700 && noticed > 150);
     // Lo que no se puede leer viene después del audio (una etiqueta enorme): la canción está entera.
     const std::string tagged = tmpDir + "/pr_file.flac";
     auto junk = readAll(tagged);
@@ -2627,18 +2637,320 @@ static void testPassingReadErrors() {
     const Heard h = hear(tagged);
     faults.clear();
     CHECK(h.finished && h.cut.empty() && h.frames == 7 * rate);
-    // DFF: tampoco sigue después de un fallo, que pudo dejar un canal corrido.
+    // DFF: cuando se rinde no sigue, aunque ya se pueda leer: el fallo pudo dejar un canal corrido.
     int fd = makeDff(400000);
     std::string err;
     auto d = openDecoder(fd, err);
     std::vector<uint8_t> bits(8192);
     faults.read = inodeOf(fd);
     faults.failRead = 3;
+    faults.failRun = kInsist + 1;
     size_t got = 0;
     while (const size_t n = d->readDsd(bits.data(), 4096)) got += n;
     faults.clear();
+    CHECK(d->readDsd(bits.data(), 4096) == 0);
     close(fd);
     CHECK(got == 8192 && d->cut() == Cut::Read && d->seek(0) && d->readDsd(bits.data(), 4096) == 4096 && d->cut() == Cut::None);
+}
+
+// D-289, la regla completa: suena entera y no hay aviso, o falta audio y lo hay. Por formato, por el momento en que empieza a fallar
+// (al abrir, a mitad, buscando el punto de un salto, cerca del final) y por cuántas lecturas seguidas fallan.
+static void testReadFailureMatrix() {
+    const int rate = 44100;
+    const std::string wav = tmpDir + "/mx.wav";
+    writeFile(wav, makeWav(noise(7 * rate, 16, 5, 0.6), 2, rate, 16));
+    struct Case { const char* name; const char* ext; const char* args; };
+    const std::string frag = "-movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000";
+    const std::string fragFlac = "-c:a flac -strict -2 " + frag, fragSidx = "-c:a flac -strict -2 -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -frag_duration 500000", fragAac = "-c:a aac -b:a 320k " + frag;
+    const Case cases[] = {{"FLAC", "flac", "-c:a flac"}, {"WAV", "wav", "-c:a copy"}, {"WAV 24 bits", "24.wav", "-c:a pcm_s24le"}, {"W64", "w64", "-c:a copy"}, {"AIFF", "aiff", "-c:a pcm_s16be"},
+        {"CAF", "caf", "-c:a pcm_s16le"}, {"MP3", "mp3", "-c:a libmp3lame -b:a 320k"}, {"AAC", "aac", "-c:a aac -b:a 320k"}, {"Ogg", "ogg", "-c:a libvorbis -q:a 9"},
+        {"Opus", "opus", "-c:a libopus -b:a 320k"}, {"M4A", "m4a", "-c:a aac -b:a 320k"}, {"ALAC", "alac.m4a", "-c:a alac"}, {"FLAC en MP4 por fragmentos", "frag.mp4", fragFlac.c_str()},
+        {"FLAC en MP4 por fragmentos, con índice", "sidx.mp4", fragSidx.c_str()}, {"AAC en MP4 por fragmentos", "frag.m4a", fragAac.c_str()}, {"WavPack", "wv", "-c:a wavpack"},
+        {"DSF", "dsf", nullptr}, {"DFF", "dff", nullptr}};
+    enum When { Opening, Middle, Seeking, Ending };
+    const char* const whens[] = {"al abrir", "a mitad", "en un salto", "cerca del final"};
+    constexpr int kForever = 1 << 20;
+    int whole = 0, cut = 0, refused = 0, worstOpening = 0, worstPlaying = 0;
+    for (const Case& c : cases) {
+        const std::string f = tmpDir + "/mx_file." + c.ext;
+        if (c.args) CHECK(ffmpegConvert(wav, f, c.args));
+        else {
+            const int fd = c.ext[1] == 's' ? makeDsf(400000) : makeDff(400000);
+            std::vector<uint8_t> v(1 << 20);
+            v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+            close(fd);
+            writeFile(f, v);
+        }
+        const bool dsd = !c.args;
+        struct Result { bool opened = false, sought = true; std::vector<int32_t> audio; std::string why; int before = 0, opening = 0, failedOpening = 0; };
+        // El mismo recorrido siempre; las lecturas empiezan a fallar en la número k de su momento.
+        auto listen = [&](When when, int k, int run) {
+            Result r;
+            faults.clear();
+            faults.read = inodeOf(f);
+            auto arm = [&] { r.before = faults.reads; faults.failRun = run; faults.failRead = k > 0 ? faults.reads + k : 0; };
+            if (when == Opening) arm();
+            std::string err;
+            const int fd = open(f.c_str(), O_RDONLY);
+            auto d = openDecoder(fd, err);
+            close(fd);
+            r.opening = faults.reads;
+            r.failedOpening = faults.failed;
+            if (!d) { r.why = err; return r; }
+            r.opened = true;
+            const uint64_t total = dsd ? 400000 : 7 * rate;
+            std::vector<int32_t> pcm(4096 * 2);
+            std::vector<uint8_t> bits(4096 * 2);
+            auto read = [&](uint64_t frames) {
+                for (uint64_t done = 0; done < frames;) {
+                    const size_t n = dsd ? d->readDsd(bits.data(), 4096) : d->readPcm(pcm.data(), 4096);
+                    if (n == 0) return;
+                    if (dsd) r.audio.insert(r.audio.end(), bits.begin(), bits.begin() + (long)n * 2);
+                    else r.audio.insert(r.audio.end(), pcm.begin(), pcm.begin() + (long)n * 2);
+                    done += n;
+                }
+            };
+            read(when == Middle ? total / 2 : when == Ending ? total * 9 / 10 : 4096);
+            if (when == Seeking) {
+                arm();
+                r.audio.clear();
+                r.sought = d->seek(total / 5 * 3);
+            } else if (when != Opening) arm();
+            read(total * 2);
+            r.why = d->failure();
+            return r;
+        };
+        for (const When when : {Opening, Middle, Seeking, Ending}) {
+            const Result good = listen(when, 0, 0);
+            const int reads = faults.reads - good.before;
+            CHECK(good.opened && good.sought && good.why.empty() && good.audio.size() > 10000);
+            for (int k = 1; k <= (when == Opening ? good.opening : std::min(reads, 6)); ++k)
+                for (const int run : {1, 2, kInsist + 1, kForever}) {
+                    if (run == kInsist + 1 && (when == Middle || when == Ending)) continue;   // sonando, a esa altura ya se rindió
+                    const Result r = listen(when, k, run);
+                    const int failed = faults.failed;
+                    ++(!r.opened ? refused : r.why.empty() ? whole : cut);
+                    const bool same = r.audio == good.audio, again = when == Seeking && k <= 3 && (!strcmp(c.name, "FLAC") || !strcmp(c.name, "Ogg") || !strcmp(c.name, "Opus"));   // leen para buscar el punto: si ya se puede, lo buscan de nuevo
+                    const bool passing = run == 1 || (run == 2 && when != Opening) || (run == kInsist + 1 && again);
+                    const char* wrong = passing && !same ? "faltan datos, y ya se podía leer" : !r.opened ? nullptr : !same && r.why.empty() ? "faltan datos y no se avisa"
+                        : same && !r.why.empty() ? "suena entera y se avisa" : !r.why.empty() && !has(r.why, "leyendo") ? "se le echa la culpa al archivo" : nullptr;
+                    if (wrong) {
+                        fprintf(stderr, "%s, %d lecturas fallan %s (la %d): %s (%zu de %zu, «%s»)\n", c.name, run, whens[when], k, wrong, r.audio.size(), good.audio.size(), r.why.c_str());
+                        failures++;
+                    }
+                    if (run != kForever) continue;
+                    if (when == Opening) worstOpening = std::max(worstOpening, r.failedOpening);
+                    else if (when != Seeking && !dsd) worstPlaying = std::max(worstPlaying, failed);
+                }
+        }
+        faults.clear();
+    }
+    // Un punto que tarda más en volver de lo que se insiste, en cada parte del archivo, al abrir o al saltar. El decodificador se
+    // las arregla sin él, a veces con un índice incompleto: si no recupera todo, lo dice.
+    int patched = 0;
+    const std::string brief = tmpDir + "/mx_brief.wav";
+    writeFile(brief, makeWav(noise(3 * rate, 16, 5, 0.6), 2, rate, 16));
+    for (const Case& c : cases) {
+        const bool fragments = has(c.name, "fragmentos");
+        if (!fragments && strcmp(c.name, "FLAC") && strcmp(c.name, "Ogg")) continue;   // los que leen en muchas partes
+        const std::string f = tmpDir + "/mx_short." + c.ext;
+        CHECK(ffmpegConvert(brief, f, c.args));
+        const int64_t size = (int64_t)readAll(f).size();
+        std::vector<int32_t> good[5];
+        for (int i = -1; i < 24; ++i)
+            for (const int times : {kInsist + 1, kInsist + 2, kInsist + 5})
+                for (const int seeking : {0, 1, 2, 3, 4}) {   // 2 y 4: otro salto antes (a poco menos, o más allá), que es el que falla. 3: falla al abrir, y después se salta
+                    auto arm = [&] {
+                        if (i < 0) return;
+                        faults.read = inodeOf(f);
+                        faults.readFrom = size * i / 24 + 5;
+                        faults.readTo = faults.readFrom + (seeking == 4 ? 65536 : 4096);
+                        faults.readTimes = times;
+                        faults.readError = EIO;
+                    };
+                    if (seeking == 0 || seeking == 3) arm();
+                    std::string err;
+                    const int fd = open(f.c_str(), O_RDONLY);
+                    auto d = openDecoder(fd, err);
+                    close(fd);
+                    if (seeking == 1 || seeking == 2 || seeking == 4) arm();
+                    if (!d) { faults.clear(); continue; }
+                    if (seeking == 2 || seeking == 4) d->seek(rate * (seeking == 2 ? 19 : 26) / 10);
+                    if ((seeking == 2 || seeking == 4) && !fragments) faults.clear();
+                    if (seeking) d->seek(seeking == 3 ? rate / 10 : seeking == 4 ? rate * 17 / 10 : rate * 2);
+                    std::vector<int32_t> b(4096 * 2), v;
+                    while (const size_t n = d->readPcm(b.data(), 4096)) v.insert(v.end(), b.begin(), b.begin() + (long)n * 2);
+                    faults.clear();
+                    if (i < 0) { good[seeking] = v; continue; }
+                    // Sin saber dónde termina, un AAC puede sonar además con el relleno del último bloque. Y tras un salto, su
+                    // primer bloque cambia un poco según desde cuál se empezó a decodificar.
+                    const std::vector<int32_t>& g = good[seeking];
+                    const long skip = seeking && has(c.args, "aac") ? 4096 : 0;
+                    const bool same = v.size() >= g.size() && v.size() < g.size() + 2 * 2048 && std::equal(g.begin() + skip, g.end(), v.begin() + skip), quiet = d->cut() == Cut::None;
+                    patched += same && quiet;
+                    if (same != quiet) { fprintf(stderr, "%s, el punto %d de 24 falla %d veces %s: %zu de %zu, «%s»\n", c.name, i, times, seeking == 1 ? "al saltar" : seeking == 2 || seeking == 4 ? "en el salto anterior" : seeking ? "al abrir, y después se salta" : "al abrir", v.size(), g.size(), d->failure().c_str()); failures++; }
+                }
+    }
+    CHECK(patched > 200);
+    // Un WAV incompleto se nota aunque lo que falle sea leer cuánto promete su cabecera.
+    {
+        const std::string half = cutFile(brief, 0.55, "mx_half");
+        for (int k = 1; k <= 16; ++k) {
+            faults.read = inodeOf(half);
+            faults.failRead = k;
+            faults.failRun = kInsist + 1;
+            const Heard h = hear(half);
+            faults.clear();
+            CHECK(has(h.cut, "\"error\":"));
+        }
+    }
+    // Un punto ilegible para siempre (tarjeta dañada) en un MP4 con bloques enormes: FFmpeg pierde uno y sigue. Es un hueco y se
+    // avisa; tras volver al principio, ya sano, el aviso viejo no vuelve.
+    {
+        const std::string f = tmpDir + "/mx_huge.mp4";
+        CHECK(ffmpegConvert(wav, f, "-c:a flac -strict -2 -frame_size 32768"));
+        std::vector<int32_t> b(4096 * 2);
+        auto rest = [&](Decoder& d) { size_t n = 0; while (const size_t got = d.readPcm(b.data(), 4096)) n += got; return n; };
+        int holes = 0;
+        const int64_t size = (int64_t)readAll(f).size();
+        for (int64_t at = size / 5; at < size * 4 / 5; at += 20000) {
+            auto d = decoderFor(f);
+            faults.read = inodeOf(f);
+            faults.readFrom = at;
+            faults.readTo = at + 4096;
+            faults.readError = EIO;
+            const size_t got = rest(*d);
+            faults.clear();
+            CHECK(got < (size_t)7 * rate && d->cut() == Cut::Read && has(d->failure(), strerror(EIO)));
+            holes += got > (size_t)(7 * rate * at / size) + 32768;
+            CHECK(d->seek(0) && rest(*d) == (size_t)7 * rate && d->cut() == Cut::None);
+        }
+        CHECK(holes > 2);
+    }
+    printf("  Lecturas que fallan, %zu formatos: %d veces entera sin aviso, %d cortada con aviso, %d no abre. Sin red se rinde tras %d lecturas al abrir y %d sonando\n",
+           std::size(cases), whole, cut, refused, worstOpening, worstPlaying);
+    CHECK(whole > 700 && cut > 200);
+    CHECK(worstOpening <= 12 && worstPlaying <= kInsist + 2);
+}
+
+// Insistir no hace esperar a nadie: detener, saltar, cambiar de canción o cancelar una conversión solo aguardan la lectura en curso.
+static void testNobodyWaitsForRetries() {
+    const int rate = 48000;
+    const size_t frames = 6 * rate;
+    auto ref = refSignal(frames, 2, 24, rate);
+    const std::string song = makeFlac("nw_song", ref, rate, 24), other = makeFlac("nw_other", refSignal(rate, 2, 24, rate), rate, 24);
+    const int64_t half = (int64_t)readAll(song).size() / 2;
+    auto now = [] { return std::chrono::steady_clock::now(); };
+    auto ms = [&](std::chrono::steady_clock::time_point t0) { return std::chrono::duration<double, std::milli>(now() - t0).count(); };
+    constexpr int kSlow = 300;
+    // Suena la primera mitad y el decodificador queda insistiendo con una lectura que tarda en fallar.
+    auto stuckEngine = [&](Engine& e) {
+        const int fd = open(song.c_str(), O_RDONLY);
+        e.openFile(fd, 7);
+        close(fd);
+        std::string err;
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.slowMs = kSlow;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        std::vector<int32_t> b(4096);
+        for (int i = 0; faults.failed == 0 && i < 20000; ++i) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::microseconds(500)); }
+        CHECK(faults.failed == 1);
+    };
+    {
+        Engine e;
+        stuckEngine(e);
+        const auto t0 = now();
+        e.stop();
+        CHECK(faults.failed <= 2 && ms(t0) < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // saltar a lo que sí se puede leer, y después a otra canción: suenan enseguida, y de un corte que no llegó a ser no se avisa
+        Engine e;
+        stuckEngine(e);
+        std::vector<int32_t> b(4096);
+        while (e.pull(b.data(), 2048) > 0) {}   // la cola se vació y sigue insistiendo
+        CHECK(!e.finished());
+        CHECK(e.seek(7, 1.0));
+        const auto t0 = now();
+        while (e.pull(b.data(), 2048) == 0 && ms(t0) < 5000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(ms(t0) < kSlow * 1.8);
+        CHECK(interruptedIn(stats(e)).empty());
+        std::unique_ptr<Decoder> next = decoderFor(other);
+        faults.failed = 0;
+        for (int i = 0; faults.failed == 0 && i < 20000; ++i) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::microseconds(500)); }
+        CHECK(e.jump(next, 8));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 100));
+        auto v = drain(e, 1u << 24);
+        CHECK(v.size() / 2 == (size_t)rate && interruptedIn(stats(e)).empty());
+        faults.clear();
+    }
+    {   // buscar un punto sin red son decenas de lecturas: tampoco se esperan
+        Engine e;
+        stuckEngine(e);
+        CHECK(e.seek(7, 5.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow * 2));   // ya está buscando
+        const int before = faults.failed;
+        const auto t0 = now();
+        e.stop();
+        CHECK(before > 1 && faults.failed <= before + 1 && ms(t0) < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // convertir: se cancela, no «falla»
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = EIO;
+        faults.slowMs = kSlow;
+        TranscodeJob job;
+        std::chrono::steady_clock::time_point t0;
+        std::thread stopper([&] { while (faults.failed == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1)); t0 = now(); job.cancel = true; });
+        const std::string j = transcode(song, tmpDir + "/nw_out.flac", TranscodeTarget::Flac16, &job);
+        const double waited = ms(t0);
+        stopper.join();
+        CHECK(has(j, "\"cancelled\":true") && faults.failed <= 2 && waited < kSlow * 1.8);
+        faults.clear();
+    }
+    {   // Un DFF no guarda nada por entregar: cuando deja de insistir, lo siguiente que entrega es el final. No es un corte.
+        const int fd = makeDff(400000);
+        std::vector<uint8_t> v(1 << 20);
+        v.resize((size_t)pread(fd, v.data(), v.size(), 0));
+        const int64_t audio = (int64_t)v.size() - 800000;
+        auto offline = [&] { faults.read = inodeOf(fd); faults.readFrom = audio + 8192 * 20; faults.readError = EIO; faults.slowMs = kSlow; };
+        offline();
+        Engine e;
+        e.openFile(fd, 7);
+        std::string err;
+        CHECK(e.prepare(DsdMode::DoP, err));
+        std::vector<int32_t> b(4096);
+        while (faults.failed == 0) { e.pull(b.data(), 2048); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        while (e.pull(b.data(), 2048) > 0) {}
+        CHECK(!e.finished() && e.seek(7, 0.1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kSlow + 50));
+        CHECK(interruptedIn(stats(e)).empty());
+        e.stop();
+        faults.clear();
+        // Y convertirlo: se cancela, no «falla».
+        offline();
+        TranscodeJob job;
+        std::thread stopper([&] { while (faults.failed == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1)); job.cancel = true; });
+        const std::string j = transcodeFile(fd, tmpDir + "/nw_out.flac", TranscodeTarget::Flac16, {}, &job);
+        stopper.join();
+        faults.clear();
+        close(fd);
+        CHECK(has(j, "\"cancelled\":true"));
+    }
+    // Lo que no se arregla solo (un descriptor cerrado) no se repite, y una tarjeta dañada termina.
+    for (const int e : {EBADF, EIO}) {
+        faults.read = inodeOf(song);
+        faults.readFrom = half;
+        faults.readError = e;
+        const Heard h = hear(song);
+        const int failed = faults.failed;
+        faults.clear();
+        if (!(h.finished && has(h.cut, strerror(e)) && failed <= (e == EBADF ? 2 : kInsist + 2))) { fprintf(stderr, "%s: %d lecturas, terminó %d, %s\n", strerror(e), failed, h.finished, h.cut.c_str()); failures++; }
+    }
+    printf("  Detener, saltar, cambiar de canción y cancelar mientras se insiste con una lectura: nadie espera las repeticiones\n");
 }
 
 // Saltar casi al final de un FLAC: FFmpeg no encuentra a dónde ir y la canción termina ahí. No está incompleta.
@@ -2719,6 +3031,8 @@ int main() {
     testShapeChangesMidFile();
     testDamageStaysNearTheVolume();
     testPassingReadErrors();
+    testReadFailureMatrix();
+    testNobodyWaitsForRetries();
     testSeekNearTheEnd();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();

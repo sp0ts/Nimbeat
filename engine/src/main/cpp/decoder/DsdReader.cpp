@@ -28,6 +28,7 @@ public:
         : src_(std::move(src)), fmt_(std::move(fmt)), dataStart_(dataStart), block_(blockSize), lsb_(lsbFirst),
           group_(blockSize * fmt_.channels) {
         src_->seek(dataStart_, 0);
+        src_->insist(kPatience, true);
     }
     const SourceFormat& format() const override { return fmt_; }
     size_t readDsd(uint8_t* out, size_t frames) override {
@@ -52,7 +53,6 @@ public:
     }
     bool seek(uint64_t pos) override {
         cutHere(Cut::None, "");
-        src_->clearError();
         if (pos >= fmt_.totalFrames) { delivered_ = fmt_.totalFrames; return true; }
         const uint64_t group = pos / block_;
         if (!src_->seek(dataStart_ + (int64_t)(group * group_.size()), 0)) return false;
@@ -63,6 +63,8 @@ public:
         return true;
     }
 private:
+    static constexpr int kPatience = 9;   // antes, cada grupo que no llegaba era silencio y la canción seguía: aquí se espera más que en PCM
+
     // Lee el grupo siguiente. El último puede venir incompleto en archivos mal cerrados: lo que falta se rellena con
     // silencio DSD. Si falta antes, o la lectura falla, no hay más audio y cut() dice por qué.
     bool load() {
@@ -91,10 +93,12 @@ private:
 class DffDecoder : public Decoder {
 public:
     DffDecoder(std::unique_ptr<FileSource> src, SourceFormat fmt, int64_t dataStart)
-        : src_(std::move(src)), fmt_(std::move(fmt)), dataStart_(dataStart) { src_->seek(dataStart, 0); }
+        : src_(std::move(src)), fmt_(std::move(fmt)), dataStart_(dataStart) {
+        src_->seek(dataStart, 0);
+        src_->insist(kInsist, true);
+    }
     bool seek(uint64_t pos) override {
         cutHere(Cut::None, "");
-        src_->clearError();
         pos = std::min<uint64_t>(pos, fmt_.totalFrames);
         if (!src_->seek(dataStart_ + (int64_t)(pos * fmt_.channels), 0)) return false;
         delivered_ = pos;
@@ -124,8 +128,8 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Decoder> openDsf(int fd, std::string& error) {
-    auto src = std::make_unique<FileSource>(fd);
+std::unique_ptr<Decoder> openDsf(int fd, std::string& error, const std::atomic<bool>* hurry) {
+    auto src = std::make_unique<FileSource>(fd, hurry);
     uint8_t h[28], f[52];
     if (src->read(h, 28) != 28 || memcmp(h, "DSD ", 4) != 0) return nullptr;
     if (src->read(f, 52) != 52 || memcmp(f, "fmt ", 4) != 0) { error = "DSF sin bloque fmt"; return nullptr; }
@@ -148,8 +152,8 @@ std::unique_ptr<Decoder> openDsf(int fd, std::string& error) {
     return std::make_unique<DsfDecoder>(std::move(src), fmt, fmtEnd + 12, block, bits == 1);
 }
 
-std::unique_ptr<Decoder> openDff(int fd, std::string& error) {
-    auto src = std::make_unique<FileSource>(fd);
+std::unique_ptr<Decoder> openDff(int fd, std::string& error, const std::atomic<bool>* hurry) {
+    auto src = std::make_unique<FileSource>(fd, hurry);
     uint8_t h[16];
     if (src->read(h, 16) != 16 || memcmp(h, "FRM8", 4) != 0 || memcmp(h + 12, "DSD ", 4) != 0) return nullptr;
     SourceFormat fmt;

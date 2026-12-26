@@ -117,7 +117,9 @@ std::string peak(double p) { char b[32]; snprintf(b, sizeof b, "%.6f", p); retur
 std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget target,
                           const std::vector<std::pair<std::string, std::string>>& tags, TranscodeJob* job) {
     std::string err;
-    auto dec = openDecoder(fd, err);
+    auto dec = openDecoder(fd, err, job ? &job->cancel : nullptr);
+    const std::string cancelledJson = Json().begin().str("error", "cancelado").boolean("cancelled", true).end().text();
+    if (job && job->cancel) return cancelledJson;
     if (!dec) return fail(err.empty() ? "no se pudo abrir" : err);
     const SourceFormat fmt = dec->format();
     if (fmt.channels == 0 || fmt.channels > 2) return fail("solo mono o estéreo (" + std::to_string(fmt.channels) + " canales)");
@@ -186,7 +188,7 @@ std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget ta
     };
     auto cancelled = [&] {
         bail("");
-        return Json().begin().str("error", "cancelado").boolean("cancelled", true).end().text();
+        return cancelledJson;
     };
     if ((e = avformat_write_header(x.oc, nullptr)) < 0) return bail(averr("cabecera", e));
 
@@ -279,6 +281,7 @@ std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget ta
         if (job) job->done += got;
         if (int r = flushBlocks(false); r < 0) return bail(averr("codificando", r));
     }
+    if (job && job->cancel) return cancelled();   // antes que el corte: al cancelar ya no se insiste con una lectura que falla
     if (dec->cut() != Cut::None) return bail(dec->failure());   // se cortó: lo convertido no es la canción entera
     conv.drain(pending);
     if (int r = flushBlocks(true); r < 0) return bail(averr("codificando", r));
