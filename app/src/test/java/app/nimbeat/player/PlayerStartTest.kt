@@ -163,7 +163,7 @@ class PlayerStartTest {
             if (Bench.gapless) { Bench.calls += "jump"; Bench.usbEnded = false; Bench.track = trackId }
             return "$source," + (if (Bench.gapless) "\"gapless\":true}" else "\"restart\":true}")
         }
-        @Implementation fun seek(trackId: Int, seconds: Double) = true
+        @Implementation fun seek(trackId: Int, seconds: Double): Boolean { Bench.calls += "seek $seconds"; return true }
         @Implementation fun setPaused(paused: Boolean) = Bench.change("setPaused $paused") { Bench.paused = paused }
         @Implementation fun prepare(dsdMode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): String { Bench.toPcm = dsdToPcm; Bench.preparing?.await(10, TimeUnit.SECONDS); Bench.change("prepare") { Bench.out = null }; return wire.dropLast(1) + Bench.wire + "}" }
         @Implementation fun prepareUsb(dsdMode: NativeEngine.DsdMode, dsdToPcm: Boolean, reduceBits: Boolean, altOverride: Int, processed: Boolean): String {
@@ -202,6 +202,7 @@ class PlayerStartTest {
         @Implementation fun findAudioDevices(): List<UsbDevice> = listOfNotNull(Bench.dac)
         @Implementation fun describe(dev: UsbDevice) = "DAC"
         @Implementation suspend fun requestPermission(dev: UsbDevice) = Bench.permission?.await() ?: true
+        @Implementation fun allowed(dev: UsbDevice) = Bench.permission == null
         @Implementation fun getDevice(): UsbDevice? = Bench.opened
         @Implementation fun open(dev: UsbDevice): Pair<Int, ByteArray>? { Bench.opened = dev; return 1 to ByteArray(0) }
         @Implementation fun releaseToSystem(reconnect: (Int, IntArray) -> String): String { Bench.opened = null; return "" }
@@ -321,14 +322,14 @@ class PlayerStartTest {
         assertEquals(-30.0, Bench.sounds.single().db!!, 1e-3)
     }
 
-    /** Android corta la salida del teléfono con un error que no es una desconexión: se detiene y dice por qué, no se queda esperando (D-293). */
+    /** Android corta la salida del teléfono con un error que no es una desconexión: no se queda esperando (D-293). Si no se puede reabrir (D-343), queda en pausa y dice por qué. */
     @Test fun aDeadAndroidOutputStopsAndSaysWhy() {
         player = Player(context)
         player.setQueue(tracks)
         until("música") { Bench.sounding }
         assertEquals("android", Bench.out)
         Bench.android = """{"running":false,"finished":false,"disconnected":false,"died":true,"stage":"callback","code":-896,"error":"AAUDIO_ERROR_INTERNAL"}"""
-        until("que se detenga") { !player.playing }
+        until("que se detenga y lo diga") { !player.playing && !player.busy && player.message != null }
         assertEquals(context.getString(app.nimbeat.R.string.pl_android_out_died, "AAUDIO_ERROR_INTERNAL"), player.message)
         assertTrue(player.log.any { it.toString().contains("callback") && it.toString().contains("-896") })
         assertEquals(0, player.index)

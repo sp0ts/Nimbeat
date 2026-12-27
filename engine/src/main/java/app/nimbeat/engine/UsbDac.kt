@@ -37,17 +37,21 @@ class UsbDac(private val context: Context) {
     fun describe(dev: UsbDevice): String =
         "${dev.manufacturerName ?: "?"} ${dev.productName ?: "?"} (%04x:%04x)".format(dev.vendorId, dev.productId)
 
+    /** Ya hay permiso para usarlo: abrirlo no le pregunta nada a la persona. */
+    fun allowed(dev: UsbDevice): Boolean = manager.hasPermission(dev)
+
     suspend fun requestPermission(dev: UsbDevice): Boolean {
-        if (manager.hasPermission(dev)) return true
+        if (allowed(dev)) return true
         return suspendCancellableCoroutine { cont ->
             val action = "${context.packageName}.USB_PERMISSION"
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
-                    context.unregisterReceiver(this)
+                    runCatching { context.unregisterReceiver(this) }
                     if (cont.isActive) cont.resume(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
                 }
             }
             ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+            cont.invokeOnCancellation { runCatching { context.unregisterReceiver(receiver) } }
             val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             val intent = Intent(action).setPackage(context.packageName)
             manager.requestPermission(dev, PendingIntent.getBroadcast(context, 0, intent, flags))

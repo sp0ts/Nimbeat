@@ -10,7 +10,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "es")
 class NimbeatAppTest {
     /** Android puede abrir la app sin pantalla ni servicio (una descarga pendiente): el reproductor se crea igual, sin cerrarse. */
     @Test fun startsWithoutAScreen() {

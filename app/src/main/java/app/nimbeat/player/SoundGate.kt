@@ -79,6 +79,12 @@ internal class SoundGate(private val out: Out) {
         settled = ++asked
     }
 
+    /** Se va a cerrar la salida: calla en el acto, aunque cerrarla tarde. */
+    fun close() {
+        hold()
+        forget()
+    }
+
     /**
      * Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. Con [lift],
      * el DAC quedó bajo por una orden de Nimbeat y las dos bajadas se sumarían: vuelve a 0 dB cuando ya se oye la del motor. Si no
