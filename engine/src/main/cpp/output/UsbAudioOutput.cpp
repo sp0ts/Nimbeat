@@ -54,10 +54,11 @@ namespace {
 constexpr uint8_t kVolumeControl = 0x02;
 constexpr uint8_t kUac1GetMin = 0x82, kUac1GetMax = 0x83, kUac1GetRes = 0x84;
 constexpr int kDb = 256;
-constexpr int kReadMs = 30, kMoving = 150;   // cada cuánto se le pregunta en cuánto quedó, y cuántas veces como mucho si se sigue moviendo
+constexpr int kReadMs = 30, kCheckMs = 2000;   // cada cuánto se le pregunta en cuánto quedó, y hasta cuándo, con todas sus unidades
 constexpr int kStill = 5, kSure = 20;   // cuántas veces seguidas sin moverse para creer que está quieto, y antes de decir que falló
 constexpr int kJitter = kDb / 4;        // lo que puede oscilar su respuesta y seguir quieto
 constexpr int kProof = 12 * kDb;        // coincidencias así de separadas (o a 16 pasos) prueban que contesta en la escala en que se le pide
+constexpr int kCoarse = 12 * kDb;       // ningún DAC redondea a pasos así de gruesos: más abajo no se busca
 constexpr double kSameScale = 0.85;     // lo que tiene que moverse su respuesta por cada dB pedido para que sea la misma escala
 constexpr int kLooseStep = 3 * kDb;     // lo que se perdona a uno que declara el paso mínimo (1/256 dB): ninguno lo cumple, y así no dice el suyo
 int16_t s16(const uint8_t* p) { return (int16_t)(p[0] | (p[1] << 8)); }
@@ -87,7 +88,7 @@ std::vector<UsbAudioOutput::VolumeControl::Range> UsbAudioOutput::volumeRanges(c
 }
 
 // Busca el volumen de la reproducción: el de las Feature Units por las que pasa ese alt setting. La del micrófono no sirve. Un DAC
-// con dos salidas puede tener una para cada una: se mandan todas a la vez, o una sonaría a tope (D-294).
+// con dos salidas puede tener una para cada una: cada orden va a todas, o una sonaría a tope (D-294).
 void UsbAudioOutput::probeVolume(const usb::AltSetting& a) {
     vols_.clear();
     volFor_ = terminalOf(a);
@@ -151,17 +152,25 @@ int UsbAudioOutput::readVolume(VolumeControl& v) {
     return v.seen = loudest;
 }
 
-bool UsbAudioOutput::orderVolume(const VolumeControl& v, int ask) {
+bool UsbAudioOutput::orderVolume(VolumeControl& v, int ask) {
     uint8_t b[2] = {(uint8_t)ask, (uint8_t)(ask >> 8)};
+    v.sent = ask;
     for (uint8_t ch : v.channels)
         if (volumeControl(kReqTypeClassIfOut, dev_.uac2 ? kUac2Cur : kSetCur, v, ch, b, 2) < 0) return false;
     return true;
 }
 
-// Le pregunta hasta que baje a `enough`, pase de `rise` o deje de moverse: algunos llegan de a poco.
-UsbAudioOutput::VolumeControl::Answer UsbAudioOutput::settledVolume(VolumeControl& v, int enough, int patience, int rise) {
+// Cuentan las esperas y también el reloj: un DAC lento en contestar gasta el mismo tiempo.
+int UsbAudioOutput::checkLeft() const {
+    const auto spent = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - checkStart_).count();
+    return checkMs_ - std::max((int)spent, checkWaits_ * kReadMs);
+}
+
+// Le pregunta hasta que baje a `enough`, deje de moverse o se acabe el tiempo: algunos llegan de a poco.
+UsbAudioOutput::VolumeControl::Answer UsbAudioOutput::settledVolume(VolumeControl& v, int enough, int patience) {
     VolumeControl::Answer a;
-    for (int i = 0, still = 0, last = 0, way = 0, turns = 0; i < kMoving && !a.still; ++i) {
+    for (int i = 0, still = 0, last = 0, way = 0, turns = 0; !a.still && (i == 0 || checkLeft() >= kReadMs); ++i) {
+        checkWaits_ += i > 0;
         if (i && !fake_) std::this_thread::sleep_for(std::chrono::milliseconds(kReadMs));
         const int now = readVolume(v);
         if (now == VolumeControl::kUnknown) return {};
@@ -181,7 +190,7 @@ UsbAudioOutput::VolumeControl::Answer UsbAudioOutput::settledVolume(VolumeContro
         still = moved ? 0 : still + 1;
         a.known = true;
         a.enough = now <= enough;
-        a.still = a.enough || now > rise || still >= patience;
+        a.still = a.enough || still >= patience;
         if (turns > 1) { a.erratic = true; break; }   // sube y baja sin que nadie se lo pida: no es un volumen que llega
     }
     return a;
@@ -189,7 +198,14 @@ UsbAudioOutput::VolumeControl::Answer UsbAudioOutput::settledVolume(VolumeContro
 
 bool UsbAudioOutput::setVolumeDb(double db) {
     bool ok = !vols_.empty();
-    for (VolumeControl& v : vols_) ok &= setVolume(v, db);   // aunque una falle, las demás bajan
+    checkStart_ = std::chrono::steady_clock::now();
+    checkWaits_ = checkMs_ = 0;
+    for (VolumeControl& v : vols_) {
+        // Quien espera para detener no espera a que el DAC conteste por cada unidad: con la primera basta.
+        if (&v != &vols_.front() && leaving()) { v.confirmed = false; continue; }
+        checkMs_ += kCheckMs / (int)vols_.size();   // a cada una le queda lo suyo y lo que no gastaron las anteriores
+        ok &= setVolume(v, db);                     // aunque una falle, las demás bajan
+    }
     return ok;
 }
 
@@ -197,80 +213,85 @@ bool UsbAudioOutput::setVolume(VolumeControl& v, double db) {
     // Nunca por encima de 0 dB. En 1/256 dB hacia abajo; el margen es el error de la cuenta en dB de la barra.
     const int want = (int)std::clamp(std::floor(db * kDb + 0.02), -200.0 * kDb, (double)std::min(v.ranges.back().max, 0));
     int step = 1;
-    const int ask = v.atMost(want, step), slack = step > 1 ? step : kLooseStep;
-    const int limit = std::max({want, ask, v.floor});   // más bajo que su mínimo, el que declara o el que se le vio, no se puede
+    const int grid = v.atMost(want, step), slack = step > 1 ? step : kLooseStep;
+    // Al bajar, nunca más que lo que ya tenía mandado: a uno que redondea hacia arriba se le había tenido que pedir menos.
+    const int ask = want <= v.wanted ? std::min(grid, v.held) : grid;
+    // Más bajo que su mínimo, el que declara o el que se le vio, no se puede.
+    const int limit = std::max({want, grid, v.bottomed ? v.lowest : INT32_MIN}), before = v.seen;
     v.confirmed = false;
-    const int before = v.seen;
+    v.wanted = want;
+    v.held = ask;
     if (!orderVolume(v, ask)) return false;
     int now = readVolume(v);
     if (v.tracks && now != VolumeControl::kUnknown && now > limit + slack) {
         const auto a = settledVolume(v, limit + slack, kStill);
         if (a.erratic) v.distrust();
         now = a.known ? v.seen : VolumeControl::kUnknown;
-        if (a.known && a.still && !a.enough) return lowerVolume(v, a, ask, want, limit, slack);
+        if (a.known && a.still && !a.enough) return lowerVolume(v, a, want, limit, slack);
     }
-    if (now != VolumeControl::kUnknown && before != VolumeControl::kUnknown) v.learn(before, ask, now, slack);
-    return v.accept(ask, want, now, slack);
+    if (now != VolumeControl::kUnknown && before != VolumeControl::kUnknown) v.learn(before, now, slack);
+    return v.accept(now, limit, slack);
 }
 
-// Lo que enseña una respuesta. Que coincida con lo pedido solo cuenta si cambió y si no es un extremo: en 0, en su máximo o en su
+// Lo que enseña una respuesta. Que coincida con lo mandado solo cuenta si cambió y si no es un extremo: en 0, en su máximo o en su
 // mínimo también coincide el que contesta en otra escala y el que no sabe.
-void UsbAudioOutput::VolumeControl::learn(int before, int ask, int now, int slack) {
-    if (now > ask + slack && now <= floor + slack) return;
-    if (std::abs(now - ask) > slack) {
+void UsbAudioOutput::VolumeControl::learn(int before, int now, int slack) {
+    if (bottomed && now > sent + slack && now <= lowest + slack) return;
+    if (std::abs(now - sent) > slack) {
         if (now != before) { matchLow = INT16_MAX; matchHigh = INT16_MIN; }
-        else if (now < ask && matchHigh - matchLow <= slack) tracks = false;   // coincidió una vez, y al subir ni se movió
+        else if (now < sent && matchHigh - matchLow <= slack) tracks = false;   // coincidió una vez, y al subir ni se movió
         return;
     }
-    if (misleads || now == before || ask == 0 || now == 0 || now <= ranges.front().min || now >= ranges.back().max) return;
+    if (misleads || now == before || sent == 0 || now == 0 || now <= ranges.front().min || now >= ranges.back().max) return;
     tracks = true;
-    matchLow = std::min(matchLow, ask);
-    matchHigh = std::max(matchHigh, ask);
+    matchLow = std::min(matchLow, sent);
+    matchHigh = std::max(matchHigh, sent);
 }
 
-// La orden queda en `ask`. Está comprobada si el DAC dice que quedó ahí, y se sabe que su respuesta sigue al volumen.
-bool UsbAudioOutput::VolumeControl::accept(int ask, int want, int now, int slack) {
-    asked = std::max(ask, want);
+// Vale lo último que se le mandó. Está comprobado si el DAC dice que quedó ahí, y se sabe que su respuesta sigue al volumen.
+bool UsbAudioOutput::VolumeControl::accept(int now, int limit, int slack) {
     const bool knows = tracks && now != kUnknown;
-    if (knows && now < floor - slack) floor = INT16_MIN;
-    if (knows) lowest = std::min(lowest, now);
-    confirmed = knows && now >= ask - slack && now <= std::max(asked, floor) + slack;
-    currentDb = (knows ? now : ask) / (double)kDb;
+    if (now != kUnknown) held = sent;
+    if (knows) {
+        bottomed &= now >= lowest - slack;
+        lowest = std::min(lowest, now);
+    }
+    confirmed = knows && now >= sent - slack && now <= limit + slack;
+    currentDb = (knows ? now : sent) / (double)kDb;
     return true;
 }
 
-// Un DAC cuya respuesta sigue al volumen dice que quedó más fuerte que lo pedido, y está quieto. Se averigua por qué antes de decir
-// que la orden falló, porque eso pausa la música:
+// Un DAC cuya respuesta sigue al volumen dice que quedó más fuerte que lo pedido, y está quieto. Se averigua por qué, porque decir
+// que la orden falló pausa la música. Solo se le pide menos, y después otra vez lo pedido: nunca más, porque uno que aplica o
+// contesta tarde también parece quieto, y subiría de verdad.
 //  · redondea hacia arriba: con un poco menos queda donde debe;
-//  · contesta en otra escala: al pedirle menos se mueve, pero no a la par. Su volumen funciona, y no se le vuelve a creer;
-//  · contesta la orden anterior: lo mismo;
-//  · ya está en lo más bajo que da: por debajo no se mueve, y hacia arriba sí;
-//  · no hizo caso: no se mueve ni para abajo ni para arriba, o antes llegó más abajo.
-bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, int ask, int want, int limit, int slack) {
+//  · contesta en otra escala, o la orden anterior: se mueve, pero no a la par. Su volumen funciona, y no se le vuelve a creer;
+//  · no se mueve, y nunca se le vio más abajo: vale como su mínimo. Uno que se quedó clavado ahí contesta igual, y no se nota;
+//  · no se mueve, y ya había llegado más abajo: no hizo caso.
+bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, int want, int limit, int slack) {
     using Answer = VolumeControl::Answer;
-    const int enough = limit + slack, bottom = v.ranges.front().min;
+    const int ask = v.sent, enough = limit + slack;
     const bool proven = v.matchHigh - v.matchLow >= std::max(16 * slack, kProof);
     const size_t worst = (size_t)(std::max_element(was.each.begin(), was.each.end()) - was.each.begin());   // el canal que quedó más fuerte
     const auto heard = [&](const Answer& a) { return a.each[worst].first; };
     // Hacia dónde se movió ese canal: −1, 0 o 1. Que la respuesta oscile en el mismo sitio no es moverse.
     const auto turn = [&](const Answer& a, const Answer& b) { return b.each[worst].second < a.each[worst].first ? -1 : b.each[worst].first > a.each[worst].second ? 1 : 0; };
-    int sent = ask;
-    // Queda en lo pedido sin comprobar. Si hay que detener y ya está ahí o más abajo, ni se le pide.
-    const auto asIs = [&] { return ((leaving() && sent <= ask) || orderVolume(v, ask)) && v.accept(ask, want, VolumeControl::kUnknown, slack); };
+    // Queda en lo pedido sin comprobar. Si hay que detener, ni se le pide.
+    const auto asIs = [&] { return (v.sent == ask || leaving() || orderVolume(v, ask)) && v.accept(VolumeControl::kUnknown, limit, slack); };
     const auto distrust = [&] { v.distrust(); return asIs(); };
-    bool moved = false;
-    int wasAt = ask, step = v.ranges.front().step;
-    for (int drop = std::max(1, (heard(was) - limit) / 2); sent > bottom; drop *= 2) {
-        const int next = v.atMost(want - drop, step);
-        if (next >= sent) continue;
+    bool moved = false, obeys = false;   // si alguna vez se movió, y si se movió la última
+    int step = 1, drop = std::clamp((heard(was) - limit) / 2, kDb / 2, kCoarse / 2);
+    for (int wasAt = ask; drop < kCoarse && checkLeft() > kSure * kReadMs; drop *= 2) {   // se guarda tiempo para la última espera
+        const int next = v.atMost(want - drop, step), prior = v.sent;
+        if (next >= prior) continue;
         if (!orderVolume(v, next)) return false;
         const Answer now = settledVolume(v, enough, kStill);
         if (now.erratic) return distrust();
         if (!now.known || !now.still) return asIs();
-        if (now.enough) return v.seen == sent ? distrust() : v.accept(next, want, v.seen, slack);
+        if (now.enough) return v.seen == prior ? distrust() : v.accept(v.seen, limit, slack);
         const int went = turn(was, now), by = heard(was) - heard(now);
-        sent = next;
-        if (went == 0) continue;
+        obeys = went != 0;
+        if (!obeys) continue;
         if (went > 0 || (!proven && by + step < kSameScale * (wasAt - next))) return distrust();
         moved = true;
         was = now;
@@ -279,32 +300,29 @@ bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, in
     }
     if (moved && !proven) return distrust();
     if (!moved) {
-        // Hacia arriba, de a poco y sin pasar de lo que se oía antes de esta orden; solo si nada se mueve, hasta 6 dB más.
-        const int known = std::max(v.asked, v.floor), from = std::min(known + std::clamp(heard(was) - known, 0, slack), heard(was));
-        const int top = std::min({known + slack + 6 * kDb, v.ranges.back().max, 0});
-        for (int rise = std::max(step, kDb), last = ask; !moved && last < v.atMost(top, step); rise = std::max(2 * rise, 6 * kDb)) {
-            const int next = v.atMost(std::min(from + rise, top), step);
-            if (next <= last) continue;
-            last = sent = next;
-            if (!orderVolume(v, next)) return false;
-            const Answer now = settledVolume(v, INT32_MIN, next == v.atMost(top, step) ? kSure : kStill, v.seen);
-            if (now.erratic || (now.known && turn(was, now) < 0)) return distrust();
-            if (!now.known) return asIs();
-            moved = turn(was, now) > 0;
-        }
-        if (!orderVolume(v, sent = ask)) return false;
-        const Answer now = settledVolume(v, enough, kSure);
+        if (!orderVolume(v, ask)) return false;   // aunque ya fuera lo último: el que contesta la orden anterior, ahora contesta esta
+        const Answer now = settledVolume(v, enough, kSure);   // quieto también vale si se acaba el tiempo sin que se mueva
         if (now.erratic) return distrust();
         if (!now.known) return asIs();
-        if (now.enough || !now.still) return v.accept(ask, want, v.seen, slack);   // llegó tarde
-        moved |= turn(was, now) != 0;
+        obeys = turn(was, now) != 0;
+        if (now.enough || (obeys && !now.still)) return v.accept(v.seen, limit, slack);   // llegó tarde, o está en camino
         was = now;
     }
-    if (moved && v.lowest >= heard(was) - slack) {
-        v.floor = v.seen;
-        return v.accept(ask, want, v.seen, slack);
+    if (drop < kCoarse) return asIs();   // no alcanzó el tiempo para saberlo
+    if (v.lowest >= heard(was) - slack) {
+        v.lowest = std::min(v.lowest, v.seen);
+        v.bottomed = true;
+        return v.accept(v.seen, std::max(limit, v.lowest), slack);
     }
-    if (moved && !proven) return distrust();
+    if (!proven) return distrust();
+    // Antes de decir que falló, bastante menos y con paciencia: uno que además de tardar redondea hacia arriba recién aquí se mueve.
+    if (const int least = v.atMost(want - kCoarse, step); !moved && !obeys && least < ask && checkLeft() > 0) {
+        if (!orderVolume(v, least)) return false;
+        const Answer now = settledVolume(v, enough, kSure);
+        obeys = now.erratic || !now.known || turn(was, now) != 0;
+    }
+    if (!asIs()) return false;
+    if (obeys) return true;
     LOGE("USB: el DAC quedó en %.1f dB y se le pidieron %.1f", v.seen / (double)kDb, want / (double)kDb);
     v.currentDb = v.seen / (double)kDb;
     return false;

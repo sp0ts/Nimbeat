@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -48,8 +49,9 @@ public:
     // Volumen del propio DAC por USB (Feature Unit, D-26). La señal no se toca.
     bool hasVolume() const { return !vols_.empty(); }
     std::string volumeJson() const;
-    // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido. false: no la aceptó, o quedó más
-    // fuerte que lo pedido (D-294). Si mientras lo comprueba alguien espera para detener, lo deja sin comprobar.
+    // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido, y al bajar, nada de lo que manda pasa de
+    // lo último que mandó. false: no la aceptó, o quedó más fuerte que lo pedido y se sabe que podía bajar (D-294). Comprobarlo
+    // tarda 2 s como mucho; si no alcanza, o alguien espera para detener, queda sin comprobar.
     bool setVolumeDb(double db);
 
 private:
@@ -69,13 +71,14 @@ private:
         std::vector<int> each;           // y la de cada canal
         int matchLow = INT16_MAX, matchHigh = INT16_MIN;   // entre qué volúmenes contestó siempre lo que se le pedía
         int lowest = INT16_MAX;          // lo más bajo que se le vio
-        int floor = INT16_MIN;           // de ahí no baja, aunque declare menos
-        int asked = INT16_MIN;           // el último volumen pedido que se dio por bueno
+        bool bottomed = false;           // y pidiéndole menos no bajó de ahí: vale como su mínimo, aunque declare otro
+        int wanted = INT32_MIN;          // lo último que se pidió
+        int sent = 0, held = INT32_MAX;  // lo último que se le mandó, y lo que le deja mandado la orden: buscando, `sent` baja más
         // Lo que contestó a una orden: lo más bajo y lo más alto de cada canal.
         struct Answer { bool known = false, still = false, enough = false, erratic = false; std::vector<std::pair<int, int>> each; };
         int atMost(int want, int& step) const;   // lo más fuerte que admite sin pasar de want
-        void learn(int before, int ask, int now, int slack);
-        bool accept(int ask, int want, int now, int slack);
+        void learn(int before, int now, int slack);
+        bool accept(int now, int limit, int slack);
         void distrust() { misleads = true; tracks = false; }
     };
     void probeVolume(const usb::AltSetting& a);
@@ -83,10 +86,14 @@ private:
     std::vector<VolumeControl::Range> volumeRanges(const VolumeControl& v);
     int volumeControl(uint8_t type, uint8_t req, const VolumeControl& v, uint8_t channel, void* data, uint16_t len);
     int readVolume(VolumeControl& v);
-    bool orderVolume(const VolumeControl& v, int ask);
-    VolumeControl::Answer settledVolume(VolumeControl& v, int enough, int patience, int rise = 1 << 20);
+    bool orderVolume(VolumeControl& v, int ask);
+    VolumeControl::Answer settledVolume(VolumeControl& v, int enough, int patience);
     bool setVolume(VolumeControl& v, double db);
-    bool lowerVolume(VolumeControl& v, VolumeControl::Answer was, int ask, int want, int limit, int slack);
+    bool lowerVolume(VolumeControl& v, VolumeControl::Answer was, int want, int limit, int slack);
+    // Lo que queda para comprobar la orden, en ms.
+    int checkLeft() const;
+    std::chrono::steady_clock::time_point checkStart_;
+    int checkWaits_ = 0, checkMs_ = 0;
     // Una transferencia. Mientras el kernel la tenga (flying) su memoria no se libera ni se mueve: al devolverla escribe en ella.
     struct Urb {
         Urb(size_t packets, size_t bytes, bool isFeedback);

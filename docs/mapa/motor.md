@@ -42,15 +42,15 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Salida | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 773-784, 961-1020 |
-| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 945-959 |
-| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 1030-1038, 1023-1028 |
-| → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 103, 143 |
-| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 699-714, 693-697 |
-| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 716-741 |
-| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 518-577, 482-501 |
-| Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolume` | 196-214 |
-| → cuándo se le cree, y qué se hace si dice que quedó más fuerte | `UsbAudioOutput.cpp` | `UsbAudioOutput::VolumeControl::learn`, `UsbAudioOutput::lowerVolume` | 218-229, 249-311 |
+| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 791-802, 979-1038 |
+| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 963-977 |
+| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 1048-1056, 1041-1046 |
+| → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 110, 150 |
+| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 717-732, 711-715 |
+| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 734-759 |
+| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 536-595, 500-519 |
+| Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolume` | 212-234 |
+| → cuándo se le cree, y qué se hace si dice que quedó más fuerte | `UsbAudioOutput.cpp` | `UsbAudioOutput::VolumeControl::learn`, `UsbAudioOutput::lowerVolume` | 238-249, 271-329 |
 | → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-220, 156-165 |
 | Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 31-122 |
 | Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-115 |

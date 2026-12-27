@@ -4788,10 +4788,20 @@ static void testPlaybackVolumeUnit() {
                 bool stuck = false;
                 auto ctl = [&](uint8_t t, uint8_t r, uint16_t v, uint16_t i, void* b, uint16_t l) { return stuck && i >> 8 == bad && t == 0x21 ? (int)l : dac(t, r, v, i, b, l); };
                 UsbAudioOutput out(-1, d.data(), d.size(), ctl);
-                CHECK(out.setVolumeDb(-20) && has(out.volumeJson(), "\"confirmed\":true"));
+                CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-20) && has(out.volumeJson(), "\"confirmed\":true"));
                 stuck = true;
                 CHECK(!out.setVolumeDb(-40) && dac.now[(7 + 12 - bad) << 8] == -40 * 256 && statNum(out.volumeJson(), "currentDb") == -20);
             }
+        }
+        {   // Las dos: el tope de 2 s es para la orden entera, y alcanza para notarlo.
+            const Bytes d = p.device({usbIn, play, other, phones, speaker}, {2});
+            FakeVolumes dac;
+            dac.v2 = v2;
+            UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+            CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-20));
+            dac.applies = [](int) { return -20 * 256; };
+            dac.gets = 0;
+            CHECK(!out.setVolumeDb(-45) && dac.gets <= 2000 / 30 + 10);   // 30 ms entre preguntas, menos las que van enseguida de una orden
         }
         // Dos entradas de reproducción (juego y chat), cada una con su volumen: manda el de la que suena.
         {
@@ -4839,11 +4849,11 @@ static void testUsbVolumeSteps() {
         if (!ok || dac.now[7 << 8] != db(c.gets)) { fprintf(stderr, "Se pidieron %.2f dB: quedó en %.2f (tocaba %.2f)\n", c.ask, dac.now[7 << 8] / 256.0, c.gets); failures++; }
         CHECK(statNum(out.volumeJson(), "currentDb") == c.gets);
     }
-    // Un DAC que acepta la orden y no la cumple, después de haber cumplido otra: la orden falló, y se dice en cuánto está.
+    // Un DAC que acepta la orden y no la cumple, después de haber llegado más abajo: la orden falló, y se dice en cuánto está.
     {
         FakeVolumes dac;
         UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
-        CHECK(out.setVolumeDb(-20) && dac.now[7 << 8 | 1] == db(-20) && dac.now[7 << 8 | 2] == db(-20) && has(out.volumeJson(), "\"confirmed\":true"));
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-20) && dac.now[7 << 8 | 1] == db(-20) && dac.now[7 << 8 | 2] == db(-20) && has(out.volumeJson(), "\"confirmed\":true"));
         dac.applies = [&](int) { return db(-20); };
         CHECK(!out.setVolumeDb(-40) && statNum(out.volumeJson(), "currentDb") == -20 && has(out.volumeJson(), "\"confirmed\":false"));
         CHECK(out.setVolumeDb(-20.4));   // quedó a menos de un paso
@@ -4855,7 +4865,7 @@ static void testUsbVolumeSteps() {
     for (const int behind : {0, 1}) {
         FakeVolumes dac;
         UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
-        CHECK(out.setVolumeDb(-20));
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-20));
         dac.says = [n = 0, behind](int v) mutable { return n++ % 2 == behind ? -20 * 256 : v; };
         CHECK(!out.setVolumeDb(-40));
     }
@@ -4962,11 +4972,11 @@ static void testUsbVolumeTrust() {
         CHECK(out.setVolumeDb(first));
         loudest = INT32_MIN;
         for (const double v : {-200.0, -95.0, -200.0}) CHECK(out.setVolumeDb(v) && dac.now[key] == floor * 256 && statNum(out.volumeJson(), "currentDb") == floor);
-        CHECK(loudest <= (floor + 2) * 256);   // para saberlo no lo sube más que un poco
+        CHECK(loudest <= -95 * 256);   // para saberlo no lo sube: ni un paso
         const int orders = dac.sets[7];
         CHECK(out.setVolumeDb(-100) && dac.sets[7] == orders + 1);   // y se averigua una vez
-        CHECK(out.setVolumeDb(-3) && dac.now[key] == -3 * 256);
-        dac.applies = [](int) { return -3 * 256; };   // con el piso ya sabido, uno que se queda más arriba falla igual
+        CHECK(out.setVolumeDb(floor + 1) && out.setVolumeDb(-1) && dac.now[key] == -1 * 256);
+        dac.applies = [](int) { return -1 * 256; };   // con el piso ya sabido, uno que se queda más arriba falla igual
         CHECK(!out.setVolumeDb(-100));
     }
 
@@ -4997,7 +5007,7 @@ static void testUsbVolumeTrust() {
     {   // clavado de verdad, y su respuesta tiembla un poco: se nota igual
         FakeVolumes dac;
         UsbAudioOutput out(-1, mono.data(), mono.size(), std::ref(dac));
-        CHECK(out.setVolumeDb(-10));
+        CHECK(out.setVolumeDb(-40) && out.setVolumeDb(-10));
         dac.applies = [](int) { return -10 * 256; };
         dac.says = [n = 0](int v) mutable { return v + ++n % 3 - 1; };
         CHECK(!out.setVolumeDb(-40));
@@ -5036,15 +5046,14 @@ static void testUsbVolumeTrust() {
         };
         if (kind == 15) dac.late = rnd(1, 15);
         UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
-        double a = -20, was = 0;
+        double a = -20;
         for (int i = 0; i < 12; ++i, ++orders) {
             next(a);
             loudest = INT32_MIN;
             const bool ok = out.setVolumeDb(a);
             const int real = kind == 15 ? dac.target : dac.now[key | (master ? 0 : 1)], limit = std::max({(int)std::floor(a * 256 + 0.02), min});
             log += " " + std::to_string(a) + "→" + std::to_string(real / 256.0);
-            if (!ok || real > limit || loudest > std::max(was * 256, (double)limit) + (step == 1 ? 9 : 6 + step / 256.0) * 256) { fprintf(stderr, "Obedece y contesta %s, desde %.0f de a %d: %s%s\n", answers[kind], min / 256.0, step, ok ? "quedó más fuerte" : "rechazado", log.c_str()); failures++; break; }
-            was = std::max(a, min / 256.0);
+            if (!ok || real > limit || loudest > limit) { fprintf(stderr, "Obedece y contesta %s, desde %.0f de a %d: %s%s\n", answers[kind], min / 256.0, step, ok ? "quedó más fuerte" : "rechazado", log.c_str()); failures++; break; }
         }
     }
     // Contesta la verdad y redondea a pasos que no declara, o no baja de cierto punto: tampoco, y una vez comprobado queda donde se pidió.
@@ -5064,30 +5073,33 @@ static void testUsbVolumeTrust() {
             if (!ok || (has(out.volumeJson(), "\"confirmed\":true") && dac.now[key] > limit)) { fprintf(stderr, "Pasos de %d que son de %d (%d), piso %.1f:%s %s\n", step, real, way, floor / 256.0, log.c_str(), out.volumeJson().c_str()); failures++; break; }
         }
     }
-    // Contesta la verdad, obedece un rato y se queda clavado, entero o en un canal: en cuanto eso es más fuerte que lo pedido, se dice.
-    int caught = 0;
-    for (int k = 0; k < 400; ++k) {
+    // Contesta la verdad, obedece un rato y se queda clavado, entero o en un canal. Si ya había llegado más abajo y mostró de sobra que
+    // contesta la verdad, se dice. Si está en lo más bajo que se le vio, no se distingue de su mínimo sin subirlo: no se avisa, queda
+    // donde estaba y se informa en cuánto. En ningún caso se le manda más que lo pedido.
+    int caught = 0, silent = 0;
+    for (int k = 0; k < 800; ++k) {
         const int step = std::array{256, 128, 1}[k % 3], slack = step == 1 ? 768 : step;
+        const bool lowest = k % 2;
         FakeVolumes dac;
         dac.ranges = {{-100 * 256, 0, (int16_t)step}};
         for (int c : {0, 1, 2}) dac.now[key | c] = 0;
         UsbAudioOutput out(-1, stereo.data(), stereo.size(), std::ref(dac));
         bool stuck = false;
-        const int channel = k % 4 ? 0 : 1 + rnd(0, 1);   // 0: los dos
+        const int channel = k % 8 < 6 ? 0 : 1 + rnd(0, 1);   // 0: los dos
         dac.applies = [&, n = 0](int v) mutable { const int c = 1 + n++ % 2; return stuck && (!channel || c == channel) ? dac.now[key | c] : v; };
+        if (!lowest) CHECK(out.setVolumeDb(-3) && out.setVolumeDb(-58));
         double a = 0;
-        for (int i = 0, good = rnd(1, 6); i < good; ++i) CHECK(out.setVolumeDb(a = -rnd(5, 40) - 0.5 * i));
+        for (int i = 0, good = rnd(1, 6); i < good; ++i) CHECK(out.setVolumeDb(a = lowest ? a - rnd(1, 9) - 0.5 : -rnd(5, 50) - 0.5 * i));
         stuck = true;
         const int held = std::max(dac.now[key | 1], dac.now[key | 2]), want = held - slack - rnd(1, 40 * 256);
         int loudest = INT32_MIN;
         dac.applies = [&, still = dac.applies](int v) { loudest = std::max(loudest, v); return still(v); };
         const bool ok = out.setVolumeDb(want / 256.0);
         const int real = std::max(dac.now[key | 1], dac.now[key | 2]);
-        CHECK(loudest <= std::max(held, (int)(a * 256)) + slack + 6 * 256);   // buscando si se mueve, nunca mucho más de lo que ya se oía
-        if (ok || statNum(out.volumeJson(), "currentDb") != real / 256.0) { fprintf(stderr, "Clavado en %.1f dB (canal %d), se pidió %.1f: %s\n", held / 256.0, channel, want / 256.0, out.volumeJson().c_str()); failures++; }
-        caught += !ok;
+        if (ok != lowest || real != held || loudest > want || statNum(out.volumeJson(), "currentDb") != real / 256.0) { fprintf(stderr, "Clavado en %.1f dB (canal %d%s), se pidió %.1f y se le mandó hasta %.1f: %s\n", held / 256.0, channel, lowest ? ", lo más bajo visto" : "", want / 256.0, loudest / 256.0, out.volumeJson().c_str()); failures++; }
+        ++(ok ? silent : caught);
         stuck = false;
-        CHECK(out.setVolumeDb(-50) && dac.now[key | 1] == -50 * 256 && has(out.volumeJson(), "\"confirmed\":true"));   // y si se recupera, sigue sirviendo
+        CHECK(out.setVolumeDb(-70) && dac.now[key | 1] == -70 * 256 && has(out.volumeJson(), "\"confirmed\":true"));   // y si se recupera, sigue sirviendo
     }
     // Uno que ya bajó más y ahora no pasa de ahí no está en su piso: falla, si antes demostró de sobra que contesta la verdad.
     {
@@ -5098,7 +5110,168 @@ static void testUsbVolumeTrust() {
         dac.applies = [](int v) { return std::max(v, -25 * 256); };
         CHECK(!out.setVolumeDb(-45));
     }
-    printf("  Volumen del DAC al azar: en %ld órdenes ninguno que obedece se rechaza, conteste lo que conteste; de %d clavados se nota siempre\n", orders, caught);
+    printf("  Volumen del DAC al azar: en %ld órdenes ninguno que obedece se rechaza ni recibe más que lo pedido; %d clavados se notan, y %d en su punto más bajo se quedan ahí\n", orders, caught, silent);
+}
+
+// Lo que se oye, en cada instante: un DAC con reloj propio, que aplica tarde, en rampa o a pasos, y contesta congelado, atrasado o en
+// otra escala. Entre dos preguntas seguidas pasan 30 ms, lo que Nimbeat espera.
+struct SlowVolume {
+    int min = -127 * 256, step = 256, lagMs = 0, grain = 0, floor = INT16_MIN;
+    double ramp = 0;                    // dB por segundo; 0: de golpe
+    bool restarts = false;              // cada orden le vuelve a empezar la espera; si no, las cumple todas en fila
+    int freeze = INT32_MAX;             // pregunta desde la que su respuesta no cambia más
+    std::function<double(double)> says = [](double v) { return v; };
+    bool asked = false;
+    double real = -30 * 256, target = real, frozen = 0;
+    int now = 0, gets = 0, spent = 0;
+    std::deque<std::pair<int, double>> queue;
+    std::vector<int> sent;              // lo que se le mandó en esta orden
+    double loudest = -1e9;              // y lo más fuerte que sonó
+    double lands(double v) const { return std::min(0.0, std::max<double>(floor, grain ? std::ceil(v / grain) * grain : v)); }
+    double coming() const { double v = std::max(real, target); for (const auto& q : queue) v = std::max(v, q.second); return v; }
+    void run(int ms) {
+        for (int i = 0; i < ms; ++i, ++now) {
+            while (!queue.empty() && queue.front().first <= now) { target = queue.front().second; queue.pop_front(); }
+            real = ramp ? real + std::clamp(target - real, -ramp * 0.256, ramp * 0.256) : target;
+            loudest = std::max(loudest, real);
+        }
+    }
+    int operator()(uint8_t type, uint8_t req, uint16_t value, uint16_t, void* data, uint16_t len) {
+        if (value >> 8 != 2) return -1;
+        auto* b = static_cast<uint8_t*>(data);
+        const auto put = [&](int at, int v) { b[at] = (uint8_t)v; b[at + 1] = (uint8_t)(v >> 8); };
+        if (type == 0x21) {
+            sent.push_back((int16_t)(b[0] | b[1] << 8));
+            asked = false;
+            if (restarts) queue.clear();
+            queue.push_back({now + lagMs, lands(sent.back())});
+            run(1);
+            return len;
+        }
+        if (req == 2) { put(0, 1); put(2, min); put(4, 0); put(6, step); return 8; }
+        if (asked) { spent += 30; run(30); }
+        if (gets++ < freeze) frozen = real;
+        put(0, (int)std::clamp(std::round(says(frozen)), (double)min, 0.0));
+        asked = true;
+        return 2;
+    }
+};
+
+// La regla de seguridad de D-294: al bajar la barra no se manda nunca más que lo último que se mandó, ni al subirla más que lo pedido,
+// y el volumen de verdad no pasa del que había en ningún momento, conteste lo que conteste el DAC. Y una orden no tarda más de 2 s.
+static void testUsbVolumeNeverRises() {
+    const Parts p{true};
+    const Bytes d = p.device({p.in(2, 0x0101), p.volume(7, 2), p.out(8, 0x0302, 7)}, {2});
+    std::mt19937 r(2940);
+    const auto rnd = [&](int a, int b) { return a + (int)(r() % (unsigned)(b - a + 1)); };
+    long orders = 0, transfers = 0, late = 0;
+    int slowest = 0, refused = 0;
+    const int kSlowest = 2030;   // 2 s, y la primera pregunta de una comprobación, que va enseguida de otra
+    const char* const kinds[] = {"tarda", "se congela", "rampa y piso", "tarda y contesta en otra escala", "tarda, en rampa, con piso y a pasos", "se congela y tarda"};
+    for (int k = 0; k < 3000; ++k) {
+        const int kind = k % 6;
+        SlowVolume dac;
+        dac.step = std::array{256, 128, 1, 512}[r() % 4];
+        dac.restarts = r() % 2;
+        if (kind != 1 && kind != 2) dac.lagMs = std::array{170, 250, 400}[r() % 3];
+        if (kind == 1 || kind == 5) dac.freeze = rnd(5, 150);
+        if (kind == 2 || kind == 4) dac.ramp = rnd(5, 30), dac.floor = -rnd(25, 55) * 256;
+        if (kind == 3) { const double scale = std::array{0.5, 1.0, 1.5}[r() % 3], off = rnd(0, 12) * 256; dac.says = [=](double v) { return v * scale + off; }; }
+        if (kind == 4) dac.grain = rnd(1, 4) * 128;
+        dac.real = dac.target = dac.lands(dac.real);
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        double at = -30;
+        int last = INT32_MAX;
+        std::string log;
+        const auto order = [&](double db) {
+            const bool down = db <= at;
+            const double before = dac.coming(), allowed = std::max(before, dac.lands(db * 256));
+            if (log.size() > 400) log.erase(0, 100);
+            const int cap = std::min((int)std::floor(db * 256), down ? last : INT32_MAX);
+            dac.sent.clear();
+            dac.spent = 0;
+            dac.loudest = -1e9;
+            const bool ok = out.setVolumeDb(db);
+            slowest = std::max(slowest, dac.spent);
+            const int most = dac.sent.empty() ? INT32_MAX : *std::max_element(dac.sent.begin(), dac.sent.end());
+            log += " " + std::to_string(db) + "→" + std::to_string(most / 256.0);
+            const bool safe = most <= cap && dac.loudest <= allowed + 0.01 && dac.spent <= kSlowest;
+            if (!safe) { fprintf(stderr, "%s (paso %d, tarda %d ms): de más fuerte %.1f a %.1f dB; %d ms.%s\n", kinds[kind], dac.step, dac.lagMs, allowed / 256, dac.loudest / 256, dac.spent, log.c_str()); failures++; }
+            // Lo que aún no aplicó de una orden tampoco puede ser más fuerte.
+            if (dac.coming() > allowed + 0.01) { fprintf(stderr, "%s: le queda por aplicar %.1f dB, más que %.1f\n", kinds[kind], dac.coming() / 256, allowed / 256); failures++; }
+            last = dac.sent.back();
+            at = db;
+            ++orders;
+            transfers += (long)dac.sent.size();
+            late += dac.sent.size() > 1;
+            refused += !ok;
+            // El que obedece no se rechaza; de uno que se congela no se puede saber.
+            if (!ok && dac.freeze == INT32_MAX) { fprintf(stderr, "%s (paso %d, tarda %d ms, %.0f dB/s, piso %.0f): rechazado.%s\n", kinds[kind], dac.step, dac.lagMs, dac.ramp, dac.floor / 256.0, log.c_str()); failures++; }
+            return safe;
+        };
+        bool safe = true;
+        for (int i = 0; safe && i < 8; ++i) {   // arrastres: la barra corre mientras se atiende la orden anterior, y gana la última
+            const double from = at, to = -rnd(0, 260) / 4.0;
+            const int start = dac.now, length = rnd(150, 2500);
+            for (bool end = false; safe && !end;) {
+                dac.run(8);
+                end = dac.now - start >= length;
+                safe = order(end ? to : std::round((from + (to - from) * (dac.now - start) / length) * 4) / 4);
+            }
+            dac.run(rnd(0, 1) ? rnd(0, 3000) : 0);
+        }
+    }
+    {   // Un envío que falla mientras se busca no deja el volumen más bajo que lo pedido: al repetir la orden vuelve a pedirse entero.
+        SlowVolume dac;
+        int fail = -1;
+        UsbAudioOutput out(-1, d.data(), d.size(), [&](uint8_t t, uint8_t q, uint16_t v, uint16_t i, void* x, uint16_t l) { return t == 0x21 && fail-- == 0 ? -1 : dac(t, q, v, i, x, l); });
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-10));
+        dac.freeze = 0;
+        fail = 1;
+        CHECK(!out.setVolumeDb(-20));
+        dac.freeze = INT32_MAX;
+        dac.sent.clear();
+        CHECK(out.setVolumeDb(-20) && dac.sent.front() == -20 * 256 && dac.sent.back() == -20 * 256);
+    }
+    // Dos salidas se reparten los 2 s: la primera no se lleva el tiempo de la segunda, y con poco tiempo no se saca una conclusión.
+    const Bytes two = p.device({p.in(2, 0x0101), p.volume(7, 2), p.volume(12, 2), p.out(8, 0x0302, 7), p.out(9, 0x0301, 12)}, {2});
+    const auto pair = [](SlowVolume& a, SlowVolume& b) { return [&](uint8_t t, uint8_t q, uint16_t v, uint16_t i, void* x, uint16_t l) { return i >> 8 == 7 ? a(t, q, v, i, x, l) : b(t, q, v, i, x, l); }; };
+    {   // la primera baja muy despacio, y la segunda se quedó clavada
+        SlowVolume slow, stuck;
+        UsbAudioOutput out(-1, two.data(), two.size(), pair(slow, stuck));
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-10));
+        slow.ramp = 5;
+        stuck.freeze = 0;
+        CHECK(!out.setVolumeDb(-45) && slow.sent.back() == -45 * 256 && stuck.sent.back() == -45 * 256);
+    }
+    {   // las dos tardan 400 ms: se guarda tiempo para esperarlas
+        SlowVolume a, b;
+        for (SlowVolume* x : {&a, &b}) x->step = 128;
+        UsbAudioOutput out(-1, two.data(), two.size(), pair(a, b));
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-20));
+        for (SlowVolume* x : {&a, &b}) x->lagMs = 400, x->restarts = true;
+        CHECK(out.setVolumeDb(-21.5) && has(out.volumeJson(), "\"confirmed\":true") && a.real == -21.5 * 256 && b.real == a.real);
+    }
+    {   // redondean hacia arriba a 6 dB: no alcanza para saberlo en −31, y no se toma −30 por su mínimo
+        SlowVolume a, b;
+        for (SlowVolume* x : {&a, &b}) x->step = 128, x->grain = 6 * 256;
+        UsbAudioOutput out(-1, two.data(), two.size(), pair(a, b));
+        for (const double v : {-12.0, -24.0, -31.0, -33.0}) CHECK(out.setVolumeDb(v));
+        CHECK(a.real == -36 * 256);
+    }
+    {   // Se tomó por mínimo un punto en el que se había quedado clavado; al llegar más abajo se olvida, y se le vuelve a buscar.
+        SlowVolume dac;
+        dac.step = 128;
+        dac.grain = 6 * 256;
+        UsbAudioOutput out(-1, d.data(), d.size(), std::ref(dac));
+        CHECK(out.setVolumeDb(-6) && out.setVolumeDb(-12));
+        dac.freeze = 0;
+        CHECK(out.setVolumeDb(-20) && statNum(out.volumeJson(), "currentDb") == -12);
+        dac.freeze = INT32_MAX;
+        CHECK(out.setVolumeDb(-30) && out.setVolumeDb(-31) && dac.real == -36 * 256);
+    }
+    CHECK(slowest <= kSlowest && late > 0 && refused < orders / 100);
+    printf("  Volumen del DAC en cada instante: %ld órdenes y %ld transferencias a DAC lentos, en rampa, congelados o en otra escala; ninguna pasa de lo que había ni de lo pedido, y la más larga tarda %.1f s\n", orders, transfers, slowest / 1000.0);
 }
 
 // Detener no espera a que se termine de comprobar el volumen (D-293).
@@ -5134,6 +5307,44 @@ static void testStopCutsTheVolumeCheck() {
         dac.sets.clear();
         CHECK(b.usb->setVolumeDb(-50) && dac.sets[7] == 2 && reads == before);
         b.e.stop();
+    }
+    {   // Con dos salidas y Detener ya pedido, la segunda ni se manda: cada orden a un DAC mudo cuesta 1 s.
+        const Bytes two = p.device({p.in(2, 0x0101), p.volume(7, 2), p.volume(12, 2), p.out(8, 0x0302, 7), p.out(9, 0x0301, 12)}, {2});
+        const FakeModel m2{"dos salidas", {{16, 2, {48000}}}, false, false, 1, false, {}, 1, 1, -1, {7, 12}};
+        FakeVolumes dac;
+        dac.v2 = false;
+        UsbBench b(song, m2);
+        fakeUsb.volume = std::ref(dac);
+        b.usb = std::make_unique<UsbAudioOutput>(b.fd, two.data(), two.size());
+        CHECK(b.start() && b.usb->setVolumeDb(-3) && has(b.usb->volumeJson(), "\"confirmed\":true") && dac.sets[7] == 1 && dac.sets[12] == 1);
+        b.e.hurryUp();
+        CHECK(b.usb->setVolumeDb(-20) && dac.sets[7] == 2 && dac.sets[12] == 1 && has(b.usb->volumeJson(), "\"confirmed\":false"));
+        b.usb->stop();
+        b.e.stop();
+    }
+    {   // Detener mientras se busca más abajo: ni siquiera se le vuelve a mandar lo pedido, que con un DAC mudo cuesta otro segundo.
+        const Bytes one = p.device({p.in(2, 0x0101), p.volume(7, 2), p.out(8, 0x0302, 7)}, {2});
+        FakeVolumes dac;
+        dac.v2 = false;
+        UsbBench b(song, m);
+        fakeUsb.volume = std::ref(dac);
+        b.usb = std::make_unique<UsbAudioOutput>(b.fd, one.data(), one.size());
+        CHECK(b.start() && b.usb->setVolumeDb(-50) && b.usb->setVolumeDb(-3));
+        dac.applies = [&](int v) { if (v < -20 * 256) b.e.hurryUp(); return -3 * 256; };
+        CHECK(b.usb->setVolumeDb(-20) && dac.sets[7] == 4);   // las dos de antes, la pedida y la más baja
+        b.usb->stop();
+        b.e.stop();
+    }
+    {   // Uno lento en contestar y que se congela: el tope de 2 s es de reloj, no de preguntas.
+        SlowVolume dac;
+        const auto slow = [&](uint8_t t, uint8_t q, uint16_t v, uint16_t i, void* x, uint16_t l) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); return dac(t, q, v, i, x, l); };
+        const Parts p2{true};
+        const Bytes one = p2.device({p2.in(2, 0x0101), p2.volume(7, 2), p2.out(8, 0x0302, 7)}, {2});
+        UsbAudioOutput out(-1, one.data(), one.size(), slow);
+        CHECK(out.setVolumeDb(-50) && out.setVolumeDb(-10));
+        dac.freeze = 0;
+        timed("Comprobar el volumen de un DAC lento", 2600, [&] { CHECK(!out.setVolumeDb(-40)); });   // y alcanza para notar que no se movió
+        CHECK(dac.sent.back() == -40 * 256 && has(out.volumeJson(), "\"confirmed\":false"));
     }
     printf("  Detener mientras se comprueba el volumen del DAC: %.0f ms\n", slowest);
 }
@@ -5544,6 +5755,7 @@ int main() {
     testPlaybackVolumeUnit();
     testUsbVolumeSteps();
     testUsbVolumeTrust();
+    testUsbVolumeNeverRises();
     testStopCutsTheVolumeCheck();
     if (system(("rm -rf '" + tmpDir + "'").c_str()) != 0) fprintf(stderr, "No se pudo borrar %s\n", tmpDir.c_str());
     testDescriptors();
