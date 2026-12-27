@@ -392,8 +392,11 @@ class Player(private val context: Context) {
     private var outputStartedAt = 0L
     private var stallWarned = false
     private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
-    private var nextQueuedFor = -1    // pista del decodificador para la que ya se entregó la siguiente
+    private var nextQueuedFor = -1    // pista del decodificador para la que ya se buscó la siguiente
+    private var nextGiven = false     // el motor la recibió: si ya no la tiene, es que la empezó, aunque sea la misma canción
     private var queueing = false
+    private var notOpened: OpenTrouble? = null   // por qué no abrió la última que se intentó hacer sonar
+    private val nextTry = NextTry(android.os.SystemClock::elapsedRealtime)
     private var lastCut = -1L         // el último corte avisado (su lugar en la cola del motor), para no repetirlo
     /** Pista que lee el decodificador (puede ir una por delante de lo que suena, en gapless). */
     private var decoderAt = -1
@@ -909,24 +912,11 @@ class Player(private val context: Context) {
 
     /** Le da al motor la nueva pista siguiente (o ninguna), si todavía no empezó a leerla. Con [ops] tomado. */
     private suspend fun relinkNext() {
-        val n = nextOf(index)
-        val r = withContext(Dispatchers.IO) {
-            if (n in queue.indices) withFd(queue[n].uri) { JSONObject(engine.replaceNext(it, n, index)) }
-            else JSONObject(engine.replaceNext(-1, index + 1, index))
-        }
-        when {
-            r == null -> add("Cola", "No se pudo abrir la nueva siguiente: se abrirá al llegar")
-            r.optString("error") == "taken" -> add("Cola", "El motor ya estaba leyendo la siguiente")
-            r.has("error") -> add("Cola", "La nueva siguiente no se pudo abrir: ${r.optString("error")}")
-            n in queue.indices -> {
-                formats[n] = parseSource(r)
-                gaplessNext = r.optBoolean("gapless")
-                nextQueuedFor = index
-                loadMeta(n)
-                add("Cola", "Nueva siguiente: ${queue[n].name}")
-            }
-            else -> { gaplessNext = null; nextQueuedFor = index; add("Cola", "Ya no hay siguiente") }
-        }
+        // Primero sale la anterior: si la nueva no abre, no puede sonar una que ya no está en la cola.
+        val out = JSONObject(withContext(Dispatchers.IO) { engine.replaceNext(-1, index + 1, index) })
+        if (out.optString("error") == "taken") return add("Cola", "El motor ya estaba leyendo la siguiente")
+        queueNext(index) { fd, n -> engine.replaceNext(fd, n, index) }
+        add("Cola", queue.getOrNull(nextOf(index))?.let { "Nueva siguiente: ${it.name}" } ?: "Ya no hay siguiente")
     }
 
     private fun displayName(u: Uri): String =
@@ -965,8 +955,8 @@ class Player(private val context: Context) {
         // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
         if (target != null) return remoteStart(i, at)
         if (playing && at <= 0.0) {
-            val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
-            if (r != null && r.optBoolean("gapless")) {
+            val r = withFd(queue[i].uri) { engine.jump(it, i) }.json
+            if (r.optBoolean("gapless")) {
                 val src = parseSource(r)
                 formats[i] = src
                 jumpTarget = i
@@ -976,8 +966,11 @@ class Player(private val context: Context) {
                 signal = signalOf(r)
                 path = buildPath(src)
                 nextQueuedFor = -1
+                nextTry.clear()
                 gaplessNext = null
                 live = live?.copy(position = 0.0, duration = src.seconds)
+                outputId++   // el final de la que se dejó ya no cuenta (D-344)
+                follow()
                 loadMeta(i)
                 add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
                 letSound()   // si estaba en pausa
@@ -1686,11 +1679,13 @@ class Player(private val context: Context) {
             suspended = false
             ended = false
             val t = queue[i]
-            val info = openWithFallback(i) { JSONObject(engine.openFile(it, i)) }
-                ?: JSONObject().put("error", if (isLocal(queue[i].uri)) str(R.string.pl_file_not_delivered) else str(R.string.pl_cloud_failed))
-            if (info.has("error")) {
-                fail(str(R.string.pl_cant_open_x, t.name, info.getString("error")))
-                return Opening.NO_SONG
+            val opened = openWithFallback(i) { engine.openFile(it, i) }
+            val info = opened.json
+            notOpened = opened.trouble
+            opened.trouble?.let { trouble ->
+                fail(str(R.string.pl_cant_open_x, t.name, whyNot(opened, queue[i].uri)))
+                add("Motivo", trouble.why)
+                return if (trouble.kind == OpenTrouble.Kind.SONG) Opening.NO_SONG else Opening.NO_NETWORK
             }
             val src = parseSource(info)
             formats[i] = src
@@ -1717,6 +1712,7 @@ class Player(private val context: Context) {
         clips = 0
         lastCut = -1
         nextQueuedFor = -1
+        nextTry.clear()
         gaplessNext = null
         btPlaying = null
         val ok = if (!deviceKey.startsWith("usb:")) startPhone(src)
@@ -2014,62 +2010,151 @@ class Player(private val context: Context) {
         if (paused) setPausedState(true)   // abierta en pausa: cuenta la pausa larga
         outputStartedAt = System.currentTimeMillis()
         stallWarned = false
+        follow()
+    }
+
+    /** Sigue lo que informa el motor de la salida abierta. */
+    private fun follow() {
         poll?.cancel()
         poll = outputId.let { id -> scope.launch { pollStats(id) } }
     }
 
-    /** Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). */
-    private suspend fun queueNext(after: Int) {
+    /**
+     * Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). Si no abre, se anota cuándo volver a
+     * intentarlo ([NextTry]). [give]: cómo se la entrega. Con [ops] tomado.
+     */
+    private suspend fun queueNext(after: Int, give: (Int, Int) -> String = { fd, n -> engine.setNext(fd, n) }) {
         val n = nextOf(after)
         nextQueuedFor = after
-        if (n !in queue.indices) { gaplessNext = null; return }
-        val r = openWithFallback(n) { JSONObject(engine.setNext(it, n)) }
-        if (r == null || r.has("error")) {
-            add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${r?.optString("error") ?: "sin acceso"}")
-            gaplessNext = null
-            return
-        }
-        formats[n] = parseSource(r)
-        gaplessNext = r.optBoolean("gapless")
-        loadMeta(n)
+        nextGiven = false
+        gaplessNext = null
+        if (n !in queue.indices) return nextTry.clear()
+        queueing = true
+        try {
+            val r = openWithFallback(n) { give(it, n) }
+            if (r.json.optString("error") == "taken") return
+            r.trouble?.let { return nextFailed(n, it) }
+            nextTry.clear()
+            nextGiven = true
+            formats[n] = parseSource(r.json)
+            gaplessNext = r.json.optBoolean("gapless")
+            loadMeta(n)
+        } finally { queueing = false }
     }
 
-    // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
-    private suspend fun onOutputEnded(hasNext: Boolean) {
-        ops.withLock {
-            if (!playing) return@withLock   // se detuvo mientras esperaba su turno
-            poll?.cancel()
-            poll = null
-            playing = false
-            val n = nextOf(index)
-            if (!hasNext || n !in queue.indices) {
-                add("Fin de la cola", liveSummary())
-                closed()
-                ended = true
-                abandonFocus()
-                quiet()
-                return@withLock
-            }
-            openingAt = 0.0
-            // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-299).
-            busy = true
+    private fun nextFailed(n: Int, trouble: OpenTrouble) {
+        nextTry.failed(trouble)
+        add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${trouble.why}")
+    }
+
+    /** Vuelve a intentar la que sigue a [after]. Llegar al archivo puede tardar mucho sin red: eso no ocupa el turno de nadie. */
+    private suspend fun retryNext(id: Int, after: Int) {
+        queueing = true
+        try {
+            val n = nextOf(after)
+            val song = queue.getOrNull(n) ?: return
+            val held = if (isLocal(song.uri)) null else
+                try { withContext(Dispatchers.IO) { fdOf(song.uri) } } catch (e: CannotOpen) { return nextFailed(n, e.trouble) }
             try {
+                ops.withLock { if (playing && id == outputId && decoderAt == after && queue.getOrNull(nextOf(after)) === song) queueNext(after) }
+            } finally { withContext(Dispatchers.IO) { runCatching { held?.close() } } }
+        } finally { queueing = false }
+    }
+
+    /**
+     * La salida [id] sonó hasta el final: cambia el formato, se acabó la cola, o la siguiente no se había podido abrir (D-342).
+     */
+    private suspend fun onOutputEnded(id: Int) = swapping {
+        // Se detuvo mientras esperaba su turno, o la persona ya eligió otra: suena esa, no la que seguía (D-344).
+        if (!playing || id != outputId || starting > 0) return@swapping
+        poll?.cancel()
+        poll = null
+        val n = nextOf(index)
+        if (n !in queue.indices) return@swapping endOfQueue()
+        // El motor de ahora, no el de cuando terminó: pudo recibir la siguiente mientras tanto.
+        val e = withContext(Dispatchers.IO) { JSONObject(engine.stats()) }.getJSONObject("engine")
+        playing = false
+        openingAt = 0.0
+        // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-299).
+        busy = true
+        try {
+            if (e.optBoolean("hasNext") && e.optInt("nextId", n) == n) {
                 add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
-                val info = withContext(Dispatchers.IO) { JSONObject(engine.advance()) }
-                if (info.has("error")) { fullStart(n, 0.0); return@withLock }
-                val src = parseSource(info)
-                formats[n] = src
-                index = n
-                decoderAt = n
-                source = src
-                loadMeta(n)
-                startOutput(src)
-            } finally {
-                busy = false
-                if (!playing && wakeLock.isHeld) wakeLock.release()
+                val info = JSONObject(withContext(Dispatchers.IO) { engine.advance() })
+                if (!info.has("error")) {
+                    val src = parseSource(info)
+                    formats[n] = src
+                    index = n
+                    decoderAt = n
+                    source = src
+                    loadMeta(n)
+                    if (!startOutput(src)) notStarted(n, 0.0)
+                    return@swapping
+                }
             }
+            playFrom(n)
+        } finally {
+            if (!playing && wakeLock.isHeld) wakeLock.release()
         }
     }
+
+    private suspend fun endOfQueue() {
+        add("Fin de la cola", liveSummary())
+        closed()
+        ended = true
+        abandonFocus()
+        quiet()
+    }
+
+    /**
+     * La cola llegó a [first] y el motor no la tenía: último intento (D-342). Si falla solo esa canción (dañada, borrada, sin
+     * permiso), avisa y sigue con la próxima que abra, hasta [NextTry.MOST_SKIPS]. Si no hay red, queda en pausa en ella. Con red y
+     * sin respuesta no se sabe cuál de las dos es: se prueba una más. Que el DAC rechace una canción detiene la cola (D-292).
+     */
+    private suspend fun playFrom(first: Int) {
+        val name = titleOf(first)
+        if (nextTry.mustWait()) return stopAt(first, str(R.string.pl_next_busy, name))
+        var i = first
+        var unreachable = -1   // la primera a la que no se llegó
+        for (skipped in 0..NextTry.MOST_SKIPS) {
+            when (openSong(i, 0.0)) {
+                Opening.STARTED -> {
+                    if (skipped > 0) message = if (skipped == 1) str(R.string.pl_skipped_one, name) else str(R.string.pl_skipped_many, skipped)
+                    return
+                }
+                Opening.NO_OUTPUT -> return notStarted(i, 0.0)
+                Opening.NO_NETWORK -> {
+                    val busyServer = notOpened?.kind == OpenTrouble.Kind.BUSY   // a ese no se le pide otra más
+                    val at = if (unreachable >= 0) unreachable else i
+                    if (busyServer || unreachable >= 0 || !online())
+                        return stopAt(at, str(if (busyServer) R.string.pl_next_busy else R.string.pl_next_offline, titleOf(at)))
+                    unreachable = i
+                }
+                Opening.NO_SONG -> {}
+            }
+            if (halted && stopping?.isActive == true || starting > 0) return notStarted(i, 0.0)   // manda lo que pidió la persona
+            if (skipped + 1 == NextTry.MOST_SKIPS) return stopAt(i, str(R.string.pl_skips_stop, NextTry.MOST_SKIPS))
+            val next = stepFrom(i)
+            if (next < 0 || next == first) {
+                if (unreachable >= 0) return stopAt(unreachable, str(R.string.pl_next_offline, titleOf(unreachable)))
+                val why = message
+                index = i
+                endOfQueue()
+                message = why
+                return
+            }
+            i = next
+        }
+    }
+
+    private fun titleOf(i: Int): String = queue[i].let { it.info?.title ?: it.name }
+
+    private fun stopAt(i: Int, notice: String) {
+        notStarted(i, 0.0)
+        fail(notice)
+    }
+
+    private fun online(): Boolean = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
 
     private fun fail(text: String) {
         message = text
@@ -2126,21 +2211,22 @@ class Player(private val context: Context) {
      * Abre la pista [i] con [op]. Si su copia falla, prueba la siguiente según la regla (D-147), la deja en la cola y
      * avisa de dónde sonó. Con [ops] tomado.
      */
-    private suspend fun openWithFallback(i: Int, op: (Int) -> JSONObject): JSONObject? {
-        var r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+    private suspend fun openWithFallback(i: Int, op: (Int) -> String): Answer {
+        var r = withFd(queue[i].uri, op)
         val tried = HashSet<Long>()
         val fn = alternativeFn ?: return r
-        while (r == null || r.has("error")) {
+        while (true) {
+            val trouble = r.trouble ?: break
             val t = queue.getOrNull(i) ?: break
             val p = t.info ?: break
             val failed = p.copy?.instanceId?.takeIf { it > 0 } ?: break
             if (!tried.add(failed)) break
             val alt = try { fn(p.trackId, policyFor(t), tried) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
             queue[i] = t.withCopy(alt)
-            val why = if (r == null) str(R.string.pl_no_answer) else str(R.string.pl_couldnt_open)
+            val why = if (trouble.kind == OpenTrouble.Kind.SONG) str(R.string.pl_couldnt_open) else str(R.string.pl_no_answer)
             message = str(R.string.pl_played_from, copyName(alt), copyName(p), why)
-            add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${r?.optString("error") ?: "sin acceso"}); se abre la de ${copyName(alt)}")
-            r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+            add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${trouble.why}); se abre la de ${copyName(alt)}")
+            r = withFd(queue[i].uri, op)
         }
         return r
     }
@@ -2201,11 +2287,32 @@ class Player(private val context: Context) {
 
     private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
 
-    private suspend fun <T> withFd(u: Uri, block: (Int) -> T): T? {
-        // el motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista
-        if (isLocal(u)) return runCatching { context.contentResolver.openFileDescriptor(u, "r")?.use { block(it.fd) } }.getOrNull()
-        val pfd = runCatching { openRemote?.invoke(u) }.getOrNull() ?: return null
-        return runCatching { pfd.use { block(it.fd) } }.getOrNull()
+    /** Lo que respondió el motor sobre un archivo, y por qué no sirvió, si no sirvió. */
+    private class Answer(val json: JSONObject, val trouble: OpenTrouble?)
+    private class CannotOpen(val trouble: OpenTrouble) : Exception(trouble.why)
+
+    /** El archivo, del teléfono o de la nube. Si no se puede, [CannotOpen] dice por qué. */
+    private suspend fun fdOf(u: Uri): ParcelFileDescriptor = try {
+        (if (isLocal(u)) context.contentResolver.openFileDescriptor(u, "r") else openRemote?.invoke(u)) ?: throw CannotOpen(OpenTrouble.MISSING)
+    } catch (e: CancellationException) { throw e } catch (e: CannotOpen) { throw e } catch (e: Exception) {
+        throw CannotOpen(OpenTrouble.of(e, remote = !isLocal(u)))
+    }
+
+    /** Le entrega [u] al motor con [op]. El motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista. */
+    private suspend fun withFd(u: Uri, op: (Int) -> String): Answer = withContext(Dispatchers.IO) {
+        try {
+            val json = JSONObject(fdOf(u).use { op(it.fd) })
+            Answer(json, if (json.has("error") && json.optString("error") != "taken") OpenTrouble.of(json, remote = !isLocal(u)) else null)
+        } catch (e: CannotOpen) { Answer(JSONObject(), e.trouble) }
+    }
+
+    /** Por qué no se abrió, para la persona. */
+    private fun whyNot(r: Answer, u: Uri): String = when {
+        r.json.has("error") && r.trouble?.kind == OpenTrouble.Kind.SONG -> r.json.getString("error")
+        isLocal(u) -> str(R.string.pl_file_not_delivered)
+        r.trouble?.kind == OpenTrouble.Kind.BUSY -> str(R.string.pl_server_busy)
+        r.trouble?.kind == OpenTrouble.Kind.SONG -> str(R.string.pl_song_unavailable)
+        else -> str(R.string.pl_cloud_failed)
     }
 
     private fun parseSource(info: JSONObject) = Source(
@@ -2317,6 +2424,7 @@ class Player(private val context: Context) {
 
     private suspend fun pollStats(id: Int) {
         while (scope.isActive && playing && id == outputId) {
+            val asked = queueing   // si mientras tanto se entrega la siguiente, este informe todavía no la trae
             val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
             val e = s.getJSONObject("engine")
             val before = clips
@@ -2404,13 +2512,14 @@ class Player(private val context: Context) {
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
             decoderAt = decoderTrack
-            if (!e.optBoolean("hasNext") && nextQueuedFor != decoderTrack && !queueing && !ended) {
-                queueing = true
-                scope.launch { try { ops.withLock { if (playing) queueNext(decoderTrack) } } finally { queueing = false } }
+            if (!e.optBoolean("hasNext") && !asked && !queueing && !ended) {
+                if (nextQueuedFor != decoderTrack || nextGiven) {
+                    queueing = true
+                    scope.launch { try { ops.withLock { if (playing && id == outputId) queueNext(decoderTrack) } } finally { queueing = false } }
+                } else if (!paused && nextTry.due(e.optDouble("duration") - e.optDouble("position"))) scope.launch { retryNext(id, decoderTrack) }
             }
             if (ended) {
-                val hasNext = e.optBoolean("hasNext")
-                scope.launch { onOutputEnded(hasNext) }
+                scope.launch { onOutputEnded(id) }
                 return
             }
             delay(250)

@@ -1554,6 +1554,13 @@
     <string name="pl_no_usb_dac">Android no ve ningún DAC USB. Conéctalo o usa la salida Sistema.</string>
     <string name="pl_usb_out_died">El DAC falló (%1$s). La canción quedó en pausa en ese punto: toca Reproducir para seguir.</string>
     <string name="pl_dac_gone">El DAC se desconectó. La canción quedó en pausa en ese punto: conéctalo y toca Reproducir.</string>
+    <string name="pl_server_busy">el servidor pide esperar un momento</string>
+    <string name="pl_song_unavailable">ya no está disponible o falta permiso para leerla</string>
+    <string name="pl_next_offline">No se pudo llegar a \"%1$s\" (¿sin conexión?). La cola quedó en pausa ahí: toca Reproducir para intentarlo de nuevo.</string>
+    <string name="pl_next_busy">El servidor pide esperar un momento. La cola quedó en pausa en \"%1$s\": toca Reproducir en un rato.</string>
+    <string name="pl_skipped_one">No se pudo abrir \"%1$s\": suena la siguiente.</string>
+    <string name="pl_skipped_many">No se pudieron abrir %1$d canciones: suena la siguiente que sí.</string>
+    <string name="pl_skips_stop">No se pudieron abrir %1$d canciones seguidas: la cola quedó en pausa.</string>
     <string name="pl_no_answer">no respondió</string>
     <string name="pl_couldnt_open">no pudo abrirla</string>
     <string name="pl_phone_download">el teléfono (descarga)</string>

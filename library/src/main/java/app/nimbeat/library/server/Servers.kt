@@ -310,25 +310,19 @@ class Servers internal constructor(
 
     // ------------------------------------------------------------------ reproducir y descargar
 
-    /** El original por la caché de streaming (se reproduce mientras baja). Null si no se pudo. */
+    /** El original por la caché de streaming (se reproduce mientras baja). Null si ya no está; si no se pudo leer, lanza el motivo. */
     internal suspend fun open(inst: InstanceEntity): ParcelFileDescriptor? = withContext(Dispatchers.IO) {
         val s = dao.source(inst.sourceId) ?: return@withContext null
-        try {
-            val api = api(s)
-            val ext = inst.path.substringAfterLast('.', "").takeIf { it.length in 2..5 }?.lowercase() ?: inst.format.lowercase()
-            streamCache.complete(cacheKey(inst), ext)?.let { return@withContext ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
-            var size = inst.size
-            if (size <= 0) {
-                size = api.size(inst.location)
-                if (size > 0) dao.updateInstance(inst.copy(size = size))
-            }
-            if (size <= 0) return@withContext null
-            streamCache.open(cacheKey(inst), ext, size) { offset, consume -> api.fetchFrom(inst.location, offset, consume) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            null
+        val api = api(s)
+        val ext = inst.path.substringAfterLast('.', "").takeIf { it.length in 2..5 }?.lowercase() ?: inst.format.lowercase()
+        streamCache.complete(cacheKey(inst), ext)?.let { return@withContext ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+        var size = inst.size
+        if (size <= 0) {
+            size = api.size(inst.location)
+            if (size > 0) dao.updateInstance(inst.copy(size = size))
         }
+        if (size <= 0) return@withContext null
+        streamCache.open(cacheKey(inst), ext, size) { offset, consume -> api.fetchFrom(inst.location, offset, consume) }
     }
 
     internal suspend fun directLink(inst: InstanceEntity): String? = withContext(Dispatchers.IO) {

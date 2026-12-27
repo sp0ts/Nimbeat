@@ -41,6 +41,7 @@ using namespace nimbeat;
 
 static int failures = 0;
 static bool until(const std::function<bool()>& done);
+static bool has(const std::string& j, const char* s);
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FALLO %s:%d  %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static void put32le(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; ++i) v.push_back((x >> (8 * i)) & 0xFF); }
@@ -430,6 +431,36 @@ static void testGapless() {
     for (size_t i = 0; ok && i < 40000; ++i) ok = w[60000 + i] == (int32_t)((uint32_t)r16[i] << 16);
     CHECK(ok);
     printf("  Gapless 24 → 16 bit → encadenado en el mismo cable, bit a bit\n");
+}
+
+// Repetir una canción: la app entrega la misma, con el mismo número, cada vez que el motor empieza la que tenía. Lo que ve la app
+// después de cada vuelta es "decoderTrack" igual y "hasNext" en falso: eso es lo que le dice que tiene que entregarla otra vez.
+static void testRepeatOne() {
+    const int rate = 48000;
+    const auto ref = refSignal(9000, 2, 16, rate);
+    const std::string path = makeFlac("rep", ref, rate, 16);
+    Engine e;
+    const int fd = open(path.c_str(), O_RDONLY);
+    e.openFile(fd, 0);
+    close(fd);
+    std::string err;
+    CHECK(e.prepare(DsdMode::DoP, err));
+    int given = 0;
+    std::vector<int32_t> all, buf(512 * 2);
+    for (int guard = 0; guard < 20000 && !e.finished(); ++guard) {
+        if (given < 5 && !has(stats(e), "\"hasNext\":true")) {
+            CHECK(statNum(stats(e), "decoderTrack") == 0);
+            CHECK(has(e.setNext(decoderFor(path), 0), "\"gapless\":true"));
+            ++given;
+        }
+        const size_t n = e.pull(buf.data(), 512);
+        all.insert(all.end(), buf.begin(), buf.begin() + n * 2);
+        if (n < 512) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::vector<int32_t> want;
+    for (int i = 0; i < 6; ++i) want.insert(want.end(), ref.begin(), ref.end());
+    CHECK(given == 5 && sameWire(all, want, 16, 0, "repetir una"));
+    printf("  Repetir una canción: 6 vueltas seguidas, sin una muestra de más ni de menos\n");
 }
 
 static void testReplaceNext() {
@@ -5292,6 +5323,7 @@ int main() {
     testGapless();
     testFormatChange();
     testReplaceNext();
+    testRepeatOne();
     testSeekPauseJump();
     testSeekDsdAndLossy(dsf);
     testRates();

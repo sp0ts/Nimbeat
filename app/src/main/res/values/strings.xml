@@ -1554,6 +1554,13 @@
     <string name="pl_no_usb_dac">Android doesn\'t see any USB DAC. Connect it or use the System output.</string>
     <string name="pl_usb_out_died">The DAC failed (%1$s). The song is paused right there: tap Play to continue.</string>
     <string name="pl_dac_gone">The DAC disconnected. The song is paused right there: reconnect it and tap Play.</string>
+    <string name="pl_server_busy">the server asks to wait a moment</string>
+    <string name="pl_song_unavailable">it\'s no longer available, or there\'s no permission to read it</string>
+    <string name="pl_next_offline">Couldn\'t reach \"%1$s\" (offline?). The queue is paused there: tap Play to try again.</string>
+    <string name="pl_next_busy">The server asks to wait a moment. The queue is paused at \"%1$s\": tap Play in a while.</string>
+    <string name="pl_skipped_one">Couldn\'t open \"%1$s\": playing the next one.</string>
+    <string name="pl_skipped_many">Couldn\'t open %1$d songs: playing the next one that works.</string>
+    <string name="pl_skips_stop">Couldn\'t open %1$d songs in a row: the queue is paused.</string>
     <string name="pl_no_answer">didn\'t answer</string>
     <string name="pl_couldnt_open">couldn\'t open it</string>
     <string name="pl_phone_download">the phone (download)</string>

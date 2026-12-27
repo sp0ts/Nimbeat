@@ -94,13 +94,7 @@ class Network internal constructor(
     /** El archivo por la caché de streaming (se reproduce mientras baja). */
     internal suspend fun open(s: SourceEntity, inst: InstanceEntity, key: String): ParcelFileDescriptor? = withContext(Dispatchers.IO) {
         val ext = inst.path.substringAfterLast('.', "bin").lowercase()
-        try {
-            streamCache.open(key, ext, inst.size) { offset, consume -> withContext(Dispatchers.IO) { retrying(s) { it.stream(inst.location, offset, consume) } } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            null
-        }
+        streamCache.open(key, ext, inst.size) { offset, consume -> withContext(Dispatchers.IO) { retrying(s) { it.stream(inst.location, offset, consume) } } }
     }
 
     internal suspend fun downloadTo(s: SourceEntity, inst: InstanceEntity, target: File) = withContext(Dispatchers.IO) {

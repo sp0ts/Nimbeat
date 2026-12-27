@@ -3,6 +3,7 @@
 package app.nimbeat.library.dropbox
 
 import app.nimbeat.library.publish
+import app.nimbeat.library.server.waitAsked
 import app.nimbeat.library.tr
 
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ data class DropboxPage(val entries: List<DropboxEntry>, val cursor: String, val 
 data class DropboxFolder(val name: String, val path: String)
 data class DropboxFolderListing(val folders: List<DropboxFolder>, val audioFiles: Int)
 
-open class DropboxApiException(val status: Int, val summary: String) : IOException("Dropbox HTTP $status: $summary")
+open class DropboxApiException(val status: Int, val summary: String, val retryAfterMs: Long? = null) : IOException("Dropbox HTTP $status: $summary")
 /** El cursor de list_folder ya no vale: hay que listar desde cero. */
 class DropboxCursorResetException : DropboxApiException(409, "reset")
 class DropboxPathNotFoundException(val path: String) : DropboxApiException(409, "path/not_found")
@@ -230,6 +231,8 @@ class DropboxClient(
             var refreshed = false
             while (true) {
                 coroutineContext.ensureActive()
+                // Otra llamada ya recibió un 429: volver a abrir una canción no lo acorta (D-342).
+                (quietUntil - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
                 attempt++
                 val outcome: Outcome<T> = try { http.newCall(
                     build(Request.Builder().url("$host/2/$endpoint").header("Authorization", "Bearer ${token()}")).build(),
@@ -239,8 +242,10 @@ class DropboxClient(
                         resp.code == 401 && !refreshed -> Outcome.Refresh
                         resp.code == 401 -> throw DropboxAuthException("api HTTP 401 en $endpoint")
                         (resp.code == 429 || resp.code >= 500) && attempt < MAX_ATTEMPTS ->
-                            Outcome.Wait(retryAfterMs(resp.header("Retry-After"), attempt))
-                        else -> throw DropboxApiException(resp.code, errorSummary(resp.body?.string().orEmpty()))
+                            Outcome.Wait(retryAfterMs(resp.header("Retry-After"), attempt)).also {
+                                if (resp.code == 429) quietUntil = System.currentTimeMillis() + it.ms
+                            }
+                        else -> throw DropboxApiException(resp.code, errorSummary(resp.body?.string().orEmpty()), waitAsked(resp.header("Retry-After")))
                     }
                 } } catch (e: IOException) {
                     if (!retryCuts || e is DropboxApiException || e is DropboxAuthException || ++cuts > MAX_CUTS) throw e
@@ -254,6 +259,9 @@ class DropboxClient(
             }
             @Suppress("UNREACHABLE_CODE") error("inalcanzable")
         }
+
+    /** Hasta cuándo pidió esperar Dropbox con su último 429. */
+    @Volatile private var quietUntil = 0L
 
     private sealed interface Outcome<out T> {
         class Ok<T>(val value: T) : Outcome<T>

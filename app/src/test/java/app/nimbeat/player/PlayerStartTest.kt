@@ -160,7 +160,7 @@ class PlayerStartTest {
         @Implementation fun advance(): String { Bench.advancing?.await(10, TimeUnit.SECONDS); Bench.change("advance") { Bench.out = null; Bench.usbEnded = false; Bench.track = Bench.next; Bench.next = -1 }; return "$source}" }
         @Implementation fun jump(fd: Int, trackId: Int): String {
             Bench.broken(trackId)?.let { return it }
-            if (Bench.gapless) { Bench.calls += "jump"; Bench.usbEnded = false; Bench.track = trackId }
+            if (Bench.gapless) { Bench.calls += "jump"; Bench.usbEnded = false; Bench.track = trackId; Bench.next = -1 }
             return "$source," + (if (Bench.gapless) "\"gapless\":true}" else "\"restart\":true}")
         }
         @Implementation fun seek(trackId: Int, seconds: Double): Boolean { Bench.calls += "seek $seconds"; return true }

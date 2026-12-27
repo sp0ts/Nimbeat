@@ -1019,7 +1019,7 @@ class Tidal internal constructor(
                 throw e
             } catch (e: IOException) {
                 log.add("No se pudo abrir la pista $trackId: ${e.message}")
-                null
+                throw e
             }
         }
     }

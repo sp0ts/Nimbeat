@@ -926,7 +926,8 @@ class Library(
 
     /**
      * Un descriptor para que el motor abra una copia de la nube: la descarga si existe; si no, streaming (2c): se lee
-     * mientras baja, desde la caché si ya se escuchó entera. Null si no se pudo (sin conexión, sin permiso).
+     * mientras baja, desde la caché si ya se escuchó entera. Null si esa copia ya no está; si falló (sin conexión, sin
+     * permiso, el servidor pide esperar), lanza el motivo: quien reproduce decide si reintentar (D-342).
      */
     suspend fun open(uri: Uri): ParcelFileDescriptor? {
         if (uri.scheme == Tidal.SCHEME) {
@@ -948,11 +949,7 @@ class Library(
             fullOffline(inst)?.let { return@withContext ParcelFileDescriptor.open(File(it.path), ParcelFileDescriptor.MODE_READ_ONLY) }
             val ext = inst.path.substringAfterLast('.', "bin").lowercase()
             val client = dropbox.client(s.account)
-            try {
-                streamCache.open(streamKey(inst), ext, inst.size) { offset, consume -> client.fetchFrom(id, offset, consume) }
-            } catch (e: java.io.IOException) {
-                null
-            }
+            streamCache.open(streamKey(inst), ext, inst.size) { offset, consume -> client.fetchFrom(id, offset, consume) }
         }
     }
 
