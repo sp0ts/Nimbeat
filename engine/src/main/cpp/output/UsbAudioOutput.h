@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -62,15 +63,30 @@ private:
         // Lo que contesta el DAC cuando se le pregunta en cuánto quedó
         bool answers = false;            // contestó al conectarlo; si no, no se le pregunta más
         bool tracks = false;             // alguna vez pasó a contestar lo que se le había pedido: su respuesta sigue al volumen
+        bool misleads = false;           // y se vio que no: contesta en otra escala o tarde. No se le vuelve a creer
         bool confirmed = false;          // la última orden quedó comprobada
-        int seen = kUnknown;             // su última respuesta
         static constexpr int kUnknown = 1 << 20;
+        int seen = kUnknown;             // su última respuesta
+        std::vector<int> each;           // y la de cada canal
+        int matchLow = INT16_MAX, matchHigh = INT16_MIN;   // entre qué volúmenes contestó siempre lo que se le pedía
+        int lowest = INT16_MAX;          // lo más bajo que se le vio
+        int floor = INT16_MIN;           // de ahí no baja, aunque declare menos
+        int asked = INT16_MIN;           // el último volumen pedido que se dio por bueno
+        // Lo que contestó a una orden: lo más bajo y lo más alto de cada canal.
+        struct Answer { bool known = false, still = false, enough = false, erratic = false; std::vector<std::pair<int, int>> each; };
         int atMost(int want, int& step) const;   // lo más fuerte que admite sin pasar de want
+        void learn(int before, int ask, int now, int slack);
+        bool accept(int ask, int want, int now, int slack);
+        void distrust() { misleads = true; tracks = false; }
     };
     void probeVolume(const usb::AltSetting& a);
     std::vector<VolumeControl::Range> volumeRanges(const VolumeControl& v);
     int volumeControl(uint8_t type, uint8_t req, const VolumeControl& v, uint8_t channel, void* data, uint16_t len);
-    int readVolume();
+    int readVolume(VolumeControl& v);
+    bool orderVolume(const VolumeControl& v, int ask);
+    VolumeControl::Answer settledVolume(VolumeControl& v, int enough, int patience, int rise = 1 << 20);
+    bool setVolume(VolumeControl& v, double db);
+    bool lowerVolume(VolumeControl& v, VolumeControl::Answer was, int ask, int want, int limit, int slack);
     // Una transferencia. Mientras el kernel la tenga (flying) su memoria no se libera ni se mueve: al devolverla escribe en ella.
     struct Urb {
         Urb(size_t packets, size_t bytes, bool isFeedback);
