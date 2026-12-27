@@ -8,35 +8,37 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-128 |
+| Lo que la app le puede pedir | `NativeEngine.kt` | `NativeEngine` | 9-129 |
 | Unión entre Kotlin y C++ | `jni/NativeEngine.cpp` | `Java_app_nimbeat_engine_NativeEngine_nativeOpenFile` | 67-73 |
-| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 12-22 |
+| Abrir un archivo y elegir decodificador | `OpenDecoder.cpp` | `openDecoder` | 13-24 |
+| → si no abre, si fue por no poder leerlo (D-342) | `Engine.cpp` | `Engine::openErrorJson` | 121-127 |
 | FLAC, MP3, ALAC y demás (FFmpeg) | `FfmpegDecoder.cpp` | `FfmpegDecoder` | 33-474 |
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 27-92, 95-129 |
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 333-347 |
 | → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 421-434 |
-| → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 25-44 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 506-511 |
+| → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 29-48 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 514-519 |
 | Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 55 |
 | → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 319-328 |
-| Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 64-97, 194-240 |
-| → cuántos bits pide cada clase de canción, y con cuántos se conforma (D-292) | `Engine.cpp` | `depthOf`, `bitsAt` | 26-30, 33-42 |
-| → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 117-143 |
+| Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 68-101, 202-248 |
+| → cuántos bits pide cada clase de canción, y con cuántos se conforma (D-292) | `Engine.cpp` | `depthOf`, `bitsAt` | 27-31, 35-46 |
+| → 24 bits o más si Nimbeat va a procesar (D-341) | `Format.h` | `processed` | 79-80 |
+| → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 129-155 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 928-933, 936-946 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 821, 844-926 |
-| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 79, 220 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 469-483, 824-838 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 765-819 |
-| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 254-263 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 338-356, 494-504 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 414-438 |
-| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 391-400 |
-| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 442-446 |
-| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 521-576 |
-| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 310-336 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 984-1048 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 936-941, 944-954 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 829, 852-934 |
+| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 79, 222 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 477-491, 832-846 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 773-827 |
+| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 262-271 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 346-364, 502-512 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 422-446 |
+| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 399-408 |
+| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 450-454 |
+| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 529-584 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 318-344 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 992-1056 |
 
 ## Salidas
 
@@ -52,8 +54,8 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolumeDb` | 137-177 |
 | → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-206, 156-165 |
 | Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 31-122 |
-| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-110 |
-| → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-75 |
+| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-114 |
+| → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 65-79 |
 | Salida de Android | `AAudioOutput.cpp` | `AAudioOutput::start` | 33-82 |
 | Mezclador bit-perfect de Android | `AndroidMixer.kt` | `AndroidMixer.request` | 24-48 |
 | Quad DAC de LG | `DirectOutput.cpp` | `DirectOutput::start` | 16-69 |

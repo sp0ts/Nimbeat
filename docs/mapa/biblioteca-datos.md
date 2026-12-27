@@ -22,7 +22,7 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Actualizar una fuente o todas | `library/Library.kt` | `scan`, `scanAll`, `cancel` | 330-339, 394, 396 |
-| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1055-1063 |
+| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1052-1060 |
 | Comparar y leer solo lo nuevo | `Scanner.kt` | `Scanner.scan` | 43-113 |
 | Lo que toda fuente debe saber hacer | `LibrarySource.kt` | `LibrarySource` | 15-38 |
 | Carpetas del teléfono | `LocalFolderSource.kt` | `LocalFolderSource` | 18-83 |
@@ -56,7 +56,7 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 931-957, 960-967 |
+| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 932-954, 957-964 |
 | Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 31-180 |
 | Caché y su límite | `StreamCache.kt` | `StreamCache` | 26-146 |
 | Cola de descargas | `Downloads.kt` | `Downloads.add`, `Downloads.work` | 109-117, 210-231 |
@@ -72,7 +72,7 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 | Orden de búsqueda de una letra | `lyrics/Lyrics.kt` | `Lyrics.load` | 87-129 |
 | Letras de internet | `LrcLib.kt` | `LrcLib` | 29-94 |
 | Leer y escribir LRC | `Lrc.kt` | `Lrc.parse`, `Lrc.format` | 35-64, 67-69 |
-| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1005-1013, 1016-1042 |
+| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1002-1010, 1013-1039 |
 | Fotos de artistas de internet | `ArtistWeb.kt` | `ArtistWeb.find` | 47-58 |
 | Accesos cifrados | `Credentials.kt` | `KeystoreCredentials` | 24-63 |
 | Mensajes de este módulo en los dos idiomas | `LibText.kt` | `tr` | 13 |

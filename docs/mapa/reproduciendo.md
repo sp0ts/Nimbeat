@@ -9,49 +9,49 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La pantalla y el orden de sus partes | `PlayingScreen.kt` | `NowPlaying` | 174-257 |
+| La pantalla y el orden de sus partes | `PlayingScreen.kt` | `NowPlaying` | 174-261 |
 | Fondo y colores según la portada | `PlayingScreen.kt` | `PlayerColors`, `playerColors`, `PlayerBackdrop` | 117-127, 131-137, 143-154 |
-| Arriba: «Reproduciendo desde…», salida y ⋮ | `PlayingScreen.kt` | `TopRow` | 273-317 |
+| Arriba: «Reproduciendo desde…», salida y ⋮ | `PlayingScreen.kt` | `TopRow` | 277-321 |
 | Opciones que agrega al menú ⋮ | `PlayingScreen.kt` | `NowPlaying` › `add(SongMenuOptions.Extra` | 196 |
-| Portada y deslizarla para cambiar de canción | `PlayingScreen.kt` | `SwipeCover` | 325-372 |
-| Qué se ve en el área grande | `PlayingScreen.kt` | `Stage`, `Panel` | 376-385, 111 |
-| Avisos sobre el título | `PlayingScreen.kt` | `PlayerBanner` | 389-397 |
-| Título, artista y año | `PlayingScreen.kt` | `TitleRow` | 401-441 |
-| Corazón de Me gusta | `PlayingScreen.kt` | `LikeButton` | 445-453 |
-| Franja de calidad y su segunda línea | `PlayingScreen.kt` | `SignalStrip`, `stripSummary` | 581-604, 556-574 |
-| Franja mientras abre la canción | `PlayingScreen.kt` | `LoadingStrip` | 614-638 |
-| Barra de progreso y tiempos | `PlayingScreen.kt` | `SeekBar` | 1194-1256 |
-| Botones de reproducción | `PlayingScreen.kt` | `Transport` | 754-761 |
-| Botones Letras, Cola y Sonido | `PlayingScreen.kt` | `ActionRow` | 642-649 |
-| Sin nada en la cola: «¿Qué escuchamos?» | `PlayingScreen.kt` | `NothingPlaying`, `StartRow` | 658-706, 710-722 |
-| Texto de dónde viene la canción | `PlayingScreen.kt` | `origin`, `originOf` | 729-736, 738-748 |
+| Portada y deslizarla para cambiar de canción | `PlayingScreen.kt` | `SwipeCover` | 329-376 |
+| Qué se ve en el área grande | `PlayingScreen.kt` | `Stage`, `Panel` | 380-389, 111 |
+| Avisos sobre el título | `PlayingScreen.kt` | `PlayerBanner` | 393-404 |
+| Título, artista y año | `PlayingScreen.kt` | `TitleRow` | 418-458 |
+| Corazón de Me gusta | `PlayingScreen.kt` | `LikeButton` | 462-470 |
+| Franja de calidad y su segunda línea | `PlayingScreen.kt` | `SignalStrip`, `stripSummary` | 598-621, 573-591 |
+| Franja mientras abre la canción | `PlayingScreen.kt` | `LoadingStrip` | 631-655 |
+| Barra de progreso y tiempos | `PlayingScreen.kt` | `SeekBar` | 1211-1273 |
+| Botones de reproducción | `PlayingScreen.kt` | `Transport` | 771-778 |
+| Botones Letras, Cola y Sonido | `PlayingScreen.kt` | `ActionRow` | 659-666 |
+| Sin nada en la cola: «¿Qué escuchamos?» | `PlayingScreen.kt` | `NothingPlaying`, `StartRow` | 675-723, 727-739 |
+| Texto de dónde viene la canción | `PlayingScreen.kt` | `origin`, `originOf` | 746-753, 755-765 |
 
 ## Cola
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| El panel: qué suena, agregadas y lo que sigue | `PlayingScreen.kt` | `QueuePanel` | 787-819 |
-| Título de cada grupo, con «Vaciar» | `PlayingScreen.kt` | `QueueHeading` | 822-836 |
-| Una canción: arrastrar, quitar y tocar | `PlayingScreen.kt` | `QueueLine` | 844-891 |
-| Menú al mantener presionada | `PlayingScreen.kt` | `QueueMenu` | 895-914 |
-| Quitar y vaciar, con «Deshacer» | `PlayingScreen.kt` | `QueueActions` | 766-783 |
-| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 823-826, 829-834, 849, 843-846 |
+| El panel: qué suena, agregadas y lo que sigue | `PlayingScreen.kt` | `QueuePanel` | 804-836 |
+| Título de cada grupo, con «Vaciar» | `PlayingScreen.kt` | `QueueHeading` | 839-853 |
+| Una canción: arrastrar, quitar y tocar | `PlayingScreen.kt` | `QueueLine` | 861-908 |
+| Menú al mantener presionada | `PlayingScreen.kt` | `QueueMenu` | 912-931 |
+| Quitar y vaciar, con «Deshacer» | `PlayingScreen.kt` | `QueueActions` | 783-800 |
+| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 866-869, 872-877, 892, 886-889 |
 
 ## Ruta de señal
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La página | `PlayingScreen.kt` | `SignalPathPage` | 923-964 |
-| Aviso del nivel | `PlayingScreen.kt` | `LevelBanner`, `changedStepsText` | 1076-1096, 967-970 |
-| Un paso y su marca | `PlayingScreen.kt` | `PathStep`, `StepState`, `stageState` | 999-1043, 976, 981-995 |
-| Cómo se agrupan las etapas en pasos | `PlayingScreen.kt` | `shownSteps`, `stepOf` | 516-528, 504-509 |
-| Qué etapas cambian el sonido | `PlayingScreen.kt` | `changedStages` | 534-553 |
-| Verde, ámbar o rojo | `PlayingScreen.kt` | `soundTone`, `toneColors` | 469-475, 1100-1104 |
-| Nombres y explicación de cada etapa | `PlayingScreen.kt` | `stepName`, `stageTitle`, `stageExplanation` | 1259-1269, 1272-1280, 1106-1113 |
-| «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1047-1069 |
-| Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1148-1159, 1165-1182 |
-| → lo que dice el motor de la canción que se oye | `Player.kt` | `Signal`, `Evidence` | 205-221, 200 |
-| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2206-2326, 113-132 |
+| La página | `PlayingScreen.kt` | `SignalPathPage` | 940-981 |
+| Aviso del nivel | `PlayingScreen.kt` | `LevelBanner`, `changedStepsText` | 1093-1113, 984-987 |
+| Un paso y su marca | `PlayingScreen.kt` | `PathStep`, `StepState`, `stageState` | 1016-1060, 993, 998-1012 |
+| Cómo se agrupan las etapas en pasos | `PlayingScreen.kt` | `shownSteps`, `stepOf` | 533-545, 521-526 |
+| Qué etapas cambian el sonido | `PlayingScreen.kt` | `changedStages` | 551-570 |
+| Verde, ámbar o rojo | `PlayingScreen.kt` | `soundTone`, `toneColors` | 486-492, 1117-1121 |
+| Nombres y explicación de cada etapa | `PlayingScreen.kt` | `stepName`, `stageTitle`, `stageExplanation` | 1276-1286, 1289-1297, 1123-1130 |
+| «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1064-1086 |
+| Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1165-1176, 1182-1199 |
+| → lo que dice el motor de la canción que se oye | `Player.kt` | `Signal`, `Evidence` | 208-224, 203 |
+| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2613-2733, 116-135 |
 
 ## Letras
 

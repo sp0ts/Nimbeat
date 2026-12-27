@@ -10,7 +10,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 |---|---|---|---|
 | Inicio de sesión | `DropboxConnector.kt` | `DropboxConnector.begin`, `DropboxConnector.complete` | 35-41, 46-71 |
 | Permisos y renovación del acceso | `DropboxAuth.kt` | `DropboxAuth` | 18-93 |
-| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 49-311 |
+| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 50-319 |
 | Listar y ver solo los cambios | `DropboxSource.kt` | `DropboxSource.list` | 35-69 |
 
 ## Servidores propios
@@ -18,7 +18,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Conectar, probar y actualizar | `Servers.kt` | `Servers.connect`, `Servers.test`, `Servers.sync` | 75-95, 68-72, 144-171 |
-| Lo que todo servidor debe saber hacer | `ServerModels.kt` | `ServerApi`, `ServerTrack` | 69-85, 14-54 |
+| Lo que todo servidor debe saber hacer | `ServerModels.kt` | `ServerApi`, `ServerTrack` | 72-88, 14-54 |
 | Navidrome y Subsonic | `SubsonicApi.kt` | `SubsonicApi` | 21-184 |
 | Jellyfin | `JellyfinApi.kt` | `JellyfinApi` | 23-155 |
 | Plex | `PlexApi.kt` | `PlexApi`, `PlexAuth` | 73-203, 28-70 |
@@ -53,7 +53,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 1. Su tipo, en `SourceKind` (`Entities.kt`).
 2. Su lector: `ServerApi` si el servidor da los datos de cada canción, `RemoteFs` si es una carpeta, o `LibrarySource` en otro caso.
-3. Su conexión y su lectura en `Library`: `connectServer` o `addNetworkFolder`, y `sourceOf`, `open` y `remove`.
+3. Su conexión y su lectura en `Library`: `connectServer` o `addNetworkFolder`, y `sourceOf`, `open` y `remove`. `open` devuelve null si la copia ya no está y lanza el motivo si falló: el reproductor decide con él si reintenta (D-342).
 4. Su color en `SourceColors.preferred`; su icono y su nombre en `kindIcon` y `sourceKindLine`.
 5. Su opción en `AddSourceSheet` y en `SERVER_KINDS` o `NET_KINDS`.
 
