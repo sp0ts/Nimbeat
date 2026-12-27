@@ -46,7 +46,7 @@ public:
     std::string statsJson() const;
 
     // Volumen del propio DAC por USB (Feature Unit, D-26). La señal no se toca.
-    bool hasVolume() const { return vol_.available; }
+    bool hasVolume() const { return !vols_.empty(); }
     std::string volumeJson() const;
     // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido. false: no la aceptó, o quedó más
     // fuerte que lo pedido (D-294).
@@ -55,11 +55,10 @@ public:
 private:
     struct VolumeControl {
         struct Range { int min, max, step; };   // en 1/256 dB, como por USB
-        bool available = false;
         uint8_t control = 0, unit = 0;
         std::vector<uint8_t> channels;   // 0 = maestro; si no hay, cada canal
         std::vector<Range> ranges;
-        double minDb = 0, maxDb = 0, resDb = 0, currentDb = 0;
+        double currentDb = 0;
         // Lo que contesta el DAC cuando se le pregunta en cuánto quedó
         bool answers = false;            // contestó al conectarlo; si no, no se le pregunta más
         bool tracks = false;             // alguna vez pasó a contestar lo que se le había pedido: su respuesta sigue al volumen
@@ -80,6 +79,7 @@ private:
         void distrust() { misleads = true; tracks = false; }
     };
     void probeVolume(const usb::AltSetting& a);
+    bool openVolume(const usb::FeatureUnit& fu, VolumeControl& v);
     std::vector<VolumeControl::Range> volumeRanges(const VolumeControl& v);
     int volumeControl(uint8_t type, uint8_t req, const VolumeControl& v, uint8_t channel, void* data, uint16_t len);
     int readVolume(VolumeControl& v);
@@ -184,8 +184,8 @@ private:
     uint32_t confirmedRate_ = 0;
     uint32_t rateBeforeAlt_ = 0;         // UAC2: lo que dijo el DAC antes de activar el alt setting
     bool rateSetAgain_ = false;          // el DAC cambió de frecuencia al activar el alt: se volvió a fijar
-    VolumeControl vol_;
-    int volFor_ = -1;                    // la terminal del alt para el que se buscó vol_
+    std::vector<VolumeControl> vols_;    // las unidades que hay que mandar para que baje todo lo que suena; casi siempre, una
+    int volFor_ = -1;                    // la terminal del alt para el que se buscó vols_
 };
 
 }  // namespace nimbeat

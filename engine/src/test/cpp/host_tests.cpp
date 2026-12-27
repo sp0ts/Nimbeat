@@ -29,6 +29,7 @@
 #include <map>
 #include <functional>
 #include <random>
+#include <set>
 #include "engine/Engine.h"
 #include "engine/Analyzer.h"
 #include "engine/Transcoder.h"
@@ -4717,6 +4718,45 @@ static void testPlaybackVolumeUnit() {
         expect("adaptador de manos libres, el micrófono sin volumen", {headsetMic, usbIn, play, headset, p.out(6, 0x0101, 1)}, 7, true);
         expect("adaptador con dos micrófonos", {micIn, p.in(3, 0x0201), usbIn, p.volume(5, 1), p.volume(9, 3), p.selector(20, 5, 9), p.out(6, 0x0101, 20), play, phones}, 7, true);
         expect("la reproducción llega sin pasar por ninguna", {usbIn, p.volume(7, 99), p.out(8, 0x0302, 2)}, 0);
+        // Dos salidas: tiene que bajar todo lo que suena, o no se dice que hay volumen en el DAC (D-294).
+        auto both = [&](const char* what, const std::vector<Bytes>& parts, std::set<int> units, std::set<int> deaf = {}) {
+            const Bytes d = p.device(parts, {2});
+            FakeVolumes dac;
+            dac.v2 = v2;
+            auto ctl = [&](uint8_t t, uint8_t r, uint16_t v, uint16_t i, void* b, uint16_t l) { return deaf.count(i >> 8) ? -1 : dac(t, r, v, i, b, l); };
+            UsbAudioOutput out(-1, d.data(), d.size(), ctl);
+            bool ok = out.hasVolume() == !units.empty() && out.setVolumeDb(-20) == !units.empty() && dac.sets.size() == units.size();
+            for (int u : units) ok &= dac.now[u << 8] == -20 * 256 && has(out.volumeJson(), std::to_string(u).c_str());
+            if (!ok) { fprintf(stderr, "%s, %s: %zu unidades con órdenes. %s\n", v2 ? "UAC2" : "UAC1", what, dac.sets.size(), out.volumeJson().c_str()); failures++; }
+            ++checked;
+        };
+        const auto speaker = p.out(9, 0x0301, 12), other = p.volume(12, 2);
+        both("parlante y audífonos, cada uno con su volumen", {usbIn, play, other, phones, speaker}, {7, 12});
+        both("los audífonos sin volumen", {usbIn, other, p.out(8, 0x0302, 2), speaker}, {});
+        both("la unidad de una no dice su rango", {usbIn, play, other, phones, speaker}, {}, {12});
+        both("una digital con su volumen", {usbIn, play, other, phones, p.out(9, 0x0605, 12)}, {7, 12});
+        both("una digital con un volumen que no contesta", {usbIn, play, other, phones, p.out(9, 0x0605, 12)}, {7}, {12});
+        for (const uint16_t type : {0x0602, 0x0605, 0x0606, 0x060A}) both("una digital sin volumen", {usbIn, play, phones, p.out(9, type, 2)}, {7});
+        for (const uint16_t type : {0x0301, 0x0302, 0x0402, 0x0601, 0x0603}) both("otra analógica sin volumen", {usbIn, play, phones, p.out(9, type, 2)}, {});
+        both("solo una salida digital", {usbIn, play, p.out(9, 0x0605, 7)}, {7});
+        both("tres salidas, dos con la misma unidad", {usbIn, play, other, phones, speaker, p.out(14, 0x0603, 12)}, {7, 12});
+        both("no se sabe si la otra suena", {usbIn, play, phones, p.out(9, 0x0301, 99)}, {});
+        both("roto, y la única unidad solo llega a una de las dos", {usbIn, p.volume(7, 99), phones, p.out(9, 0x0301, 98)}, {});
+        both("roto, y la única unidad llega a las dos", {usbIn, p.volume(7, 99), phones, p.out(9, 0x0301, 7)}, {7});
+        // Una de las dos no obedece: la orden falla aunque la otra sí, y la otra baja igual.
+        {
+            const Bytes d = p.device({usbIn, play, other, phones, speaker}, {2});
+            for (const int bad : {7, 12}) {
+                FakeVolumes dac;
+                dac.v2 = v2;
+                bool stuck = false;
+                auto ctl = [&](uint8_t t, uint8_t r, uint16_t v, uint16_t i, void* b, uint16_t l) { return stuck && i >> 8 == bad && t == 0x21 ? (int)l : dac(t, r, v, i, b, l); };
+                UsbAudioOutput out(-1, d.data(), d.size(), ctl);
+                CHECK(out.setVolumeDb(-20) && has(out.volumeJson(), "\"confirmed\":true"));
+                stuck = true;
+                CHECK(!out.setVolumeDb(-40) && dac.now[(7 + 12 - bad) << 8] == -40 * 256 && statNum(out.volumeJson(), "currentDb") == -20);
+            }
+        }
         // Dos entradas de reproducción (juego y chat), cada una con su volumen: manda el de la que suena.
         {
             const Bytes d = p.device({usbIn, p.in(3, 0x0101), p.volume(7, 2), p.volume(9, 3), p.mixer(10, 7, 9), p.out(8, 0x0302, 10)}, {3, 2});

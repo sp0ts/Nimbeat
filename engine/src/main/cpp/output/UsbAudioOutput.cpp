@@ -86,30 +86,42 @@ std::vector<UsbAudioOutput::VolumeControl::Range> UsbAudioOutput::volumeRanges(c
     return out;
 }
 
-// Busca el volumen de la reproducción: el de una Feature Unit por la que pasa ese alt setting. La del micrófono no sirve.
+// Busca el volumen de la reproducción: el de las Feature Units por las que pasa ese alt setting. La del micrófono no sirve. Un DAC
+// con dos salidas puede tener una para cada una: se mandan todas a la vez, o una sonaría a tope (D-294).
 void UsbAudioOutput::probeVolume(const usb::AltSetting& a) {
-    vol_ = {};
+    vols_.clear();
     volFor_ = terminalOf(a);
-    for (const auto& fu : usb::playbackVolumes(dev_, a)) {
-        VolumeControl v;
-        v.control = fu.control;
-        v.unit = fu.id;
-        if (fu.hasVolume(0, dev_.uac2)) v.channels.push_back(0);
-        else for (size_t c = 1; c < fu.controls.size(); ++c) if (fu.hasVolume(c, dev_.uac2)) v.channels.push_back((uint8_t)c);
-        v.ranges = volumeRanges(v);
-        if (v.ranges.empty() || v.ranges.back().max <= v.ranges.front().min) continue;
-        v.available = true;
-        v.minDb = v.ranges.front().min / (double)kDb;
-        v.maxDb = v.ranges.back().max / (double)kDb;
-        v.resDb = v.ranges.front().step / (double)kDb;
-        uint8_t cur[2] = {};
-        v.answers = volumeControl(kReqTypeClassIfIn, dev_.uac2 ? kUac2Cur : kGetCur, v, v.channels[0], cur, 2) == 2;
-        if (v.answers) v.currentDb = s16(cur) / (double)kDb;
-        v.each.assign(v.channels.size(), 0);
-        vol_ = std::move(v);
-        readVolume(vol_);
-        return;
+    std::vector<VolumeControl> found;
+    for (const auto& output : usb::playbackVolumes(dev_, a)) {
+        const auto ready = [&](const usb::FeatureUnit& fu) {
+            return std::any_of(found.begin(), found.end(), [&](const VolumeControl& v) { return v.control == fu.control && v.unit == fu.id; });
+        };
+        if (std::any_of(output.units.begin(), output.units.end(), ready)) continue;
+        const bool any = std::any_of(output.units.begin(), output.units.end(), [&](const usb::FeatureUnit& fu) {
+            VolumeControl v;
+            if (!openVolume(fu, v)) return false;
+            found.push_back(std::move(v));
+            return true;
+        });
+        if (!any && output.analog) return;
     }
+    vols_ = std::move(found);
+}
+
+// false: esa Feature Unit no dice un rango que sirva.
+bool UsbAudioOutput::openVolume(const usb::FeatureUnit& fu, VolumeControl& v) {
+    v.control = fu.control;
+    v.unit = fu.id;
+    if (fu.hasVolume(0, dev_.uac2)) v.channels.push_back(0);
+    else for (size_t c = 1; c < fu.controls.size(); ++c) if (fu.hasVolume(c, dev_.uac2)) v.channels.push_back((uint8_t)c);
+    v.ranges = volumeRanges(v);
+    if (v.ranges.empty() || v.ranges.back().max <= v.ranges.front().min) return false;
+    uint8_t cur[2] = {};
+    v.answers = volumeControl(kReqTypeClassIfIn, dev_.uac2 ? kUac2Cur : kGetCur, v, v.channels[0], cur, 2) == 2;
+    if (v.answers) v.currentDb = s16(cur) / (double)kDb;
+    v.each.assign(v.channels.size(), 0);
+    readVolume(v);
+    return true;
 }
 
 int UsbAudioOutput::VolumeControl::atMost(int want, int& step) const {
@@ -175,7 +187,11 @@ UsbAudioOutput::VolumeControl::Answer UsbAudioOutput::settledVolume(VolumeContro
     return a;
 }
 
-bool UsbAudioOutput::setVolumeDb(double db) { return vol_.available && setVolume(vol_, db); }
+bool UsbAudioOutput::setVolumeDb(double db) {
+    bool ok = !vols_.empty();
+    for (VolumeControl& v : vols_) ok &= setVolume(v, db);   // aunque una falle, las demás bajan
+    return ok;
+}
 
 bool UsbAudioOutput::setVolume(VolumeControl& v, double db) {
     // Nunca por encima de 0 dB. En 1/256 dB hacia abajo; el margen es el error de la cuenta en dB de la barra.
@@ -294,11 +310,28 @@ bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, in
 
 std::string UsbAudioOutput::volumeJson() const {
     Json j;
-    j.begin().boolean("available", vol_.available);
-    if (vol_.available)
-        j.num("unit", vol_.unit).num("channels", (int)vol_.channels.size()).boolean("master", vol_.channels[0] == 0)
-            .num("minDb", vol_.minDb).num("maxDb", vol_.maxDb).num("resDb", vol_.resDb).num("currentDb", vol_.currentDb)
-            .boolean("confirmed", vol_.confirmed);   // el DAC dijo que quedó en ese volumen, y se sabe que su respuesta lo sigue
+    j.begin().boolean("available", hasVolume());
+    if (hasVolume()) {
+        // Con varias unidades, el rango en que mandan todas y el volumen de la que quedó más fuerte.
+        const VolumeControl& first = vols_.front();
+        int min = INT32_MIN, max = INT32_MAX;
+        double current = -1000;
+        bool confirmed = true;
+        for (const VolumeControl& v : vols_) {
+            min = std::max(min, v.ranges.front().min);
+            max = std::min(max, v.ranges.back().max);
+            current = std::max(current, v.currentDb);
+            confirmed &= v.confirmed;
+        }
+        j.num("unit", first.unit).num("channels", (int)first.channels.size()).boolean("master", first.channels[0] == 0)
+            .num("minDb", min / (double)kDb).num("maxDb", max / (double)kDb).num("resDb", first.ranges.front().step / (double)kDb)
+            .num("currentDb", current).boolean("confirmed", confirmed);   // el DAC dijo que quedó en ese volumen, y se sabe que su respuesta lo sigue
+        if (vols_.size() > 1) {
+            j.beginArray("units");
+            for (const VolumeControl& v : vols_) j.itemNum(v.unit);
+            j.endArray();
+        }
+    }
     j.end();
     return j.text();
 }
