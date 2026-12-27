@@ -4993,6 +4993,7 @@ static void testUsbVolumeTrust() {
     // Contesta algo raro y obedece: queda justo en lo pedido, y si se descubrió que no se le puede creer, ya no se lo investiga.
     struct Odd { const char* what; std::function<int(int)> says; std::vector<double> asks; };
     for (const Odd& o : {Odd{"la mitad", [](int v) { return v / 2; }, {-2, -20, -2, -24}},
+                         Odd{"la mitad, y se le pide poco menos", [](int v) { return v / 2; }, {-2, -8, -3, -24}},
                          Odd{"corrido, y en 0 coincide", [](int v) { return std::min(0, v + 12 * 256); }, {-1, -20, -1, -30}},
                          Odd{"la orden anterior", [last = 0, before = 0](int v) mutable { if (v != last) { before = last; last = v; } return before; }, {-20, -21, -22, -40, -10, -50}},
                          Odd{"cambia una vez, justo a lo pedido, y nunca más", [n = 0](int) mutable { return ++n <= 2 ? 0 : -20 * 256; }, {-20, -5, -40, -50}},
