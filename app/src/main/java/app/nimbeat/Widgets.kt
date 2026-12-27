@@ -26,7 +26,7 @@ abstract class NowPlayingWidget(private val layout: Int) : AppWidgetProvider() {
         super.onReceive(context, intent)
         val player = (context.applicationContext as NimbeatApp).player
         when (intent.action) {
-            Widgets.PLAY -> if (player.current != null) player.togglePause()
+            Widgets.PLAY -> if (player.current != null) player.togglePause { "el widget" }
             Widgets.NEXT -> if (player.current != null) player.next()
             Widgets.PREV -> if (player.current != null) player.previous()
             else -> return

@@ -1530,6 +1530,9 @@
     <string name="pl_no_audio">No encontré archivos de audio ahí.</string>
     <string name="pl_plays_next">Sonará a continuación</string>
     <string name="pl_added_queue">Agregada a la cola</string>
+    <string name="pl_no_background">Android no dejó que la música siguiera con la app detrás, y quedó en pausa. Toca Reproducir para seguir.</string>
+    <string name="notification_stopped">La música quedó en pausa</string>
+    <string name="notification_stopped_text">Android no la dejó seguir con la app detrás. Toca para abrir Nimbeat.</string>
     <string name="pl_focus_denied">Android no deja reproducir ahora (¿hay una llamada en curso?).</string>
     <string name="pl_release_dac">Nimbeat usó el DAC en exclusivo: para que Android vuelva a usarlo, desconecta y vuelve a conectar el cable.</string>
     <string name="pl_fixed_volume">Volumen fijo: usa la perilla del DAC. Para bajarlo desde el teléfono, elige Volumen · Software.</string>

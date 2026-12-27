@@ -26,7 +26,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
@@ -107,6 +106,9 @@ class Player(private val context: Context) {
         val label: String get() = str(labelId)
         val hint: String get() = str(hintId)
     }
+
+    /** Quién dio una orden, para Diagnóstico (D-344). */
+    fun interface By { fun name(): String }
 
     /** Qué mueve la barra de volumen con la salida actual. */
     enum class VolumeControl { NONE, HARDWARE, SOFTWARE, FIXED, ANDROID, REMOTE }
@@ -336,6 +338,7 @@ class Player(private val context: Context) {
     private val am = context.getSystemService(AudioManager::class.java)
     private val mixer = AndroidMixer(am)
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private val halts = HaltLog(prefs)
     private var usbVolume: JSONObject? = null
     /** El DAC abierto deja mover su volumen por USB. */
     private val dacVolume get() = usbVolume?.optBoolean("available") == true
@@ -355,6 +358,7 @@ class Player(private val context: Context) {
         override fun refused() {
             if (stopping?.isActive == true) return   // ya se pidió Detener: no hay nada que avisar
             silenceNotice = str(R.string.pl_volume_refused).also { fail(it) }
+            halts.note("Pausa: el DAC no aceptó el volumen")
             resumeOnFocus = false
             setPausedState(true)
         }
@@ -417,6 +421,7 @@ class Player(private val context: Context) {
     private var lostKey: String? = null // se perdió durante una llamada: al terminar sigue sola, si esa salida está
     private var asking: Job? = null     // esperando que la persona conteste el permiso USB
     private var longPause: Job? = null
+    private var rest: Job? = null
     private var resumeOnFocus = false   // falta el foco por algo pasajero (llamada, navegador): al volver, sigue sola
     private var silenceNotice: String? = null   // el aviso de por qué no suena (volumen rechazado o foco negado)
     private var halted = false          // la última orden de la persona fue Pausa o Detener
@@ -465,9 +470,9 @@ class Player(private val context: Context) {
     private var remoteVolumeJob: Job? = null
     private val server = MediaServer()
     private val publisher by lazy { Publisher(context, server, ::openForRemote) { u -> directLink?.invoke(u) } }
-    @Suppress("DEPRECATION")
-    private val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
-        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nimbeat:red")?.apply { setReferenceCounted(false) }
+    private val wifi = WifiHold(context)
+    private var remoteActive by mutableStateOf(false)   // un equipo de la red está sonando
+    private var resting by mutableStateOf(false)        // en pausa hace rato: ya no hace falta la red
 
     init {
         output = runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO)
@@ -492,6 +497,7 @@ class Player(private val context: Context) {
         syncDsp()
         // Cada salida tiene su ecualizador: al cambiar dónde suena, se cargan los ajustes de esa salida.
         scope.launch { snapshotFlow { target?.id ?: localKey }.collect { syncDsp() } }
+        scope.launch { snapshotFlow { needsWifi() }.collect { wifi.want(it) } }
     }
 
     // ---------------------------------------------------------------- perfiles por dispositivo (4a)
@@ -1032,7 +1038,7 @@ class Player(private val context: Context) {
         if (positionSeconds() > 3.0 || prev == null) seek(0.0) else playIndex(prev)
     }
 
-    fun togglePause() { if (playing && !paused) pause() else play() }
+    fun togglePause(by: By = APP) { if (playing && !paused) pause(by) else play() }
 
     /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
     fun play() {
@@ -1064,6 +1070,8 @@ class Player(private val context: Context) {
         if (tooLoud()) return askLoud()
         gate.agree()
         if (paused || !gate.held || !playing || target != null) return
+        awaitForeground()
+        if (paused || !gate.held || !playing || target != null) return
         if (gate.release()) {
             resumeOnFocus = false
             clearSilenceNotice()
@@ -1071,14 +1079,43 @@ class Player(private val context: Context) {
         setPausedState(paused)
     }
 
+    /**
+     * El servicio de la sesión, si existe: dice si está en primer plano. Lo pone [app.nimbeat.playback.PlaybackService].
+     */
+    var foreground: (() -> Boolean)? = null
+
+    /**
+     * Desde Android 17, sin pantalla a la vista ni un servicio en primer plano, el foco se niega y la salida va callada
+     * (https://developer.android.com/about/versions/17/changes/bg-audio). Tras un rato en pausa Media3 suelta el primer plano: ya se ve
+     * reproduciendo, así que lo está pidiendo de nuevo, y se espera antes del foco (D-344).
+     */
+    private suspend fun awaitForeground() {
+        val active = foreground ?: return
+        if (active()) return
+        withTimeoutOrNull(FOREGROUND_WAIT_MS) { while (!active() && !paused && playing) delay(20) }
+            ?: add("Segundo plano", "Android no puso el servicio en primer plano en ${FOREGROUND_WAIT_MS / 1000} s; se intenta igual")
+    }
+
+    /** No puede seguir sonando sin un servicio en primer plano (D-344): Android la callaría o la congelaría a mitad de canción. */
+    fun leftWithoutForeground(why: String) {
+        add("Segundo plano", why)
+        if (target != null || !isActive()) return halts.note("$why (no sonaba)")
+        pause { why }
+        silenceNotice = str(R.string.pl_no_background).also { message = it }
+    }
+
+    /** Anota algo que pasó con el servicio, para Diagnóstico. */
+    fun noteService(what: String) { add("Segundo plano", what); halts.note(what) }
+
     private fun clearSilenceNotice() {
         if (message != null && message == silenceNotice) message = null
         silenceNotice = null
         loudAsk = null
     }
 
-    fun pause() {
-        if (target != null) return remotePause()
+    fun pause(by: By = APP) {
+        if (target != null) return remotePause(by)
+        if (playing && !paused || busy || starting > 0) halts.note("Pausa: ${by.name()}")
         halted = true
         resumeOnFocus = false
         if (playing && !paused) setPausedState(true)
@@ -1101,6 +1138,9 @@ class Player(private val context: Context) {
         gate.pause(p)
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
+        rest?.cancel()
+        resting = false
+        if (p && playing) rest = scope.launch { delay(REST_MS); resting = true }
         val wait = longPauseMinutes * 60_000L
         longPause = if (p && playing && wait > 0) scope.launch {
             delay(wait)
@@ -1114,6 +1154,7 @@ class Player(private val context: Context) {
         stopLocked()
         parkAt(index, at)
         parked = false
+        halts.note("Salida cerrada: $longPauseMinutes min en pausa")
         add("Pausa larga", "La salida se cerró tras $longPauseMinutes min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
     }
 
@@ -1160,7 +1201,8 @@ class Player(private val context: Context) {
         }
     }
 
-    fun stop() {
+    fun stop(by: By = APP) {
+        if (isActive() || playing || suspended) halts.note("Detener: ${by.name()}")
         if (target == null) {   // calla en el acto: la operación en curso puede estar esperando al DAC
             halted = true
             resumeOnFocus = false
@@ -1250,6 +1292,7 @@ class Player(private val context: Context) {
         if (!again) message = notice
         val (i, at) = heardNow()
         add("Salida perdida", "$what · en ${time(at)}")
+        halts.note("Salida perdida: $what" + (if (again) "; se intenta reabrir" else if (paused) "; ya estaba en pausa" else ""))
         busy = again
         openingAt = at
         stopLocked()
@@ -1302,6 +1345,7 @@ class Player(private val context: Context) {
             silenceNotice = str(R.string.pl_focus_denied).also { message = it }
             resumeOnFocus = resumeAfterInterruption   // si es una llamada, al colgar vuelve el foco
             add("Foco de audio", "Denegado")
+            halts.note("Pausa: Android negó el foco de audio")
         }
         return hasFocus
     }
@@ -1317,7 +1361,7 @@ class Player(private val context: Context) {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> if (target == null) {
                 hasFocus = false
-                if (playing && !paused && pauseOnOtherApp) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                if (playing && !paused && pauseOnOtherApp) { pause { "otra app empezó a reproducir (foco de audio)" }; add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
                 else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
                 resumeOnFocus = false
             }
@@ -1328,6 +1372,7 @@ class Player(private val context: Context) {
                     saveSession()
                     resumeOnFocus = resumeAfterInterruption
                     add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+                    halts.note("Pausa pasajera: llamada, navegador o asistente (foco de audio)")
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
@@ -1445,7 +1490,7 @@ class Player(private val context: Context) {
         // En Automático solo pasa con DSD sin convertir (D-26): lo que lo baja es Software.
         loudAsk = if (volumeMode == VolumeMode.DAC && source?.dsd != true) VolumeMode.AUTO else VolumeMode.SOFTWARE
         silenceNotice = str(if (volumeMode == VolumeMode.DAC) R.string.pl_loud_dac else R.string.pl_loud_dsd).also {
-            if (message != it) add("En pausa por el volumen", it)
+            if (message != it) { add("En pausa por el volumen", it); halts.note("Pausa: sonaría al máximo del DAC") }
             message = it
         }
     }
@@ -1657,6 +1702,7 @@ class Player(private val context: Context) {
     }
 
     private fun notStarted(i: Int, at: Double) {
+        halts.note("Quedó en pausa: " + (notOpened?.let { "la canción no se abrió (${it.why})" } ?: "no se abrió la salida${message?.let { " ($it)" }.orEmpty()}"))
         closed()
         lastWire = null; lastUsb = null; lastAaudio = null; lastMix = null
         signal = null
@@ -2100,6 +2146,7 @@ class Player(private val context: Context) {
 
     private suspend fun endOfQueue() {
         add("Fin de la cola", liveSummary())
+        halts.note("Fin de la cola")
         closed()
         ended = true
         abandonFocus()
@@ -2845,6 +2892,7 @@ class Player(private val context: Context) {
             val st = try { r.status() } catch (e: Exception) {
                 if (++errors >= 6) {
                     fail(str(R.string.pl_remote_lost, r.device.name))
+                    halts.note("Se perdió la conexión con el equipo de la red")
                     ops.withLock {
                         remoteHalt(stop = false)
                         if (index in queue.indices) { suspended = true; parked = true }   // se reanuda en el mismo punto
@@ -2941,8 +2989,9 @@ class Player(private val context: Context) {
         }
     }
 
-    private fun remotePause() {
+    private fun remotePause(by: By) {
         val r = renderer ?: return
+        if (playing && !paused) halts.note("Pausa en el equipo de la red: ${by.name()}")
         if (!playing || paused) return
         paused = true
         remoteCommandAt = System.currentTimeMillis()
@@ -2986,9 +3035,18 @@ class Player(private val context: Context) {
 
     @android.annotation.SuppressLint("WakelockTimeout")
     private fun holdLocks(on: Boolean) {
-        if (on) { if (!wakeLock.isHeld) wakeLock.acquire(); if (wifiLock?.isHeld == false) wifiLock.acquire() }
-        else { if (wakeLock.isHeld) wakeLock.release(); if (wifiLock?.isHeld == true) wifiLock.release() }
+        if (on) { if (!wakeLock.isHeld) wakeLock.acquire() } else if (wakeLock.isHeld) wakeLock.release()
+        remoteActive = on
     }
+
+    /**
+     * Hace falta el Wi-Fi (D-344): un equipo de la red suena, o la canción de ahora o la que sigue vienen de la nube o de un servidor.
+     * No para archivos del teléfono ni con la música en pausa hace rato, detenida o esperando que la persona la retome.
+     */
+    private fun needsWifi(): Boolean = if (target != null) remoteActive else
+        (playing || busy) && !resting && (fromNetwork(index) || fromNetwork(nextOf(index)))
+
+    private fun fromNetwork(i: Int): Boolean = queue.getOrNull(i)?.let { !isLocal(it.uri) && it.info?.copy?.offline != true } ?: false
 
     private fun sourceOf(s: app.nimbeat.remote.Formats.Source) = Source(
         codec = s.codec, dsd = s.dsd, sampleRate = s.sampleRate, channels = 2, bits = s.bits, seconds = s.seconds,
@@ -3221,7 +3279,7 @@ class Player(private val context: Context) {
             comeback.becameNoisy()
             // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
             if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
-                pause()
+                pause { "se desconectaron los audífonos o el Bluetooth" }
                 add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
             }
         }
@@ -3310,6 +3368,7 @@ class Player(private val context: Context) {
             p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
         }
         live?.let { appendLine("En vivo: ${liveSummary()}") }
+        halts.lines().takeIf { it.isNotEmpty() }?.let { appendLine("\n== Por qué se detuvo la música ==\n" + it.joinToString("\n")) }
         appendLine()
         append(log.joinToString("\n\n"))
     }
@@ -3333,6 +3392,11 @@ class Player(private val context: Context) {
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
         const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
+        private val APP = By { "la app" }
+        /** Lo que se espera a que el servicio llegue al primer plano. Android da un servicio en mucho menos. */
+        const val FOREGROUND_WAIT_MS = 2_000L
+        /** En pausa este rato, el Wi-Fi ya no se retiene, aunque la salida siga abierta. */
+        const val REST_MS = 300_000L
         /** Lo que se espera la respuesta al permiso USB. Si llega después, el permiso queda dado para la próxima vez. */
         const val PERMISSION_WAIT_MS = 60_000L
         val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca

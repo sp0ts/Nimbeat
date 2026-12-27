@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * los botones mueven el volumen del equipo.
  */
 @OptIn(UnstableApi::class)
-class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLooper()) {
+class SessionPlayer(private val p: Player, private val by: Player.By = Player.By { "la sesión multimedia" }) : SimpleBasePlayer(Looper.getMainLooper()) {
     private val scope = MainScope()
 
     /** Lo que cambia la sesión. La posición no está: se lee al momento con [Player.positionSeconds]. */
@@ -108,7 +108,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
         // Tras elegir algo en el auto, Media3 manda "reproducir" enseguida: la cola nueva ya empieza sola y un "reproducir"
         // adelantado reabriría la pista anterior.
         if (playWhenReady && android.os.SystemClock.elapsedRealtime() < holdPlayUntil) return done
-        if (playWhenReady) p.play() else p.pause()
+        if (playWhenReady) p.play() else p.pause(by)
         return done
     }
 
@@ -122,7 +122,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
     override fun handlePrepare(): ListenableFuture<*> = done
 
     override fun handleStop(): ListenableFuture<*> {
-        p.stop()
+        p.stop(by)
         return done
     }
 

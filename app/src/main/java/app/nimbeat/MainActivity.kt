@@ -123,8 +123,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * El informe del reproductor, el registro de Tidal si hay cuenta (sin datos de la cuenta ni claves, D-132) y el último
-     * cierre inesperado de la app, si lo hubo.
+     * El informe del reproductor, el registro de Tidal si hay cuenta (sin datos de la cuenta ni claves, D-132), por qué Android cerró
+     * la app las últimas veces (D-344) y el último cierre inesperado, si lo hubo.
      */
     private fun report(): String {
         val app = application as NimbeatApp
@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         return player.report() +
             (if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")) +
             app.directProbe.report() +
+            (ExitReasons.last(app).takeIf { it.isNotEmpty() }?.let { "\n\n== Últimos cierres de la app, según Android ==\n" + it.joinToString("\n") } ?: "") +
             (app.lastCrash()?.let { "\n\n== Último cierre inesperado ==\n$it" } ?: "")
     }
 

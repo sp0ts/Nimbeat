@@ -116,7 +116,7 @@ class PlayerStartTest {
             wait = null; connection = 0; dac = null; opened = null; gapless = true; usbEnded = false; next = -1; track = 0
             preparing = null; relinking = null; advancing = null; dsd = false; engine = ""; usb = "{}"; wire = ""; refusal = null; source = null; android = ""; onSound = {}; focus = false
             processed = false; toPcm = false; muted = false; loudness.clear(); ownDb = 0.0; position = 1.0; duration = 200.0; broken = { null }; asked.clear()
-            laps = 0; usbExtra = ""; permission = null; stopping = null; androidOpened = "{}"; usbFails = null
+            focusRule = { true }; laps = 0; usbExtra = ""; permission = null; stopping = null; androidOpened = "{}"; usbFails = null
         }
 
         /** La canción terminó: el motor sigue con la siguiente si cabe en la salida; si no, la salida acaba ahí. */
@@ -134,6 +134,8 @@ class PlayerStartTest {
             loudness += what to level
             if (sounding && !before) Sound(out!!, gain, db, focus).let { sounds += it; onSound(it) }
         }
+        /** Si Android deja pedir el foco ahora (desde Android 17, solo con pantalla o un servicio en primer plano). */
+        @Volatile var focusRule: () -> Boolean = { true }
         /** Nimbeat tiene el foco: lo pidió, Android se lo dio y no se lo quitó. */
         @Volatile var focus = false
         /** Órdenes de volumen que llegaron al DAC. */
@@ -143,7 +145,7 @@ class PlayerStartTest {
     @Implements(AudioManager::class)
     class FakeAudio : ShadowAudioManager() {
         @Implementation override fun requestAudioFocus(audioFocusRequest: android.media.AudioFocusRequest): Int =
-            super.requestAudioFocus(audioFocusRequest).also { if (it == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) Bench.focus = true }
+            (if (Bench.focusRule()) super.requestAudioFocus(audioFocusRequest) else AudioManager.AUDIOFOCUS_REQUEST_FAILED).also { if (it == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) Bench.focus = true }
         @Implementation override fun abandonAudioFocusRequest(audioFocusRequest: android.media.AudioFocusRequest): Int =
             super.abandonAudioFocusRequest(audioFocusRequest).also { Bench.focus = false }
     }

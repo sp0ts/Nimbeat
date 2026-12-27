@@ -21,6 +21,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import androidx.media3.session.legacy.MediaSessionCompat
 import app.nimbeat.NimbeatApp
+import app.nimbeat.R
 import app.nimbeat.library.Playable
 import app.nimbeat.player.Player
 import app.nimbeat.player.PlayerStartTest
@@ -202,6 +203,92 @@ class PlaybackServiceTest {
             }
             assertEquals("solo la actual lleva imagen", listOf(i), covered())
         }
+    }
+
+    private val focusDenied get() = context.getString(R.string.pl_focus_denied)
+
+    /**
+     * D-344: tras más de 10 minutos en pausa el servicio ya no está en primer plano y Android 17 niega el foco. Reproducir desde la
+     * notificación tiene que esperar el primer plano, con la salida abierta o ya cerrada por la pausa larga.
+     */
+    @Test fun trasUnaPausaLargaElPrimerPlanoVaAntesQueElFoco() = listOf(0, 5).forEach { minutes ->
+        app.player.setLongPause(minutes)
+        play()
+        PlayerStartTest.Bench.focusRule = { foreground }
+        controller.pause()
+        until("en pausa") { app.player.paused || app.player.suspended }
+        // Otra app se queda con el sonido, así que hay que volver a pedirlo.
+        val request: android.media.AudioFocusRequest = ReflectionHelpers.getField(app.player, "focusRequest")
+        ReflectionHelpers.callInstanceMethod<AudioManager.OnAudioFocusChangeListener>(request, "getOnAudioFocusChangeListener").onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        shadowOf(Looper.getMainLooper()).idleFor(11, TimeUnit.MINUTES)
+        until("sin primer plano") { !foreground }
+        assertEquals(minutes > 0, app.player.suspended)
+        val before = PlayerStartTest.Bench.sounds.size
+        var early = false
+        PlayerStartTest.Bench.onSound = { early = early || !foreground }
+        controller.play()
+        until("suena") { PlayerStartTest.Bench.sounding && app.player.playing && !app.player.paused }
+        assertFalse("sonó antes del primer plano", early)
+        assertTrue(foreground)
+        assertEquals(before + 1, PlayerStartTest.Bench.sounds.size)
+        assertTrue(app.player.message != focusDenied)
+        controller.stop()
+        until("detenido") { !app.player.playing }
+        PlayerStartTest.Bench.focusRule = { true }
+        PlayerStartTest.Bench.onSound = {}
+    }
+
+    /** Android niega el primer plano: no queda sonando sin él, y un aviso lleva a la app. */
+    @Test fun siAndroidNiegaElPrimerPlanoQuedaEnPausaYLoDice() {
+        shadowOf(service.get()).setThrowInStartForeground(android.app.ForegroundServiceStartNotAllowedException("no"))
+        app.player.setQueue(listOf(Player.Track(Uri.fromFile(File.createTempFile("pista", ".flac").apply { deleteOnExit() }), "Canción", "")))
+        until("en pausa con aviso") { app.player.message == context.getString(R.string.pl_no_background) && !app.player.isActive() }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS); Thread.sleep(2) }
+        assertFalse(PlayerStartTest.Bench.sounding)
+        assertTrue(notifications.allNotifications.any { it.title() == context.getString(R.string.notification_stopped) })
+        assertTrue(app.player.report().contains("Pausa: Android no dejó pasar a primer plano"))
+        // Con la app a la vista, Android sí deja: Reproducir sigue.
+        shadowOf(service.get()).setThrowInStartForeground(null)
+        app.player.play()
+        until("suena") { PlayerStartTest.Bench.sounding && foreground }
+    }
+
+    /** El servicio se cierra con música sonando: se levanta otro y la música sigue; si no vuelve, queda en pausa. */
+    @Test fun unServicioCerradoConMusicaSeVuelveALevantar() {
+        play()
+        controller.release()
+        service.destroy()
+        assertTrue("sigue sonando mientras vuelve", app.player.isActive())
+        service = Robolectric.buildService(PlaybackService::class.java).create()   // lo que hace Android al conectarse
+        val name = ComponentName(context, PlaybackService::class.java)
+        shadowOf(context).setComponentNameAndServiceForBindService(name, service.get().onBind(Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(name)))
+        until("en primer plano otra vez") { foreground }
+        shadowOf(Looper.getMainLooper()).idleFor(15, TimeUnit.SECONDS)
+        assertTrue(app.player.isActive() && PlayerStartTest.Bench.sounding)
+        assertTrue(app.player.report().contains("El servicio se cerró con música sonando"))
+        // Enseguida otra vez: no se insiste, y no queda sonando sin servicio.
+        service.destroy()
+        assertFalse("en pausa en el acto", app.player.isActive())
+        assertEquals(context.getString(R.string.pl_no_background), app.player.message)
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+    }
+
+    @Test fun unServicioQueNoVuelveDejaLaMusicaEnPausa() {
+        play()
+        controller.release()
+        service.destroy()
+        shadowOf(context).setComponentNameAndServiceForBindService(ComponentName(context, PlaybackService::class.java), null)
+        until("en pausa") { !app.player.isActive() }
+        assertEquals(context.getString(R.string.pl_no_background), app.player.message)
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+    }
+
+    /** Diagnóstico dice quién la pausó. */
+    @Test fun elInformeDiceQuienPauso() {
+        play()
+        controller.pause()
+        until("en pausa") { app.player.paused }
+        assertTrue(app.player.report(), app.player.report().contains("Pausa: la notificación"))
     }
 
     @Test fun meGustaSoloParaLosControladoresDeConfianza() {

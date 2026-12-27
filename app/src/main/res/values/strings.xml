@@ -1530,6 +1530,9 @@
     <string name="pl_no_audio">No audio files found there.</string>
     <string name="pl_plays_next">Plays next</string>
     <string name="pl_added_queue">Added to Up next</string>
+    <string name="pl_no_background">Android wouldn\'t let the music continue in the background, so it\'s paused. Tap Play to continue.</string>
+    <string name="notification_stopped">The music is paused</string>
+    <string name="notification_stopped_text">Android wouldn\'t let it continue in the background. Tap to open Nimbeat.</string>
     <string name="pl_focus_denied">Android won\'t let it play right now (is there a call going on?).</string>
     <string name="pl_release_dac">Nimbeat used the DAC in exclusive mode: for Android to use it again, unplug and replug the cable.</string>
     <string name="pl_fixed_volume">Fixed volume: use the DAC\'s knob. To lower it from the phone, choose Volume · Software.</string>
