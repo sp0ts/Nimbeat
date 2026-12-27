@@ -11,7 +11,7 @@ import android.os.Looper
 
 /**
  * El Wi-Fi despierto mientras la música llega o sale por él (D-344): un equipo de la red, o canciones de la nube o de un servidor que
- * suenan en el teléfono. Sin una red Wi-Fi no se retiene nada; si vuelve, se retoma. Todo se llama desde el hilo principal.
+ * suenan en el teléfono. Desde Android 14 el sistema solo lo respeta con la app delante y la pantalla encendida. Sin una red Wi-Fi no se retiene nada; si vuelve, se retoma. Todo se llama desde el hilo principal.
  */
 internal class WifiHold(private val context: Context) {
     @Suppress("DEPRECATION")
