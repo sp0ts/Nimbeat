@@ -439,23 +439,24 @@ class PlayerResumeTest : PlayerRig() {
         player.cycleRepeat()
         var play = true
         var asked = true     // después de perder el DAC, la persona pidió música
+        var forDac = true    // la música que suena o se está abriendo se pidió con el DAC como salida (la que se ve)
         Bench.onSound = { s ->
             val top = if (s.out == "usb") Player.gainOf(player.exclusiveVolume) else 1.0
-            val level = s.gain * (if (s.out == "usb") Math.pow(10.0, (s.db ?: 0.0) / 20) else 1.0)
+            val level = if (Bench.muted) 0.0 else s.gain * (if (s.out == "usb") Math.pow(10.0, (s.db ?: 0.0) / 20) else 1.0)
             if (level > top * 1.001 || !s.focus || !play || s.out != "usb" && !asked) bad += "$s play=$play asked=$asked tras $done"
         }
         repeat(35) { n ->
             when (r.nextInt(14)) {
-                0 -> if (Bench.dac != null) { done += "cable"; asked = false; val d = Bench.dac!!; Bench.dac = null; if (r.nextBoolean()) usbDies(); if (r.nextInt(4) > 0) tellDetached(d) else { usbDies(); } }
+                0 -> if (Bench.dac != null) { done += "cable"; if (forDac) asked = false; val d = Bench.dac!!; Bench.dac = null; if (r.nextBoolean()) usbDies(); if (r.nextInt(4) > 0) tellDetached(d) else { usbDies(); } }
                 1, 2 -> if (Bench.dac == null) { done += "DAC puesto"; Bench.usbExtra = ""; plugDac("/dev/bus/usb/001/1$n") }
                 3 -> { done += "error USB"; usbDies("espera", 110, "Connection timed out") }
                 4 -> { done += "sin error"; Bench.usbExtra = ""; Bench.android = "" }
                 5 -> { done += "muere Android"; androidDies(r.nextBoolean()) }
                 6 -> { done += "ruidoso"; becomingNoisy() }
                 7 -> { done += "pausa"; play = false; player.pause() }
-                8, 9 -> { done += "reproducir"; play = true; asked = true; player.play() }
+                8, 9 -> { done += "reproducir"; play = true; asked = true; val new = !player.isActive() && !player.playing; player.play(); if (new) forDac = player.localKey.startsWith("usb:") }
                 10 -> { done += "detener"; play = false; player.stop() }
-                11 -> { done += "canción"; play = true; asked = true; player.playIndex(r.nextInt(3)) }
+                11 -> { done += "canción"; play = true; asked = true; player.playIndex(r.nextInt(3)); forDac = player.localKey.startsWith("usb:") }
                 12 -> { done += "DAC lento"; Bench.wait = Bench.wait?.let { it.countDown(); null } ?: java.util.concurrent.CountDownLatch(1) }
                 13 -> { val v = r.nextInt(31) / 30f; done += "barra $v"; player.setVolume(v) }
             }
