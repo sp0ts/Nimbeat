@@ -416,6 +416,11 @@ class Player(private val context: Context) {
     private var outputId = 0            // sube con cada salida que se abre: un aviso de una anterior ya no vale
     private var soundKey = ""           // la salida del teléfono donde suena la abierta
     private val comeback = Comeback(android.os.SystemClock::elapsedRealtime)
+    /**
+     * La salida del teléfono para la que se pidió la música que se está abriendo (null: el altavoz, o no importa). Si se va antes de
+     * abrirse, la canción queda en pausa: no se sigue en otra (D-343).
+     */
+    private var bound: String? = null
     /** Reabriendo sola una salida que se murió: tiene que ser la misma, o no suena (D-343). */
     private var expected: String? = null
     private var lostKey: String? = null // se perdió durante una llamada: al terminar sigue sola, si esa salida está
@@ -611,6 +616,7 @@ class Player(private val context: Context) {
                 if (o.kind != LocalKind.USB && dacName != null) releaseDac("cambio a ${nameOf(o)}")
                 localChoice = key
                 syncDevice()
+                bind(key)
                 warning = null
                 add("Salida", nameOf(o))
                 if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
@@ -951,8 +957,22 @@ class Player(private val context: Context) {
      */
     private fun startInTurn(start: suspend () -> Unit) {
         halted = false
+        if (!playing && !busy && starting == 0) syncDevice()   // para la salida que hay ahora
+        val key = localKey
         starting++
-        scope.launch { try { ops.withLock { start() } } finally { starting-- } }
+        scope.launch { try { ops.withLock { bind(key); start() } } finally { starting-- } }
+    }
+
+    private fun bind(key: String) { bound = key.takeIf { it != SPEAKER } }
+
+    /** La salida para la que se pidió la música ya no está: avisa, y no se abre otra. */
+    private fun boundGone(): Boolean {
+        val key = bound ?: return false
+        refreshLocal()
+        if (localOutputs.any { it.key == key && it.connected }) return false
+        notOpened = null
+        fail(str(if (key.startsWith("usb:")) R.string.pl_dac_disconnected else R.string.pl_android_out_gone))
+        return true
     }
 
     /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
@@ -1189,6 +1209,7 @@ class Player(private val context: Context) {
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         onSeekForTest?.let { it(seconds); return }
         if (stopping?.isActive == true || !playing && !busy && starting == 0) halted = false   // detenida: moverla la vuelve a empezar
+        val key = localKey
         scope.launch {
             ops.withLock {
                 if (!playing && suspended) { resumeAt = seconds.coerceAtLeast(0.0); return@withLock }   // no se pudo abrir mientras tanto
@@ -1197,6 +1218,7 @@ class Player(private val context: Context) {
                     nextQueuedFor = -1
                     return@withLock
                 }
+                bind(key)
                 fullStart(i, seconds)
             }
         }
@@ -1304,6 +1326,7 @@ class Player(private val context: Context) {
             delay(Comeback.SETTLE_MS)
             if (!halted && starting == 0 && comeback.mayTry() && sameOutput(key, exclusive)) {
                 comeback.tried()
+                bind(key)
                 expected = key
                 val back = try { openSong(i, resumeAt) } finally { expected = null }   // el punto pudo moverse mientras tanto
                 if (back == Opening.STARTED) { add("Salida reabierta", "En el mismo punto, ${time(openingAt)}"); return }
@@ -1399,6 +1422,7 @@ class Player(private val context: Context) {
                 val at = live?.position ?: 0.0
                 busy = wasPlaying
                 openingAt = at
+                bind(soundKey)
                 stopLocked()
                 // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
                 val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
@@ -1453,6 +1477,7 @@ class Player(private val context: Context) {
                     val at = live?.position ?: 0.0
                     busy = true
                     openingAt = at
+                    bind(soundKey)
                     stopLocked()
                     fullStart(index, at)
                 }
@@ -1726,6 +1751,7 @@ class Player(private val context: Context) {
             jumpTarget = -1
             suspended = false
             ended = false
+            if (boundGone()) { quiet(); return Opening.NO_OUTPUT }
             val t = queue[i]
             val opened = openWithFallback(i) { engine.openFile(it, i) }
             val info = opened.json
@@ -1763,6 +1789,7 @@ class Player(private val context: Context) {
         nextTry.clear()
         gaplessNext = null
         btPlaying = null
+        if (boundGone()) return false   // se fue mientras se abría el archivo
         val ok = if (!deviceKey.startsWith("usb:")) startPhone(src)
         else when (output) {
             Output.AUTO -> startAuto(src)
@@ -2018,6 +2045,7 @@ class Player(private val context: Context) {
             fail(str(R.string.pl_android_out_failed, r.getString("error")))
             return false
         }
+        if (boundGone()) { quiet(); return false }   // o mientras se abría la salida: todavía callada
         if (expected?.let { !openedOn(it, r.optInt("deviceId")) } == true) {   // todavía callada
             quiet()
             add("Salida de Android", "Al reabrir, Android eligió otra (dispositivo ${r.optInt("deviceId")}): no suena ahí")
@@ -2121,6 +2149,7 @@ class Player(private val context: Context) {
         poll = null
         val n = nextOf(index)
         if (n !in queue.indices) return@swapping endOfQueue()
+        bind(soundKey)
         // El motor de ahora, no el de cuando terminó: pudo recibir la siguiente mientras tanto.
         val e = withContext(Dispatchers.IO) { JSONObject(engine.stats()) }.getJSONObject("engine")
         playing = false
@@ -2756,6 +2785,8 @@ class Player(private val context: Context) {
                 halted = !wasPlaying   // desde aquí cuenta lo que se pida mientras conecta
                 if (dev == null) {
                     add("Salida", "Vuelve a este teléfono")
+                    syncDevice()
+                    bind(localKey)
                     if (had && wasPlaying) fullStart(i, at)
                     return@swapping
                 }
@@ -3272,6 +3303,7 @@ class Player(private val context: Context) {
                 add(why, "Se reabre la salida en el mismo punto")
                 busy = true
                 openingAt = at
+                bind(soundKey)
                 stopLocked()
                 fullStart(index, at)
             }

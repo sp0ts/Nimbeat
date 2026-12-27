@@ -345,6 +345,83 @@ class PlayerResumeTest : PlayerRig() {
         closePlayer()
     }
 
+    // ------------------------------------------------------------ se pierde antes de abrirse
+
+    /**
+     * La salida se va mientras la canción todavía se abre, o la orden espera su turno: se pidió para el DAC (o los audífonos), y no
+     * suena en el altavoz. Lo encontró el ensayo al azar.
+     */
+    @Test fun losingTheOutputWhileASongOpensDoesNotUseAnother() {
+        val latch = { java.util.concurrent.CountDownLatch(1) }
+        val ways = listOf<Pair<String, () -> Pair<java.util.concurrent.CountDownLatch, Int>>>(
+            "la elegida espera su turno" to {
+                val hold = latch().also { Bench.relinking = it }
+                player.cycleRepeat(); settle()
+                player.playIndex(2); unplugDac()
+                hold to 2
+            },
+            "se está abriendo" to {
+                val hold = latch().also { Bench.preparing = it }
+                Bench.gapless = false
+                player.playIndex(2)
+                until("abriendo") { player.busy && player.index == 2 }
+                unplugDac()
+                hold to 2
+            },
+            "entre dos canciones de otro formato" to {
+                Bench.gapless = false
+                until("entregada") { Bench.next == 1 }
+                val hold = latch().also { Bench.advancing = it }
+                Bench.finishTrack()
+                until("cambiando") { player.busy }
+                unplugDac()
+                hold to 1
+            },
+            "un ajuste que reabre la salida" to {
+                val hold = latch().also { Bench.stopping = it }
+                player.selectOutput(Player.Output.AUTO)
+                until("cerrando") { player.busy }
+                unplugDac()
+                hold to 0
+            },
+        )
+        for ((what, lose) in ways) {
+            Bench.reset(); focusAnswer(true)
+            outputs(speaker, headphones)
+            dac()
+            val (hold, song) = lose()
+            settle()
+            hold.countDown()
+            until("$what: en pausa") { player.suspended && !player.busy }
+            drained(); live(2000)
+            assertFalse("$what: suena por ${Bench.out}", Bench.sounding || player.isActive())
+            assertTrue("$what: ${Bench.sounds}", Bench.sounds.none { it.out == "android" })
+            assertEquals(what, song, player.index)
+            assertEquals(what, text(R.string.pl_dac_disconnected), player.message)
+            // Pedirla otra vez sin el DAC sí es pedirla en el teléfono.
+            Bench.preparing = null; Bench.advancing = null; Bench.stopping = null; Bench.relinking = null
+            player.play()
+            until("$what: en el teléfono") { Bench.sounding && Bench.out == "android" }
+            assertEquals(what, song, player.index)
+            closePlayer()
+        }
+    }
+
+    /** Lo mismo con los audífonos: Android los quita mientras abre la salida. */
+    @Test fun losingTheHeadphonesWhileASongOpensDoesNotUseTheSpeaker() {
+        outputs(speaker, headphones)
+        val hold = java.util.concurrent.CountDownLatch(1).also { Bench.preparing = it }
+        open(library)
+        until("preparando") { player.busy && player.index == 0 }
+        outputs(speaker)
+        hold.countDown()
+        assertParked(0, 0.0)
+        assertEquals(emptyList<PlayerStartTest.Sound>(), Bench.sounds.toList())
+        assertEquals(text(R.string.pl_android_out_gone), player.message)
+        player.play()
+        until("ahora sí, por el altavoz") { Bench.sounding }
+    }
+
     // ------------------------------------------------------------ todo junto, al azar
 
     /**
