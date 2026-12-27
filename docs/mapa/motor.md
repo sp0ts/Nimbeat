@@ -51,7 +51,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 536-595, 500-519 |
 | Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolume` | 212-234 |
 | → cuándo se le cree, y qué se hace si dice que quedó más fuerte | `UsbAudioOutput.cpp` | `UsbAudioOutput::VolumeControl::learn`, `UsbAudioOutput::lowerVolume` | 238-249, 271-329 |
-| → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-220, 156-165 |
+| → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-222, 156-165 |
 | Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 31-122 |
 | Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-115 |
 | → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-76 |

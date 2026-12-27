@@ -94,8 +94,8 @@ struct Device {
 
 Device parseDescriptors(const uint8_t* d, size_t n);
 
-// Una salida a la que llega la música, y las Feature Units que la gobiernan, con volumen para todos los canales; primero las que
-// llegan a más salidas. Basta una por salida, pero hacen falta todas las salidas analógicas.
+// Una salida a la que llega la música, y las Feature Units que la gobiernan: con volumen para todos los canales, y ningún camino que
+// las rodee. Primero las que llegan a más salidas. Basta una por salida, pero hacen falta todas las salidas analógicas.
 struct OutputVolume { bool analog = true; std::vector<FeatureUnit> units; };
 // El volumen de lo que se reproduce con ese alt setting, salida por salida; las digitales sin volumen no cuentan. Vacío: alguna
 // salida analógica se quedaría sin bajar, o el descriptor no deja saberlo.

@@ -4779,6 +4779,16 @@ static void testPlaybackVolumeUnit() {
         both("no se sabe si la otra suena", {usbIn, play, phones, p.out(9, 0x0301, 99)}, {});
         both("roto, y la única unidad solo llega a una de las dos", {usbIn, p.volume(7, 99), phones, p.out(9, 0x0301, 98)}, {});
         both("roto, y la única unidad llega a las dos", {usbIn, p.volume(7, 99), phones, p.out(9, 0x0301, 7)}, {7});
+        for (const uint8_t from : {98, 2}) both("roto, y la otra salida es digital", {usbIn, p.volume(7, 99), phones, p.out(9, 0x0605, from)}, {7});
+        // Un mezclador o un selector por donde la música llega también sin pasar por la unidad: bajarla no baja todo.
+        both("rodea la unidad por un mezclador", {usbIn, play, p.mixer(10, 7, 2), p.out(8, 0x0302, 10)}, {});
+        both("rodea la unidad por un selector", {usbIn, play, p.selector(10, 7, 2), p.out(8, 0x0302, 10)}, {});
+        both("dos caminos, cada uno con su unidad", {usbIn, play, other, p.mixer(10, 7, 12), p.out(8, 0x0302, 10)}, {});
+        both("rodea una, y otra después de la mezcla", {usbIn, play, p.mixer(10, 7, 2), p.volume(12, 10), p.out(8, 0x0302, 12)}, {12});
+        both("rodea una, y otra antes de separarse", {usbIn, p.volume(12, 2), p.volume(7, 12), p.mixer(10, 7, 12), p.out(8, 0x0302, 10)}, {12});
+        both("la rodea hacia una digital", {usbIn, play, p.mixer(10, 7, 2), p.out(9, 0x0605, 10), phones}, {7});
+        both("lo que la rodea es un micrófono", {p.in(1, 0x0201), usbIn, play, p.mixer(10, 7, 1), p.out(8, 0x0302, 10)}, {7});
+        both("se separa y se junta después de la unidad", {usbIn, play, p.process(21, 7), p.mixer(10, 7, 21), p.out(8, 0x0302, 10)}, {7});
         // Una de las dos no obedece: la orden falla aunque la otra sí, y la otra baja igual.
         {
             const Bytes d = p.device({usbIn, play, other, phones, speaker}, {2});

@@ -129,16 +129,16 @@ const Entity* find(const Device& d, uint8_t control, uint8_t id) {
     return nullptr;
 }
 
-// Todo lo que alimenta a una pieza, y ella misma. whole queda en falso si falta alguna.
-Path upstream(const Device& d, const Entity* e, bool& whole) {
+// Todo lo que alimenta a una pieza, y ella misma, sin pasar por `without`. whole queda en falso si falta alguna.
+Path upstream(const Device& d, const Entity* e, bool& whole, const Entity* without = nullptr) {
     Path p;
-    if (e) p.push_back(e);
+    if (e && e != without) p.push_back(e);
     for (size_t i = 0; i < p.size(); ++i) {
         if (p[i]->kind != Entity::Input && p[i]->sources.empty()) whole = false;
         for (uint8_t id : p[i]->sources) {
             const Entity* s = find(d, p[i]->control, id);
             if (!s) whole = false;
-            else if (std::find(p.begin(), p.end(), s) == p.end()) p.push_back(s);
+            else if (s != without && std::find(p.begin(), p.end(), s) == p.end()) p.push_back(s);
         }
     }
     return p;
@@ -170,7 +170,7 @@ std::vector<OutputVolume> playbackVolumes(const Device& d, const AltSetting& a) 
     // Una salida analógica que suena sin que la gobierne ninguna, o que no se sabe si suena: con un volumen que no la baja, quien
     // tenga los audífonos ahí los oiría a tope con la barra casi abajo.
     bool whole = true, reached = false, loose = false, captures = std::any_of(d.alts.begin(), d.alts.end(), [](const AltSetting& x) { return !x.hasData; });
-    std::vector<std::pair<bool, Path>> plays;   // las salidas a las que llega la música: si es analógica, y su recorrido
+    std::vector<const Entity*> plays;   // las salidas a las que llega la música
     std::vector<Path> analog;
     for (const FeatureUnit& f : d.featureUnits) if (f.coversVolume(a.channels, d.uac2)) all.push_back({f, find(d, f.control, f.id)});
     for (const Entity& e : d.entities) {
@@ -188,16 +188,18 @@ std::vector<OutputVolume> playbackVolumes(const Device& d, const AltSetting& a) 
         if (e.usb()) continue;
         whole &= known;
         if (!e.digital()) analog.push_back(p);
-        if (playsInto(d, a, p)) { reached = true; plays.push_back({!e.digital(), p}); }
+        if (playsInto(d, a, p)) { reached = true; plays.push_back(&e); }
         else loose |= !known && !e.digital();
     }
     std::vector<OutputVolume> out;
     std::stable_sort(all.begin(), all.end(), [](const Candidate& x, const Candidate& y) { return x.serves > y.serves; });
-    for (const auto& [isAnalog, p] : plays) {
-        OutputVolume o{isAnalog, {}};
-        for (const Candidate& c : all) if (c.serves && std::find(p.begin(), p.end(), c.entity) != p.end()) o.units.push_back(c.unit);
+    for (const Entity* e : plays) {
+        OutputVolume o{!e->digital(), {}};
+        bool ignored = true;
+        // La gobierna una si sin ella no llega música. Con un mezclador o un selector puede llegar también por otro lado.
+        for (const Candidate& c : all) if (!playsInto(d, a, upstream(d, e, ignored, c.entity))) o.units.push_back(c.unit);
         if (!o.units.empty()) out.push_back(std::move(o));
-        else if (isAnalog) return {};
+        else if (o.analog) return {};
     }
     if (!out.empty()) return loose ? std::vector<OutputVolume>{} : out;
     if (reached && whole) return {};
