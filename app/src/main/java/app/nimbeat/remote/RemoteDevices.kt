@@ -30,6 +30,9 @@ class RemoteDevices(private val context: Context) {
     val devices = mutableStateListOf<RemoteDevice>()
     @androidx.annotation.VisibleForTesting
     internal var keepDevicesForTest = false
+    /** En pruebas, un equipo de mentira. */
+    @androidx.annotation.VisibleForTesting
+    internal var connectForTest: (suspend (RemoteDevice) -> Renderer)? = null
     var searching by mutableStateOf(false); private set
     var note by mutableStateOf<String?>(null); private set
 
@@ -96,7 +99,7 @@ class RemoteDevices(private val context: Context) {
         now.forEach { n -> if (devices.none { it.id == n.id }) devices += n }
     }
 
-    suspend fun connect(dev: RemoteDevice): Renderer = when (dev.kind) {
+    suspend fun connect(dev: RemoteDevice): Renderer = connectForTest?.invoke(dev) ?: when (dev.kind) {
         RemoteDevice.Kind.CAST -> {
             if (!cast.init()) throw RemoteException(cast.unavailable ?: str(R.string.rm_cast_unavailable))
             cast.connect(dev)

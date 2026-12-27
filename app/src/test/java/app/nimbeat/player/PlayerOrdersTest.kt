@@ -1,0 +1,196 @@
+package app.nimbeat.player
+
+import app.nimbeat.player.Player.VolumeMode
+import app.nimbeat.player.PlayerStartTest.Bench
+import app.nimbeat.remote.Formats
+import app.nimbeat.remote.RemoteDevice
+import app.nimbeat.remote.RemoteException
+import app.nimbeat.remote.RemoteItem
+import app.nimbeat.remote.RemoteState
+import app.nimbeat.remote.RemoteStatus
+import app.nimbeat.remote.Renderer
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.CountDownLatch
+
+/** D-344: ninguna orden se pierde ni deja la pantalla esperando. */
+class PlayerOrdersTest : PlayerRig() {
+    private fun dac(mode: VolumeMode = VolumeMode.AUTO) {
+        plugDac()
+        profile(mode, bar(-30.0))
+        playing()
+    }
+
+    // ------------------------------------------------------------ nada bloquea la pantalla
+
+    /** El motor tarda en detenerse (lee sin red): la música calla ya, y quien llama no espera. */
+    @Test fun stoppingASlowEngineDoesNotBlock() {
+        dac()
+        val slow = CountDownLatch(1).also { Bench.stopping = it }
+        val from = System.nanoTime()
+        player.stop()
+        assertFalse("calla en el acto", Bench.sounding)
+        settle()
+        assertTrue("la pantalla sigue viva", System.nanoTime() - from < 3_000_000_000L)
+        assertFalse(player.playing)
+        // Y lo que se pida después espera su turno: el motor se detiene antes de abrir otra.
+        player.playIndex(1)
+        settle()
+        assertFalse(Bench.sounding)
+        slow.countDown()
+        until("la elegida") { Bench.sounding && player.index == 1 }
+        val calls = Bench.calls.toList()
+        assertTrue(calls.lastIndexOf("stop") < calls.lastIndexOf("openFile"))
+    }
+
+    /** Cambiar el modo de volumen no le pregunta nada al motor desde la pantalla. */
+    @Test fun changingTheVolumeModeDoesNotWaitForTheEngine() {
+        dac(VolumeMode.SOFTWARE)
+        val slow = CountDownLatch(1).also { Bench.wait = it }   // el DAC no contesta
+        val from = System.nanoTime()
+        player.selectVolumeMode(VolumeMode.DAC)
+        player.selectVolumeMode(VolumeMode.SOFTWARE)
+        assertTrue(System.nanoTime() - from < 2_000_000_000L)
+        assertTrue(Bench.sounding)
+        slow.countDown()
+        drained()
+        assertNeverLouder(-30.0)
+    }
+
+    // ------------------------------------------------------------ equipos de la red
+
+    private inner class Room : Renderer {
+        val did = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var loading: CompletableDeferred<Unit>? = null
+        var state = RemoteState.STOPPED
+        override val device = RemoteDevice("dlna:sala", "Sala", RemoteDevice.Kind.DLNA)
+        override val caps = Formats.Caps(setOf("audio/flac"), 192_000)
+        override val supportsNext = false
+        override val hasVolume = true
+        override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; loading?.await(); state = RemoteState.PLAYING }
+        override suspend fun setNext(item: RemoteItem?) {}
+        override suspend fun play() { did += "play"; state = RemoteState.PLAYING }
+        override suspend fun pause() { did += "pause"; state = RemoteState.PAUSED }
+        override suspend fun seek(seconds: Double) {}
+        override suspend fun stop() { did += "stop"; state = RemoteState.STOPPED }
+        override suspend fun setVolume(v: Float) {}
+        override suspend fun status() = RemoteStatus(state, 41.0, 200.0, null)
+        override fun release() {}
+    }
+    private val room = Room()
+
+    /** Una red Wi-Fi con dirección: la que usaría el equipo para pedir la canción. */
+    private fun homeNetwork() {
+        val cm = shadowOf(context.getSystemService(android.net.ConnectivityManager::class.java))
+        val net = org.robolectric.shadows.ShadowNetwork.newInstance(55)
+        val caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI) }
+        val ip = Class.forName("android.net.LinkAddress").getDeclaredConstructor(java.net.InetAddress::class.java, Int::class.java)
+            .apply { isAccessible = true }.newInstance(java.net.InetAddress.getByAddress(byteArrayOf(10, 0, 0, 9)), 24)
+        val link = android.net.LinkProperties()
+        android.net.LinkProperties::class.java.getMethod("addLinkAddress", Class.forName("android.net.LinkAddress")).invoke(link, ip)
+        @Suppress("DEPRECATION")
+        cm.addNetwork(net, org.robolectric.shadows.ShadowNetworkInfo.newInstance(android.net.NetworkInfo.DetailedState.CONNECTED, android.net.ConnectivityManager.TYPE_WIFI, 0, true, true))
+        cm.setNetworkCapabilities(net, caps)
+        cm.setLinkProperties(net, link)
+    }
+
+    /** Suena en el DAC en 40 s y se elige el equipo, que tarda en conectar. */
+    private fun connecting(): CompletableDeferred<Unit> {
+        Bench.reset(); focusAnswer(true)
+        room.did.clear(); room.loading = null; room.state = RemoteState.STOPPED
+        dac()
+        Bench.position = 40.0
+        until("en 40 s") { player.positionSeconds() == 40.0 }
+        val link = CompletableDeferred<Unit>()
+        homeNetwork()
+        player.remotes.keepDevicesForTest = true
+        player.remotes.connectForTest = { link.await(); room }
+        player.selectTarget(room.device)
+        until("conectando") { player.connecting != null }
+        settle()
+        return link
+    }
+
+    @Test fun connectingIsNotAStop() {
+        val link = connecting()
+        assertTrue("la sesión no ve un detenido", player.busy && player.isActive() && player.suspended)
+        assertEquals(40.0, player.positionSeconds(), 1e-6)
+        link.complete(Unit)
+        until("en el equipo") { player.target != null && player.playing && !player.busy }
+        assertEquals(listOf("load 40.0"), room.did.toList())
+        assertFalse(player.paused)
+    }
+
+    @Test fun pauseWhileConnectingCounts() {
+        val link = connecting()
+        player.pause()
+        assertTrue("se ve en pausa", player.paused)
+        link.complete(Unit)
+        until("conectado") { player.target != null && !player.busy }
+        live(1500)
+        assertEquals("no suena ni un instante", emptyList<String>(), room.did.toList())
+        assertTrue(player.suspended && !player.isActive())
+        assertEquals(40.0, player.positionSeconds(), 1e-6)
+        player.play()
+        until("en el equipo") { player.playing && !player.busy }
+        assertEquals(listOf("load 40.0"), room.did.toList())
+        assertFalse(player.paused)
+    }
+
+    @Test fun pauseAndPlayWhileConnectingPlays() {
+        val link = connecting()
+        player.pause()
+        player.play()
+        link.complete(Unit)
+        until("en el equipo") { player.playing && !player.busy }
+        assertEquals(listOf("load 40.0"), room.did.toList())
+        assertFalse(player.paused)
+    }
+
+    @Test fun stopWhileConnectingCounts() {
+        val link = connecting()
+        player.stop()
+        link.complete(Unit)
+        until("conectado") { player.target != null && !player.busy }
+        live(1500)
+        drained()
+        assertFalse("load 40.0" in room.did)
+        assertFalse(player.playing || player.suspended || player.isActive())
+    }
+
+    /** También mientras el equipo carga la canción. */
+    @Test fun pauseWhileTheDeviceLoadsCounts() {
+        val link = connecting()
+        val load = CompletableDeferred<Unit>().also { room.loading = it }
+        link.complete(Unit)
+        until("cargando") { "load 40.0" in room.did }
+        player.pause()
+        load.complete(Unit)
+        until("cargada") { player.playing && !player.busy }
+        assertTrue(player.paused)
+        assertEquals(listOf("load 40.0", "pause"), room.did.toList())
+        // Esa pausa ya se cumplió: la canción siguiente no la hereda.
+        player.play()
+        until("suena") { !player.paused }
+        live(4000)
+        room.loading = null
+        room.state = RemoteState.ENDED
+        until("la segunda") { player.index == 1 && player.playing && !player.busy }
+        assertFalse(player.paused)
+    }
+
+    @Test fun aDeviceThatFailsKeepsThePoint() {
+        val link = connecting()
+        player.remotes.connectForTest = null
+        link.completeExceptionally(RemoteException("no responde"))
+        until("en pausa en el teléfono") { player.connecting == null && !player.busy }
+        assertNull(player.target)
+        assertTrue(player.suspended && !player.isActive())
+        assertEquals(40.0, player.positionSeconds(), 1e-6)
+    }
+}

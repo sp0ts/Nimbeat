@@ -1118,7 +1118,7 @@ class Player(private val context: Context) {
         if (playing && !paused || busy || starting > 0) halts.note("Pausa: ${by.name()}")
         halted = true
         resumeOnFocus = false
-        if (playing && !paused) setPausedState(true)
+        if (playing && !paused || connecting != null) setPausedState(true)
         saveSession()
     }
 
@@ -1203,15 +1203,15 @@ class Player(private val context: Context) {
 
     fun stop(by: By = APP) {
         if (isActive() || playing || suspended) halts.note("Detener: ${by.name()}")
+        halted = true
         if (target == null) {   // calla en el acto: la operación en curso puede estar esperando al DAC
-            halted = true
             resumeOnFocus = false
             setPausedState(true)
             asking?.cancel()   // nadie va a esperar el permiso
         }
         stopping = scope.launch {
             ops.withLock {
-                if (target != null) { remoteHalt(stop = true); return@withLock }
+                if (target != null) { remoteHalt(stop = true); suspended = false; halted = false; return@withLock }
                 stopLocked()
                 suspended = false
                 abandonFocus()
@@ -2740,32 +2740,40 @@ class Player(private val context: Context) {
     fun selectTarget(dev: RemoteDevice?) {
         if (dev?.id == target?.id || connecting != null) return
         scope.launch {
-            ops.withLock {
+            swapping {
                 val i = index
                 val at = positionSeconds()
-                val had = i in queue.indices && (playing || suspended || busy)
+                val had = i in queue.indices && (playing || suspended)
                 val wasPlaying = playing && !paused
+                // Conectar puede tardar: mientras tanto la canción sigue en su punto, no detenida (D-344).
+                busy = had && wasPlaying
                 if (target != null) remoteDisconnect() else if (playing) { stopLocked(); abandonFocus() }
-                suspended = false
+                if (had) parkAt(i, at)
+                halted = !wasPlaying   // desde aquí cuenta lo que se pida mientras conecta
                 if (dev == null) {
                     add("Salida", "Vuelve a este teléfono")
-                    if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
-                    return@withLock
+                    if (had && wasPlaying) fullStart(i, at)
+                    return@swapping
                 }
                 connecting = dev
                 val r = try { remotes.connect(dev) } catch (e: Exception) {
                     fail(str(R.string.pl_connect_failed, dev.name, e.message ?: e.javaClass.simpleName))
                     null
                 } finally { connecting = null }
-                if (r == null) {
-                    if (had) { suspended = true; parked = true; resumeAt = at }   // queda en pausa en el teléfono
-                    return@withLock
-                }
+                if (r == null) return@swapping   // queda en pausa en el teléfono
                 renderer = r
                 target = dev
                 remoteInfo = describeCaps(r)
                 add("Salida · ${dev.kind.label}", "${dev.name} ${dev.model}\n${remoteInfo}")
-                if (had) remoteStart(i, at, play = wasPlaying)
+                // Pausa o Detener mientras conectaba: no se le manda nada, así no suena ni un instante. Reproducir la carga ahí.
+                val play = !halted
+                if (had && stopping?.isActive != true && (play || !wasPlaying)) {
+                    halted = false   // desde aquí, la pausa es la del equipo
+                    remoteStart(i, resumeAt, play)
+                } else {
+                    halted = false
+                    setPausedState(false)
+                }
             }
         }
     }
@@ -2812,15 +2820,18 @@ class Player(private val context: Context) {
             remotePoll = null
             val prep = try { prepareRemote(i, r) } catch (e: Exception) {
                 fail(str(R.string.pl_prepare_failed, queue[i].name, r.device.name, e.message ?: e.javaClass.simpleName))
-                return
+                return remoteWaits(i, at)
             }
+            if (play && halted) return remoteWaits(i, at)   // Pausa o Detener llegaron antes de mandarla
             try {
                 r.load(prep.item, at)
-                if (!play) runCatching { r.pause() }
+                if (!play || halted) runCatching { r.pause() }
             } catch (e: Exception) {
                 fail(str(R.string.pl_remote_play_failed, r.device.name, queue[i].name, e.message ?: e.javaClass.simpleName))
-                return
+                return remoteWaits(i, at)
             }
+            val sounds = play && !halted
+            halted = false
             remoteNow = prep
             remoteNext = null
             remoteNextIndex = -1
@@ -2834,19 +2845,29 @@ class Player(private val context: Context) {
             source = src
             loadMeta(i)
             playing = true
-            paused = !play
+            paused = !sounds
             playingOutput = null
             remoteCommandAt = System.currentTimeMillis()
             live = Live(at, prep.source.seconds, 0, 0, "")
             volumeControl = if (r.hasVolume) VolumeControl.REMOTE else VolumeControl.NONE
             path = remotePath(prep, r)
-            holdLocks(play)
+            holdLocks(sounds)
             add("Pista ${i + 1} en ${r.device.name}", "${queue[i].name}\n${deliveryText(prep.item)}\n${prep.item.url.substringBefore("?")}")
             remoteQueueNext()
             remotePoll = scope.launch { pollRemote() }
         } finally {
             busy = false
         }
+    }
+
+    /** La canción [i] no llegó al equipo: queda en pausa en [at], y Reproducir la manda otra vez. */
+    private fun remoteWaits(i: Int, at: Double) {
+        playing = false
+        paused = false
+        halted = false
+        volumeControl = VolumeControl.NONE
+        holdLocks(false)
+        parkAt(i, at)
     }
 
     /** Le entrega al equipo la siguiente de la cola (o ninguna). Con [ops] tomado. */
@@ -2983,7 +3004,8 @@ class Player(private val context: Context) {
                 holdLocks(true)
                 scope.launch { runCatching { r.play() }.onFailure { fail("${r.device.name}: ${it.message}") } }
             }
-            busy || starting > 0 || playing -> {}
+            busy || starting > 0 -> halted = false   // se está mandando: si se había pausado, ya no
+            playing -> {}
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
@@ -2991,8 +3013,8 @@ class Player(private val context: Context) {
 
     private fun remotePause(by: By) {
         val r = renderer ?: return
-        if (playing && !paused) halts.note("Pausa en el equipo de la red: ${by.name()}")
-        if (!playing || paused) return
+        if (playing && !paused || busy || starting > 0) halts.note("Pausa en el equipo de la red: ${by.name()}")
+        if (!playing || paused) { if (busy || starting > 0) halted = true; return }
         paused = true
         remoteCommandAt = System.currentTimeMillis()
         holdLocks(false)
