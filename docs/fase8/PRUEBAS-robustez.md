@@ -18,14 +18,14 @@ Modo **Exclusivo**, volumen en **Automático**, ecualizador, crossfeed y ReplayG
 
 ### El volumen: lo primero que hay que mirar
 
-En tu adaptador Hi-MAX, la barra en Automático le hablaba por error a un micrófono y no a la música. Eso se corrigió, así que con él **sí** vas a notar un cambio.
+En tu adaptador Hi-MAX, la barra en Automático le hablaba a una unidad de volumen que no parece ser la de la música: es de un solo canal. Lo más probable es que sea la de un micrófono; con el informe del paso 1 lo podré comprobar. Eso se corrigió, así que con él **sí** vas a notar un cambio.
 
 | Paso | Haz | Tiene que pasar |
 |---|---|---|
 | 1 | Conecta el DAC, pon una canción en Exclusivo y manda el informe de Tú › Diagnóstico | Ahora trae cómo está armado el DAC por dentro. Con eso confirmo que elegimos bien |
 | 2 | Baja la barra a la mitad y vuelve a subirla | La música baja y sube **en los dos lados por igual** |
 | 3 | Lee el paso «Volumen» de la ruta de señal | Dice si lo lleva el DAC o si es digital. Las dos cosas son correctas |
-| 4 | Sube la barra del todo, **con cuidado** | 0 dB. En una canción sin pérdida, la ruta dice «Ruta bit-perfect» |
+| 4 | **Sin los audífonos puestos**, sube la barra del todo | 0 dB. En una canción sin pérdida, la ruta dice «Ruta bit-perfect» |
 
 - La música puede sonar **más baja que antes** con la barra en el mismo sitio. Es lo correcto: antes la barra no la bajaba.
 - Si aparece «El DAC no aceptó el volumen», mándame el informe: es justo lo que quiero saber.

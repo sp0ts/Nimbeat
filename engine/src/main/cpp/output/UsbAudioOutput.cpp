@@ -138,7 +138,7 @@ int UsbAudioOutput::VolumeControl::atMost(int want, int& step) const {
 
 // En cuánto quedó, según el DAC: el canal más fuerte, en 1/256 dB. kUnknown: no lo dice, o lo que dice no es un volumen suyo.
 int UsbAudioOutput::readVolume(VolumeControl& v) {
-    if (!v.answers) return VolumeControl::kUnknown;
+    if (!v.answers || leaving()) return VolumeControl::kUnknown;   // quien espera para detener no espera a que se compruebe
     int loudest = INT32_MIN;
     for (size_t c = 0; c < v.channels.size(); ++c) {
         uint8_t b[2] = {};
@@ -254,10 +254,12 @@ bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, in
     const auto heard = [&](const Answer& a) { return a.each[worst].first; };
     // Hacia dónde se movió ese canal: −1, 0 o 1. Que la respuesta oscile en el mismo sitio no es moverse.
     const auto turn = [&](const Answer& a, const Answer& b) { return b.each[worst].second < a.each[worst].first ? -1 : b.each[worst].first > a.each[worst].second ? 1 : 0; };
-    const auto asIs = [&] { return orderVolume(v, ask) && v.accept(ask, want, VolumeControl::kUnknown, slack); };
+    int sent = ask;
+    // Queda en lo pedido sin comprobar. Si hay que detener y ya está ahí o más abajo, ni se le pide.
+    const auto asIs = [&] { return ((leaving() && sent <= ask) || orderVolume(v, ask)) && v.accept(ask, want, VolumeControl::kUnknown, slack); };
     const auto distrust = [&] { v.distrust(); return asIs(); };
     bool moved = false;
-    int sent = ask, wasAt = ask, step = v.ranges.front().step;
+    int wasAt = ask, step = v.ranges.front().step;
     for (int drop = std::max(1, (heard(was) - limit) / 2); sent > bottom; drop *= 2) {
         const int next = v.atMost(want - drop, step);
         if (next >= sent) continue;
@@ -283,14 +285,14 @@ bool UsbAudioOutput::lowerVolume(VolumeControl& v, VolumeControl::Answer was, in
         for (int rise = std::max(step, kDb), last = ask; !moved && last < v.atMost(top, step); rise = std::max(2 * rise, 6 * kDb)) {
             const int next = v.atMost(std::min(from + rise, top), step);
             if (next <= last) continue;
-            last = next;
+            last = sent = next;
             if (!orderVolume(v, next)) return false;
             const Answer now = settledVolume(v, INT32_MIN, next == v.atMost(top, step) ? kSure : kStill, v.seen);
             if (now.erratic || (now.known && turn(was, now) < 0)) return distrust();
             if (!now.known) return asIs();
             moved = turn(was, now) > 0;
         }
-        if (!orderVolume(v, ask)) return false;
+        if (!orderVolume(v, sent = ask)) return false;
         const Answer now = settledVolume(v, enough, kSure);
         if (now.erratic) return distrust();
         if (!now.known) return asIs();
@@ -336,8 +338,9 @@ std::string UsbAudioOutput::volumeJson() const {
     return j.text();
 }
 
-// Alguien espera para detener mientras se abre: no pedirle nada más al DAC, que si no contesta tarda 1 s en cada orden.
-bool UsbAudioOutput::stopping() const { return opening_ && engine_->leaving(); }
+// Alguien espera para detener. Mientras se abre, no se le pide nada más al DAC, que si no contesta tarda 1 s en cada orden.
+bool UsbAudioOutput::leaving() const { return engine_ && engine_->leaving(); }
+bool UsbAudioOutput::stopping() const { return opening_ && leaving(); }
 
 int UsbAudioOutput::control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len) {
     if (stopping()) { errno = ECANCELED; return -1; }
@@ -346,6 +349,13 @@ int UsbAudioOutput::control(uint8_t type, uint8_t req, uint16_t value, uint16_t 
     c.bRequestType = type; c.bRequest = req; c.wValue = value; c.wIndex = index; c.wLength = len;
     c.timeout = 1000; c.data = data;
     return ioctl(fd_, USBDEVFS_CONTROL, &c);
+}
+
+// Si contesta órdenes. Se le pregunta cómo está, que cualquier aparato USB tiene que saber decirlo; un error también es una respuesta.
+// Uno que tarda más de 1 s, el tope de todas las órdenes, no habría llegado a sonar.
+bool UsbAudioOutput::answers() {
+    uint8_t status[2] = {};
+    return control(USB_DIR_IN, USB_REQ_GET_STATUS, 0, 0, status, sizeof status) >= 0 || errno != ETIMEDOUT;
 }
 
 bool UsbAudioOutput::setInterface(uint8_t iface, uint8_t alt) {
@@ -1020,8 +1030,9 @@ void UsbAudioOutput::drop() {
 void UsbAudioOutput::stop() {
     running_ = false;
     if (thread_.joinable()) thread_.join();
-    // A uno que no responde no se le pide nada: el kernel esperaría 5 s por la orden. Al abrir otra vez se hace de todos modos.
-    if (active_ && silenceMs_ < kMuteMs) setInterface(alt_->interface, 0);
+    // El kernel espera 5 s a que el DAC acepte esa orden, y no se le puede pedir menos. A uno que no responde no se le manda: al abrir
+    // otra vez se hace de todos modos.
+    if (active_ && silenceMs_ < kMuteMs && answers()) setInterface(alt_->interface, 0);
     active_ = false;
     drop();
 }

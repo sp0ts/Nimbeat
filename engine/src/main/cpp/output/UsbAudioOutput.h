@@ -41,7 +41,7 @@ public:
     // altOverride < 0: el alt del formato que negoció el motor (WireFormat::cableBits), o el que alcance si no negoció.
     // Deja de insistir con un DAC que tarda si mientras tanto alguien espera para detener (Engine::hurryUp).
     bool start(Engine* engine, int altOverride, std::string& error);
-    // No espera a un DAC que no responde. Se puede repetir.
+    // A un DAC que dejó de contestar lo espera 1 s como mucho (D-293). Se puede repetir.
     void stop();
     std::string statsJson() const;
 
@@ -49,7 +49,7 @@ public:
     bool hasVolume() const { return !vols_.empty(); }
     std::string volumeJson() const;
     // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido. false: no la aceptó, o quedó más
-    // fuerte que lo pedido (D-294).
+    // fuerte que lo pedido (D-294). Si mientras lo comprueba alguien espera para detener, lo deja sin comprobar.
     bool setVolumeDb(double db);
 
 private:
@@ -135,7 +135,9 @@ private:
     int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len);
     bool setInterface(uint8_t iface, uint8_t alt);
     bool open(int altOverride, std::string& error);
+    bool leaving() const;
     bool stopping() const;
+    bool answers();
     void streamLoop();
     int reap(Urb*& done, int waitMs);
     void failed(Stage stage, int code) { fault_ = (uint32_t)stage << 16 | (uint32_t)code; }

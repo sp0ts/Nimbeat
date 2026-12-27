@@ -30,7 +30,7 @@ class UsbDac(private val context: Context) {
     fun findAudioDevices(): List<UsbDevice> = manager.deviceList.values.filter { dev ->
         (0 until dev.interfaceCount).any {
             val i = dev.getInterface(it)
-            i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == 2
+            i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == STREAMING
         }
     }
 
@@ -64,7 +64,8 @@ class UsbDac(private val context: Context) {
         connection = conn
         device = dev
         val audio = (0 until dev.interfaceCount).map { dev.getInterface(it) }.filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }
-        val playback = audio.filter { i -> (0 until i.endpointCount).any { i.getEndpoint(it).direction == UsbConstants.USB_DIR_OUT } }.map { it.id }.toSet()
+        // Solo AudioStreaming: una interfaz MIDI también tiene un endpoint de salida.
+        val playback = audio.filter { i -> i.interfaceSubclass == STREAMING && (0 until i.endpointCount).any { i.getEndpoint(it).direction == UsbConstants.USB_DIR_OUT } }.map { it.id }.toSet()
         val (claimed, missed) = audio.filter { it.alternateSetting == 0 }.partition { conn.claimInterface(it, true) }
         if (playback.isNotEmpty() && claimed.none { it.id in playback }) {
             close()
@@ -106,5 +107,9 @@ class UsbDac(private val context: Context) {
         connection = null
         device = null
         unclaimed = emptyList()
+    }
+
+    private companion object {
+        const val STREAMING = 2   // bInterfaceSubClass de AudioStreaming
     }
 }

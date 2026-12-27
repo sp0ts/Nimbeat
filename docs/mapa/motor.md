@@ -42,19 +42,19 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Salida | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 763-774, 951-1010 |
-| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 935-949 |
-| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 1020-1027, 1013-1018 |
-| → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 103, 141 |
-| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 689-704, 683-687 |
-| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 706-731 |
-| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 508-567, 472-491 |
+| DAC USB en exclusivo | `UsbAudioOutput.cpp` | `UsbAudioOutput::start`, `UsbAudioOutput::streamLoop` | 773-784, 961-1020 |
+| → esperar una transferencia sin quedarse pegado (D-293) | `UsbAudioOutput.cpp` | `UsbAudioOutput::reap` | 945-959 |
+| → detener, y qué pasa con lo que el sistema no devuelve | `UsbAudioOutput.cpp` | `UsbAudioOutput::stop`, `UsbAudioOutput::drop` | 1030-1038, 1023-1028 |
+| → por qué terminó sola la salida | `UsbAudioOutput.h` | `Stage`, `failed` | 103, 143 |
+| Formatos que ofrece de verdad el DAC (D-292) | `UsbAudioOutput.cpp` | `UsbAudioOutput::pcmFormats`, `UsbAudioOutput::fitsPacket` | 699-714, 693-697 |
+| Abrir el formato elegido | `UsbAudioOutput.cpp` | `UsbAudioOutput::chooseAlt` | 716-741 |
+| Reloj del DAC | `UsbAudioOutput.cpp` | `UsbAudioOutput::prepareClock`, `UsbAudioOutput::setClockOverride` | 518-577, 482-501 |
 | Volumen del DAC: paso y comprobación | `UsbAudioOutput.cpp` | `UsbAudioOutput::setVolume` | 196-214 |
-| → cuándo se le cree, y qué se hace si dice que quedó más fuerte | `UsbAudioOutput.cpp` | `UsbAudioOutput::VolumeControl::learn`, `UsbAudioOutput::lowerVolume` | 218-229, 249-309 |
+| → cuándo se le cree, y qué se hace si dice que quedó más fuerte | `UsbAudioOutput.cpp` | `UsbAudioOutput::VolumeControl::learn`, `UsbAudioOutput::lowerVolume` | 218-229, 249-311 |
 | → qué unidad de volumen es la de la música y no la del micrófono (D-294) | `UsbDescriptors.cpp` | `playbackVolumes`, `onPlaybackPath` | 167-220, 156-165 |
 | Leer lo que anuncia el DAC | `UsbDescriptors.cpp` | `parseDescriptors` | 31-122 |
-| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-110 |
-| → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-75 |
+| Permiso y conexión USB | `UsbDac.kt` | `UsbDac` | 21-115 |
+| → tomar sus interfaces (D-298) | `UsbDac.kt` | `open` | 61-76 |
 | Salida de Android | `AAudioOutput.cpp` | `AAudioOutput::start` | 33-82 |
 | Mezclador bit-perfect de Android | `AndroidMixer.kt` | `AndroidMixer.request` | 24-48 |
 | Quad DAC de LG | `DirectOutput.cpp` | `DirectOutput::start` | 16-69 |
@@ -95,5 +95,6 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 - Nadie lee un archivo con `Engine::mu_` tomado: sin red son muchos segundos, y lo piden órdenes que llegan desde el hilo principal. Lo que el hilo decodificador hace sin él (buscar el punto de un salto) no cambia nada de lo que otros ven hasta que termina, y antes de aplicarlo mira si llegó otra orden.
 - Una lectura puede tardar y repetirse: quien haga esperar al decodificador (detener, saltar, cancelar) lo dice con `Engine::hurryUp` o con la señal que recibe `openDecoder`, y ya no se repite.
 - Una salida que muere sola tiene que decirlo en su `statsJson`: `stage`, `code` y `error` (y `died` en AAudio). El código se guarda en un atómico y el texto lo arma quien lee: el hilo de audio no toca cadenas. `finished` es solo para cuando sonó todo.
+- Quien espere al DAC con el candado del motor tomado (abrir, comprobar el volumen) mira `leaving` en cada vuelta: Detener espera ese mismo candado. Una orden que el DAC no contesta tarda 1 s; un cambio de alt, 5 s, y no se puede acortar.
 - Un error pasajero de la salida se repite con el mismo audio y un tope; uno definitivo (el DAC ya no está) termina en el acto. No se libera una transferencia USB que el sistema todavía tiene.
 - **Cómo comprobarlo:** `engine/src/test/cpp/run.sh`. Las pruebas `testUsb…` simulan el kernel y el DAC, y revisan los bytes que salen por el cable: `playToDac` reproduce una cola en el DAC que le describas, `UsbBench` lo hace fallar donde quieras y `hiMax` es el adaptador real del usuario, con sus micrófonos. AAudio y la pista del Quad DAC también son de mentira (`fake/aaudio/AAudio.h` y `FakeTrack`). `NIMBEAT_HOURS=12` alarga el ensayo de muchas horas. El DAC, el Quad DAC y el sonido real solo se comprueban en tus dispositivos.
