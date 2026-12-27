@@ -51,7 +51,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1064-1086 |
 | Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1165-1176, 1182-1199 |
 | → lo que dice el motor de la canción que se oye | `Player.kt` | `Signal`, `Evidence` | 208-224, 203 |
-| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2613-2733, 116-135 |
+| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2614-2734, 116-135 |
 
 ## Letras
 

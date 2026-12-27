@@ -1288,6 +1288,7 @@ class Player(private val context: Context) {
      */
     private suspend fun lose(what: String, notice: String, maybeBack: Boolean) {
         val key = soundKey
+        val exclusive = playingOutput == Output.EXCLUSIVE
         val call = resumeOnFocus   // se perdió durante una llamada: al terminar puede seguir sola
         val again = maybeBack && !paused && comeback.mayTry()
         if (!again) message = notice
@@ -1301,22 +1302,22 @@ class Player(private val context: Context) {
         lostKey = key.takeIf { call }
         if (again) {
             delay(Comeback.SETTLE_MS)
-            if (!halted && starting == 0 && comeback.mayTry() && sameOutput(key)) {
+            if (!halted && starting == 0 && comeback.mayTry() && sameOutput(key, exclusive)) {
                 comeback.tried()
                 expected = key
-                val back = try { openSong(i, at) } finally { expected = null }
-                if (back == Opening.STARTED) { add("Salida reabierta", "En el mismo punto, ${time(at)}"); return }
-                parkAt(i, at)
+                val back = try { openSong(i, resumeAt) } finally { expected = null }   // el punto pudo moverse mientras tanto
+                if (back == Opening.STARTED) { add("Salida reabierta", "En el mismo punto, ${time(openingAt)}"); return }
+                parkAt(i, openingAt)
             } else abandonFocus()
         }
         fail(notice)
     }
 
-    /** La salida [key] sigue conectada, es donde sonaría ahora y no hay que pedir permiso para usarla. */
-    private fun sameOutput(key: String): Boolean {
+    /** La salida [key] sigue conectada y es donde sonaría ahora; en [exclusive], además, sin tener que pedir permiso. */
+    private fun sameOutput(key: String, exclusive: Boolean = false): Boolean {
         syncDevice()
         if (localKey != key || localOutputs.none { it.key == key && it.connected }) return false
-        return !key.startsWith("usb:") || usb.findAudioDevices().firstOrNull()?.let(usb::allowed) == true
+        return !exclusive || usb.findAudioDevices().firstOrNull()?.let(usb::allowed) == true
     }
 
     /** Lo que Android abrió es la salida [key]. Sin saber cuál es (0), se le cree. */
@@ -1379,7 +1380,7 @@ class Player(private val context: Context) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
                 if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
-                else if (resumeOnFocus && suspended && !busy && lostKey?.let(::sameOutput) == true) {
+                else if (resumeOnFocus && suspended && !busy && lostKey?.let { sameOutput(it) } == true) {
                     add("Foco de audio", "Se recuperó, y la salida que se cortó también: sigue la reproducción.")
                     play()
                 }

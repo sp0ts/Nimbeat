@@ -259,6 +259,25 @@ class PlayerResumeTest : PlayerRig() {
         assertEquals(text(R.string.pl_android_out_gone), player.message)
     }
 
+    /** Un DAC en Compartido suena por Android: para volver no hace falta el permiso USB. Y el punto se puede mover mientras vuelve. */
+    @Test fun aSharedDacComesBackWithoutUsbPermission() {
+        outputs(speaker, device(AudioDeviceInfo.TYPE_USB_DEVICE, 5, "DAC"))
+        Bench.permission = CompletableDeferred()   // nadie contesta: no hay que preguntarlo
+        Bench.androidOpened = """{"deviceId":5}"""
+        plugDac()
+        profile(VolumeMode.AUTO, bar(-30.0), Player.Output.SHARED)
+        playing(library)
+        assertEquals("android", Bench.out)
+        at(30.0)
+        androidDies()
+        until("parada") { !player.playing }
+        revive()
+        player.seek(90.0)
+        until("vuelve") { Bench.sounding && player.playing }
+        assertTrue(Bench.calls.contains("seek 90.0"))
+        assertEquals(2, androidStarts)
+    }
+
     /** La lista todavía dice que están, pero Android abre el altavoz: no llega a sonar. */
     @Test fun reopeningOnAnotherDeviceDoesNotSound() {
         outputs(speaker, headphones)

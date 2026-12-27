@@ -14,38 +14,38 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Pasar a otra canción | `Player.kt` | `playIndex`, `startInTurn`, `startAt`, `next`, `previous`, `nextOf` | 938-946, 952-956, 959-988, 1010-1012, 1037-1040, 991 |
 | Reproducir, pausar y saltar a un punto | `Player.kt` | `togglePause`, `play`, `pause`, `seek` | 1042, 1045-1059, 1117-1124, 1181-1203 |
 | Repetir y aleatorio | `Player.kt` | `cycleRepeat`, `toggleShuffle` | 1014-1018, 1020-1035 |
-| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1205-1221, 3352-3364 |
+| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1205-1221, 3353-3365 |
 | Retomar la última cola al abrir | `Player.kt` | `saveSession`, `restoreSession` | 725-731, 740-749 |
-| Dejar una canción en pausa con la salida cerrada | `Player.kt` | `parkAt`, `notStarted` | 1256-1265, 1705-1714 |
+| Dejar una canción en pausa con la salida cerrada | `Player.kt` | `parkAt`, `notStarted` | 1256-1265, 1706-1715 |
 | Pausa larga: cerrar la salida | `Player.kt` | `suspendOutput` | 1153-1160 |
-| Qué copia suena en la cola | `Player.kt` | `setQueueMode`, `useCopy`, `reresolve` | 2296-2300, 2329-2336, 2302-2316 |
-| Si una copia falla, probar otra | `Player.kt` | `openWithFallback` | 2264-2282 |
+| Qué copia suena en la cola | `Player.kt` | `setQueueMode`, `useCopy`, `reresolve` | 2297-2301, 2330-2337, 2303-2317 |
+| Si una copia falla, probar otra | `Player.kt` | `openWithFallback` | 2265-2283 |
 
 ## Del archivo a la salida
 
 | Paso | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Arranque completo de una canción | `Player.kt` | `fullStart`, `openSong` | 1700-1703, 1717-1750 |
-| Elegir la salida | `Player.kt` | `startOutput` | 1753-1773 |
-| Altavoz y audífonos con cable | `Player.kt` | `startPhone` | 1779-1811 |
-| Bluetooth | `Player.kt` | `startBluetooth`, `setBtProfile` | 1867-1903, 1821-1825 |
-| DAC USB en automático | `Player.kt` | `startAuto`, `exclusiveReason` | 1906-1916, 1918-1924 |
-| DAC USB en exclusivo | `Player.kt` | `attachDac`, `askPermission`, `startExclusive`, `openDac`, `releaseDac` | 1660-1686, 1650-1657, 1926-1937, 1940-1973, 1624-1636 |
-| Salida normal de Android | `Player.kt` | `startAndroid` | 1987-2031 |
-| → pedir 24 bits o más si Nimbeat procesa (D-341) | `Player.kt` | `processes` | 1979-1980 |
-| Preparar el motor para esa salida | `Player.kt` | `prepare` | 2035-2039 |
-| Aplicar el volumen y pedir el foco antes de que salga música | `Player.kt` | `began`, `letSound`, `resume` | 2043-2061, 1069-1081, 1062-1066 |
+| Arranque completo de una canción | `Player.kt` | `fullStart`, `openSong` | 1701-1704, 1718-1751 |
+| Elegir la salida | `Player.kt` | `startOutput` | 1754-1774 |
+| Altavoz y audífonos con cable | `Player.kt` | `startPhone` | 1780-1812 |
+| Bluetooth | `Player.kt` | `startBluetooth`, `setBtProfile` | 1868-1904, 1822-1826 |
+| DAC USB en automático | `Player.kt` | `startAuto`, `exclusiveReason` | 1907-1917, 1919-1925 |
+| DAC USB en exclusivo | `Player.kt` | `attachDac`, `askPermission`, `startExclusive`, `openDac`, `releaseDac` | 1661-1687, 1651-1658, 1927-1938, 1941-1974, 1625-1637 |
+| Salida normal de Android | `Player.kt` | `startAndroid` | 1988-2032 |
+| → pedir 24 bits o más si Nimbeat procesa (D-341) | `Player.kt` | `processes` | 1980-1981 |
+| Preparar el motor para esa salida | `Player.kt` | `prepare` | 2036-2040 |
+| Aplicar el volumen y pedir el foco antes de que salga música | `Player.kt` | `began`, `letSound`, `resume` | 2044-2062, 1069-1081, 1062-1066 |
 | → esperar el primer plano antes del foco (D-344) | `Player.kt` | `awaitForeground` | 1093-1098 |
 | → la regla: quién puede soltar la música | `SoundGate.kt` | `SoundGate` | 17-169 |
-| Encadenar la siguiente sin pausa | `Player.kt` | `queueNext`, `onOutputEnded` | 2073-2092, 2116-2148 |
+| Encadenar la siguiente sin pausa | `Player.kt` | `queueNext`, `onOutputEnded` | 2074-2093, 2117-2149 |
 | → cada cuánto se reintenta la que no abre (D-342) | `NextTry.kt` | `NextTry`, `due` | 7-47, 29-32 |
-| → reintentarla sin ocupar el turno | `Player.kt` | `retryNext` | 2100-2111 |
-| → al llegar al final: último intento, saltarla o esperar | `Player.kt` | `playFrom` | 2164-2198 |
+| → reintentarla sin ocupar el turno | `Player.kt` | `retryNext` | 2101-2112 |
+| → al llegar al final: último intento, saltarla o esperar | `Player.kt` | `playFrom` | 2165-2199 |
 | Por qué no se abrió una canción, y si es la red | `OpenTrouble.kt` | `OpenTrouble` | 16-71 |
-| → abrir el archivo y entregarlo al motor | `Player.kt` | `fdOf`, `withFd` | 2345-2349, 2352-2357 |
+| → abrir el archivo y entregarlo al motor | `Player.kt` | `fdOf`, `withFd` | 2346-2350, 2353-2358 |
 | Cerrar la salida sin hacer esperar a la pantalla | `Player.kt` | `stopLocked`, `quiet`, `swapping` | 1224-1228, 1245-1247, 1250 |
-| Seguir lo que informa el motor | `Player.kt` | `pollStats` | 2475-2577 |
-| Avisar que una canción se cortó | `Player.kt` | `onInterrupted` | 2583-2595 |
+| Seguir lo que informa el motor | `Player.kt` | `pollStats` | 2476-2578 |
+| Avisar que una canción se cortó | `Player.kt` | `onInterrupted` | 2584-2596 |
 
 ## Salidas, volumen y sonido
 
@@ -53,23 +53,23 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 |---|---|---|---|
 | Detectar qué salidas hay | `Player.kt` | `syncDevice`, `refreshLocal`, `defaultLocal` | 512-536, 539-555, 558-561 |
 | Perfil guardado de cada salida | `Player.kt` | `Profile`, `profileOf`, `editProfile` | 158, 630-631, 669-675 |
-| Volumen en exclusivo | `Player.kt` | `setupVolume`, `setVolume`, `applyVolume`, `pushVolume` | 1590-1607, 1521-1540, 1610-1618, 1620-1622 |
-| Botones de volumen del teléfono | `Player.kt` | `onVolumeKey` | 1561-1575 |
-| Ecualizador, crossfeed y balance | `Player.kt` | `updateDsp`, `pushDsp`, `syncDsp` | 3144-3153, 3155-3159, 3129-3135 |
-| ReplayGain | `Player.kt` | `changeReplayGain`, `replayGainFor`, `pushRg` | 3186-3192, 3217-3230, 3209-3214 |
-| Etapas de la ruta de señal | `Player.kt` | `buildPath`, `processingStages`, `remotePath` | 2613-2733, 3236-3247, 3087-3118 |
+| Volumen en exclusivo | `Player.kt` | `setupVolume`, `setVolume`, `applyVolume`, `pushVolume` | 1591-1608, 1522-1541, 1611-1619, 1621-1623 |
+| Botones de volumen del teléfono | `Player.kt` | `onVolumeKey` | 1562-1576 |
+| Ecualizador, crossfeed y balance | `Player.kt` | `updateDsp`, `pushDsp`, `syncDsp` | 3145-3154, 3156-3160, 3130-3136 |
+| ReplayGain | `Player.kt` | `changeReplayGain`, `replayGainFor`, `pushRg` | 3187-3193, 3218-3231, 3210-3215 |
+| Etapas de la ruta de señal | `Player.kt` | `buildPath`, `processingStages`, `remotePath` | 2614-2734, 3237-3248, 3088-3119 |
 
 ## Avisos del sistema
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Otra app suena o entra una llamada | `Player.kt` | `requestFocus`, `onFocusChange` | 1342-1352, 1361-1389 |
-| Se pierde la salida: guardar el punto y, si sigue ahí, reabrirla una vez (D-343) | `Player.kt` | `outputLost`, `lose`, `sameOutput`, `openedOn` | 1281-1283, 1289-1313, 1316-1320, 1323-1332 |
+| Otra app suena o entra una llamada | `Player.kt` | `requestFocus`, `onFocusChange` | 1343-1353, 1362-1390 |
+| Se pierde la salida: guardar el punto y, si sigue ahí, reabrirla una vez (D-343) | `Player.kt` | `outputLost`, `lose`, `sameOutput`, `openedOn` | 1281-1283, 1289-1314, 1317-1321, 1324-1333 |
 | → cuándo se intenta | `Comeback.kt` | `Comeback` | 8-22 |
-| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 3332-3336 |
+| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 3333-3337 |
 | Android niega el primer plano, o el servicio se cierra con música | `Player.kt` | `leftWithoutForeground` | 1101-1106 |
 | → volver a levantar el servicio | `NimbeatApp.kt` | `reviveService` | 124-142 |
-| Wi-Fi despierto: cuándo hace falta | `Player.kt` | `needsWifi` | 3071-3072 |
+| Wi-Fi despierto: cuándo hace falta | `Player.kt` | `needsWifi` | 3072-3073 |
 | → retenerlo y soltarlo | `WifiHold.kt` | `WifiHold` | 16-49 |
 | Por qué se detuvo la música, para Diagnóstico | `HaltLog.kt` | `HaltLog` | 10-23 |
 | Por qué Android cerró la app | `ExitReasons.kt` | `ExitReasons` | 14-54 |
