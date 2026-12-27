@@ -398,7 +398,7 @@ class Player(private val context: Context) {
     private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
     private var nextQueuedFor = -1    // pista del decodificador para la que ya se buscó la siguiente
     private var nextGiven = false     // el motor la recibió: si ya no la tiene, es que la empezó, aunque sea la misma canción
-    private var queueing = false
+    private var queueing = -1         // la salida (outputId) para la que se está buscando la siguiente
     private var notOpened: OpenTrouble? = null   // por qué no abrió la última que se intentó hacer sonar
     private val nextTry = NextTry(android.os.SystemClock::elapsedRealtime)
     private var lastCut = -1L         // el último corte avisado (su lugar en la cola del motor), para no repetirlo
@@ -921,6 +921,7 @@ class Player(private val context: Context) {
         // Primero sale la anterior: si la nueva no abre, no puede sonar una que ya no está en la cola.
         val out = JSONObject(withContext(Dispatchers.IO) { engine.replaceNext(-1, index + 1, index) })
         if (out.optString("error") == "taken") return add("Cola", "El motor ya estaba leyendo la siguiente")
+        nextTry.clear()
         queueNext(index) { fd, n -> engine.replaceNext(fd, n, index) }
         add("Cola", queue.getOrNull(nextOf(index))?.let { "Nueva siguiente: ${it.name}" } ?: "Ya no hay siguiente")
     }
@@ -2071,11 +2072,13 @@ class Player(private val context: Context) {
      */
     private suspend fun queueNext(after: Int, give: (Int, Int) -> String = { fd, n -> engine.setNext(fd, n) }) {
         val n = nextOf(after)
+        if (after != nextQueuedFor) nextTry.clear()   // la espera era por la de otra canción
         nextQueuedFor = after
         nextGiven = false
         gaplessNext = null
         if (n !in queue.indices) return nextTry.clear()
-        queueing = true
+        val mine = outputId
+        queueing = mine
         try {
             val r = openWithFallback(n) { give(it, n) }
             if (r.json.optString("error") == "taken") return
@@ -2085,7 +2088,7 @@ class Player(private val context: Context) {
             formats[n] = parseSource(r.json)
             gaplessNext = r.json.optBoolean("gapless")
             loadMeta(n)
-        } finally { queueing = false }
+        } finally { if (queueing == mine) queueing = -1 }
     }
 
     private fun nextFailed(n: Int, trouble: OpenTrouble) {
@@ -2095,7 +2098,7 @@ class Player(private val context: Context) {
 
     /** Vuelve a intentar la que sigue a [after]. Llegar al archivo puede tardar mucho sin red: eso no ocupa el turno de nadie. */
     private suspend fun retryNext(id: Int, after: Int) {
-        queueing = true
+        queueing = id
         try {
             val n = nextOf(after)
             val song = queue.getOrNull(n) ?: return
@@ -2104,7 +2107,7 @@ class Player(private val context: Context) {
             try {
                 ops.withLock { if (playing && id == outputId && decoderAt == after && queue.getOrNull(nextOf(after)) === song) queueNext(after) }
             } finally { withContext(Dispatchers.IO) { runCatching { held?.close() } } }
-        } finally { queueing = false }
+        } finally { if (queueing == id) queueing = -1 }
     }
 
     /**
@@ -2204,7 +2207,7 @@ class Player(private val context: Context) {
     private fun online(): Boolean = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
 
     private fun fail(text: String) {
-        message = text
+        if (stopping?.isActive != true) message = text   // si ya se pidió Detener, no hay nada que avisar
         add("Error", text)
     }
 
@@ -2471,7 +2474,7 @@ class Player(private val context: Context) {
 
     private suspend fun pollStats(id: Int) {
         while (scope.isActive && playing && id == outputId) {
-            val asked = queueing   // si mientras tanto se entrega la siguiente, este informe todavía no la trae
+            val asked = queueing == id   // si mientras tanto se entrega la siguiente, este informe todavía no la trae
             val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
             val e = s.getJSONObject("engine")
             val before = clips
@@ -2559,10 +2562,10 @@ class Player(private val context: Context) {
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
             decoderAt = decoderTrack
-            if (!e.optBoolean("hasNext") && !asked && !queueing && !ended) {
+            if (!e.optBoolean("hasNext") && !asked && queueing != id && !ended) {
                 if (nextQueuedFor != decoderTrack || nextGiven) {
-                    queueing = true
-                    scope.launch { try { ops.withLock { if (playing && id == outputId) queueNext(decoderTrack) } } finally { queueing = false } }
+                    queueing = id
+                    scope.launch { try { ops.withLock { if (playing && id == outputId) queueNext(decoderTrack) } } finally { if (queueing == id) queueing = -1 } }
                 } else if (!paused && nextTry.due(e.optDouble("duration") - e.optDouble("position"))) scope.launch { retryNext(id, decoderTrack) }
             }
             if (ended) {

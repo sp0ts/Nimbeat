@@ -72,14 +72,27 @@ class PlayerNextTest : PlayerRig() {
     /** Sin red, llegar al archivo tarda mucho: mientras tanto los botones responden. */
     @Test fun retryingDoesNotHoldTheButtons() {
         fault = { if (it == 1) IOException("sin red") else null }
-        stream()
+        stream(4)
         until("el primer fallo") { nextAsks == 1 }
         val hang = CountDownLatch(1)
         fault = { if (it == 1) { hang.await(60, TimeUnit.SECONDS); IOException("sin red") } else null }
         until("reintentando") { nextAsks == 2 }
         player.playIndex(2)
         until("la elegida") { player.index == 2 && Bench.track == 2 }
+        until("y su siguiente") { Bench.next == 3 }
         hang.countDown()
+    }
+
+    /** La espera larga de una que falló muchas veces no la paga la que la reemplaza. */
+    @Test fun aNewNextStartsItsOwnWait() {
+        fault = { if (it >= 1) IOException("sin red") else null }
+        stream()
+        until("el primer fallo") { nextAsks == 1 }
+        live(200_000)
+        player.removeFromQueue(cloud[1])
+        until("la nueva") { fetched.count { it == 2 } == 1 }
+        live(NextTry.FIRST_MS + 2_000)
+        assertEquals(2, fetched.count { it == 2 })
     }
 
     @Test fun inPauseNothingIsRetried() {

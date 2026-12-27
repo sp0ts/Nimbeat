@@ -201,6 +201,7 @@ class PlayerResumeTest : PlayerRig() {
         settle()
         player.stop()
         until("detenida") { !player.busy && !player.suspended }
+        assertNull("Detener no es un permiso negado", player.message)
         assertFalse(player.playing)
         // Dado: sigue. (Detener sí vuelve al principio.)
         Bench.permission = null
@@ -322,6 +323,57 @@ class PlayerResumeTest : PlayerRig() {
             until("sigue") { Bench.sounding }
             assertTrue(Bench.calls.contains("seek 15.0"))
         } else { live(2000); assertFalse(player.isActive()) }
+        closePlayer()
+    }
+
+    // ------------------------------------------------------------ todo junto, al azar
+
+    /**
+     * Cable, errores, audífonos, pausas, saltos y un DAC lento, en cualquier orden. Al empezar a sonar: nunca más fuerte que la barra,
+     * con el foco, con la última orden en Reproducir y no en el teléfono si la música venía del DAC y nadie lo pidió. Al final, con
+     * el DAC puesto, Reproducir siempre suena.
+     */
+    @Test fun randomLossesNeverBreakTheRules() = (1..16).forEach { seed ->
+        Bench.reset(); focusAnswer(true)
+        outputs(speaker, headphones)
+        val r = java.util.Random(seed.toLong())
+        val done = mutableListOf<String>()
+        val bad = mutableListOf<String>()
+        dac()
+        player.cycleRepeat()
+        var play = true
+        var asked = true     // después de perder el DAC, la persona pidió música
+        Bench.onSound = { s ->
+            val top = if (s.out == "usb") Player.gainOf(player.exclusiveVolume) else 1.0
+            val level = s.gain * (if (s.out == "usb") Math.pow(10.0, (s.db ?: 0.0) / 20) else 1.0)
+            if (level > top * 1.001 || !s.focus || !play || s.out != "usb" && !asked) bad += "$s play=$play asked=$asked tras $done"
+        }
+        repeat(35) { n ->
+            when (r.nextInt(14)) {
+                0 -> if (Bench.dac != null) { done += "cable"; asked = false; val d = Bench.dac!!; Bench.dac = null; if (r.nextBoolean()) usbDies(); if (r.nextInt(4) > 0) tellDetached(d) else { usbDies(); } }
+                1, 2 -> if (Bench.dac == null) { done += "DAC puesto"; Bench.usbExtra = ""; plugDac("/dev/bus/usb/001/1$n") }
+                3 -> { done += "error USB"; usbDies("espera", 110, "Connection timed out") }
+                4 -> { done += "sin error"; Bench.usbExtra = ""; Bench.android = "" }
+                5 -> { done += "muere Android"; androidDies(r.nextBoolean()) }
+                6 -> { done += "ruidoso"; becomingNoisy() }
+                7 -> { done += "pausa"; play = false; player.pause() }
+                8, 9 -> { done += "reproducir"; play = true; asked = true; player.play() }
+                10 -> { done += "detener"; play = false; player.stop() }
+                11 -> { done += "canción"; play = true; asked = true; player.playIndex(r.nextInt(3)) }
+                12 -> { done += "DAC lento"; Bench.wait = Bench.wait?.let { it.countDown(); null } ?: java.util.concurrent.CountDownLatch(1) }
+                13 -> { val v = r.nextInt(31) / 30f; done += "barra $v"; player.setVolume(v) }
+            }
+            if (r.nextInt(3) == 0) live(300L + r.nextInt(1500)) else repeat(r.nextInt(3)) { idle(); Thread.sleep(1) }
+        }
+        Bench.wait?.countDown(); Bench.wait = null; Bench.usbExtra = ""; Bench.android = ""
+        if (Bench.dac == null) plugDac("/dev/bus/usb/001/200")
+        drained(); live(2000); drained()
+        if (!play) assertFalse("suena sin que nadie lo pida · semilla $seed: $done", Bench.sounding)
+        play = true; asked = true
+        player.setVolume(bar(-30.0))
+        if (!Bench.sounding) player.play()
+        until("música al final · semilla $seed: $done") { Bench.sounding && player.playing && !player.busy }
+        assertEquals("semilla $seed", emptyList<String>(), bad)
         closePlayer()
     }
 
