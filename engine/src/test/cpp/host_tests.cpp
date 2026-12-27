@@ -447,12 +447,14 @@ static void testRepeatOne() {
     CHECK(e.prepare(DsdMode::DoP, err));
     int given = 0;
     std::vector<int32_t> all, buf(512 * 2);
-    for (int guard = 0; guard < 20000 && !e.finished(); ++guard) {
+    for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30); std::chrono::steady_clock::now() < end && !e.finished();) {
         if (given < 5 && !has(stats(e), "\"hasNext\":true")) {
             CHECK(statNum(stats(e), "decoderTrack") == 0);
             CHECK(has(e.setNext(decoderFor(path), 0), "\"gapless\":true"));
             ++given;
         }
+        // Una salida de verdad no vacía la cola más rápido que el tiempo real: se espera a que el motor tome la que tiene.
+        if (has(stats(e), "\"hasNext\":true") && statNum(stats(e), "buffered") < 2048) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
         const size_t n = e.pull(buf.data(), 512);
         all.insert(all.end(), buf.begin(), buf.begin() + n * 2);
         if (n < 512) std::this_thread::sleep_for(std::chrono::milliseconds(1));
