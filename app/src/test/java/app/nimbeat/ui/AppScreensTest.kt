@@ -139,9 +139,14 @@ class AppScreensTest {
     private fun see(text: String, retry: (() -> Unit)? = null) {
         if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
         // El mini muestra título y artista: el mismo texto puede estar en la pantalla y en el mini.
-        val nodes = compose.onAllNodesWithText(text)
-        if ((0 until nodes.fetchSemanticsNodes().size).none { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) {
-            throw AssertionError("No se ve \"$text\"")
+        // Y puede existir un instante antes de quedar a la vista (una hoja que sube): se espera, no se mira una sola vez.
+        val until = System.currentTimeMillis() + 15000
+        while (true) {
+            val nodes = compose.onAllNodesWithText(text)
+            if ((0 until nodes.fetchSemanticsNodes().size).any { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) return
+            if (System.currentTimeMillis() > until) throw AssertionError("No se ve \"$text\"")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
         }
     }
 
@@ -210,7 +215,13 @@ class AppScreensTest {
 
     /** Como [scrollToNode], y falla si no llega. */
     private fun scrollToNodeOrFail(target: SemanticsMatcher) {
-        if (!scrollToNode(target)) throw AssertionError("No llego a $target")
+        // La página puede estar todavía leyendo la biblioteca (un esqueleto, sin la fila): se vuelve a mirar, como en scrollTo.
+        val until = System.currentTimeMillis() + 15000
+        while (!scrollToNode(target)) {
+            if (System.currentTimeMillis() > until) throw AssertionError("No llego a $target")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
     }
 
     /**
