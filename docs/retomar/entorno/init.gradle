@@ -1,0 +1,2 @@
+def fix = { repos -> repos.all { r -> if (r instanceof MavenArtifactRepository && r.url.host == 'repo.maven.apache.org') { r.url = new URI('http://127.0.0.1:8899/maven2/'); r.allowInsecureProtocol = true } } }
+settingsEvaluated { s -> fix(s.pluginManagement.repositories); fix(s.dependencyResolutionManagement.repositories) }

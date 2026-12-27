@@ -1,0 +1,1 @@
+"$@" > /tmp/claude-0/s/419623225895/scratchpad/fix4a/out.txt 2>&1; echo "salida $?"; grep -avE "^USB: el DAC|^USB start" /tmp/claude-0/s/419623225895/scratchpad/fix4a/out.txt | cut -c1-900 | head -${H:-60}

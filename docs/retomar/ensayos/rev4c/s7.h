@@ -1,0 +1,3 @@
+#include "s3body.h"
+int main(){ // un caso concreto que se rechaza: piso real y rampa, contesta la verdad
+ for (double rate : {.005,.01,.02,.03}) for (double f : {-40., -50.}) for (double A : {-10., -20., -30.}) for (double ms : {150., 300., 600., 1000.}) { int n=0; for (double to=-41; to>=-65; to-=1) { Dac d; d.res=256; d.rate=rate; d.floorDb=f; auto u=plug(d); drag(*u,d,-45,A,1500); d.advance(8000); Out o=drag(*u,d,A,to,ms); n+=o.paused; if(o.paused && getenv("V")) printf("piso %.0f rampa %.0f dB/s %.0f→%.0f en %.0f ms: rechazo\n",f,rate*1000,A,to,ms);} if(n) printf("piso %.0f, %.0f dB/s, de %.0f, %.0f ms: %d/25 rechazados\n", f, rate*1000, A, ms, n);} }
