@@ -15,6 +15,22 @@ Fuera del volumen, todo tiene que sonar **exactamente igual que antes**. Si algo
 
 **Antes de cada prueba, deja los audífonos fuera de los oídos los primeros segundos.** Si tu DAC tiene perilla, empieza con ella baja. Si no tiene, empieza con la barra de Nimbeat casi abajo. Sube después, de a poco.
 
+## Los permisos (S24, y también V50 y G7)
+
+La primera vez que abras esta versión, si te falta algo, sale la hoja **Revisa los permisos**.
+
+| Paso | Haz | Tiene que pasar |
+|---|---|---|
+| 1 | Abre Nimbeat | Si falta algo, sale la hoja. Nada se pide solo. Si no falta nada, no sale |
+| 2 | Toca **Permitir** en una fila | Android pregunta solo por ese permiso, y la fila queda con un visto |
+| 3 | Cierra la hoja, cierra la app del todo y ábrela | La hoja **no** vuelve a salir, aunque hayas dicho que no |
+| 4 | Entra en Tú › **Permisos** | Están todos, con su estado |
+| 5 | En los ajustes del teléfono pon la batería de Nimbeat en **Restringida** y vuelve | La fila Batería avisa y ofrece **Abrir ajustes**. Tócalo: ¿llegas a la pantalla donde se cambia? Déjala en **Optimizada** o **Sin restricciones** |
+| 6 | Si usas una carpeta del teléfono, mira **Carpetas de música** | Dice cuántas hay y que se pueden leer |
+| 7 | Tú › Acerca de › Repetir la configuración inicial, y avanza hasta el paso 5 | Es la misma lista. Puedes seguir sin tocar nada |
+
+En el V50 y el G7 no aparece **Dispositivos cercanos**, y las notificaciones no se piden: en esos Android no hace falta.
+
 ## S24 con tu DAC USB
 
 Modo **Exclusivo**, volumen en **Automático**, ecualizador, crossfeed y ReplayGain apagados.

@@ -42,6 +42,7 @@ sealed interface SettingsPage {
     data object Appearance : SettingsPage
     data object Diagnostics : SettingsPage
     data object DirectProbe : SettingsPage
+    data object Permissions : SettingsPage
     data object About : SettingsPage
     data object Licenses : SettingsPage
     data object Lyrics : SettingsPage
@@ -85,6 +86,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
             val probe = (context as? app.nimbeat.NimbeatApp)?.directProbe ?: remember { app.nimbeat.player.DirectProbeRunner(context) }
             DirectProbePage(probe, player, back)
         }
+        SettingsPage.Permissions -> PermissionsPage(library, player, back)
         SettingsPage.About -> AboutPage(back, onLicenses = { open(SettingsPage.Licenses) }, onSetup = { ui.openSetup() })
         SettingsPage.Licenses -> LicensesPage(back)
         SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
@@ -178,6 +180,7 @@ internal fun settingsIndex(): List<SettingsEntry> {
         SettingsEntry(str(R.string.direct_test), advanced, "quad dac lg hifi directo bit-perfect g7 v50 direct", SettingsPage.DirectProbe),
         SettingsEntry(str(R.string.profile), advanced, "perfil audiofilo esencial profile audiophile essential", unfolded),
 
+        SettingsEntry(str(R.string.perm_title), str(R.string.tab_you), "permisos notificaciones bateria restringida segundo plano almacenamiento carpetas bluetooth dispositivos cercanos permissions notifications battery restricted background storage folders nearby devices", SettingsPage.Permissions),
         SettingsEntry(str(R.string.about_version), about, "version acerca about", SettingsPage.About),
         SettingsEntry(str(R.string.about_licenses), about, "licencia ffmpeg soxr license open source", SettingsPage.Licenses),
         SettingsEntry(str(R.string.setup_run_again), about, "asistente inicio configuracion wizard assistant first run setup", SettingsPage.About),

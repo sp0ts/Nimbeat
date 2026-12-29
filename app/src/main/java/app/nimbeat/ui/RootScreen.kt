@@ -204,7 +204,8 @@ class Navigation {
 }
 
 @Composable
-fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit) {
+fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit,
+               /** La app de verdad mira los permisos al abrirse (D-345). */ checkPermissions: Boolean = false) {
     val nav = remember { Navigation() }
     // Reproduciendo recuerda su panel (Letras, Cola…) al volver de Buscar o Editar letra.
     // Cada pestaña guarda su estado (texto de Buscar, filtros, posición de las listas) mientras se está en otra.
@@ -368,6 +369,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val none = withContext(Dispatchers.IO) { library.dao.sourceRows().first().isEmpty() }
         if (none) ui.openSetup() else ui.finishSetup()
     }
+    if (checkPermissions) PermissionsOnce(library, player, ui, sheets)
     if (ui.setupOpen) {
         SetupWizard(library, player, ui, sheets)
         return

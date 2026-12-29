@@ -26,18 +26,18 @@
 | La página | `Outputs.kt` | `DacPage` | 426-540 |
 | Cómo está ahora | `Outputs.kt` | `DacState` | 544-565 |
 | Modo (automático, exclusivo, compartido, sistema) | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_mode))` | 457 |
-| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 83-92, 1430-1453, 2093-2099 |
+| → qué hace | `Player.kt` | `Output`, `selectOutput`, `exclusiveReason` | 84-93, 1431-1454, 2095-2101 |
 | Volumen | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.volume))`, `DacVolume` | 478, 581-589 |
-| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1505-1519, 1629-1646, 1560-1579 |
+| → qué hace | `Player.kt` | `selectVolumeMode`, `setupVolume`, `setVolume` | 1506-1520, 1630-1647, 1561-1580 |
 | Aviso de que sonaría al máximo (D-340) | `Outputs.kt` | `LoudBanner` | 893-899 |
 | → sus dos botones, también en Reproduciendo | `PlayingScreen.kt` | `LoudChoice` | 408-414 |
-| → cuándo sale y qué hacen | `Player.kt` | `tooLoud`, `askLoud`, `playSofter`, `playLoud` | 1522, 1525-1536, 1548-1555, 1539-1545 |
+| → cuándo sale y qué hacen | `Player.kt` | `tooLoud`, `askLoud`, `playSofter`, `playLoud` | 1523, 1526-1537, 1549-1556, 1540-1546 |
 | DSD | `Outputs.kt` | `DacPage` › `Player.DsdPref.AUTO` | 501 |
-| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1464-1467, 2410-2418 |
+| → qué hace | `Player.kt` | `setDsdPreference`, `dacAcceptsDsd` | 1465-1468, 2412-2420 |
 | Reducir bits si el DAC no llega (D-292) | `Outputs.kt` | `DacPage` › `R.string.dac_reduce_bits` | 511 |
-| → qué hace, y el aviso cuando no suena | `Player.kt` | `changeReduceBits`, `refusal` | 1470-1473, 2392-2400 |
+| → qué hace, y el aviso cuando no suena | `Player.kt` | `changeReduceBits`, `refusal` | 1471-1474, 2394-2402 |
 | Reloj | `Outputs.kt` | `DacPage` › `DacOption(str(R.string.out_clock))` | 518 |
-| → qué hace | `Player.kt` | `selectClock` | 1481-1499 |
+| → qué hace | `Player.kt` | `selectClock` | 1482-1500 |
 | Ayuda «¿Qué significa?» | `Outputs.kt` | `DacHelp` | 593-603 |
 | Ajustes de un DAC desconectado | `Outputs.kt` | `StoredDac` | 408-418 |
 
@@ -50,12 +50,12 @@
 | Qué dice su fila | `Outputs.kt` | `btNow` | 629-634 |
 | → textos del códec, kbps y nombre de los desconocidos | `BtCodecs.kt` | `Config`, `codecName`, `ldacKbps` | 48-87, 317-325, 328-331 |
 | → qué se pide y cuándo no hace falta | `BtCodecs.kt` | `BtPlan` | 394-441 |
-| → aplicarlo y contar cómo terminó | `Player.kt` | `applyBtNow`, `settledBt`, `askBt` | 1921-1937, 1940-1949, 1980-2000 |
-| → cuando cambia la clave al dar el permiso | `Player.kt` | `permissionsChanged`, `adoptBt` | 1866-1872, 1878-1897 |
-| → lo que va al informe | `Player.kt` | `btReport` | 2019-2032 |
+| → aplicarlo y contar cómo terminó | `Player.kt` | `applyBtNow`, `settledBt`, `askBt` | 1922-1939, 1942-1951, 1982-2002 |
+| → cuando cambia la clave al dar el permiso | `Player.kt` | `permissionsChanged`, `adoptBt` | 1867-1873, 1879-1898 |
+| → lo que va al informe | `Player.kt` | `btReport` | 2021-2034 |
 | → leer y cambiar el códec | `BtCodecs.kt` | `BtCodecs` | 45-359 |
 | Hoja del Quad DAC de LG | `Outputs.kt` | `QuadDacSheet`, `quadNow` | 759-767, 750-755 |
-| → qué hace | `Player.kt` | `changeQuadDirect` | 1456-1462 |
+| → qué hace | `Player.kt` | `changeQuadDirect` | 1457-1463 |
 
 ## Hoja «Sonido»
 
@@ -82,7 +82,7 @@
 | Bandas de cada tipo y presets incluidos | `Eq.kt` | `Eq.Kind`, `Eq.BUILT_IN` | 41-50, 72-79 |
 | Leer un archivo de AutoEQ o Equalizer APO | `Eq.kt` | `Eq.parse` | 201-259 |
 | Preamplificación automática | `Eq.kt` | `Eq.autoPreamp` | 169-172 |
-| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 3323-3332, 3340-3346, 3349-3354, 3356-3359 |
+| Guardar y aplicar en una salida | `Player.kt` | `updateDsp`, `savePreset`, `addPreset`, `deletePreset` | 3325-3334, 3342-3348, 3351-3356, 3358-3361 |
 | El filtro que procesa el audio | `Dsp.h` | `Dsp` | 42-84 |
 
 ## Antes de tocar

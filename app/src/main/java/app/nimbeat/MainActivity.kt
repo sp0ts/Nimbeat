@@ -20,6 +20,7 @@ import app.nimbeat.playback.PlaybackService
 import app.nimbeat.player.Player
 import app.nimbeat.ui.NimbeatTheme
 import app.nimbeat.ui.Nb
+import app.nimbeat.ui.Permissions
 import app.nimbeat.ui.RootScreen
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             NimbeatTheme {
-                RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport)
+                RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport, checkPermissions = true)
             }
         }
         openWith(intent)
@@ -60,15 +61,14 @@ class MainActivity : ComponentActivity() {
      * (D-141). Sin él, las descargas siguen igual, solo que sin el aviso de progreso.
      */
     private fun askNotificationsForDownloads(app: NimbeatApp) {
-        if (android.os.Build.VERSION.SDK_INT < 33) return
-        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        if (prefs.getBoolean("askedNotifications", false)) return
+        val permission = Permissions.NOTIFICATIONS
+        fun offered() = Permissions.shown(this) || Permissions.refused(this, permission) || Permissions.granted(this, permission)
+        if (!Permissions.asksNotifications() || offered()) return
         lifecycleScope.launch {
             app.library.downloads.state.first { it.active }
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                prefs.edit().putBoolean("askedNotifications", true).apply()
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41)   // sin respuesta que esperar
-            }
+            if (offered()) return@launch   // se ofreció en la lista de permisos mientras tanto (D-345)
+            Permissions.noteAsked(this@MainActivity, permission)
+            requestPermissions(arrayOf(permission), 41)   // sin respuesta que esperar
         }
     }
 

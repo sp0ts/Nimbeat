@@ -62,6 +62,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1931,7 +1932,8 @@ class Player(private val context: Context) {
                 if (done != null) { btSaid[key] = done; return@launch }
             }
             reopenHere("Códec Bluetooth")
-            withTimeoutOrNull(15_000) { while (btSaid[key] == wait) delay(100) }
+            yield()
+            ops.withLock { }   // ya se reabrió, o no se pudo
             if (btSaid[key] == wait) message?.let { btSaid[key] = it } ?: btSaid.remove(key)
         }
     }

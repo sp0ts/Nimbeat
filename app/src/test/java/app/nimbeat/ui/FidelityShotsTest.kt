@@ -2352,6 +2352,7 @@ class FidelityShotsTest {
                 step("$prefix-set-sound-bt") { page(app.nimbeat.R.string.group_sound_outputs); seen("Sony WH-1000XM4"); seen("LDAC") }
                 step("$prefix-set-sound-bt-end") { end() }
                 step("$prefix-set-codec") { sheet(app.nimbeat.R.string.out_bt_codec); inSheet(app.nimbeat.player.BtProfile.Mode.FIXED.label); seen("990") }; close()
+                waitFor { idleMain(); player.btSaid[key].let { it != null && it != r(app.nimbeat.R.string.bt_applying) } }   // terminó de aplicarse
                 knownKa5()   // cambiar el códec vuelve a mirar las salidas del teléfono, que aquí no tiene ninguna
                 step("$prefix-set-output-stored") { option("FiiO KA5") }; close()
                 // Suena en un equipo de la red, y mientras se conecta.
@@ -2476,6 +2477,7 @@ class FidelityShotsTest {
             compose.runOnUiThread { ui.changeProfile(ListenerProfile.AUDIOPHILE) }
 
             // ---- About
+            step("$prefix-set-permissions") { page(app.nimbeat.R.string.perm_title); seen(r(app.nimbeat.R.string.perm_choose)) }
             step("$prefix-20-set-about") { page(app.nimbeat.R.string.about_title); seen(r(app.nimbeat.R.string.about_licenses)) }
             if (!low) {
                 step("$prefix-set-version") { sheet(app.nimbeat.R.string.about_version) }; close()
@@ -3069,7 +3071,7 @@ class FidelityShotsTest {
                 step("$shown-w3-nodac-end") { end() }
                 step("$shown-w3-speaker") { ui { player.showOutputForTest(key = Player.SPEAKER) }; seen("Phone speaker") }
                 dac(false)
-                step("$shown-w5-nodac") { go(5, app.nimbeat.R.string.setup_summary_title) }
+                step("$shown-w5-nodac") { go(6, app.nimbeat.R.string.setup_summary_title) }
                 dac(true)
                 ui { player.showOutputForTest(key = q11.key, mode = Player.Output.AUTO) }
                 step("$shown-w3-dac-essential") { go(3, sound) }
@@ -3103,7 +3105,8 @@ class FidelityShotsTest {
                 step("$shown-w4-off") { go(3, sound); go(4, look); ui { ui.changeCoverColor(false) } }
                 ui { ui.changeCoverColor(true) }
             }
-            step("$shown-w5") { go(5, app.nimbeat.R.string.setup_summary_title) }
+            step("$shown-permissions") { go(5, app.nimbeat.R.string.perm_setup_title) }
+            step("$shown-w5") { go(6, app.nimbeat.R.string.setup_summary_title) }
             step("$shown-resume") { go(3, sound); ui { ui.openSetup(resume = true) }; seen(r(app.nimbeat.R.string.setup_back_title)); settle() }
             step("$shown-card") {
                 tap(r(app.nimbeat.R.string.setup_continue)); seen(r(sound)); settle()
@@ -3126,7 +3129,7 @@ class FidelityShotsTest {
             ui { ui.changeSetupStep(2); ui.openSetup(); library = seeded.library }
             step("$shown-w2-five") { seen(r(where)); seen(thousands(1712)); settle() }
             step("$shown-w2-five-end") { end() }
-            step("$shown-w5-five") { go(5, app.nimbeat.R.string.setup_summary_title); seen(thousands(4318)); settle() }
+            step("$shown-w5-five") { go(6, app.nimbeat.R.string.setup_summary_title); seen(thousands(4318)); settle() }
             if (!low) {
                 val scans = flowOf<Map<Long, app.nimbeat.library.scan.ScanState>>(library, "_scans")
                 step("$shown-w2-states") {
@@ -3145,7 +3148,7 @@ class FidelityShotsTest {
                 }
                 ui { ui.finishSetup(); ui.openSetup() }
                 step("$shown-rerun1") { seen(r(profile)); settle() }
-                step("$shown-rerun5") { go(5, app.nimbeat.R.string.setup_summary_again) }
+                step("$shown-rerun5") { go(6, app.nimbeat.R.string.setup_summary_again) }
                 step("$shown-closed") { go(1, profile); tapDesc(r(app.nimbeat.R.string.close)); seen(r(app.nimbeat.R.string.setup_closed)); seen(r(app.nimbeat.R.string.home_your_library)); waitArt(seeded.covers.getValue("animal"), 300) }
             }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM) }

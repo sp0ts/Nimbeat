@@ -1642,6 +1642,10 @@ class AppScreensTest {
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         snapBoth("w4")
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
+        tap("Continue")
+        see("Optional permissions")
+        snapBoth("w4-permisos")
+        ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         tap("See summary")
         see("You're all set")
         shot("85-asistente-resumen")
@@ -1683,7 +1687,7 @@ class AppScreensTest {
         see("Finish setting up")
         assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
         assertEquals(Player.RgMode.ALBUM, player.rgMode)
-        seeSome("0 of 4 steps done")
+        seeSome("0 of 5 steps done")
         // Al abrir la app otra vez sigue en Inicio, no en el asistente.
         compose.runOnUiThread { ui = UiSettings(compose.activity) }
         see("Finish setting up")
@@ -1698,7 +1702,7 @@ class AppScreensTest {
         see("Where is your music?")
         tap("Skip")
         tap("Skip for now")
-        seeSome("1 of 4 steps done")
+        seeSome("1 of 5 steps done")
         tap("Not now")
         seeSome("You can run setup again")
         assertEquals(true, ui.setupDone)
@@ -1714,7 +1718,7 @@ class AppScreensTest {
         var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
         compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
         see("Welcome back")
-        see("You stopped at Sound, step 3 of 4. Everything you chose is saved.")
+        see("You stopped at Sound, step 3 of 5. Everything you chose is saved.")
         tap("Continue setup")
         see("Where do you listen?")
         compose.runOnUiThread { ui = UiSettings(compose.activity) }

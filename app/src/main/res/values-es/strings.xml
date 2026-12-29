@@ -2175,4 +2175,33 @@
     <string name="bt_not_askable">las apps no pueden pedir este códec</string>
     <string name="perm_blocked">Android ya no muestra la pregunta. Puedes permitirlo en los ajustes de la app.</string>
     <string name="perm_open">Abrir ajustes</string>
+    <string name="perm_title">Permisos</string>
+    <string name="perm_sub">Notificaciones, batería y carpetas</string>
+    <string name="perm_setup_title">Permisos opcionales</string>
+    <string name="perm_setup_body">Nimbeat suena sin ellos. Cada uno dice para qué sirve, y puedes cambiarlo después en Tú › Permisos.</string>
+    <string name="perm_once_title">Revisa los permisos</string>
+    <string name="perm_once_body">Falta algo para que Nimbeat funcione mejor. Es opcional y no volveremos a mostrarlo: queda en Tú › Permisos.</string>
+    <string name="perm_page_foot">Nimbeat funciona sin estos permisos, y cada uno se usa solo para lo que dice.</string>
+    <string name="perm_ok">En orden</string>
+    <string name="perm_notifications">Notificaciones</string>
+    <string name="perm_notifications_on">Permitidas.</string>
+    <string name="perm_notifications_ask">Para ver cómo van tus descargas. La música suena igual sin esto.</string>
+    <string name="perm_battery">Batería</string>
+    <string name="perm_battery_free">Sin restricciones.</string>
+    <string name="perm_battery_normal">Optimizada, que es lo normal.</string>
+    <string name="perm_battery_bad">Restringida: Android puede cortar la música con la pantalla apagada. Toca Batería y elige Optimizada.</string>
+    <string name="perm_nearby">Dispositivos cercanos</string>
+    <string name="perm_nearby_on">Permitido: puedes elegir el códec de tus audífonos.</string>
+    <string name="perm_nearby_ask">Para ver y elegir el códec de tus audífonos Bluetooth.</string>
+    <string name="perm_folders">Carpetas de música</string>
+    <string name="perm_folders_none">No hace falta un permiso: tú eliges las carpetas.</string>
+    <string name="perm_folder_denied">Android ya no deja leer %1$s. Elige de nuevo esa misma carpeta.</string>
+    <string name="perm_folder_missing">%1$s no aparece. Si está en una tarjeta SD, revisa que esté puesta.</string>
+    <string name="perm_choose">Elegir</string>
+    <string name="perm_dac">DAC USB</string>
+    <string name="perm_dac_body">Android lo pregunta al conectarlo. No hay nada que hacer ahora.</string>
+    <plurals name="perm_folders_ok">
+        <item quantity="one">%1$d carpeta, y se puede leer.</item>
+        <item quantity="other">%1$d carpetas, y todas se pueden leer.</item>
+    </plurals>
 </resources>

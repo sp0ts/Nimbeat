@@ -1,6 +1,6 @@
 # Tú y Ajustes
 
-**Qué hace:** la pestaña Tú muestra el perfil, las fuentes, la música descargada, el historial y los ajustes en ocho grupos con buscador (D-272).
+**Qué hace:** la pestaña Tú muestra el perfil, las fuentes, la música descargada, el historial y los ajustes en nueve grupos con buscador (D-272, D-345).
 **Se llega desde:** la pestaña Tú, o `Navigation.openSettings(página)` desde otra pantalla. Ruta base: `app/src/main/java/app/nimbeat/ui/`.
 
 En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, y Ecualizador](sonido-y-salidas.md), [Letras](reproduciendo.md#letras).
@@ -10,12 +10,12 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Orden de la pantalla | `YouScreen.kt` | `YouScreen` › `item(key = "profile")` | 121 |
-| Los ocho grupos de ajustes | `YouScreen.kt` | `YouScreen` › `item(key = "groups")` | 156 |
-| Una fila de la pantalla | `YouScreen.kt` | `YouRow` | 256-267 |
-| Tarjeta de fuentes | `YouScreen.kt` | `SourcesCard` | 225-240 |
-| Aviso para volver a iniciar sesión | `YouScreen.kt` | `SignInAgain`, `reconnect` | 198-202, 186-195 |
-| Línea del perfil y hoja «Tu perfil» | `YouScreen.kt` | `ProfileLine`, `ProfileSheet`, `ProfileCard` | 206-221, 271-288, 292-309 |
-| Resultados y palabras del buscador de ajustes | `SettingsScreen.kt` | `settingsIndex` | 102-185 |
+| Los nueve grupos de ajustes | `YouScreen.kt` | `YouScreen` › `item(key = "groups")` | 156 |
+| Una fila de la pantalla | `YouScreen.kt` | `YouRow` | 257-268 |
+| Tarjeta de fuentes | `YouScreen.kt` | `SourcesCard` | 226-241 |
+| Aviso para volver a iniciar sesión | `YouScreen.kt` | `SignInAgain`, `reconnect` | 199-203, 187-196 |
+| Línea del perfil y hoja «Tu perfil» | `YouScreen.kt` | `ProfileLine`, `ProfileSheet`, `ProfileCard` | 207-222, 272-289, 293-310 |
+| Resultados y palabras del buscador de ajustes | `SettingsScreen.kt` | `settingsIndex` | 104-188 |
 
 ## Reproducción
 
@@ -27,12 +27,12 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 683-685, 618-635 |
 | ReplayGain | `SettingsPages.kt` | `ReplayGainSheet` | 123-132 |
 | Ganancia de canciones sin etiquetas | `SettingsPages.kt` | `UNTAGGED_DB` | 117 |
-| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 3365-3371, 3396-3409 |
+| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 3367-3373, 3398-3411 |
 | Evitar saturación | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_rg_avoid_clip` | 91 |
 | Si suena otra app | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_other_apps` | 93 |
 | Retomar tras una llamada, y pausar al desconectar | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_resume_call`, `PlaybackPage` › `R.string.pb_pause_unplug` | 101, 102 |
-| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1166, 1398-1426, 3482-3491 |
-| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 3610, 1159-1164 |
+| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1167, 1399-1427, 3484-3493 |
+| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 3612, 1160-1165 |
 
 ## Biblioteca
 
@@ -76,6 +76,17 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Idioma | `SettingsPages.kt` | `appLanguage`, `LanguageRow` | 343-361, 365-369 |
 | → dónde se guardan | `UiSettings.kt` | `changeThemeMode`, `changeCoverColor`, `setPalette` | 142-146, 148-152, 164-168 |
 
+## Permisos
+
+| Opción | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| La página | `Permissions.kt` | `PermissionsPage` | 235-238 |
+| La lista: qué dice cada permiso y qué abre | `Permissions.kt` | `PermissionList`, `PermissionRow` | 187-231, 167-183 |
+| Cómo está cada uno, sin preguntar | `Permissions.kt` | `Permissions`, `battery`, `folder` | 61-128, 95-99, 102-114 |
+| Pedir un permiso desde cualquier pantalla | `Permissions.kt` | `rememberAsk`, `Ask` | 148-163, 136 |
+| La hoja que sale una sola vez, y cuándo | `Permissions.kt` | `PermissionsOnce`, `missing` | 252-262, 120-123 |
+| Las notificaciones al descargar | `nimbeat/MainActivity.kt` | `askNotificationsForDownloads` | 63-73 |
+
 ## Avanzado, Diagnóstico y Acerca de
 
 | Opción | Archivo | Símbolo | Línea |
@@ -85,7 +96,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Reloj del DAC | `SettingsPages.kt` | `DacClockRow` | 422-440 |
 | Quad DAC de LG | `Outputs.kt` | `QuadDacRow` | 743-748 |
 | Página Diagnóstico e informe | `SettingsPages.kt` | `DiagnosticsPage`, `LogCard` | 445-473, 477-485 |
-| Qué dice el informe | `Player.kt` | `report` | 3554-3580 |
+| Qué dice el informe | `Player.kt` | `report` | 3556-3582 |
 | Copiar y compartir el informe | `nimbeat/MainActivity.kt` | `copyReport`, `shareReport` | 127-129, 145-150 |
 | Prueba de salida directa (pantalla) | `SettingsDirectProbe.kt` | `DirectProbePage`, `AttemptRow` | 44-89, 105-131 |
 | Prueba de salida directa (qué prueba y cómo decide) | `DirectProbeRunner.kt` | `DirectProbeRunner`, `judge` | 40-218, 173-192 |
@@ -106,7 +117,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Hoja para elegir una opción | `SettingsRows.kt` | `ChoiceSheet`, `Choices`, `Choice` | 152-158, 162-170, 148 |
 | Hojas que explican o piden confirmar | `SettingsRows.kt` | `InfoSheet`, `ConfirmSheet`, `SheetText`, `SheetFact` | 178-181, 194-202, 174, 185-190 |
 | Campo de texto en una hoja | `SettingsPages.kt` | `SheetField` | 271-278 |
-| Números y tamaños («4.318», «1,2 GB») | `SettingsScreen.kt` | `thousands`, `bytes` | 188, 190-193 |
+| Números y tamaños («4.318», «1,2 GB») | `SettingsScreen.kt` | `thousands`, `bytes` | 191, 193-196 |
 
 ## Cómo agregar una opción
 
@@ -124,4 +135,4 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 
 - No se quita ninguna opción que ya existe (D-171) y no se anuncian funciones futuras (D-173).
 - El perfil no esconde nada: en Esencial, Avanzado sale plegado y el buscador lo abre desplegado.
-- **Cómo comprobarlo:** `AppScreensTest.kt`, `ToolsPagesTest.kt`, `DirectProbeTextTest.kt` y las capturas de `FidelityShotsTest.kt`.
+- **Cómo comprobarlo:** `AppScreensTest.kt`, `ToolsPagesTest.kt`, `DirectProbeTextTest.kt`, `PermissionsTest.kt`, `MainActivityTest.kt` y las capturas de `FidelityShotsTest.kt`.

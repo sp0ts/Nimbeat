@@ -2175,4 +2175,33 @@
     <string name="bt_not_askable">apps can\'t request this codec</string>
     <string name="perm_blocked">Android no longer shows the question. You can allow it in the app settings.</string>
     <string name="perm_open">Open settings</string>
+    <string name="perm_title">Permissions</string>
+    <string name="perm_sub">Notifications, battery and folders</string>
+    <string name="perm_setup_title">Optional permissions</string>
+    <string name="perm_setup_body">Nimbeat plays without them. Each one says what it\'s for, and you can change it later in You › Permissions.</string>
+    <string name="perm_once_title">Check your permissions</string>
+    <string name="perm_once_body">Something is missing for Nimbeat to work at its best. It\'s optional, and we won\'t show this again: it stays in You › Permissions.</string>
+    <string name="perm_page_foot">Nimbeat works without these permissions, and each one is used only for what it says.</string>
+    <string name="perm_ok">OK</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_notifications_on">Allowed.</string>
+    <string name="perm_notifications_ask">To see how your downloads are going. Music plays the same without it.</string>
+    <string name="perm_battery">Battery</string>
+    <string name="perm_battery_free">Unrestricted.</string>
+    <string name="perm_battery_normal">Optimized, which is normal.</string>
+    <string name="perm_battery_bad">Restricted: Android can stop the music with the screen off. Tap Battery and choose Optimized.</string>
+    <string name="perm_nearby">Nearby devices</string>
+    <string name="perm_nearby_on">Allowed: you can choose the codec of your headphones.</string>
+    <string name="perm_nearby_ask">To see and choose the codec of your Bluetooth headphones.</string>
+    <string name="perm_folders">Music folders</string>
+    <string name="perm_folders_none">No permission needed: you choose the folders.</string>
+    <string name="perm_folder_denied">Android no longer lets Nimbeat read %1$s. Choose that same folder again.</string>
+    <string name="perm_folder_missing">%1$s isn\'t there. If it\'s on an SD card, check that it\'s in.</string>
+    <string name="perm_choose">Choose</string>
+    <string name="perm_dac">USB DAC</string>
+    <string name="perm_dac_body">Android asks when you connect it. Nothing to do now.</string>
+    <plurals name="perm_folders_ok">
+        <item quantity="one">%1$d folder, all readable.</item>
+        <item quantity="other">%1$d folders, all readable.</item>
+    </plurals>
 </resources>

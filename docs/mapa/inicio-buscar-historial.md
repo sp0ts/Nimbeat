@@ -13,7 +13,7 @@ Ruta base de las pantallas: `app/src/main/java/app/nimbeat/ui/`.
 | Saludo y las horas en que cambia | `HomeScreen.kt` | `greeting` | 438-442 |
 | Línea de estado de las fuentes | `HomeScreen.kt` | `HomeStatus` | 183-201 |
 | Aviso de una fuente que falló | `HomeScreen.kt` | `SourceProblem` | 205-208 |
-| Tarjeta «Termina de configurar» | `Setup.kt` | `FinishSetupCard` | 924-937 |
+| Tarjeta «Termina de configurar» | `Setup.kt` | `FinishSetupCard` | 935-948 |
 | Tarjeta para retomar (solo sin cola) | `HomeScreen.kt` | `ResumeCard`, `HomeScreen` › `val resume` | 247-268, 123 |
 | Tarjeta con la nube de fuentes y su leyenda | `HomeScreen.kt` | `SourceCloudCard`, `LegendRow` | 275-304, 307-318 |
 | Dibujo de la nube: tamaños y posiciones | `HomeScreen.kt` | `cloudCircles`, `fitCloud`, `SourceCloud` | 329-338, 344-361, 395-434 |

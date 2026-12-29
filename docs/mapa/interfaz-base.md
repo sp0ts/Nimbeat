@@ -15,27 +15,27 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Qué hace Atrás y el historial | `RootScreen.kt` | `Navigation.back`, `Navigation.go` | 192-198, 136-143 |
 | Qué pasa al tocar una pestaña | `RootScreen.kt` | `Navigation.select` | 146-155 |
 | Abrir una página de Biblioteca o de Ajustes desde otra pantalla | `RootScreen.kt` | `Navigation.openLibrary`, `Navigation.openSettings` | 168-172, 158-162 |
-| Qué pantalla dibuja cada pestaña | `RootScreen.kt` | `RootScreen` › `when (nav.tab)` | 380 |
+| Qué pantalla dibuja cada pestaña | `RootScreen.kt` | `RootScreen` › `when (nav.tab)` | 382 |
 | Páginas que existen en Biblioteca | `LibraryScreen.kt` | `Page`, `LibraryBrowser` | 72-88, 137-144 |
-| Páginas que existen en Ajustes | `SettingsScreen.kt` | `SettingsPage`, `SettingsHost` | 18-49, 52-93 |
-| Menú de abajo (teléfono) | `RootScreen.kt` | `BottomBar` | 488-493 |
+| Páginas que existen en Ajustes | `SettingsScreen.kt` | `SettingsPage`, `SettingsHost` | 18-50, 53-95 |
+| Menú de abajo (teléfono) | `RootScreen.kt` | `BottomBar` | 490-495 |
 | Aspecto del menú de abajo | `components/PlayerUi.kt` | `PillNavBar`, `NavButton` | 156-178, 127-148 |
-| Menú lateral (tableta y horizontal) | `RootScreen.kt` | `SideRail` | 478-484 |
+| Menú lateral (tableta y horizontal) | `RootScreen.kt` | `SideRail` | 480-486 |
 | Aspecto del menú lateral | `components/PlayerUi.kt` | `NavRail` | 182-189 |
-| Ancho desde el que vale el diseño de tableta (700 dp) | `RootScreen.kt` | `WIDE`, `isWide` | 460, 466 |
-| Pantallas que ocultan el menú y el minirreproductor | `RootScreen.kt` | `RootScreen` › `val bare` | 406 |
-| Espacio que las listas dejan abajo | `RootScreen.kt` | `RootScreen` › `val bottomSpace` | 413 |
-| Animación con que sube Reproduciendo | `RootScreen.kt` | `RootScreen` › `val rise` | 425 |
+| Ancho desde el que vale el diseño de tableta (700 dp) | `RootScreen.kt` | `WIDE`, `isWide` | 462, 468 |
+| Pantallas que ocultan el menú y el minirreproductor | `RootScreen.kt` | `RootScreen` › `val bare` | 408 |
+| Espacio que las listas dejan abajo | `RootScreen.kt` | `RootScreen` › `val bottomSpace` | 415 |
+| Animación con que sube Reproduciendo | `RootScreen.kt` | `RootScreen` › `val rise` | 427 |
 
 ### Minirreproductor
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Qué muestra, qué ícono de salida y qué hace al tocarlo | `RootScreen.kt` | `MiniPlayer` | 500-549 |
-| El minirreproductor sin nada en la cola | `RootScreen.kt` | `MiniPlayer` › `if (t == null)` | 502 |
+| Qué muestra, qué ícono de salida y qué hace al tocarlo | `RootScreen.kt` | `MiniPlayer` | 502-551 |
+| El minirreproductor sin nada en la cola | `RootScreen.kt` | `MiniPlayer` › `if (t == null)` | 504 |
 | Su aspecto (medidas, portada, progreso) | `components/PlayerUi.kt` | `MiniPlayer`, `MiniProgress` | 94-121, 83-87 |
 | Chip de salida y su punto de calidad | `components/PlayerUi.kt` | `OutputChip` | 66-79 |
-| Nombre corto de la salida («FiiO Q11» → «Q11») | `RootScreen.kt` | `shortOutputName` | 552-553 |
+| Nombre corto de la salida («FiiO Q11» → «Q11») | `RootScreen.kt` | `shortOutputName` | 554-555 |
 
 ### Acciones comunes de canciones
 
@@ -44,13 +44,13 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Lista de acciones que existen | `LibraryScreen.kt` | `SongActions` | 91-120 |
-| Reproducir una lista | `RootScreen.kt` | `RootScreen` › `play = { ids, start, shuffle ->` | 244 |
-| Reproducir con regla de copias o modo | `RootScreen.kt` | `RootScreen` › `playWith = {` | 253 |
-| A continuación y Agregar a la cola, con «Deshacer» | `RootScreen.kt` | `RootScreen` › `val enqueue` | 230 |
-| Agregar a una playlist | `RootScreen.kt` | `RootScreen` › `addToPlaylist = {` | 278 |
-| Descargar o quitar la descarga | `RootScreen.kt` | `RootScreen` › `download = {` | 290 |
-| Reproducir desde el catálogo de Tidal | `RootScreen.kt` | `RootScreen` › `playTidal = {` | 301 |
-| Convertir una canción de la biblioteca en pista de la cola | `RootScreen.kt` | `trackOf` | 473-474 |
+| Reproducir una lista | `RootScreen.kt` | `RootScreen` › `play = { ids, start, shuffle ->` | 245 |
+| Reproducir con regla de copias o modo | `RootScreen.kt` | `RootScreen` › `playWith = {` | 254 |
+| A continuación y Agregar a la cola, con «Deshacer» | `RootScreen.kt` | `RootScreen` › `val enqueue` | 231 |
+| Agregar a una playlist | `RootScreen.kt` | `RootScreen` › `addToPlaylist = {` | 279 |
+| Descargar o quitar la descarga | `RootScreen.kt` | `RootScreen` › `download = {` | 291 |
+| Reproducir desde el catálogo de Tidal | `RootScreen.kt` | `RootScreen` › `playTidal = {` | 302 |
+| Convertir una canción de la biblioteca en pista de la cola | `RootScreen.kt` | `trackOf` | 475-476 |
 | Menú ⋮ de una canción | `SongMenu.kt` | `SongMenu`, `songMenuOf`, `SongMenuOptions` | 60-83, 38-46, 34-36 |
 
 ### Colores, letra y fondo
@@ -68,7 +68,7 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Relleno de los lados y de abajo de una pantalla | `Theme.kt` | `screenPadding`, `LocalBottomSpace` | 300-301, 296 |
 | Color que se saca de la portada (fondo de la app) | `CoverColor.kt` | `meshFor`, `meshFrom`, `colorsOf` | 66-70, 127-138, 102-110 |
 | Color que se saca de la portada (Reproduciendo) | `CoverColor.kt` | `playerFor`, `playerFrom` | 73-80, 88-99 |
-| Cuándo se aplica el color de la portada | `RootScreen.kt` | `RootScreen` › `CoverColor.tintFor` | 354 |
+| Cuándo se aplica el color de la portada | `RootScreen.kt` | `RootScreen` › `CoverColor.tintFor` | 355 |
 | Color de cada fuente | `Theme.kt` | `Nb.sourceColor` | 192 |
 | Reparto de colores entre fuentes (D-175) | `SourceColors.kt` | `SourceColors` | 14-58 |
 
