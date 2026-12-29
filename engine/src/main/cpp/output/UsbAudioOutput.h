@@ -1,5 +1,7 @@
 #pragma once
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -40,37 +42,58 @@ public:
     // altOverride < 0: el alt del formato que negoció el motor (WireFormat::cableBits), o el que alcance si no negoció.
     // Deja de insistir con un DAC que tarda si mientras tanto alguien espera para detener (Engine::hurryUp).
     bool start(Engine* engine, int altOverride, std::string& error);
-    // No espera a un DAC que no responde. Se puede repetir.
+    // A un DAC que dejó de contestar lo espera 1 s como mucho (D-293). Se puede repetir.
     void stop();
     std::string statsJson() const;
 
     // Volumen del propio DAC por USB (Feature Unit, D-26). La señal no se toca.
-    bool hasVolume() const { return vol_.available; }
+    bool hasVolume() const { return !vols_.empty(); }
     std::string volumeJson() const;
-    // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido. false: no la aceptó, o quedó más
-    // fuerte que lo pedido (D-294).
+    // Se ajusta al rango del DAC y a su paso, hacia abajo: nunca más fuerte que lo pedido, y al bajar, nada de lo que manda pasa de
+    // lo último que mandó. false: no la aceptó, o quedó más fuerte que lo pedido y se sabe que podía bajar (D-294). Comprobarlo
+    // tarda 2 s como mucho; si no alcanza, o alguien espera para detener, queda sin comprobar.
     bool setVolumeDb(double db);
 
 private:
     struct VolumeControl {
         struct Range { int min, max, step; };   // en 1/256 dB, como por USB
-        bool available = false;
         uint8_t control = 0, unit = 0;
         std::vector<uint8_t> channels;   // 0 = maestro; si no hay, cada canal
         std::vector<Range> ranges;
-        double minDb = 0, maxDb = 0, resDb = 0, currentDb = 0;
+        double currentDb = 0;
         // Lo que contesta el DAC cuando se le pregunta en cuánto quedó
         bool answers = false;            // contestó al conectarlo; si no, no se le pregunta más
         bool tracks = false;             // alguna vez pasó a contestar lo que se le había pedido: su respuesta sigue al volumen
+        bool misleads = false;           // y se vio que no: contesta en otra escala o tarde. No se le vuelve a creer
         bool confirmed = false;          // la última orden quedó comprobada
-        int seen = kUnknown;             // su última respuesta
         static constexpr int kUnknown = 1 << 20;
+        int seen = kUnknown;             // su última respuesta
+        std::vector<int> each;           // y la de cada canal
+        int matchLow = INT16_MAX, matchHigh = INT16_MIN;   // entre qué volúmenes contestó siempre lo que se le pedía
+        int lowest = INT16_MAX;          // lo más bajo que se le vio
+        bool bottomed = false;           // y pidiéndole menos no bajó de ahí: vale como su mínimo, aunque declare otro
+        int wanted = INT32_MIN;          // lo último que se pidió
+        int sent = 0, held = INT32_MAX;  // lo último que se le mandó, y lo que le deja mandado la orden: buscando, `sent` baja más
+        // Lo que contestó a una orden: lo más bajo y lo más alto de cada canal.
+        struct Answer { bool known = false, still = false, enough = false, erratic = false; std::vector<std::pair<int, int>> each; };
         int atMost(int want, int& step) const;   // lo más fuerte que admite sin pasar de want
+        void learn(int before, int now, int slack);
+        bool accept(int now, int limit, int slack);
+        void distrust() { misleads = true; tracks = false; }
     };
     void probeVolume(const usb::AltSetting& a);
+    bool openVolume(const usb::FeatureUnit& fu, VolumeControl& v);
     std::vector<VolumeControl::Range> volumeRanges(const VolumeControl& v);
     int volumeControl(uint8_t type, uint8_t req, const VolumeControl& v, uint8_t channel, void* data, uint16_t len);
-    int readVolume();
+    int readVolume(VolumeControl& v);
+    bool orderVolume(VolumeControl& v, int ask);
+    VolumeControl::Answer settledVolume(VolumeControl& v, int enough, int patience);
+    bool setVolume(VolumeControl& v, double db);
+    bool lowerVolume(VolumeControl& v, VolumeControl::Answer was, int want, int limit, int slack);
+    // Lo que queda para comprobar la orden, en ms.
+    int checkLeft() const;
+    std::chrono::steady_clock::time_point checkStart_;
+    int checkWaits_ = 0, checkMs_ = 0;
     // Una transferencia. Mientras el kernel la tenga (flying) su memoria no se libera ni se mueve: al devolverla escribe en ella.
     struct Urb {
         Urb(size_t packets, size_t bytes, bool isFeedback);
@@ -119,7 +142,9 @@ private:
     int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void* data, uint16_t len);
     bool setInterface(uint8_t iface, uint8_t alt);
     bool open(int altOverride, std::string& error);
+    bool leaving() const;
     bool stopping() const;
+    bool answers();
     void streamLoop();
     int reap(Urb*& done, int waitMs);
     void failed(Stage stage, int code) { fault_ = (uint32_t)stage << 16 | (uint32_t)code; }
@@ -168,8 +193,8 @@ private:
     uint32_t confirmedRate_ = 0;
     uint32_t rateBeforeAlt_ = 0;         // UAC2: lo que dijo el DAC antes de activar el alt setting
     bool rateSetAgain_ = false;          // el DAC cambió de frecuencia al activar el alt: se volvió a fijar
-    VolumeControl vol_;
-    int volFor_ = -1;                    // la terminal del alt para el que se buscó vol_
+    std::vector<VolumeControl> vols_;    // las unidades que hay que mandar para que baje todo lo que suena; casi siempre, una
+    int volFor_ = -1;                    // la terminal del alt para el que se buscó vols_
 };
 
 }  // namespace nimbeat

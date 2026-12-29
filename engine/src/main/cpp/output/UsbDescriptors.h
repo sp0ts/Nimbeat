@@ -60,6 +60,8 @@ struct Entity {
     uint16_t type = 0;                  // terminales: 0x01xx es USB; lo demás, algo físico
     std::vector<uint8_t> sources;
     bool usb() const { return type >> 8 == 0x01; }
+    // Una salida que lleva números a otro aparato (S/PDIF, ADAT, AES…), no a unos audífonos ni a un parlante.
+    bool digital() const { return type == 0x0602 || (type >= 0x0605 && type <= 0x060A); }
 };
 
 // Feature Unit: controles por canal (índice 0 = maestro). Solo interesa Volumen (D-26).
@@ -92,9 +94,12 @@ struct Device {
 
 Device parseDescriptors(const uint8_t* d, size_t n);
 
-// Las Feature Units por las que pasa lo que se reproduce con ese alt setting, con volumen para todos sus canales; primero las que
-// llegan a más salidas. Vacío: ninguna, o el descriptor no deja saberlo.
-std::vector<FeatureUnit> playbackVolumes(const Device& d, const AltSetting& a);
+// Una salida a la que llega la música, y las Feature Units que la gobiernan: con volumen para todos los canales, y ningún camino que
+// las rodee. Primero las que llegan a más salidas. Basta una por salida, pero hacen falta todas las salidas analógicas.
+struct OutputVolume { bool analog = true; std::vector<FeatureUnit> units; };
+// El volumen de lo que se reproduce con ese alt setting, salida por salida; las digitales sin volumen no cuentan. Vacío: alguna
+// salida analógica se quedaría sin bajar, o el descriptor no deja saberlo.
+std::vector<OutputVolume> playbackVolumes(const Device& d, const AltSetting& a);
 // Si lo que se reproduce con ese alt setting pasa por esa pieza hasta una salida física.
 bool onPlaybackPath(const Device& d, const AltSetting& a, uint8_t control, uint8_t id);
 

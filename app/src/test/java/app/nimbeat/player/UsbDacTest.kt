@@ -100,6 +100,18 @@ class UsbDacTest {
         }
     }
 
+    /** Un DAC con MIDI: esa interfaz también tiene una salida, pero por ella no sale música. */
+    @Test fun midiIsNotPlayback() {
+        val midi = device(face(0, 0, 1), face(1, 0, 3, 0x03, 0x83), face(2, 0, 2), face(2, 1, 2, 0x01))
+        Kernel.busy += 2
+        assertNull(usb.open(midi))
+        assertEquals(emptySet<Int>(), Kernel.held)
+        Kernel.busy.clear()
+        Kernel.busy += 1
+        assertNotNull(usb.open(midi))   // y que Android no la suelte no impide sonar
+        assertEquals(listOf(1), usb.unclaimed)
+    }
+
     /** Con dos interfaces de reproducción basta una: cuál se usa lo decide el formato de la canción. */
     @Test fun oneOfTwoPlaybackInterfacesIsEnough() {
         val two = device(face(0, 0, 1), face(1, 0, 2), face(1, 1, 2, 0x01), face(2, 0, 2), face(2, 1, 2, 0x02))
