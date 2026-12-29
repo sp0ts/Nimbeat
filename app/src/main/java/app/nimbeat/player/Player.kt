@@ -149,7 +149,9 @@ class Player(private val context: Context) {
     }
 
     /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
-    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
+    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean,
+        /** Bluetooth por LE Audio: no usa los códecs que se pueden elegir (D-345). */
+        val leAudio: Boolean = false)
 
     /**
      * Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. [reduceBits]: en
@@ -279,6 +281,14 @@ class Player(private val context: Context) {
     private val btProfiles = mutableStateMapOf<String, BtProfile>()
     var btPlaying by mutableStateOf<BtCodecs.Config?>(null); private set
     var btNote by mutableStateOf<String?>(null); private set
+    /** Qué pasó la última vez que se aplicó el perfil de cada audífono (D-346). */
+    val btSaid = mutableStateMapOf<String, String>()
+    private var btAllowed by mutableStateOf(bt.hasPermission())
+    private val btAliases = mutableStateMapOf<String, String>()   // clave sin la dirección → con ella
+    private val btAsked = HashMap<String, Long>()                 // calidad LDAC pedida en esta conexión
+    private val btGone = HashMap<String, Long>()                  // cuándo se fue cada uno
+    private var btTurn = 0
+    private val btWork = Mutex()
     var playing by mutableStateOf(false); private set
     var paused: Boolean
         get() = gate.paused
@@ -552,9 +562,12 @@ class Player(private val context: Context) {
             .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, str(R.string.pl_wired_headphones), it.id, true) }
         outs.filter { it.type in BT_TYPES }.forEach { o ->
             val name = o.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
-            val key = "bt:" + (o.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" } ?: name)
-            if (list.none { it.key == key }) list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true)
+            val key = bt.key(o.address, name)
+            if (list.any { it.key == key }) return@forEach
+            adoptBt(key, name)
+            list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true, leAudio = o.type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
         }
+        watchBt(list)
         outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, str(R.string.pl_phone_speaker), it.id, true) }
         if (list != localOutputs.toList()) { localOutputs.clear(); localOutputs.addAll(list) }
     }
@@ -1838,10 +1851,59 @@ class Player(private val context: Context) {
         return ok
     }
 
-    // ---------------------------------------------------------------- códec Bluetooth (D-139)
+    // ---------------------------------------------------------------- códec Bluetooth (D-139, D-345, D-346)
 
-    /** La dirección de unos audífonos Bluetooth a partir de su clave de salida, o null. */
-    fun btAddress(key: String): String? = key.removePrefix("bt:").takeIf { key.startsWith("bt:") && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.uppercase(java.util.Locale.ROOT)) }
+    /** La dirección de unos audífonos Bluetooth a partir de su clave de salida, o null si Android no la da. */
+    fun btAddress(key: String): String? = key.removePrefix("bt:").takeIf { key.startsWith("bt:") && BtCodecs.isAddress(it) }
+
+    /** La clave de ahora de una salida que se abrió con [key]: al dar el permiso, la de unos audífonos cambia. */
+    fun outputKey(key: String): String = btAliases[key] ?: key
+
+    /** Hay permiso para los audífonos. Las pantallas se enteran cuando cambia. */
+    fun btAllowed(): Boolean = btAllowed || bt.hasPermission()
+
+    /** El permiso de los audífonos se dio o se quitó: se vuelven a mirar, sin tocar lo que suena. */
+    fun permissionsChanged() {
+        val now = bt.hasPermission()
+        if (now == btAllowed) return
+        btAllowed = now
+        if (!playing && !busy) syncDevice() else refreshShown()
+        localOutputs.filter { it.kind == LocalKind.BLUETOOTH && it.connected }.forEach { o -> scope.launch { refreshBt(o.key) } }
+    }
+
+    /**
+     * Lo guardado de unos audífonos (nombre, códec y ecualizador) cuando Android tapaba su dirección pasa a la clave con la
+     * dirección, y lo que suena en ellos sigue siendo de la misma salida.
+     */
+    private fun adoptBt(key: String, name: String) {
+        val address = btAddress(key) ?: return
+        for (old in listOf("bt:" + BtCodecs.mask(address), "bt:$name")) {
+            names[old]?.let { n ->
+                if (key in names && old != "bt:$name") return@let
+                if (key !in names) names[key] = n
+                if (old == "bt:$name") names.remove(old)   // otros audífonos iguales no heredan el nombre
+                prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+            }
+            listOf("btCodec:", "dsp:").forEach { kind ->
+                val saved = prefs.getString(kind + old, null)
+                if (saved != null && !prefs.contains(kind + key)) { prefs.edit().putString(kind + key, saved).apply(); btProfiles.remove(key) }
+            }
+            if (localOutputs.any { it.key == old }) btAliases[old] = key
+            if (localKey == old) localKey = key
+            if (localChoice == old) localChoice = key
+            if (soundKey == old) soundKey = key
+            if (bound == old) bound = key
+        }
+    }
+
+    /** Al irse unos audífonos se olvida la calidad pedida. No en un corte de segundos: así se ve también un cambio de códec. */
+    private fun watchBt(now: List<LocalOutput>) {
+        val at = android.os.SystemClock.elapsedRealtime()
+        localOutputs.filter { o -> o.kind == LocalKind.BLUETOOTH && now.none { it.key == o.key } }.forEach { btGone[it.key] = at }
+        now.forEach { o -> btGone.remove(o.key)?.let { if (at - it > BT_BLINK_MS) { btAsked.remove(o.key); btStatus.remove(o.key); btSaid.remove(o.key) } } }
+    }
+
+    private fun usesLe(key: String) = localOutputs.any { it.key == key && it.leAudio }
 
     fun btProfileOf(key: String): BtProfile = btProfiles.getOrPut(key) { BtProfile.of(prefs.getString("btCodec:$key", null)) }
 
@@ -1849,42 +1911,124 @@ class Player(private val context: Context) {
     fun setBtProfile(key: String, p: BtProfile) {
         btProfiles[key] = p
         prefs.edit().putString("btCodec:$key", p.json()).apply()
-        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key)
+        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key) else { btTurn++; btSaid.remove(key) }
     }
 
-    /** Aplica ya el perfil: si suenan esos audífonos, reabriendo en el mismo punto; si no, el modo Fijo directamente. */
+    /**
+     * Aplica ya el perfil y deja en [btSaid] qué pasó. Si suenan esos audífonos y hay algo que cambiar, reabre en el mismo punto;
+     * si no suenan, pone el modo Fijo directamente.
+     */
     fun applyBtNow(key: String) {
-        if (playing && target == null && localKey == key) { reopenHere("Códec Bluetooth"); return }
-        scope.launch { applyFixed(key); refreshBt(key) }
+        val turn = ++btTurn
+        val wait = str(R.string.bt_applying)
+        btSaid[key] = wait
+        scope.launch {
+            delay(250)   // por si se eligen varias cosas seguidas
+            btWork.withLock {
+                if (turn != btTurn) return@launch   // se eligió otra cosa mientras tanto: vale la última
+                if (!(playing && target == null && localKey == key)) { applyFixed(key); return@launch refreshBt(key) }
+                val done = settledBt(key)
+                if (done != null) { btSaid[key] = done; return@launch }
+            }
+            reopenHere("Códec Bluetooth")
+            withTimeoutOrNull(15_000) { while (btSaid[key] == wait) delay(100) }
+            if (btSaid[key] == wait) message?.let { btSaid[key] = it } ?: btSaid.remove(key)
+        }
     }
 
-    /** Vuelve a leer el códec de estos audífonos. */
-    suspend fun refreshBt(key: String) {
-        val addr = btAddress(key) ?: return
-        val st = withContext(Dispatchers.IO) { bt.status(addr) }
-        if (st != null) { btStatus[key] = st; btError.remove(key) }
-        else { btStatus.remove(key); withContext(Dispatchers.IO) { bt.statusError(addr) }?.let { btError[key] = it } }
-    }
-
-    /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. */
-    private suspend fun applyFixed(key: String) {
+    /** Suena en estos audífonos: por qué no hace falta reabrir (ya está así, o no se puede), o null si hay algo que cambiar. */
+    private suspend fun settledBt(key: String): String? {
         val p = btProfileOf(key)
-        if (p.mode != BtProfile.Mode.FIXED) return
-        val addr = btAddress(key) ?: return
-        val st = withContext(Dispatchers.IO) { bt.status(addr) } ?: return
-        val cap = BtPlan.cap(st, p) ?: return
-        val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
-        if (BtPlan.same(st.current, want)) return
-        val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
-        add("Códec Bluetooth (${nameOfKey(key)})", "Pedido ${want.text}: " + describeBt(r))
+        val st = readBt(key) ?: return str(R.string.bt_said_no, whyNoBt(key))
+        val cap = BtPlan.cap(st, p) ?: return str(R.string.bt_said_no, str(R.string.bt_not_askable))
+        val rates = BtPlan.rates(st, p, cap)
+        // Según la canción: con el mismo códec, el motor elegiría la misma frecuencia que ya le entrega.
+        val rate = if (p.mode == BtProfile.Mode.FIXED) rates.first() else lastWire?.optInt("sampleRate")?.takeIf { it in rates && cap.type == st.current.type }
+        if (rate == null || rate != lastWire?.optInt("sampleRate") || !BtPlan.same(st.current, BtPlan.want(st, p, cap, rate))) return null
+        return str(R.string.bt_said_same, st.current.text)
     }
 
-    private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: key
+    /** El códec de estos audífonos, con la calidad pedida si Android no la dice; null si no se puede leer. */
+    private suspend fun readBt(key: String): BtCodecs.Status? {
+        val addr = btAddress(key)?.takeUnless { usesLe(key) } ?: return null
+        val st = withContext(Dispatchers.IO) { bt.status(addr) }?.let { it.copy(current = it.current.asking(btAsked[key])) } ?: return null
+        if (btStatus[key]?.current?.raw != st.current.raw) add("Códec Bluetooth (${nameOfKey(key)})", "Android informa: ${st.current.raw}")
+        btStatus[key] = st
+        btError.remove(key)
+        return st
+    }
 
-    private fun describeBt(r: BtCodecs.Result) = when (r) {
-        is BtCodecs.Result.Done -> "quedó ${r.status.current.text}"
-        is BtCodecs.Result.Ignored -> "Android lo aceptó pero quedó " + (r.status?.current?.text ?: "otro")
-        is BtCodecs.Result.Refused -> "no se pudo: ${r.why}"
+    private suspend fun whyNoBt(key: String): String {
+        if (usesLe(key)) return str(R.string.bt_le)
+        val addr = btAddress(key) ?: return str(if (bt.hasPermission()) R.string.pl_bt_no_address else R.string.bt_no_nearby)
+        return withContext(Dispatchers.IO) { bt.statusError(addr) } ?: str(R.string.bt_failed)
+    }
+
+    /** Vuelve a leer el códec de estos audífonos; si suenan, también se corrige lo que dice la ruta. */
+    suspend fun refreshBt(key: String) {
+        val st = readBt(key)
+        if (st == null) {
+            btStatus.remove(key)
+            if (btAddress(key) != null) btError[key] = whyNoBt(key)
+            return
+        }
+        val src = source ?: return
+        if (playing && target == null && soundKey == key && btPlaying != st.current) { btPlaying = st.current; path = buildPath(src) }
+    }
+
+    /** Pide [want] y cuenta cómo quedó. La calidad queda anotada, porque muchos teléfonos no la informan después. */
+    private suspend fun askBt(key: String, address: String, want: BtCodecs.Config): BtCodecs.Result {
+        val r = withContext(Dispatchers.IO) { bt.apply(address, want) }
+        if (r !is BtCodecs.Result.Refused && want.type == BtCodecs.LDAC && want.specific1 in BtCodecs.LDAC_QUALITIES) btAsked[key] = want.specific1
+        fun BtCodecs.Status.noted() = copy(current = current.asking(btAsked[key])).also { btStatus[key] = it }
+        val told = when (r) {
+            is BtCodecs.Result.Done -> BtCodecs.Result.Done(r.status.noted())
+            is BtCodecs.Result.Ignored -> BtCodecs.Result.Ignored(r.status?.noted())
+            is BtCodecs.Result.Refused -> r
+        }
+        add("Códec Bluetooth (${nameOfKey(key)})", "Pedido ${want.text}: " + when (told) {
+            is BtCodecs.Result.Done -> "quedó ${told.status.current.text}\n${told.status.current.raw}"
+            is BtCodecs.Result.Ignored -> "Android lo aceptó pero quedó " + (told.status?.current?.let { "${it.text}\n${it.raw}" } ?: "otro")
+            is BtCodecs.Result.Refused -> "no se pudo: ${told.why}" + (bt.lastError?.let { "\n$it" } ?: "")
+        })
+        btSaid[key] = when (told) {
+            is BtCodecs.Result.Done -> str(R.string.bt_said_done, told.status.current.text)
+            is BtCodecs.Result.Ignored -> str(R.string.pl_bt_ignored, want.text, told.status?.current?.text ?: str(R.string.bt_codec_other))
+            is BtCodecs.Result.Refused -> str(R.string.bt_said_no, told.why)
+        }
+        return told
+    }
+
+    /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. [tell]: decir también que ya estaba. */
+    private suspend fun applyFixed(key: String, tell: Boolean = true) {
+        val p = btProfileOf(key)
+        if (p.mode == BtProfile.Mode.FOLLOW) btSaid[key] = str(R.string.bt_said_later)
+        if (p.mode != BtProfile.Mode.FIXED) return
+        val st = readBt(key)
+        val addr = btAddress(key)
+        if (st == null || addr == null) { btSaid[key] = str(R.string.bt_said_no, whyNoBt(key)); return }
+        val cap = BtPlan.cap(st, p)
+        if (cap == null) { btSaid[key] = str(R.string.bt_said_no, str(R.string.bt_not_askable)); return }
+        val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
+        if (BtPlan.same(st.current, want)) { if (tell) btSaid[key] = str(R.string.bt_said_same, st.current.text) } else askBt(key, addr, want)
+    }
+
+    private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: BtCodecs.hide(key)
+
+    /** Los audífonos conectados para el informe: lo que Android dice de su códec, tal cual, y sin su dirección completa. */
+    private fun btReport(): String = localOutputs.filter { it.kind == LocalKind.BLUETOOTH && it.connected }.joinToString("") { o ->
+        val p = btProfileOf(o.key)
+        val st = btStatus[o.key]
+        "\n== Bluetooth: ${nameOf(o)} ==\n" + listOfNotNull(
+            "Tipo: " + if (o.leAudio) "LE Audio" else "A2DP",
+            "Dirección: " + (btAddress(o.key)?.let(BtCodecs::mask) ?: "Android no la da"),
+            "Dispositivos cercanos: " + (if (bt.hasPermission()) "permitido" else "sin permiso") +
+                (btAddress(o.key)?.takeIf { bt.needsAuthorization }?.let { if (bt.isAuthorized(it)) " · autorizados" else " · sin autorizar" } ?: ""),
+            "Modo: ${p.mode.name} · códec ${p.codec ?: "-"} · ${p.rate} Hz · ${p.bits} bit · calidad ${p.ldac}",
+            st?.let { "Ahora: ${it.current.text}\n  ${it.current.raw}" } ?: ("Códec: sin leer" + (btError[o.key]?.let { " ($it)" } ?: "")),
+            st?.selectable?.takeIf { it.isNotEmpty() }?.joinToString("\n", "Admiten:\n") { "  ${it.name}: ${it.raw}" },
+            bt.lastError?.let { "Último error: $it" },
+        ).joinToString("\n") + "\n"
     }
 
     /**
@@ -1896,34 +2040,37 @@ class Player(private val context: Context) {
         directNote = null
         btNote = null
         val p = btProfileOf(key)
-        val addr = btAddress(key)
-        val st = if (p.mode == BtProfile.Mode.SYSTEM || addr == null) null else withContext(Dispatchers.IO) { bt.status(addr) }
-        st?.let { btStatus[key] = it }
-        val cap = st?.let { BtPlan.cap(it, p) }
-        if (st == null || cap == null || addr == null) {
-            if (p.mode != BtProfile.Mode.SYSTEM) {
-                val why = addr?.let { withContext(Dispatchers.IO) { bt.statusError(it) } } ?: str(R.string.pl_bt_no_address)
-                btNote = str(R.string.pl_bt_read_failed, why)
-                add("Códec Bluetooth", btNote!!)
-            }
+        if (p.mode == BtProfile.Mode.SYSTEM || usesLe(key)) {
             val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
-            if (ok) { btPlaying = btStatus[key]?.current; btNote?.let { warning = it } }
+            if (ok) scope.launch { refreshBt(key) }   // solo para decir con qué códec suena: no hace esperar a la música
             return ok
         }
-        val w = prepare(NativeEngine.DsdMode.DOP, BtPlan.rates(st, p, cap).toIntArray(), dsdToPcm = true) ?: return false
-        val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
-        var now = st.current
-        if (!BtPlan.same(st.current, want)) {
-            val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
-            add("Códec Bluetooth", "Pedido ${want.text}: " + describeBt(r))
-            when (r) {
-                is BtCodecs.Result.Done -> { now = r.status.current; btStatus[key] = r.status }
+        // De a uno: al conectar los audífonos también se pide su códec, y a la vez se pediría dos veces.
+        val (w, now) = btWork.withLock {
+            val addr = btAddress(key)
+            val st = readBt(key)
+            val cap = st?.let { BtPlan.cap(it, p) }
+            if (st == null || cap == null || addr == null) {
+                btNote = if (st == null) str(R.string.pl_bt_read_failed, whyNoBt(key)) else str(R.string.pl_bt_refused, str(R.string.bt_not_askable), st.current.text)
+                btSaid[key] = btNote!!
+                add("Códec Bluetooth", btNote!!)
+                val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+                if (ok) { btPlaying = st?.current; btNote?.let { warning = it }; path = buildPath(src) }
+                return ok
+            }
+            val w = prepare(NativeEngine.DsdMode.DOP, BtPlan.rates(st, p, cap).toIntArray(), dsdToPcm = true) ?: return false
+            val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
+            var now = st.current
+            if (BtPlan.same(st.current, want)) btSaid[key] = str(R.string.bt_said_done, now.text)
+            else when (val r = askBt(key, addr, want)) {
+                is BtCodecs.Result.Done -> now = r.status.current
                 is BtCodecs.Result.Ignored -> {
-                    r.status?.let { now = it.current; btStatus[key] = it }
+                    r.status?.let { now = it.current }
                     btNote = str(R.string.pl_bt_ignored, want.text, now.text)
                 }
                 is BtCodecs.Result.Refused -> btNote = str(R.string.pl_bt_refused, r.why, now.text)
             }
+            w to now
         }
         val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
         if (ok) { btPlaying = now; btNote?.let { warning = it }; path = buildPath(src) }
@@ -2752,7 +2899,7 @@ class Player(private val context: Context) {
             } else {
                 val where = if (localDeviceId != 0) str(R.string.pl_chosen_x, deviceLabel) else str(R.string.pl_android_picks, deviceLabel)
                 stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
-                btPlaying?.let { stages += Stage("Bluetooth", str(R.string.pl_codec_x, it.text) + if (it.rate > 0 && it.rate != actual) str(R.string.pl_android_converts, khz(actual), khz(it.rate)) else "") }
+                btPlaying?.let { stages += Stage("Bluetooth", (if (it.known) str(R.string.pl_codec_x, it.text) else it.text) + (if (it.rate > 0 && it.rate != actual) str(R.string.pl_android_converts, khz(actual), khz(it.rate)) else "") + (it.silence?.let { s -> ". $s." } ?: "")) }
                 level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
                 note = btNote ?: directNote ?: btPlaying?.let { str(R.string.pl_bt_compresses, it.name) } ?: if (dsdPcm) str(R.string.pl_dsd_then_mix)
                     else str(R.string.pl_android_mixes)
@@ -3350,8 +3497,8 @@ class Player(private val context: Context) {
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             if (outputs.isEmpty()) return
             // Unos audífonos Bluetooth con perfil Fijo: se les pone su códec al conectarse (D-139).
-            added.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }.mapNotNull { it.address?.takeIf { a -> a.isNotBlank() } }.forEach { a ->
-                scope.launch { delay(1500); applyFixed("bt:$a") }
+            added.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }.map { bt.key(it.address, it.productName?.toString().orEmpty()) }.filter { btAddress(it) != null }.forEach { key ->
+                scope.launch { delay(1500); btWork.withLock { if (btProfileOf(key).mode == BtProfile.Mode.FIXED) applyFixed(key, tell = false) } }
             }
             localChoice = null   // se conectó algo: suena ahí, como hace Android
             if (!playing && !busy) syncDevice() else refreshShown()
@@ -3426,6 +3573,7 @@ class Player(private val context: Context) {
             p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
         }
         live?.let { appendLine("En vivo: ${liveSummary()}") }
+        append(btReport())
         halts.lines().takeIf { it.isNotEmpty() }?.let { appendLine("\n== Por qué se detuvo la música ==\n" + it.joinToString("\n")) }
         appendLine()
         append(log.joinToString("\n\n"))
@@ -3457,6 +3605,8 @@ class Player(private val context: Context) {
         const val REST_MS = 300_000L
         /** Lo que se espera la respuesta al permiso USB. Si llega después, el permiso queda dado para la próxima vez. */
         const val PERMISSION_WAIT_MS = 60_000L
+        /** Un corte del Bluetooth más corto que esto es un cambio de códec, no otra conexión. */
+        private const val BT_BLINK_MS = 8_000L
         val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)

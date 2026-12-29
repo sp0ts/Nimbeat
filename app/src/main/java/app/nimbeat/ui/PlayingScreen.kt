@@ -620,8 +620,8 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         onClickLabel = stringResource(R.string.open_signal_path))
 }
 
-/** 44100 → "44.1", 96000 → "96": para "24/96". */
-private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(Locale.ROOT, hz / 1000.0)
+/** 44100 → "44.1" (en español, "44,1"), 96000 → "96": para "24/96". */
+private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(UiText.locale, hz / 1000.0)
 
 /**
  * Mientras abre la canción (`.strip` de carga). El prototipo muestra el porcentaje; la app no lo sabe, así que la barra
@@ -765,7 +765,7 @@ private fun originOf(track: Player.Track): String {
 }
 
 internal fun megabytes(bytes: Long): String =
-    if (bytes < 1_048_576) "${(bytes + 1023) / 1024} KB" else "%.1f MB".format(Locale("es"), bytes / 1_048_576.0)
+    if (bytes < 1_048_576) "${(bytes + 1023) / 1024} KB" else "%.1f MB".format(UiText.locale, bytes / 1_048_576.0)
 
 @Composable
 private fun Transport(player: Player) {

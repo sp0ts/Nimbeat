@@ -85,7 +85,7 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 | Hoja de información: una tarjeta por copia | `SongInfoSheet.kt` | `SongInfoSheet`, `CopyCard`, `CopyExtras` | 46-90, 132-152, 156-165 |
 | Formato, tamaño y ruta de una copia | `SongInfoSheet.kt` | `copyAudio`, `fileSize`, `copyPath` | 177-187, 192-195, 198-208 |
 | Información de una canción del catálogo de Tidal | `SongInfoSheet.kt` | `CatalogSongSheet` | 94-116 |
-| Fila de un dato, frecuencia y canales | `SongInfo.kt` | `InfoRow`, `rate`, `channels` | 18-24, 26-27, 28 |
+| Fila de un dato, frecuencia y canales | `SongInfo.kt` | `InfoRow`, `rate`, `channels` | 17-23, 25-26, 27 |
 
 ## Copias y descargas
 

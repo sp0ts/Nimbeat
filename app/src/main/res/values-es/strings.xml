@@ -496,9 +496,9 @@
     <string name="out_play_here">Reproducir aquí</string>
     <string name="out_bt_codec">Códec Bluetooth</string>
     <string name="out_bt_codec_body">Nimbeat puede elegir el códec, la frecuencia y los bits de estos audífonos, y recordarlos.</string>
-    <string name="out_bt_permission">Para leer y cambiar el códec, Nimbeat necesita el permiso «Dispositivos cercanos».</string>
+    <string name="out_bt_permission">Para ver y elegir el códec de tus audífonos, Nimbeat necesita el permiso «Dispositivos cercanos». Solo se usa para eso.</string>
     <string name="allow">Permitir</string>
-    <string name="out_bt_authorize_note">Desde Android 14, para cambiar el códec hay que autorizar estos audífonos una vez (ventana del sistema).</string>
+    <string name="out_bt_authorize_note">Android pide autorizar estos audífonos una vez para ver y cambiar su códec. Se abre una ventana del sistema.</string>
     <string name="out_bt_authorize">Autorizar estos audífonos</string>
     <string name="out_codec">Códec</string>
     <string name="out_rate">Frecuencia</string>
@@ -1732,8 +1732,8 @@
     <string name="rm_cant_talk">No se pudo hablar con el equipo (%1$s)</string>
     <string name="rm_answered">El equipo respondió %1$d</string>
     <string name="rm_cant_read_desc">No se pudo leer la descripción del equipo (%1$s)</string>
-    <string name="bt_not_allowed">Android no lo permite (%1$s)</string>
-    <string name="bt_no_function">este Android no tiene la función (%1$s)</string>
+    <string name="bt_not_allowed">el teléfono no lo permite</string>
+    <string name="bt_no_function">este teléfono no deja que las apps lo hagan</string>
     <!-- Publisher.kt (E9) -->
     <string name="rm_no_wifi">El teléfono no está en una red Wi-Fi.</string>
     <string name="rm_tidal_converted">Tidal se entrega convertido</string>
@@ -1762,13 +1762,12 @@
     <string name="rm_not_dlna">El equipo no es un reproductor DLNA</string>
     <!-- BtCodecs.kt (E9) -->
     <string name="bt_no_companion">Este teléfono no permite asociar dispositivos</string>
-    <string name="bt_no_nearby">falta el permiso de dispositivos cercanos</string>
+    <string name="bt_no_nearby">falta el permiso «Dispositivos cercanos»</string>
     <string name="bt_no_access">Android no dio acceso al Bluetooth</string>
-    <string name="bt_bad_address">la dirección del audífono no es válida</string>
-    <string name="bt_not_a2dp">el audífono no está conectado por A2DP</string>
+    <string name="bt_bad_address">Android no reconoce estos audífonos</string>
+    <string name="bt_not_a2dp">los audífonos no están conectados para música</string>
     <string name="bt_not_authorized">falta autorizar estos audífonos</string>
     <string name="bt_adaptive">adaptativo</string>
-    <string name="bt_permission">permiso</string>
     <string name="aeq_no_filters">el archivo de AutoEQ no trae filtros</string>
     <string name="aeq_http">AutoEQ respondió %1$d</string>
     <string name="convert_failed">No se pudo convertir: %1$s</string>
@@ -2151,4 +2150,29 @@
     <string name="dp_r_mixer">mezclador: búfer grande %1$s a %2$s Hz, rápida %3$s a %4$s Hz</string>
     <string name="dp_r_unfinished">La prueba \"%1$s\" no terminó: la app se cerró mientras sonaba.</string>
     <string name="dp_r_cut">%1$s: Android cortó el sonido (error %2$s)</string>
+    <string name="bt_failed">Android no respondió</string>
+    <string name="bt_codec_samsung">códec propio de Samsung</string>
+    <string name="bt_codec_other">códec del fabricante</string>
+    <string name="bt_asked">%1$s (pedido)</string>
+    <string name="bt_unconfirmed">Android no confirma la calidad</string>
+    <string name="bt_no_quality">Android no dice con qué calidad va</string>
+    <string name="bt_no_kbps">Android no informa los kbps de %1$s</string>
+    <string name="bt_quality_pick">Elige una más abajo para pedirla.</string>
+    <string name="bt_supports">Con este teléfono, tus audífonos admiten: %1$s.</string>
+    <string name="bt_supports_up_to">%1$s hasta %2$s</string>
+    <string name="bt_ldac_441">A 44,1 y 88,2 kHz son 909, 606 y 303 kbps.</string>
+    <string name="bt_le">usan LE Audio</string>
+    <string name="bt_le_body">Estos audífonos están conectados con LE Audio. Su códec lo elige Android y las apps no lo pueden cambiar.</string>
+    <string name="bt_no_address_body">Android no le dice a Nimbeat cuáles son estos audífonos, y sin eso no se puede leer su códec. Apágalos, enciéndelos y vuelve aquí.</string>
+    <string name="bt_off">Estos audífonos no están conectados.</string>
+    <string name="bt_row_permission">falta un permiso</string>
+    <string name="bt_row_authorize">falta autorizarlos</string>
+    <string name="bt_applying">Aplicando…</string>
+    <string name="bt_said_done">Listo, quedó así: %1$s.</string>
+    <string name="bt_said_same">Ya estaba así: %1$s.</string>
+    <string name="bt_said_later">Guardado. Se aplica al reproducir una canción en estos audífonos.</string>
+    <string name="bt_said_no">No se pudo cambiar: %1$s.</string>
+    <string name="bt_not_askable">las apps no pueden pedir este códec</string>
+    <string name="perm_blocked">Android ya no muestra la pregunta. Puedes permitirlo en los ajustes de la app.</string>
+    <string name="perm_open">Abrir ajustes</string>
 </resources>

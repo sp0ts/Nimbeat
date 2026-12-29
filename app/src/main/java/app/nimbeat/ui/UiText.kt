@@ -23,8 +23,11 @@ internal object UiText {
 
     val current: Resources get() = res ?: application()?.resources ?: app ?: Resources.getSystem()
 
-    /** El idioma de la interfaz, para los números con decimales (44,1 kHz en español; 44.1 kHz en inglés). */
-    val locale: java.util.Locale get() = current.configuration.locales[0] ?: java.util.Locale.getDefault()
+    /**
+     * El idioma de la interfaz, para los números con decimales (44,1 kHz en español; 44.1 kHz en inglés). Sin el país: en México o
+     * Estados Unidos el español usa punto, y la app escribe con coma en todas partes (D-346).
+     */
+    val locale: java.util.Locale get() = java.util.Locale.forLanguageTag((current.configuration.locales[0] ?: java.util.Locale.getDefault()).language)
 }
 
 /** El texto [id] en el idioma de la interfaz (con [args] si tiene formato). */

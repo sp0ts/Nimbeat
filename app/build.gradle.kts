@@ -58,6 +58,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Los 512 MB de fábrica no alcanzan desde que hay pruebas en varias versiones de Android.
+        unitTests.all { it.maxHeapSize = "2g" }
     }
 
     compileOptions {

@@ -496,9 +496,9 @@
     <string name="out_play_here">Play here</string>
     <string name="out_bt_codec">Bluetooth codec</string>
     <string name="out_bt_codec_body">Nimbeat can choose the codec, sample rate and bit depth for these headphones, and remember them.</string>
-    <string name="out_bt_permission">To read and change the codec, Nimbeat needs the “Nearby devices” permission.</string>
+    <string name="out_bt_permission">To see and choose the codec of your headphones, Nimbeat needs the “Nearby devices” permission. It\'s used only for this.</string>
     <string name="allow">Allow</string>
-    <string name="out_bt_authorize_note">Since Android 14, changing the codec means authorizing these headphones once (system dialog).</string>
+    <string name="out_bt_authorize_note">Android asks you to authorize these headphones once to see and change their codec. A system window opens.</string>
     <string name="out_bt_authorize">Authorize these headphones</string>
     <string name="out_codec">Codec</string>
     <string name="out_rate">Sample rate</string>
@@ -1732,8 +1732,8 @@
     <string name="rm_cant_talk">Couldn\'t talk to the device (%1$s)</string>
     <string name="rm_answered">The device answered %1$d</string>
     <string name="rm_cant_read_desc">Couldn\'t read the device description (%1$s)</string>
-    <string name="bt_not_allowed">Android doesn\'t allow it (%1$s)</string>
-    <string name="bt_no_function">this Android doesn\'t have the function (%1$s)</string>
+    <string name="bt_not_allowed">the phone doesn\'t allow it</string>
+    <string name="bt_no_function">this phone doesn\'t let apps do it</string>
     <!-- Publisher.kt (E9) -->
     <string name="rm_no_wifi">The phone isn\'t on a Wi-Fi network.</string>
     <string name="rm_tidal_converted">Tidal is delivered converted</string>
@@ -1762,13 +1762,12 @@
     <string name="rm_not_dlna">The device isn\'t a DLNA player</string>
     <!-- BtCodecs.kt (E9) -->
     <string name="bt_no_companion">This phone doesn\'t allow pairing devices</string>
-    <string name="bt_no_nearby">the nearby devices permission is missing</string>
+    <string name="bt_no_nearby">the “Nearby devices” permission is missing</string>
     <string name="bt_no_access">Android didn\'t give access to Bluetooth</string>
-    <string name="bt_bad_address">the headphones\' address isn\'t valid</string>
-    <string name="bt_not_a2dp">the headphones aren\'t connected over A2DP</string>
+    <string name="bt_bad_address">Android doesn\'t recognize these headphones</string>
+    <string name="bt_not_a2dp">the headphones aren\'t playing music over Bluetooth right now</string>
     <string name="bt_not_authorized">these headphones need to be authorized</string>
     <string name="bt_adaptive">adaptive</string>
-    <string name="bt_permission">permission</string>
     <string name="aeq_no_filters">the AutoEQ file has no filters</string>
     <string name="aeq_http">AutoEQ answered %1$d</string>
     <string name="convert_failed">Couldn\'t convert: %1$s</string>
@@ -2151,4 +2150,29 @@
     <string name="dp_r_mixer">mixer: large buffer %1$s at %2$s Hz, fast %3$s at %4$s Hz</string>
     <string name="dp_r_unfinished">The test “%1$s” didn\'t finish: the app closed while it was playing.</string>
     <string name="dp_r_cut">%1$s: Android cut the sound (error %2$s)</string>
+    <string name="bt_failed">Android didn\'t answer</string>
+    <string name="bt_codec_samsung">Samsung\'s own codec</string>
+    <string name="bt_codec_other">the phone maker\'s codec</string>
+    <string name="bt_asked">%1$s (requested)</string>
+    <string name="bt_unconfirmed">Android doesn\'t confirm the quality</string>
+    <string name="bt_no_quality">Android doesn\'t say which quality it uses</string>
+    <string name="bt_no_kbps">Android doesn\'t report the kbps of %1$s</string>
+    <string name="bt_quality_pick">Pick one below to request it.</string>
+    <string name="bt_supports">Your headphones support, with this phone: %1$s.</string>
+    <string name="bt_supports_up_to">%1$s up to %2$s</string>
+    <string name="bt_ldac_441">At 44.1 and 88.2 kHz they are 909, 606 and 303 kbps.</string>
+    <string name="bt_le">they use LE Audio</string>
+    <string name="bt_le_body">These headphones are connected with LE Audio. Android picks its codec, and apps can\'t change it.</string>
+    <string name="bt_no_address_body">Android isn\'t telling Nimbeat which headphones these are, so the codec can\'t be read. Turn them off and on, then come back.</string>
+    <string name="bt_off">These headphones aren\'t connected.</string>
+    <string name="bt_row_permission">a permission is missing</string>
+    <string name="bt_row_authorize">needs to be authorized</string>
+    <string name="bt_applying">Applying…</string>
+    <string name="bt_said_done">Done: %1$s.</string>
+    <string name="bt_said_same">It was already set: %1$s.</string>
+    <string name="bt_said_later">Saved. It\'s applied when you play a song on these headphones.</string>
+    <string name="bt_said_no">Couldn\'t change it: %1$s.</string>
+    <string name="bt_not_askable">apps can\'t request this codec</string>
+    <string name="perm_blocked">Android no longer shows the question. You can allow it in the app settings.</string>
+    <string name="perm_open">Open settings</string>
 </resources>

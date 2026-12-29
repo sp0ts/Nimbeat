@@ -45,16 +45,40 @@ import kotlin.coroutines.resume
 class BtCodecs(private val context: Context) {
 
     /** Una configuración de códec. En las capacidades, [rates] y [bits] son máscaras con varias opciones. */
-    data class Config(val type: Int, val rates: Int, val bits: Int, val channels: Int, val specific1: Long) {
-        val name get() = codecName(type)
+    data class Config(
+        val type: Int, val rates: Int, val bits: Int, val channels: Int, val specific1: Long,
+        val specific2: Long = 0, val specific3: Long = 0, val specific4: Long = 0,
+        /** La calidad LDAC que pidió Nimbeat, si Android no dice cuál quedó (D-346); 0 = ninguna. */
+        val asked: Long = 0,
+        /** Cómo lo llama Android, si no es de los conocidos. */
+        val label: String? = null,
+    ) {
+        val name get() = codecName(type, label)
+        val known get() = type in KNOWN
+        /** La calidad LDAC que informa Android o, si no la informa, la pedida; 0 si no se sabe. */
+        val quality get() = if (type != LDAC) 0L else if (specific1 in LDAC_QUALITIES) specific1 else asked
+        /** Los kbps son lo que se pidió, no lo que dice Android. */
+        val unconfirmed get() = type == LDAC && specific1 !in LDAC_QUALITIES && asked in LDAC_QUALITIES
+        fun asking(q: Long?) = if (type == LDAC && specific1 !in LDAC_QUALITIES && q != null) copy(asked = q) else this
+        /** "LDAC 990 kbps", "LDAC 909 kbps (pedido)" o "AAC". */
+        val brief get() = name + (ldacName(quality, rate)?.let { " " + if (unconfirmed) str(R.string.bt_asked, it) else it } ?: "")
+        /** Lo que Android no dice de los kbps, o null si los dice. */
+        val silence: String? get() = when {
+            type != LDAC -> str(R.string.bt_no_kbps, name)
+            unconfirmed -> str(R.string.bt_unconfirmed)
+            quality == 0L -> str(R.string.bt_no_quality)
+            else -> null
+        }
+        /** Los valores tal como los da Android, para Diagnóstico. */
+        val raw get() = "tipo $type${label?.let { " «$it»" } ?: ""} · frecuencia 0x${rates.toString(16)} · bits 0x${bits.toString(16)} · canales 0x${channels.toString(16)} · " +
+            "codecSpecific1 a 4: $specific1, $specific2, $specific3, $specific4" + if (asked != 0L) " · calidad pedida $asked" else ""
         val rate get() = RATES.firstOrNull { rates and it.first != 0 }?.second ?: 0
         val bitDepth get() = BITS.firstOrNull { bits and it.first != 0 }?.second ?: 0
         val rateList get() = RATES.filter { rates and it.first != 0 }.map { it.second }
         val bitList get() = BITS.filter { bits and it.first != 0 }.map { it.second }
         /** "LDAC 990 kbps · 24 bit / 96 kHz". */
         val text get() = buildString {
-            append(name)
-            if (type == LDAC) ldacName(specific1)?.let { append(" $it") }
+            append(brief)
             if (bitDepth > 0 || rate > 0) append(" · ")
             if (bitDepth > 0) append("$bitDepth bit")
             if (bitDepth > 0 && rate > 0) append(" / ")
@@ -78,6 +102,24 @@ class BtCodecs(private val context: Context) {
 
     /** Solo para las pruebas de pantalla: el estado que se lee en vez de pedírselo a Android. */
     internal var testStatus: ((String) -> Status?)? = null
+
+    /**
+     * La clave de salida de unos audífonos: "bt:" y su dirección. Sin "dispositivos cercanos", Android la da vacía o tapada
+     * («XX:XX:XX:XX:EE:FF»): va el nombre o la tapada. Recién dado el permiso puede seguir dándola así: se busca entre los emparejados.
+     */
+    fun key(address: String?, name: String): String {
+        val a = address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" }
+        if (a != null && isAddress(a)) return "bt:$a"
+        return "bt:" + (paired(a, name) ?: a ?: name)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun paired(masked: String?, name: String): String? {
+        if (!hasPermission()) return null
+        return runCatching {
+            adapter?.bondedDevices.orEmpty().filter { d -> if (masked != null) masks(masked, d.address) else d.name == name }.map { it.address }.singleOrNull()
+        }.getOrNull()
+    }
 
     /** Android 12 o más: hace falta el permiso "dispositivos cercanos". */
     fun hasPermission(): Boolean = testStatus != null || Build.VERSION.SDK_INT < 31 ||
@@ -115,9 +157,10 @@ class BtCodecs(private val context: Context) {
     /** Lee el códec de los audífonos con esa dirección. null si no se puede (sin permiso, desconectados, bloqueado). */
     suspend fun status(address: String): Status? {
         testStatus?.let { return it(address) }
+        lastError = null
         val a2dp = a2dp() ?: return null
         val device = device(address) ?: return null
-        return runCatching { parseStatus(call(a2dp, "getCodecStatus", device)) }.getOrNull()
+        return try { parseStatus(call(a2dp, "getCodecStatus", device)) } catch (e: Exception) { describe(e); null }
     }
 
     /** Por qué no se pudo leer (para el informe y la pantalla). */
@@ -148,8 +191,7 @@ class BtCodecs(private val context: Context) {
             delay(250)
             last = runCatching { parseStatus(call(a2dp, "getCodecStatus", device)) }.getOrNull()
             val c = last?.current
-            if (c != null && c.type == want.type && c.rates == want.rates && c.bits == want.bits &&
-                (want.type != LDAC || c.specific1 == want.specific1)) return Result.Done(last!!)
+            if (c != null && BtPlan.accepted(c, want)) return Result.Done(last!!)
         }
         return Result.Ignored(last)
     }
@@ -191,7 +233,7 @@ class BtCodecs(private val context: Context) {
         }
     }
 
-    private fun build(c: Config): Any =
+    internal fun build(c: Config): Any =
         if (Build.VERSION.SDK_INT >= 33) {
             BluetoothCodecConfig.Builder().setCodecType(c.type).setCodecPriority(PRIORITY_HIGHEST).setSampleRate(c.rates)
                 .setBitsPerSample(c.bits).setChannelMode(c.channels).setCodecSpecific1(c.specific1).build()
@@ -212,7 +254,7 @@ class BtCodecs(private val context: Context) {
         else -> emptyList()
     }
 
-    private fun parseConfig(c: Any?): Config? {
+    internal fun parseConfig(c: Any?): Config? {
         c ?: return null
         val type = (get(c, "getCodecType") as? Number)?.toInt() ?: return null
         return Config(
@@ -220,16 +262,32 @@ class BtCodecs(private val context: Context) {
             rates = (get(c, "getSampleRate") as? Number)?.toInt() ?: 0,
             bits = (get(c, "getBitsPerSample") as? Number)?.toInt() ?: 0,
             channels = (get(c, "getChannelMode") as? Number)?.toInt() ?: 0,
-            specific1 = (get(c, "getCodecSpecific1") as? Number)?.toLong() ?: 0,
+            specific1 = specific(c, 1), specific2 = specific(c, 2), specific3 = specific(c, 3), specific4 = specific(c, 4),
+            label = if (type in KNOWN) null else label(c, type),
         )
+    }
+
+    private fun specific(c: Any, n: Int) = (get(c, "getCodecSpecific$n") as? Number)?.toLong() ?: 0
+
+    /** El nombre que da Android a un códec que Nimbeat no conoce (los de Samsung, LHDC…), o null si tampoco lo sabe. */
+    private fun label(c: Any, type: Int): String? {
+        val said = get(c, "getExtendedCodecType")?.let { get(it, "getCodecName") } as? String
+            ?: runCatching { c.javaClass.getMethod("getCodecName", Int::class.javaPrimitiveType).invoke(null, type) }.getOrNull() as? String
+        return said?.trim()?.takeIf { it.isNotEmpty() && !it.contains("UNKNOWN", true) && !it.contains("INVALID", true) }
     }
 
     private fun get(o: Any, name: String): Any? = runCatching { o.javaClass.getMethod(name).invoke(o) }.getOrNull()
 
-    private fun describe(e: Throwable): String = when (e) {
-        is SecurityException -> str(R.string.bt_not_allowed, e.message?.take(120) ?: str(R.string.bt_permission))
-        is NoSuchMethodException -> str(R.string.bt_no_function, e.message.orEmpty())
-        else -> e.javaClass.simpleName + (e.message?.let { ": ${it.take(120)}" } ?: "")
+    /** Lo último que respondió Android al negarse, tal cual, para Diagnóstico. */
+    @Volatile var lastError: String? = null; private set
+
+    private fun describe(e: Throwable): String {
+        lastError = hide(e.javaClass.simpleName + (e.message?.let { ": ${it.take(200)}" } ?: ""))
+        return str(when (e) {
+            is SecurityException -> R.string.bt_not_allowed
+            is NoSuchMethodException -> R.string.bt_no_function
+            else -> R.string.bt_failed
+        })
     }
 
     companion object {
@@ -243,8 +301,11 @@ class BtCodecs(private val context: Context) {
         const val PRIORITY_HIGHEST = 1_000_000
         const val CHANNEL_STEREO = 0x2
 
-        /** Calidad de LDAC (codecSpecific1), como en Opciones de desarrollador. */
-        val LDAC_QUALITY = listOf(1000L to "990 kbps", 1001L to "660 kbps", 1002L to "330 kbps", 1003L to str(R.string.bt_adaptive))
+        private val KNOWN = SBC..OPUS
+
+        /** Calidad de LDAC (codecSpecific1), como en Opciones de desarrollador: 990, 660, 330 y adaptativa. */
+        val LDAC_QUALITIES = 1000L..1003L
+        const val LDAC_ADAPTIVE = 1003L
 
         val RATES = listOf(0x1 to 44_100, 0x2 to 48_000, 0x4 to 88_200, 0x8 to 96_000, 0x10 to 176_400, 0x20 to 192_000, 0x100 to 32_000, 0x80 to 24_000, 0x40 to 16_000)
         val BITS = listOf(0x1 to 16, 0x2 to 24, 0x4 to 32)
@@ -252,12 +313,35 @@ class BtCodecs(private val context: Context) {
         fun rateMask(hz: Int) = RATES.firstOrNull { it.second == hz }?.first ?: 0
         fun bitsMask(b: Int) = BITS.firstOrNull { it.second == b }?.first ?: 0
 
-        fun codecName(type: Int) = when (type) {
+        /** El nombre de un códec; de uno desconocido, el que da Android ([label]) o de quién es: nunca su número. */
+        fun codecName(type: Int, label: String? = null) = when (type) {
             SBC -> "SBC"; AAC -> "AAC"; APTX -> "aptX"; APTX_HD -> "aptX HD"; LDAC -> "LDAC"; LC3 -> "LC3"; OPUS -> "Opus"
-            else -> str(R.string.pl_codec_x, type.toString())
+            else -> when {
+                label != null && label.contains("SSC", ignoreCase = true) -> "Samsung SSC"
+                label != null -> label
+                Build.MANUFACTURER.equals("samsung", ignoreCase = true) -> str(R.string.bt_codec_samsung)
+                else -> str(R.string.bt_codec_other)
+            }
         }
 
-        fun ldacName(specific1: Long) = LDAC_QUALITY.firstOrNull { it.first == specific1 }?.second
+        /** Los kbps de cada calidad fija, que dependen de la frecuencia: a 44,1 y 88,2 kHz son algo menos (con 0, los nominales). */
+        fun ldacKbps(quality: Long, rate: Int): Int? {
+            val i = (quality - LDAC_QUALITIES.first).toInt()
+            return (if (rate > 0 && rate % 44_100 == 0) listOf(909, 606, 303) else listOf(990, 660, 330)).getOrNull(i)
+        }
+
+        /** "990 kbps", "adaptativo" (varía solo y Android no dice cuánto va), o null si no se sabe. */
+        fun ldacName(quality: Long, rate: Int): String? =
+            if (quality == LDAC_ADAPTIVE) str(R.string.bt_adaptive) else ldacKbps(quality, rate)?.let { "$it kbps" }
+
+        fun isAddress(a: String) = BluetoothAdapter.checkBluetoothAddress(a.uppercase(Locale.ROOT))
+
+        /** Una dirección como la tapa Android: solo las dos últimas partes. */
+        fun mask(address: String) = "XX:XX:XX:XX" + address.takeLast(6)
+        fun masks(masked: String, address: String) = mask(address).equals(masked, ignoreCase = true)
+
+        /** [text] con las direcciones tapadas, para Diagnóstico. */
+        fun hide(text: String) = Regex("(?:[0-9A-Fa-f]{2}:){4}([0-9A-Fa-f]{2}:[0-9A-Fa-f]{2})").replace(text) { "XX:XX:XX:XX:" + it.groupValues[1] }
 
         /** La profundidad para un códec: 24 si la admite; si no, 32; si no, 16. */
         fun bestBits(cap: Config): Int = cap.bitList.let { l -> if (24 in l) 24 else if (32 in l) 32 else l.firstOrNull() ?: 16 }
@@ -308,9 +392,13 @@ data class BtProfile(
  * Qué códec pedir según el perfil (D-139). Sin Android: se prueba en la JVM.
  */
 internal object BtPlan {
+    /** Si se puede pedir: los nuevos que Android solo nombra (sin un número propio), no. */
+    fun askable(type: Int) = type in 0..999
+
     /** Las capacidades del códec elegido (o del actual si el elegido no está entre los que admiten los audífonos). */
     fun cap(st: BtCodecs.Status, p: BtProfile): BtCodecs.Config? {
         val type = p.codec?.takeIf { t -> st.selectable.any { it.type == t } } ?: st.current.type
+        if (!askable(type)) return null
         return st.selectable.firstOrNull { it.type == type } ?: st.current.takeIf { it.type == type }
     }
 
@@ -334,12 +422,20 @@ internal object BtPlan {
         val s1 = when {
             cap.type != BtCodecs.LDAC -> st.current.specific1.takeIf { st.current.type == cap.type } ?: 0L
             p.ldac != 0L -> p.ldac
-            st.current.type == BtCodecs.LDAC -> st.current.specific1
+            st.current.type == BtCodecs.LDAC -> st.current.quality.takeIf { it != 0L } ?: st.current.specific1
             else -> 1003L   // LDAC adaptativo, el que usa Android por defecto
         }
         return BtCodecs.Config(cap.type, BtCodecs.rateMask(rate), BtCodecs.bitsMask(bits), BtCodecs.CHANNEL_STEREO, s1)
     }
 
-    fun same(a: BtCodecs.Config, b: BtCodecs.Config) =
-        a.type == b.type && a.rates == b.rates && a.bits == b.bits && (a.type != BtCodecs.LDAC || a.specific1 == b.specific1)
+    private fun alike(a: BtCodecs.Config, b: BtCodecs.Config) = a.type == b.type && a.rates == b.rates && a.bits == b.bits
+
+    /** No hay nada que pedir: [now] ya es [want]. Una calidad que nadie eligió da igual; una elegida que no se ha pedido, no. */
+    fun same(now: BtCodecs.Config, want: BtCodecs.Config) =
+        alike(now, want) && (want.type != BtCodecs.LDAC || want.specific1 !in BtCodecs.LDAC_QUALITIES || now.quality == want.specific1)
+
+    /** Quedó lo pedido, según lo que Android informa: muchos teléfonos no dicen la calidad LDAC (D-346). */
+    fun accepted(now: BtCodecs.Config, want: BtCodecs.Config) =
+        alike(now, want) && (now.type != BtCodecs.LDAC || now.specific1 !in BtCodecs.LDAC_QUALITIES || want.specific1 !in BtCodecs.LDAC_QUALITIES ||
+            now.specific1 == want.specific1)
 }

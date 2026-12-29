@@ -106,7 +106,7 @@ object Widgets {
         }
     }
 
-    private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(java.util.Locale.ROOT, "%.1f", hz / 1000.0)
+    private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(app.nimbeat.ui.UiText.locale, "%.1f", hz / 1000.0)
 
     /** Portada reducida (los widgets tienen un límite de memoria). */
     private fun decode(path: String): Bitmap? {

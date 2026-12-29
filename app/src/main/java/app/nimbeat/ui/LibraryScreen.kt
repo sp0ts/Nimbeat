@@ -167,7 +167,7 @@ internal fun hiRes(rate: Int, bits: Int, dsd: Boolean) = dsd || rate > 48000 || 
 internal fun qualityLabel(rate: Int, bits: Int, dsd: Boolean, format: String? = null): String = when {
     dsd -> if (rate > 0) "DSD${rate / 44100}" else "DSD"
     rate <= 0 -> format.orEmpty()
-    else -> (if (bits > 0) "$bits/" else "") + (if (rate % 1000 == 0) "${rate / 1000}" else "%.1f".format(Locale("es"), rate / 1000.0))
+    else -> (if (bits > 0) "$bits/" else "") + (if (rate % 1000 == 0) "${rate / 1000}" else "%.1f".format(UiText.locale, rate / 1000.0))
 }
 
 /** Las subcarpetas directas de [path] con cuántos archivos tienen dentro (en cualquier nivel). */

@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
         player.loadFiles(listOf(uri))
     }
 
+    /** Un permiso se puede dar o quitar en los ajustes del teléfono (D-345). */
+    override fun onResume() {
+        super.onResume()
+        player.permissionsChanged()
+    }
+
     override fun onStop() {
         super.onStop()
         player.saveSession()

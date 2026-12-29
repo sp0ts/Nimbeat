@@ -1,0 +1,218 @@
+package app.nimbeat.player
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import androidx.compose.runtime.snapshots.Snapshot
+import app.nimbeat.R
+import app.nimbeat.player.PlayerStartTest.Bench
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
+
+/** El reproductor con audífonos Bluetooth (D-139, D-345, D-346): su clave, el códec que se pide y lo que se cuenta de él. */
+// Con la aplicación de verdad habría dos reproductores, y los dos pedirían el códec.
+@Config(shadows = [BtStage.Headset::class], application = android.app.Application::class)
+class PlayerBluetoothTest : PlayerRig() {
+    private val prefs get() = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private val said get() = player.btSaid[BtStage.KEY]
+    private val bluetooth get() = player.path!!.stages.single { it.title == "Bluetooth" }.detail
+    private fun starts() = synchronized(Bench.calls) { Bench.calls.count { it == "androidStart" } }
+
+    @Before fun headset() { BtStage.reset(); Bench.androidOpened = """{"sampleRate":96000,"format":"float"}""" }
+
+    private fun ready(p: BtProfile? = null) {
+        BtStage.allow(); if (android.os.Build.VERSION.SDK_INT >= 34) BtStage.authorize()
+        BtStage.connect(BtStage.ADDRESS)
+        p?.let { prefs.edit().putString("btCodec:${BtStage.KEY}", it.json()).commit() }
+    }
+    private fun fixed(rate: Int = 96_000, ldac: Long = 0) = BtProfile(BtProfile.Mode.FIXED, BtCodecs.LDAC, rate, 24, ldac)
+
+    // ---------------------------------------------------------------- la clave
+
+    private fun grantWhilePlaying(before: String, key: String, after: () -> Unit) {
+        BtStage.forbid(); BtStage.connect(before)
+        prefs.edit().putString("dsp:$key", Eq.toJson(Eq.Settings(crossfeed = 3)).toString()).putString("btCodec:$key", fixed().json()).commit()
+        playing()
+        assertEquals(key, player.localKey)
+        player.rename(key, "Los míos")
+        val starts = starts()
+        BtStage.allow(); after()
+        player.permissionsChanged()
+        until("la clave con la dirección") { Snapshot.sendApplyNotifications(); player.localKey == BtStage.KEY && player.dspKey == BtStage.KEY }
+        assertEquals("Los míos", player.nameOf(player.localOutputs.single { it.kind == Player.LocalKind.BLUETOOTH }))
+        assertEquals(3, player.dsp.crossfeed)
+        assertEquals(fixed(), player.btProfileOf(BtStage.KEY))
+        assertEquals(BtStage.KEY, player.outputKey(key))
+        assertTrue("sigue sonando", Bench.sounding && player.playing && !player.paused)
+        assertEquals("sin reabrir la salida", starts, starts())
+        assertEquals("sin pedir nada", 0, BtStage.asked.size)
+        BtStage.authorize()
+        player.next()
+        until("la siguiente") { player.index == 1 && Bench.sounding && !player.busy }
+        assertNull(player.message)
+    }
+
+    @Test fun permissionWhilePlayingKeepsEverythingFromAMaskedAddress() =
+        grantWhilePlaying(BtStage.MASKED, "bt:" + BtStage.MASKED) { BtStage.connect(BtStage.ADDRESS, tell = false) }
+
+    @Test fun permissionWhilePlayingKeepsEverythingFromAnEmptyAddress() =
+        grantWhilePlaying("", "bt:" + BtStage.NAME) { BtStage.connect(BtStage.ADDRESS, tell = false) }
+
+    /** Recién dado el permiso, Android puede seguir dando la dirección tapada: se busca entre los emparejados. */
+    @Test fun aStillMaskedAddressIsFoundAmongThePairedOnes() = grantWhilePlaying(BtStage.MASKED, "bt:" + BtStage.MASKED) { BtStage.bond() }
+    @Test fun aStillEmptyAddressIsFoundAmongThePairedOnes() = grantWhilePlaying("", "bt:" + BtStage.NAME) { BtStage.bond() }
+
+    @Test fun whatWasSavedWithTheAddressIsNotOverwritten() {
+        prefs.edit().putString("names", """{"${BtStage.KEY}":"Con dirección","bt:${BtStage.MASKED}":"Tapada"}""").commit()
+        ready()
+        player = Player(context)
+        assertEquals("Con dirección", player.nameOf(player.localOutputs.single { it.kind == Player.LocalKind.BLUETOOTH }))
+    }
+
+    // ---------------------------------------------------------------- lo que se dice
+
+    @Test fun thePathShowsTheRequestedKbpsWithoutCallingThemMeasured() {
+        ready(fixed(ldac = 1000)); playing()
+        assertTrue(bluetooth, bluetooth.startsWith("Códec LDAC 990 kbps (pedido) · 24 bit / 96 kHz"))
+        assertTrue(bluetooth, "no confirma" in bluetooth)
+    }
+
+    @Test fun at44_1TheKbpsAre909() {
+        ready(fixed(rate = 44_100, ldac = 1000)); Bench.wire = ""","sampleRate":44100"""
+        playing()
+        assertTrue(bluetooth, "LDAC 909 kbps (pedido) · 24 bit / 44,1 kHz" in bluetooth)
+    }
+
+    @Test fun aPhoneThatTellsTheQualityIsBelieved() {
+        BtStage.tellsQuality = true
+        ready(fixed(ldac = 1001)); playing()
+        assertTrue(bluetooth, "LDAC 660 kbps · 24 bit" in bluetooth)
+        assertFalse(bluetooth, "confirma" in bluetooth)
+    }
+
+    @Test fun inAndroidModeTheCodecIsShownAndNotTouched() {
+        BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1)
+        ready(); playing()
+        until("el códec") { player.btPlaying != null }
+        assertTrue(bluetooth, bluetooth.startsWith("Códec AAC · 16 bit / 44,1 kHz"))
+        assertTrue(bluetooth, "Android no informa los kbps de AAC" in bluetooth)
+        assertEquals(0, BtStage.asked.size)
+    }
+
+    @Test fun leAudioIsLeftAlone() {
+        ready(fixed(ldac = 1000)); BtStage.connect(BtStage.ADDRESS, AudioDeviceInfo.TYPE_BLE_HEADSET)
+        playing()
+        settle()
+        assertTrue(player.localOutputs.single { it.kind == Player.LocalKind.BLUETOOTH }.leAudio)
+        assertEquals(0, BtStage.asked.size)
+        assertNull(player.warning)
+    }
+
+    // ---------------------------------------------------------------- aplicar ahora
+
+    @Test fun nothingToChangeSaysSoAndDoesNotReopen() {
+        ready(fixed(ldac = 1000)); playing()
+        val starts = starts()
+        player.applyBtNow(BtStage.KEY)
+        until("decirlo") { said == text(R.string.bt_said_same, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        settle()
+        assertEquals(starts, starts())
+        assertEquals("no se pide dos veces", 1, BtStage.asked.size)
+    }
+
+    @Test fun aChangeReopensAndSaysHowItEnded() {
+        ready(fixed(ldac = 1000)); playing()
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1002))
+        until("decirlo") { said == text(R.string.bt_said_done, "LDAC 330 kbps (pedido) · 24 bit / 96 kHz") }
+        until("música") { Bench.sounding && !player.busy }
+        assertEquals(1002L, BtStage.asked.last().s1)
+    }
+
+    @Test fun aPhoneThatForbidsItIsExplainedWithoutJargon() {
+        ready(); player = Player(context)
+        BtStage.refuses = "no CDM association for ${BtStage.ADDRESS}"
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("decirlo") { said == text(R.string.bt_said_no, text(R.string.bt_not_allowed)) }
+    }
+
+    @Test fun aCodecThatDoesNotMoveIsExplained() {
+        ready(); BtStage.stubborn = true; player = Player(context)
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("decirlo") { said?.startsWith("Se pidió LDAC 990 kbps · 24 bit / 96 kHz pero quedó LDAC") == true }
+    }
+
+    @Test fun followWithNothingPlayingWaitsForASong() {
+        ready(); player = Player(context)
+        player.setBtProfile(BtStage.KEY, BtProfile(BtProfile.Mode.FOLLOW, ldac = 1000))
+        until("decirlo") { said == text(R.string.bt_said_later) }
+        assertEquals(0, BtStage.asked.size)
+    }
+
+    @Test fun onlyTheLastOfSeveralQuickChoicesIsRequested() {
+        ready(fixed(ldac = 1000)); player = Player(context)
+        listOf(1000L, 1001, 1002).forEach { player.setBtProfile(BtStage.KEY, fixed(ldac = it)) }
+        until("la última") { said == text(R.string.bt_said_done, "LDAC 330 kbps (pedido) · 24 bit / 96 kHz") }
+        assertEquals(listOf(1002L), BtStage.asked.map { it.s1 })
+    }
+
+    /** Si los audífonos se van y vuelven, la calidad se pide otra vez. Un corte de un segundo es el cambio de códec mismo. */
+    @Test fun theQualityIsRequestedAgainAfterReconnectingButNotAfterABlink() {
+        ready(fixed(ldac = 1000)); player = Player(context)
+        player.applyBtNow(BtStage.KEY)
+        until("pedida") { said?.startsWith("Listo") == true }
+        BtStage.disconnect(); pass(1000); BtStage.connect(BtStage.ADDRESS); live(6000)
+        assertEquals(1, BtStage.asked.size)
+        BtStage.disconnect(); pass(60_000); BtStage.connect(BtStage.ADDRESS); live(6000)
+        assertEquals(2, BtStage.asked.size)
+    }
+
+    // ---------------------------------------------------------------- Diagnóstico y versiones de Android
+
+    @Test fun theReportHasTheRawValuesAndNotTheAddress() {
+        BtStage.current = BtStage.Raw(BtCodecs.LDAC, 0x8, 0x2, 0, 7, 8, 9)
+        ready(); playing()
+        until("el códec") { player.btPlaying != null }
+        BtStage.refuses = "no association for ${BtStage.ADDRESS}"
+        player.setBtProfile(BtStage.KEY, fixed(rate = 48_000))
+        until("negado") { said?.startsWith("No se pudo") == true }
+        val report = player.report()
+        assertTrue(report, "tipo 4 · frecuencia 0x8 · bits 0x2 · canales 0x2 · codecSpecific1 a 4: 0, 7, 8, 9" in report)
+        assertTrue(report, BtStage.MASKED in report)
+        assertFalse(report, BtStage.ADDRESS in report)
+    }
+
+    private fun readsAndAsks() {
+        ready(); player = Player(context)
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("aplicado") { said == text(R.string.bt_said_done, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        val r = BtStage.asked.single()
+        assertEquals("4 8 2 1000", "${r.type} ${r.rates} ${r.bits} ${r.s1}")
+        assertEquals(listOf("SBC", "AAC", "LDAC"), player.btStatus[BtStage.KEY]!!.selectable.map { it.name })
+    }
+    @Test @Config(sdk = [28]) fun android9() = readsAndAsks()
+    @Test @Config(sdk = [31]) fun android12() = readsAndAsks()
+    @Test @Config(sdk = [33]) fun android13() = readsAndAsks()
+    @Test @Config(sdk = [36]) fun android16() = readsAndAsks()
+
+    private fun nameOfOdd(name: String?): String {
+        BtStage.current = BtStage.Raw(255, 0x8, 0x2, name = name)
+        ready(); playing()
+        until("el códec") { player.btPlaying != null }
+        assertFalse(bluetooth, "255" in bluetooth)
+        return player.btPlaying!!.name
+    }
+    @Test @Config(sdk = [36]) fun samsungsCodecHasAName() = assertEquals("Samsung SSC", nameOfOdd("SSC_UHQ"))
+    @Test fun anUnnamedCodecOnASamsung() { ShadowBuild.setManufacturer("samsung"); assertEquals(text(R.string.bt_codec_samsung), nameOfOdd(null)) }
+    @Test fun anUnnamedCodecElsewhere() = assertEquals(text(R.string.bt_codec_other), nameOfOdd(null))
+
+    /** Con el teléfono en español de México, Android escribe 44.1; la app, siempre con coma. */
+    @Test @Config(qualifiers = "es-rMX") fun spanishAlwaysUsesAComma() {
+        assertEquals("44,1 kHz", Player.khz(44_100))
+        assertTrue("44,1 kHz" in BtCodecs.Config(BtCodecs.AAC, 0x1, 0x1, 2, 0).text)
+    }
+}
