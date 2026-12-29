@@ -938,6 +938,7 @@ class Player(private val context: Context) {
 
     /** Le da al motor la nueva pista siguiente (o ninguna), si todavía no empezó a leerla. Con [ops] tomado. */
     private suspend fun relinkNext() {
+        if (!engineUsed) return   // si nunca sonó, el motor no tiene siguiente que cambiar y no se carga por esto
         // Primero sale la anterior: si la nueva no abre, no puede sonar una que ya no está en la cola.
         val out = JSONObject(withContext(Dispatchers.IO) { engine.replaceNext(-1, index + 1, index) })
         if (out.optString("error") == "taken") return add("Cola", "El motor ya estaba leyendo la siguiente")
