@@ -17,6 +17,17 @@
 #include "core/Log.h"
 #include "engine/Engine.h"
 
+#if defined(__SANITIZE_ADDRESS__)
+#define NIMBEAT_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define NIMBEAT_ASAN 1
+#endif
+#endif
+#ifdef NIMBEAT_ASAN
+#include <sanitizer/lsan_interface.h>
+#endif
+
 #ifndef USBDEVFS_GET_SPEED
 #define USBDEVFS_GET_SPEED _IO('U', 31)
 #endif
@@ -1059,7 +1070,14 @@ UsbAudioOutput::~UsbAudioOutput() {
     stop();
     Urb* u = nullptr;
     while (!lost_.empty() && reap(u, 0) > 0) drop();
-    for (auto& l : lost_) (void)l.release();   // el kernel todavía las tiene: unas decenas de KB, a cambio de no escribir en memoria ajena
+    for (auto& l : lost_) {   // el kernel todavía las tiene: unas decenas de KB, a cambio de no escribir en memoria ajena
+        Urb* kept = l.release();
+#ifdef NIMBEAT_ASAN
+        __lsan_ignore_object(kept);   // fuga a propósito: LeakSanitizer salta este bloque y lo que cuelga de él, nada más
+#else
+        (void)kept;
+#endif
+    }
 }
 
 std::string UsbAudioOutput::statsJson() const {
