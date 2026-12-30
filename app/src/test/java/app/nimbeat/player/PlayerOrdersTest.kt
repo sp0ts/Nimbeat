@@ -73,7 +73,8 @@ class PlayerOrdersTest : PlayerRig() {
         override var supportsNext = false
         var giving: CompletableDeferred<Unit>? = null
         override val hasVolume = true
-        override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; loading?.await(); state = RemoteState.PLAYING }
+        var refuses = false
+        override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; if (refuses) throw RemoteException("no la acepta"); loading?.await(); state = RemoteState.PLAYING }
         override suspend fun setNext(item: RemoteItem?) { giving?.await() }
         override suspend fun play() { did += "play"; state = RemoteState.PLAYING }
         override suspend fun pause() { did += "pause"; state = RemoteState.PAUSED }
@@ -227,6 +228,31 @@ class PlayerOrdersTest : PlayerRig() {
         until("en el equipo") { player.playing && !player.busy }
         assertEquals("load $at", room.did.last())
         assertFalse(player.paused)
+        closePlayer()
+    }
+
+    /** La elegida no se pudo preparar o el equipo no la aceptó: la app queda en pausa en ella, y el equipo no sigue con la anterior. */
+    @Test fun aSongTheDeviceCannotGetSilencesIt() = listOf("no se prepara", "no la acepta", "en pausa").forEach { how ->
+        connecting().complete(Unit)
+        until("en el equipo") { player.target != null && player.playing && !player.busy }
+        if (how == "no la acepta") room.refuses = true
+        else { player.openRemote = { throw java.io.IOException("sin red") }; replaceWithCloud(2) }
+        player.playIndex(2)
+        if (how == "en pausa") player.pause()
+        until("$how: en pausa ahí") { player.suspended && !player.busy }
+        drained()
+        assertTrue(how, player.index == 2 && !player.isActive() && (how == "en pausa" || player.message != null))
+        assertTrue("$how: ${room.state} ${room.did}", room.state != RemoteState.PLAYING)
+        val notice = player.message
+        live(3000)
+        assertEquals("$how: el aviso queda", notice, player.message)
+        // Reproducir vuelve a intentarlo, y no se detiene lo que ya suena.
+        room.refuses = false
+        player.queue[2] = tracks[2]
+        player.play()
+        until("$how: la elegida") { player.index == 2 && player.playing && !player.busy }
+        drained()
+        assertEquals("$how: ${room.did}", RemoteState.PLAYING, room.state)
         closePlayer()
     }
 

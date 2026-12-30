@@ -3085,7 +3085,7 @@ class Player(private val context: Context) {
                 if (!play || halted) runCatching { r.pause() }
             } catch (e: Exception) {
                 fail(str(R.string.pl_remote_play_failed, r.device.name, queue[i].name, e.message ?: e.javaClass.simpleName))
-                return remoteWaits(i, at)
+                return remoteWaits(i, at, silence = true)   // no se sabe con qué se quedó el equipo
             }
             val sounds = play && !halted
             halted = false
@@ -3117,8 +3117,12 @@ class Player(private val context: Context) {
         }
     }
 
-    /** La canción [i] no llegó al equipo: queda en pausa en [at], y Reproducir la manda otra vez. */
-    private fun remoteWaits(i: Int, at: Double) {
+    /**
+     * La canción [i] no llegó al equipo: queda en pausa en [at], y Reproducir la manda otra vez. Si el equipo seguía con la anterior, o
+     * con [silence], se le pide que calle: en su turno, porque puede tardar, y no si antes se le mandó otra.
+     */
+    private fun remoteWaits(i: Int, at: Double, silence: Boolean = playing && !paused) {
+        if (silence) renderer?.let { r -> scope.launch { ops.withLock { if (!playing && renderer === r) runCatching { r.stop() } } } }
         playing = false
         paused = false
         halted = false

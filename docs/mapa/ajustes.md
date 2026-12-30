@@ -27,12 +27,12 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 684-686, 619-636 |
 | ReplayGain | `SettingsPages.kt` | `ReplayGainSheet` | 123-132 |
 | Ganancia de canciones sin etiquetas | `SettingsPages.kt` | `UNTAGGED_DB` | 117 |
-| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 3449-3455, 3480-3493 |
+| → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 3453-3459, 3484-3497 |
 | Evitar saturación | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_rg_avoid_clip` | 91 |
 | Si suena otra app | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_other_apps` | 93 |
 | Retomar tras una llamada, y pausar al desconectar | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_resume_call`, `PlaybackPage` › `R.string.pb_pause_unplug` | 101, 102 |
-| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1183, 1437-1470, 3570-3585 |
-| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 3705, 1176-1181 |
+| → dónde se guardan y qué hacen | `Player.kt` | `changePauseOnOtherApp`, `onFocusChange`, `noisy` | 1183, 1437-1470, 3574-3589 |
+| Pausa larga: opciones de minutos | `Player.kt` | `LONG_PAUSE_OPTIONS`, `setLongPause` | 3709, 1176-1181 |
 
 ## Biblioteca
 
@@ -96,7 +96,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Reloj del DAC | `SettingsPages.kt` | `DacClockRow` | 422-440 |
 | Quad DAC de LG | `Outputs.kt` | `QuadDacRow` | 743-748 |
 | Página Diagnóstico e informe | `SettingsPages.kt` | `DiagnosticsPage`, `LogCard` | 445-473, 477-485 |
-| Qué dice el informe | `Player.kt` | `report` | 3649-3675 |
+| Qué dice el informe | `Player.kt` | `report` | 3653-3679 |
 | Copiar y compartir el informe | `nimbeat/MainActivity.kt` | `copyReport`, `shareReport` | 127-129, 145-150 |
 | Prueba de salida directa (pantalla) | `SettingsDirectProbe.kt` | `DirectProbePage`, `AttemptRow` | 44-89, 105-131 |
 | Prueba de salida directa (qué prueba y cómo decide) | `DirectProbeRunner.kt` | `DirectProbeRunner`, `judge` | 40-218, 173-192 |

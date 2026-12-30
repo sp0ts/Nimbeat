@@ -20,9 +20,9 @@ Ruta base: `app/src/main/java/app/nimbeat/remote/`. La lista que se ve en pantal
 | Búsqueda de equipos DLNA | `Dlna.kt` | `Ssdp` | 28-82 |
 | Lo que todo equipo debe saber hacer | `Renderer.kt` | `Renderer` | 35-53 |
 | Pasar la reproducción a un equipo | `Player.kt` | `selectTarget`, `remoteStart` | 2994-3036, 3070-3118 |
-| → si no llega a sonar, queda en su punto | `Player.kt` | `remoteWaits` | 3121-3128 |
-| Encadenar la siguiente en el equipo | `Player.kt` | `remoteQueueNext`, `remoteAdvanced` | 3131-3158, 3221-3239 |
-| Seguir su estado | `Player.kt` | `pollRemote` | 3160-3218 |
+| → si no llega a sonar, queda en su punto | `Player.kt` | `remoteWaits` | 3124-3132 |
+| Encadenar la siguiente en el equipo | `Player.kt` | `remoteQueueNext`, `remoteAdvanced` | 3135-3162, 3225-3243 |
+| Seguir su estado | `Player.kt` | `pollRemote` | 3164-3222 |
 | Opción «Formato: Siempre PCM» | `Player.kt` | `setRemoteAlwaysPcm` | 723 |
 
 ## Antes de tocar
