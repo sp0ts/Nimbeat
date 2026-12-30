@@ -59,11 +59,12 @@ object BtStage {
     }
 
     /** Android los da por conectados, con la dirección que muestra ([address]: entera, tapada o vacía). */
-    fun connect(address: String, type: Int = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, name: String = NAME, tell: Boolean = true) {
+    fun connect(address: String, type: Int = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, name: String = NAME, tell: Boolean = true, id: Int = 0) {
         disconnect(tell = false)
         device = AudioDeviceInfoBuilder.newBuilder().setType(type).build().also {
             val port = ReflectionHelpers.getField<Any>(it, "mPort")
             ReflectionHelpers.setField(port, "mAddress", address)
+            if (id != 0) ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(port, "mHandle"), "mId", id)
             ReflectionHelpers.setField(port, "mName", name)
         }
         audio.addOutputDevice(device!!, tell)

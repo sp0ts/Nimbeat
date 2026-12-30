@@ -93,11 +93,13 @@ class PlayerBluetoothTest : PlayerRig() {
         prefs.edit().putString("btCodec:bt:" + BtStage.MASKED, BtProfile(BtProfile.Mode.FOLLOW, ldac = 1000).json()).commit()
         playing()
         assertTrue(player.warning, "falta el permiso" in player.warning!!)
+        assertTrue(player.btSaid.values.any { "falta el permiso" in it })
         val starts = starts()
         BtStage.allow(); BtStage.authorize(); BtStage.connect(BtStage.ADDRESS, tell = false)
         player.permissionsChanged()
         assertNull(player.warning)
         assertNull(player.btNote)
+        assertFalse(player.btSaid.values.any { "falta el permiso" in it })
         assertFalse(player.path!!.note.orEmpty(), "falta el permiso" in player.path!!.note.orEmpty())
         until("el códec") { player.btPlaying != null }
         assertEquals(starts, starts())
@@ -183,9 +185,10 @@ class PlayerBluetoothTest : PlayerRig() {
         live(2000)
         assertEquals("tres pulsaciones seguidas, un corte", starts + 1, starts())
         assertEquals(2, BtStage.asked.size)
-        player.next()
-        until("la siguiente") { player.index == 1 && Bench.sounding && !player.busy }
-        assertEquals("la siguiente canción no la pide otra vez", 2, BtStage.asked.size)
+        val opened = starts()
+        player.setQueue(tracks, 1)   // vuelve a abrir la salida
+        until("la siguiente") { starts() == opened + 1 && player.index == 1 && Bench.sounding && !player.busy }
+        assertEquals("otra canción no la pide otra vez", 2, BtStage.asked.size)
     }
 
     /** Quedó AAC, y después Android pasa solo a LDAC: esa calidad no la pidió nadie. */
@@ -195,11 +198,26 @@ class PlayerBluetoothTest : PlayerRig() {
         player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
         until("quedó AAC") { said?.contains("pero quedó AAC") == true }
         BtStage.stubborn = false; BtStage.current = BtStage.Raw(BtCodecs.LDAC, 0x8, 0x2)
-        val read = kotlinx.coroutines.MainScope().launch { player.refreshBt(BtStage.KEY) }
-        until("leído") { read.isCompleted }
+        read()
         assertEquals("LDAC · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
         player.applyBtNow(BtStage.KEY)
         until("pedida") { BtStage.asked.size == 2 }
+    }
+
+    /** Android pasa a AAC y vuelve a LDAC por su cuenta: ya no se sabe con qué calidad. */
+    @Test fun leavingLdacForgetsTheRequestedQuality() {
+        ready(); player = Player(context)
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("pedida") { said?.startsWith("Listo") == true }
+        read()
+        assertEquals("LDAC 990 kbps (pedido) · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
+        BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1); read()
+        BtStage.current = BtStage.Raw(BtCodecs.LDAC, 0x8, 0x2); read()
+        assertEquals("LDAC · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
+    }
+    private fun read() {
+        val done = kotlinx.coroutines.MainScope().launch { player.refreshBt(BtStage.KEY) }
+        until("leído") { done.isCompleted }
     }
 
     /** Los audífonos dejan de contestar a mitad del pedido: no se sabe cómo quedó, y no se culpa a nadie. */
@@ -221,6 +239,9 @@ class PlayerBluetoothTest : PlayerRig() {
         until("decirlo") { said == told }
         until("música") { Bench.sounding && !player.busy }
         assertEquals(told, player.warning)
+        BtStage.mutesAfterAsk = false; BtStage.mute = false
+        read()
+        assertEquals("sin saber cómo quedó, no se da por pedida", "LDAC · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
     }
 
     @Test fun aChangeReopensAndSaysHowItEnded() {
@@ -282,6 +303,16 @@ class PlayerBluetoothTest : PlayerRig() {
         repeat(2) { BtStage.disconnect(); pass(1500); BtStage.connect(BtStage.ADDRESS); live(3000) }
         live(20_000)
         assertEquals(2, BtStage.asked.size)
+    }
+
+    /** Se fueron y volvieron entre dos miradas: solo cambia el número que les da Android. */
+    @Test fun aReconnectionBetweenTwoLooksCounts() {
+        ready(fixed(ldac = 1000)); player = Player(context)
+        player.applyBtNow(BtStage.KEY)
+        until("pedida") { said?.startsWith("Listo") == true }
+        live(20_000)
+        BtStage.connect(BtStage.ADDRESS, id = 77)
+        until("pedida otra vez") { BtStage.asked.size == 2 }
     }
 
     // ---------------------------------------------------------------- Diagnóstico y versiones de Android
