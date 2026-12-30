@@ -109,6 +109,107 @@ class PlayerChosenTest : PlayerRig() {
         assertEquals(2, Bench.track)
     }
 
+    /** Se elige la 2 desde el principio: el motor cambia de canción sin cerrar la salida, y mientras llega sigue con la 0. */
+    private fun chosenInPlace(place: () -> Unit = { plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }) {
+        cloud(place)
+        hold = CountDownLatch(1)
+        player.playIndex(2)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        settle()
+        assertTrue("suena la anterior, sin cerrar la salida", Bench.sounding && player.playing && !player.busy)
+    }
+    private fun landsInPlace(why: String, from: Int) {
+        arrives()
+        until("$why: la elegida") { Bench.sounding && player.index == 2 && player.isActive() }
+        drained()
+        assertEquals("$why: ni un instante de la anterior", from + 1, Bench.sounds.size)
+        assertEquals(why, 2, Bench.track)
+        assertTrue("$why: sin cerrar la salida", "jump" in Bench.calls)
+        closePlayer()
+    }
+
+    @Test fun playDoesNotBringBackTheOldOneWhileTheEngineChanges() = listOf("Reproducir", "el botón", "la notificación", "dos veces").forEach { how ->
+        chosenInPlace()
+        val session = SessionPlayer(player)
+        val from = Bench.sounds.size
+        repeat(if (how == "dos veces") 2 else 1) {
+            player.pause(); settle()
+            assertFalse(how, Bench.sounding || player.isActive())
+            when (how) { "el botón" -> player.togglePause(); "la notificación" -> { idle(); session.play() }; else -> player.play() }
+            live(3000)
+            assertTrue("$how: se ve reproduciendo", player.isActive() && !player.paused)
+            assertFalse("$how: la anterior no vuelve", Bench.sounding)
+        }
+        landsInPlace(how, from)
+    }
+
+    @Test fun hangingUpDoesNotBringBackTheOldOneEither() = listOf("al colgar", "Reproducir en la llamada").forEach { how ->
+        chosenInPlace()
+        val from = Bench.sounds.size
+        focusAnswer(false)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        settle()
+        assertFalse(how, Bench.sounding || player.isActive())
+        if (how != "al colgar") { player.play(); settle(); assertFalse(how, Bench.sounding) }
+        focusAnswer(true)
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        live(1000)
+        assertTrue(how, player.isActive())
+        assertFalse("$how: la anterior no vuelve", Bench.sounding)
+        landsInPlace(how, from)
+    }
+
+    /** Se pide otra canción durante la llamada, que ya había callado la de antes. */
+    @Test fun choosingDuringACallDoesNotBringBackTheOldOne() {
+        cloud()
+        focusAnswer(false)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); settle()
+        assertFalse(Bench.sounding)
+        val from = Bench.sounds.size
+        hold = CountDownLatch(1)
+        player.playIndex(2)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        focusAnswer(true)
+        focusChange(AudioManager.AUDIOFOCUS_GAIN); live(1000)
+        assertFalse("la anterior no vuelve", Bench.sounding)
+        landsInPlace("elegida en la llamada", from)
+    }
+
+    /** Un Reproducir anterior todavía esperaba el primer plano (D-344) cuando se eligió otra y se pausó: ya no suelta nada. */
+    @Test fun anOldPlayThatWasWaitingDoesNotBringItBack() {
+        cloud()
+        player.pause(); settle()
+        var front = false
+        player.foreground = { front }
+        player.play(); idle()
+        assertFalse(Bench.sounding)
+        val from = Bench.sounds.size
+        hold = CountDownLatch(1)
+        player.playIndex(2)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        player.pause(); player.play()
+        front = true
+        live(3000)
+        assertFalse("la anterior no vuelve", Bench.sounding)
+        landsInPlace("espera vieja", from)
+    }
+
+    @Test fun pauseAgainOrAFailureStillCount() = listOf("Pausa otra vez", "no llega").forEach { how ->
+        chosenInPlace()
+        val from = Bench.sounds.size
+        player.pause(); player.play(); settle()
+        if (how == "no llega") fault = { if (it == 2) IOException("sin red") else null } else player.pause()
+        arrives()
+        until("$how: en la elegida") { player.index == 2 && !player.busy && !player.isActive() }
+        live(1000); drained()
+        assertEquals(how, from, Bench.sounds.size)
+        assertFalse(how, player.isActive())
+        fault = { null }
+        player.play()
+        until("$how: Reproducir") { Bench.sounding && Bench.track == 2 }
+        closePlayer()
+    }
+
     /** La primera vez intenta sin cerrar la salida, no puede, y la vuelve a pedir: en las dos esperas Pausa vale. */
     @Test fun pauseCountsInBothTries() = listOf(false, true).forEach { second ->
         cloud()

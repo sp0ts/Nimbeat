@@ -448,6 +448,7 @@ class Player(private val context: Context) {
     private var halted by mutableStateOf(false)       // la última orden de la persona fue Pausa o Detener
     /** Una llamada u otra interrupción pasajera llegó mientras la canción elegida se abría: al llegar no suena. */
     private var interrupted by mutableStateOf(false)
+    private var pauses = 0                            // sube con cada pausa: ver [letSound]
     private var stopping: Job? = null
     private var hasFocus = false
     private val wakeLock = context.getSystemService(PowerManager::class.java)
@@ -1097,9 +1098,10 @@ class Player(private val context: Context) {
             return
         }
         when {
+            // Ya hay una pista en camino (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no. Lo que quede
+            // de la anterior sigue callado, también si el motor cambia de canción sin cerrar la salida ([playing] en verdadero).
+            onItsWay -> setPausedState(false)
             playing -> if (paused) resume()
-            // Ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no.
-            busy || starting > 0 -> setPausedState(false)
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
@@ -1113,14 +1115,18 @@ class Player(private val context: Context) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { letSound() }
     }
 
-    /** Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. */
+    /**
+     * Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. Una pausa anula lo
+     * que esperaba antes de ella, aunque después se pida Reproducir: lo que hay que soltar puede ser ya otra canción.
+     */
     private suspend fun letSound() {
         if (paused || !gate.held) return
         if (tooLoud()) return askLoud()
+        val turn = pauses
         gate.agree()
-        if (paused || !gate.held || !playing || target != null) return
+        if (paused || turn != pauses || !gate.held || !playing || target != null) return
         awaitForeground()
-        if (paused || !gate.held || !playing || target != null) return
+        if (paused || turn != pauses || !gate.held || !playing || target != null) return
         if (gate.release()) {
             resumeOnFocus = false
             clearSilenceNotice()
@@ -1186,6 +1192,7 @@ class Player(private val context: Context) {
 
     /** Pausar calla la salida; quitar la pausa no la suelta: eso solo lo hace [letSound] (D-288). */
     private fun setPausedState(p: Boolean) {
+        if (p) pauses++
         gate.pause(p)
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
@@ -1370,8 +1377,11 @@ class Player(private val context: Context) {
         fail(notice)
     }
 
-    /** La elegida todavía se abre o espera su turno: lo que suene es de la anterior, y nadie sigue lo que informa su salida. */
-    private val coming get() = isActive() && target == null && (busy && !playing || starting > 0)
+    /** La canción elegida todavía se abre o espera su turno: lo que suene es de la anterior. */
+    private val onItsWay get() = starting > 0 || busy && !playing
+
+    /** Está en camino y va a sonar al llegar. */
+    private val coming get() = isActive() && target == null && onItsWay
 
     /**
      * Se desconectó la salida mientras llegaba la canción elegida. Lo mismo que si sonara: la anterior calla en el acto y la elegida
@@ -1455,11 +1465,11 @@ class Player(private val context: Context) {
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
-                if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
-                else if (resumeOnFocus && interrupted && (busy || starting > 0)) {   // la elegida todavía no llega: sonará al llegar
+                if (resumeOnFocus && onItsWay) {   // la elegida todavía no llega: sonará al llegar, sin que vuelva la anterior
                     interrupted = false
                     setPausedState(false)
                 }
+                else if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
                 else if (resumeOnFocus && suspended && !busy && lostKey?.let { sameOutput(it) } == true) {
                     add("Foco de audio", "Se recuperó, y la salida que se cortó también: sigue la reproducción.")
                     play()
