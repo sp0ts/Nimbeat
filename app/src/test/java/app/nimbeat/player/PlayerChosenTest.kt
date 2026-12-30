@@ -699,6 +699,22 @@ class PlayerChosenTest : PlayerRig() {
         closePlayer()
     }
 
+    /** Detener, una canción desde los 30 s y Reproducir: ya estaba pedida, así que no la empieza otra vez desde el principio. */
+    @Test fun playAfterStopAndAChoiceDoesNotRestartIt() {
+        cloud()
+        Bench.stopping = CountDownLatch(1)
+        player.stop(); settle()
+        player.playIndex(3, 30.0)
+        player.pause(); player.play(); settle()
+        assertTrue(player.isActive())
+        stops()
+        until("la 3") { Bench.sounding && player.index == 3 && !player.busy }
+        drained(); live(1000); drained()
+        assertTrue(Bench.sounding && player.isActive())
+        assertEquals(listOf("seek 30.0"), Bench.calls.filter { it.startsWith("seek") })
+        assertFalse("una sola vez", "jump" in Bench.calls)
+    }
+
     /** Una canción que no abre cierra la salida en su turno; si la que se pidió después ya suena, no la toca. */
     @Test fun aLateCloseDoesNotStopTheOneThatFollows() {
         cloud()
