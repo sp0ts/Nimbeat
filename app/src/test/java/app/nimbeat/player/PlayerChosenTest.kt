@@ -286,6 +286,40 @@ class PlayerChosenTest : PlayerRig() {
         assertEquals("seek 62.0", Bench.calls.last { it.startsWith("seek") })
     }
 
+    // ------------------------------------------------------------ el aviso del volumen (D-340)
+
+    /**
+     * Entró una llamada mientras se abría una canción que pregunta por el volumen. Cada botón del aviso la hace sonar; con la llamada
+     * todavía en curso, hace lo mismo que Reproducir: espera el foco y sigue al colgar.
+     */
+    private fun answersTheNotice(mode: VolumeMode, dsd: Boolean, offers: VolumeMode, press: () -> Unit) = listOf(true, false).forEach { hung ->
+        cloud { plugDac(); profile(mode, bar(-30.0)); Bench.gapless = false }
+        Bench.dsd = dsd; Bench.hardware = false
+        hold = CountDownLatch(1)
+        player.playIndex(2, 30.0)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        focusAnswer(false)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        arrives()
+        until("pregunta") { player.index == 2 && !player.busy && player.loudAsk != null }
+        assertEquals(offers, player.loudAsk)
+        if (hung) { focusAnswer(true); focusChange(AudioManager.AUDIOFOCUS_GAIN); settle(); assertFalse("al colgar sigue preguntando", Bench.sounding) }
+        press()
+        if (!hung) {
+            live(2000); drained()
+            assertFalse("en la llamada, no", Bench.sounding)
+            focusAnswer(true)
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        }
+        until("suena (colgó antes: $hung)") { Bench.sounding && player.isActive() && !player.busy }
+        assertEquals(2, Bench.track)
+        assertNull(player.message)
+        closePlayer()
+    }
+    @Test fun useSoftwareAfterACallSounds() = answersTheNotice(VolumeMode.AUTO, true, VolumeMode.SOFTWARE) { player.playSofter() }
+    @Test fun useAutomaticAfterACallSounds() = answersTheNotice(VolumeMode.DAC, false, VolumeMode.AUTO) { player.playSofter() }
+    @Test fun playLoudAfterACallSounds() = answersTheNotice(VolumeMode.AUTO, true, VolumeMode.SOFTWARE) { player.playLoud() }
+
     // ------------------------------------------------------------ se desconecta la salida mientras llega
 
     private fun out(type: Int, id: Int, name: String) = AudioDeviceInfoBuilder.newBuilder().setType(type).build().also {

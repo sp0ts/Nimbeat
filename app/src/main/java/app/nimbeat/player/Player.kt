@@ -1600,6 +1600,7 @@ class Player(private val context: Context) {
         val mode = loudAsk ?: return
         loudAsk = null
         halted = false
+        interrupted = false   // la reapertura no pasa por [play], que es quien lo borra
         val dsd = source?.dsd == true
         selectVolumeMode(mode)
         if (!playing || !dsd) play()   // con DSD, la reapertura ya la hace sonar
