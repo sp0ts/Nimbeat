@@ -45,7 +45,7 @@ Ruta base de las pantallas: `app/src/main/java/app/nimbeat/ui/`.
 | Página «Ver todo» de una sección | `SearchScreen.kt` | `SearchScreen` › `SearchSection.ARTISTS -> itemsIndexed` | 180 |
 | Sin resultados | `SearchScreen.kt` | `SearchScreen` › `item(key = "empty")` | 234 |
 | Resultados del catálogo de Tidal | `TidalScreens.kt` | `rememberTidalSearch`, `tidalSearchResults` | 557-572, 593-629 |
-| Cómo se convierte el texto en búsqueda (prefijos, tildes) | `library/Library.kt` | `ftsQuery`, `likePattern` | 1066, 1068 |
+| Cómo se convierte el texto en búsqueda (prefijos, tildes) | `library/Library.kt` | `ftsQuery`, `likePattern` | 1070, 1072 |
 | Consultas a la base de datos | `LibraryDao.kt` | `search`, `searchIn`, `searchAlbums` | 262, 268, 287 |
 
 ## Historial de escucha
@@ -61,8 +61,8 @@ Ruta base de las pantallas: `app/src/main/java/app/nimbeat/ui/`.
 | Canción que ya no está en la biblioteca | `HistoryScreen.kt` | `GoneRow` | 166-175 |
 | Cuántas se leen por vez | `HistoryScreen.kt` | `PAGE` | 56 |
 | Cuándo cuenta como escuchada (30 s o la mitad) | `NimbeatApp.kt` | `recordPlays` | 151-163 |
-| Guardar una reproducción (2 años) y borrar todo | `library/Library.kt` | `recordPlay`, `clearHistory` | 580-587, 589 |
-| Activar o apagar el historial | `library/Library.kt` | `setKeepHistory` | 188-192 |
+| Guardar una reproducción (2 años) y borrar todo | `library/Library.kt` | `recordPlay`, `clearHistory` | 581-588, 590 |
+| Activar o apagar el historial | `library/Library.kt` | `setKeepHistory` | 189-193 |
 
 ## De dónde salen los datos
 

@@ -104,6 +104,20 @@ class RemoteStreamTest {
         s.close()
     }
 
+    /** Si la nube pidió esperar más de lo que aguanta la lectura, eso es lo que falló, no que tarde en responder (D-342). */
+    @Test fun aLongWaitAskedByTheCloudIsWhatTheReadFailsWith() {
+        val asked = IOException("pidió esperar")
+        for (why in listOf(asked, null)) {
+            val s = RemoteStream(data.size.toLong(), file, object : RangeFetcher {
+                override suspend fun fetch(offset: Long, consume: (java.io.InputStream) -> Unit) = awaitCancellation()
+                override fun waiting() = why
+            }, scope, readTimeoutMs = 300)
+            s.start()
+            try { readAll(s, 0, 100); fail() } catch (e: IOException) { if (why != null) assertEquals(asked, e) else assertTrue(e.message != asked.message) }
+            s.close()
+        }
+    }
+
     /**
      * Un corte de red de 4 a 6 segundos a mitad de canción (D-289). La lectura que lo encuentra se rinde a los 3 s, y la misma
      * lectura, repetida, ya trae los datos: por eso el motor la repite (kInsist en Decoder.h) y la canción sigue. El tiempo corre

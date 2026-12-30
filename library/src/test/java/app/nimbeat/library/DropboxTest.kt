@@ -160,6 +160,7 @@ class DropboxTest {
         val c = client()
         c.currentAccount()
         calls.clear()
+        assertEquals(null, c.waiting())
         queue("/2/users/get_current_account", MockResponse().setResponseCode(429).setHeader("Retry-After", "2"))
         val first = launch(kotlinx.coroutines.Dispatchers.IO) { c.currentAccount() }
         while (calls.isEmpty()) kotlinx.coroutines.delay(5)
@@ -167,8 +168,11 @@ class DropboxTest {
         val second = launch(kotlinx.coroutines.Dispatchers.IO) { c.currentAccount() }
         kotlinx.coroutines.delay(1000)
         assertEquals(1, calls.size)
+        // Quien no puede esperar tanto sabe por qué y cuánto falta.
+        c.waiting()!!.let { assertEquals(429, it.status); assertTrue("${it.retryAfterMs}", it.retryAfterMs!! in 1..2000) }
         first.join(); second.join()
         assertEquals(3, calls.size)
+        assertEquals(null, c.waiting())
     }
 
     /** Lo que no se pudo abrir dice por qué, con el código y la espera que pidió. */

@@ -21,8 +21,8 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Actualizar una fuente o todas | `library/Library.kt` | `scan`, `scanAll`, `cancel` | 330-339, 394, 396 |
-| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1052-1060 |
+| Actualizar una fuente o todas | `library/Library.kt` | `scan`, `scanAll`, `cancel` | 331-340, 395, 397 |
+| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1056-1064 |
 | Comparar y leer solo lo nuevo | `Scanner.kt` | `Scanner.scan` | 43-113 |
 | Lo que toda fuente debe saber hacer | `LibrarySource.kt` | `LibrarySource` | 15-38 |
 | Carpetas del teléfono | `LocalFolderSource.kt` | `LocalFolderSource` | 18-83 |
@@ -45,19 +45,19 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 |---|---|---|---|
 | Juntar archivos en canciones, álbumes y artistas | `Librarian.kt` | `Librarian.attachFolder`, `Librarian.match` | 22-30, 81-95 |
 | Cómo se comparan los nombres | `Names.kt` | `Names.key`, `Names.splitArtists` | 17-18, 24-34 |
-| Orden de preferencia entre copias | `library/Library.kt` | `copyOrder`, `candidates` | 618-635, 648-654 |
+| Orden de preferencia entre copias | `library/Library.kt` | `copyOrder`, `candidates` | 619-636, 649-655 |
 | Reglas de copias | `library/CopyRules.kt` | `CopyMode`, `CopyPolicy` | 7-19, 25-35 |
-| Qué suena y qué se muestra | `library/Library.kt` | `playablesOf`, `looksOf` | 761-764, 732-758 |
-| Otra copia si una falla | `library/Library.kt` | `alternative` | 888-897 |
-| Reagrupar todo | `library/Library.kt` | `regroupNow` | 565-575 |
+| Qué suena y qué se muestra | `library/Library.kt` | `playablesOf`, `looksOf` | 762-765, 733-759 |
+| Otra copia si una falla | `library/Library.kt` | `alternative` | 889-898 |
+| Reagrupar todo | `library/Library.kt` | `regroupNow` | 566-576 |
 | Color de cada fuente | `library/SourceColors.kt` | `SourceColors` | 14-58 |
 
 ## Abrir, caché y descargas
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 932-954, 957-964 |
-| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 31-180 |
+| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 933-958, 961-968 |
+| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 34-183 |
 | Caché y su límite | `StreamCache.kt` | `StreamCache` | 26-146 |
 | Cola de descargas | `Downloads.kt` | `Downloads.add`, `Downloads.work` | 109-117, 210-231 |
 | Calidades de descarga | `Downloads.kt` | `DownloadQuality` | 34-42 |
@@ -72,7 +72,7 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 | Orden de búsqueda de una letra | `lyrics/Lyrics.kt` | `Lyrics.load` | 87-129 |
 | Letras de internet | `LrcLib.kt` | `LrcLib` | 29-94 |
 | Leer y escribir LRC | `Lrc.kt` | `Lrc.parse`, `Lrc.format` | 35-64, 67-69 |
-| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1002-1010, 1013-1039 |
+| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1006-1014, 1017-1043 |
 | Fotos de artistas de internet | `ArtistWeb.kt` | `ArtistWeb.find` | 47-58 |
 | Accesos cifrados | `Credentials.kt` | `KeystoreCredentials` | 24-63 |
 | Mensajes de este módulo en los dos idiomas | `LibText.kt` | `tr` | 13 |

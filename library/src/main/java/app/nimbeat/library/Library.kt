@@ -27,6 +27,7 @@ import app.nimbeat.library.scan.LibrarySource
 import app.nimbeat.library.scan.LocalFolderSource
 import app.nimbeat.library.scan.ScanState
 import app.nimbeat.library.scan.Scanner
+import app.nimbeat.library.stream.RangeFetcher
 import app.nimbeat.library.stream.StreamCache
 import app.nimbeat.library.lyrics.LrcLib
 import app.nimbeat.library.lyrics.Lyrics
@@ -949,7 +950,10 @@ class Library(
             fullOffline(inst)?.let { return@withContext ParcelFileDescriptor.open(File(it.path), ParcelFileDescriptor.MODE_READ_ONLY) }
             val ext = inst.path.substringAfterLast('.', "bin").lowercase()
             val client = dropbox.client(s.account)
-            streamCache.open(streamKey(inst), ext, inst.size) { offset, consume -> client.fetchFrom(id, offset, consume) }
+            streamCache.open(streamKey(inst), ext, inst.size, object : RangeFetcher {
+                override suspend fun fetch(offset: Long, consume: (java.io.InputStream) -> Unit) = client.fetchFrom(id, offset, consume)
+                override fun waiting() = client.waiting()
+            })
         }
     }
 

@@ -263,6 +263,10 @@ class DropboxClient(
     /** Hasta cuándo pidió esperar Dropbox con su último 429. */
     @Volatile private var quietUntil = 0L
 
+    /** Lo que falta de esa espera, como el error que sería, o null si no hay que esperar. */
+    fun waiting(): DropboxApiException? = (quietUntil - System.currentTimeMillis()).takeIf { it > 0 }
+        ?.let { DropboxApiException(429, "too_many_requests", it) }
+
     private sealed interface Outcome<out T> {
         class Ok<T>(val value: T) : Outcome<T>
         data object Refresh : Outcome<Nothing>

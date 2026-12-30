@@ -24,7 +24,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | La página | `SettingsPages.kt` | `PlaybackPage` | 64-115 |
 | Reproducción sin pausas (solo informa) | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_gapless` | 72 |
 | Qué copia suena | `SettingsPages.kt` | `PlaybackPage` › `R.string.pb_copy)` | 76 |
-| → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 683-685, 618-635 |
+| → dónde se guarda y qué hace | `library/Library.kt` | `preferQuality`, `copyOrder` | 684-686, 619-636 |
 | ReplayGain | `SettingsPages.kt` | `ReplayGainSheet` | 123-132 |
 | Ganancia de canciones sin etiquetas | `SettingsPages.kt` | `UNTAGGED_DB` | 117 |
 | → dónde se guarda y qué hace | `Player.kt` | `changeReplayGain`, `replayGainFor` | 3427-3433, 3458-3471 |
@@ -43,14 +43,14 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Al abrir Nimbeat | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_on_open` | 170 |
 | → dónde se guardan | `UiSettings.kt` | `changeArtistsPerTrack`, `changeOpenLastLibrary` | 179-182, 154-157 |
 | Canciones en varias fuentes (unir o mostrar todas) | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_duplicates` | 177 |
-| → dónde se guarda y qué hace | `library/Library.kt` | `mergeDuplicates`, `regroupNow` | 168-174, 565-575 |
+| → dónde se guarda y qué hace | `library/Library.kt` | `mergeDuplicates`, `regroupNow` | 169-175, 566-576 |
 | Buscar MQA en segundo plano | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_mqa_switch` | 186 |
 | → qué hace | `MqaScan.kt` | `MqaScan` | 38-165 |
 | Imágenes de artistas de internet | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_search_online` | 188 |
 | Buscar las imágenes de nuevo | `SettingsPages.kt` | `ArtistImagesSheet` | 232-249 |
 | Artistas sin foto (último álbum o mosaico) | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.lib_artist_image)` | 197 |
 | Clave de fanart.tv | `SettingsPages.kt` | `FanartSheet` | 253-267 |
-| → dónde se guardan y qué hacen | `library/Library.kt` | `artistWebEnabled`, `refreshArtistImages`, `fanartKey` | 436-442, 454-497, 447-451 |
+| → dónde se guardan y qué hacen | `library/Library.kt` | `artistWebEnabled`, `refreshArtistImages`, `fanartKey` | 437-443, 455-498, 448-452 |
 | Guardar y borrar el historial | `SettingsPages.kt` | `LibrarySettingsPage` › `R.string.history_keep`, `LibrarySettingsPage` › `R.string.lib_history_clear` | 212, 214 |
 
 ## Almacenamiento
@@ -63,7 +63,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Vaciar caché | `SettingsSources.kt` | `StoragePage` › `R.string.storage_clear_cache` | 94 |
 | Calidad de las descargas | `SettingsSources.kt` | `StoragePage` › `R.string.storage_quality` | 102 |
 | Descargar solo con Wi-Fi (fila apagada: falta hacerla) | `SettingsSources.kt` | `StoragePage` › `R.string.storage_wifi_only` | 114 |
-| → dónde se guardan | `library/Library.kt` | `streamCacheLimitMb`, `downloadQuality` | 241-247, 224-226 |
+| → dónde se guardan | `library/Library.kt` | `streamCacheLimitMb`, `downloadQuality` | 242-248, 225-227 |
 
 ## Apariencia e idioma
 

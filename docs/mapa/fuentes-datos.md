@@ -10,7 +10,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 |---|---|---|---|
 | Inicio de sesión | `DropboxConnector.kt` | `DropboxConnector.begin`, `DropboxConnector.complete` | 35-41, 46-71 |
 | Permisos y renovación del acceso | `DropboxAuth.kt` | `DropboxAuth` | 18-93 |
-| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 50-319 |
+| Pedidos a Dropbox y reintentos | `DropboxClient.kt` | `DropboxClient` | 50-323 |
 | Listar y ver solo los cambios | `DropboxSource.kt` | `DropboxSource.list` | 35-69 |
 
 ## Servidores propios
