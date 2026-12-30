@@ -28,7 +28,7 @@
 | Texto «Lo técnico corre por nuestra cuenta» | `Setup.kt` | `handledText` | 816-828 |
 | Paso de apariencia | `Setup.kt` | `LookStep` | 835-859 |
 | Paso de permisos | `Setup.kt` | `PermissionsStep` | 864-869 |
-| → la lista, que es la misma de Tú › Permisos | `Permissions.kt` | `PermissionList` | 187-231 |
+| → la lista, que es la misma de Tú › Permisos | `Permissions.kt` | `PermissionList` | 200-244 |
 | Resumen final | `Setup.kt` | `Summary`, `SummaryRow` | 874-899, 902-913 |
 | Logo | `Setup.kt` | `NimbeatLogo`, `Mark` | 919-931, 325-346 |
 | Tarjeta de Inicio para seguir después | `Setup.kt` | `FinishSetupCard` | 935-948 |

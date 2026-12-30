@@ -23,6 +23,7 @@ La primera vez que abras esta versión, si te falta algo, sale la hoja **Revisa 
 |---|---|---|
 | 1 | Abre Nimbeat | Si falta algo, sale la hoja. Nada se pide solo. Si no falta nada, no sale |
 | 2 | Toca **Permitir** en una fila | Android pregunta solo por ese permiso, y la fila queda con un visto |
+| 2b | Toca **Permitir** en otra fila y cierra la pregunta con **Atrás** | La fila sigue ofreciendo **Permitir**. Si lo haces dos veces, ofrece **Abrir ajustes** |
 | 3 | Cierra la hoja, cierra la app del todo y ábrela | La hoja **no** vuelve a salir, aunque hayas dicho que no |
 | 4 | Entra en Tú › **Permisos** | Están todos, con su estado |
 | 5 | En los ajustes del teléfono pon la batería de Nimbeat en **Restringida** y vuelve | La fila Batería avisa y ofrece **Abrir ajustes**. Tócalo: ¿llegas a la pantalla donde se cambia? Déjala en **Optimizada** o **Sin restricciones** |
@@ -106,11 +107,12 @@ Con los audífonos conectados, abre Tú › Sonido y salidas › **Códec Blueto
 | Paso | Haz | Tiene que pasar |
 |---|---|---|
 | 1 | En los ajustes del teléfono, quítale a Nimbeat el permiso **Dispositivos cercanos**. Vuelve a Nimbeat | La fila **Códec Bluetooth** sigue ahí y dice «falta un permiso» |
-| 2 | Pon música en los audífonos, entra en la fila y toca **Permitir** | La música no se corta. La hoja muestra el códec. El nombre y el ecualizador de los audífonos siguen siendo los tuyos |
+| 2 | Pon música en los audífonos, entra en la fila y toca **Permitir** | La música no se corta y, si había un aviso de que falta el permiso, se va. La hoja muestra el códec. El nombre y el ecualizador de los audífonos siguen siendo los tuyos |
 | 3 | Mira «Ahora» | Si todavía no elegiste una calidad, no hay ninguna marcada y dice que Android no dice con qué calidad va |
 | 4 | Elige **Fijo**, **LDAC**, **96** y **990** | Un aviso dice «Listo, quedó así: LDAC 990 kbps (pedido) · 24 bit / 96 kHz» |
 | 5 | Cambia la frecuencia a **44,1** | La calidad pasa a llamarse 909 / 606 / 303. Es la misma, medida a otra frecuencia |
-| 6 | Toca **Aplicar ahora** sin cambiar nada | Dice «Ya estaba así» y la música **no** se corta |
+| 6 | Toca **Aplicar ahora** sin cambiar nada | Como tu S24 no confirma la calidad, la pide otra vez: **un** corte breve y «Listo, quedó así: … (pedido)». No se repite solo |
+| 6b | Con **Fijo** y **990**, espera 20 segundos, apaga los audífonos, enciéndelos enseguida y espera 20 segundos más | Vuelven a conectarse una sola vez, sin cortes que se repitan. Mira en Opciones de desarrollador si la calidad sigue en 990 |
 | 7 | Elige **Según la canción**, detén la música y toca **Aplicar ahora** | Dice que se aplica al reproducir |
 | 8 | Reproduce y abre la ruta de señal | Aparecen los kbps, con «(pedido)», y que Android no confirma la calidad |
 | 9 | Elige **AAC** y mira «Ahora» | Dice que Android no informa los kbps de AAC. No inventa un número |

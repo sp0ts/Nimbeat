@@ -117,7 +117,8 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 |---|---|---|---|
 | Un texto en inglés | `app/src/main/res/values/strings.xml` | `<resources` | 3 |
 | El mismo texto en español | `res/values-es/strings.xml` | `<resources` | 3 |
-| Cómo se leen los textos fuera de una pantalla | `UiText.kt` | `str`, `qty`, `UiText` | 34-38, 41-42, 11-31 |
+| Cómo se leen los textos fuera de una pantalla | `UiText.kt` | `str`, `qty`, `UiText` | 40-44, 47-48, 11-37 |
+| Cómo se escriben los decimales y las fechas | `UiText.kt` | `locale`, `dates`, `datePattern` | 30, 33, 36-37 |
 | Qué dibujo usa cada nombre de ícono | `Icons.kt` | `LineIcons`, `TransportIcons` | 23-84, 9-15 |
 | Preferencias de la interfaz (tema, color, asistente, búsquedas) | `UiSettings.kt` | `UiSettings` | 12-183 |
 

@@ -35,7 +35,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | Una canción: arrastrar, quitar y tocar | `PlayingScreen.kt` | `QueueLine` | 861-908 |
 | Menú al mantener presionada | `PlayingScreen.kt` | `QueueMenu` | 912-931 |
 | Quitar y vaciar, con «Deshacer» | `PlayingScreen.kt` | `QueueActions` | 783-800 |
-| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 894-897, 900-905, 920, 914-917 |
+| → qué hacen | `Player.kt` | `removeFromQueue`, `moveInQueue`, `clearUpcoming`, `restoreToQueue` | 896-899, 902-907, 922, 916-919 |
 
 ## Ruta de señal
 
@@ -51,7 +51,7 @@ Lo que hacen los botones por dentro está en [Reproductor](reproductor.md).
 | «¿Qué significan los niveles?» | `PlayingScreen.kt` | `LevelMeanings` | 1064-1086 |
 | Botón para volverla bit-perfect | `PlayingScreen.kt` | `bitPerfectChanges`, `applyBitPerfect` | 1165-1176, 1182-1199 |
 | → lo que dice el motor de la canción que se oye | `Player.kt` | `Signal`, `Evidence` | 211-227, 206 |
-| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2864-2984, 117-136 |
+| → de dónde salen las etapas y el nivel | `Player.kt` | `buildPath`, `Level` | 2891-3011, 117-136 |
 
 ## Letras
 

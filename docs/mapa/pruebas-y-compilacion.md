@@ -18,7 +18,7 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 |---|---|
 | Pantallas completas | `AppScreensTest.kt`, `HomeTest.kt`, `ToolsPagesTest.kt`, `SourcesTest.kt`, `TabletTest.kt`, `NavigationTest.kt`, `BluetoothSheetTest.kt`, `PermissionsTest.kt`, `MainActivityTest.kt` |
 | Capturas en claro, oscuro y tableta | `FidelityShotsTest.kt`, con los datos de `FidelityFixture.kt` |
-| Reproductor y ecualizador | `PlayerStartTest.kt` (con el motor de mentira), `PlayerRig.kt` (lo común), `PlayerVolumeTest.kt`, `PlayerDepthTest.kt`, `PlayerResumeTest.kt`, `PlayerNextTest.kt`, `PlayerOrdersTest.kt`, `PlayerQueueIdleTest.kt`, `PlayerDiagnosticsTest.kt`, `NextTryTest.kt`, `PlayerSignalTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `PlayerBluetoothTest.kt` (con `BtStage.kt`), `DirectProbeRunnerTest.kt` |
+| Reproductor y ecualizador | `PlayerStartTest.kt` (con el motor de mentira), `PlayerRig.kt` (lo común), `PlayerVolumeTest.kt`, `PlayerDepthTest.kt`, `PlayerResumeTest.kt`, `PlayerNextTest.kt`, `PlayerOrdersTest.kt`, `PlayerQueueIdleTest.kt`, `PlayerDiagnosticsTest.kt`, `NextTryTest.kt`, `PlayerSignalTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `BtProxyTest.kt`, `PlayerBluetoothTest.kt` (con `BtStage.kt`), `DirectProbeRunnerTest.kt` |
 | Sesión y notificación | `PlaybackServiceTest.kt` |
 | Chromecast y DLNA | `RemoteTest.kt` |
 | Lectura, etiquetas y fuentes | carpeta `library/src/test` |
