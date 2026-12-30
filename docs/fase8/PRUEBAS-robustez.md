@@ -88,6 +88,7 @@ Pon un FLAC, un MP3 y, si tienes, un DSD. Suenan como siempre. Los bits y la fre
 | 3 | Toca Reproducir y, si lo pide, acepta el permiso | Sigue desde ese punto, al volumen de la barra |
 | 4 | Desconéctalo y toca **Detener** de inmediato | La app no se queda pegada |
 | 5 | Conéctalo. Toca Reproducir y enseguida Detener, cinco o seis veces seguidas | No se cierra ni se queda pegada. Después, Reproducir suena normal |
+| 6 | Toca Detener, enseguida Reproducir, y desconecta el DAC al mismo tiempo | O queda en pausa o ya sonaba por el DAC y se detiene. Nunca sigue por el parlante |
 
 Repite los pasos 1 a 3 con una canción de la nube y, si te pide permiso, di que **no** la primera vez: el punto no se pierde.
 
@@ -112,13 +113,14 @@ Con los audífonos conectados, abre Tú › Sonido y salidas › **Códec Blueto
 | 4 | Elige **Fijo**, **LDAC**, **96** y **990** | Un aviso dice «Listo, quedó así: LDAC 990 kbps (pedido) · 24 bit / 96 kHz» |
 | 5 | Cambia la frecuencia a **44,1** | La calidad pasa a llamarse 909 / 606 / 303. Es la misma, medida a otra frecuencia |
 | 6 | Toca **Aplicar ahora** sin cambiar nada | Como tu S24 no confirma la calidad, la pide otra vez: **un** corte breve y «Listo, quedó así: … (pedido)». No se repite solo |
-| 6b | Con **Fijo** y **990**, espera 20 segundos, apaga los audífonos, enciéndelos enseguida y espera 20 segundos más | Vuelven a conectarse una sola vez, sin cortes que se repitan. Mira en Opciones de desarrollador si la calidad sigue en 990 |
+| 6b | Con **Fijo** y **990**, espera 20 segundos, apaga los audífonos, enciéndelos enseguida y espera 20 segundos más | Vuelven a conectarse una sola vez. Como mucho hay **un** corte más, el del pedido, y no se repite. Si los audífonos se quedan yendo y volviendo, es un fallo: mándame el informe. Mira en Opciones de desarrollador si la calidad sigue en 990 |
 | 7 | Elige **Según la canción**, detén la música y toca **Aplicar ahora** | Dice que se aplica al reproducir |
 | 8 | Reproduce y abre la ruta de señal | Aparecen los kbps, con «(pedido)», y que Android no confirma la calidad |
 | 9 | Elige **AAC** y mira «Ahora» | Dice que Android no informa los kbps de AAC. No inventa un número |
 | 10 | Elige el modo **Android** | Muestra el códec en uso y lo que admiten tus audífonos |
 
 - «(pedido)» quiere decir que Nimbeat lo pidió y tu S24 no contesta si lo puso. Para comprobarlo: Opciones de desarrollador › Códec de audio Bluetooth LDAC: calidad de reproducción. Dime qué dice ahí.
+- Si sale «Cada vez que Nimbeat pide el códec, los audífonos se desconectan», la app dejó de insistir a propósito. Mándame el informe: quiero saber cuánto duran esos cortes en tu S24.
 - Si algo dice «No se pudo cambiar», mándame el informe de Tú › Diagnóstico: ahora trae lo que Android contestó, sin la dirección completa de tus audífonos.
 
 En el V50 y el G7 no se pide ningún permiso: entra directo al paso 3.
@@ -134,7 +136,7 @@ En el V50 y el G7 no se pide ningún permiso: entra directo al paso 3.
 Con una canción sonando, toca otra de la nube que **no** esté descargada, si puedes con internet lento.
 
 1. Mientras dice que se está abriendo, toca **Pausa** en Reproduciendo: la música calla en el acto, y la canción nueva queda en pausa cuando llega.
-2. Toca Reproducir: suena la nueva, no la de antes.
+2. Toca Reproducir antes de que llegue: sigue en silencio y, al llegar, suena la nueva, no la de antes. Hazlo tocando la canción desde el principio, sin mover la barra.
 3. Repítelo desde el minirreproductor y desde la notificación. Los tres botones muestran lo mismo.
 4. Con los audífonos (primero Bluetooth, después el DAC), toca otra canción de la nube y desconéctalos mientras se abre: calla en el acto, **no pasa al parlante**, y la canción nueva queda en pausa. Conéctalos y toca Reproducir.
 
