@@ -382,7 +382,11 @@ class Player(private val context: Context) {
         get() = prefs.getBoolean("dacLowered:$heldDac", false)
         set(v) { if (v != dacLowered) prefs.edit().apply { if (v) putBoolean("dacLowered:$heldDac", true) else remove("dacLowered:$heldDac") }.apply() }
     private var heldDac = ""            // la clave del DAC tomado en exclusivo
-    private var loudAllowed = false     // la persona confirmó que este DAC suene a tope, mientras siga conectado
+    /**
+     * La barra con la que la persona confirmó que este DAC suene a tope, mientras siga conectado (null: no lo confirmó). Más abajo ya
+     * no vale, y volver a subir no la revive.
+     */
+    private var loudFrom: Float? = null
     /**
      * La canción está en pausa porque sonaría al máximo (D-340): el volumen del DAC no se puede mover y la barra está más abajo. Es
      * el otro modo de volumen que se ofrece; [playLoud] es la confirmación.
@@ -1509,7 +1513,7 @@ class Player(private val context: Context) {
         val reopen = playing && playingOutput == Output.EXCLUSIVE && source?.dsd == true &&
             (m == VolumeMode.SOFTWARE || volumeMode == VolumeMode.SOFTWARE)
         volumeMode = m
-        loudAllowed = false
+        loudFrom = null
         saveProfile()
         add("Volumen en exclusivo", m.label)
         if (reopen) reopenHere("Volumen en exclusivo")
@@ -1520,8 +1524,15 @@ class Player(private val context: Context) {
         }
     }
 
-    /** El volumen no se puede bajar, la barra pide menos que el máximo y nadie confirmó que suene así (D-340). */
-    private fun tooLoud() = volumeControl == VolumeControl.FIXED && exclusiveVolume < 1f && !loudAllowed
+    /**
+     * El volumen no se puede bajar, la barra pide menos que el máximo y nadie confirmó que suene así (D-340). Con la barra en 0 no
+     * hay nada que preguntar: calla.
+     */
+    private fun tooLoud() = volumeControl == VolumeControl.FIXED && exclusiveVolume > 0f && exclusiveVolume < 1f &&
+        exclusiveVolume < (loudFrom ?: 1f)
+
+    /** El volumen es fijo y no hay nada que mover: suena al máximo. En 0, o mientras se pregunta, la barra sí se mueve. */
+    val volumeStuck: Boolean get() = volumeControl == VolumeControl.FIXED && exclusiveVolume > 0f && loudAsk == null
 
     /** En pausa, con un aviso que ofrece bajar el volumen de otra forma o confirmar. No toca la ganancia. */
     private fun askLoud() {
@@ -1537,10 +1548,10 @@ class Player(private val context: Context) {
         }
     }
 
-    /** Confirma que suene al máximo del DAC. Vale hasta desconectarlo o cambiar el modo de volumen. */
+    /** Confirma que suene al máximo del DAC. Vale hasta desconectarlo, cambiar el modo de volumen o bajar la barra. */
     fun playLoud() {
         if (loudAsk == null) return
-        loudAllowed = true
+        loudFrom = exclusiveVolume
         add("Volumen", "Se confirmó que suene al máximo del DAC")
         if (playing) pushVolume()
         play()
@@ -1564,6 +1575,7 @@ class Player(private val context: Context) {
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED, VolumeControl.NONE -> {
                 exclusiveVolume = x
+                if (x < (loudFrom ?: 0f)) loudFrom = null
                 if (target == null) pushVolume()
             }
             VolumeControl.ANDROID -> {
@@ -1583,7 +1595,7 @@ class Player(private val context: Context) {
     /** Al soltar la barra: se guarda y se actualiza la ruta de señal. */
     fun commitVolume() {
         if (volumeControl != VolumeControl.REMOTE) saveProfile()
-        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE) {
+        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE || volumeControl == VolumeControl.FIXED) {
             add("Volumen", volumeText())
             source?.let { path = buildPath(it) }
         }
@@ -1608,7 +1620,11 @@ class Player(private val context: Context) {
                 true
             }
             VolumeControl.FIXED -> {
-                message = str(R.string.pl_fixed_volume)
+                if (volumeStuck) message = str(R.string.pl_fixed_volume)
+                else if (up && exclusiveVolume <= 0f) {   // callada: subirla pregunta
+                    setVolume(1f / VOLUME_STEPS)
+                    commitVolume()
+                }
                 true
             }
             else -> false
@@ -1620,7 +1636,7 @@ class Player(private val context: Context) {
         VolumeControl.HARDWARE -> str(R.string.pl_vol_hw, dbText(exclusiveVolume))
         VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) str(R.string.pl_digital_100)
             else str(R.string.pl_vol_digital, dbText(exclusiveVolume))
-        VolumeControl.FIXED -> str(R.string.pl_vol_fixed, if (source?.dsd == true) str(R.string.pl_dsd_unconverted) else str(R.string.volmode_dac))
+        VolumeControl.FIXED -> if (exclusiveVolume <= 0f) str(R.string.pl_vol_fixed_zero) else str(R.string.pl_vol_fixed, if (source?.dsd == true) str(R.string.pl_dsd_unconverted) else str(R.string.volmode_dac))
         VolumeControl.ANDROID -> str(R.string.pl_vol_android, Math.round(androidVolume * 100))
         VolumeControl.REMOTE -> str(R.string.pl_vol_remote, target?.name ?: str(R.string.pl_the_device), Math.round(remoteVolume * 100))
     }
@@ -1653,7 +1669,10 @@ class Player(private val context: Context) {
             VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume), lift = dacVolume && dacLowered)
             VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume), mute = exclusiveVolume <= 0f)
             VolumeControl.NONE, VolumeControl.REMOTE -> {}   // no hay salida abierta aquí: al abrirse se aplica
-            VolumeControl.FIXED -> if (tooLoud()) askLoud() else gate.digital(1.0)
+            VolumeControl.FIXED -> if (tooLoud()) askLoud() else {
+                if (loudAsk != null) clearSilenceNotice()   // la barra se movió a 0 o al 100 %: ya no hay nada que preguntar
+                gate.digital(1.0, mute = exclusiveVolume <= 0f)
+            }
             VolumeControl.ANDROID -> gate.digital(1.0)
         }
     }
@@ -1720,7 +1739,7 @@ class Player(private val context: Context) {
         }
         usbReport = report
         heldDac = usbKey(dev)
-        loudAllowed = false
+        loudFrom = null
         dacName = listOfNotNull(dev.manufacturerName, dev.productName).joinToString(" ").ifBlank { usb.describe(dev) }
         add("DAC USB: ${usb.describe(dev)}", report.toString(2))
         return null

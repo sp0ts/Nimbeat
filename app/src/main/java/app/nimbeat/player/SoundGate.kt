@@ -88,11 +88,13 @@ internal class SoundGate(private val out: Out) {
     /**
      * Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. Con [lift],
      * el DAC quedó bajo por una orden de Nimbeat y las dos bajadas se sumarían: vuelve a 0 dB cuando ya se oye la del motor. Si no
-     * acepta, queda más bajo de lo pedido y nada más: no es motivo para callar.
+     * acepta, queda más bajo de lo pedido y nada más: no es motivo para callar. Con [mute] (la barra en 0 y un volumen que no se puede
+     * bajar) calla del todo antes de tocar la ganancia.
      */
-    suspend fun digital(gain: Double, lift: Boolean = false) {
+    suspend fun digital(gain: Double, lift: Boolean = false, mute: Boolean = false) {
+        if (mute) out.mute(true)
         out.gain(gain)
-        out.mute(false)
+        if (!mute) out.mute(false)
         if (!lift) forget() else if (!lifting || settled == asked) {
             lifting = true
             wanted = 0.0

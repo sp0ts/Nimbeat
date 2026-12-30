@@ -59,7 +59,7 @@ Los audífonos, **fuera de los oídos** en toda esta parte. Si tu DAC tiene peri
 | 2 | Si salió el aviso, toca **Usar Automático** | Suena al nivel de la barra |
 | 3 | Con la música sonando, cambia el volumen entre **Automático** y **Software** varias veces | El nivel no salta hacia arriba en ningún momento. Puede bajar un instante y volver |
 
-No hace falta que toques «Sonar al máximo». Si quieres probarlo, hazlo sin audífonos conectados.
+No hace falta que toques «Sonar al máximo». Si quieres probarlo, hazlo sin audífonos conectados. Vale para la barra como estaba al tocarlo: si después la bajas, Nimbeat vuelve a preguntar. Con la barra en 0 no suena nunca, y al subirla desde 0 pregunta otra vez.
 
 ### Más bits con volumen Software
 

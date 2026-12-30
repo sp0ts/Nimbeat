@@ -580,7 +580,7 @@ private fun DacNote(text: String, color: Color = Nb.muted) = Text(text, style = 
 @Composable
 private fun DacVolume(player: Player) {
     val control = player.volumeControl
-    val fixed = control == Player.VolumeControl.FIXED
+    val fixed = player.volumeStuck
     Column(Modifier.padding(horizontal = 6.dp)) {
         VolumeRow(if (control == Player.VolumeControl.ANDROID) player.androidVolume else player.exclusiveVolume,
             { player.setVolume(it) }, { player.commitVolume() }, enabled = !fixed)
@@ -985,7 +985,7 @@ private fun SoundVolume(player: Player) {
             VolumeRow(player.androidVolume, { player.changeAndroidVolume(it) }, {})
         }
         control == Player.VolumeControl.HARDWARE -> VolumeNote(str(R.string.sound_volume_note, liveOutput(player).first), Nb.muted)
-        control == Player.VolumeControl.SOFTWARE -> Column {
+        control == Player.VolumeControl.SOFTWARE || control == Player.VolumeControl.FIXED && !player.volumeStuck -> Column {
             VolumeRow(player.exclusiveVolume, { player.setVolume(it) }, { player.commitVolume() })
             Text(player.volumeText(), style = NbType.secondary)
         }

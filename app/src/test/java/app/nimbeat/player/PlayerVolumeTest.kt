@@ -1,5 +1,6 @@
 package app.nimbeat.player
 
+import android.media.AudioDeviceInfo
 import app.nimbeat.R
 import app.nimbeat.player.Player.VolumeMode
 import app.nimbeat.player.PlayerStartTest.Bench
@@ -8,6 +9,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import java.util.concurrent.CountDownLatch
 
 /** D-340: nadie se queda sin oídos. El DAC de mentira está a 0 dB mientras nadie le pida otra cosa. */
@@ -203,6 +206,155 @@ class PlayerVolumeTest : PlayerRig() {
         assertTrue(Bench.toPcm)
         assertEquals(-40.0, total, 0.1)
         assertNeverLouder(-40.0)
+    }
+
+    // ------------------------------------------------------------ la confirmación y la barra
+
+    /** Un DSD que va sin convertir a un DAC sin volumen por USB, confirmado con la barra en [bar]. */
+    private fun confirmed(bar: Float = 0.8f) {
+        Bench.reset()
+        focusAnswer(true)
+        Bench.dsd = true
+        Bench.hardware = false
+        Bench.gapless = false
+        plugDac()
+        profile(VolumeMode.AUTO, bar)
+        open()
+        until("pregunta") { player.loudAsk != null }
+        player.playLoud()
+        until("suena") { Bench.sounding }
+        assertEquals("confirmado, al máximo", 1.0, Bench.level, 1e-6)
+    }
+    private fun song(i: Int, dsd: Boolean) {
+        Bench.dsd = dsd
+        player.playIndex(i)
+        until("la canción $i") { player.index == i && player.playing && !player.busy }
+        settle()
+    }
+    /** La canción quedó en pausa preguntando, y no salió nada a tope. */
+    private fun asksAgain(why: String) {
+        settle()
+        assertTrue(why, player.paused && !Bench.sounding && player.loudAsk == VolumeMode.SOFTWARE)
+        assertEquals(text(R.string.pl_loud_dsd), player.message)
+    }
+
+    /** Se confirmó con la barra a 80 %; con ella en 0 la siguiente canción calla, no suena a 0 dB. */
+    @Test fun zeroIsSilenceAlsoAfterConfirmingTheTop() {
+        confirmed()
+        song(1, dsd = false)
+        player.setVolume(0f)
+        player.commitVolume()
+        settle()
+        assertEquals(0.0, Bench.level, 0.0)
+        val from = Bench.loudness.size
+        song(2, dsd = true)
+        live(1000)
+        assertTrue("suena, callada, y sin preguntar", player.playing && !player.paused && player.loudAsk == null)
+        assertEquals(0.0, Bench.level, 0.0)
+        assertTrue("${Bench.loudness.drop(from)}", Bench.loudness.toList().drop(from).all { it.second == 0.0 })
+        assertEquals(text(R.string.pl_vol_fixed_zero), player.volumeText())
+        // Subirla no suelta el máximo: pregunta. Los botones del teléfono también la suben.
+        assertTrue(player.onVolumeKey(false))
+        assertEquals(0f, player.exclusiveVolume)
+        assertTrue(player.onVolumeKey(true))
+        asksAgain("al subir desde 0")
+        assertEquals(1, player.volumeSteps())
+        player.onVolumeKey(true)
+        asksAgain("otra pulsación no tapa la pregunta")
+        assertTrue("${Bench.loudness.drop(from)}", Bench.loudness.toList().drop(from).all { it.second == 0.0 })
+        player.playSofter()
+        until("convertida") { Bench.toPcm && Bench.sounding }
+        assertEquals(Player.gainOf(player.exclusiveVolume), Bench.level, 1e-6)
+    }
+
+    /** Con el DSD sonando al máximo, la barra a 0 calla en el acto; de vuelta arriba, pregunta. */
+    @Test fun movingToZeroWhileItSoundsAtTheTopSilencesIt() {
+        confirmed()
+        player.setVolume(0f)
+        assertEquals("en el acto", 0.0, Bench.level, 0.0)
+        settle()
+        assertTrue(player.playing && !player.paused)
+        player.pause()
+        player.play()
+        until("sigue") { !player.paused && !Bench.paused }
+        assertEquals("tras pausar y seguir", 0.0, Bench.level, 0.0)
+        val from = Bench.loudness.size
+        player.setVolume(0.9f)
+        asksAgain("aunque suba más que antes")
+        assertTrue(Bench.loudness.toList().drop(from).all { it.second == 0.0 })
+        // De nuevo a 0 ya no hay nada que preguntar, y no suena sola.
+        player.setVolume(0f)
+        settle()
+        assertTrue(player.loudAsk == null && player.message == null && player.paused)
+        player.setVolume(0.9f)
+        asksAgain("otra vez")
+        player.playLoud()
+        until("confirmado") { Bench.sounding }
+        assertEquals(1.0, Bench.level, 1e-6)
+    }
+
+    /** La confirmación es para la barra con que se dio: más abajo se vuelve a preguntar; más arriba, no. */
+    @Test fun theConfirmationIsForThatBar() {
+        confirmed()
+        song(1, dsd = false)
+        player.setVolume(0.9f)
+        song(2, dsd = true)
+        assertTrue("subirla no pregunta", Bench.sounding && player.loudAsk == null)
+        song(1, dsd = false)
+        player.setVolume(0.1f)
+        settle()
+        val from = Bench.loudness.size
+        song(2, dsd = true)
+        asksAgain("con la barra más abajo")
+        assertNeverLouder(Player.dbOf(0.1f), since = from)
+        // Bajó de lo confirmado: volver a subirla no revive el permiso.
+        confirmed()
+        song(1, dsd = false)
+        player.setVolume(0.1f)
+        player.setVolume(0.8f)
+        song(2, dsd = true)
+        asksAgain("bajó y volvió")
+        // Y bajarla mientras suena a tope pregunta en el acto.
+        player.playLoud()
+        until("suena") { Bench.sounding }
+        player.setVolume(0.5f)
+        asksAgain("al bajarla sonando")
+        player.setVolume(1f)
+        settle()
+        assertTrue("al 100 % no hay nada que preguntar", player.loudAsk == null && player.message == null)
+        player.play()
+        until("suena") { Bench.sounding }
+        assertEquals(1.0, Bench.level, 1e-6)
+    }
+
+    /** «Solo el DAC» sin volumen por USB: desde Software en 0 no sale un golpe al máximo. */
+    @Test fun fromSoftwareAtZeroToAFixedVolumeStaysSilent() {
+        start(VolumeMode.SOFTWARE, -60.0, hardware = false)
+        assertEquals(0.0, Bench.level, 0.0)
+        player.selectVolumeMode(VolumeMode.DAC)
+        settle()
+        assertTrue(Bench.sounding && player.loudAsk == null)
+        assertTrue("${Bench.loudness}", Bench.loudness.all { it.second == 0.0 })
+        player.selectVolumeMode(VolumeMode.SOFTWARE)
+        settle()
+        assertTrue("${Bench.loudness}", Bench.loudness.all { it.second == 0.0 })
+        player.setVolume(bar(-30.0))
+        settle()
+        assertEquals(-30.0, total, 0.1)
+    }
+
+    /** Fuera del exclusivo la barra de Nimbeat no manda: ni calla ni pregunta. */
+    @Test fun androidOutputsNeitherAskNorGoSilent() = listOf(Player.Output.SHARED, Player.Output.SYSTEM).forEach { output ->
+        Bench.reset()
+        focusAnswer(true)
+        Bench.hardware = false
+        plugDac()
+        shadowOf(am).setOutputDevices(listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_USB_DEVICE).build()))
+        profile(VolumeMode.DAC, 0f, output)
+        playing()
+        assertTrue(Bench.out == "android" && player.loudAsk == null && !Bench.muted)
+        assertEquals(1.0, Bench.level, 1e-6)
+        closePlayer()
     }
 
     // ------------------------------------------------------------ cambiar quién lleva el volumen

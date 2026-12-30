@@ -1619,6 +1619,7 @@
     <string name="pl_vol_hw">En el DAC por USB: %1$s · la señal no se toca</string>
     <string name="pl_vol_digital">Digital: %1$s · 64 bits con dither</string>
     <string name="pl_vol_fixed">Fijo (%1$s): usa la perilla del DAC</string>
+    <string name="pl_vol_fixed_zero">En silencio: la barra está en 0. En esta canción el volumen es fijo, y al subirla Nimbeat pregunta antes de sonar</string>
     <string name="pl_vol_android">Volumen de Android: %1$d %%</string>
     <string name="pl_vol_remote">Volumen de %1$s: %2$d %%</string>
     <string name="pl_cant_open_x">No se pudo abrir \"%1$s\": %2$s</string>

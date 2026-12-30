@@ -63,7 +63,9 @@ class SessionPlayer(private val p: Player, private val by: Player.By = Player.By
             }
             Player.VolumeControl.FIXED -> {
                 commands.add(COMMAND_GET_DEVICE_VOLUME)
-                b.setDeviceInfo(remote).setDeviceVolume(Player.VOLUME_STEPS)
+                val silent = p.exclusiveVolume <= 0f   // con la barra en 0 calla, y los botones la suben: Nimbeat pregunta antes (D-340)
+                if (silent) commands.add(COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
+                b.setDeviceInfo(remote).setDeviceVolume(if (silent) 0 else Player.VOLUME_STEPS)
             }
             else -> {}
         }
