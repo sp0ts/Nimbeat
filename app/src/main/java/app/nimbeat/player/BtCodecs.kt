@@ -19,13 +19,12 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.lang.reflect.InvocationTargetException
 import java.util.Locale
-import kotlin.coroutines.resume
 
 /**
  * El códec Bluetooth (A2DP) de unos audífonos: leerlo y cambiarlo (D-139).
@@ -98,7 +97,10 @@ class BtCodecs(private val context: Context) {
 
     private val manager = context.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? get() = manager?.adapter
-    private var proxy: BluetoothA2dp? = null
+    @Volatile private var proxy: BluetoothA2dp? = null
+    private class Waiting(val answer: CompletableDeferred<BluetoothA2dp> = CompletableDeferred(), val since: Long = System.nanoTime())
+    private var waiting: Waiting? = null   // protegido por [lock]
+    private val lock = Any()
 
     /** Solo para las pruebas de pantalla: el estado que se lee en vez de pedírselo a Android. */
     internal var testStatus: ((String) -> Status?)? = null
@@ -198,23 +200,39 @@ class BtCodecs(private val context: Context) {
 
     // ---------------------------------------------------------------- por dentro
 
-    @SuppressLint("MissingPermission")
+    /**
+     * La conexión con el servicio de Bluetooth. Se pide una sola vez aunque lean varios a la vez: Android la guarda, vuelve a
+     * avisar al mismo [listener] si el Bluetooth se apaga y se enciende, y una segunda quedaría abierta sin que nadie la use.
+     * Se espera hasta 3 s desde que se pidió; pasado eso, solo un momento, para que un servicio que no contesta no trabe la música.
+     */
     private suspend fun a2dp(): BluetoothA2dp? {
         proxy?.let { return it }
         if (!hasPermission()) return null
         val ad = adapter ?: return null
         exemptHiddenApis()
-        val p = withTimeoutOrNull(3000) {
-            suspendCancellableCoroutine { cont ->
-                val ok = ad.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
-                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) { if (cont.isActive) cont.resume(proxy as? BluetoothA2dp) }
-                    override fun onServiceDisconnected(profile: Int) { this@BtCodecs.proxy = null }
-                }, BluetoothProfile.A2DP)
-                if (!ok && cont.isActive) cont.resume(null)
-            }
+        val mine: Waiting
+        val first: Boolean
+        synchronized(lock) {
+            proxy?.let { return it }
+            first = waiting == null
+            mine = waiting ?: Waiting().also { waiting = it }
         }
-        proxy = p
-        return p
+        if (first && !runCatching { ad.getProfileProxy(context, listener, BluetoothProfile.A2DP) }.getOrDefault(false)) {
+            synchronized(lock) { if (waiting === mine) waiting = null }   // no quedó pedida: la próxima vez se intenta de nuevo
+            mine.answer.cancel()
+            return proxy
+        }
+        val left = 3000 - (System.nanoTime() - mine.since) / 1_000_000
+        withTimeoutOrNull(left.coerceAtLeast(300)) { mine.answer.join() }
+        return proxy
+    }
+
+    private val listener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            val a2dp = proxy as? BluetoothA2dp ?: return
+            synchronized(lock) { this@BtCodecs.proxy = a2dp; waiting.also { waiting = null } }?.answer?.complete(a2dp)
+        }
+        override fun onServiceDisconnected(profile: Int) = synchronized(lock) { proxy = null; if (waiting == null) waiting = Waiting() }
     }
 
     private fun device(address: String): BluetoothDevice? {
