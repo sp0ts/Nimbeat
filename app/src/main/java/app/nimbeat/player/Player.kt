@@ -437,6 +437,7 @@ class Player(private val context: Context) {
      * abrirse, la canción queda en pausa: no se sigue en otra (D-343).
      */
     private var bound: String? = null
+    private var boundNext = ""          // y la de la última que se eligió, aunque todavía espere su turno
     /** Reabriendo sola una salida que se murió: tiene que ser la misma, o no suena (D-343). */
     private var expected: String? = null
     private var lostKey: String? = null // se perdió durante una llamada: al terminar sigue sola, si esa salida está
@@ -450,6 +451,7 @@ class Player(private val context: Context) {
     private var interrupted by mutableStateOf(false)
     private var pauses = 0                            // sube con cada pausa: ver [letSound]
     private var stopping: Job? = null
+    private var askedSinceStop = false                // después del último Detener se pidió otra canción
     private var hasFocus = false
     private val wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nimbeat:salida").apply { setReferenceCounted(false) }
@@ -984,6 +986,8 @@ class Player(private val context: Context) {
         interrupted = false
         if (!playing && !busy && starting == 0) syncDevice()   // para la salida que hay ahora
         val key = localKey
+        boundNext = key
+        askedSinceStop = true
         starting++
         scope.launch { try { ops.withLock { bind(key); start() } } finally { starting-- } }
     }
@@ -1002,7 +1006,7 @@ class Player(private val context: Context) {
 
     /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
     private suspend fun startAt(i: Int, at: Double) {
-        message = null
+        if (wanted || message != silenceNotice) message = null   // si no va a sonar, queda el aviso de por qué
         loudAsk = null
         setPausedState(!wanted)   // esperó su turno: una Pausa, un Detener o una llamada de mientras tanto mandan
         // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
@@ -1093,10 +1097,7 @@ class Player(private val context: Context) {
         halted = false
         interrupted = false
         if (target != null) return remotePlay()
-        stopping?.takeIf { it.isActive }?.let { s ->   // un Detener que todavía espera al DAC: primero termina
-            scope.launch { s.join(); if (!halted) play() }
-            return
-        }
+        if (stopping?.isActive == true) return if (askedSinceStop && starting > 0) setPausedState(false) else playAfterStop()
         when {
             // Ya hay una pista en camino (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no. Lo que quede
             // de la anterior sigue callado, también si el motor cambia de canción sin cerrar la salida ([playing] en verdadero).
@@ -1105,6 +1106,22 @@ class Player(private val context: Context) {
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
+    }
+
+    /**
+     * Reproducir con un Detener que todavía espera al motor: empieza la canción cuando le llegue el turno, como si se la hubiera elegido.
+     * Es para la salida de ahora: si se va mientras tanto, queda en pausa (D-343).
+     */
+    private fun playAfterStop() = startInTurn {
+        if (halted && stopping?.isActive == true) return@startInTurn   // otro Detener, después de este Reproducir
+        var i = if (ended) 0 else index
+        if (i !in queue.indices) return@startInTurn
+        if (queue[i].blocked) {   // como en playIndex
+            message = str(R.string.pl_no_copy_skip, queue[i].name)
+            i = stepFrom(i).takeIf { it >= 0 } ?: return@startInTurn
+        }
+        ended = false
+        startAt(i, 0.0)
     }
 
     /** Sigue desde la pausa. Mientras espera el volumen ya se ve reproduciendo, y Pausa vuelve a pausar (D-288). */
@@ -1267,6 +1284,7 @@ class Player(private val context: Context) {
     fun stop(by: By = APP) {
         if (isActive() || playing || suspended) halts.note("Detener: ${by.name()}")
         halted = true
+        askedSinceStop = false
         if (target == null) {   // calla en el acto: la operación en curso puede estar esperando al DAC
             resumeOnFocus = false
             setPausedState(true)
@@ -1277,7 +1295,7 @@ class Player(private val context: Context) {
                 if (target != null) { remoteHalt(stop = true); suspended = false; halted = false; return@withLock }
                 stopLocked()
                 suspended = false
-                abandonFocus()
+                if (!askedSinceStop) abandonFocus()   // si ya se pidió otra, una llamada de mientras tanto todavía tiene que avisar que terminó
             }
         }
     }
@@ -1379,6 +1397,9 @@ class Player(private val context: Context) {
 
     /** La canción elegida todavía se abre o espera su turno: lo que suene es de la anterior. */
     private val onItsWay get() = starting > 0 || busy && !playing
+
+    /** La salida para la que se pidió. */
+    private val boundComing get() = if (starting > 0) boundNext.takeIf { it != SPEAKER } else bound
 
     /** Está en camino y va a sonar al llegar. */
     private val coming get() = isActive() && target == null && onItsWay
@@ -3601,7 +3622,7 @@ class Player(private val context: Context) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             val held = usb.device?.deviceName == dev.deviceName
-            if (coming && (held && playingOutput == Output.EXCLUSIVE || bound == usbKey(dev)))   // sonaba ahí, o la elegida se pidió para ahí
+            if (coming && (held && playingOutput == Output.EXCLUSIVE || boundComing == usbKey(dev)))   // sonaba ahí, o la elegida se pidió para ahí
                 loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
             if (held) {
                 gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
@@ -3629,7 +3650,7 @@ class Player(private val context: Context) {
                 // Con el ajuste apagado, si sonara la salida se cerraría sola y quedaría en pausa igual: aquí nadie la sigue. No cuenta
                 // si lo que suena, o la salida para la que se pidió, no es una de esas.
                 if (if (playingOutput != null) playingOutput != Output.EXCLUSIVE && (pauseOnDisconnect || soundKey != SPEAKER)
-                    else bound?.startsWith("usb:") == false)
+                    else boundComing?.startsWith("usb:") == false)
                     loseComing("se desconectaron los audífonos o el Bluetooth", str(R.string.pl_android_out_gone))
             } else if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
                 pause { "se desconectaron los audífonos o el Bluetooth" }

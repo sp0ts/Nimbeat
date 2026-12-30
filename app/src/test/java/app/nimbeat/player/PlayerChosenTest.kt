@@ -566,6 +566,136 @@ class PlayerChosenTest : PlayerRig() {
         until("Reproducir sigue") { Bench.sounding && Bench.track == 2 && Bench.out == "usb" }
     }
 
+    // ------------------------------------------------------------ Detener y Reproducir enseguida, con un motor lento
+
+    /** Detener y Reproducir mientras el motor todavía se detiene: la canción espera su turno, y se pidió para la salida de ahora. */
+    private fun stoppedAndAskedAgain(place: () -> Unit) {
+        cloud(place)
+        Bench.stopping = CountDownLatch(1)
+        player.stop(); settle()
+        player.play(); settle()
+        assertTrue("se ve que va a sonar", player.isActive() && !Bench.sounding)
+    }
+    private fun stops() { Bench.stopping!!.countDown(); Bench.stopping = null }
+
+    @Test fun unpluggingWhileTheEngineStopsLeavesItPaused() = gone.keys.forEach { what ->
+        for (told in listOf(true, false)) for (back in listOf(true, false)) {
+            val case = "$what, ${if (told) "con" else "sin"} aviso, vuelve=$back"
+            stoppedAndAskedAgain(onAndroid(what))
+            val heard = Bench.sounds.size
+            val starts = androidStarts
+            if (told) { becomingNoisy(); idle() }
+            leaves(what)
+            val lost = told || what == "DAC compartido"   // el cable del DAC siempre avisa
+            assertEquals("$case: se ve", !lost, player.isActive())
+            if (back) returns(what)
+            stops()
+            drained(); live(3000); drained()
+            assertFalse(case, player.busy)
+            assertTrue(case, player.index == 0 && player.current != null)
+            if (back && !lost) assertTrue("$case: solo fue un corte", Bench.sounding && player.isActive())
+            else {
+                assertEquals("$case: no suena, y menos por el parlante", heard, Bench.sounds.size)
+                if (!back) assertEquals("$case: ni se abre el parlante", starts, androidStarts)
+                assertTrue(case, !player.isActive() && player.message != null)
+                if (!back) returns(what)
+                live(2000)
+                assertEquals("$case: al volver no suena sola", heard, Bench.sounds.size)
+                player.play()
+                until("$case: Reproducir") { Bench.sounding && Bench.track == 0 && player.isActive() }
+            }
+            closePlayer()
+        }
+    }
+
+    @Test fun unpluggingTheExclusiveDacWhileTheEngineStops() = listOf(true, false).forEach { back ->
+        stoppedAndAskedAgain { plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }
+        val heard = Bench.sounds.size
+        unplugDac(); idle()
+        assertFalse(player.isActive())
+        if (back) plugDac("/dev/bus/usb/001/009")
+        stops()
+        drained(); live(3000); drained()
+        assertEquals("no suena (volvió: $back)", heard, Bench.sounds.size)
+        assertEquals("no salta al parlante", 0, androidStarts)
+        assertFalse(player.isActive() || player.busy)
+        if (!back) plugDac("/dev/bus/usb/001/009")
+        player.play()
+        until("Reproducir") { Bench.sounding && Bench.out == "usb" }
+        assertNeverLouder(-30.0)
+        closePlayer()
+    }
+
+    /** La música sonaba en el parlante, y se pidió ya con los audífonos puestos: cuenta la salida de cuando se tocó Reproducir. */
+    @Test fun theOutputIsTheOneOfWhenItWasAsked() {
+        cloud { shadowOf(am).setOutputDevices(listOf(speaker)) }
+        Bench.stopping = CountDownLatch(1)
+        player.stop(); settle()
+        returns("cable")
+        player.play(); settle()
+        val heard = Bench.sounds.size
+        becomingNoisy(); leaves("cable"); returns("cable")
+        assertFalse(player.isActive())
+        stops()
+        drained(); live(2000); drained()
+        assertEquals(heard, Bench.sounds.size)
+        player.play()
+        until("Reproducir") { Bench.sounding }
+    }
+
+    /** Lo que se pida después manda, y no se abre nada de más. */
+    @Test fun ordersWhileTheEngineStops() = listOf("nada más", "Pausa", "Detener", "Reproducir otra vez", "otra canción", "otra canción antes", "llamada").forEach { then ->
+        cloud()
+        Bench.stopping = CountDownLatch(1)
+        val opens = { Bench.calls.count { it == "openFile" } }
+        val before = opens()
+        player.stop(); settle()
+        if (then == "otra canción antes") player.playIndex(3)
+        player.play(); settle()
+        when (then) {
+            "Pausa" -> player.togglePause()
+            "Detener" -> player.stop()
+            "Reproducir otra vez" -> player.play()
+            "otra canción" -> player.playIndex(3)
+            "llamada" -> { focusAnswer(false); focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
+        }
+        settle()
+        assertEquals(then, then !in listOf("Pausa", "Detener", "llamada"), player.isActive())
+        stops()
+        drained(); live(1000); drained()
+        assertFalse(then, player.busy)
+        when (then) {
+            "Pausa" -> { assertFalse(Bench.sounding || player.isActive()); player.play() }
+            "Detener" -> {
+                assertFalse(Bench.sounding || player.isActive() || player.playing || player.suspended)
+                assertEquals("no se abre para detenerla", before, opens())
+                assertFalse("sin foco", Bench.focus)
+                player.play()
+            }
+            "llamada" -> { assertFalse(Bench.sounding); focusAnswer(true); focusChange(AudioManager.AUDIOFOCUS_GAIN) }
+        }
+        until("$then: suena") { Bench.sounding && player.isActive() }
+        drained()
+        assertEquals(then, if (then.startsWith("otra canción")) 3 else 0, Bench.track)
+        assertEquals(then, Bench.track, player.index)
+        if (then != "otra canción") assertEquals("$then: se abre una vez", before + 1, opens())
+        closePlayer()
+    }
+
+    /** Una canción que no abre cierra la salida en su turno; si la que se pidió después ya suena, no la toca. */
+    @Test fun aLateCloseDoesNotStopTheOneThatFollows() {
+        cloud()
+        hold = CountDownLatch(1)
+        fault = { if (it == 2) IOException("sin red") else null }
+        player.playIndex(2, 30.0)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        player.playIndex(3, 30.0); settle()   // ya espera su turno cuando la 2 falla
+        arrives()
+        until("la 3") { Bench.sounding && player.index == 3 && !player.busy }
+        drained(); live(2000); drained()
+        assertTrue("sigue sonando", Bench.sounding && player.isActive() && Bench.track == 3)
+    }
+
     /** Lo que suena en el DAC en exclusivo no tiene que ver con unos audífonos que se apagan. */
     @Test fun headphonesThatWereNotPlayingDoNotMatter() {
         chosen { onAndroid("Bluetooth")(); plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }
