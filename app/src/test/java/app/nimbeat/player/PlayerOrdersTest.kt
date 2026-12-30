@@ -74,7 +74,7 @@ class PlayerOrdersTest : PlayerRig() {
         var giving: CompletableDeferred<Unit>? = null
         override val hasVolume = true
         var refuses = false
-        override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; if (refuses) throw RemoteException("no la acepta"); loading?.await(); state = RemoteState.PLAYING }
+        override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; val no = refuses; loading?.await(); if (no) throw RemoteException("no la acepta"); state = RemoteState.PLAYING }
         override suspend fun setNext(item: RemoteItem?) { giving?.await() }
         override suspend fun play() { did += "play"; state = RemoteState.PLAYING }
         override suspend fun pause() { did += "pause"; state = RemoteState.PAUSED }
@@ -268,6 +268,47 @@ class PlayerOrdersTest : PlayerRig() {
         until("la elegida") { player.index == 2 && player.playing && !player.busy }
         assertEquals("load 0.0", room.did.last())
         assertFalse(player.paused)
+    }
+
+    /** Se tocan dos canciones seguidas y después Pausa, con el equipo lento: la primera que llega no se lleva la pausa de la segunda. */
+    @Test fun pauseCountsForEverySongInLine() = listOf("cargando la primera", "preparando la primera", "la primera falla", "el equipo rechaza la primera", "conectando").forEach { how ->
+        for (again in listOf(false, true)) {
+            val link = connecting()
+            val slow = CountDownLatch(1)
+            val load = CompletableDeferred<Unit>()
+            room.refuses = false
+            fun toDevice() { link.complete(Unit); until("en el equipo") { player.target != null && player.playing && !player.busy }; drained() }
+            if (how == "conectando") { player.playIndex(1); settle() }
+            else {
+                toDevice()
+                if (how == "cargando la primera") room.loading = load
+                else if (how == "el equipo rechaza la primera") { room.loading = load; room.refuses = true }
+                else {
+                    player.openRemote = { slow.await(30, java.util.concurrent.TimeUnit.SECONDS); throw java.io.IOException("sin red") }
+                    if (how == "preparando la primera") player.openRemote = { slow.await(30, java.util.concurrent.TimeUnit.SECONDS); android.os.ParcelFileDescriptor.open(java.io.File(tracks[0].uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY) }
+                    replaceWithCloud(1)
+                }
+                player.playIndex(1); settle()
+                player.playIndex(2); settle()
+            }
+            val last = if (how == "conectando") 1 else 2
+            player.pause(); settle()
+            assertFalse("$how: se ve en pausa", player.isActive())
+            room.state = RemoteState.PAUSED   // lo que sonaba ya calló
+            val before = room.did.size
+            if (again) { player.play(); settle(); assertTrue("$how: se ve sonando", player.isActive()) }
+            room.refuses = false
+            link.complete(Unit); load.complete(Unit); slow.countDown()
+            until("$how: llega la última") { player.index == last && !player.busy && player.target != null }
+            drained(); live(2000); drained()
+            assertEquals("$how, Reproducir después=$again: ${room.did.drop(before)}", again, player.isActive())
+            assertEquals("$how, Reproducir después=$again: ${room.did.drop(before)}", again, room.state == RemoteState.PLAYING)
+            if (!again) {
+                player.play()
+                until("$how: Reproducir") { player.index == last && player.isActive() && !player.busy && room.state == RemoteState.PLAYING }
+            }
+            closePlayer()
+        }
     }
 
     /** Se elige otra justo cuando el equipo termina la suya, con el turno ocupado o ya mandándola: suena la elegida, no la que seguía. */

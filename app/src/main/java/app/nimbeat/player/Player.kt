@@ -426,6 +426,7 @@ class Player(private val context: Context) {
     private var lastAaudio: JSONObject? = null
     private var lastMix: AndroidMixer.Outcome? = null
     private var starting by mutableStateOf(0)   // playIndex pedidos que todavía no empezaron
+    private var inLine = 0              // y los que ni siquiera tienen el turno
     private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
     private var openingAt = 0.0         // mientras se abre una canción: el punto desde el que va a sonar
     private var opening = -1            // y su lugar en la cola: [index] es todavía la anterior
@@ -989,7 +990,8 @@ class Player(private val context: Context) {
         boundNext = key
         askedSinceStop = true
         starting++
-        scope.launch { try { ops.withLock { bind(key); start() } } finally { starting-- } }
+        inLine++
+        scope.launch { try { ops.withLock { inLine--; bind(key); start() } } finally { starting-- } }
     }
 
     private fun bind(key: String) { bound = key.takeIf { it != SPEAKER } }
@@ -1292,7 +1294,7 @@ class Player(private val context: Context) {
         }
         stopping = scope.launch {
             ops.withLock {
-                if (target != null) { remoteHalt(stop = true); suspended = false; halted = false; return@withLock }
+                if (target != null) { remoteHalt(stop = true); suspended = false; settleHalt(); return@withLock }
                 stopLocked()
                 suspended = false
                 if (!askedSinceStop) abandonFocus()   // si ya se pidió otra, una llamada de mientras tanto todavía tiene que avisar que terminó
@@ -3095,10 +3097,10 @@ class Player(private val context: Context) {
                 // Pausa o Detener mientras conectaba: no se le manda nada, así no suena ni un instante. Reproducir la carga ahí.
                 val play = !halted
                 if (had && stopping?.isActive != true && (play || !wasPlaying)) {
-                    halted = false   // desde aquí, la pausa es la del equipo
+                    settleHalt()
                     remoteStart(i, resumeAt, play)
                 } else {
-                    halted = false
+                    settleHalt()
                     setPausedState(false)
                 }
             }
@@ -3136,6 +3138,12 @@ class Player(private val context: Context) {
         return publisher.prepare(songOf(queue[i]), r, force, processing())
     }
 
+    /**
+     * La canción llegó al equipo, o no va a llegar: desde aquí cuenta la pausa del equipo. Pero si otra espera su turno, una Pausa de
+     * mientras tanto también es para ella.
+     */
+    private fun settleHalt() { if (inLine == 0) halted = false }
+
     /** Carga la pista [i] en el equipo desde [at] segundos. Con [ops] tomado. */
     private suspend fun remoteStart(i: Int, at: Double, play: Boolean = true) {
         val r = renderer ?: return
@@ -3158,7 +3166,7 @@ class Player(private val context: Context) {
                 return remoteWaits(i, at, silence = true)   // no se sabe con qué se quedó el equipo
             }
             val sounds = play && !halted
-            halted = false
+            settleHalt()
             remoteNow = prep
             remoteNext = null
             remoteNextIndex = -1
@@ -3195,7 +3203,7 @@ class Player(private val context: Context) {
         if (silence) renderer?.let { r -> scope.launch { ops.withLock { if (!playing && renderer === r) runCatching { r.stop() } } } }
         playing = false
         paused = false
-        halted = false
+        settleHalt()
         volumeControl = VolumeControl.NONE
         holdLocks(false)
         parkAt(i, at)
@@ -3387,7 +3395,7 @@ class Player(private val context: Context) {
         renderer?.let { r -> runCatching { r.release() } }
         renderer = null
         target = null
-        halted = false   // cuenta la pausa del equipo, no una de antes en el teléfono
+        settleHalt()
         remoteInfo = null
         remoteNow = null
         remoteNext = null
