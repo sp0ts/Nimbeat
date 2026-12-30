@@ -149,7 +149,7 @@ private fun updatedText(s: SourceRow): String {
     val min = (System.currentTimeMillis() - s.lastScanAt) / 60_000L
     val zone = ZoneId.systemDefault()
     val at = Instant.ofEpochMilli(s.lastScanAt).atZone(zone)
-    val locale = UiText.locale
+    val locale = UiText.dates
     val today = LocalDate.now(zone)
     return when {
         s.kind in SourceKind.SERVERS && min < 60 -> str(R.string.sources_status_server)
@@ -159,7 +159,7 @@ private fun updatedText(s: SourceRow): String {
         at.toLocalDate() == today -> str(R.string.sources_status_updated_today,
             at.format(DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a", locale)))
         else -> str(R.string.sources_status_updated,
-            at.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, if (at.year == today.year) "dMMM" else "dMMMy"), locale)))
+            at.format(DateTimeFormatter.ofPattern(UiText.datePattern(if (at.year == today.year) "dMMM" else "dMMMy"), locale)))
     }
 }
 

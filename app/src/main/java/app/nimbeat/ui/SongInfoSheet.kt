@@ -161,7 +161,7 @@ private fun CopyExtras(c: CopyDetails) {
         InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) str(R.string.info_mqa_original, rate(a.mqaRate)) else ""))
     }
     if (i.fromPath) InfoRow(str(R.string.info_data), str(R.string.info_from_path))
-    InfoRow(str(R.string.info_added), SimpleDateFormat("d MMM yyyy, HH:mm", UiText.locale).format(Date(i.scannedAt)))
+    InfoRow(str(R.string.info_added), SimpleDateFormat(UiText.datePattern("dMMMy") + ", HH:mm", UiText.dates).format(Date(i.scannedAt)))
 }
 
 /** El nombre corto de la fuente, igual que en las copias del álbum. */

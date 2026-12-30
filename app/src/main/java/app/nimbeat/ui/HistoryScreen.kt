@@ -135,10 +135,10 @@ private fun songRows(library: Library, ids: List<Long>): Flow<List<SongRow>> =
 /** Una reproducción: la fila de Library y, a la derecha, la hora (hoy y ayer), el día de la semana o la fecha. */
 @Composable
 private fun HistoryRow(p: HistoryPlay, day: HistoryDay, zone: ZoneId, song: SongRow?, dots: List<Color>, actions: SongActions, modifier: Modifier) {
-    val locale = UiText.locale
+    val locale = UiText.dates
     val time = DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a", locale)
     val at = Instant.ofEpochMilli(p.playedAt).atZone(zone)
-    fun pattern(skeleton: String) = at.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale))
+    fun pattern(skeleton: String) = at.format(DateTimeFormatter.ofPattern(UiText.datePattern(skeleton), locale))
     val shown = when (day) {
         HistoryDay.TODAY, HistoryDay.YESTERDAY -> at.format(time)
         HistoryDay.WEEK -> at.format(DateTimeFormatter.ofPattern("EEE", locale))

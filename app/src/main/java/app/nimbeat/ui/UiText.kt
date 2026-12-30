@@ -27,7 +27,13 @@ internal object UiText {
      * El idioma de la interfaz, para los números con decimales (44,1 kHz en español; 44.1 kHz en inglés). Sin el país: en México o
      * Estados Unidos el español usa punto, y la app escribe con coma en todas partes (D-346).
      */
-    val locale: java.util.Locale get() = java.util.Locale.forLanguageTag((current.configuration.locales[0] ?: java.util.Locale.getDefault()).language)
+    val locale: java.util.Locale get() = java.util.Locale.forLanguageTag(dates.language)
+
+    /** El idioma con el país del teléfono, para las fechas: «9 Dec 2026» en el Reino Unido, «Dec 9, 2026» en Estados Unidos. */
+    val dates: java.util.Locale get() = current.configuration.locales[0] ?: java.util.Locale.getDefault()
+
+    /** El orden de una fecha con lo que pide [skeleton] («dMMMy»), como se escribe en ese país. */
+    fun datePattern(skeleton: String): String = android.text.format.DateFormat.getBestDateTimePattern(dates, skeleton)
 }
 
 /** El texto [id] en el idioma de la interfaz (con [args] si tiene formato). */

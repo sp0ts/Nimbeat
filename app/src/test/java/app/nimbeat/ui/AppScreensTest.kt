@@ -1137,6 +1137,20 @@ class AppScreensTest {
         shot("historial-vacio")
     }
 
+    /** Las fechas siguen al país del teléfono; los decimales, solo al idioma (D-346). */
+    private fun oldDate(expected: String) {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val at = java.time.LocalDateTime.of(2024, 12, 9, 12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = 1, location = "ya-no-existe", playedAt = at))
+        }
+        compose.setContent { NimbeatTheme { ListeningHistoryPage(library, SongActions({ _, _, _ -> }, {}, {}, {}, { _, _ -> }), onBack = {}) } }
+        see(expected)
+    }
+    @Test @Config(qualifiers = "en-rGB") fun datesInTheUnitedKingdom() = oldDate("9 Dec 2024")
+    @Test @Config(qualifiers = "en-rUS") fun datesInTheUnitedStates() = oldDate("Dec 9, 2024")
+    @Test @Config(qualifiers = "es-rMX") fun datesInMexico() = oldDate("9 dic 2024")
+
     /**
      * You (paso 7): el perfil cambia solo el ReplayGain y volver a elegir el mismo no lo toca; volver de un resultado del
      * buscador conserva lo escrito; «Música descargada» abre Biblioteca con lo disponible sin conexión, y Atrás vuelve.
