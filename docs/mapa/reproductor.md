@@ -41,7 +41,7 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | → cada cuánto se reintenta la que no abre (D-342) | `NextTry.kt` | `NextTry`, `due` | 7-47, 29-32 |
 | → reintentarla sin ocupar el turno | `Player.kt` | `retryNext` | 2328-2339 |
 | → al llegar al final: último intento, saltarla o esperar | `Player.kt` | `playFrom` | 2393-2427 |
-| Por qué no se abrió una canción, y si es la red | `OpenTrouble.kt` | `OpenTrouble` | 16-71 |
+| Por qué no se abrió una canción, y si es la red | `OpenTrouble.kt` | `OpenTrouble` | 16-111 |
 | → abrir el archivo y entregarlo al motor | `Player.kt` | `fdOf`, `withFd` | 2574-2578, 2581-2586 |
 | Cerrar la salida sin hacer esperar a la pantalla | `Player.kt` | `stopLocked`, `quiet`, `swapping` | 1278-1282, 1299-1301, 1304 |
 | Seguir lo que informa el motor | `Player.kt` | `pollStats` | 2704-2806 |

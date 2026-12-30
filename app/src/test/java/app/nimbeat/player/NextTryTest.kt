@@ -89,4 +89,46 @@ class NextTryTest {
         listOf("ana", "clave123", "abcdef", "eyJ", "QWERTY", "55aa", "perez", "tok\"", "stream", "Musica", "u=").forEach { assertFalse("$it en: $text", text.contains(it)) }
         assertTrue(text, text.contains("https://nas.casa:4533/…") && text.contains("IOException"))
     }
+
+    /** Lo que mandan los servidores y las librerías en la vida real: sin la persona ni sus claves, y con lo que sirve para saber qué pasó. */
+    @Test fun whatServersSayIsCleanedToo() {
+        // texto, lo que no puede quedar, lo que tiene que quedar
+        listOf(
+            Triple("""El servidor no entregó el archivo: {"token":"abc123","user":"juan"}""", "abc123 juan", "El servidor no entregó el archivo"),
+            Triple("""{"accessToken" : "abc123", "Name":"x"} HTTP 500""", "abc123", "HTTP 500"),
+            Triple("""{'api_key':'abc123',"password":"mi clave larga""", "abc123 clave larga", "password"),
+            Triple("""{"refresh_token":"abc123","username":"juan","email":"x","expires":5}""", "abc123 juan", "expires"),
+            Triple("smb://juan:p@ss123@nas/Musica/a.flac", "juan ss123 Musica", "smb://nas/…"),
+            Triple("smb://juan:p@s@s/1@nas:445/Musica/Juan Perez/a.flac: refused", "juan p@s s/1 Musica Perez", "smb://…/… refused"),
+            Triple("smb://juan:clave/1@nas:445/Musica/a.flac", "juan clave Musica", "smb://nas:445/…"),
+            Triple("https://nas/dav/files/juan@example.com/a.flac: HTTP 404", "juan example", "https://nas/… HTTP 404"),
+            Triple("Se cortó la conexión SMB: Authentication failed for 'juan' using AuthenticationContext", "juan", "Se cortó Authentication failed using"),
+            Triple("""Login failed for user "juan perez" (530)""", "juan perez", "Login failed 530"),
+            Triple("FTP 530 Login incorrect for user juan", "juan", "530 Login incorrect"),
+            Triple("530 User juan cannot log in.", "juan", "530 cannot log in"),
+            Triple("Auth fail for juan@nas", "juan", "Auth fail"),
+            Triple("/storage/emulated/0/Music/Juan Perez/a.flac: open failed: ENOENT (No such file or directory)", "Juan Perez emulated", ".flac open failed: ENOENT (No such file or directory)"),
+            Triple("file:///storage/emulated/0/Juan/a.flac", "Juan", "file:/…"),
+            Triple("STATUS_OBJECT_NAME_NOT_FOUND (0xc0000034): Create failed for \\\\nas\\Musica\\Juan Perez\\a.flac", "Juan Perez Musica", "STATUS_OBJECT_NAME_NOT_FOUND 0xc0000034 Create failed nas"),
+            Triple("HTTP 404 al leer Juan/Discos de Ana/a.flac", "Juan Ana", "HTTP 404 al leer"),
+            Triple("Unexpected url: /rest/stream?id=1&u=juan&t=abc123&s=xyz", "juan abc123 xyz", "Unexpected url"),
+            Triple("Unexpected query ?u=juan&t=abc123&s=xyz HTTP 400", "juan abc123 xyz", "Unexpected query HTTP 400"),
+            Triple("u=juan&t=abc123&s=xyz", "juan abc123 xyz", ""),
+            Triple("GET /remote.php/dav/files/juan/Musica/a.flac HTTP 507", "juan Musica", "GET HTTP 507"),
+            Triple("""Authorization: MediaBrowser Client="Nimbeat", Token="abc123"""", "abc123", "Authorization"),
+            Triple("X-Emby-Token: abc123 p=enc:616263", "abc123 616263", "X-Emby-Token"),
+        ).forEach { (from, gone, stays) ->
+            val text = OpenTrouble.clean(from)
+            gone.split(' ').forEach { assertFalse("«$it» en: $text  (de: $from)", text.contains(it)) }
+            stays.split(' ').forEach { assertTrue("falta «$it» en: $text  (de: $from)", text.contains(it)) }
+        }
+        // Lo que no lleva nada de nadie queda igual.
+        listOf(
+            "DropboxAuthException: api HTTP 401 en files/download", "Dropbox HTTP 409: path/not_found/", "Usuario o clave no válidos (530)",
+            "Invalid user or password (HTTP 401)", "NetAuthException: Sin permiso: STATUS_ACCESS_DENIED (0xc0000022)",
+            "UnknownHostException: Unable to resolve host api.dropboxapi.com", "la nube cortó el archivo en 262144 de 8000000",
+            "SocketTimeoutException: failed to connect to nas.casa port 4533 after 10000ms", "DAC USB: No such device (paso envío, código 19)",
+            "La canción no se abrió (24 bit / 96 kHz)", "Pausa: la notificación", "HTTP 429",
+        ).forEach { assertEquals(it, OpenTrouble.clean(it)) }
+    }
 }

@@ -55,17 +55,57 @@ internal data class OpenTrouble(val kind: Kind, val why: String, val waitMs: Lon
         }?.takeIf { it.first != 0 }
 
         private val HTTP = Regex("\\bHTTP (\\d{3})\\b")
-        private val URL = Regex("\\b([a-z][a-z0-9+.-]*)://(?:[^\\s/@]*@)?([^\\s/?#\"'<>]+)[^\\s\"'<>]*", RegexOption.IGNORE_CASE)
-        private val MAIL = Regex("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+")
+        private const val AUDIO = "(?:flac|mp3|m4a|m4b|mp4|aac|ogg|oga|opus|wav|aiff?|ape|wv|tak|dsf|dff|alac|mka|wma|cue|m3u8?|lrc|jpe?g|png|part|tmp)\\b"
+        /** Un nombre de carpeta puede llevar espacios: el espacio es de la ruta si poco después hay otra barra o un archivo. */
+        private const val GAP = " (?!HTTP|\\(|https?:)(?=[^:\"'\\n·/\\\\]{0,60}(?:[/\\\\]|\\.$AUDIO))"
+        private val FILE = Regex("(?i)\\bfile:/+")
+        private val URL = Regex("(?i)\\b([a-z][a-z0-9+.-]*)://((?:[^\\s\"'<>]|$GAP)+)")
+        private val HOST = Regex("[\\w.-]+(?::\\d+)?|\\[[0-9a-fA-F:.%]+\\](?::\\d+)?")
+        private val SHARE = Regex("(?i)\\\\\\\\([^\\\\\\s\"']+)\\\\(?:[^\\s\"'<>:]|$GAP)*")
+        private val PATH = Regex("(?i)(?<![\\w/…])/(?=[^/\\s…])(?:[^\\s\"'<>:]|$GAP)*")
+        private val SONG_PATH = Regex("(?i)(?:[^\\s\"'<>:/…]+/)(?:[^\\s\"'<>:]|$GAP)*\\.$AUDIO")
+        private val ENDING = Regex("(?i)\\.$AUDIO$")
+        private val QUERY = Regex("[?&]?\\b[\\w.-]+=[^\\s&\"'<>]*(?:&[^\\s&\"'<>]*)+|[?&][\\w.-]+=[^\\s&\"'<>]*|\\b[utsp]=[^\\s&,;]+")
+        private val MAIL = Regex("[\\w.+-]+@(?![0-9a-f]{5,8}\\b)[\\w-]+(\\.[\\w-]+)*")
         private val BEARER = Regex("(?i)\\b(bearer|basic)\\s+\\S+")
-        private val SECRET = Regex("(?i)\\b([\\w-]*(?:token|password|passwd|clave|secret|apikey|api_key|signature|session\\w*|auth\\w*|x-plex-\\w+))\\b\\s*[=:]\\s*[^\\s&,;]+")
+        /** La clave de un JSON, una cabecera o un parámetro; no el nombre de un error («DropboxAuthException: …»). */
+        private val SECRET = Regex("(?i)\\b(?![\\w.]*(?:exception|error)\\b)([\\w-]*(?:token|password|passwd|passphrase|pwd|clave|secret|api[_-]?key|signature|" +
+            "credentials?|cookie|session\\w*|auth\\w*|x-plex-\\w+|user|user[_-]?name|user[_-]?id|usuario|login|e?mail|account[_-]?id))\\b[\"']?\\s*[=:]\\s*" +
+            "(?:\"[^\"]*\"?|'[^']*'?|[^\\s&,;\\}]+)")
+        /** Un nombre de usuario en una frase: entre comillas, o en las que usan los servidores FTP y SMB. */
+        private val QUOTED = Regex("(?i)\\b(for|user|username|usuario|account|cuenta|login)(\\s+)(?:\"[^\"]*\"|'[^']*'|«[^»]*»|“[^”]*”)")
+        private val NAMED = Regex("(?i)\\b(for user|del? usuario)\\s+[^\\s:,;()]+|\\b(user)\\s+\\S+(?=\\s+(?:cannot|can't|not logged|logged in|access denied|login))")
 
-        /** Sin lo que identifica a la persona o abre su cuenta: de una dirección queda el servidor, sin usuario, ruta ni parámetros. */
+        private fun ending(path: String) = ENDING.find(path)?.value.orEmpty()
+
+        /** El servidor de una dirección. Una clave puede llevar «@» y «/»: si no se sabe dónde termina, no se dice ni el servidor. */
+        private fun host(rest: String): String {
+            fun String.place() = substringBefore('/').substringBefore('?').substringBefore('#')
+            val first = rest.place()
+            return when {
+                HOST.matches(first) -> first
+                '@' in first && '@' !in rest.drop(first.length) -> first.substringAfterLast('@')
+                '@' !in first && rest.count { it == '@' } == 1 -> rest.substringAfter('@').place()
+                else -> ""
+            }.takeIf(HOST::matches) ?: "…"
+        }
+
+        /**
+         * Sin lo que identifica a la persona o abre su cuenta: de una dirección queda el servidor, sin usuario, ruta ni parámetros, y de
+         * un archivo, su tipo. Quedan el código HTTP, la clase del error y lo que dice.
+         */
         fun clean(text: String): String = text
-            .replace(URL) { "${it.groupValues[1]}://${it.groupValues[2]}/…" }
+            .replace(FILE, "file:/")
+            .replace(URL) { "${it.groupValues[1]}://${host(it.groupValues[2])}/…" }
+            .replace(SHARE) { "\\\\${it.groupValues[1]}\\…${ending(it.value)}" }
+            .replace(PATH) { "/…${ending(it.value)}" }
+            .replace(SONG_PATH) { "…${ending(it.value)}" }
+            .replace(QUERY, "?…")
             .replace(MAIL, "<cuenta>")
             .replace(BEARER, "<oculto>")
             .replace(SECRET) { "${it.groupValues[1]} <oculto>" }
+            .replace(QUOTED) { "${it.groupValues[1]}${it.groupValues[2]}<cuenta>" }
+            .replace(NAMED) { "${it.groupValues[1]}${it.groupValues[2]} <cuenta>" }
             .take(300)
     }
 }
