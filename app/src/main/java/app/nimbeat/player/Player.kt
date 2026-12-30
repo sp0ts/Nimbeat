@@ -287,9 +287,7 @@ class Player(private val context: Context) {
     private var btAllowed by mutableStateOf(bt.hasPermission())
     private val btAliases = mutableStateMapOf<String, String>()   // clave sin la dirección → con ella
     private val btAsked = HashMap<String, Long>()                 // calidad LDAC pedida en esta conexión
-    private val btGone = HashMap<String, Boolean>()               // los que se fueron → si fue por un pedido nuestro
-    private val btGoneAt = HashMap<String, Long>()
-    private val btAskAt = HashMap<String, Long>()                 // cuándo terminó el último pedido (o Long.MAX_VALUE: en curso)
+    private val btAsks = BtAsks(android.os.SystemClock::elapsedRealtime)   // cuándo se puede pedir sin que nadie lo toque
     private var btTurn = 0
     private val btWork = Mutex()
     var playing by mutableStateOf(false); private set
@@ -1974,18 +1972,20 @@ class Player(private val context: Context) {
 
     /**
      * Al reconectar unos audífonos se olvida la calidad pedida, y se vuelve a pedir. Cambiar el códec también los hace irse y volver:
-     * ese corte se reconoce porque empieza durante el pedido o justo después, y es breve. Si contara, se pediría sin fin.
+     * eso no es otra conexión ([BtAsks]), o se pediría sin fin.
      */
     private fun watchBt(now: List<LocalOutput>) {
-        val at = android.os.SystemClock.elapsedRealtime()
         // Con otro número de dispositivo se fueron y volvieron entre dos miradas.
-        localOutputs.filter { o -> o.kind == LocalKind.BLUETOOTH && now.none { it.key == o.key && it.deviceId == o.deviceId } }.forEach { o ->
-            btGone[o.key] = btAskAt[o.key]?.let { it == Long.MAX_VALUE || at - it <= BT_OURS_MS } == true
-            btGoneAt[o.key] = at
-        }
+        localOutputs.filter { o -> o.kind == LocalKind.BLUETOOTH && now.none { it.key == o.key && it.deviceId == o.deviceId } }.forEach { btAsks.gone(it.key) }
         now.forEach { o ->
-            val ours = btGone.remove(o.key) ?: return@forEach
-            if (!ours || at - btGoneAt.getValue(o.key) > BT_BLINK_MS) { btAsked.remove(o.key); btStatus.remove(o.key); btSaid.remove(o.key) }
+            when (btAsks.back(o.key)) {
+                BtAsks.Back.NEW -> { btAsked.remove(o.key); btStatus.remove(o.key); btSaid.remove(o.key) }
+                BtAsks.Back.LOST -> if (btAsked.remove(o.key) != null) {   // estuvieron fuera demasiado para afirmar que quedó
+                    btStatus.remove(o.key)
+                    btAsks.last(o.key)?.let { btSaid[o.key] = str(R.string.bt_said_gone, it.text) }
+                }
+                BtAsks.Back.BLINK, null -> {}
+            }
         }
     }
 
@@ -1997,7 +1997,7 @@ class Player(private val context: Context) {
     fun setBtProfile(key: String, p: BtProfile) {
         btProfiles[key] = p
         prefs.edit().putString("btCodec:$key", p.json()).apply()
-        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key) else { btTurn++; btSaid.remove(key) }
+        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key) else { btTurn++; btAsks.forget(key); btSaid.remove(key) }
     }
 
     /**
@@ -2012,10 +2012,11 @@ class Player(private val context: Context) {
             delay(250)   // por si se eligen varias cosas seguidas
             btWork.withLock {
                 if (turn != btTurn) return@launch   // se eligió otra cosa mientras tanto: vale la última
+                btAsks.forget(key)   // lo pide la persona: se pide aunque ya se hubiera pedido
                 if (!(playing && target == null && localKey == key)) { applyFixed(key); return@launch refreshBt(key) }
                 val done = settledBt(key)
                 if (done != null) { btSaid[key] = done; return@launch }
-                btAsked.remove(key)   // al reabrir se pide aunque ya se hubiera pedido
+                btAsked.remove(key)
             }
             reopenHere("Códec Bluetooth")
             yield()
@@ -2068,8 +2069,9 @@ class Player(private val context: Context) {
 
     /** Pide [want] y cuenta cómo quedó. La calidad queda anotada, porque muchos teléfonos no la informan después. */
     private suspend fun askBt(key: String, address: String, want: BtCodecs.Config): BtCodecs.Result {
-        btAskAt[key] = Long.MAX_VALUE
-        val r = try { withContext(Dispatchers.IO) { bt.apply(address, want) } } finally { btAskAt[key] = android.os.SystemClock.elapsedRealtime() }
+        btAsks.begin(key, want)
+        var refused = false
+        val r = try { withContext(Dispatchers.IO) { bt.apply(address, want) }.also { refused = it is BtCodecs.Result.Refused } } finally { btAsks.end(key, refused) }
         val got = when (r) { is BtCodecs.Result.Done -> r.status; is BtCodecs.Result.Ignored -> r.status; is BtCodecs.Result.Refused -> null }
         if (got?.current?.type == BtCodecs.LDAC && want.type == BtCodecs.LDAC && want.specific1 in BtCodecs.LDAC_QUALITIES) btAsked[key] = want.specific1
         fun BtCodecs.Status.noted() = copy(current = current.asking(btAsked[key])).also { btStatus[key] = it }
@@ -2096,6 +2098,13 @@ class Player(private val context: Context) {
         r.status?.let { str(R.string.pl_bt_ignored, want.text, it.current.text) }
             ?: str(if (localOutputs.any { it.key == key && it.connected }) R.string.bt_said_unknown else R.string.bt_said_gone, want.text)
 
+    /** No se le pide [want] otra vez a unos audífonos que van con [now] ([BtAsks]): lo que hay que decir, si hay algo. */
+    private fun notAsked(key: String, want: BtCodecs.Config, now: BtCodecs.Config): String? = when {
+        btAsks.gaveUp(key) -> str(R.string.bt_said_gave_up).also { btSaid[key] = it }
+        btAsks.last(key) == want && !BtPlan.accepted(now, want) -> str(R.string.pl_bt_ignored, want.text, now.text)
+        else -> null   // sigue valiendo lo que se dijo al pedirlo
+    }
+
     /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. [tell]: decir también que ya estaba. */
     private suspend fun applyFixed(key: String, tell: Boolean = true) {
         val p = btProfileOf(key)
@@ -2108,7 +2117,8 @@ class Player(private val context: Context) {
         if (cap == null) { btSaid[key] = str(R.string.bt_said_no, str(R.string.bt_not_askable)); return }
         val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
         if (tell && BtPlan.sure(st.current, want)) btSaid[key] = str(R.string.bt_said_same, st.current.text)
-        else if (tell || !BtPlan.same(st.current, want)) askBt(key, addr, want)
+        else if (tell || !BtPlan.same(st.current, want) && btAsks.may(key, want, once = true)) askBt(key, addr, want)
+        else if (!BtPlan.same(st.current, want)) notAsked(key, want, st.current)
     }
 
     private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: BtCodecs.hide(key)
@@ -2160,6 +2170,7 @@ class Player(private val context: Context) {
             val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
             var now = st.current
             if (BtPlan.same(st.current, want)) btSaid[key] = str(R.string.bt_said_done, now.text)
+            else if (!btAsks.may(key, want, once = p.mode == BtProfile.Mode.FIXED || expected != null)) btNote = notAsked(key, want, now)
             else when (val r = askBt(key, addr, want)) {
                 is BtCodecs.Result.Done -> now = r.status.current
                 is BtCodecs.Result.Ignored -> {
@@ -3735,10 +3746,6 @@ class Player(private val context: Context) {
         const val REST_MS = 300_000L
         /** Lo que se espera la respuesta al permiso USB. Si llega después, el permiso queda dado para la próxima vez. */
         const val PERMISSION_WAIT_MS = 60_000L
-        /** Un corte del Bluetooth más corto que esto es un cambio de códec, no otra conexión. */
-        /** El corte que provoca un cambio de códec: empieza a más tardar [BT_OURS_MS] después del pedido y dura menos de [BT_BLINK_MS]. */
-        private const val BT_BLINK_MS = 8_000L
-        private const val BT_OURS_MS = 10_000L
         val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)

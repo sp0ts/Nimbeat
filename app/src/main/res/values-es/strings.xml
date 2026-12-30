@@ -2175,6 +2175,7 @@
     <string name="bt_said_no">No se pudo cambiar: %1$s.</string>
     <string name="bt_said_unknown">Se pidió %1$s, pero no se pudo comprobar si quedó: Android no respondió.</string>
     <string name="bt_said_gone">Se pidió %1$s, pero los audífonos se desconectaron y no se sabe si quedó.</string>
+    <string name="bt_said_gave_up">Cada vez que Nimbeat pide el códec, los audífonos se desconectan: dejó de pedirlo solo. Lo intenta otra vez cuando los vuelvas a conectar, o con «Aplicar ahora».</string>
     <string name="bt_not_askable">las apps no pueden pedir este códec</string>
     <string name="perm_blocked">Si Android no muestra la pregunta, puedes permitirlo en los ajustes de la app.</string>
     <string name="perm_open">Abrir ajustes</string>

@@ -104,6 +104,8 @@ class BtCodecs(private val context: Context) {
 
     /** Solo para las pruebas de pantalla: el estado que se lee en vez de pedírselo a Android. */
     internal var testStatus: ((String) -> Status?)? = null
+    /** La espera entre dos miradas a cómo quedó un pedido. Las pruebas ponen la de su reloj. */
+    internal var pause: suspend (Long) -> Unit = { delay(it) }
 
     /**
      * La clave de salida de unos audífonos: "bt:" y su dirección. Sin "dispositivos cercanos", Android la da vacía o tapada
@@ -190,7 +192,7 @@ class BtCodecs(private val context: Context) {
         }
         var last: Status? = null
         repeat(12) {
-            delay(250)
+            pause(250)
             last = runCatching { parseStatus(call(a2dp, "getCodecStatus", device)) }.getOrNull()
             val c = last?.current
             if (c != null && BtPlan.accepted(c, want)) return Result.Done(last!!)

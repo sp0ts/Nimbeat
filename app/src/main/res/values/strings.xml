@@ -2175,6 +2175,7 @@
     <string name="bt_said_no">Couldn\'t change it: %1$s.</string>
     <string name="bt_said_unknown">%1$s was requested, but there\'s no way to tell if it took: Android didn\'t answer.</string>
     <string name="bt_said_gone">%1$s was requested, but the headphones disconnected, so there\'s no way to tell if it took.</string>
+    <string name="bt_said_gave_up">Every time Nimbeat requests the codec, the headphones disconnect, so it stopped requesting it on its own. It will try again when you reconnect them, or with “Apply now”.</string>
     <string name="bt_not_askable">apps can\'t request this codec</string>
     <string name="perm_blocked">If Android doesn\'t show the question, you can allow it in the app settings.</string>
     <string name="perm_open">Open settings</string>

@@ -5,7 +5,10 @@ import android.media.AudioDeviceInfo
 import androidx.compose.runtime.snapshots.Snapshot
 import app.nimbeat.R
 import app.nimbeat.player.PlayerStartTest.Bench
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -313,6 +316,116 @@ class PlayerBluetoothTest : PlayerRig() {
         live(20_000)
         BtStage.connect(BtStage.ADDRESS, id = 77)
         until("pedida otra vez") { BtStage.asked.size == 2 }
+    }
+
+    // ---------------------------------------------------------------- pedidos que cortan la conexión
+
+    /** Con el reloj de la prueba también en lo que se espera la respuesta de Android. */
+    private fun onTheClock() { player.bt.pause = { ms -> withContext(Dispatchers.Main) { delay(ms) } } }
+    private fun tick(ms: Long) { var left = ms; while (left > 0) { pass(100); Thread.sleep(1); left -= 100 }; idle() }
+
+    /** Unos audífonos a los que cada pedido del códec les corta la conexión [gap] ms. Pasan [ms] de reloj. */
+    private fun cutting(ms: Long, gap: Long) {
+        var left = ms
+        var seen = BtStage.asked.size
+        fun go(n: Long) { tick(n); left -= n }
+        while (left > 0) {
+            go(100)
+            if (BtStage.asked.size == seen) continue
+            seen = BtStage.asked.size
+            go(300)
+            BtStage.disconnect()
+            if (player.playing) Bench.android = DIED
+            go(gap)
+            BtStage.mute = false; Bench.android = ""
+            BtStage.connect(BtStage.ADDRESS)
+        }
+    }
+
+    private val DIED = """{"running":false,"finished":false,"disconnected":true,"died":true,"stage":"callback","code":-899,"error":"D"}"""
+    private enum class Answers { NOTHING, AAC, NO_QUALITY }
+
+    /**
+     * El corte que provoca un pedido no provoca otro, dure lo que dure y conteste Android lo que conteste. Reconectar de verdad y
+     * «Aplicar ahora» lo piden otra vez.
+     */
+    private fun asksOnce(mode: BtProfile.Mode, sounding: Boolean) {
+        for (answer in Answers.entries) for (gap in listOf(1_000L, 3_000, 5_000, 9_000, 15_000)) {
+            val case = "$mode, sonando=$sounding, $answer, corte de $gap ms"
+            BtStage.reset(); Bench.reset(); focusAnswer(true); prefs.edit().clear().commit()
+            Bench.androidOpened = """{"sampleRate":96000,"format":"float"}"""
+            if (answer == Answers.AAC) { BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1); BtStage.stubborn = true }
+            BtStage.mutesAfterAsk = answer == Answers.NOTHING
+            ready(fixed(ldac = 1000).copy(mode = mode))
+            player = Player(context); onTheClock()
+            if (sounding) player.setQueue(tracks) else player.applyBtNow(BtStage.KEY)
+            val lasts = gap + 10_000
+            cutting(lasts, gap)
+            assertEquals(case, 1, BtStage.asked.size)
+            if (answer == Answers.AAC || answer == Answers.NOTHING && gap > 3_000) assertFalse("$case: no se afirma que quedó: $said", said!!.startsWith("Listo"))
+            if (sounding) {   // seguir la canción tampoco lo pide otra vez
+                if (!player.isActive()) player.play()
+                cutting(lasts, gap)
+                assertTrue(case, Bench.sounding && player.isActive())
+                assertEquals("$case, al seguir", 1, BtStage.asked.size)
+            }
+            Bench.android = DIED; BtStage.disconnect(); tick(60_000); Bench.android = ""; BtStage.connect(BtStage.ADDRESS)
+            if (mode == BtProfile.Mode.FOLLOW) { tick(2_000); player.play() }
+            cutting(lasts, gap)
+            assertEquals("$case, al reconectar", 2, BtStage.asked.size)
+            player.applyBtNow(BtStage.KEY)
+            cutting(lasts, gap)
+            if (mode == BtProfile.Mode.FIXED || player.isActive()) assertEquals("$case, Aplicar ahora", 3, BtStage.asked.size)
+            assertFalse(case, player.busy)
+            closePlayer(); BtStage.disconnect(false)
+        }
+    }
+
+    @Test fun aRequestThatCutsTheConnectionIsNotRepeated() = asksOnce(BtProfile.Mode.FIXED, false)
+    @Test fun norWhilePlaying() = asksOnce(BtProfile.Mode.FIXED, true)
+    @Test fun norFollowingTheSong() = asksOnce(BtProfile.Mode.FOLLOW, true)
+
+    /** Cortes tan largos que parecen otra conexión: deja de pedirlo solo, y lo dice. */
+    @Test fun requestsThatKeepDisconnectingThemStopAndSaySo() {
+        BtStage.mutesAfterAsk = true
+        ready(fixed(ldac = 1000))
+        player = Player(context); onTheClock()
+        player.applyBtNow(BtStage.KEY)
+        cutting(400_000, 45_000)
+        assertEquals(2, BtStage.asked.size)
+        assertEquals(text(R.string.bt_said_gave_up), said)
+        BtStage.mutesAfterAsk = false
+        player.setQueue(tracks)
+        until("música") { Bench.sounding && !player.busy }
+        assertEquals("empezar una canción tampoco lo pide", 2, BtStage.asked.size)
+        assertEquals(text(R.string.bt_said_gave_up), player.warning)
+        player.applyBtNow(BtStage.KEY)
+        until("Aplicar ahora") { said == text(R.string.bt_said_done, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        assertEquals(3, BtStage.asked.size)
+    }
+
+    /** Contestó que quedó, y después se cortaron un buen rato: ya no se sabe. */
+    @Test fun aLongCutAfterTheAnswerIsNotClaimedAsDone() {
+        ready(fixed(ldac = 1000)); player = Player(context); onTheClock()
+        player.applyBtNow(BtStage.KEY)
+        until("quedó") { said?.startsWith("Listo") == true }
+        BtStage.disconnect(); tick(12_000); BtStage.connect(BtStage.ADDRESS); tick(5_000)
+        assertEquals(text(R.string.bt_said_gone, "LDAC 990 kbps · 24 bit / 96 kHz"), said)
+        read()
+        assertEquals("LDAC · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
+        assertEquals(1, BtStage.asked.size)
+    }
+
+    /** Quedó en AAC: cada canción lo dice, sin pedirlo otra vez ni esperar la respuesta. */
+    @Test fun aCodecThatStaysIsToldOnEverySongWithoutAskingAgain() {
+        BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1); BtStage.stubborn = true
+        ready(fixed(ldac = 1000)); playing()
+        val why = "Se pidió LDAC 990 kbps · 24 bit / 96 kHz pero quedó AAC · 16 bit / 44,1 kHz: estos audífonos o el teléfono no lo permiten."
+        assertEquals(why, player.btNote)
+        player.setQueue(tracks, 1)
+        until("la siguiente") { player.index == 1 && Bench.sounding && !player.busy }
+        assertEquals(why, player.btNote)
+        assertEquals(1, BtStage.asked.size)
     }
 
     // ---------------------------------------------------------------- Diagnóstico y versiones de Android
