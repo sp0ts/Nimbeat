@@ -1,6 +1,6 @@
 # Nimbeat para Windows: plan completo hasta la versión final
 
-**Estado: aprobado por el usuario el 2026-12-24 (D-286), con todas sus fases.** La única parada es la aprobación de la maqueta, en W1. Reemplaza las fases W1 a W5 de [`PLAN-W0.md`](PLAN-W0.md).
+**Estado: aprobado por el usuario el 2026-12-24 (D-286), con todas sus fases.** La única parada era la aprobación de la maqueta, en W1: **aprobada el 2026-12-30** (D-289). Reemplaza las fases W1 a W5 de [`PLAN-W0.md`](PLAN-W0.md).
 
 ## 1. Qué es la «versión final»
 
@@ -15,6 +15,15 @@ Nimbeat para Windows con las funciones de la app de Android que tienen sentido e
 | Teclas multimedia, bandeja, abrir archivos con Nimbeat, instalador y aviso de versión nueva | ASIO y Chromecast: después, en otro PR (decidido por el usuario) |
 
 ## 2. Cómo se trabaja
+
+### Modo directo (D-289, vigente desde W2)
+
+El usuario aprobó la maqueta y pidió la app final de un solo tirón, sin pruebas mayores. Donde esta sección contradiga al resto del plan, vale esta:
+
+- **No hay** revisor aparte, corrector, comentarios de revisión ni rondas. Un subagente nuevo por paso implementa, prueba lo básico y actualiza el mapa; el coordinador comprueba que GitHub quede en verde y sigue.
+- **Las «Pruebas» de cada fase son una guía**, no una condición para cerrarla. Son obligatorias: que compile, las pruebas que ya existen, migrar la base sin perder datos, que una lista incompleta nunca borre, los bits intactos sin procesar, y que la app abra y recorra sus pantallas sin cerrarse.
+- **El diagnóstico se construye en W2** y lo usan todas las fases. Su alcance está en [`PROMPT-APP-FINAL.md`](PROMPT-APP-FINAL.md).
+- El orden de las fases puede cambiar para tener antes una app que suena.
 
 ### Papeles
 

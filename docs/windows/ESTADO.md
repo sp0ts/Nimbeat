@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W1 · Maqueta final | 2 | **Entregada al usuario; espera su aprobación o sus cambios.** Diseño Escritorio (D-287), commit `9cfde6d`, en el [artifact](https://claude.ai/artifact/XcvVso8JakHa4AL17SegD8). [Revisión 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8057883145) y [Corrección 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8062380957): 20 de 20, comprobadas por el coordinador. Al aprobarla: última revisión, guardar la versión y sus capturas de referencia (`probar.js --capturas`), comentario de cierre y W2. Menor pendiente: al soltar una canción en una playlist de solo lectura no se explica por qué no entra |
+| W2 a W12 · App final | — | Por empezar, en una sesión nueva y en modo directo (D-289). Encargo: [`PROMPT-APP-FINAL.md`](PROMPT-APP-FINAL.md) |
 
 ## Pendiente del usuario
 
@@ -19,6 +19,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Commit | Comentario de cierre |
 |---|---|---|
+| W1 · Maqueta final | `9cfde6d` | **Aprobada por el usuario el 2026-12-30** (D-289). [Revisión 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8057883145) y [Corrección 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8062380957). Capturas en `maqueta/referencia/`. Menor pendiente para la app: al soltar una canción en una playlist de solo lectura, decir por qué no entra |
 | W0 · Prueba técnica | `c5a591c` | Programada y verde en GitHub. El usuario la probó en su PC: suena bien por el Q11 en exclusivo y compartido. DSD sin probar |
 
 ## Herramientas para trabajar desde Linux
