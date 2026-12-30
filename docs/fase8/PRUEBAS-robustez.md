@@ -134,6 +134,7 @@ Con una canción sonando, toca otra de la nube que **no** esté descargada, si p
 1. Mientras dice que se está abriendo, toca **Pausa** en Reproduciendo: la música calla en el acto, y la canción nueva queda en pausa cuando llega.
 2. Toca Reproducir: suena la nueva, no la de antes.
 3. Repítelo desde el minirreproductor y desde la notificación. Los tres botones muestran lo mismo.
+4. Con los audífonos (primero Bluetooth, después el DAC), toca otra canción de la nube y desconéctalos mientras se abre: calla en el acto, **no pasa al parlante**, y la canción nueva queda en pausa. Conéctalos y toca Reproducir.
 
 ### Mucho rato en pausa
 

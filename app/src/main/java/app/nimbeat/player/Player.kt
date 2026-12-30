@@ -1370,6 +1370,24 @@ class Player(private val context: Context) {
         fail(notice)
     }
 
+    /** La elegida todavía se abre o espera su turno: lo que suene es de la anterior, y nadie sigue lo que informa su salida. */
+    private val coming get() = isActive() && target == null && (busy && !playing || starting > 0)
+
+    /**
+     * Se desconectó la salida mientras llegaba la canción elegida. Lo mismo que si sonara: la anterior calla en el acto y la elegida
+     * queda en pausa en su punto, sin pasar a otra salida ni sonar sola si la de antes vuelve (D-343).
+     */
+    private fun loseComing(what: String, notice: String) {
+        pause { what }
+        silenceNotice = notice.also { message = it }
+        add("Salida perdida", "$what, mientras se abría otra canción")
+    }
+
+    /** Sin aviso de Android puede ser un corte pasajero (cambió el códec): calla lo que quedaba, y al llegar la elegida se ve si volvió. */
+    private fun quietIfGone() {
+        if (coming && !playing && playingOutput != null && localOutputs.none { it.key == soundKey && it.connected }) gate.arm()
+    }
+
     /** La salida [key] sigue conectada y es donde sonaría ahora; en [exclusive], además, sin tener que pedir permiso. */
     private fun sameOutput(key: String, exclusive: Boolean = false): Boolean {
         syncDevice()
@@ -1841,6 +1859,8 @@ class Player(private val context: Context) {
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
     private suspend fun startOutput(src: Source, at: Double = 0.0): Boolean {
+        // La salida se fue y volvió mientras se abría el archivo: los ajustes y el camino son los suyos, no los del teléfono.
+        if (bound != null && bound != localKey) syncDevice()
         live = Live(at, src.seconds, 0, 0, "")   // mientras espera al DAC no queda la posición de la anterior
         engineUsed = true
         gate.arm()   // la salida arranca callada: la suelta began()
@@ -3529,9 +3549,12 @@ class Player(private val context: Context) {
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             if (usb.device?.deviceName == dev.deviceName) {
                 gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
+                if (coming && (playingOutput == Output.EXCLUSIVE || bound?.startsWith("usb:") == true))
+                    loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
                 scope.launch {
                     swapping {
-                        if (playing && playingOutput == Output.EXCLUSIVE) lose("Se desconectó el cable del DAC", str(R.string.pl_dac_disconnected), maybeBack = false)
+                        val other = usb.device.let { it != null && it.deviceName != dev.deviceName }   // mientras tanto se abrió en otro
+                        if (playing && playingOutput == Output.EXCLUSIVE && !other) lose("Se desconectó el cable del DAC", str(R.string.pl_dac_disconnected), maybeBack = false)
                         if (usb.device?.deviceName == dev.deviceName) dropDac()
                     }
                 }
@@ -3539,6 +3562,7 @@ class Player(private val context: Context) {
             releasedDac = false   // al reconectar el cable, Android vuelve a ver el DAC
             autoExclusive = false
             syncDevice(excluding = dev.deviceName)
+            quietIfGone()
             if (output == Output.SHARED) warning = null
         }
     }
@@ -3547,7 +3571,13 @@ class Player(private val context: Context) {
         override fun onReceive(c: Context, i: Intent) {
             comeback.becameNoisy()
             // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
-            if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
+            if (coming) {
+                // Con el ajuste apagado, si sonara la salida se cerraría sola y quedaría en pausa igual: aquí nadie la sigue. No cuenta
+                // si lo que suena, o la salida para la que se pidió, no es una de esas.
+                if (if (playingOutput != null) playingOutput != Output.EXCLUSIVE && (pauseOnDisconnect || soundKey != SPEAKER)
+                    else bound?.startsWith("usb:") == false)
+                    loseComing("se desconectaron los audífonos o el Bluetooth", str(R.string.pl_android_out_gone))
+            } else if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
                 pause { "se desconectaron los audífonos o el Bluetooth" }
                 add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
             }
@@ -3570,6 +3600,7 @@ class Player(private val context: Context) {
 
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
             if (!playing && !busy) syncDevice() else refreshShown()
+            quietIfGone()
         }
     }
 

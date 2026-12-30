@@ -12,6 +12,7 @@ import app.nimbeat.player.PlayerStartTest.Bench
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -31,12 +32,11 @@ class PlayerChosenTest : PlayerRig() {
 
     @After fun letGo() { hold?.countDown() }
 
-    /** Suena la primera de cuatro canciones de la nube. */
-    private fun cloud() {
+    /** Suena la primera de cuatro canciones de la nube: en el DAC, o donde prepare [place]. */
+    private fun cloud(place: () -> Unit = { plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }) {
         hold?.countDown(); hold = null; fault = { null }; fetched.clear()
         Bench.reset(); focusAnswer(true)
-        plugDac()
-        profile(VolumeMode.SOFTWARE, bar(-30.0))
+        place()
         player = Player(context)
         player.openRemote = { u ->
             val i = u.lastPathSegment!!.toInt()
@@ -50,8 +50,8 @@ class PlayerChosenTest : PlayerRig() {
         until("la siguiente") { Bench.next == 1 }
     }
     /** Se elige la 2 desde los 30 s, y tarda: suena todavía la 0. */
-    private fun chosen() {
-        cloud()
+    private fun chosen(place: () -> Unit = { plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }) {
+        cloud(place)
         hold = CountDownLatch(1)
         player.playIndex(2, 30.0)
         until("pidiéndola") { fetched.count { it == 2 } == 1 }
@@ -284,6 +284,141 @@ class PlayerChosenTest : PlayerRig() {
         player.play()
         until("sigue ahí") { Bench.sounding && Bench.out == "android" }
         assertEquals("seek 62.0", Bench.calls.last { it.startsWith("seek") })
+    }
+
+    // ------------------------------------------------------------ se desconecta la salida mientras llega
+
+    private fun out(type: Int, id: Int, name: String) = AudioDeviceInfoBuilder.newBuilder().setType(type).build().also {
+        val port: Any = ReflectionHelpers.getField(it, "mPort")
+        val base = Class.forName("android.media.AudioPort")
+        fun set(field: String, value: Any) = base.getDeclaredField(field).apply { isAccessible = true }.set(port, value)
+        set("mName", name)
+        set("mHandle", Class.forName("android.media.AudioHandle").getDeclaredConstructor(Int::class.java).apply { isAccessible = true }.newInstance(id))
+    }
+    private val speaker by lazy { out(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, 2, "") }
+    private val gone = mapOf("Bluetooth" to AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "cable" to AudioDeviceInfo.TYPE_WIRED_HEADPHONES, "DAC compartido" to AudioDeviceInfo.TYPE_USB_DEVICE)
+        .mapValues { (name, type) -> out(type, 7, name) }
+    private fun onAndroid(what: String): () -> Unit = {
+        shadowOf(am).setOutputDevices(listOf(speaker, gone.getValue(what)))
+        if (what == "DAC compartido") { plugDac(); profile(VolumeMode.AUTO, bar(-30.0), Player.Output.SHARED) }
+    }
+    private fun leaves(what: String) {
+        val d = Bench.dac.takeIf { what == "DAC compartido" }
+        if (d != null) Bench.dac = null
+        shadowOf(am).removeOutputDevice(gone.getValue(what), true)
+        d?.let(::tellDetached)
+        idle()
+    }
+    private fun returns(what: String) {
+        if (what == "DAC compartido") plugDac("/dev/bus/usb/001/009")
+        shadowOf(am).addOutputDevice(gone.getValue(what), true)
+        idle()
+    }
+    private val androidStarts get() = Bench.calls.count { it == "androidStart" }
+
+    /** Los audífonos o el DAC se van: la anterior calla ya, y la elegida queda en pausa en su punto, sin pasar al parlante (D-343). */
+    @Test fun unpluggingWhileTheChosenArrives() = gone.keys.forEach { what ->
+        for (told in listOf(true, false)) for (setting in listOf(true, false)) {
+            val case = "$what, ${if (told) "con" else "sin"} aviso de Android, ajuste $setting"
+            chosen(onAndroid(what))
+            player.changePauseOnDisconnect(setting)
+            assertEquals(case, "android", Bench.out)
+            val heard = Bench.sounds.size
+            val starts = androidStarts
+            if (told) {
+                becomingNoisy(); idle()
+                assertFalse("$case: calla en el acto", Bench.sounding)
+                assertFalse(case, player.isActive())
+            }
+            leaves(what)
+            assertFalse("$case: calla en el acto", Bench.sounding)
+            arrives()
+            until("$case: en pausa ahí") { player.suspended && !player.busy }
+            drained()
+            live(3000)
+            assertTrue(case, player.index == 2 && !player.isActive() && player.message != null)
+            assertEquals(case, 2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+            assertEquals("$case: no salta al parlante", starts, androidStarts)
+            returns(what)
+            live(2000)
+            assertEquals("$case: al volver no suena sola", heard, Bench.sounds.size)
+            player.play()
+            until("$case: Reproducir sigue") { Bench.sounding && Bench.track == 2 }
+            assertEquals(case, "seek 30.0", Bench.calls.last { it.startsWith("seek") })
+            player.changePauseOnDisconnect(true)
+            closePlayer()
+        }
+    }
+
+    /** Vuelven antes de que llegue la canción, o la lista de Android no alcanzó a cambiar: igual queda en pausa. */
+    @Test fun backBeforeItArrivesDoesNotSoundByItself() = gone.keys.forEach { what ->
+        for (list in listOf(true, false)) for (setting in listOf(true, false)) {
+            val case = "$what, la lista cambió $list, ajuste $setting"
+            chosen(onAndroid(what))
+            player.changePauseOnDisconnect(setting)
+            val heard = Bench.sounds.size
+            becomingNoisy(); idle()
+            if (list) { leaves(what); returns(what) }
+            arrives()
+            until("$case: llegó") { !player.busy && player.index == 2 }
+            drained()
+            live(3000)
+            assertEquals(case, heard, Bench.sounds.size)
+            assertFalse(case, player.isActive())
+            assertEquals(case, 2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+            player.play()
+            until("$case: Reproducir") { Bench.sounding && Bench.track == 2 }
+            player.changePauseOnDisconnect(true)
+            closePlayer()
+        }
+    }
+
+    /** Un corte sin que se desconecten (Android cambió el códec): calla lo que quedaba, y la elegida sí suena al llegar. */
+    @Test fun aBlinkOfTheHeadphonesDoesNotCancelTheChosen() {
+        chosen(onAndroid("Bluetooth"))
+        leaves("Bluetooth")
+        assertFalse(Bench.sounding)
+        assertTrue("la elegida sigue en camino", player.isActive())
+        returns("Bluetooth")
+        assertFalse("la anterior no vuelve", Bench.sounding)
+        arrives()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
+        assertNull(player.message)
+    }
+
+    @Test fun unpluggingTheExclusiveDacWhileTheChosenArrives() = listOf(true, false).forEach { back ->
+        chosen()
+        val heard = Bench.sounds.size
+        unplugDac()
+        idle()
+        assertFalse("en el acto", Bench.sounding || player.isActive())
+        assertEquals(text(R.string.pl_dac_disconnected), player.message)
+        if (back) plugDac("/dev/bus/usb/001/009")
+        arrives()
+        until("llegó") { !player.busy && player.index == 2 }
+        drained()
+        live(3000)
+        assertEquals("no suena sola (volvió: $back)", heard, Bench.sounds.size)
+        assertEquals(2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+        assertEquals("no salta al parlante", 0, androidStarts)
+        assertEquals(text(R.string.pl_dac_disconnected), player.message)
+        if (!back) plugDac("/dev/bus/usb/001/009")
+        player.play()
+        until("Reproducir sigue") { Bench.sounding && Bench.track == 2 }
+        assertNeverLouder(-30.0)
+        assertNull(player.message)
+        closePlayer()
+    }
+
+    /** Lo que suena en el DAC en exclusivo no tiene que ver con unos audífonos que se apagan. */
+    @Test fun headphonesThatWereNotPlayingDoNotMatter() {
+        chosen { onAndroid("Bluetooth")(); plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }
+        assertEquals("usb", Bench.out)
+        becomingNoisy()
+        leaves("Bluetooth")
+        assertTrue(Bench.sounding && player.isActive())
+        arrives()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
     }
 
     /** Pausa, Reproducir, Siguiente, Detener y tocar una canción, en cualquier orden, con la nube lenta. Manda la última. */
