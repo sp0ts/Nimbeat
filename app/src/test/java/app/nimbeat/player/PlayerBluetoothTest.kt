@@ -5,13 +5,16 @@ import android.media.AudioDeviceInfo
 import androidx.compose.runtime.snapshots.Snapshot
 import app.nimbeat.R
 import app.nimbeat.player.PlayerStartTest.Bench
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowBuild
 
 /** El reproductor con audífonos Bluetooth (D-139, D-345, D-346): su clave, el códec que se pide y lo que se cuenta de él. */
@@ -67,6 +70,40 @@ class PlayerBluetoothTest : PlayerRig() {
     @Test fun aStillMaskedAddressIsFoundAmongThePairedOnes() = grantWhilePlaying(BtStage.MASKED, "bt:" + BtStage.MASKED) { BtStage.bond() }
     @Test fun aStillEmptyAddressIsFoundAmongThePairedOnes() = grantWhilePlaying("", "bt:" + BtStage.NAME) { BtStage.bond() }
 
+    /** Elegidos a mano, con otra salida que Android preferiría: siguen siendo la salida al cambiar su clave. */
+    @Test fun permissionKeepsTheHeadphonesChosenByHand() {
+        BtStage.forbid(); BtStage.connect(BtStage.MASKED)
+        shadowOf(am).addOutputDevice(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build(), true)
+        player = Player(context)
+        player.selectLocal("bt:" + BtStage.MASKED); settle()
+        player.setQueue(tracks, 0)
+        until("música") { Bench.sounding && player.playing && !player.busy }
+        assertEquals("bt:" + BtStage.MASKED, player.localKey)
+        BtStage.allow(); BtStage.authorize(); BtStage.connect(BtStage.ADDRESS, tell = false)
+        player.permissionsChanged(); settle()
+        assertEquals(BtStage.KEY, player.localKey)
+        player.next()
+        until("la siguiente") { player.index == 1 && Bench.sounding && !player.busy }
+        assertEquals(BtStage.KEY, player.localKey)
+    }
+
+    /** Al dar el permiso, el aviso de que falta se va en el momento, sin tocar la música. */
+    @Test fun theMissingPermissionWarningGoesAwayAtOnce() {
+        BtStage.forbid(); BtStage.connect(BtStage.MASKED)
+        prefs.edit().putString("btCodec:bt:" + BtStage.MASKED, BtProfile(BtProfile.Mode.FOLLOW, ldac = 1000).json()).commit()
+        playing()
+        assertTrue(player.warning, "falta el permiso" in player.warning!!)
+        val starts = starts()
+        BtStage.allow(); BtStage.authorize(); BtStage.connect(BtStage.ADDRESS, tell = false)
+        player.permissionsChanged()
+        assertNull(player.warning)
+        assertNull(player.btNote)
+        assertFalse(player.path!!.note.orEmpty(), "falta el permiso" in player.path!!.note.orEmpty())
+        until("el códec") { player.btPlaying != null }
+        assertEquals(starts, starts())
+        assertTrue(Bench.sounding && !player.paused)
+    }
+
     @Test fun whatWasSavedWithTheAddressIsNotOverwritten() {
         prefs.edit().putString("names", """{"${BtStage.KEY}":"Con dirección","bt:${BtStage.MASKED}":"Tapada"}""").commit()
         ready()
@@ -116,13 +153,74 @@ class PlayerBluetoothTest : PlayerRig() {
     // ---------------------------------------------------------------- aplicar ahora
 
     @Test fun nothingToChangeSaysSoAndDoesNotReopen() {
+        BtStage.tellsQuality = true
         ready(fixed(ldac = 1000)); playing()
         val starts = starts()
         player.applyBtNow(BtStage.KEY)
-        until("decirlo") { said == text(R.string.bt_said_same, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        until("decirlo") { said == text(R.string.bt_said_same, "LDAC 990 kbps · 24 bit / 96 kHz") }
         settle()
         assertEquals(starts, starts())
         assertEquals("no se pide dos veces", 1, BtStage.asked.size)
+    }
+
+    /** Si Android no dice la calidad, no se sabe si sigue: «Aplicar ahora» la pide y no dice que ya estaba. */
+    @Test fun anUnconfirmedQualityIsAlwaysRequested() {
+        ready(fixed(ldac = 1000)); player = Player(context)
+        repeat(2) { n ->
+            player.applyBtNow(BtStage.KEY)
+            until("pedida ${n + 1}") { BtStage.asked.size == n + 1 }
+            until("decirlo") { said == text(R.string.bt_said_done, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        }
+    }
+
+    @Test fun anUnconfirmedQualityIsRequestedWhilePlayingWithASingleReopen() {
+        ready(fixed(ldac = 1000)); playing()
+        val starts = starts()
+        repeat(3) { player.applyBtNow(BtStage.KEY) }
+        until("pedida") { BtStage.asked.size == 2 }
+        until("decirlo") { said == text(R.string.bt_said_done, "LDAC 990 kbps (pedido) · 24 bit / 96 kHz") }
+        until("música") { Bench.sounding && !player.busy }
+        live(2000)
+        assertEquals("tres pulsaciones seguidas, un corte", starts + 1, starts())
+        assertEquals(2, BtStage.asked.size)
+        player.next()
+        until("la siguiente") { player.index == 1 && Bench.sounding && !player.busy }
+        assertEquals("la siguiente canción no la pide otra vez", 2, BtStage.asked.size)
+    }
+
+    /** Quedó AAC, y después Android pasa solo a LDAC: esa calidad no la pidió nadie. */
+    @Test fun aQualityThatNeverGotToLdacIsNotShownAsRequested() {
+        BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1); BtStage.stubborn = true
+        ready(); player = Player(context)
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("quedó AAC") { said?.contains("pero quedó AAC") == true }
+        BtStage.stubborn = false; BtStage.current = BtStage.Raw(BtCodecs.LDAC, 0x8, 0x2)
+        val read = kotlinx.coroutines.MainScope().launch { player.refreshBt(BtStage.KEY) }
+        until("leído") { read.isCompleted }
+        assertEquals("LDAC · 24 bit / 96 kHz", player.btStatus[BtStage.KEY]!!.current.text)
+        player.applyBtNow(BtStage.KEY)
+        until("pedida") { BtStage.asked.size == 2 }
+    }
+
+    /** Los audífonos dejan de contestar a mitad del pedido: no se sabe cómo quedó, y no se culpa a nadie. */
+    @Test fun headphonesThatLeaveWhileApplyingAreNotBlamed() {
+        ready(); player = Player(context); BtStage.mutesAfterAsk = true
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1000))
+        until("pedida") { BtStage.asked.isNotEmpty() }
+        BtStage.disconnect()
+        until("decirlo") { said == "Se pidió LDAC 990 kbps · 24 bit / 96 kHz, pero los audífonos se desconectaron y no se sabe si quedó." }
+        val report = player.report()
+        assertFalse("la dirección, tapada también cuando ya se fueron:\n$report", BtStage.ADDRESS in report)
+        assertTrue(report, "Códec Bluetooth (bt:${BtStage.MASKED})" in report)
+    }
+
+    @Test fun anAnswerThatNeverComesWhilePlayingIsNotAFailure() {
+        ready(fixed(ldac = 1000)); playing(); BtStage.mutesAfterAsk = true
+        player.setBtProfile(BtStage.KEY, fixed(ldac = 1002))
+        val told = "Se pidió LDAC 330 kbps · 24 bit / 96 kHz, pero no se pudo comprobar si quedó: Android no respondió."
+        until("decirlo") { said == told }
+        until("música") { Bench.sounding && !player.busy }
+        assertEquals(told, player.warning)
     }
 
     @Test fun aChangeReopensAndSaysHowItEnded() {
@@ -168,6 +266,21 @@ class PlayerBluetoothTest : PlayerRig() {
         BtStage.disconnect(); pass(1000); BtStage.connect(BtStage.ADDRESS); live(6000)
         assertEquals(1, BtStage.asked.size)
         BtStage.disconnect(); pass(60_000); BtStage.connect(BtStage.ADDRESS); live(6000)
+        assertEquals(2, BtStage.asked.size)
+    }
+
+    /** Apagarlos y encenderlos en segundos también es reconectar: se distingue del corte que provoca el propio pedido. */
+    @Test fun aQuickRealReconnectionRequestsItAgainOnlyOnce() {
+        ready(fixed(ldac = 1000)); player = Player(context)
+        player.applyBtNow(BtStage.KEY)
+        until("pedida") { said?.startsWith("Listo") == true }
+        live(20_000)
+        BtStage.disconnect(); pass(5000); BtStage.connect(BtStage.ADDRESS)
+        until("pedida otra vez") { BtStage.asked.size == 2 }
+        until("respondida") { said?.startsWith("Listo") == true }
+        // Ese pedido corta la conexión un momento: no es otra reconexión, o se pediría sin fin.
+        repeat(2) { BtStage.disconnect(); pass(1500); BtStage.connect(BtStage.ADDRESS); live(3000) }
+        live(20_000)
         assertEquals(2, BtStage.asked.size)
     }
 

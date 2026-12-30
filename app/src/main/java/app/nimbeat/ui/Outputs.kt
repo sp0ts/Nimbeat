@@ -676,7 +676,7 @@ private fun BtCodecOptions(player: Player, key: String, address: String) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status != null) {
             Text(str(R.string.out_now_x, status.current.text), style = NbType.optionTitle, color = Nb.ink)
-            val pick = status.current.type == BtCodecs.LDAC && status.current.quality == 0L && p.mode != BtProfile.Mode.SYSTEM
+            val pick = status.current.type == BtCodecs.LDAC && status.current.quality == 0L && p.ldac == 0L && p.mode != BtProfile.Mode.SYSTEM
             status.current.silence?.let { SheetText("$it." + if (pick) " " + str(R.string.bt_quality_pick) else "") }
             val able = status.selectable.distinctBy { it.type }
             if (p.mode == BtProfile.Mode.SYSTEM && able.isNotEmpty()) SheetText(str(R.string.bt_supports, able.joinToString(", ") { c ->

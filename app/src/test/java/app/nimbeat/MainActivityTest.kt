@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Looper
 import app.nimbeat.library.DownloadState
 import app.nimbeat.playback.PlaybackService
+import app.nimbeat.player.BtStage
 import app.nimbeat.ui.Permissions
 import app.nimbeat.ui.UiText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,19 @@ class MainActivityTest {
         Permissions.noteShown(app)
         download()
         assertNull(requested())
+    }
+
+    /** El permiso se dio en los ajustes del teléfono: al volver, el reproductor reconoce los audífonos con su dirección. */
+    @Test fun comingBackFromTheSettingsTellsThePlayer() {
+        BtStage.forbid(); BtStage.connect(BtStage.MASKED)
+        activity.create().start().resume(); settle()
+        fun keys() = app.player.localOutputs.map { it.key }
+        assertEquals(true, "bt:" + BtStage.MASKED in keys())
+        activity.pause()
+        BtStage.allow(); BtStage.connect(BtStage.ADDRESS, tell = false); settle()
+        assertEquals("sin volver no se sabe", false, BtStage.KEY in keys())
+        activity.resume(); settle()
+        assertEquals(true, BtStage.KEY in keys())
     }
 
     @Test fun norAfterAnEarlierNo() {

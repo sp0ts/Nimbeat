@@ -46,11 +46,14 @@ object BtStage {
     /** Android acepta el pedido, pero deja todo como estaba. */
     @Volatile var stubborn = false
     @Volatile var refuses: String? = null
+    /** Android no contesta con qué códec van. [mutesAfterAsk]: deja de contestar al pedirle un cambio, como si se fueran. */
+    @Volatile var mute = false
+    @Volatile var mutesAfterAsk = false
     /** Lo que se le pidió: tipo, frecuencia, bits y calidad. */
     val asked = java.util.Collections.synchronizedList(mutableListOf<Raw>())
 
     fun reset() {
-        current = Raw(BtCodecs.LDAC, 0x1, 0x2); tellsQuality = false; stubborn = false; refuses = null; asked.clear(); device = null
+        current = Raw(BtCodecs.LDAC, 0x1, 0x2); tellsQuality = false; stubborn = false; refuses = null; mute = false; mutesAfterAsk = false; asked.clear(); device = null
         able = listOf(Raw(BtCodecs.SBC, 0x3, 0x1), Raw(BtCodecs.AAC, 0x3, 0x1), Raw(BtCodecs.LDAC, 0xF, 0x7))
         shadowOf(adapter).setProfileProxy(BluetoothProfile.A2DP, Shadow.newInstanceOf(BluetoothA2dp::class.java))
     }
@@ -99,13 +102,14 @@ object BtStage {
     class Headset : ShadowBluetoothA2dp() {
         @Implementation override fun getCodecStatus(device: BluetoothDevice): BluetoothCodecStatus? {
             refuses?.let { throw SecurityException(it) }
-            return status()
+            return if (mute) null else status()
         }
         @Implementation override fun setCodecConfigPreference(device: BluetoothDevice, config: BluetoothCodecConfig) {
             refuses?.let { throw SecurityException(it) }
             val r = Raw(config.codecType, config.sampleRate, config.bitsPerSample, config.codecSpecific1)
             asked += r
             if (!stubborn) current = r
+            if (mutesAfterAsk) mute = true
         }
     }
 }

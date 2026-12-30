@@ -119,6 +119,43 @@ class BluetoothSheetTest : PlayerRig() {
         assertEquals(null, player.warning)
     }
 
+    /** Con una calidad ya elegida que se pedirá al reproducir, no se dice que falta elegir. */
+    @Test fun aChosenQualityIsNotAskedForAgainInWords() {
+        BtStage.allow(); BtStage.authorize(); BtStage.connect(BtStage.ADDRESS)
+        show()
+        tap(codec)
+        tap("Según la canción")
+        seen(text(R.string.bt_quality_pick))
+        tap("990")
+        wait("990 marcada") { marked("990") }
+        seen(text(R.string.bt_no_quality))
+        assertFalse(has(text(R.string.bt_quality_pick)))
+        shot("78-bt-calidad-elegida")
+    }
+
+    @Test fun anAnswerThatNeverComesIsExplained() {
+        BtStage.allow(); BtStage.authorize(); BtStage.connect(BtStage.ADDRESS)
+        show()
+        tap(codec)
+        tap("Fijo")
+        seen("Ya estaba así")
+        BtStage.mutesAfterAsk = true
+        tap("909")
+        seen("Se pidió LDAC 909 kbps · 24 bit / 44,1 kHz, pero no se pudo comprobar si quedó: Android no respondió.")
+        shot("79-bt-sin-respuesta")
+    }
+
+    /** Preguntado más de una vez sin un sí: se lleva a los ajustes, sin afirmar que Android ya no pregunta. */
+    @Test fun afterTheQuestionTheSettingsAreOffered() {
+        BtStage.forbid(); BtStage.connect(BtStage.MASKED)
+        repeat(2) { Permissions.noteAnswer(compose.activity, Permissions.NEARBY) }
+        show()
+        tap(codec)
+        seen("Si Android no muestra la pregunta, puedes permitirlo en los ajustes de la app.")
+        assertTrue(has(hasText(text(R.string.perm_open)) and hasClickAction()))
+        shot("80-bt-ajustes")
+    }
+
     /** El permiso se da con la hoja abierta: la clave cambia y la hoja sigue ahí, ya con el códec. */
     @Test fun allowingItWithTheSheetOpenShowsTheCodec() {
         BtStage.forbid(); BtStage.connect(BtStage.MASKED)
@@ -195,8 +232,12 @@ class BluetoothSheetTest : PlayerRig() {
         seen("Listo, quedó así: LDAC 909 kbps (pedido) · 24 bit / 44,1 kHz.")
         seen("Android no confirma la calidad.")
         shot("73-bt-pedido")
+        // El teléfono no confirma la calidad: se pide otra vez, y no se dice que ya estaba.
+        val before = BtStage.asked.size
         tap(text(R.string.out_apply_now))
-        seen("Ya estaba así: LDAC 909 kbps (pedido) · 24 bit / 44,1 kHz.")
+        until("pedirla otra vez") { BtStage.asked.size == before + 1 }
+        seen("Listo, quedó así: LDAC 909 kbps (pedido) · 24 bit / 44,1 kHz.")
+        assertFalse(has("Ya estaba así"))
         BtStage.refuses = "no"
         tap("606")
         seen("No se pudo cambiar: el teléfono no lo permite.")

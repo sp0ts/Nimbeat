@@ -452,6 +452,10 @@ internal object BtPlan {
     fun same(now: BtCodecs.Config, want: BtCodecs.Config) =
         alike(now, want) && (want.type != BtCodecs.LDAC || want.specific1 !in BtCodecs.LDAC_QUALITIES || now.quality == want.specific1)
 
+    /** Como [same], pero seguro: si se eligió una calidad y Android no la confirma, no se sabe (D-346). */
+    fun sure(now: BtCodecs.Config, want: BtCodecs.Config) =
+        same(now, want) && (want.type != BtCodecs.LDAC || want.specific1 !in BtCodecs.LDAC_QUALITIES || !now.unconfirmed)
+
     /** Quedó lo pedido, según lo que Android informa: muchos teléfonos no dicen la calidad LDAC (D-346). */
     fun accepted(now: BtCodecs.Config, want: BtCodecs.Config) =
         alike(now, want) && (now.type != BtCodecs.LDAC || now.specific1 !in BtCodecs.LDAC_QUALITIES || want.specific1 !in BtCodecs.LDAC_QUALITIES ||
