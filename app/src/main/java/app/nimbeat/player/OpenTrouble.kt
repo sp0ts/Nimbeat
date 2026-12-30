@@ -94,18 +94,43 @@ internal data class OpenTrouble(val kind: Kind, val why: String, val waitMs: Lon
          * Sin lo que identifica a la persona o abre su cuenta: de una dirección queda el servidor, sin usuario, ruta ni parámetros, y de
          * un archivo, su tipo. Quedan el código HTTP, la clase del error y lo que dice.
          */
-        fun clean(text: String): String = text
-            .replace(FILE, "file:/")
-            .replace(URL) { "${it.groupValues[1]}://${host(it.groupValues[2])}/…" }
-            .replace(SHARE) { "\\\\${it.groupValues[1]}\\…${ending(it.value)}" }
-            .replace(PATH) { "/…${ending(it.value)}" }
-            .replace(SONG_PATH) { "…${ending(it.value)}" }
-            .replace(QUERY, "?…")
-            .replace(MAIL, "<cuenta>")
-            .replace(BEARER, "<oculto>")
-            .replace(SECRET) { "${it.groupValues[1]} <oculto>" }
-            .replace(QUOTED) { "${it.groupValues[1]}${it.groupValues[2]}<cuenta>" }
-            .replace(NAMED) { "${it.groupValues[1]}${it.groupValues[2]} <cuenta>" }
-            .take(300)
+        fun clean(text: String): String = scrub(text).take(300)
+
+        /**
+         * Lo de [clean], sin acortar el resultado. Solo se miran los primeros [MOST] caracteres: con miles seguidos, como en una dirección
+         * firmada, las expresiones agotan la pila. Como el corte puede dejar media clave o media ruta que ya no se reconoce, de un texto
+         * cortado se bota también el final, hasta la última dirección: de esa ya solo queda el servidor.
+         */
+        internal fun scrub(text: String): String {
+            val cut = text.length > MOST
+            val from = text.take(MOST).replace(FILE, "file:/")
+            var out = from.replace(URL) {
+                val rest = it.groupValues[2]
+                // Cortada antes de la ruta, no se sabe si eso era el servidor o el usuario.
+                val host = if (cut && it.range.last == from.lastIndex && rest.none { c -> c in "/?#" }) "…" else host(rest)
+                "${it.groupValues[1]}://$host/…"
+            }
+                .replace(SHARE) { "\\\\${it.groupValues[1]}\\…${ending(it.value)}" }
+                .replace(PATH) { "/…${ending(it.value)}" }
+                .replace(SONG_PATH) { "…${ending(it.value)}" }
+                .replace(QUERY, "?…")
+                .replace(MAIL, "<cuenta>")
+                .replace(BEARER, "<oculto>")
+                .replace(SECRET) { "${it.groupValues[1]} <oculto>" }
+                .replace(QUOTED) { "${it.groupValues[1]}${it.groupValues[2]}<cuenta>" }
+                .replace(NAMED) { "${it.groupValues[1]}${it.groupValues[2]} <cuenta>" }
+            if (!cut) return out
+            out = out.replace(HALF_PATH, "…")
+            val sure = CLEAN_URL.findAll(out).lastOrNull()?.range?.last?.plus(1) ?: CLASS.find(out)?.value?.length ?: 0
+            return out.take(sure) + out.drop(sure).dropLast(TAIL).dropLastWhile { !it.isWhitespace() } + "…"
+        }
+
+        /** Lo que se mira de un mensaje, y lo que se bota al final si era más largo. */
+        internal const val MOST = 1_000
+        private const val TAIL = 120
+        /** Una ruta sin barra al principio se reconoce por su tipo de archivo, que quedó del otro lado del corte. */
+        private val HALF_PATH = Regex("[^\\s\"'<>:/…]+/[^\"'<>:…]*$")
+        private val CLEAN_URL = Regex("://[^\\s/]*/…")
+        private val CLASS = Regex("^\\w*(?:Exception|Error)\\b:? ?")
     }
 }

@@ -131,4 +131,34 @@ class NextTryTest {
             "La canción no se abrió (24 bit / 96 kHz)", "Pausa: la notificación", "HTTP 429",
         ).forEach { assertEquals(it, OpenTrouble.clean(it)) }
     }
+
+    /** Una dirección firmada de la nube puede medir miles de caracteres: no puede cerrar la app al anotar el fallo. */
+    @Test fun hugeMessagesAreCleanedToo() {
+        listOf("a", "a b/", "%2F", "Zm9v/YmFy+", "k=v&", "{\"k\":\"v\"},").forEach { piece ->
+            listOf("https://nas.casa/", "smb://nas.casa/", "/storage/", "Discos/", "\\\\nas.casa\\", "").forEach { start ->
+                val text = OpenTrouble.clean("IOException: " + start + "secreto/" + piece.repeat(40_000 / piece.length) + ".flac HTTP 409")
+                assertTrue("$start$piece: $text", text.startsWith("IOException: ") && text.length <= 300)
+                assertFalse("$start$piece: $text", "secreto" in text && start.isNotEmpty())
+                if ("://" in start && '"' !in piece) assertTrue("queda el servidor: $text", "nas.casa" in text)
+            }
+        }
+    }
+
+    /** El recorte cae en cualquier punto del mensaje: no deja a la vista media clave, medio nombre ni media ruta. */
+    @Test fun theCutNeverLeavesHalfASecret() = listOf(
+        "http://zorzal:quilmo@nas.casa/disco" to "zorzal quilmo", "https://nas.casa/quilmo?t=zorzal" to "quilmo zorzal", "http://zorzal:1234567@nas.casa/x" to "zorzal 1234567",
+        "Bearer quilmozorzal99" to "quilmo", "{\"access_token\": \"quilmo zorzal\"}" to "quilmo zorzal", "password=quilmozorzal" to "quilmo",
+        "zorzal.quilmo@correo.cl no existe" to "zorzal quilmo", "for user \"zorzal quilmo\" (530)" to "zorzal quilmo", "del usuario zorzal: no" to "zorzal",
+        "open failed: /storage/Fiesta de zorzal con quilmo/x.flac" to "zorzal quilmo", "\\\\nas\\Fiesta de zorzal\\quilmo.flac" to "zorzal quilmo",
+        "No existe Fiesta zorzal/quilmo.flac" to "quilmo",
+    ).forEach { (message, secrets) ->
+        val filler = "nada ni nadie aca ".repeat(200)
+        for (at in 0..message.length) {
+            val before = filler.take(OpenTrouble.MOST - at - 1) + " "
+            // Lo que se muestra se corta en 300: se mira todo lo que quedó.
+            val text = OpenTrouble.scrub(before + message + " " + filler)
+            for (s in secrets.split(' ')) assertFalse("corte en $at de «$message»: …${text.takeLast(150)}", s.take(3) in text)
+        }
+        assertTrue(OpenTrouble.clean("DropboxApiException: " + filler + message).let { it.startsWith("DropboxApiException: nada ni") && it.length <= 300 })
+    }
 }
