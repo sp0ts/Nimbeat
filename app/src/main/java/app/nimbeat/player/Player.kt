@@ -3174,12 +3174,12 @@ class Player(private val context: Context) {
                     if (fresh) paused = st.state == RemoteState.PAUSED
                 }
                 RemoteState.ENDED, RemoteState.STOPPED, RemoteState.NO_MEDIA -> if (sawPlay && fresh) {
-                    scope.launch { onRemoteEnded() }
+                    scope.launch { onRemoteEnded(now) }
                     return
                 }
                 RemoteState.ERROR -> if (fresh) {
                     fail(st.error ?: "${r.device.name} no pudo reproducir la canción.")
-                    scope.launch { onRemoteEnded() }
+                    scope.launch { onRemoteEnded(now) }
                     return
                 }
                 RemoteState.BUFFERING -> {}
@@ -3221,10 +3221,11 @@ class Player(private val context: Context) {
         scope.launch { ops.withLock { if (playing && remoteNow === now) remoteQueueNext() } }
     }
 
-    /** Terminó la canción y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
-    private suspend fun onRemoteEnded() {
+    /** Terminó [now] y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
+    private suspend fun onRemoteEnded(now: Publisher.Prepared) {
         ops.withLock {
-            if (target == null || !playing) return@withLock
+            // Mientras esperaba su turno se eligió otra, o ya se le mandó: suena esa, no la que seguía (D-344).
+            if (target == null || !playing || starting > 0 || remoteNow !== now) return@withLock
             val n = nextOf(index)
             if (n in queue.indices) remoteStart(n, 0.0)
             else {

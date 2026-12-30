@@ -70,10 +70,11 @@ class PlayerOrdersTest : PlayerRig() {
         var state = RemoteState.STOPPED
         override val device = RemoteDevice("dlna:sala", "Sala", RemoteDevice.Kind.DLNA)
         override val caps = Formats.Caps(setOf("audio/flac"), 192_000)
-        override val supportsNext = false
+        override var supportsNext = false
+        var giving: CompletableDeferred<Unit>? = null
         override val hasVolume = true
         override suspend fun load(item: RemoteItem, at: Double) { did += "load $at"; loading?.await(); state = RemoteState.PLAYING }
-        override suspend fun setNext(item: RemoteItem?) {}
+        override suspend fun setNext(item: RemoteItem?) { giving?.await() }
         override suspend fun play() { did += "play"; state = RemoteState.PLAYING }
         override suspend fun pause() { did += "pause"; state = RemoteState.PAUSED }
         override suspend fun seek(seconds: Double) {}
@@ -240,6 +241,47 @@ class PlayerOrdersTest : PlayerRig() {
         slow.countDown()
         until("la elegida") { player.index == 2 && player.playing && !player.busy }
         assertEquals("load 0.0", room.did.last())
+        assertFalse(player.paused)
+    }
+
+    /** Se elige otra justo cuando el equipo termina la suya, con el turno ocupado o ya mandándola: suena la elegida, no la que seguía. */
+    @Test fun choosingAtTheEndOnADevicePlaysTheChosen() = listOf("ocupado", "mandándola", "antes de saberlo").forEach { how ->
+        room.supportsNext = true
+        connecting().complete(Unit)
+        until("en el equipo") { player.target != null && player.playing && !player.busy }
+        live(4000); Thread.sleep(2700); live(1500)   // el estado del equipo cuenta 2,5 s después de una orden (reloj de verdad)
+        val turn = CompletableDeferred<Unit>()
+        when (how) {
+            "ocupado" -> { room.giving = turn; player.cycleRepeat(); settle(); room.state = RemoteState.ENDED; live(3000); player.playIndex(1) }
+            "mandándola" -> { room.giving = turn; player.cycleRepeat(); settle(); player.playIndex(1); settle(); room.state = RemoteState.ENDED; live(3000) }
+            else -> { turn.complete(Unit); room.state = RemoteState.ENDED; player.playIndex(1) }
+        }
+        settle()
+        room.giving = null
+        turn.complete(Unit)
+        live(6000)
+        drained()
+        assertEquals("$how: ${room.did}", 1, player.index)
+        assertEquals("$how: ${room.did}", 2, room.did.count { it.startsWith("load") })
+        assertTrue(how, player.playing && !player.busy)
+        player.cycleRepeat(); player.cycleRepeat()
+        closePlayer()
+        room.supportsNext = false
+    }
+
+    /** Un final de verdad sí avanza, también si la canción se repite. */
+    @Test fun aRealEndOnADeviceGoesOn() {
+        connecting().complete(Unit)
+        until("en el equipo") { player.target != null && player.playing && !player.busy }
+        repeat(2) { player.cycleRepeat() }   // repetir la misma
+        live(4000); Thread.sleep(2700); live(1500)
+        room.state = RemoteState.ENDED
+        until("otra vuelta") { room.did.count { it.startsWith("load") } == 2 && !player.busy }
+        assertEquals(0, player.index)
+        player.cycleRepeat()
+        live(4000); Thread.sleep(2700); live(1500)
+        room.state = RemoteState.ENDED
+        until("la segunda") { player.index == 1 && player.playing && !player.busy }
         assertFalse(player.paused)
     }
 
