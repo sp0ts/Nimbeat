@@ -324,8 +324,8 @@ class PlayerBluetoothTest : PlayerRig() {
     private fun onTheClock() { player.bt.pause = { ms -> withContext(Dispatchers.Main) { delay(ms) } } }
     private fun tick(ms: Long) { var left = ms; while (left > 0) { pass(100); Thread.sleep(1); left -= 100 }; idle() }
 
-    /** Unos audífonos a los que cada pedido del códec les corta la conexión [gap] ms. Pasan [ms] de reloj. */
-    private fun cutting(ms: Long, gap: Long) {
+    /** Unos audífonos a los que cada pedido del códec les corta la conexión [gap] ms. Con [noisy], Android avisa. Pasan [ms] de reloj. */
+    private fun cutting(ms: Long, gap: Long, noisy: Boolean = false) {
         var left = ms
         var seen = BtStage.asked.size
         fun go(n: Long) { tick(n); left -= n }
@@ -334,6 +334,7 @@ class PlayerBluetoothTest : PlayerRig() {
             if (BtStage.asked.size == seen) continue
             seen = BtStage.asked.size
             go(300)
+            if (noisy) becomingNoisy()
             BtStage.disconnect()
             if (player.playing) Bench.android = DIED
             go(gap)
@@ -349,9 +350,9 @@ class PlayerBluetoothTest : PlayerRig() {
      * El corte que provoca un pedido no provoca otro, dure lo que dure y conteste Android lo que conteste. Reconectar de verdad y
      * «Aplicar ahora» lo piden otra vez.
      */
-    private fun asksOnce(mode: BtProfile.Mode, sounding: Boolean) {
-        for (answer in Answers.entries) for (gap in listOf(1_000L, 3_000, 5_000, 9_000, 15_000)) {
-            val case = "$mode, sonando=$sounding, $answer, corte de $gap ms"
+    private fun asksOnce(mode: BtProfile.Mode, sounding: Boolean, noisy: Boolean = false) {
+        for (answer in Answers.entries) for (gap in if (noisy) listOf(1_000L, 5_000, 15_000) else listOf(1_000L, 3_000, 5_000, 9_000, 15_000)) {
+            val case = "$mode, sonando=$sounding, aviso=$noisy, $answer, corte de $gap ms"
             BtStage.reset(); Bench.reset(); focusAnswer(true); prefs.edit().clear().commit()
             Bench.androidOpened = """{"sampleRate":96000,"format":"float"}"""
             if (answer == Answers.AAC) { BtStage.current = BtStage.Raw(BtCodecs.AAC, 0x1, 0x1); BtStage.stubborn = true }
@@ -360,21 +361,21 @@ class PlayerBluetoothTest : PlayerRig() {
             player = Player(context); onTheClock()
             if (sounding) player.setQueue(tracks) else player.applyBtNow(BtStage.KEY)
             val lasts = gap + 10_000
-            cutting(lasts, gap)
+            cutting(lasts, gap, noisy)
             assertEquals(case, 1, BtStage.asked.size)
             if (answer == Answers.AAC || answer == Answers.NOTHING && gap > 3_000) assertFalse("$case: no se afirma que quedó: $said", said!!.startsWith("Listo"))
             if (sounding) {   // seguir la canción tampoco lo pide otra vez
                 if (!player.isActive()) player.play()
-                cutting(lasts, gap)
+                cutting(lasts, gap, noisy)
                 assertTrue(case, Bench.sounding && player.isActive())
                 assertEquals("$case, al seguir", 1, BtStage.asked.size)
             }
             Bench.android = DIED; BtStage.disconnect(); tick(60_000); Bench.android = ""; BtStage.connect(BtStage.ADDRESS)
             if (mode == BtProfile.Mode.FOLLOW) { tick(2_000); player.play() }
-            cutting(lasts, gap)
+            cutting(lasts, gap, noisy)
             assertEquals("$case, al reconectar", 2, BtStage.asked.size)
             player.applyBtNow(BtStage.KEY)
-            cutting(lasts, gap)
+            cutting(lasts, gap, noisy)
             if (mode == BtProfile.Mode.FIXED || player.isActive()) assertEquals("$case, Aplicar ahora", 3, BtStage.asked.size)
             assertFalse(case, player.busy)
             closePlayer(); BtStage.disconnect(false)
@@ -384,6 +385,7 @@ class PlayerBluetoothTest : PlayerRig() {
     @Test fun aRequestThatCutsTheConnectionIsNotRepeated() = asksOnce(BtProfile.Mode.FIXED, false)
     @Test fun norWhilePlaying() = asksOnce(BtProfile.Mode.FIXED, true)
     @Test fun norFollowingTheSong() = asksOnce(BtProfile.Mode.FOLLOW, true)
+    @Test fun norWhenAndroidWarnsTheyLeave() = asksOnce(BtProfile.Mode.FIXED, true, noisy = true)
 
     /** Cortes tan largos que parecen otra conexión: deja de pedirlo solo, y lo dice. */
     @Test fun requestsThatKeepDisconnectingThemStopAndSaySo() {
