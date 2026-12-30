@@ -3551,10 +3551,11 @@ class Player(private val context: Context) {
         override fun onReceive(c: Context, i: Intent) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
-            if (usb.device?.deviceName == dev.deviceName) {
+            val held = usb.device?.deviceName == dev.deviceName
+            if (coming && (held && playingOutput == Output.EXCLUSIVE || bound == usbKey(dev)))   // sonaba ahí, o la elegida se pidió para ahí
+                loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
+            if (held) {
                 gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
-                if (coming && (playingOutput == Output.EXCLUSIVE || bound?.startsWith("usb:") == true))
-                    loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
                 scope.launch {
                     swapping {
                         val other = usb.device.let { it != null && it.deviceName != dev.deviceName }   // mientras tanto se abrió en otro
@@ -3646,6 +3647,9 @@ class Player(private val context: Context) {
     @androidx.annotation.VisibleForTesting
     internal fun cancelBackgroundWorkForTest() {
         scope.cancel()
+        // Los avisos del sistema son de todos: un reproductor ya cerrado no puede callar al de la prueba siguiente.
+        listOf(usbDetached, noisy).forEach { runCatching { context.unregisterReceiver(it) } }
+        am.unregisterAudioDeviceCallback(devices)
     }
 
     // ---------------------------------------------------------------- informe

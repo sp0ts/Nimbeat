@@ -410,6 +410,27 @@ class PlayerChosenTest : PlayerRig() {
         closePlayer()
     }
 
+    /** Se desconecta, se conecta otra vez, se pide música y se vuelve a desconectar, todo antes de que llegue la canción. */
+    @Test fun unpluggingTheDacTwiceWhileTheChosenArrives() {
+        chosen()
+        val heard = Bench.sounds.size
+        unplugDac(); idle()
+        plugDac("/dev/bus/usb/001/008")
+        player.play(); idle()
+        assertTrue(player.isActive())
+        unplugDac(); idle()
+        assertFalse(player.isActive())
+        plugDac("/dev/bus/usb/001/009")
+        arrives()
+        until("llegó") { !player.busy && player.index == 2 }
+        drained()
+        live(3000)
+        assertEquals("no suena sola", heard, Bench.sounds.size)
+        assertEquals(0, androidStarts)
+        player.play()
+        until("Reproducir sigue") { Bench.sounding && Bench.track == 2 && Bench.out == "usb" }
+    }
+
     /** Lo que suena en el DAC en exclusivo no tiene que ver con unos audífonos que se apagan. */
     @Test fun headphonesThatWereNotPlayingDoNotMatter() {
         chosen { onAndroid("Bluetooth")(); plugDac(); profile(VolumeMode.SOFTWARE, bar(-30.0)) }

@@ -14,7 +14,7 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Pasar a otra canción | `Player.kt` | `playIndex`, `startInTurn`, `startAt`, `next`, `previous`, `nextOf` | 967-975, 981-988, 1003-1034, 1056-1058, 1083-1086, 1037 |
 | Reproducir, pausar y saltar a un punto | `Player.kt` | `togglePause`, `play`, `pause`, `seek`, `isActive` | 1088, 1091-1106, 1166-1174, 1234-1258, 1216 |
 | Repetir y aleatorio | `Player.kt` | `cycleRepeat`, `toggleShuffle` | 1060-1064, 1066-1081 |
-| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1260-1276, 3631-3643 |
+| Detener y soltar todo | `Player.kt` | `stop`, `shutdown` | 1260-1276, 3632-3644 |
 | Retomar la última cola al abrir | `Player.kt` | `saveSession`, `restoreSession` | 752-759, 768-777 |
 | Dejar una canción en pausa con la salida cerrada | `Player.kt` | `parkAt`, `notStarted` | 1311-1320, 1808-1818 |
 | Pausa larga: cerrar la salida | `Player.kt` | `suspendOutput` | 1203-1210 |
@@ -66,7 +66,7 @@ Ruta base: `app/src/main/java/app/nimbeat/`. `Player.kt` es el archivo más larg
 | Otra app suena o entra una llamada | `Player.kt` | `requestFocus`, `onFocusChange` | 1418-1428, 1437-1470 |
 | Se pierde la salida: guardar el punto y, si sigue ahí, reabrirla una vez (D-343) | `Player.kt` | `outputLost`, `lose`, `sameOutput`, `openedOn` | 1336-1338, 1344-1371, 1392-1396, 1399-1408 |
 | → cuándo se intenta | `Comeback.kt` | `Comeback` | 8-22 |
-| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 3611-3615 |
+| Se desconectan los audífonos o el DAC | `Player.kt` | `registerListeners` | 3612-3616 |
 | → mientras llega la canción elegida | `Player.kt` | `coming`, `loseComing`, `quietIfGone` | 1374, 1380-1384, 1387-1389 |
 | Android niega el primer plano, o el servicio se cierra con música | `Player.kt` | `leftWithoutForeground` | 1149-1154 |
 | → volver a levantar el servicio | `NimbeatApp.kt` | `reviveService` | 124-142 |
