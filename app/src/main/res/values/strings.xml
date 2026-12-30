@@ -1532,6 +1532,7 @@
     <string name="pl_focus_denied">Android won\'t let it play right now (is there a call going on?).</string>
     <string name="pl_release_dac">Nimbeat used the DAC in exclusive mode: for Android to use it again, unplug and replug the cable.</string>
     <string name="pl_fixed_volume">Fixed volume: use the DAC\'s knob. To lower it from the phone, choose Volume · Software.</string>
+    <string name="pl_volume_refused">The DAC didn\'t accept the volume, so playback was paused to avoid full volume. Press Play to try again, or choose Volume · Software.</string>
     <string name="pl_digital_100">Digital at 100%: the signal passes untouched (bit-perfect)</string>
     <string name="pl_dsd_unconverted">unconverted DSD</string>
     <string name="pl_the_device">the device</string>

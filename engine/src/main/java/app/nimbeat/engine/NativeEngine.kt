@@ -38,7 +38,9 @@ class NativeEngine : AutoCloseable {
     fun setReplayGain(mode: Int, untaggedDb: Double, preventClip: Boolean) = nativeSetReplayGain(handle, mode, untaggedDb, preventClip)
     /** Volumen del DAC por USB: {"available", "minDb", "maxDb", "resDb", "currentDb"}. */
     fun usbVolume(): String = nativeUsbVolume(handle)
-    fun usbSetVolume(db: Double): Boolean = nativeUsbSetVolume(handle, db)
+    /** [connection]: la de [usbAttach]. Si ya hay otro DAC abierto, no se le manda nada. false: el DAC no aceptó la orden. */
+    fun usbSetVolume(db: Double, connection: Int): Boolean = nativeUsbSetVolume(handle, db, connection)
+    /** Informe del DAC, con "connection": el número de esta conexión. */
     fun usbAttach(fd: Int, rawDescriptors: ByteArray): String = nativeUsbAttach(handle, fd, rawDescriptors)
     fun usbDetach() = nativeUsbDetach(handle)
     fun usbStart(altOverride: Int = -1): String = nativeUsbStart(handle, altOverride)
@@ -87,7 +89,7 @@ class NativeEngine : AutoCloseable {
         @JvmStatic external fun nativeSetDsp(h: Long, config: DoubleArray)
         @JvmStatic external fun nativeSetReplayGain(h: Long, mode: Int, untaggedDb: Double, preventClip: Boolean)
         @JvmStatic external fun nativeUsbVolume(h: Long): String
-        @JvmStatic external fun nativeUsbSetVolume(h: Long, db: Double): Boolean
+        @JvmStatic external fun nativeUsbSetVolume(h: Long, db: Double, connection: Int): Boolean
         @JvmStatic external fun nativeUsbAttach(h: Long, fd: Int, desc: ByteArray): String
         @JvmStatic external fun nativeUsbDetach(h: Long)
         @JvmStatic external fun nativeUsbStart(h: Long, alt: Int): String

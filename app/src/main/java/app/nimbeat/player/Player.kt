@@ -52,6 +52,7 @@ import app.nimbeat.remote.Renderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -245,7 +246,9 @@ class Player(private val context: Context) {
     var btPlaying by mutableStateOf<BtCodecs.Config?>(null); private set
     var btNote by mutableStateOf<String?>(null); private set
     var playing by mutableStateOf(false); private set
-    var paused by mutableStateOf(false); private set
+    var paused: Boolean
+        get() = gate.paused
+        private set(v) { gate.paused = v }
     var busy by mutableStateOf(false); private set
     var dacName by mutableStateOf<String?>(null); private set
     var path by mutableStateOf<Path?>(null); private set
@@ -302,7 +305,18 @@ class Player(private val context: Context) {
     private val mixer = AndroidMixer(am)
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
     private var usbVolume: JSONObject? = null
-    private var volumeJob: Job? = null
+    private val gate = SoundGate(object : SoundGate.Out {
+        override fun silence(on: Boolean) { if (engineUsed) engine.setPaused(on) }
+        override fun gain(gain: Double) = engine.setVolume(gain)
+        override suspend fun order(connection: Int, db: Double) = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
+        override fun focus() = requestFocus()
+        override fun refused() {
+            if (stopping?.isActive == true) return   // ya se pidió Detener: no hay nada que avisar
+            silenceNotice = str(R.string.pl_volume_refused).also { fail(it) }
+            resumeOnFocus = false
+            setPausedState(true)
+        }
+    })
     private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
     private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
     private val formats = HashMap<Int, Source>()
@@ -335,7 +349,10 @@ class Player(private val context: Context) {
     private var starting = 0           // playIndex pedidos que todavía no empezaron
     private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
     private var longPause: Job? = null
-    private var resumeOnFocus = false   // se pausó por una pérdida pasajera del foco (llamada, navegador)
+    private var resumeOnFocus = false   // falta el foco por algo pasajero (llamada, navegador): al volver, sigue sola
+    private var silenceNotice: String? = null   // el aviso de por qué no suena (volumen rechazado o foco negado)
+    private var halted = false          // la última orden de la persona fue Pausa o Detener
+    private var stopping: Job? = null
     private var hasFocus = false
     private val wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nimbeat:salida").apply { setReferenceCounted(false) }
@@ -603,8 +620,8 @@ class Player(private val context: Context) {
 
     fun setQueue(tracks: List<Track>, start: Int = 0, mode: CopyMode = CopyMode.SETTINGS, order: List<Long> = emptyList()) {
         if (tracks.isEmpty()) { message = str(R.string.pl_no_audio); return }
-        scope.launch {
-            ops.withLock { stopLocked() }
+        startInTurn {
+            stopLocked()
             queue.clear()
             queue.addAll(tracks)
             queueMode = mode
@@ -614,7 +631,12 @@ class Player(private val context: Context) {
             suspended = false
             add("Cola", "${tracks.size} pistas" + (tracks.firstOrNull()?.folder?.let { " · $it" } ?: ""))
             pushRg()
-            playIndex(start)
+            var i = start
+            if (i in queue.indices && queue[i].blocked) {   // como en playIndex
+                message = str(R.string.pl_no_copy_skip, queue[i].name)
+                i = stepFrom(i)
+            }
+            if (i in queue.indices) startAt(i, 0.0)
         }
     }
 
@@ -852,35 +874,46 @@ class Player(private val context: Context) {
             message = str(R.string.pl_no_copy_skip, queue[i].name)
             return stepFrom(i).takeIf { it >= 0 && it != i }?.let { playIndex(it, 0.0) } ?: Unit
         }
-        starting++
         ended = false
-        scope.launch {
-            try { ops.withLock {
-                message = null
-                setPausedState(false)
-                // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
-                if (target != null) { remoteStart(i, at); return@withLock }
-                if (playing && at <= 0.0) {
-                    val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
-                    if (r != null && r.optBoolean("gapless")) {
-                        val src = parseSource(r)
-                        formats[i] = src
-                        jumpTarget = i
-                        index = i
-                        decoderAt = i
-                        source = src
-                        path = buildPath(src)
-                        nextQueuedFor = -1
-                        gaplessNext = null
-                        live = live?.copy(position = 0.0, duration = src.seconds)
-                        loadMeta(i)
-                        add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
-                        return@withLock
-                    }
-                }
-                fullStart(i, at)
-            } } finally { starting-- }
+        startInTurn { startAt(i, at) }
+    }
+
+    /**
+     * Un inicio que pide la persona. Desde ahora manda sobre una Pausa o un Detener anteriores, pero no sobre los que
+     * lleguen mientras [start] espera su turno: por eso [halted] se borra aquí y no después (D-288).
+     */
+    private fun startInTurn(start: suspend () -> Unit) {
+        halted = false
+        starting++
+        scope.launch { try { ops.withLock { start() } } finally { starting-- } }
+    }
+
+    /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
+    private suspend fun startAt(i: Int, at: Double) {
+        message = null
+        setPausedState(halted)   // esperó su turno: una Pausa o un Detener de mientras tanto mandan
+        // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
+        if (target != null) return remoteStart(i, at)
+        if (playing && at <= 0.0) {
+            val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
+            if (r != null && r.optBoolean("gapless")) {
+                val src = parseSource(r)
+                formats[i] = src
+                jumpTarget = i
+                index = i
+                decoderAt = i
+                source = src
+                path = buildPath(src)
+                nextQueuedFor = -1
+                gaplessNext = null
+                live = live?.copy(position = 0.0, duration = src.seconds)
+                loadMeta(i)
+                add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
+                letSound()   // si estaba en pausa
+                return
+            }
         }
+        fullStart(i, at)
     }
 
     /** La pista que suena después de [i] según Repetir, o -1. */
@@ -940,16 +973,48 @@ class Player(private val context: Context) {
     /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
     fun play() {
         if (target != null) return remotePlay()
+        halted = false
+        stopping?.takeIf { it.isActive }?.let { s ->   // un Detener que todavía espera al DAC: primero termina
+            scope.launch { s.join(); if (!halted) play() }
+            return
+        }
         when {
-            playing -> if (paused) { if (requestFocus()) setPausedState(false) }
-            busy || starting > 0 -> {}   // ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos)
+            playing -> if (paused) resume()
+            // Ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no.
+            busy || starting > 0 -> setPausedState(false)
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
     }
 
+    /** Sigue desde la pausa. Mientras espera el volumen ya se ve reproduciendo, y Pausa vuelve a pausar (D-288). */
+    private fun resume() {
+        clearSilenceNotice()
+        setPausedState(false)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { letSound() }
+    }
+
+    /** Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. */
+    private suspend fun letSound() {
+        if (paused || !gate.held) return
+        gate.agree()
+        if (paused || !gate.held || !playing || target != null) return
+        if (gate.release()) {
+            resumeOnFocus = false
+            clearSilenceNotice()
+        }
+        setPausedState(paused)
+    }
+
+    private fun clearSilenceNotice() {
+        if (message != null && message == silenceNotice) message = null
+        silenceNotice = null
+    }
+
     fun pause() {
         if (target != null) return remotePause()
+        halted = true
+        resumeOnFocus = false
         if (playing && !paused) setPausedState(true)
         saveSession()
     }
@@ -965,10 +1030,9 @@ class Player(private val context: Context) {
     fun changeResumeAfterInterruption(v: Boolean) { resumeAfterInterruption = v; prefs.edit().putBoolean("resumeAfterInterruption", v).apply() }
     fun changePauseOnDisconnect(v: Boolean) { pauseOnDisconnect = v; prefs.edit().putBoolean("pauseOnDisconnect", v).apply() }
 
+    /** Pausar calla la salida; quitar la pausa no la suelta: eso solo lo hace [letSound] (D-288). */
     private fun setPausedState(p: Boolean) {
-        paused = p
-        if (engineUsed) engine.setPaused(p)   // el motor recién cargado empieza sin pausa
-        if (p) resumeOnFocus = false
+        gate.pause(p)
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
         val wait = longPauseMinutes * 60_000L
@@ -1017,6 +1081,7 @@ class Player(private val context: Context) {
         }
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         onSeekForTest?.let { it(seconds); return }
+        if (stopping?.isActive == true || !playing && !busy && starting == 0) halted = false   // detenida: moverla la vuelve a empezar
         scope.launch {
             ops.withLock {
                 if (playing && engine.seek(i, seconds)) {
@@ -1030,7 +1095,12 @@ class Player(private val context: Context) {
     }
 
     fun stop() {
-        scope.launch {
+        if (target == null) {   // calla en el acto: la operación en curso puede estar esperando al DAC
+            halted = true
+            resumeOnFocus = false
+            setPausedState(true)
+        }
+        stopping = scope.launch {
             ops.withLock {
                 if (target != null) { remoteHalt(stop = true); return@withLock }
                 stopLocked()
@@ -1049,6 +1119,7 @@ class Player(private val context: Context) {
         playingOutput = null
         directNow = false
         volumeControl = VolumeControl.NONE
+        gate.forget()
         setPausedState(false)
         if (wakeLock.isHeld) wakeLock.release()
     }
@@ -1065,14 +1136,14 @@ class Player(private val context: Context) {
         if (hasFocus) return true
         hasFocus = am.requestAudioFocus(focusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (!hasFocus) {
-            message = str(R.string.pl_focus_denied)
+            silenceNotice = str(R.string.pl_focus_denied).also { message = it }
+            resumeOnFocus = resumeAfterInterruption   // si es una llamada, al colgar vuelve el foco
             add("Foco de audio", "Denegado")
         }
         return hasFocus
     }
 
     private fun abandonFocus() {
-        if (!hasFocus) return
         am.abandonAudioFocusRequest(focusRequest)
         hasFocus = false
         resumeOnFocus = false
@@ -1086,14 +1157,18 @@ class Player(private val context: Context) {
                 else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
                 resumeOnFocus = false
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (playing && !paused && target == null) {
-                pause()
-                resumeOnFocus = resumeAfterInterruption   // después de pause(), que lo borra
-                add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasFocus = false   // reproducir a mano durante la interrupción lo vuelve a pedir
+                if (playing && !paused && target == null) {
+                    setPausedState(true)
+                    saveSession()
+                    resumeOnFocus = resumeAfterInterruption
+                    add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
-                if (resumeOnFocus && playing && paused) { setPausedState(false); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
                 resumeOnFocus = false
             }
         }
@@ -1103,10 +1178,10 @@ class Player(private val context: Context) {
 
     fun selectOutput(o: Output) {
         if (o == output) return
-        val wasPlaying = playing && target == null
-        val at = live?.position ?: 0.0
         scope.launch {
             ops.withLock {
+                val wasPlaying = playing && target == null   // en su turno: mientras esperaba se pudo detener
+                val at = live?.position ?: 0.0
                 stopLocked()
                 // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
                 val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
@@ -1168,11 +1243,10 @@ class Player(private val context: Context) {
         volumeMode = m
         saveProfile()
         add("Volumen en exclusivo", m.label)
-        if (reopen) {
-            val at = live?.position ?: 0.0
-            scope.launch { ops.withLock { stopLocked(); fullStart(index, at) } }
-        } else if (playingOutput == Output.EXCLUSIVE) {
+        if (reopen) reopenHere("Volumen en exclusivo")
+        else if (playingOutput == Output.EXCLUSIVE) {
             setupVolume(lastWire)
+            pushVolume()
             source?.let { path = buildPath(it) }
         }
     }
@@ -1246,7 +1320,7 @@ class Player(private val context: Context) {
         VolumeControl.REMOTE -> str(R.string.pl_vol_remote, target?.name ?: str(R.string.pl_the_device), Math.round(remoteVolume * 100))
     }
 
-    /** Decide qué controla el volumen para la salida que acaba de abrirse y lo aplica. */
+    /** Decide qué controla el volumen para la salida que acaba de abrirse. */
     private fun setupVolume(w: JSONObject?) {
         val out = playingOutput
         if (out == Output.EXCLUSIVE) {
@@ -1265,25 +1339,26 @@ class Player(private val context: Context) {
         } else {
             volumeControl = VolumeControl.NONE
         }
-        pushVolume()
+    }
+
+    /** Aplica el volumen a la salida abierta. En el DAC, espera a que lo acepte. */
+    private suspend fun applyVolume() {
+        when (volumeControl) {
+            VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume))
+            VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume))
+            VolumeControl.NONE, VolumeControl.REMOTE -> {}   // no hay salida abierta aquí: al abrirse se aplica
+            VolumeControl.FIXED, VolumeControl.ANDROID -> gate.digital(1.0)
+        }
     }
 
     private fun pushVolume() {
-        when (volumeControl) {
-            VolumeControl.SOFTWARE -> engine.setVolume(gainOf(exclusiveVolume))
-            VolumeControl.HARDWARE -> {
-                engine.setVolume(1.0)
-                val db = if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume)
-                volumeJob?.cancel()
-                volumeJob = scope.launch(Dispatchers.IO) { engine.usbSetVolume(db) }
-            }
-            else -> engine.setVolume(1.0)
-        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { applyVolume() }   // en el acto; solo espera al DAC
     }
 
     private fun releaseDac(why: String) {
         if (dacName == null) return
         engine.stop()
+        gate.connected(0)
         engine.usbDetach()
         val r = usb.releaseToSystem(engine::usbReconnectKernel)
         add("DAC liberado ($why)", r)
@@ -1298,6 +1373,7 @@ class Player(private val context: Context) {
             // Si el DAC se reconectó (o se reinició) sin que llegara el aviso de Android, la conexión vieja ya no sirve.
             val name = usb.device?.deviceName
             if (usb.findAudioDevices().any { it.deviceName == name }) return null
+            gate.connected(0)
             engine.usbDetach()
             usb.close()
             dacName = null
@@ -1309,6 +1385,7 @@ class Player(private val context: Context) {
         engine.usbDetach()
         val opened = usb.open(dev) ?: return str(R.string.pl_dac_open_denied)
         var report = JSONObject(engine.usbAttach(opened.first, opened.second))
+        gate.connected(report.optInt("connection"))
         val saved = prefs.getInt(clockKey(report), -1)
         if (saved >= 0) {
             report = JSONObject(engine.usbSetClock(saved))
@@ -1352,7 +1429,7 @@ class Player(private val context: Context) {
             loadMeta(i)
             add("Pista ${i + 1}: ${queue[i].name}", info.toString(2))
             if (at > 0) engine.seek(i, at)
-            startOutput(src)
+            startOutput(src, at)
         } finally {
             busy = false
             if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
@@ -1360,8 +1437,10 @@ class Player(private val context: Context) {
     }
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
-    private suspend fun startOutput(src: Source): Boolean {
+    private suspend fun startOutput(src: Source, at: Double = 0.0): Boolean {
+        live = Live(at, src.seconds, 0, 0, "")   // mientras espera al DAC no queda la posición de la anterior
         engineUsed = true
+        gate.arm()   // la salida arranca callada: la suelta began()
         engine.setDsp(dsp.engineConfig())
         engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
         clips = 0
@@ -1399,8 +1478,7 @@ class Player(private val context: Context) {
             lastWire = w; lastUsb = null; lastAaudio = r; lastMix = null
             conversion = w.optString("conversion")
             directNow = true
-            began(Output.SYSTEM)
-            setupVolume(w)
+            began(Output.SYSTEM, w)
             path = buildPath(src)
             volumeNote()
             return true
@@ -1573,8 +1651,7 @@ class Player(private val context: Context) {
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
         conversion = w.optString("conversion")
-        began(Output.EXCLUSIVE)
-        setupVolume(w)
+        began(Output.EXCLUSIVE, w)
         path = buildPath(src)
         return true
     }
@@ -1619,8 +1696,7 @@ class Player(private val context: Context) {
         }
         add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
         lastWire = w; lastUsb = null; lastAaudio = r; lastMix = outcome; directNow = false
-        began(if (shared) Output.SHARED else Output.SYSTEM)
-        setupVolume(w)
+        began(if (shared) Output.SHARED else Output.SYSTEM, w)
         path = buildPath(src)
         volumeNote()
         return true
@@ -1632,15 +1708,20 @@ class Player(private val context: Context) {
         return w
     }
 
+    /** La salida ya está abierta y callada: se aplica el volumen, se pide el foco y recién ahí se suelta la música (D-288). */
     @android.annotation.SuppressLint("WakelockTimeout")
-    private fun began(o: Output) {
+    private suspend fun began(o: Output, w: JSONObject) {
         playingOutput = o
         playing = true
+        // Pausa o Detener llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
+        if (halted) setPausedState(true)
         // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
         // apagada el sistema se suspende y el DAC deja de recibir audio.
         wakeLock.acquire()
-        if (!paused && !requestFocus()) paused = true
-        setPausedState(paused)
+        setupVolume(w)
+        applyVolume()
+        letSound()
+        if (paused) setPausedState(true)   // abierta en pausa: cuenta la pausa larga
         outputStartedAt = System.currentTimeMillis()
         stallWarned = false
         poll?.cancel()
@@ -1666,6 +1747,7 @@ class Player(private val context: Context) {
     // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
     private suspend fun onOutputEnded(hasNext: Boolean) {
         ops.withLock {
+            if (!playing) return@withLock   // se detuvo mientras esperaba su turno
             poll?.cancel()
             poll = null
             playing = false
@@ -1675,6 +1757,7 @@ class Player(private val context: Context) {
                 engine.stop()
                 playingOutput = null
                 ended = true
+                gate.forget()
                 setPausedState(false)
                 if (wakeLock.isHeld) wakeLock.release()
                 abandonFocus()
@@ -2450,6 +2533,7 @@ class Player(private val context: Context) {
         renderer?.let { r -> runCatching { r.release() } }
         renderer = null
         target = null
+        halted = false   // cuenta la pausa del equipo, no una de antes en el teléfono
         remoteInfo = null
         remoteNow = null
         remoteNext = null
@@ -2668,6 +2752,7 @@ class Player(private val context: Context) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             if (usb.device?.deviceName == dev.deviceName) {
+                gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
                 if (playing && playingOutput == Output.EXCLUSIVE) fail(str(R.string.pl_dac_disconnected))
                 scope.launch {
                     ops.withLock {
@@ -2742,7 +2827,7 @@ class Player(private val context: Context) {
                 suspended = false
                 abandonFocus()
                 mixer.clear()
-                if (dacName != null) releaseDac("app cerrada") else { engine.usbDetach(); usb.close() }
+                if (dacName != null) releaseDac("app cerrada") else { gate.connected(0); engine.usbDetach(); usb.close() }
                 if (target != null) remoteDisconnect()
                 server.stop()
             }
