@@ -1400,8 +1400,8 @@ class Player(private val context: Context) {
     /** La canción elegida todavía se abre o espera su turno: lo que suene es de la anterior. */
     private val onItsWay get() = starting > 0 || busy && !playing
 
-    /** La salida para la que se pidió. */
-    private val boundComing get() = if (starting > 0) boundNext.takeIf { it != SPEAKER } else bound
+    /** Las salidas para las que se pidió: la de la que se abre y la de la última que espera. Sin contar el altavoz, que no se va. */
+    private val boundComing get() = listOfNotNull(bound, boundNext.takeIf { starting > 0 && it != SPEAKER })
 
     /** Está en camino y va a sonar al llegar. */
     private val coming get() = isActive() && target == null && onItsWay
@@ -3630,7 +3630,7 @@ class Player(private val context: Context) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
             val held = usb.device?.deviceName == dev.deviceName
-            if (coming && (held && playingOutput == Output.EXCLUSIVE || boundComing == usbKey(dev)))   // sonaba ahí, o la elegida se pidió para ahí
+            if (coming && (held && playingOutput == Output.EXCLUSIVE || usbKey(dev) in boundComing))   // sonaba ahí, o la elegida se pidió para ahí
                 loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
             if (held) {
                 gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
@@ -3658,7 +3658,7 @@ class Player(private val context: Context) {
                 // Con el ajuste apagado, si sonara la salida se cerraría sola y quedaría en pausa igual: aquí nadie la sigue. No cuenta
                 // si lo que suena, o la salida para la que se pidió, no es una de esas.
                 if (if (playingOutput != null) playingOutput != Output.EXCLUSIVE && (pauseOnDisconnect || soundKey != SPEAKER)
-                    else boundComing?.startsWith("usb:") == false)
+                    else boundComing.any { !it.startsWith("usb:") })
                     loseComing("se desconectaron los audífonos o el Bluetooth", str(R.string.pl_android_out_gone))
             } else if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
                 pause { "se desconectaron los audífonos o el Bluetooth" }

@@ -566,6 +566,23 @@ class PlayerChosenTest : PlayerRig() {
         until("Reproducir sigue") { Bench.sounding && Bench.track == 2 && Bench.out == "usb" }
     }
 
+    /** Lo mismo, eligiendo otra en vez de Reproducir: la app todavía no se enteró de que el DAC volvió, pero la que se abre es para él. */
+    @Test fun unpluggingTheDacTwiceWithTwoSongsWaiting() {
+        chosen()
+        val heard = Bench.sounds.size
+        unplugDac(); idle()
+        plugDac("/dev/bus/usb/001/008")
+        player.playIndex(3, 30.0); idle()
+        assertTrue(player.isActive())
+        unplugDac(); idle()
+        assertFalse(player.isActive())
+        arrives()
+        until("llegó") { !player.busy && player.index == 3 }
+        drained(); live(3000)
+        assertEquals("ni en el parlante", heard, Bench.sounds.size)
+        assertFalse(player.isActive())
+    }
+
     // ------------------------------------------------------------ Detener y Reproducir enseguida, con un motor lento
 
     /** Detener y Reproducir mientras el motor todavía se detiene: la canción espera su turno, y se pidió para la salida de ahora. */
