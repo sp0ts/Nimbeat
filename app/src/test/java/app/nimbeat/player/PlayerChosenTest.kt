@@ -1,5 +1,6 @@
 package app.nimbeat.player
 
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -13,6 +14,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -206,6 +210,80 @@ class PlayerChosenTest : PlayerRig() {
         assertEquals(text(R.string.pl_no_background), player.message)
         arrives()
         assertWaits("sin primer plano")
+    }
+
+    /** La elegida no se pudo traer: la salida de la anterior se cierra, y el punto y lo que se ve son de la elegida. */
+    @Test fun aSongThatCannotBeFetchedClosesTheOutput() {
+        cloud()
+        fault = { if (it == 2) IOException("sin red") else null }
+        player.playIndex(2, 30.0)
+        until("en pausa ahí") { player.suspended && !player.busy }
+        val notice = player.message
+        drained()
+        assertEquals("la salida se cerró", null, Bench.out)
+        assertTrue(player.index == 2 && !player.isActive() && notice != null)
+        assertEquals(30.0, player.positionSeconds(), 1e-6)
+        assertEquals(notice, player.message)
+        assertEquals(2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+        fault = { null }
+        player.play()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
+        assertEquals("seek 30.0", Bench.calls.last { it.startsWith("seek") })
+    }
+
+    /** Cerrarla puede tardar (el motor lee sin red): la pantalla ya está en pausa, y lo que se pida después espera su turno. */
+    @Test fun closingThatOutputDoesNotHoldTheScreen() {
+        cloud()
+        fault = { if (it == 2) IOException("sin red") else null }
+        val slow = CountDownLatch(1).also { Bench.stopping = it }
+        player.playIndex(2, 30.0)
+        until("en pausa ahí") { player.suspended && !player.busy }
+        assertEquals(text(R.string.pl_cant_open_x, "Nube 2", text(R.string.pl_cloud_failed)), player.message)
+        assertFalse(Bench.sounding || player.isActive())
+        fault = { null }
+        player.play()
+        settle()
+        assertTrue(player.isActive() && !Bench.sounding)
+        slow.countDown()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
+    }
+
+    /** Lo mismo al terminar la canción y no poder abrir ninguna de las que siguen. */
+    @Test fun nothingLeftToOpenClosesTheOutput() {
+        cloud()
+        fault = { if (it >= 1) IOException("sin red") else null }
+        Bench.gapless = false
+        player.removeFromQueue(player.queue[3])
+        player.playIndex(0, 1.0)
+        until("falló la siguiente") { fetched.count { it == 1 } > 1 && !player.busy && Bench.sounding }
+        Bench.finishTrack()
+        until("en pausa") { player.suspended && !player.busy }
+        drained()
+        assertEquals(null, Bench.out)
+        assertTrue(player.message!!.isNotEmpty())
+    }
+
+    /** Elegir otra salida en pausa: no queda el foco de audio, y el punto se guarda. */
+    @Test fun choosingAnotherOutputInPauseLetsGoOfTheFocus() {
+        cloud()
+        Bench.position = 50.0
+        until("en 50 s") { player.positionSeconds() == 50.0 }
+        player.pause()
+        settle()
+        assertTrue(Bench.focus)
+        Bench.position = 62.0   // el punto cambió desde la última vez que se guardó
+        until("en 62 s") { player.positionSeconds() == 62.0 }
+        shadowOf(am).setOutputDevices(listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).map { AudioDeviceInfoBuilder.newBuilder().setType(it).build() })
+        ReflectionHelpers.callInstanceMethod<Unit>(player, "refreshLocal", ReflectionHelpers.ClassParameter.from(android.hardware.usb.UsbDevice::class.java, Bench.dac))
+        player.selectLocal(Player.SPEAKER)
+        until("en el altavoz") { player.localKey == Player.SPEAKER && player.suspended && !player.busy }
+        drained()
+        assertFalse("sin foco", Bench.focus)
+        assertEquals(0 to 62.0, player.savedSession()!!.let { it.second to it.third })
+        assertFalse(player.isActive())
+        player.play()
+        until("sigue ahí") { Bench.sounding && Bench.out == "android" }
+        assertEquals("seek 62.0", Bench.calls.last { it.startsWith("seek") })
     }
 
     /** Pausa, Reproducir, Siguiente, Detener y tocar una canción, en cualquier orden, con la nube lenta. Manda la última. */

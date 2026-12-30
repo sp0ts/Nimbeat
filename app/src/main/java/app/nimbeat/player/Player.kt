@@ -640,7 +640,7 @@ class Player(private val context: Context) {
                 bind(key)
                 warning = null
                 add("Salida", nameOf(o))
-                if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
+                if (had) { if (wasPlaying) fullStart(i, at) else parkAt(i, at) }
             }
         }
     }
@@ -1781,6 +1781,10 @@ class Player(private val context: Context) {
         if (openSong(i, at) != Opening.STARTED) notStarted(i, at)
     }
 
+    /**
+     * La salida puede ser todavía la de la canción anterior: se cierra después, en su turno, porque puede tardar y lo que se ve ya es
+     * una canción en pausa. Si antes empezó otra, no hay nada que cerrar.
+     */
     private fun notStarted(i: Int, at: Double) {
         halts.note("Quedó en pausa: " + (notOpened?.let { "la canción no se abrió (${it.why})" } ?: "no se abrió la salida${message?.let { " ($it)" }.orEmpty()}"))
         closed()
@@ -1790,6 +1794,7 @@ class Player(private val context: Context) {
         live = null
         source = formats[i]
         parkAt(i, at)
+        scope.launch { ops.withLock { if (!playing) quiet() } }
     }
 
     /** Lo de [fullStart], sin decidir qué pasa si no se puede: el aviso ya está puesto. Con [ops] tomado. */
