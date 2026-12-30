@@ -184,6 +184,65 @@ class PlayerOrdersTest : PlayerRig() {
         assertFalse(player.paused)
     }
 
+    /** El equipo suena y la canción elegida todavía se prepara. */
+    private fun preparing(from: Boolean): CountDownLatch {
+        val link = connecting()
+        val slow = CountDownLatch(1)
+        if (from) {   // la primera que se le manda, todavía sin sonar nada ahí
+            player.openRemote = { slow.await(30, java.util.concurrent.TimeUnit.SECONDS); android.os.ParcelFileDescriptor.open(java.io.File(tracks[0].uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY) }
+            replaceWithCloud(0)
+            link.complete(Unit)
+            until("conectado") { player.target != null && player.busy }
+        } else {
+            link.complete(Unit)
+            until("en el equipo") { player.target != null && player.playing && !player.busy }
+            player.openRemote = { slow.await(30, java.util.concurrent.TimeUnit.SECONDS); android.os.ParcelFileDescriptor.open(java.io.File(tracks[0].uri.path!!), android.os.ParcelFileDescriptor.MODE_READ_ONLY) }
+            replaceWithCloud(2)
+            player.playIndex(2)
+        }
+        settle()
+        assertTrue("preparándola", player.busy && player.isActive())
+        return slow
+    }
+    private fun replaceWithCloud(i: Int) { player.queue[i] = Player.Track(android.net.Uri.parse("nube://1/$i"), "Nube $i.flac", "") }
+
+    @Test fun pauseWhileTheSongIsPreparedForTheDeviceCounts() = listOf(true, false).forEach { first ->
+        val slow = preparing(first)
+        val song = if (first) 0 else 2
+        val at = if (first) 40.0 else 0.0
+        player.pause()
+        settle()
+        assertTrue("se ve en pausa", player.paused && !player.isActive())
+        if (!first) assertEquals("la que sonaba calla", "pause", room.did.last())
+        val before = room.did.toList()
+        slow.countDown()
+        until("lista") { !player.busy }
+        live(1500)
+        drained()
+        assertEquals("no se le manda", before, room.did.toList())
+        assertTrue(player.suspended && !player.isActive() && player.index == song)
+        assertEquals(at, player.positionSeconds(), 1e-6)
+        player.play()
+        until("en el equipo") { player.playing && !player.busy }
+        assertEquals("load $at", room.did.last())
+        assertFalse(player.paused)
+        closePlayer()
+    }
+
+    @Test fun pauseAndPlayWhileTheSongIsPreparedPlaysTheChosen() {
+        val slow = preparing(false)
+        player.pause()
+        settle()
+        player.play()
+        settle()
+        assertTrue(player.isActive())
+        assertFalse("la anterior no vuelve", "play" in room.did)
+        slow.countDown()
+        until("la elegida") { player.index == 2 && player.playing && !player.busy }
+        assertEquals("load 0.0", room.did.last())
+        assertFalse(player.paused)
+    }
+
     @Test fun aDeviceThatFailsKeepsThePoint() {
         val link = connecting()
         player.remotes.connectForTest = null

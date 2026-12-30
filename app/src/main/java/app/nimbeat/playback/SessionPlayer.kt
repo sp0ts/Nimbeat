@@ -32,14 +32,14 @@ class SessionPlayer(private val p: Player, private val by: Player.By = Player.By
     /** Lo que cambia la sesión. La posición no está: se lee al momento con [Player.positionSeconds]. */
     private data class Shape(
         val queue: List<Player.Track>, val index: Int, val playing: Boolean, val paused: Boolean, val busy: Boolean,
-        val suspended: Boolean, val ended: Boolean, val volume: Player.VolumeControl, val steps: Int,
+        val suspended: Boolean, val active: Boolean, val ended: Boolean, val volume: Player.VolumeControl, val steps: Int,
         val meta: Map<*, Player.TrackMeta>, val duration: Double?,
     )
 
     init {
         scope.launch {
             snapshotFlow {
-                Shape(p.queue.toList(), p.index, p.playing, p.paused, p.busy, p.suspended, p.ended, p.volumeControl,
+                Shape(p.queue.toList(), p.index, p.playing, p.paused, p.busy, p.suspended, p.isActive(), p.ended, p.volumeControl,
                     p.volumeSteps(), p.meta.toMap(), p.live?.duration)
             }.collect { invalidateState() }
         }
@@ -83,7 +83,7 @@ class SessionPlayer(private val p: Player, private val by: Player.By = Player.By
             else -> STATE_IDLE   // detenido: la notificación queda, se puede descartar, y el primer plano se suelta al rato (D-299)
         }
         b.setPlaybackState(state)
-        b.setPlayWhenReady((p.busy || p.playing) && !p.paused, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        b.setPlayWhenReady((p.busy || p.playing) && p.isActive(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         return b.build()
     }
 

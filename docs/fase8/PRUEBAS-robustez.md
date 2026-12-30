@@ -127,6 +127,14 @@ En el V50 y el G7 no se pide ningún permiso: entra directo al paso 3.
 2. Si la primera alcanzó a bajar entera, termina y queda en pausa en la segunda, con un aviso. Si no, se corta y lo dice, como hasta ahora.
 3. Quita el modo avión, espera a que haya internet y toca Reproducir: suena la canción donde quedó.
 
+### Pausa mientras se abre una canción
+
+Con una canción sonando, toca otra de la nube que **no** esté descargada, si puedes con internet lento.
+
+1. Mientras dice que se está abriendo, toca **Pausa** en Reproduciendo: la música calla en el acto, y la canción nueva queda en pausa cuando llega.
+2. Toca Reproducir: suena la nueva, no la de antes.
+3. Repítelo desde el minirreproductor y desde la notificación. Los tres botones muestran lo mismo.
+
 ### Mucho rato en pausa
 
 1. Con música sonando, pausa desde la notificación y deja el teléfono quieto más de 15 minutos, con la pantalla apagada.

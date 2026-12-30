@@ -541,11 +541,11 @@ internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onShuffleAll:
     // El punto ámbar del chip es más claro que el texto de aviso (`och()` del prototipo).
     val dot = when (level?.tone) { Player.Tone.WARN -> Color(0xFFC27A1E); null -> Nb.muted; else -> toneColor(level.tone) }
     val outputDescription = stringResource(R.string.sound_chip, outputName) + (level?.let { ", ${it.label}" } ?: "")
-    val playingNow = player.playing && !player.paused
+    val playingNow = player.isActive()
     AmbientMiniPlayer(
         artPath = t.artPath, title = m?.title ?: t.name, artist = m?.artist ?: t.folder, progress = progress,
         outputIcon = outputIcon, outputName = shortOutputName(outputName), qualityColor = dot, playing = playingNow,
-        onTogglePlay = { if (!player.busy) player.togglePause() }, onClick = onOpen, onOutputClick = onPicker,
+        onTogglePlay = { player.togglePause() }, onClick = onOpen, onOutputClick = onPicker,
         outputDescription = outputDescription, modifier = modifier.widthIn(max = 560.dp).testTag("miniplayer"),
     )
 }

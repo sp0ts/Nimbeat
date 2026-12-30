@@ -86,7 +86,7 @@ class NimbeatApp : Application() {
         player   // antes de mirarlo: crearlo dentro de snapshotFlow cierra la app (pasa si Android la abre sin pantalla)
         snapshotFlow {
             val t = player.current
-            listOf(t?.uri, t?.let { player.meta[it.uri]?.title }, t?.let { player.meta[it.uri]?.art != null }, player.playing && !player.paused)
+            listOf(t?.uri, t?.let { player.meta[it.uri]?.title }, t?.let { player.meta[it.uri]?.art != null }, player.isActive())
         }.distinctUntilChanged().collectLatest {
             delay(150)
             withContext(Dispatchers.Default) { runCatching { Widgets.update(this@NimbeatApp, player) } }

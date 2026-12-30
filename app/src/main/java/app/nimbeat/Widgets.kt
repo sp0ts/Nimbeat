@@ -93,7 +93,7 @@ object Widgets {
         }
         return State(
             m?.title?.ifBlank { null } ?: t.name.substringBeforeLast('.'), m?.artist.orEmpty(), m?.album.orEmpty(), quality,
-            player.playing && !player.paused, artBitmap, false,
+            player.isActive(), artBitmap, false,
         )
     }
 

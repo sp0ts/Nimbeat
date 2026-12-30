@@ -1,0 +1,241 @@
+package app.nimbeat.player
+
+import android.media.AudioManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import app.nimbeat.R
+import app.nimbeat.library.Playable
+import app.nimbeat.playback.SessionPlayer
+import app.nimbeat.player.Player.VolumeMode
+import app.nimbeat.player.PlayerStartTest.Bench
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** D-344: mientras la canción elegida llega de la nube, la anterior sigue sonando. Lo que la calle vale para las dos. */
+class PlayerChosenTest : PlayerRig() {
+    private val files = songs(4).map { it.uri }
+    @Volatile private var hold: CountDownLatch? = null
+    @Volatile private var fault: (Int) -> Exception? = { null }
+    private val fetched = java.util.Collections.synchronizedList(mutableListOf<Int>())
+
+    @After fun letGo() { hold?.countDown() }
+
+    /** Suena la primera de cuatro canciones de la nube. */
+    private fun cloud() {
+        hold?.countDown(); hold = null; fault = { null }; fetched.clear()
+        Bench.reset(); focusAnswer(true)
+        plugDac()
+        profile(VolumeMode.SOFTWARE, bar(-30.0))
+        player = Player(context)
+        player.openRemote = { u ->
+            val i = u.lastPathSegment!!.toInt()
+            fetched += i
+            if (i == 2) hold?.await(60, TimeUnit.SECONDS)
+            fault(i)?.let { throw it }
+            ParcelFileDescriptor.open(File(files[i].path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        player.setQueue((0..3).map { Player.Track(Uri.parse("nube://1/$it"), "Nube $it", "", info = Playable(it + 1L, "nube://1/$it", "Nube $it", "", "", null, 200_000, "")) })
+        until("música") { Bench.sounding && !player.busy }
+        until("la siguiente") { Bench.next == 1 }
+    }
+    /** Se elige la 2 desde los 30 s, y tarda: suena todavía la 0. */
+    private fun chosen() {
+        cloud()
+        hold = CountDownLatch(1)
+        player.playIndex(2, 30.0)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        settle()
+        assertTrue("suena la anterior mientras llega", Bench.sounding && player.busy && !player.playing)
+        assertTrue(player.isActive())
+    }
+    private fun arrives() { hold!!.countDown(); hold = null }
+
+    private fun assertWaits(why: String) {
+        until("$why: abierta") { player.index == 2 && player.playing && !player.busy }
+        live(1000)
+        assertTrue("$why: en pausa", player.paused && !Bench.sounding && !player.isActive())
+        assertEquals("$why: guardada", 2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+        assertEquals("$why: en su punto", listOf("seek 30.0"), Bench.calls.filter { it.startsWith("seek") })
+    }
+
+    @Test fun pauseSilencesTheOldAndTheChosenWaits() {
+        chosen()
+        val session = SessionPlayer(player)
+        idle()
+        assertTrue(session.playWhenReady)
+        val from = Bench.sounds.size
+        player.pause()
+        assertFalse("en el acto", Bench.sounding)
+        assertTrue(player.paused && !player.isActive())
+        idle()
+        assertFalse("la notificación también", session.playWhenReady)
+        // Si Android cierra la app ahora, se retoma la elegida, no la otra en el punto de esta.
+        assertEquals(2 to 30.0, player.savedSession()!!.let { it.second to it.third })
+        live(3000)
+        assertFalse(Bench.sounding)
+        arrives()
+        assertWaits("pausa")
+        assertEquals("ni un instante", from, Bench.sounds.size)
+        assertFalse(session.playWhenReady)
+        player.play()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
+        assertTrue(session.playWhenReady)
+    }
+
+    @Test fun playBeforeItArrivesGoesOnWithTheChosen() {
+        chosen()
+        val from = Bench.sounds.size
+        player.togglePause()
+        settle()
+        assertFalse(Bench.sounding)
+        player.togglePause()
+        settle()
+        assertTrue(player.isActive() && !player.paused)
+        assertFalse("la anterior no vuelve", Bench.sounding)
+        arrives()
+        until("la elegida") { Bench.sounding && player.index == 2 && !player.busy }
+        assertEquals(from + 1, Bench.sounds.size)
+        assertEquals(2, Bench.track)
+    }
+
+    /** La primera vez intenta sin cerrar la salida, no puede, y la vuelve a pedir: en las dos esperas Pausa vale. */
+    @Test fun pauseCountsInBothTries() = listOf(false, true).forEach { second ->
+        cloud()
+        hold = CountDownLatch(1)
+        fault = { if (it == 2) IOException("sin red") else null }
+        player.playIndex(2)
+        until("pidiéndola") { fetched.count { it == 2 } == 1 }
+        settle()
+        if (second) {
+            val again = CountDownLatch(1)
+            hold!!.countDown(); hold = again
+            until("otra vez") { fetched.count { it == 2 } == 2 }
+            settle()
+        }
+        assertTrue(Bench.sounding)
+        player.pause()
+        assertFalse(Bench.sounding)
+        arrives()
+        until("en pausa ahí") { player.suspended && !player.busy }
+        drained()
+        assertTrue(player.index == 2 && !player.isActive() && !Bench.sounding)
+        fault = { null }
+        player.play()
+        until("la elegida") { Bench.sounding && Bench.track == 2 }
+        closePlayer()
+    }
+
+    @Test fun otherAppSilencesItToo() {
+        chosen()
+        focusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertFalse(Bench.sounding)
+        arrives()
+        assertWaits("otra app")
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        live(1000)
+        assertFalse("no vuelve sola", Bench.sounding)
+        closePlayer()
+        // Con el ajuste de seguir, sigue.
+        chosen()
+        player.changePauseOnOtherApp(false)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS)
+        assertTrue(Bench.sounding)
+        arrives()
+        until("la elegida") { Bench.sounding && player.index == 2 }
+    }
+
+    @Test fun aCallSilencesItAndItGoesOnAfterwards() = listOf("cuelga antes de que llegue", "cuelga después", "sin seguir sola", "Pausa durante la llamada").forEach { how ->
+        chosen()
+        player.changeResumeAfterInterruption(how != "sin seguir sola")
+        val from = Bench.sounds.size
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse(how, Bench.sounding)
+        assertTrue(how, player.paused && !player.isActive())
+        settle()
+        if (how == "cuelga antes de que llegue") {
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+            settle()
+            assertTrue(how, player.isActive())
+            assertFalse("$how: la anterior no vuelve", Bench.sounding)
+            arrives()
+        } else {
+            if (how == "Pausa durante la llamada") player.pause()
+            arrives()
+            assertWaits(how)
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        }
+        if (how.startsWith("cuelga")) until("$how: la elegida") { Bench.sounding && player.index == 2 }
+        else { live(1000); assertFalse(how, Bench.sounding); player.play(); until("$how: Reproducir") { Bench.sounding } }
+        assertEquals(how, from + 1, Bench.sounds.size)
+        assertEquals(how, 2, Bench.track)
+        player.changeResumeAfterInterruption(true)
+        closePlayer()
+    }
+
+    /** La llamada entra cuando la elegida todavía espera su turno: tampoco suena al llegarle. */
+    @Test fun aCallWhileItWaitsItsTurn() {
+        cloud()
+        hold = CountDownLatch(1)
+        player.playNext(listOf(Player.Track(Uri.parse("nube://1/2"), "Lenta", "")))   // entregar la siguiente ocupa el turno
+        until("el turno ocupado") { fetched.count { it == 2 } == 1 }
+        player.playIndex(3, 30.0)
+        settle()
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse(Bench.sounding)
+        val from = Bench.sounds.size
+        arrives()
+        until("abierta") { player.index == 3 && player.playing && !player.busy }
+        live(1000)
+        assertTrue(player.paused && !Bench.sounding)
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        until("al colgar") { Bench.sounding && player.index == 3 }
+        assertEquals(from + 1, Bench.sounds.size)
+    }
+
+    @Test fun withoutForegroundItIsSilentToo() {
+        chosen()
+        player.leftWithoutForeground("prueba")
+        assertFalse(Bench.sounding)
+        assertEquals(text(R.string.pl_no_background), player.message)
+        arrives()
+        assertWaits("sin primer plano")
+    }
+
+    /** Pausa, Reproducir, Siguiente, Detener y tocar una canción, en cualquier orden, con la nube lenta. Manda la última. */
+    @Test fun quickOrdersInAnyOrder() = (1..40).forEach { seed ->
+        val r = java.util.Random(seed.toLong())
+        cloud()
+        val done = mutableListOf<String>()
+        var want = true
+        var song = -1
+        val silent = { why: String -> settle(); assertFalse("$why · semilla $seed: $done", Bench.sounding) }
+        repeat(14) {
+            if (hold == null && r.nextInt(3) == 0) { done += "nube lenta"; hold = CountDownLatch(1) }
+            when (r.nextInt(8)) {
+                0, 1 -> { done += "pausa"; player.pause(); want = false; silent("Pausa calla") }
+                2, 3 -> { done += "play"; player.play(); want = true }
+                4 -> { done += "siguiente"; if (player.hasNext) { player.next(); want = true; song = -1 } }
+                5 -> { done += "detener"; player.stop(); want = false; song = -1; silent("Detener calla") }
+                6 -> { song = r.nextInt(4); done += "canción $song"; player.playIndex(song, if (r.nextBoolean()) 0.0 else 30.0); want = true }
+                else -> { done += "llega"; hold?.countDown(); hold = null }
+            }
+            repeat(r.nextInt(4)) { idle(); Thread.sleep(1) }
+            if (!want) silent("callada")
+        }
+        hold?.countDown(); hold = null
+        drained(); live(1000); drained()
+        assertEquals("busy · semilla $seed: $done", false, player.busy)
+        assertEquals("suena · semilla $seed: $done", want, Bench.sounding)
+        assertEquals("activa · semilla $seed: $done", want, player.isActive())
+        if (want) assertEquals("pantalla · semilla $seed: $done", player.index, Bench.track)
+        if (want && song >= 0) assertEquals("la elegida · semilla $seed: $done", song, player.index)
+        closePlayer()
+    }
+}

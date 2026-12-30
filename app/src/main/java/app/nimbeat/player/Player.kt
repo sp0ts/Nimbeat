@@ -425,9 +425,10 @@ class Player(private val context: Context) {
     private var lastUsb: JSONObject? = null
     private var lastAaudio: JSONObject? = null
     private var lastMix: AndroidMixer.Outcome? = null
-    private var starting = 0           // playIndex pedidos que todavía no empezaron
+    private var starting by mutableStateOf(0)   // playIndex pedidos que todavía no empezaron
     private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
     private var openingAt = 0.0         // mientras se abre una canción: el punto desde el que va a sonar
+    private var opening = -1            // y su lugar en la cola: [index] es todavía la anterior
     private var outputId = 0            // sube con cada salida que se abre: un aviso de una anterior ya no vale
     private var soundKey = ""           // la salida del teléfono donde suena la abierta
     private val comeback = Comeback(android.os.SystemClock::elapsedRealtime)
@@ -444,7 +445,9 @@ class Player(private val context: Context) {
     private var rest: Job? = null
     private var resumeOnFocus = false   // falta el foco por algo pasajero (llamada, navegador): al volver, sigue sola
     private var silenceNotice: String? = null   // el aviso de por qué no suena (volumen rechazado o foco negado)
-    private var halted = false          // la última orden de la persona fue Pausa o Detener
+    private var halted by mutableStateOf(false)       // la última orden de la persona fue Pausa o Detener
+    /** Una llamada u otra interrupción pasajera llegó mientras la canción elegida se abría: al llegar no suena. */
+    private var interrupted by mutableStateOf(false)
     private var stopping: Job? = null
     private var hasFocus = false
     private val wakeLock = context.getSystemService(PowerManager::class.java)
@@ -749,8 +752,9 @@ class Player(private val context: Context) {
     fun saveSession() {
         val ids = queue.mapNotNull { it.info?.trackId }
         val e = prefs.edit()
-        if (ids.isEmpty() || ids.size != queue.size || index !in queue.indices) e.remove("session")
-        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", index).put("at", positionSeconds()).toString())
+        val i = if (opening in queue.indices) opening else index
+        if (ids.isEmpty() || ids.size != queue.size || i !in queue.indices) e.remove("session")
+        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", i).put("at", positionSeconds()).toString())
         e.apply()
     }
 
@@ -976,6 +980,7 @@ class Player(private val context: Context) {
      */
     private fun startInTurn(start: suspend () -> Unit) {
         halted = false
+        interrupted = false
         if (!playing && !busy && starting == 0) syncDevice()   // para la salida que hay ahora
         val key = localKey
         starting++
@@ -997,7 +1002,7 @@ class Player(private val context: Context) {
     /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
     private suspend fun startAt(i: Int, at: Double) {
         message = null
-        setPausedState(halted)   // esperó su turno: una Pausa o un Detener de mientras tanto mandan
+        setPausedState(!wanted)   // esperó su turno: una Pausa, un Detener o una llamada de mientras tanto mandan
         // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
         if (target != null) return remoteStart(i, at)
         if (playing && at <= 0.0) {
@@ -1020,6 +1025,7 @@ class Player(private val context: Context) {
                 loadMeta(i)
                 add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
                 letSound()   // si estaba en pausa
+                if (paused) saveSession()
                 return
             }
         }
@@ -1078,12 +1084,13 @@ class Player(private val context: Context) {
         if (positionSeconds() > 3.0 || prev == null) seek(0.0) else playIndex(prev)
     }
 
-    fun togglePause(by: By = APP) { if (playing && !paused) pause(by) else play() }
+    fun togglePause(by: By = APP) { if (isActive()) pause(by) else play() }
 
     /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
     fun play() {
-        if (target != null) return remotePlay()
         halted = false
+        interrupted = false
+        if (target != null) return remotePlay()
         stopping?.takeIf { it.isActive }?.let { s ->   // un Detener que todavía espera al DAC: primero termina
             scope.launch { s.join(); if (!halted) play() }
             return
@@ -1099,6 +1106,7 @@ class Player(private val context: Context) {
 
     /** Sigue desde la pausa. Mientras espera el volumen ya se ve reproduciendo, y Pausa vuelve a pausar (D-288). */
     private fun resume() {
+        interrupted = false
         clearSilenceNotice()
         setPausedState(false)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { letSound() }
@@ -1153,12 +1161,14 @@ class Player(private val context: Context) {
         loudAsk = null
     }
 
+    /** Calla en el acto lo que suene, también la canción anterior mientras llega la elegida, que queda en pausa al abrirse. */
     fun pause(by: By = APP) {
         if (target != null) return remotePause(by)
         if (playing && !paused || busy || starting > 0) halts.note("Pausa: ${by.name()}")
+        val coming = isActive()
         halted = true
         resumeOnFocus = false
-        if (playing && !paused || connecting != null) setPausedState(true)
+        if (coming || connecting != null) setPausedState(true)
         saveSession()
     }
 
@@ -1198,8 +1208,11 @@ class Player(private val context: Context) {
         add("Pausa larga", "La salida se cerró tras $longPauseMinutes min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
     }
 
-    /** Suena o está por sonar (no cuenta la pausa). */
-    fun isActive(): Boolean = busy || starting > 0 || (playing && !paused)
+    /** Lo que se está abriendo va a sonar: nadie pidió Pausa ni Detener, ni entró una llamada, desde que se pidió. */
+    private val wanted get() = !halted && !interrupted
+
+    /** Suena o está por sonar (no cuenta la pausa, tampoco la de una canción que se está abriendo). Es lo que muestran los botones. */
+    fun isActive(): Boolean = playing && !paused || (busy || starting > 0) && wanted
 
     /** Posición para la pantalla y la sesión: la que suena, o la guardada si la salida está cerrada en pausa. */
     fun positionSeconds(): Double = when {
@@ -1227,7 +1240,7 @@ class Player(private val context: Context) {
         }
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         onSeekForTest?.let { it(seconds); return }
-        if (stopping?.isActive == true || !playing && !busy && starting == 0) halted = false   // detenida: moverla la vuelve a empezar
+        if (stopping?.isActive == true || !playing && !busy && starting == 0) { halted = false; interrupted = false }   // detenida: moverla la vuelve a empezar
         val key = localKey
         scope.launch {
             ops.withLock {
@@ -1351,6 +1364,7 @@ class Player(private val context: Context) {
                 if (back == Opening.STARTED) { add("Salida reabierta", "En el mismo punto, ${time(openingAt)}"); return }
                 parkAt(i, openingAt)
             } else abandonFocus()
+            setPausedState(false)   // con la salida cerrada, la pausa es [suspended]
         }
         fail(notice)
     }
@@ -1405,13 +1419,14 @@ class Player(private val context: Context) {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> if (target == null) {
                 hasFocus = false
-                if (playing && !paused && pauseOnOtherApp) { pause { "otra app empezó a reproducir (foco de audio)" }; add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
-                else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
+                if (isActive() && pauseOnOtherApp) { pause { "otra app empezó a reproducir (foco de audio)" }; add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                else if (isActive()) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
                 resumeOnFocus = false
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasFocus = false   // reproducir a mano durante la interrupción lo vuelve a pedir
-                if (playing && !paused && target == null) {
+                if (isActive() && target == null) {
+                    interrupted = busy || starting > 0
                     setPausedState(true)
                     saveSession()
                     resumeOnFocus = resumeAfterInterruption
@@ -1422,6 +1437,10 @@ class Player(private val context: Context) {
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
                 if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                else if (resumeOnFocus && interrupted && (busy || starting > 0)) {   // la elegida todavía no llega: sonará al llegar
+                    interrupted = false
+                    setPausedState(false)
+                }
                 else if (resumeOnFocus && suspended && !busy && lostKey?.let { sameOutput(it) } == true) {
                     add("Foco de audio", "Se recuperó, y la salida que se cortó también: sigue la reproducción.")
                     play()
@@ -1776,8 +1795,10 @@ class Player(private val context: Context) {
     /** Lo de [fullStart], sin decidir qué pasa si no se puede: el aviso ya está puesto. Con [ops] tomado. */
     private suspend fun openSong(i: Int, at: Double): Opening {
         syncDevice()
+        if (!wanted) setPausedState(true)   // lo que quede de la anterior calla, y se ve en pausa mientras se abre
         busy = true
         openingAt = at
+        opening = i
         try {
             poll?.cancel()
             poll = null
@@ -1806,6 +1827,7 @@ class Player(private val context: Context) {
             return if (startOutput(src, at)) Opening.STARTED else Opening.NO_OUTPUT
         } finally {
             busy = false
+            opening = -1
             if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
         }
     }
@@ -2244,15 +2266,18 @@ class Player(private val context: Context) {
         soundKey = localKey
         lostKey = null
         playing = true
-        // Pausa o Detener llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
-        if (halted) setPausedState(true)
+        // Pausa, Detener o una llamada llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
+        if (!wanted) setPausedState(true)
         // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
         // apagada el sistema se suspende y el DAC deja de recibir audio.
         wakeLock.acquire()
         setupVolume(w)
         applyVolume()
         letSound()
-        if (paused) setPausedState(true)   // abierta en pausa: cuenta la pausa larga
+        if (paused) {   // abierta en pausa: cuenta la pausa larga
+            setPausedState(true)
+            saveSession()
+        }
         outputStartedAt = System.currentTimeMillis()
         stallWarned = false
         follow()
@@ -2952,6 +2977,7 @@ class Player(private val context: Context) {
                 if (target != null) remoteDisconnect() else if (playing) { stopLocked(); abandonFocus() }
                 if (had) parkAt(i, at)
                 halted = !wasPlaying   // desde aquí cuenta lo que se pida mientras conecta
+                interrupted = false
                 if (dev == null) {
                     add("Salida", "Vuelve a este teléfono")
                     syncDevice()
@@ -3057,7 +3083,7 @@ class Player(private val context: Context) {
             path = remotePath(prep, r)
             holdLocks(sounds)
             add("Pista ${i + 1} en ${r.device.name}", "${queue[i].name}\n${deliveryText(prep.item)}\n${prep.item.url.substringBefore("?")}")
-            remoteQueueNext()
+            queueRemoteNext(prep)
             remotePoll = scope.launch { pollRemote() }
         } finally {
             busy = false
@@ -3182,7 +3208,12 @@ class Player(private val context: Context) {
         path = remotePath(nx, r)
         // La posición de la nueva ya, sin esperar la próxima consulta.
         live = Live(st.position, nx.source.seconds, 0, 0, "${r.device.name} · reproduciendo")
-        scope.launch { ops.withLock { if (remoteNow === nx) remoteQueueNext() } }   // preparar la otra no demora la pantalla
+        queueRemoteNext(nx)
+    }
+
+    /** Entrega la que sigue a [now] en su turno: prepararla no demora la pantalla ni los botones. */
+    private fun queueRemoteNext(now: Publisher.Prepared) {
+        scope.launch { ops.withLock { if (playing && remoteNow === now) remoteQueueNext() } }
     }
 
     /** Terminó la canción y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
@@ -3202,13 +3233,14 @@ class Player(private val context: Context) {
     private fun remotePlay() {
         val r = renderer ?: return
         when {
+            // Se está mandando otra: si se había pausado, ya no. La que sonaba no vuelve.
+            busy || starting > 0 -> paused = false
             playing && paused -> {
                 paused = false
                 remoteCommandAt = System.currentTimeMillis()
                 holdLocks(true)
                 scope.launch { runCatching { r.play() }.onFailure { fail("${r.device.name}: ${it.message}") } }
             }
-            busy || starting > 0 -> halted = false   // se está mandando: si se había pausado, ya no
             playing -> {}
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
@@ -3218,8 +3250,10 @@ class Player(private val context: Context) {
     private fun remotePause(by: By) {
         val r = renderer ?: return
         if (playing && !paused || busy || starting > 0) halts.note("Pausa en el equipo de la red: ${by.name()}")
-        if (!playing || paused) { if (busy || starting > 0) halted = true; return }
-        paused = true
+        if (busy || starting > 0) halted = true   // la que se está mandando no suena al llegar
+        val sounds = playing && !paused
+        if (sounds || halted) paused = true
+        if (!sounds) return
         remoteCommandAt = System.currentTimeMillis()
         holdLocks(false)
         scope.launch { runCatching { r.pause() }.onFailure { fail("${r.device.name}: ${it.message}") } }

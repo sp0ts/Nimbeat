@@ -771,9 +771,9 @@ internal fun megabytes(bytes: Long): String =
 private fun Transport(player: Player) {
     val c = LocalPlayerColors.current
     val enabled = !player.busy
-    AmbientTransport(playing = player.playing && !player.paused, shuffle = player.shuffle, repeat = player.repeat != Player.Repeat.OFF,
+    AmbientTransport(playing = player.isActive(), shuffle = player.shuffle, repeat = player.repeat != Player.Repeat.OFF,
         onShuffle = { player.toggleShuffle() }, onPrevious = { if (enabled) player.previous() },
-        onPlayPause = { if (enabled) player.togglePause() }, onNext = { if (enabled && player.hasNext) player.next() },
+        onPlayPause = { player.togglePause() }, onNext = { if (enabled && player.hasNext) player.next() },
         onRepeat = { player.cycleRepeat() }, repeatOne = player.repeat == Player.Repeat.ONE, ink = c.ink, onInk = c.base)
 }
 
