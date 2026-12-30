@@ -1,6 +1,8 @@
 package app.nimbeat.player
 
 import android.media.AudioDeviceInfo
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import app.nimbeat.R
 import app.nimbeat.player.Player.VolumeMode
 import app.nimbeat.player.PlayerStartTest.Bench
@@ -11,7 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.AudioDeviceInfoBuilder
+import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** D-340: nadie se queda sin oídos. El DAC de mentira está a 0 dB mientras nadie le pida otra cosa. */
 class PlayerVolumeTest : PlayerRig() {
@@ -325,6 +329,49 @@ class PlayerVolumeTest : PlayerRig() {
         player.play()
         until("suena") { Bench.sounding }
         assertEquals(1.0, Bench.level, 1e-6)
+    }
+
+    /** La barra se baja mientras llega otra canción: la que sonaba al máximo calla, y no se pregunta por ella sino por la que llega. */
+    @Test fun loweringTheBarWhileTheNextOneArrives() = listOf(false, true).forEach { dsd ->
+        confirmed()
+        val slow = CountDownLatch(1)
+        player.openRemote = { slow.await(30, TimeUnit.SECONDS); ParcelFileDescriptor.open(File(tracks[1].uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY) }
+        player.queue[1] = Player.Track(Uri.parse("nube://1/1"), "Nube 1", "")
+        player.playIndex(1, 30.0)
+        until("abriéndola") { player.busy && !player.playing }
+        settle()
+        assertEquals("todavía suena la confirmada", 1.0, Bench.level, 1e-6)
+        val from = Bench.loudness.size
+        player.setVolume(0.5f)
+        assertEquals("calla", 0.0, Bench.level, 0.0)
+        settle()
+        assertTrue("sin preguntar", player.loudAsk == null && player.message == null && player.isActive())
+        Bench.dsd = dsd
+        slow.countDown()
+        until("llegó") { player.index == 1 && player.playing && !player.busy }
+        if (dsd) asksAgain("la que llega también es fija")
+        else { until("suena") { Bench.sounding }; assertEquals(Player.gainOf(0.5f), Bench.level, 1e-6) }
+        assertNeverLouder(Player.dbOf(0.5f), since = from)
+        closePlayer()
+    }
+
+    /** Una pregunta sin contestar se va con su canción. */
+    @Test fun anotherSongTakesTheQuestionAway() {
+        Bench.dsd = true
+        Bench.hardware = false
+        Bench.gapless = false
+        plugDac()
+        profile(VolumeMode.AUTO, 0.5f)
+        open()
+        until("pregunta") { player.loudAsk != null }
+        val preparing = CountDownLatch(1).also { Bench.preparing = it }
+        Bench.dsd = false
+        player.playIndex(1)
+        until("abriéndola") { player.busy && player.index == 1 }
+        assertNull(player.loudAsk)
+        preparing.countDown()
+        until("suena") { Bench.sounding }
+        assertEquals(Player.gainOf(0.5f), Bench.level, 1e-6)
     }
 
     /** «Solo el DAC» sin volumen por USB: desde Software en 0 no sale un golpe al máximo. */

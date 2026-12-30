@@ -1002,6 +1002,7 @@ class Player(private val context: Context) {
     /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
     private suspend fun startAt(i: Int, at: Double) {
         message = null
+        loudAsk = null
         setPausedState(!wanted)   // esperó su turno: una Pausa, un Detener o una llamada de mientras tanto mandan
         // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
         if (target != null) return remoteStart(i, at)
@@ -1688,9 +1689,10 @@ class Player(private val context: Context) {
             VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume), lift = dacVolume && dacLowered)
             VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume), mute = exclusiveVolume <= 0f)
             VolumeControl.NONE, VolumeControl.REMOTE -> {}   // no hay salida abierta aquí: al abrirse se aplica
-            VolumeControl.FIXED -> if (tooLoud()) askLoud() else {
+            // Sin [playing], la que suena ya se está cambiando por otra: calla sin preguntar, y la que llega aplica su volumen.
+            VolumeControl.FIXED -> if (tooLoud() && playing) askLoud() else {
                 if (loudAsk != null) clearSilenceNotice()   // la barra se movió a 0 o al 100 %: ya no hay nada que preguntar
-                gate.digital(1.0, mute = exclusiveVolume <= 0f)
+                gate.digital(1.0, mute = exclusiveVolume <= 0f || tooLoud())
             }
             VolumeControl.ANDROID -> gate.digital(1.0)
         }
