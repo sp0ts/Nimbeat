@@ -2174,7 +2174,7 @@
     <string name="bt_said_later">Saved. It\'s applied when you play a song on these headphones.</string>
     <string name="bt_said_no">Couldn\'t change it: %1$s.</string>
     <string name="bt_not_askable">apps can\'t request this codec</string>
-    <string name="perm_blocked">Android no longer shows the question. You can allow it in the app settings.</string>
+    <string name="perm_blocked">If Android doesn\'t show the question, you can allow it in the app settings.</string>
     <string name="perm_open">Open settings</string>
     <string name="perm_title">Permissions</string>
     <string name="perm_sub">Notifications, battery and folders</string>

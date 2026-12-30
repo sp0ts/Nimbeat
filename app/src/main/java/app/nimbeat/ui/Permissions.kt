@@ -69,10 +69,23 @@ internal object Permissions {
     fun refused(c: Context, permission: String) = !granted(c, permission) &&
         (prefs(c).getBoolean(asked(permission), false) || c.activity()?.shouldShowRequestPermissionRationale(permission) == true)
 
-    /** Se preguntó y Android ya no muestra la pregunta: solo queda el ajuste del sistema. */
-    fun blocked(c: Context, permission: String) = refused(c, permission) && c.activity()?.shouldShowRequestPermissionRationale(permission) == false
+    /** Lo que queda es el ajuste del sistema: se preguntó más de una vez y lo más probable es que Android ya no lo haga. */
+    fun blocked(c: Context, permission: String) = refused(c, permission) && !explains(c, permission) && prefs(c).getBoolean("settings:$permission", false)
+
+    private fun explains(c: Context, permission: String) = c.activity()?.shouldShowRequestPermissionRationale(permission) == true
 
     fun noteAsked(c: Context, permission: String) = prefs(c).edit().putBoolean(asked(permission), true).apply()
+
+    /**
+     * Android contestó. Cerrar la pregunta con «Atrás» y un «no» definitivo llegan igual (sin permiso y sin [explains]). Antes de
+     * un «no» definitivo siempre hubo otro, así que la primera vez es que se cerró y se puede preguntar de nuevo. Desde la segunda
+     * no se puede saber, y se lleva a los ajustes, que sirven en los dos casos.
+     */
+    fun noteAnswer(c: Context, permission: String) {
+        if (!granted(c, permission) && !explains(c, permission) && prefs(c).getBoolean(asked(permission), false))
+            prefs(c).edit().putBoolean("settings:$permission", true).apply()
+        noteAsked(c, permission)
+    }
 
     /** Abre una pantalla de ajustes del sistema; si este teléfono no la tiene, la ficha de la app. */
     fun open(c: Context, intent: Intent = details(c)) {
@@ -143,13 +156,13 @@ internal fun rememberReturns(): Int {
     return n
 }
 
-/** El permiso [permission]; [onAnswer] avisa al contestar. Si Android ya no muestra la pregunta, [Ask.request] abre los ajustes de la app. */
+/** El permiso [permission]; [onAnswer] avisa al contestar. Con [Ask.blocked], [Ask.request] abre los ajustes de la app. */
 @Composable
 internal fun rememberAsk(permission: String, onAnswer: () -> Unit = {}): Ask {
     val context = LocalContext.current
     var answers by remember { mutableIntStateOf(0) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        Permissions.noteAsked(context, permission)
+        Permissions.noteAnswer(context, permission)
         answers++
         onAnswer()
     }

@@ -42,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 /** Los permisos (D-345): cómo se ve cada uno, qué abre, y cuándo se muestran solos. */
@@ -89,6 +90,8 @@ class PermissionsTest {
         val p = asked.requestedPermissions.single()   // de a uno
         if (yes) app.grantPermissions(p)
         shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(p, !yes && askAgain)
+        // Android da el pedido por terminado antes de contestar; si no, el siguiente se responde solo y vacío.
+        ReflectionHelpers.setField(Activity::class.java, compose.activity, "mHasCurrentPermissionsRequest", false)
         compose.runOnUiThread { @Suppress("DEPRECATION") compose.activity.onRequestPermissionsResult(asked.requestCode, arrayOf(p), intArrayOf(if (yes) 0 else -1)) }
         compose.waitForIdle()
     }
@@ -128,6 +131,43 @@ class PermissionsTest {
         wait("queda el ajuste") { offer(R.string.perm_notifications, R.string.perm_open) }
         tap(R.string.perm_notifications)
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, app.nextStartedActivity.action)
+    }
+
+    /** Cerrar la pregunta sin contestar no es un «no»: se ofrece de nuevo. Si vuelve a pasar, los ajustes, que siempre sirven. */
+    @Test fun closingTheQuestionIsNotANo() {
+        page()
+        tap(R.string.perm_nearby); answer(yes = false, askAgain = false)
+        rest()
+        assertTrue("se puede volver a pedir", offer(R.string.perm_nearby, R.string.allow))
+        tap(R.string.perm_nearby); answer(yes = false, askAgain = false)
+        wait("los ajustes") { offer(R.string.perm_nearby, R.string.perm_open) }
+        tap(R.string.perm_nearby)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app.nextStartedActivity.action)
+    }
+
+    /** Cerrarla y después decir que no una vez: Android todavía la muestra. */
+    @Test fun closingItAndThenANoStillAsks() {
+        page()
+        tap(R.string.perm_nearby); answer(yes = false, askAgain = false)
+        tap(R.string.perm_nearby); answer(yes = false, askAgain = true); rest()
+        assertTrue(offer(R.string.perm_nearby, R.string.allow))
+        tap(R.string.perm_nearby); answer(yes = false, askAgain = false)
+        wait("queda el ajuste") { offer(R.string.perm_nearby, R.string.perm_open) }
+    }
+
+    /** Un ajuste que este teléfono no tiene: se abre la ficha de la app, y si tampoco se puede, no se cierra. */
+    @Test fun aMissingSettingsScreenDoesNotCloseTheApp() {
+        app.checkActivities(true)
+        Permissions.open(compose.activity, Intent("no.existe"))
+        assertNull(app.nextStartedActivity)
+        val details = Permissions.details(compose.activity)
+        val name = android.content.ComponentName("com.android.settings", "Ficha")
+        shadowOf(compose.activity.packageManager).run {
+            addActivityIfNotPresent(name)
+            addIntentFilterForActivity(name, android.content.IntentFilter(details.action).apply { addCategory(Intent.CATEGORY_DEFAULT); addDataScheme("package") })
+        }
+        Permissions.open(compose.activity, Intent("no.existe"))
+        assertEquals(details.action, app.nextStartedActivity.action)
     }
 
     /** Volver de los ajustes del teléfono actualiza la lista sin salir de ella. */
@@ -177,9 +217,11 @@ class PermissionsTest {
 
     /** Una carpeta que responde está bien; una con permiso que no aparece (sin la tarjeta), no. */
     class Documents : android.content.ContentProvider() {
-        override fun onCreate() = true
+        companion object { @Volatile var onMain = 0; @Volatile var elsewhere = 0 }
+        override fun onCreate() = true.also { onMain = 0; elsewhere = 0 }
         override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?) =
             MatrixCursor(arrayOf("document_id")).apply { if ("Music" in uri.toString()) addRow(arrayOf("primary:Music")) }
+                .also { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) onMain++ else elsewhere++ }
         override fun getType(uri: Uri): String? = null
         override fun insert(uri: Uri, v: android.content.ContentValues?): Uri? = null
         override fun delete(uri: Uri, s: String?, a: Array<out String>?) = 0
@@ -194,6 +236,8 @@ class PermissionsTest {
         page()
         seen(r(R.string.perm_folder_missing, phoneFolder(card)))
         assertFalse(has(phoneFolder(music)))
+        assertEquals("en el hilo de la pantalla, una tarjeta lenta la congelaría", 0, Documents.onMain)
+        assertTrue(Documents.elsewhere >= 4)
     }
 
     // Lo que no existe en una versión de Android no se nombra ni se pide.
@@ -224,6 +268,18 @@ class PermissionsTest {
         assertNull(screen.lastRequestedPermission)
         shot("76-permisos-una-vez")
         assertTrue(Permissions.shown(compose.activity))
+    }
+
+    /** Con otra hoja ya abierta no se pone encima, y queda para la próxima vez. */
+    @Test fun itDoesNotCoverAnotherSheet() {
+        val sheets = Sheets()
+        val ui = ui().apply { finishSetup() }
+        sheets.show { SheetText("Otra hoja") }
+        val other = sheets.content
+        compose.setContent { NimbeatTheme { Box(Modifier.fillMaxSize()) { PermissionsOnce(library, player, ui, sheets); SheetOverlay(sheets) } } }
+        seen("Otra hoja"); rest()
+        assertTrue(sheets.content === other)
+        assertFalse(Permissions.shown(compose.activity))
     }
 
     @Test fun itIsNotShownTwice() {

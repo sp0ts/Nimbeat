@@ -2174,7 +2174,7 @@
     <string name="bt_said_later">Guardado. Se aplica al reproducir una canción en estos audífonos.</string>
     <string name="bt_said_no">No se pudo cambiar: %1$s.</string>
     <string name="bt_not_askable">las apps no pueden pedir este códec</string>
-    <string name="perm_blocked">Android ya no muestra la pregunta. Puedes permitirlo en los ajustes de la app.</string>
+    <string name="perm_blocked">Si Android no muestra la pregunta, puedes permitirlo en los ajustes de la app.</string>
     <string name="perm_open">Abrir ajustes</string>
     <string name="perm_title">Permisos</string>
     <string name="perm_sub">Notificaciones, batería y carpetas</string>
