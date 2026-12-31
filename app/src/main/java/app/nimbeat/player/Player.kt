@@ -26,7 +26,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
@@ -62,6 +61,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -107,6 +108,9 @@ class Player(private val context: Context) {
         val hint: String get() = str(hintId)
     }
 
+    /** Quién dio una orden, para Diagnóstico (D-344). */
+    fun interface By { fun name(): String }
+
     /** Qué mueve la barra de volumen con la salida actual. */
     enum class VolumeControl { NONE, HARDWARE, SOFTWARE, FIXED, ANDROID, REMOTE }
 
@@ -117,6 +121,7 @@ class Player(private val context: Context) {
         RESAMPLED(R.string.level_resampled, Tone.WARN),
         DIGITAL_VOLUME(R.string.level_digital_volume, Tone.GOOD),
         RESAMPLED_NIMBEAT(R.string.level_resampled_nimbeat, Tone.NEUTRAL),
+        REDUCED_BITS(R.string.level_reduced_bits, Tone.NEUTRAL),
         DSD_TO_PCM(R.string.level_dsd_to_pcm, Tone.NEUTRAL),
         RATE_MISMATCH(R.string.level_rate_mismatch, Tone.WARN),
         CLOCK_INVALID(R.string.level_clock_invalid, Tone.WARN),
@@ -145,10 +150,15 @@ class Player(private val context: Context) {
     }
 
     /** Una salida de este teléfono. [deviceId] es el de Android (0 si no está conectada). */
-    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean)
+    data class LocalOutput(val key: String, val kind: LocalKind, val defaultName: String, val deviceId: Int, val connected: Boolean,
+        /** Bluetooth por LE Audio: no usa los códecs que se pueden elegir (D-345). */
+        val leAudio: Boolean = false)
 
-    /** Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. */
-    data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float)
+    /**
+     * Ajustes de salida de un DAC (D-121, fase 4a): cada uno recuerda los suyos y se aplican al conectarlo. [reduceBits]: en
+     * exclusivo, una canción sin pérdida con más bits de los que ofrece el DAC se reduce con dither en vez de no sonar (D-292).
+     */
+    data class Profile(val output: Output, val volumeMode: VolumeMode, val dsdPref: DsdPref, val volume: Float, val reduceBits: Boolean)
 
     enum class Tone { GOOD, WARN, NEUTRAL }
 
@@ -186,9 +196,35 @@ class Player(private val context: Context) {
         val rgTrack: Double? = null, val rgAlbum: Double? = null, val rgTrackPeak: Double? = null, val rgAlbumPeak: Double? = null,
     )
 
-    data class Stage(val title: String, val detail: String)
+    /** [applied]: false si la etapa está encendida pero a esta canción no le cambia nada (ReplayGain a 0 dB). */
+    data class Stage(val title: String, val detail: String, val applied: Boolean = true)
 
-    data class Path(val level: Level?, val note: String?, val stages: List<Stage>)
+    /**
+     * Qué se sabe de la frecuencia que llega al DAC (D-291). [COMPATIBLE]: Nimbeat la envía tal cual, pero el DAC no dice a
+     * cuál trabaja; no es señal de un fallo. [REQUESTED]: se le pidió a Android. [CONFIRMED]: el DAC la confirmó.
+     */
+    enum class Evidence { COMPATIBLE, REQUESTED, CONFIRMED }
+
+    data class Path(val level: Level?, val note: String?, val stages: List<Stage>, val evidence: Evidence? = null)
+
+    /** Lo que el motor le hace a la canción que se oye (D-291), con datos: [Path] se arma con esto y no con sus textos. */
+    data class Signal(
+        val conversion: Conversion, val conversionText: String, val sourceRate: Int, val sourceBits: Int,
+        val sentRate: Int, val sentBits: Int, val gainDb: Double, val processing: Set<String>,
+    ) {
+        enum class Conversion { NONE, RESAMPLE, DSD_TO_PCM }
+
+        /** El formato del DAC tiene menos bits que las muestras de la canción: se redondean ahí, con dither (D-292). */
+        val reduced: Boolean get() = "bits" in processing
+
+        companion object {
+            fun of(j: JSONObject): Signal = Signal(
+                when (j.optString("conversion")) { "resample" -> Conversion.RESAMPLE; "dsd" -> Conversion.DSD_TO_PCM; else -> Conversion.NONE },
+                j.optString("conversionText"), j.optInt("sourceRate"), j.optInt("sourceBits"), j.optInt("sentRate"), j.optInt("sentBits"),
+                j.optDouble("gainDb", 0.0), j.optJSONArray("processing")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet(),
+            )
+        }
+    }
 
     data class Live(val position: Double, val duration: Double, val underruns: Long, val xruns: Int, val line: String)
 
@@ -206,6 +242,7 @@ class Player(private val context: Context) {
     var output by mutableStateOf(Output.AUTO); private set
     var dsdPref by mutableStateOf(DsdPref.AUTO)
     var volumeMode by mutableStateOf(VolumeMode.AUTO); private set
+    var reduceBits by mutableStateOf(false); private set
     var volumeControl by mutableStateOf(VolumeControl.NONE); private set
     /** Posición de la barra en exclusivo, 0..1 (1 = 0 dB). */
     var exclusiveVolume by mutableStateOf(1f); private set
@@ -245,6 +282,14 @@ class Player(private val context: Context) {
     private val btProfiles = mutableStateMapOf<String, BtProfile>()
     var btPlaying by mutableStateOf<BtCodecs.Config?>(null); private set
     var btNote by mutableStateOf<String?>(null); private set
+    /** Qué pasó la última vez que se aplicó el perfil de cada audífono (D-346). */
+    val btSaid = mutableStateMapOf<String, String>()
+    private var btAllowed by mutableStateOf(bt.hasPermission())
+    private val btAliases = mutableStateMapOf<String, String>()   // clave sin la dirección → con ella
+    private val btAsked = HashMap<String, Long>()                 // calidad LDAC pedida en esta conexión
+    private val btAsks = BtAsks(android.os.SystemClock::elapsedRealtime)   // cuándo se puede pedir sin que nadie lo toque
+    private var btTurn = 0
+    private val btWork = Mutex()
     var playing by mutableStateOf(false); private set
     var paused: Boolean
         get() = gate.paused
@@ -257,7 +302,7 @@ class Player(private val context: Context) {
     var warning by mutableStateOf<String?>(null); private set
     /** La salida se cerró por una pausa larga (D-29): sigue "en pausa" en [resumeAt] y se reabre al reanudar. */
     var suspended by mutableStateOf(false); private set
-    /** [suspended] por un cambio de salida (otro equipo, conexión perdida) y no por pausa larga. */
+    /** [suspended] por un cambio de salida (otro equipo, salida perdida, una canción que no abrió) y no por pausa larga. */
     var parked by mutableStateOf(false); private set
     /** Terminó la cola. */
     var ended by mutableStateOf(false); private set
@@ -293,7 +338,7 @@ class Player(private val context: Context) {
     var rgUntaggedDb by mutableStateOf(0.0); private set
     /** No subir más de lo que permite el pico (evita saturar). */
     var rgPreventClip by mutableStateOf(true); private set
-    /** Muestras que saturaron desde que se abrió la salida (para avisar que baje la preamplificación). */
+    /** Muestras que saturaron en la canción que se oye (para avisar que baje la preamplificación). */
     var clips by mutableStateOf(0L); private set
     private var engineUsed = false   // el motor nativo ya se cargó (las pruebas de pantallas en el PC no lo cargan)
 
@@ -304,21 +349,51 @@ class Player(private val context: Context) {
     private val am = context.getSystemService(AudioManager::class.java)
     private val mixer = AndroidMixer(am)
     private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private val halts = HaltLog(prefs)
     private var usbVolume: JSONObject? = null
+    /** El DAC abierto deja mover su volumen por USB. */
+    private val dacVolume get() = usbVolume?.optBoolean("available") == true
     private val gate = SoundGate(object : SoundGate.Out {
         override fun silence(on: Boolean) { if (engineUsed) engine.setPaused(on) }
         override fun gain(gain: Double) = engine.setVolume(gain)
-        override suspend fun order(connection: Int, db: Double) = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
+        override fun mute(on: Boolean) { if (engineUsed) engine.setMuted(on) }
+        // Una rampa de 10 ms y unos 16 en camino por USB; el resto es margen.
+        override suspend fun heard() = delay(100)
+        override suspend fun order(connection: Int, db: Double): Boolean {
+            if (db < 0) dacLowered = true
+            val ok = withContext(Dispatchers.IO) { engine.usbSetVolume(db, connection) }
+            if (ok && db >= 0) dacLowered = false
+            return ok
+        }
         override fun focus() = requestFocus()
         override fun refused() {
             if (stopping?.isActive == true) return   // ya se pidió Detener: no hay nada que avisar
             silenceNotice = str(R.string.pl_volume_refused).also { fail(it) }
+            halts.note("Pausa: el DAC no aceptó el volumen")
             resumeOnFocus = false
             setPausedState(true)
         }
     })
+    /**
+     * Nimbeat le bajó el volumen a este DAC, que lo recuerda aunque la app se cierre (D-340): al pasar a Software hay que devolverlo
+     * a 0 dB o las dos bajadas se suman. Si nunca se lo bajó, su volumen no se toca.
+     */
+    private var dacLowered: Boolean
+        get() = prefs.getBoolean("dacLowered:$heldDac", false)
+        set(v) { if (v != dacLowered) prefs.edit().apply { if (v) putBoolean("dacLowered:$heldDac", true) else remove("dacLowered:$heldDac") }.apply() }
+    private var heldDac = ""            // la clave del DAC tomado en exclusivo
+    /**
+     * La barra con la que la persona confirmó que este DAC suene a tope, mientras siga conectado (null: no lo confirmó). Más abajo ya
+     * no vale, y volver a subir no la revive.
+     */
+    private var loudFrom: Float? = null
+    /**
+     * La canción está en pausa porque sonaría al máximo (D-340): el volumen del DAC no se puede mover y la barra está más abajo. Es
+     * el otro modo de volumen que se ofrece; [playLoud] es la confirmación.
+     */
+    var loudAsk by mutableStateOf<VolumeMode?>(null); private set
     private var dsdPcmReason: String? = null   // por qué el DSD va convertido a PCM en Exclusivo
-    private var conversion = ""      // conversión que informa el motor (puede cambiar con gapless)
+    private var signal: Signal? = null   // de la canción que se oye: cambia con ella, aunque vaya encadenada (D-291)
     private val formats = HashMap<Int, Source>()
     private var usbReport: JSONObject? = null
         set(v) {
@@ -336,8 +411,12 @@ class Player(private val context: Context) {
     private var outputStartedAt = 0L
     private var stallWarned = false
     private var releasedDac = false   // el DAC se usó en exclusivo y no se reconectó: Android no lo usará (D-27)
-    private var nextQueuedFor = -1    // pista del decodificador para la que ya se entregó la siguiente
-    private var queueing = false
+    private var nextQueuedFor = -1    // pista del decodificador para la que ya se buscó la siguiente
+    private var nextGiven = false     // el motor la recibió: si ya no la tiene, es que la empezó, aunque sea la misma canción
+    private var queueing = -1         // la salida (outputId) para la que se está buscando la siguiente
+    private var notOpened: OpenTrouble? = null   // por qué no abrió la última que se intentó hacer sonar
+    private val nextTry = NextTry(android.os.SystemClock::elapsedRealtime)
+    private var lastCut = -1L         // el último corte avisado (su lugar en la cola del motor), para no repetirlo
     /** Pista que lee el decodificador (puede ir una por delante de lo que suena, en gapless). */
     private var decoderAt = -1
     private var jumpTarget = -1       // tras un salto, se ignora la pista anterior hasta que la salida llegue a esta
@@ -346,13 +425,34 @@ class Player(private val context: Context) {
     private var lastUsb: JSONObject? = null
     private var lastAaudio: JSONObject? = null
     private var lastMix: AndroidMixer.Outcome? = null
-    private var starting = 0           // playIndex pedidos que todavía no empezaron
+    private var starting by mutableStateOf(0)   // playIndex pedidos que todavía no empezaron
+    private var inLine = 0              // y los que ni siquiera tienen el turno
     private var resumeAt = 0.0          // posición para reanudar con la salida cerrada (pausa larga)
+    private var openingAt = 0.0         // mientras se abre una canción: el punto desde el que va a sonar
+    private var opening = -1            // y su lugar en la cola: [index] es todavía la anterior
+    private var outputId = 0            // sube con cada salida que se abre: un aviso de una anterior ya no vale
+    private var soundKey = ""           // la salida del teléfono donde suena la abierta
+    private val comeback = Comeback(android.os.SystemClock::elapsedRealtime)
+    /**
+     * La salida del teléfono para la que se pidió la música que se está abriendo (null: el altavoz, o no importa). Si se va antes de
+     * abrirse, la canción queda en pausa: no se sigue en otra (D-343).
+     */
+    private var bound: String? = null
+    private var boundNext = ""          // y la de la última que se eligió, aunque todavía espere su turno
+    /** Reabriendo sola una salida que se murió: tiene que ser la misma, o no suena (D-343). */
+    private var expected: String? = null
+    private var lostKey: String? = null // se perdió durante una llamada: al terminar sigue sola, si esa salida está
+    private var asking: Job? = null     // esperando que la persona conteste el permiso USB
     private var longPause: Job? = null
+    private var rest: Job? = null
     private var resumeOnFocus = false   // falta el foco por algo pasajero (llamada, navegador): al volver, sigue sola
     private var silenceNotice: String? = null   // el aviso de por qué no suena (volumen rechazado o foco negado)
-    private var halted = false          // la última orden de la persona fue Pausa o Detener
+    private var halted by mutableStateOf(false)       // la última orden de la persona fue Pausa o Detener
+    /** Una llamada u otra interrupción pasajera llegó mientras la canción elegida se abría: al llegar no suena. */
+    private var interrupted by mutableStateOf(false)
+    private var pauses = 0                            // sube con cada pausa: ver [letSound]
     private var stopping: Job? = null
+    private var askedSinceStop = false                // después del último Detener se pidió otra canción
     private var hasFocus = false
     private val wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nimbeat:salida").apply { setReferenceCounted(false) }
@@ -397,9 +497,9 @@ class Player(private val context: Context) {
     private var remoteVolumeJob: Job? = null
     private val server = MediaServer()
     private val publisher by lazy { Publisher(context, server, ::openForRemote) { u -> directLink?.invoke(u) } }
-    @Suppress("DEPRECATION")
-    private val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
-        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Nimbeat:red")?.apply { setReferenceCounted(false) }
+    private val wifi = WifiHold(context)
+    private var remoteActive by mutableStateOf(false)   // un equipo de la red está sonando
+    private var resting by mutableStateOf(false)        // en pausa hace rato: ya no hace falta la red
 
     init {
         output = runCatching { Output.valueOf(prefs.getString("output", Output.AUTO.name)!!) }.getOrDefault(Output.AUTO)
@@ -424,6 +524,7 @@ class Player(private val context: Context) {
         syncDsp()
         // Cada salida tiene su ecualizador: al cambiar dónde suena, se cargan los ajustes de esa salida.
         scope.launch { snapshotFlow { target?.id ?: localKey }.collect { syncDsp() } }
+        scope.launch { snapshotFlow { needsWifi() }.collect { wifi.want(it) } }
     }
 
     // ---------------------------------------------------------------- perfiles por dispositivo (4a)
@@ -473,9 +574,12 @@ class Player(private val context: Context) {
             .firstOrNull()?.let { list += LocalOutput(WIRED, LocalKind.WIRED, str(R.string.pl_wired_headphones), it.id, true) }
         outs.filter { it.type in BT_TYPES }.forEach { o ->
             val name = o.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth"
-            val key = "bt:" + (o.address?.takeIf { it.isNotBlank() && it != "00:00:00:00:00:00" } ?: name)
-            if (list.none { it.key == key }) list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true)
+            val key = bt.key(o.address, name)
+            if (list.any { it.key == key }) return@forEach
+            adoptBt(key, name)
+            list += LocalOutput(key, LocalKind.BLUETOOTH, name, o.id, true, leAudio = o.type != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
         }
+        watchBt(list)
         outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { list += LocalOutput(SPEAKER, LocalKind.SPEAKER, str(R.string.pl_phone_speaker), it.id, true) }
         if (list != localOutputs.toList()) { localOutputs.clear(); localOutputs.addAll(list) }
     }
@@ -525,20 +629,22 @@ class Player(private val context: Context) {
             return
         }
         scope.launch {
-            ops.withLock {
-                val o = localOutputs.firstOrNull { it.key == key && it.connected } ?: return@withLock
+            swapping {
+                val o = localOutputs.firstOrNull { it.key == key && it.connected } ?: return@swapping
                 val i = index
                 val at = positionSeconds()
-                val had = i in queue.indices && (playing || suspended || busy)
+                val had = i in queue.indices && (playing || suspended)
                 val wasPlaying = playing && !paused
+                busy = wasPlaying
                 if (target != null) remoteDisconnect() else if (playing) stopLocked()
                 // El DAC tomado en exclusivo vuelve a Android al irse a otra salida.
                 if (o.kind != LocalKind.USB && dacName != null) releaseDac("cambio a ${nameOf(o)}")
                 localChoice = key
                 syncDevice()
+                bind(key)
                 warning = null
                 add("Salida", nameOf(o))
-                if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
+                if (had) { if (wasPlaying) fullStart(i, at) else parkAt(i, at) }
             }
         }
     }
@@ -548,11 +654,12 @@ class Player(private val context: Context) {
         runCatching { VolumeMode.valueOf(prefs.getString("volumeMode", VolumeMode.AUTO.name)!!) }.getOrDefault(VolumeMode.AUTO),
         runCatching { DsdPref.valueOf(prefs.getString("dsdPref", DsdPref.AUTO.name)!!) }.getOrDefault(DsdPref.AUTO),
         prefs.getFloat("exclusiveVolume", 1f).coerceIn(0f, 1f),
+        reduceBits = false,   // es un permiso para ese DAC: uno nuevo no lo hereda (D-292)
     )
 
     /** Los ajustes guardados de [key] (o, si es nuevo, los del último DAC). El teléfono siempre va en Automático. */
     fun profileOf(key: String): Profile =
-        if (key == deviceKey) Profile(output, volumeMode, dsdPref, exclusiveVolume) else stored(key)
+        if (key == deviceKey) Profile(output, volumeMode, dsdPref, exclusiveVolume, reduceBits) else stored(key)
 
     private fun stored(key: String): Profile {
         val p = prefs.getString("profile:$key", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o ->
@@ -561,6 +668,7 @@ class Player(private val context: Context) {
                 runCatching { VolumeMode.valueOf(o.getString("volumeMode")) }.getOrDefault(VolumeMode.AUTO),
                 runCatching { DsdPref.valueOf(o.getString("dsdPref")) }.getOrDefault(DsdPref.AUTO),
                 o.optDouble("volume", 1.0).toFloat().coerceIn(0f, 1f),
+                o.optBoolean("reduceBits"),
             )
         } ?: template()
         return if (key == PHONE) p.copy(output = Output.AUTO) else p
@@ -571,16 +679,18 @@ class Player(private val context: Context) {
         volumeMode = p.volumeMode
         dsdPref = p.dsdPref
         exclusiveVolume = p.volume
+        reduceBits = p.reduceBits
     }
 
     private fun writeProfile(key: String, p: Profile) {
         val o = JSONObject().put("output", p.output.name).put("volumeMode", p.volumeMode.name).put("dsdPref", p.dsdPref.name).put("volume", p.volume.toDouble())
+            .put("reduceBits", p.reduceBits)
         prefs.edit().putString("profile:$key", o.toString()).apply()
     }
 
     /** Guarda los ajustes del dispositivo actual (y, si es un DAC, los deja como punto de partida para un DAC nuevo). */
     private fun saveProfile() {
-        val p = Profile(output, volumeMode, dsdPref, exclusiveVolume)
+        val p = Profile(output, volumeMode, dsdPref, exclusiveVolume, reduceBits)
         writeProfile(deviceKey, p)
         if (deviceKey != PHONE) prefs.edit().putString("output", p.output.name).putString("volumeMode", p.volumeMode.name)
             .putString("dsdPref", p.dsdPref.name).putFloat("exclusiveVolume", p.volume).apply()
@@ -589,7 +699,7 @@ class Player(private val context: Context) {
     /** Cambia los ajustes de un DAC que no está conectado (se aplican al conectarlo). */
     fun editProfile(key: String, p: Profile) {
         if (key == deviceKey) {
-            selectOutput(p.output); selectVolumeMode(p.volumeMode); setDsdPreference(p.dsdPref)
+            selectOutput(p.output); selectVolumeMode(p.volumeMode); setDsdPreference(p.dsdPref); changeReduceBits(p.reduceBits)
             return
         }
         writeProfile(key, p)
@@ -646,8 +756,9 @@ class Player(private val context: Context) {
     fun saveSession() {
         val ids = queue.mapNotNull { it.info?.trackId }
         val e = prefs.edit()
-        if (ids.isEmpty() || ids.size != queue.size || index !in queue.indices) e.remove("session")
-        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", index).put("at", positionSeconds()).toString())
+        val i = if (opening in queue.indices) opening else index
+        if (ids.isEmpty() || ids.size != queue.size || i !in queue.indices) e.remove("session")
+        else e.putString("session", JSONObject().put("ids", org.json.JSONArray(ids)).put("i", i).put("at", positionSeconds()).toString())
         e.apply()
     }
 
@@ -839,24 +950,13 @@ class Player(private val context: Context) {
 
     /** Le da al motor la nueva pista siguiente (o ninguna), si todavía no empezó a leerla. Con [ops] tomado. */
     private suspend fun relinkNext() {
-        val n = nextOf(index)
-        val r = withContext(Dispatchers.IO) {
-            if (n in queue.indices) withFd(queue[n].uri) { JSONObject(engine.replaceNext(it, n, index)) }
-            else JSONObject(engine.replaceNext(-1, index + 1, index))
-        }
-        when {
-            r == null -> add("Cola", "No se pudo abrir la nueva siguiente: se abrirá al llegar")
-            r.optString("error") == "taken" -> add("Cola", "El motor ya estaba leyendo la siguiente")
-            r.has("error") -> add("Cola", "La nueva siguiente no se pudo abrir: ${r.optString("error")}")
-            n in queue.indices -> {
-                formats[n] = parseSource(r)
-                gaplessNext = r.optBoolean("gapless")
-                nextQueuedFor = index
-                loadMeta(n)
-                add("Cola", "Nueva siguiente: ${queue[n].name}")
-            }
-            else -> { gaplessNext = null; nextQueuedFor = index; add("Cola", "Ya no hay siguiente") }
-        }
+        if (!engineUsed) return   // si nunca sonó, el motor no tiene siguiente que cambiar y no se carga por esto
+        // Primero sale la anterior: si la nueva no abre, no puede sonar una que ya no está en la cola.
+        val out = JSONObject(withContext(Dispatchers.IO) { engine.replaceNext(-1, index + 1, index) })
+        if (out.optString("error") == "taken") return add("Cola", "El motor ya estaba leyendo la siguiente")
+        nextTry.clear()
+        queueNext(index) { fd, n -> engine.replaceNext(fd, n, index) }
+        add("Cola", queue.getOrNull(nextOf(index))?.let { "Nueva siguiente: ${it.name}" } ?: "Ya no hay siguiente")
     }
 
     private fun displayName(u: Uri): String =
@@ -884,32 +984,56 @@ class Player(private val context: Context) {
      */
     private fun startInTurn(start: suspend () -> Unit) {
         halted = false
+        interrupted = false
+        if (!playing && !busy && starting == 0) syncDevice()   // para la salida que hay ahora
+        val key = localKey
+        boundNext = key
+        askedSinceStop = true
         starting++
-        scope.launch { try { ops.withLock { start() } } finally { starting-- } }
+        inLine++
+        scope.launch { try { ops.withLock { inLine--; bind(key); start() } } finally { starting-- } }
+    }
+
+    private fun bind(key: String) { bound = key.takeIf { it != SPEAKER } }
+
+    /** La salida para la que se pidió la música ya no está: avisa, y no se abre otra. */
+    private fun boundGone(): Boolean {
+        val key = bound ?: return false
+        refreshLocal()
+        if (localOutputs.any { it.key == key && it.connected }) return false
+        notOpened = null
+        fail(str(if (key.startsWith("usb:")) R.string.pl_dac_disconnected else R.string.pl_android_out_gone))
+        return true
     }
 
     /** Pone a sonar la pista [i] desde [at] segundos. Con [ops] tomado. */
     private suspend fun startAt(i: Int, at: Double) {
-        message = null
-        setPausedState(halted)   // esperó su turno: una Pausa o un Detener de mientras tanto mandan
+        if (wanted || message != silenceNotice) message = null   // si no va a sonar, queda el aviso de por qué
+        loudAsk = null
+        setPausedState(!wanted)   // esperó su turno: una Pausa, un Detener o una llamada de mientras tanto mandan
         // Si ya suena y el formato cabe, se cambia de pista sin cerrar la salida.
         if (target != null) return remoteStart(i, at)
         if (playing && at <= 0.0) {
-            val r = withContext(Dispatchers.IO) { withFd(queue[i].uri) { JSONObject(engine.jump(it, i)) } }
-            if (r != null && r.optBoolean("gapless")) {
+            val r = withFd(queue[i].uri) { engine.jump(it, i) }.json
+            if (r.optBoolean("gapless")) {
                 val src = parseSource(r)
                 formats[i] = src
                 jumpTarget = i
                 index = i
                 decoderAt = i
                 source = src
+                signal = signalOf(r)
                 path = buildPath(src)
                 nextQueuedFor = -1
+                nextTry.clear()
                 gaplessNext = null
                 live = live?.copy(position = 0.0, duration = src.seconds)
+                outputId++   // el final de la que se dejó ya no cuenta (D-344)
+                follow()
                 loadMeta(i)
                 add("Salto a la pista ${i + 1}", "${queue[i].name} · sin cerrar la salida")
                 letSound()   // si estaba en pausa
+                if (paused) saveSession()
                 return
             }
         }
@@ -968,37 +1092,60 @@ class Player(private val context: Context) {
         if (positionSeconds() > 3.0 || prev == null) seek(0.0) else playIndex(prev)
     }
 
-    fun togglePause() { if (playing && !paused) pause() else play() }
+    fun togglePause(by: By = APP) { if (isActive()) pause(by) else play() }
 
     /** Reproducir: reanuda la pausa, reabre la salida tras una pausa larga o vuelve a empezar al final de la cola. */
     fun play() {
-        if (target != null) return remotePlay()
         halted = false
-        stopping?.takeIf { it.isActive }?.let { s ->   // un Detener que todavía espera al DAC: primero termina
-            scope.launch { s.join(); if (!halted) play() }
-            return
-        }
+        interrupted = false
+        if (target != null) return remotePlay()
+        if (stopping?.isActive == true) return if (askedSinceStop && starting > 0) setPausedState(false) else playAfterStop()
         when {
+            // Ya hay una pista en camino (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no. Lo que quede
+            // de la anterior sigue callado, también si el motor cambia de canción sin cerrar la salida ([playing] en verdadero).
+            onItsWay -> setPausedState(false)
             playing -> if (paused) resume()
-            // Ya hay una pista abriéndose (la sesión puede pedir "ir a" y "reproducir" juntos): si se había pausado, ya no.
-            busy || starting > 0 -> setPausedState(false)
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
     }
 
+    /**
+     * Reproducir con un Detener que todavía espera al motor: empieza la canción cuando le llegue el turno, como si se la hubiera elegido.
+     * Es para la salida de ahora: si se va mientras tanto, queda en pausa (D-343).
+     */
+    private fun playAfterStop() = startInTurn {
+        if (halted && stopping?.isActive == true) return@startInTurn   // otro Detener, después de este Reproducir
+        var i = if (ended) 0 else index
+        if (i !in queue.indices) return@startInTurn
+        if (queue[i].blocked) {   // como en playIndex
+            message = str(R.string.pl_no_copy_skip, queue[i].name)
+            i = stepFrom(i).takeIf { it >= 0 } ?: return@startInTurn
+        }
+        ended = false
+        startAt(i, 0.0)
+    }
+
     /** Sigue desde la pausa. Mientras espera el volumen ya se ve reproduciendo, y Pausa vuelve a pausar (D-288). */
     private fun resume() {
+        interrupted = false
         clearSilenceNotice()
         setPausedState(false)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { letSound() }
     }
 
-    /** Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. */
+    /**
+     * Espera el volumen si falta y suelta la música si hay foco, salvo que mientras tanto se haya pausado o detenido. Una pausa anula lo
+     * que esperaba antes de ella, aunque después se pida Reproducir: lo que hay que soltar puede ser ya otra canción.
+     */
     private suspend fun letSound() {
         if (paused || !gate.held) return
+        if (tooLoud()) return askLoud()
+        val turn = pauses
         gate.agree()
-        if (paused || !gate.held || !playing || target != null) return
+        if (paused || turn != pauses || !gate.held || !playing || target != null) return
+        awaitForeground()
+        if (paused || turn != pauses || !gate.held || !playing || target != null) return
         if (gate.release()) {
             resumeOnFocus = false
             clearSilenceNotice()
@@ -1006,16 +1153,48 @@ class Player(private val context: Context) {
         setPausedState(paused)
     }
 
+    /**
+     * El servicio de la sesión, si existe: dice si está en primer plano. Lo pone [app.nimbeat.playback.PlaybackService].
+     */
+    var foreground: (() -> Boolean)? = null
+
+    /**
+     * Desde Android 17, sin pantalla a la vista ni un servicio en primer plano, el foco se niega y la salida va callada
+     * (https://developer.android.com/about/versions/17/changes/bg-audio). Tras un rato en pausa Media3 suelta el primer plano: ya se ve
+     * reproduciendo, así que lo está pidiendo de nuevo, y se espera antes del foco (D-344).
+     */
+    private suspend fun awaitForeground() {
+        val active = foreground ?: return
+        if (active()) return
+        withTimeoutOrNull(FOREGROUND_WAIT_MS) { while (!active() && !paused && playing) delay(20) }
+            ?: add("Segundo plano", "Android no puso el servicio en primer plano en ${FOREGROUND_WAIT_MS / 1000} s; se intenta igual")
+    }
+
+    /** No puede seguir sonando sin un servicio en primer plano (D-344): Android la callaría o la congelaría a mitad de canción. */
+    fun leftWithoutForeground(why: String) {
+        add("Segundo plano", why)
+        if (target != null || !isActive()) return halts.note("$why (no sonaba)")
+        pause { why }
+        silenceNotice = str(R.string.pl_no_background).also { message = it }
+    }
+
+    /** Anota algo que pasó con el servicio, para Diagnóstico. */
+    fun noteService(what: String) { add("Segundo plano", what); halts.note(what) }
+
     private fun clearSilenceNotice() {
         if (message != null && message == silenceNotice) message = null
         silenceNotice = null
+        loudAsk = null
     }
 
-    fun pause() {
-        if (target != null) return remotePause()
+    /** Calla en el acto lo que suene, también la canción anterior mientras llega la elegida, que queda en pausa al abrirse. */
+    fun pause(by: By = APP) {
+        if (target != null) return remotePause(by)
+        if (playing && !paused || busy || starting > 0) halts.note("Pausa: ${by.name()}")
+        val coming = isActive()
         halted = true
         resumeOnFocus = false
-        if (playing && !paused) setPausedState(true)
+        if (coming || connecting != null) setPausedState(true)
         saveSession()
     }
 
@@ -1032,33 +1211,40 @@ class Player(private val context: Context) {
 
     /** Pausar calla la salida; quitar la pausa no la suelta: eso solo lo hace [letSound] (D-288). */
     private fun setPausedState(p: Boolean) {
+        if (p) pauses++
         gate.pause(p)
         // D-29: la pausa deja la salida abierta (reanudar es instantáneo); si se alarga, se cierra para ahorrar batería.
         longPause?.cancel()
+        rest?.cancel()
+        resting = false
+        if (p && playing) rest = scope.launch { delay(REST_MS); resting = true }
         val wait = longPauseMinutes * 60_000L
         longPause = if (p && playing && wait > 0) scope.launch {
             delay(wait)
-            ops.withLock { if (playing && paused) suspendOutput() }
+            scope.launch { ops.withLock { if (playing && paused) suspendOutput() } }   // aparte: cerrar la salida cancela esta cuenta
         } else null
     }
 
     /** Pausa larga: cierra la salida y recuerda el punto. Con [ops] tomado. */
-    private fun suspendOutput() {
+    private suspend fun suspendOutput() {
         val at = live?.position ?: 0.0
         stopLocked()
-        resumeAt = at
-        suspended = true
+        parkAt(index, at)
         parked = false
-        abandonFocus()
+        halts.note("Salida cerrada: $longPauseMinutes min en pausa")
         add("Pausa larga", "La salida se cerró tras $longPauseMinutes min en pausa (D-29). Al reanudar se reabre en ${time(at)}.")
     }
 
-    /** Suena o está por sonar (no cuenta la pausa). */
-    fun isActive(): Boolean = busy || starting > 0 || (playing && !paused)
+    /** Lo que se está abriendo va a sonar: nadie pidió Pausa ni Detener, ni entró una llamada, desde que se pidió. */
+    private val wanted get() = !halted && !interrupted
+
+    /** Suena o está por sonar (no cuenta la pausa, tampoco la de una canción que se está abriendo). Es lo que muestran los botones. */
+    fun isActive(): Boolean = playing && !paused || (busy || starting > 0) && wanted
 
     /** Posición para la pantalla y la sesión: la que suena, o la guardada si la salida está cerrada en pausa. */
     fun positionSeconds(): Double = when {
         playing -> live?.position ?: 0.0
+        busy && !suspended -> openingAt
         suspended -> resumeAt
         else -> 0.0
     }
@@ -1081,47 +1267,177 @@ class Player(private val context: Context) {
         }
         live = live?.copy(position = seconds)   // la barra y la notificación no vuelven atrás mientras llega el dato real
         onSeekForTest?.let { it(seconds); return }
-        if (stopping?.isActive == true || !playing && !busy && starting == 0) halted = false   // detenida: moverla la vuelve a empezar
+        if (stopping?.isActive == true || !playing && !busy && starting == 0) { halted = false; interrupted = false }   // detenida: moverla la vuelve a empezar
+        val key = localKey
         scope.launch {
             ops.withLock {
-                if (playing && engine.seek(i, seconds)) {
+                if (!playing && suspended) { resumeAt = seconds.coerceAtLeast(0.0); return@withLock }   // no se pudo abrir mientras tanto
+                if (playing && withContext(Dispatchers.IO) { engine.seek(i, seconds) }) {
                     // Si la siguiente ya estaba encadenada, el motor volvió a esta pista: hay que volver a entregarla.
                     nextQueuedFor = -1
                     return@withLock
                 }
+                bind(key)
                 fullStart(i, seconds)
             }
         }
     }
 
-    fun stop() {
+    fun stop(by: By = APP) {
+        if (isActive() || playing || suspended) halts.note("Detener: ${by.name()}")
+        halted = true
+        askedSinceStop = false
         if (target == null) {   // calla en el acto: la operación en curso puede estar esperando al DAC
-            halted = true
             resumeOnFocus = false
             setPausedState(true)
+            asking?.cancel()   // nadie va a esperar el permiso
         }
         stopping = scope.launch {
             ops.withLock {
-                if (target != null) { remoteHalt(stop = true); return@withLock }
+                if (target != null) { remoteHalt(stop = true); suspended = false; settleHalt(); return@withLock }
                 stopLocked()
                 suspended = false
-                abandonFocus()
+                if (!askedSinceStop) abandonFocus()   // si ya se pidió otra, una llamada de mientras tanto todavía tiene que avisar que terminó
             }
         }
     }
 
-    private fun stopLocked() {
+    /** Cierra la salida: la música calla en el acto y lo demás no hace esperar a la pantalla ([quiet]). Con [ops] tomado. */
+    private suspend fun stopLocked() {
+        if (playing) add("Detenido", liveSummary())
+        closed()
+        quiet()
+    }
+
+    /** Ya no hay una salida abierta para lo que se ve ni para los avisos que lleguen. */
+    private fun closed() {
         poll?.cancel()
         poll = null
-        if (engineUsed) engine.stop()   // si nunca sonó, no hay nada que detener (y no se carga el motor por esto)
-        if (playing) add("Detenido", liveSummary())
         playing = false
         playingOutput = null
         directNow = false
         volumeControl = VolumeControl.NONE
-        gate.forget()
+        loudAsk = null
+        gate.close()
         setPausedState(false)
         if (wakeLock.isHeld) wakeLock.release()
+    }
+
+    /** Detiene el motor en otro hilo: puede estar leyendo una canción sin red, y eso son muchos segundos (D-344). */
+    private suspend fun quiet() {
+        if (engineUsed) withContext(Dispatchers.IO) { engine.stop() }   // si nunca sonó no se carga el motor por esto
+    }
+
+    /** Con [ops]: un cambio que cierra la salida y puede abrir otra. Mientras tanto la sesión no ve un detenido (D-299). */
+    private suspend fun swapping(change: suspend () -> Unit) = ops.withLock { try { change() } finally { busy = false } }
+
+    /**
+     * La canción [i] queda en pausa en [at] con la salida cerrada, y se guarda: Reproducir sigue desde ahí (D-343). Con
+     * [ops] tomado. [keepFocus]: todavía puede volver sola.
+     */
+    private fun parkAt(i: Int, at: Double, keepFocus: Boolean = false) {
+        if (i in queue.indices) index = i
+        decoderAt = index
+        resumeAt = at
+        suspended = true
+        parked = true
+        ended = false
+        if (!keepFocus) abandonFocus()
+        saveSession()
+    }
+
+    // ---------------------------------------------------------------- una salida que se pierde (D-343)
+
+    /** Lo que se oía, según el motor: la canción (puede haber encadenado otra recién) y el punto. Antes de detenerlo. */
+    private suspend fun heardNow(): Pair<Int, Double> {
+        val e = withContext(Dispatchers.IO) { runCatching { JSONObject(engine.stats()).getJSONObject("engine") }.getOrNull() }
+        val t = e?.optInt("trackId", index) ?: index
+        val known = live?.position ?: 0.0
+        return if (e == null || jumpTarget >= 0 || t !in queue.indices) index to known else t to e.optDouble("position", known)
+    }
+
+    /**
+     * La salida [id] dejó de servir. Los avisos (Android, el motor, el cable) llegan en cualquier orden: vale el primero, y los
+     * demás ya no encuentran nada sonando.
+     */
+    private fun outputLost(id: Int, what: String, notice: String) {
+        scope.launch { swapping { if (playing && id == outputId && target == null) lose(what, notice, maybeBack = true) } }
+    }
+
+    /**
+     * Guarda la canción y el punto, y la deja en pausa ahí. No salta a otra salida. Si la que se perdió sigue conectada (Android
+     * cambió el códec o reinició el audio, un error USB pasajero), se reabre una vez en el mismo punto. Con [ops] tomado.
+     */
+    private suspend fun lose(what: String, notice: String, maybeBack: Boolean) {
+        val key = soundKey
+        val exclusive = playingOutput == Output.EXCLUSIVE
+        val call = resumeOnFocus   // se perdió durante una llamada: al terminar puede seguir sola
+        val again = maybeBack && !paused && comeback.mayTry()
+        if (!again) message = notice
+        val (i, at) = heardNow()
+        add("Salida perdida", "$what · en ${time(at)}")
+        halts.note("Salida perdida: $what" + (if (again) "; se intenta reabrir" else if (paused) "; ya estaba en pausa" else ""))
+        busy = again
+        openingAt = at
+        stopLocked()
+        parkAt(i, at, keepFocus = again || call)
+        lostKey = key.takeIf { call }
+        if (again) {
+            delay(Comeback.SETTLE_MS)
+            if (!halted && starting == 0 && comeback.mayTry() && sameOutput(key, exclusive)) {
+                comeback.tried()
+                bind(key)
+                expected = key
+                val back = try { openSong(i, resumeAt) } finally { expected = null }   // el punto pudo moverse mientras tanto
+                if (back == Opening.STARTED) { add("Salida reabierta", "En el mismo punto, ${time(openingAt)}"); return }
+                parkAt(i, openingAt)
+            } else abandonFocus()
+            setPausedState(false)   // con la salida cerrada, la pausa es [suspended]
+        }
+        fail(notice)
+    }
+
+    /** La canción elegida todavía se abre o espera su turno: lo que suene es de la anterior. */
+    private val onItsWay get() = starting > 0 || busy && !playing
+
+    /** Las salidas para las que se pidió: la de la que se abre y la de la última que espera. Sin contar el altavoz, que no se va. */
+    private val boundComing get() = listOfNotNull(bound, boundNext.takeIf { starting > 0 && it != SPEAKER })
+
+    /** Está en camino y va a sonar al llegar. */
+    private val coming get() = isActive() && target == null && onItsWay
+
+    /**
+     * Se desconectó la salida mientras llegaba la canción elegida. Lo mismo que si sonara: la anterior calla en el acto y la elegida
+     * queda en pausa en su punto, sin pasar a otra salida ni sonar sola si la de antes vuelve (D-343).
+     */
+    private fun loseComing(what: String, notice: String) {
+        pause { what }
+        silenceNotice = notice.also { message = it }
+        add("Salida perdida", "$what, mientras se abría otra canción")
+    }
+
+    /** Sin aviso de Android puede ser un corte pasajero (cambió el códec): calla lo que quedaba, y al llegar la elegida se ve si volvió. */
+    private fun quietIfGone() {
+        if (coming && !playing && playingOutput != null && localOutputs.none { it.key == soundKey && it.connected }) gate.arm()
+    }
+
+    /** La salida [key] sigue conectada y es donde sonaría ahora; en [exclusive], además, sin tener que pedir permiso. */
+    private fun sameOutput(key: String, exclusive: Boolean = false): Boolean {
+        syncDevice()
+        if (localKey != key || localOutputs.none { it.key == key && it.connected }) return false
+        return !exclusive || usb.findAudioDevices().firstOrNull()?.let(usb::allowed) == true
+    }
+
+    /** Lo que Android abrió es la salida [key]. Sin saber cuál es (0), se le cree. */
+    private fun openedOn(key: String, deviceId: Int): Boolean {
+        val type = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == deviceId }?.type ?: return deviceId == 0
+        return when (localOutputs.firstOrNull { it.key == key }?.kind) {
+            LocalKind.BLUETOOTH -> type in BT_TYPES
+            LocalKind.WIRED -> type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            LocalKind.SPEAKER -> type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE
+            LocalKind.USB -> type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET || type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+            null -> false
+        }
     }
 
     // ---------------------------------------------------------------- foco de audio (D-116)
@@ -1139,6 +1455,7 @@ class Player(private val context: Context) {
             silenceNotice = str(R.string.pl_focus_denied).also { message = it }
             resumeOnFocus = resumeAfterInterruption   // si es una llamada, al colgar vuelve el foco
             add("Foco de audio", "Denegado")
+            halts.note("Pausa: Android negó el foco de audio")
         }
         return hasFocus
     }
@@ -1147,28 +1464,39 @@ class Player(private val context: Context) {
         am.abandonAudioFocusRequest(focusRequest)
         hasFocus = false
         resumeOnFocus = false
+        lostKey = null
     }
 
     private fun onFocusChange(change: Int) {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> if (target == null) {
                 hasFocus = false
-                if (playing && !paused && pauseOnOtherApp) { pause(); add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
-                else if (playing && !paused) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
+                if (isActive() && pauseOnOtherApp) { pause { "otra app empezó a reproducir (foco de audio)" }; add("Foco de audio", "Otra app empezó a reproducir: pausa.") }
+                else if (isActive()) add("Foco de audio", "Otra app empezó a reproducir: Nimbeat sigue (ajuste).")
                 resumeOnFocus = false
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 hasFocus = false   // reproducir a mano durante la interrupción lo vuelve a pedir
-                if (playing && !paused && target == null) {
+                if (isActive() && target == null) {
+                    interrupted = busy || starting > 0
                     setPausedState(true)
                     saveSession()
                     resumeOnFocus = resumeAfterInterruption
                     add("Foco de audio", "Pausa pasajera (llamada, navegador o asistente).")
+                    halts.note("Pausa pasajera: llamada, navegador o asistente (foco de audio)")
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasFocus = true
-                if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                if (resumeOnFocus && onItsWay) {   // la elegida todavía no llega: sonará al llegar, sin que vuelva la anterior
+                    interrupted = false
+                    setPausedState(false)
+                }
+                else if (resumeOnFocus && playing && paused) { resume(); add("Foco de audio", "Se recuperó: sigue la reproducción.") }
+                else if (resumeOnFocus && suspended && !busy && lostKey?.let { sameOutput(it) } == true) {
+                    add("Foco de audio", "Se recuperó, y la salida que se cortó también: sigue la reproducción.")
+                    play()
+                }
                 resumeOnFocus = false
             }
         }
@@ -1179,9 +1507,12 @@ class Player(private val context: Context) {
     fun selectOutput(o: Output) {
         if (o == output) return
         scope.launch {
-            ops.withLock {
+            swapping {
                 val wasPlaying = playing && target == null   // en su turno: mientras esperaba se pudo detener
                 val at = live?.position ?: 0.0
+                busy = wasPlaying
+                openingAt = at
+                bind(soundKey)
                 stopLocked()
                 // Automático conserva el DAC si ya lo tiene: Android no podría usarlo hasta reconectar el cable.
                 val keepsDac = o == Output.EXCLUSIVE || o == Output.AUTO
@@ -1212,6 +1543,12 @@ class Player(private val context: Context) {
         saveProfile()
     }
 
+    /** Permiso para quitarle bits, con dither, a lo que el DAC no puede recibir entero (D-292). Vale desde la próxima vez que se abra la salida. */
+    fun changeReduceBits(on: Boolean) {
+        reduceBits = on
+        saveProfile()
+    }
+
     private fun clockKey(report: JSONObject) = "clock:" + report.optString("id")
 
     /**
@@ -1222,12 +1559,15 @@ class Player(private val context: Context) {
         val r = usbReport ?: return
         if (id == clockChoice) return
         scope.launch {
-            ops.withLock {
+            swapping {
                 prefs.edit().apply { if (id < 0) remove(clockKey(r)) else putInt(clockKey(r), id) }.apply()
                 usbReport = JSONObject(withContext(Dispatchers.IO) { engine.usbSetClock(id) })
                 add("Reloj del DAC", if (id < 0) "Automático" else "Fuente $id elegida a mano (se guarda para este modelo)")
                 if (playing && playingOutput == Output.EXCLUSIVE) {
                     val at = live?.position ?: 0.0
+                    busy = true
+                    openingAt = at
+                    bind(soundKey)
                     stopLocked()
                     fullStart(index, at)
                 }
@@ -1235,20 +1575,68 @@ class Player(private val context: Context) {
         }
     }
 
-    /** Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. */
+    /**
+     * Cambia el modo de volumen en exclusivo. Si cambia la forma de enviar el DSD, se reabre en el mismo punto. Con una canción
+     * abriéndose no hace falta nada más: usa el modo nuevo ([startExclusive]).
+     */
     fun selectVolumeMode(m: VolumeMode) {
         if (m == volumeMode) return
         val reopen = playing && playingOutput == Output.EXCLUSIVE && source?.dsd == true &&
             (m == VolumeMode.SOFTWARE || volumeMode == VolumeMode.SOFTWARE)
         volumeMode = m
+        loudFrom = null
         saveProfile()
         add("Volumen en exclusivo", m.label)
         if (reopen) reopenHere("Volumen en exclusivo")
-        else if (playingOutput == Output.EXCLUSIVE) {
+        else if (playing && playingOutput == Output.EXCLUSIVE) {
             setupVolume(lastWire)
             pushVolume()
             source?.let { path = buildPath(it) }
         }
+    }
+
+    /**
+     * El volumen no se puede bajar, la barra pide menos que el máximo y nadie confirmó que suene así (D-340). Con la barra en 0 no
+     * hay nada que preguntar: calla.
+     */
+    private fun tooLoud() = volumeControl == VolumeControl.FIXED && exclusiveVolume > 0f && exclusiveVolume < 1f &&
+        exclusiveVolume < (loudFrom ?: 1f)
+
+    /** El volumen es fijo y no hay nada que mover: suena al máximo. En 0, o mientras se pregunta, la barra sí se mueve. */
+    val volumeStuck: Boolean get() = volumeControl == VolumeControl.FIXED && exclusiveVolume > 0f && loudAsk == null
+
+    /** En pausa, con un aviso que ofrece bajar el volumen de otra forma o confirmar. No toca la ganancia. */
+    private fun askLoud() {
+        gate.block()
+        if (volumeMode == VolumeMode.SOFTWARE) return   // un DSD que empezó antes de elegir Software: ya se reabre convertido
+        resumeOnFocus = false
+        setPausedState(true)
+        // En Automático solo pasa con DSD sin convertir (D-26): lo que lo baja es Software.
+        loudAsk = if (volumeMode == VolumeMode.DAC && source?.dsd != true) VolumeMode.AUTO else VolumeMode.SOFTWARE
+        silenceNotice = str(if (volumeMode == VolumeMode.DAC) R.string.pl_loud_dac else R.string.pl_loud_dsd).also {
+            if (message != it) { add("En pausa por el volumen", it); halts.note("Pausa: sonaría al máximo del DAC") }
+            message = it
+        }
+    }
+
+    /** Confirma que suene al máximo del DAC. Vale hasta desconectarlo, cambiar el modo de volumen o bajar la barra. */
+    fun playLoud() {
+        if (loudAsk == null) return
+        loudFrom = exclusiveVolume
+        add("Volumen", "Se confirmó que suene al máximo del DAC")
+        if (playing) pushVolume()
+        play()
+    }
+
+    /** Cambia al modo de volumen que ofrece el aviso y sigue la canción. */
+    fun playSofter() {
+        val mode = loudAsk ?: return
+        loudAsk = null
+        halted = false
+        interrupted = false   // la reapertura no pasa por [play], que es quien lo borra
+        val dsd = source?.dsd == true
+        selectVolumeMode(mode)
+        if (!playing || !dsd) play()   // con DSD, la reapertura ya la hace sonar
     }
 
     // ---------------------------------------------------------------- volumen (D-26)
@@ -1259,6 +1647,7 @@ class Player(private val context: Context) {
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED, VolumeControl.NONE -> {
                 exclusiveVolume = x
+                if (x < (loudFrom ?: 0f)) loudFrom = null
                 if (target == null) pushVolume()
             }
             VolumeControl.ANDROID -> {
@@ -1278,7 +1667,7 @@ class Player(private val context: Context) {
     /** Al soltar la barra: se guarda y se actualiza la ruta de señal. */
     fun commitVolume() {
         if (volumeControl != VolumeControl.REMOTE) saveProfile()
-        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE) {
+        if (volumeControl == VolumeControl.SOFTWARE || volumeControl == VolumeControl.HARDWARE || volumeControl == VolumeControl.FIXED) {
             add("Volumen", volumeText())
             source?.let { path = buildPath(it) }
         }
@@ -1303,7 +1692,11 @@ class Player(private val context: Context) {
                 true
             }
             VolumeControl.FIXED -> {
-                message = str(R.string.pl_fixed_volume)
+                if (volumeStuck) message = str(R.string.pl_fixed_volume)
+                else if (up && exclusiveVolume <= 0f) {   // callada: subirla pregunta
+                    setVolume(1f / VOLUME_STEPS)
+                    commitVolume()
+                }
                 true
             }
             else -> false
@@ -1315,17 +1708,18 @@ class Player(private val context: Context) {
         VolumeControl.HARDWARE -> str(R.string.pl_vol_hw, dbText(exclusiveVolume))
         VolumeControl.SOFTWARE -> if (exclusiveVolume >= 1f) str(R.string.pl_digital_100)
             else str(R.string.pl_vol_digital, dbText(exclusiveVolume))
-        VolumeControl.FIXED -> str(R.string.pl_vol_fixed, if (source?.dsd == true) str(R.string.pl_dsd_unconverted) else str(R.string.volmode_dac))
+        VolumeControl.FIXED -> if (exclusiveVolume <= 0f) str(R.string.pl_vol_fixed_zero) else str(R.string.pl_vol_fixed, if (source?.dsd == true) str(R.string.pl_dsd_unconverted) else str(R.string.volmode_dac))
         VolumeControl.ANDROID -> str(R.string.pl_vol_android, Math.round(androidVolume * 100))
         VolumeControl.REMOTE -> str(R.string.pl_vol_remote, target?.name ?: str(R.string.pl_the_device), Math.round(remoteVolume * 100))
     }
+
+    private suspend fun readDacVolume() { usbVolume = withContext(Dispatchers.IO) { runCatching { JSONObject(engine.usbVolume()) }.getOrNull() } }
 
     /** Decide qué controla el volumen para la salida que acaba de abrirse. */
     private fun setupVolume(w: JSONObject?) {
         val out = playingOutput
         if (out == Output.EXCLUSIVE) {
-            usbVolume = runCatching { JSONObject(engine.usbVolume()) }.getOrNull()
-            val hw = usbVolume?.optBoolean("available") == true
+            val hw = dacVolume
             val pcm = w != null && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
             volumeControl = when (volumeMode) {
                 VolumeMode.AUTO -> if (hw) VolumeControl.HARDWARE else if (pcm) VolumeControl.SOFTWARE else VolumeControl.FIXED
@@ -1344,10 +1738,15 @@ class Player(private val context: Context) {
     /** Aplica el volumen a la salida abierta. En el DAC, espera a que lo acepte. */
     private suspend fun applyVolume() {
         when (volumeControl) {
-            VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume))
-            VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume))
+            VolumeControl.SOFTWARE -> gate.digital(gainOf(exclusiveVolume), lift = dacVolume && dacLowered)
+            VolumeControl.HARDWARE -> gate.dac(if (exclusiveVolume <= 0f) -200.0 else dbOf(exclusiveVolume), mute = exclusiveVolume <= 0f)
             VolumeControl.NONE, VolumeControl.REMOTE -> {}   // no hay salida abierta aquí: al abrirse se aplica
-            VolumeControl.FIXED, VolumeControl.ANDROID -> gate.digital(1.0)
+            // Sin [playing], la que suena ya se está cambiando por otra: calla sin preguntar, y la que llega aplica su volumen.
+            VolumeControl.FIXED -> if (tooLoud() && playing) askLoud() else {
+                if (loudAsk != null) clearSilenceNotice()   // la barra se movió a 0 o al 100 %: ya no hay nada que preguntar
+                gate.digital(1.0, mute = exclusiveVolume <= 0f || tooLoud())
+            }
+            VolumeControl.ANDROID -> gate.digital(1.0)
         }
     }
 
@@ -1355,16 +1754,39 @@ class Player(private val context: Context) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { applyVolume() }   // en el acto; solo espera al DAC
     }
 
-    private fun releaseDac(why: String) {
+    private suspend fun releaseDac(why: String) {
         if (dacName == null) return
-        engine.stop()
         gate.connected(0)
-        engine.usbDetach()
-        val r = usb.releaseToSystem(engine::usbReconnectKernel)
+        val r = withContext(Dispatchers.IO) {
+            engine.stop()
+            engine.usbDetach()
+            usb.releaseToSystem(engine::usbReconnectKernel)
+        }
         add("DAC liberado ($why)", r)
         dacName = null
         usbReport = null
         releasedDac = true
+    }
+
+    /** La conexión con el DAC ya no existe: se suelta lo que quedaba de ella. */
+    private suspend fun dropDac() {
+        gate.connected(0)
+        withContext(Dispatchers.IO) {
+            if (engineUsed) engine.usbDetach()
+            usb.close()
+        }
+        dacName = null
+        usbReport = null
+    }
+
+    /** El permiso USB, si falta. No se espera para siempre: sin respuesta o si se pide Detener, es un no, y la canción no pierde su punto. */
+    private suspend fun askPermission(dev: UsbDevice): Boolean {
+        var given = false
+        val ask = scope.launch { given = usb.requestPermission(dev) }
+        asking = ask
+        if (withTimeoutOrNull(PERMISSION_WAIT_MS) { ask.join() } == null) ask.cancel()
+        asking = null
+        return given
     }
 
     /** Toma el DAC en modo exclusivo (pide permiso si hace falta). */
@@ -1373,25 +1795,24 @@ class Player(private val context: Context) {
             // Si el DAC se reconectó (o se reinició) sin que llegara el aviso de Android, la conexión vieja ya no sirve.
             val name = usb.device?.deviceName
             if (usb.findAudioDevices().any { it.deviceName == name }) return null
-            gate.connected(0)
-            engine.usbDetach()
-            usb.close()
-            dacName = null
-            usbReport = null
+            dropDac()
             add("DAC USB", "La conexión anterior con el DAC ya no existe (se reconectó): se abre de nuevo.")
         }
         val dev = usb.findAudioDevices().firstOrNull() ?: return str(R.string.pl_no_dac)
-        if (!usb.requestPermission(dev)) return str(R.string.pl_no_dac_perm)
-        engine.usbDetach()
-        val opened = usb.open(dev) ?: return str(R.string.pl_dac_open_denied)
-        var report = JSONObject(engine.usbAttach(opened.first, opened.second))
+        if (!askPermission(dev)) return str(R.string.pl_no_dac_perm)
+        var report = withContext(Dispatchers.IO) {   // tomar sus interfaces y leer sus relojes: órdenes que un DAC puede tardar en contestar
+            engine.usbDetach()
+            usb.open(dev)?.let { JSONObject(engine.usbAttach(it.first, it.second)) }
+        } ?: return str(R.string.pl_dac_open_denied)
         gate.connected(report.optInt("connection"))
         val saved = prefs.getInt(clockKey(report), -1)
         if (saved >= 0) {
-            report = JSONObject(engine.usbSetClock(saved))
+            report = JSONObject(withContext(Dispatchers.IO) { engine.usbSetClock(saved) })
             add("Reloj del DAC", "Elegido a mano para este modelo: fuente $saved (Avanzado)")
         }
         usbReport = report
+        heldDac = usbKey(dev)
+        loudFrom = null
         dacName = listOfNotNull(dev.manufacturerName, dev.productName).joinToString(" ").ifBlank { usb.describe(dev) }
         add("DAC USB: ${usb.describe(dev)}", report.toString(2))
         return null
@@ -1402,11 +1823,41 @@ class Player(private val context: Context) {
 
     // ---------------------------------------------------------------- arranque
 
-    /** Abre la pista [i] desde cero, la lleva a [at] segundos y abre la salida. Con [ops] tomado. */
+    /** Cómo terminó un intento de abrir una canción. */
+    private enum class Opening { STARTED, NO_SONG, NO_NETWORK, NO_OUTPUT }
+
+    /**
+     * Abre la pista [i] desde cero, la lleva a [at] segundos y abre la salida. Si no se puede, queda en pausa en ese punto, sin nada
+     * de la anterior en pantalla: Reproducir lo intenta otra vez (D-343). Con [ops] tomado.
+     */
     private suspend fun fullStart(i: Int, at: Double) {
         if (target != null) return remoteStart(i, at)
+        if (openSong(i, at) != Opening.STARTED) notStarted(i, at)
+    }
+
+    /**
+     * La salida puede ser todavía la de la canción anterior: se cierra después, en su turno, porque puede tardar y lo que se ve ya es
+     * una canción en pausa. Si antes empezó otra, no hay nada que cerrar.
+     */
+    private fun notStarted(i: Int, at: Double) {
+        halts.note("Quedó en pausa: " + (notOpened?.let { "la canción no se abrió (${it.why})" } ?: "no se abrió la salida${message?.let { " ($it)" }.orEmpty()}"))
+        closed()
+        lastWire = null; lastUsb = null; lastAaudio = null; lastMix = null
+        signal = null
+        path = null
+        live = null
+        source = formats[i]
+        parkAt(i, at)
+        scope.launch { ops.withLock { if (!playing) quiet() } }
+    }
+
+    /** Lo de [fullStart], sin decidir qué pasa si no se puede: el aviso ya está puesto. Con [ops] tomado. */
+    private suspend fun openSong(i: Int, at: Double): Opening {
         syncDevice()
+        if (!wanted) setPausedState(true)   // lo que quede de la anterior calla, y se ve en pausa mientras se abre
         busy = true
+        openingAt = at
+        opening = i
         try {
             poll?.cancel()
             poll = null
@@ -1414,12 +1865,15 @@ class Player(private val context: Context) {
             jumpTarget = -1
             suspended = false
             ended = false
+            if (boundGone()) { quiet(); return Opening.NO_OUTPUT }
             val t = queue[i]
-            val info = openWithFallback(i) { JSONObject(engine.openFile(it, i)) }
-                ?: JSONObject().put("error", if (isLocal(queue[i].uri)) str(R.string.pl_file_not_delivered) else str(R.string.pl_cloud_failed))
-            if (info.has("error")) {
-                fail(str(R.string.pl_cant_open_x, t.name, info.getString("error")))
-                return
+            val opened = openWithFallback(i) { engine.openFile(it, i) }
+            val info = opened.json
+            notOpened = opened.trouble
+            opened.trouble?.let { trouble ->
+                fail(str(R.string.pl_cant_open_x, t.name, whyNot(opened, queue[i].uri)))
+                add("Motivo", trouble.why)
+                return if (trouble.kind == OpenTrouble.Kind.SONG) Opening.NO_SONG else Opening.NO_NETWORK
             }
             val src = parseSource(info)
             formats[i] = src
@@ -1428,25 +1882,31 @@ class Player(private val context: Context) {
             source = src
             loadMeta(i)
             add("Pista ${i + 1}: ${queue[i].name}", info.toString(2))
-            if (at > 0) engine.seek(i, at)
-            startOutput(src, at)
+            if (at > 0) withContext(Dispatchers.IO) { engine.seek(i, at) }   // lee el archivo: sin red puede tardar
+            return if (startOutput(src, at)) Opening.STARTED else Opening.NO_OUTPUT
         } finally {
             busy = false
+            opening = -1
             if (!playing && wakeLock.isHeld) wakeLock.release()   // no se pudo abrir: el teléfono puede dormir
         }
     }
 
     /** Prepara el motor para la pista actual y abre la salida elegida. Con [ops] tomado. */
     private suspend fun startOutput(src: Source, at: Double = 0.0): Boolean {
+        // La salida se fue y volvió mientras se abría el archivo: los ajustes y el camino son los suyos, no los del teléfono.
+        if (bound != null && bound != localKey) syncDevice()
         live = Live(at, src.seconds, 0, 0, "")   // mientras espera al DAC no queda la posición de la anterior
         engineUsed = true
         gate.arm()   // la salida arranca callada: la suelta began()
         engine.setDsp(dsp.engineConfig())
         engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
         clips = 0
+        lastCut = -1
         nextQueuedFor = -1
+        nextTry.clear()
         gaplessNext = null
         btPlaying = null
+        if (boundGone()) return false   // se fue mientras se abría el archivo
         val ok = if (!deviceKey.startsWith("usb:")) startPhone(src)
         else when (output) {
             Output.AUTO -> startAuto(src)
@@ -1454,8 +1914,7 @@ class Player(private val context: Context) {
             Output.SHARED -> startAndroid(src, shared = true, auto = false)
             Output.SYSTEM -> startAndroid(src, shared = false, auto = false)
         }
-        if (ok) queueNext(index)
-        return ok
+        return ok   // la siguiente la pide [pollStats], que empieza ya: así los botones no esperan a que la nube la entregue
     }
 
     /**
@@ -1476,7 +1935,7 @@ class Player(private val context: Context) {
             directNote = null
             add("Salida · Quad DAC directo", "Cable: ${w.toString(2)}\nDirecta: ${r.toString(2)}")
             lastWire = w; lastUsb = null; lastAaudio = r; lastMix = null
-            conversion = w.optString("conversion")
+            signal = signalOf(w)
             directNow = true
             began(Output.SYSTEM, w)
             path = buildPath(src)
@@ -1496,10 +1955,75 @@ class Player(private val context: Context) {
         return ok
     }
 
-    // ---------------------------------------------------------------- códec Bluetooth (D-139)
+    // ---------------------------------------------------------------- códec Bluetooth (D-139, D-345, D-346)
 
-    /** La dirección de unos audífonos Bluetooth a partir de su clave de salida, o null. */
-    fun btAddress(key: String): String? = key.removePrefix("bt:").takeIf { key.startsWith("bt:") && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(it.uppercase(java.util.Locale.ROOT)) }
+    /** La dirección de unos audífonos Bluetooth a partir de su clave de salida, o null si Android no la da. */
+    fun btAddress(key: String): String? = key.removePrefix("bt:").takeIf { key.startsWith("bt:") && BtCodecs.isAddress(it) }
+
+    /** La clave de ahora de una salida que se abrió con [key]: al dar el permiso, la de unos audífonos cambia. */
+    fun outputKey(key: String): String = btAliases[key] ?: key
+
+    /** Hay permiso para los audífonos. Las pantallas se enteran cuando cambia. */
+    fun btAllowed(): Boolean = btAllowed || bt.hasPermission()
+
+    /** El permiso de los audífonos se dio o se quitó: se vuelven a mirar, sin tocar lo que suena. */
+    fun permissionsChanged() {
+        val now = bt.hasPermission()
+        if (now == btAllowed) return
+        btAllowed = now
+        if (now) str(R.string.bt_no_nearby).let { why ->   // lo que decía que falta ya no es cierto (la música no se toca)
+            btSaid.entries.removeAll { why in it.value }
+            if (btNote?.contains(why) == true) { if (warning == btNote) warning = null; btNote = null; refreshPath() }
+        }
+        if (!playing && !busy) syncDevice() else refreshShown()
+        localOutputs.filter { it.kind == LocalKind.BLUETOOTH && it.connected }.forEach { o -> scope.launch { refreshBt(o.key) } }
+    }
+
+    /**
+     * Lo guardado de unos audífonos (nombre, códec y ecualizador) cuando Android tapaba su dirección pasa a la clave con la
+     * dirección, y lo que suena en ellos sigue siendo de la misma salida.
+     */
+    private fun adoptBt(key: String, name: String) {
+        val address = btAddress(key) ?: return
+        for (old in listOf("bt:" + BtCodecs.mask(address), "bt:$name")) {
+            names[old]?.let { n ->
+                if (key in names && old != "bt:$name") return@let
+                if (key !in names) names[key] = n
+                if (old == "bt:$name") names.remove(old)   // otros audífonos iguales no heredan el nombre
+                prefs.edit().putString("names", JSONObject(names.toMap()).toString()).apply()
+            }
+            listOf("btCodec:", "dsp:").forEach { kind ->
+                val saved = prefs.getString(kind + old, null)
+                if (saved != null && !prefs.contains(kind + key)) { prefs.edit().putString(kind + key, saved).apply(); btProfiles.remove(key) }
+            }
+            if (localOutputs.any { it.key == old }) btAliases[old] = key
+            if (localKey == old) localKey = key
+            if (localChoice == old) localChoice = key
+            if (soundKey == old) soundKey = key
+            if (bound == old) bound = key
+        }
+    }
+
+    /**
+     * Al reconectar unos audífonos se olvida la calidad pedida, y se vuelve a pedir. Cambiar el códec también los hace irse y volver:
+     * eso no es otra conexión ([BtAsks]), o se pediría sin fin.
+     */
+    private fun watchBt(now: List<LocalOutput>) {
+        // Con otro número de dispositivo se fueron y volvieron entre dos miradas.
+        localOutputs.filter { o -> o.kind == LocalKind.BLUETOOTH && now.none { it.key == o.key && it.deviceId == o.deviceId } }.forEach { btAsks.gone(it.key) }
+        now.forEach { o ->
+            when (btAsks.back(o.key)) {
+                BtAsks.Back.NEW -> { btAsked.remove(o.key); btStatus.remove(o.key); btSaid.remove(o.key) }
+                BtAsks.Back.LOST -> if (btAsked.remove(o.key) != null) {   // estuvieron fuera demasiado para afirmar que quedó
+                    btStatus.remove(o.key)
+                    btAsks.last(o.key)?.let { btSaid[o.key] = str(R.string.bt_said_gone, it.text) }
+                }
+                BtAsks.Back.BLINK, null -> {}
+            }
+        }
+    }
+
+    private fun usesLe(key: String) = localOutputs.any { it.key == key && it.leAudio }
 
     fun btProfileOf(key: String): BtProfile = btProfiles.getOrPut(key) { BtProfile.of(prefs.getString("btCodec:$key", null)) }
 
@@ -1507,42 +2031,146 @@ class Player(private val context: Context) {
     fun setBtProfile(key: String, p: BtProfile) {
         btProfiles[key] = p
         prefs.edit().putString("btCodec:$key", p.json()).apply()
-        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key)
+        if (p.mode != BtProfile.Mode.SYSTEM) applyBtNow(key) else { btTurn++; btAsks.forget(key); btSaid.remove(key) }
     }
 
-    /** Aplica ya el perfil: si suenan esos audífonos, reabriendo en el mismo punto; si no, el modo Fijo directamente. */
+    /**
+     * Aplica ya el perfil y deja en [btSaid] qué pasó. Si suenan esos audífonos y hay algo que cambiar, reabre en el mismo punto;
+     * si no suenan, pone el modo Fijo directamente.
+     */
     fun applyBtNow(key: String) {
-        if (playing && target == null && localKey == key) { reopenHere("Códec Bluetooth"); return }
-        scope.launch { applyFixed(key); refreshBt(key) }
+        val turn = ++btTurn
+        val wait = str(R.string.bt_applying)
+        btSaid[key] = wait
+        scope.launch {
+            delay(250)   // por si se eligen varias cosas seguidas
+            btWork.withLock {
+                if (turn != btTurn) return@launch   // se eligió otra cosa mientras tanto: vale la última
+                btAsks.forget(key)   // lo pide la persona: se pide aunque ya se hubiera pedido
+                if (!(playing && target == null && localKey == key)) { applyFixed(key); return@launch refreshBt(key) }
+                val done = settledBt(key)
+                if (done != null) { btSaid[key] = done; return@launch }
+                btAsked.remove(key)
+            }
+            reopenHere("Códec Bluetooth")
+            yield()
+            ops.withLock { }   // ya se reabrió, o no se pudo
+            if (btSaid[key] == wait) message?.let { btSaid[key] = it } ?: btSaid.remove(key)
+        }
     }
 
-    /** Vuelve a leer el códec de estos audífonos. */
-    suspend fun refreshBt(key: String) {
-        val addr = btAddress(key) ?: return
-        val st = withContext(Dispatchers.IO) { bt.status(addr) }
-        if (st != null) { btStatus[key] = st; btError.remove(key) }
-        else { btStatus.remove(key); withContext(Dispatchers.IO) { bt.statusError(addr) }?.let { btError[key] = it } }
-    }
-
-    /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. */
-    private suspend fun applyFixed(key: String) {
+    /** Suena en estos audífonos: por qué no hace falta reabrir (ya está así, o no se puede), o null si hay algo que cambiar. */
+    private suspend fun settledBt(key: String): String? {
         val p = btProfileOf(key)
-        if (p.mode != BtProfile.Mode.FIXED) return
-        val addr = btAddress(key) ?: return
-        val st = withContext(Dispatchers.IO) { bt.status(addr) } ?: return
-        val cap = BtPlan.cap(st, p) ?: return
-        val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
-        if (BtPlan.same(st.current, want)) return
-        val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
-        add("Códec Bluetooth (${nameOfKey(key)})", "Pedido ${want.text}: " + describeBt(r))
+        val st = readBt(key) ?: return str(R.string.bt_said_no, whyNoBt(key))
+        val cap = BtPlan.cap(st, p) ?: return str(R.string.bt_said_no, str(R.string.bt_not_askable))
+        val rates = BtPlan.rates(st, p, cap)
+        // Según la canción: con el mismo códec, el motor elegiría la misma frecuencia que ya le entrega.
+        val rate = if (p.mode == BtProfile.Mode.FIXED) rates.first() else lastWire?.optInt("sampleRate")?.takeIf { it in rates && cap.type == st.current.type }
+        if (rate == null || rate != lastWire?.optInt("sampleRate") || !BtPlan.sure(st.current, BtPlan.want(st, p, cap, rate))) return null
+        return str(R.string.bt_said_same, st.current.text)
     }
 
-    private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: key
+    /** El códec de estos audífonos, con la calidad pedida si Android no la dice; null si no se puede leer. */
+    private suspend fun readBt(key: String): BtCodecs.Status? {
+        val addr = btAddress(key)?.takeUnless { usesLe(key) } ?: return null
+        val read = withContext(Dispatchers.IO) { bt.status(addr) } ?: return null
+        if (read.current.type != BtCodecs.LDAC) btAsked.remove(key)   // si después vuelve a LDAC, no será por lo que se pidió
+        val st = read.copy(current = read.current.asking(btAsked[key]))
+        if (btStatus[key]?.current?.raw != st.current.raw) add("Códec Bluetooth (${nameOfKey(key)})", "Android informa: ${st.current.raw}")
+        btStatus[key] = st
+        btError.remove(key)
+        return st
+    }
 
-    private fun describeBt(r: BtCodecs.Result) = when (r) {
-        is BtCodecs.Result.Done -> "quedó ${r.status.current.text}"
-        is BtCodecs.Result.Ignored -> "Android lo aceptó pero quedó " + (r.status?.current?.text ?: "otro")
-        is BtCodecs.Result.Refused -> "no se pudo: ${r.why}"
+    private suspend fun whyNoBt(key: String): String {
+        if (usesLe(key)) return str(R.string.bt_le)
+        val addr = btAddress(key) ?: return str(if (bt.hasPermission()) R.string.pl_bt_no_address else R.string.bt_no_nearby)
+        return withContext(Dispatchers.IO) { bt.statusError(addr) } ?: str(R.string.bt_failed)
+    }
+
+    /** Vuelve a leer el códec de estos audífonos; si suenan, también se corrige lo que dice la ruta. */
+    suspend fun refreshBt(key: String) {
+        val st = readBt(key)
+        if (st == null) {
+            btStatus.remove(key)
+            if (btAddress(key) != null) btError[key] = whyNoBt(key)
+            return
+        }
+        val src = source ?: return
+        if (playing && target == null && soundKey == key && btPlaying != st.current) { btPlaying = st.current; path = buildPath(src) }
+    }
+
+    /** Pide [want] y cuenta cómo quedó. La calidad queda anotada, porque muchos teléfonos no la informan después. */
+    private suspend fun askBt(key: String, address: String, want: BtCodecs.Config): BtCodecs.Result {
+        btAsks.begin(key, want)
+        var refused = false
+        val r = try { withContext(Dispatchers.IO) { bt.apply(address, want) }.also { refused = it is BtCodecs.Result.Refused } } finally { btAsks.end(key, refused) }
+        val got = when (r) { is BtCodecs.Result.Done -> r.status; is BtCodecs.Result.Ignored -> r.status; is BtCodecs.Result.Refused -> null }
+        if (got?.current?.type == BtCodecs.LDAC && want.type == BtCodecs.LDAC && want.specific1 in BtCodecs.LDAC_QUALITIES) btAsked[key] = want.specific1
+        fun BtCodecs.Status.noted() = copy(current = current.asking(btAsked[key])).also { btStatus[key] = it }
+        val told = when (r) {
+            is BtCodecs.Result.Done -> BtCodecs.Result.Done(r.status.noted())
+            is BtCodecs.Result.Ignored -> BtCodecs.Result.Ignored(r.status?.noted())
+            is BtCodecs.Result.Refused -> r
+        }
+        add("Códec Bluetooth (${nameOfKey(key)})", "Pedido ${want.text}: " + when (told) {
+            is BtCodecs.Result.Done -> "quedó ${told.status.current.text}\n${told.status.current.raw}"
+            is BtCodecs.Result.Ignored -> told.status?.current?.let { "Android lo aceptó pero quedó ${it.text}\n${it.raw}" } ?: "Android lo aceptó, pero después no dijo con qué códec van"
+            is BtCodecs.Result.Refused -> "no se pudo: ${told.why}" + (bt.lastError?.let { "\n$it" } ?: "")
+        })
+        btSaid[key] = when (told) {
+            is BtCodecs.Result.Done -> str(R.string.bt_said_done, told.status.current.text)
+            is BtCodecs.Result.Ignored -> notDone(key, want, told)
+            is BtCodecs.Result.Refused -> str(R.string.bt_said_no, told.why)
+        }
+        return told
+    }
+
+    /** Se pidió [want] y no quedó. Si Android dejó de contestar no se sabe, y no se culpa a los audífonos ni al teléfono. */
+    private fun notDone(key: String, want: BtCodecs.Config, r: BtCodecs.Result.Ignored): String =
+        r.status?.let { str(R.string.pl_bt_ignored, want.text, it.current.text) }
+            ?: str(if (localOutputs.any { it.key == key && it.connected }) R.string.bt_said_unknown else R.string.bt_said_gone, want.text)
+
+    /** No se le pide [want] otra vez a unos audífonos que van con [now] ([BtAsks]): lo que hay que decir, si hay algo. */
+    private fun notAsked(key: String, want: BtCodecs.Config, now: BtCodecs.Config): String? = when {
+        btAsks.gaveUp(key) -> str(R.string.bt_said_gave_up).also { btSaid[key] = it }
+        btAsks.last(key) == want && !BtPlan.accepted(now, want) -> str(R.string.pl_bt_ignored, want.text, now.text)
+        else -> null   // sigue valiendo lo que se dijo al pedirlo
+    }
+
+    /** Modo Fijo: al conectar los audífonos (o al pedirlo), pone el códec elegido sin esperar a reproducir. [tell]: decir también que ya estaba. */
+    private suspend fun applyFixed(key: String, tell: Boolean = true) {
+        val p = btProfileOf(key)
+        if (p.mode == BtProfile.Mode.FOLLOW) btSaid[key] = str(R.string.bt_said_later)
+        if (p.mode != BtProfile.Mode.FIXED) return
+        val st = readBt(key)
+        val addr = btAddress(key)
+        if (st == null || addr == null) { if (tell) btSaid[key] = str(R.string.bt_said_no, whyNoBt(key)); return }   // al conectar, no pisa cómo terminó el último pedido
+        val cap = BtPlan.cap(st, p)
+        if (cap == null) { btSaid[key] = str(R.string.bt_said_no, str(R.string.bt_not_askable)); return }
+        val want = BtPlan.want(st, p, cap, BtPlan.rates(st, p, cap).first())
+        if (tell && BtPlan.sure(st.current, want)) btSaid[key] = str(R.string.bt_said_same, st.current.text)
+        else if (tell || !BtPlan.same(st.current, want) && btAsks.may(key, want, once = true)) askBt(key, addr, want)
+        else if (!BtPlan.same(st.current, want)) notAsked(key, want, st.current)
+    }
+
+    private fun nameOfKey(key: String) = localOutputs.firstOrNull { it.key == key }?.let { nameOf(it) } ?: BtCodecs.hide(key)
+
+    /** Los audífonos conectados para el informe: lo que Android dice de su códec, tal cual, y sin su dirección completa. */
+    private fun btReport(): String = localOutputs.filter { it.kind == LocalKind.BLUETOOTH && it.connected }.joinToString("") { o ->
+        val p = btProfileOf(o.key)
+        val st = btStatus[o.key]
+        "\n== Bluetooth: ${nameOf(o)} ==\n" + listOfNotNull(
+            "Tipo: " + if (o.leAudio) "LE Audio" else "A2DP",
+            "Dirección: " + (btAddress(o.key)?.let(BtCodecs::mask) ?: "Android no la da"),
+            "Dispositivos cercanos: " + (if (bt.hasPermission()) "permitido" else "sin permiso") +
+                (btAddress(o.key)?.takeIf { bt.needsAuthorization }?.let { if (bt.isAuthorized(it)) " · autorizados" else " · sin autorizar" } ?: ""),
+            "Modo: ${p.mode.name} · códec ${p.codec ?: "-"} · ${p.rate} Hz · ${p.bits} bit · calidad ${p.ldac}",
+            st?.let { "Ahora: ${it.current.text}\n  ${it.current.raw}" } ?: ("Códec: sin leer" + (btError[o.key]?.let { " ($it)" } ?: "")),
+            st?.selectable?.takeIf { it.isNotEmpty() }?.joinToString("\n", "Admiten:\n") { "  ${it.name}: ${it.raw}" },
+            bt.lastError?.let { "Último error: $it" },
+        ).joinToString("\n") + "\n"
     }
 
     /**
@@ -1554,34 +2182,38 @@ class Player(private val context: Context) {
         directNote = null
         btNote = null
         val p = btProfileOf(key)
-        val addr = btAddress(key)
-        val st = if (p.mode == BtProfile.Mode.SYSTEM || addr == null) null else withContext(Dispatchers.IO) { bt.status(addr) }
-        st?.let { btStatus[key] = it }
-        val cap = st?.let { BtPlan.cap(it, p) }
-        if (st == null || cap == null || addr == null) {
-            if (p.mode != BtProfile.Mode.SYSTEM) {
-                val why = addr?.let { withContext(Dispatchers.IO) { bt.statusError(it) } } ?: str(R.string.pl_bt_no_address)
-                btNote = str(R.string.pl_bt_read_failed, why)
-                add("Códec Bluetooth", btNote!!)
-            }
+        if (p.mode == BtProfile.Mode.SYSTEM || usesLe(key)) {
             val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
-            if (ok) { btPlaying = btStatus[key]?.current; btNote?.let { warning = it } }
+            if (ok) scope.launch { refreshBt(key) }   // solo para decir con qué códec suena: no hace esperar a la música
             return ok
         }
-        val w = prepare(NativeEngine.DsdMode.DOP, BtPlan.rates(st, p, cap).toIntArray(), dsdToPcm = true) ?: return false
-        val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
-        var now = st.current
-        if (!BtPlan.same(st.current, want)) {
-            val r = withContext(Dispatchers.IO) { bt.apply(addr, want) }
-            add("Códec Bluetooth", "Pedido ${want.text}: " + describeBt(r))
-            when (r) {
-                is BtCodecs.Result.Done -> { now = r.status.current; btStatus[key] = r.status }
+        // De a uno: al conectar los audífonos también se pide su códec, y a la vez se pediría dos veces.
+        val (w, now) = btWork.withLock {
+            val addr = btAddress(key)
+            val st = readBt(key)
+            val cap = st?.let { BtPlan.cap(it, p) }
+            if (st == null || cap == null || addr == null) {
+                btNote = if (st == null) str(R.string.pl_bt_read_failed, whyNoBt(key)) else str(R.string.pl_bt_refused, str(R.string.bt_not_askable), st.current.text)
+                btSaid[key] = btNote!!
+                add("Códec Bluetooth", btNote!!)
+                val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId)
+                if (ok) { btPlaying = st?.current; btNote?.let { warning = it }; path = buildPath(src) }
+                return ok
+            }
+            val w = prepare(NativeEngine.DsdMode.DOP, BtPlan.rates(st, p, cap).toIntArray(), dsdToPcm = true) ?: return false
+            val want = BtPlan.want(st, p, cap, w.getInt("sampleRate"))
+            var now = st.current
+            if (BtPlan.same(st.current, want)) btSaid[key] = str(R.string.bt_said_done, now.text)
+            else if (!btAsks.may(key, want, once = p.mode == BtProfile.Mode.FIXED || expected != null)) btNote = notAsked(key, want, now)
+            else when (val r = askBt(key, addr, want)) {
+                is BtCodecs.Result.Done -> now = r.status.current
                 is BtCodecs.Result.Ignored -> {
-                    r.status?.let { now = it.current; btStatus[key] = it }
-                    btNote = str(R.string.pl_bt_ignored, want.text, now.text)
+                    r.status?.let { now = it.current }
+                    btNote = notDone(key, want, r)
                 }
                 is BtCodecs.Result.Refused -> btNote = str(R.string.pl_bt_refused, r.why, now.text)
             }
+            w to now
         }
         val ok = startAndroid(src, shared = false, auto = true, deviceIdOverride = localDeviceId, prepared = w)
         if (ok) { btPlaying = now; btNote?.let { warning = it }; path = buildPath(src) }
@@ -1609,21 +2241,22 @@ class Player(private val context: Context) {
         return null
     }
 
-    /** Frecuencias PCM que anuncia el DAC por USB (vacío = no se sabe: se le envía la del archivo). */
-    private fun dacRates(): IntArray {
-        val alts = usbReport?.optJSONArray("alts") ?: return IntArray(0)
-        val set = sortedSetOf<Int>()
-        for (k in 0 until alts.length()) {
-            val a = alts.getJSONObject(k)
-            if (!a.optBoolean("pcm")) continue
-            val r = a.optJSONArray("rates") ?: continue
-            for (j in 0 until r.length()) set += r.getInt(j)
-        }
-        return set.toIntArray()
-    }
-
     private suspend fun startExclusive(src: Source): Boolean {
         attachDac()?.let { fail(it); return false }
+        // Pasar a Software (o salir) mientras se abre un DSD cambia cómo se envía: se vuelve a preparar, todavía callada (D-340).
+        while (true) {
+            val software = volumeMode == VolumeMode.SOFTWARE
+            val w = openDac(src) ?: return false
+            if (src.dsd && software != (volumeMode == VolumeMode.SOFTWARE)) continue
+            began(Output.EXCLUSIVE, w)
+            path = buildPath(src)
+            return true
+        }
+    }
+
+    /** Prepara la canción para el DAC tomado y abre su salida, callada. El formato de cable, o null si no se pudo. */
+    private suspend fun openDac(src: Source): JSONObject? {
+        readDacVolume()
         val nativeDsd = when (dsdPref) {
             DsdPref.NATIVE -> true
             DsdPref.DOP -> false
@@ -1641,20 +2274,28 @@ class Player(private val context: Context) {
             else -> null
         }
         dsdPcmReason?.let { if (src.dsd && volumeMode != VolumeMode.SOFTWARE) add("DSD → PCM", it) }
-        val w = prepare(mode, dacRates(), dsdToPcm = dsdPcmReason != null) ?: return false
+        // El motor elige frecuencia y bits juntos entre lo que ofrece el DAC (D-292), con más bits si va a calcular (D-341).
+        val w = withContext(Dispatchers.IO) { JSONObject(engine.prepareUsb(mode, dsdPcmReason != null, reduceBits, processed = processes())) }
+        if (w.has("error")) { fail(refusal(w) ?: w.getString("error")); return null }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.usbStart()) }
         if (r.has("error")) {
-            engine.stop()
-            fail(usbError(r.getString("error")))
-            return false
+            quiet()
+            fail(usbError(r.getString("error"), r.optInt("code")))
+            return null
         }
+        readDacVolume()   // la unidad es la de la entrada que quedó abierta (D-294)
         add("Salida · Exclusivo", "Cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
         lastWire = w; lastUsb = r; lastAaudio = null; lastMix = null; directNow = false
-        conversion = w.optString("conversion")
-        began(Output.EXCLUSIVE, w)
-        path = buildPath(src)
-        return true
+        signal = signalOf(w)
+        return w
     }
+
+    /**
+     * Nimbeat va a cambiar las muestras (D-341): el volumen lo lleva él, o hay ecualizador, crossfeed, balance o ReplayGain. Se
+     * mira al abrir el DAC; mover la barra o encender algo después no reabre la salida.
+     */
+    private fun processes(): Boolean = volumeMode == VolumeMode.SOFTWARE || volumeMode == VolumeMode.AUTO && !dacVolume ||
+        dsp.active || rgMode != RgMode.OFF
 
     /**
      * Salida de Android. Compartido: el motor convierte lo que Android no ofrece para el DAC (frecuencias, DSD).
@@ -1670,7 +2311,7 @@ class Player(private val context: Context) {
         }
         val rates = if (dev != null && !auto) mixer.rates(dev) else IntArray(0)
         val w = prepared ?: prepare(NativeEngine.DsdMode.DOP, rates, dsdToPcm = !auto || !shared) ?: return false
-        conversion = w.optString("conversion")
+        signal = signalOf(w)
         val rate = w.getInt("sampleRate")
         var outcome: AndroidMixer.Outcome? = null
         var deviceId = 0
@@ -1690,8 +2331,14 @@ class Player(private val context: Context) {
         }
         val r = withContext(Dispatchers.IO) { JSONObject(engine.androidStart(deviceId, container)) }
         if (r.has("error")) {
-            engine.stop()
+            quiet()
             fail(str(R.string.pl_android_out_failed, r.getString("error")))
+            return false
+        }
+        if (boundGone()) { quiet(); return false }   // o mientras se abría la salida: todavía callada
+        if (expected?.let { !openedOn(it, r.optInt("deviceId")) } == true) {   // todavía callada
+            quiet()
+            add("Salida de Android", "Al reabrir, Android eligió otra (dispositivo ${r.optInt("deviceId")}): no suena ahí")
             return false
         }
         add("Salida · ${if (shared) "Compartido" else "Sistema"}", "Cable: ${w.toString(2)}\nAAudio: ${r.toString(2)}")
@@ -1701,6 +2348,8 @@ class Player(private val context: Context) {
         volumeNote()
         return true
     }
+
+    private fun signalOf(info: JSONObject): Signal? = info.optJSONObject("signal")?.let(Signal::of)
 
     private suspend fun prepare(mode: NativeEngine.DsdMode, rates: IntArray, dsdToPcm: Boolean): JSONObject? {
         val w = withContext(Dispatchers.IO) { JSONObject(engine.prepare(mode, rates, dsdToPcm)) }
@@ -1712,83 +2361,193 @@ class Player(private val context: Context) {
     @android.annotation.SuppressLint("WakelockTimeout")
     private suspend fun began(o: Output, w: JSONObject) {
         playingOutput = o
+        outputId++
+        soundKey = localKey
+        lostKey = null
         playing = true
-        // Pausa o Detener llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
-        if (halted) setPausedState(true)
+        // Pausa, Detener o una llamada llegaron mientras esperaba su turno o se abría (reabrir quita la pausa): mandan (D-288).
+        if (!wanted) setPausedState(true)
         // El USB directo no tiene a Android detrás que mantenga despierto el teléfono: sin esto, con la pantalla
         // apagada el sistema se suspende y el DAC deja de recibir audio.
         wakeLock.acquire()
         setupVolume(w)
         applyVolume()
         letSound()
-        if (paused) setPausedState(true)   // abierta en pausa: cuenta la pausa larga
+        if (paused) {   // abierta en pausa: cuenta la pausa larga
+            setPausedState(true)
+            saveSession()
+        }
         outputStartedAt = System.currentTimeMillis()
         stallWarned = false
+        follow()
+    }
+
+    /** Sigue lo que informa el motor de la salida abierta. */
+    private fun follow() {
         poll?.cancel()
-        poll = scope.launch { pollStats() }
+        poll = outputId.let { id -> scope.launch { pollStats(id) } }
     }
 
-    /** Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). */
-    private suspend fun queueNext(after: Int) {
+    /**
+     * Entrega al motor la pista que sigue a [after] para encadenarla sin pausa (D-13). Si no abre, se anota cuándo volver a
+     * intentarlo ([NextTry]). [give]: cómo se la entrega. Con [ops] tomado.
+     */
+    private suspend fun queueNext(after: Int, give: (Int, Int) -> String = { fd, n -> engine.setNext(fd, n) }) {
         val n = nextOf(after)
+        if (after != nextQueuedFor) nextTry.clear()   // la espera era por la de otra canción
         nextQueuedFor = after
-        if (n !in queue.indices) { gaplessNext = null; return }
-        val r = openWithFallback(n) { JSONObject(engine.setNext(it, n)) }
-        if (r == null || r.has("error")) {
-            add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${r?.optString("error") ?: "sin acceso"}")
-            gaplessNext = null
-            return
-        }
-        formats[n] = parseSource(r)
-        gaplessNext = r.optBoolean("gapless")
-        loadMeta(n)
+        nextGiven = false
+        gaplessNext = null
+        if (n !in queue.indices) return nextTry.clear()
+        val mine = outputId
+        queueing = mine
+        try {
+            val r = openWithFallback(n) { give(it, n) }
+            if (r.json.optString("error") == "taken") return
+            r.trouble?.let { return nextFailed(n, it) }
+            nextTry.clear()
+            nextGiven = true
+            formats[n] = parseSource(r.json)
+            gaplessNext = r.json.optBoolean("gapless")
+            loadMeta(n)
+        } finally { if (queueing == mine) queueing = -1 }
     }
 
-    // Termina la pista en un cambio de formato (o la cola): pasa a la siguiente reabriendo la salida.
-    private suspend fun onOutputEnded(hasNext: Boolean) {
-        ops.withLock {
-            if (!playing) return@withLock   // se detuvo mientras esperaba su turno
-            poll?.cancel()
-            poll = null
-            playing = false
-            val n = nextOf(index)
-            if (!hasNext || n !in queue.indices) {
-                add("Fin de la cola", liveSummary())
-                engine.stop()
-                playingOutput = null
-                ended = true
-                gate.forget()
-                setPausedState(false)
-                if (wakeLock.isHeld) wakeLock.release()
-                abandonFocus()
-                return@withLock
+    private fun nextFailed(n: Int, trouble: OpenTrouble) {
+        nextTry.failed(trouble)
+        add("Siguiente pista", "No se pudo abrir \"${queue[n].name}\": ${trouble.why}")
+    }
+
+    /** Vuelve a intentar la que sigue a [after]. Llegar al archivo puede tardar mucho sin red: eso no ocupa el turno de nadie. */
+    private suspend fun retryNext(id: Int, after: Int) {
+        queueing = id
+        try {
+            val n = nextOf(after)
+            val song = queue.getOrNull(n) ?: return
+            val held = if (isLocal(song.uri)) null else
+                try { withContext(Dispatchers.IO) { fdOf(song.uri) } } catch (e: CannotOpen) { return nextFailed(n, e.trouble) }
+            try {
+                ops.withLock { if (playing && id == outputId && decoderAt == after && queue.getOrNull(nextOf(after)) === song) queueNext(after) }
+            } finally { withContext(Dispatchers.IO) { runCatching { held?.close() } } }
+        } finally { if (queueing == id) queueing = -1 }
+    }
+
+    /**
+     * La salida [id] sonó hasta el final: cambia el formato, se acabó la cola, o la siguiente no se había podido abrir (D-342).
+     */
+    private suspend fun onOutputEnded(id: Int) = swapping {
+        // Se detuvo mientras esperaba su turno, o la persona ya eligió otra: suena esa, no la que seguía (D-344).
+        if (!playing || id != outputId || starting > 0) return@swapping
+        poll?.cancel()
+        poll = null
+        val n = nextOf(index)
+        if (n !in queue.indices) return@swapping endOfQueue()
+        bind(soundKey)
+        // El motor de ahora, no el de cuando terminó: pudo recibir la siguiente mientras tanto.
+        val e = withContext(Dispatchers.IO) { JSONObject(engine.stats()) }.getJSONObject("engine")
+        playing = false
+        openingAt = 0.0
+        // En el mismo paso que playing = false: la sesión no puede ver un detenido entre dos canciones (D-299).
+        busy = true
+        try {
+            if (e.optBoolean("hasNext") && e.optInt("nextId", n) == n) {
+                add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
+                val info = JSONObject(withContext(Dispatchers.IO) { engine.advance() })
+                if (!info.has("error")) {
+                    val src = parseSource(info)
+                    formats[n] = src
+                    index = n
+                    decoderAt = n
+                    source = src
+                    loadMeta(n)
+                    if (!startOutput(src)) notStarted(n, 0.0)
+                    return@swapping
+                }
             }
-            add("Cambio de formato", "La pista ${n + 1} tiene otro formato de cable: se reabre la salida.")
-            val info = withContext(Dispatchers.IO) { JSONObject(engine.advance()) }
-            if (info.has("error")) { fullStart(n, 0.0); return@withLock }
-            val src = parseSource(info)
-            formats[n] = src
-            index = n
-            decoderAt = n
-            source = src
-            loadMeta(n)
-            busy = true
-            try { startOutput(src) } finally {
-                busy = false
-                if (!playing && wakeLock.isHeld) wakeLock.release()
-            }
+            playFrom(n)
+        } finally {
+            if (!playing && wakeLock.isHeld) wakeLock.release()
         }
     }
+
+    private suspend fun endOfQueue() {
+        add("Fin de la cola", liveSummary())
+        halts.note("Fin de la cola")
+        closed()
+        ended = true
+        abandonFocus()
+        quiet()
+    }
+
+    /**
+     * La cola llegó a [first] y el motor no la tenía: último intento (D-342). Si falla solo esa canción (dañada, borrada, sin
+     * permiso), avisa y sigue con la próxima que abra, hasta [NextTry.MOST_SKIPS]. Si no hay red, queda en pausa en ella. Con red y
+     * sin respuesta no se sabe cuál de las dos es: se prueba una más. Que el DAC rechace una canción detiene la cola (D-292).
+     */
+    private suspend fun playFrom(first: Int) {
+        val name = titleOf(first)
+        if (nextTry.mustWait()) return stopAt(first, str(R.string.pl_next_busy, name))
+        var i = first
+        var unreachable = -1   // la primera a la que no se llegó
+        for (skipped in 0..NextTry.MOST_SKIPS) {
+            when (openSong(i, 0.0)) {
+                Opening.STARTED -> {
+                    if (skipped > 0) message = if (skipped == 1) str(R.string.pl_skipped_one, name) else str(R.string.pl_skipped_many, skipped)
+                    return
+                }
+                Opening.NO_OUTPUT -> return notStarted(i, 0.0)
+                Opening.NO_NETWORK -> {
+                    val busyServer = notOpened?.kind == OpenTrouble.Kind.BUSY   // a ese no se le pide otra más
+                    val at = if (unreachable >= 0) unreachable else i
+                    if (busyServer || unreachable >= 0 || !online())
+                        return stopAt(at, str(if (busyServer) R.string.pl_next_busy else R.string.pl_next_offline, titleOf(at)))
+                    unreachable = i
+                }
+                Opening.NO_SONG -> {}
+            }
+            if (halted && stopping?.isActive == true || starting > 0) return notStarted(i, 0.0)   // manda lo que pidió la persona
+            if (skipped + 1 == NextTry.MOST_SKIPS) return stopAt(i, str(R.string.pl_skips_stop, NextTry.MOST_SKIPS))
+            val next = stepFrom(i)
+            if (next < 0 || next == first) {
+                if (unreachable >= 0) return stopAt(unreachable, str(R.string.pl_next_offline, titleOf(unreachable)))
+                val why = message
+                index = i
+                endOfQueue()
+                message = why
+                return
+            }
+            i = next
+        }
+    }
+
+    private fun titleOf(i: Int): String = queue[i].let { it.info?.title ?: it.name }
+
+    private fun stopAt(i: Int, notice: String) {
+        notStarted(i, 0.0)
+        fail(notice)
+    }
+
+    private fun online(): Boolean = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
 
     private fun fail(text: String) {
-        message = text
+        if (stopping?.isActive != true) message = text   // si ya se pidió Detener, no hay nada que avisar
         add("Error", text)
     }
 
-    private fun usbError(e: String) = when {
-        e.contains("No such device", true) -> str(R.string.pl_dac_gone)
-        else -> e
+    /** Por qué el DAC no puede recibir la canción (D-292), con lo que sí ofrece y qué se puede hacer. null: el error es otro. */
+    private fun refusal(w: JSONObject): String? = when (w.optString("reason")) {
+        "noPcm" -> str(R.string.pl_dac_no_pcm)
+        "bits" -> {
+            val offers = w.getJSONArray("offers").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+                .joinToString(", ") { str(R.string.pl_dac_offer, it.getInt("bits"), khz(it.getInt("maxRate"))) }
+            str(R.string.pl_dac_no_bits, w.getInt("needBits"), khz(w.getInt("rate")), w.getInt("hereBits"), offers, str(R.string.dac_reduce_bits))
+        }
+        else -> null
     }
+
+    /** [code]: el errno, si lo hay. 19 es ENODEV: el DAC ya no está. */
+    private fun usbError(e: String, code: Int = 0) =
+        if (code == 19 || e.contains("No such device", true)) str(R.string.pl_dac_gone) else str(R.string.pl_usb_out_died, e)
 
     /**
      * Si el DAC acepta este DSD tal cual (D-113): nativo en palabras de 32 bit, o DoP en PCM de 24 bit a la
@@ -1825,21 +2584,22 @@ class Player(private val context: Context) {
      * Abre la pista [i] con [op]. Si su copia falla, prueba la siguiente según la regla (D-147), la deja en la cola y
      * avisa de dónde sonó. Con [ops] tomado.
      */
-    private suspend fun openWithFallback(i: Int, op: (Int) -> JSONObject): JSONObject? {
-        var r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+    private suspend fun openWithFallback(i: Int, op: (Int) -> String): Answer {
+        var r = withFd(queue[i].uri, op)
         val tried = HashSet<Long>()
         val fn = alternativeFn ?: return r
-        while (r == null || r.has("error")) {
+        while (true) {
+            val trouble = r.trouble ?: break
             val t = queue.getOrNull(i) ?: break
             val p = t.info ?: break
             val failed = p.copy?.instanceId?.takeIf { it > 0 } ?: break
             if (!tried.add(failed)) break
             val alt = try { fn(p.trackId, policyFor(t), tried) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: break
             queue[i] = t.withCopy(alt)
-            val why = if (r == null) str(R.string.pl_no_answer) else str(R.string.pl_couldnt_open)
+            val why = if (trouble.kind == OpenTrouble.Kind.SONG) str(R.string.pl_couldnt_open) else str(R.string.pl_no_answer)
             message = str(R.string.pl_played_from, copyName(alt), copyName(p), why)
-            add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${r?.optString("error") ?: "sin acceso"}); se abre la de ${copyName(alt)}")
-            r = withContext(Dispatchers.IO) { withFd(queue[i].uri, op) }
+            add("Copia de respaldo", "\"${t.name}\": ${copyName(p)} $why (${trouble.why}); se abre la de ${copyName(alt)}")
+            r = withFd(queue[i].uri, op)
         }
         return r
     }
@@ -1900,11 +2660,32 @@ class Player(private val context: Context) {
 
     private fun isLocal(u: Uri) = u.scheme == "content" || u.scheme == "file"
 
-    private suspend fun <T> withFd(u: Uri, block: (Int) -> T): T? {
-        // el motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista
-        if (isLocal(u)) return runCatching { context.contentResolver.openFileDescriptor(u, "r")?.use { block(it.fd) } }.getOrNull()
-        val pfd = runCatching { openRemote?.invoke(u) }.getOrNull() ?: return null
-        return runCatching { pfd.use { block(it.fd) } }.getOrNull()
+    /** Lo que respondió el motor sobre un archivo, y por qué no sirvió, si no sirvió. */
+    private class Answer(val json: JSONObject, val trouble: OpenTrouble?)
+    private class CannotOpen(val trouble: OpenTrouble) : Exception(trouble.why)
+
+    /** El archivo, del teléfono o de la nube. Si no se puede, [CannotOpen] dice por qué. */
+    private suspend fun fdOf(u: Uri): ParcelFileDescriptor = try {
+        (if (isLocal(u)) context.contentResolver.openFileDescriptor(u, "r") else openRemote?.invoke(u)) ?: throw CannotOpen(OpenTrouble.MISSING)
+    } catch (e: CancellationException) { throw e } catch (e: CannotOpen) { throw e } catch (e: Exception) {
+        throw CannotOpen(OpenTrouble.of(e, remote = !isLocal(u)))
+    }
+
+    /** Le entrega [u] al motor con [op]. El motor duplica el fd: el nuestro se cierra enseguida y el suyo vive lo que dure la pista. */
+    private suspend fun withFd(u: Uri, op: (Int) -> String): Answer = withContext(Dispatchers.IO) {
+        try {
+            val json = JSONObject(fdOf(u).use { op(it.fd) })
+            Answer(json, if (json.has("error") && json.optString("error") != "taken") OpenTrouble.of(json, remote = !isLocal(u)) else null)
+        } catch (e: CannotOpen) { Answer(JSONObject(), e.trouble) }
+    }
+
+    /** Por qué no se abrió, para la persona. */
+    private fun whyNot(r: Answer, u: Uri): String = when {
+        r.json.has("error") && r.trouble?.kind == OpenTrouble.Kind.SONG -> r.json.getString("error")
+        isLocal(u) -> str(R.string.pl_file_not_delivered)
+        r.trouble?.kind == OpenTrouble.Kind.BUSY -> str(R.string.pl_server_busy)
+        r.trouble?.kind == OpenTrouble.Kind.SONG -> str(R.string.pl_song_unavailable)
+        else -> str(R.string.pl_cloud_failed)
     }
 
     private fun parseSource(info: JSONObject) = Source(
@@ -2014,11 +2795,14 @@ class Player(private val context: Context) {
 
     // ---------------------------------------------------------------- estadísticas en vivo
 
-    private suspend fun pollStats() {
-        while (scope.isActive && playing) {
+    private suspend fun pollStats(id: Int) {
+        while (scope.isActive && playing && id == outputId) {
+            val asked = queueing == id   // si mientras tanto se entrega la siguiente, este informe todavía no la trae
             val s = JSONObject(withContext(Dispatchers.IO) { engine.stats() })
             val e = s.getJSONObject("engine")
-            clips = e.optLong("clips")
+            val before = clips
+            clips = e.optJSONObject("heard")?.optLong("clips") ?: 0
+            if (clips != before) refreshPath()   // la ruta dice cuántas
             val out = playingOutput
             val sb = StringBuilder()
             var xruns = 0
@@ -2034,8 +2818,8 @@ class Player(private val context: Context) {
                     sb.append("Feedback ${if (u.optBoolean("asyncFeedback")) "asíncrono" else "no"} · ok ${u.optLong("feedbackPackets")} · URB con error ${u.optLong("urbErrors")}")
                 }
                 if (u != null && u.has("error")) {
-                    fail(usbError(u.getString("error")))
-                    ops.withLock { stopLocked() }
+                    outputLost(id, "DAC USB: ${u.getString("error")} (paso ${u.optString("stage")}, código ${u.optInt("code")})",
+                        usbError(u.getString("error"), u.optInt("code")))
                     return
                 }
                 ended = u != null && !u.optBoolean("running", true)
@@ -2047,16 +2831,13 @@ class Player(private val context: Context) {
                         "dispositivo ${a.optInt("deviceId")} · búfer ${a.optInt("bufferFrames")} · cortes $xruns")
                     else sb.append("AAudio ${a.optInt("sampleRate")} Hz ${a.optString("format")} · dispositivo ${a.optInt("deviceId")} · ráfaga ${a.optInt("framesPerBurst")} · búfer ${a.optInt("bufferFrames")} · xruns $xruns")
                     if (a.optBoolean("direct") && (a.optBoolean("disconnected") || a.has("writeError"))) {
-                        // Se desconectaron los audífonos (o se reinició el audio de Android): sigue en la salida que toque.
-                        add("Quad DAC directo cerrado", "Android cerró la salida directa (error ${a.optInt("writeError")})")
-                        delay(500)
-                        syncDevice()
-                        reopenHere("Salida directa cerrada")
+                        // Se desconectaron los audífonos, o se reinició el audio de Android.
+                        outputLost(id, "Quad DAC directo: Android lo cerró (error ${a.optInt("writeError")})", str(R.string.pl_android_out_gone))
                         return
                     }
-                    if (a.optBoolean("disconnected")) {
-                        fail(str(R.string.pl_android_out_gone))
-                        ops.withLock { stopLocked() }
+                    if (a.optBoolean("disconnected") || a.optBoolean("died")) {   // murió: no es el final de la canción (D-293)
+                        outputLost(id, "Android: ${a.optString("error")} (paso ${a.optString("stage")}, código ${a.optInt("code")})",
+                            if (a.optBoolean("disconnected")) str(R.string.pl_android_out_gone) else str(R.string.pl_android_out_died, a.optString("error")))
                         return
                     }
                     if (a.optBoolean("finished") || (!a.optBoolean("running") && e.optBoolean("finished"))) {
@@ -2075,23 +2856,26 @@ class Player(private val context: Context) {
             }
             val underruns = e.getLong("underruns")
             sb.append("\nMotor: silencios $underruns · cola ${e.getLong("buffered")} frames" + (if (e.optBoolean("paused")) " · en pausa" else "") +
+                (e.optLong("clips").takeIf { it > 0 }?.let { " · recortes $clips en esta pista, $it desde que se abrió la salida" } ?: "") +
                 (e.optString("conversion").takeIf { it.isNotEmpty() }?.let { "\nConversión: $it" } ?: ""))
             // Pista que suena según la salida (D-11): puede cambiar sin reabrir nada (gapless).
             val playingTrack = e.optInt("trackId", index)
             if (jumpTarget >= 0 && playingTrack == jumpTarget) jumpTarget = -1
+            // Lo que se muestra es de la canción que se oye, no de la que el motor ya está preparando (D-291).
+            val now = e.optJSONObject("heard")?.let(Signal::of)
+            var changed = jumpTarget < 0 && now != null && now != signal
+            if (changed) signal = now
             if (jumpTarget < 0 && playingTrack != index && playingTrack in queue.indices) {
                 add("Gapless → pista ${playingTrack + 1}", queue[playingTrack].name)
                 index = playingTrack
-                formats[playingTrack]?.let { source = it; path = buildPath(it) }
+                formats[playingTrack]?.let { source = it }
+                changed = true
                 loadMeta(playingTrack)
             }
+            if (changed) refreshPath()
+            e.optJSONObject("interrupted")?.let { onInterrupted(it) }
             e.optJSONObject("analysis")?.let { onAnalysis(playingTrack, it) }
             live = Live(e.optDouble("position"), e.optDouble("duration"), underruns, xruns, sb.toString())
-            val conv = e.optString("conversion")
-            if (conv != conversion) {   // una pista encadenada usa otra conversión
-                conversion = conv
-                source?.let { path = buildPath(it) }
-            }
             if (volumeControl == VolumeControl.ANDROID) {
                 val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 val before = androidVolume
@@ -2101,17 +2885,36 @@ class Player(private val context: Context) {
             // En cuanto el decodificador pasa a la pista siguiente, se le entrega la que viene después.
             val decoderTrack = e.optInt("decoderTrack", index)
             decoderAt = decoderTrack
-            if (!e.optBoolean("hasNext") && nextQueuedFor != decoderTrack && !queueing && !ended) {
-                queueing = true
-                scope.launch { try { ops.withLock { if (playing) queueNext(decoderTrack) } } finally { queueing = false } }
+            if (!e.optBoolean("hasNext") && !asked && queueing != id && !ended) {
+                if (nextQueuedFor != decoderTrack || nextGiven) {
+                    queueing = id
+                    scope.launch { try { ops.withLock { if (playing && id == outputId) queueNext(decoderTrack) } } finally { if (queueing == id) queueing = -1 } }
+                } else if (!paused && nextTry.due(e.optDouble("duration") - e.optDouble("position"))) scope.launch { retryNext(id, decoderTrack) }
             }
             if (ended) {
-                val hasNext = e.optBoolean("hasNext")
-                scope.launch { onOutputEnded(hasNext) }
+                scope.launch { onOutputEnded(id) }
                 return
             }
             delay(250)
         }
+    }
+
+    /**
+     * La canción no terminó: se cortó (D-289). El motor lo informa cuando deja de oírse y sigue con la próxima, como al
+     * final de cualquier canción; aquí solo se avisa, una vez por corte.
+     */
+    private fun onInterrupted(j: JSONObject) {
+        val at = j.optLong("at")
+        if (at == lastCut) return
+        lastCut = at
+        val t = queue.getOrNull(j.optInt("trackId", -1)) ?: return
+        val why = when {
+            j.optString("reason") == "short" -> R.string.pl_cut_short
+            isLocal(t.uri) -> R.string.pl_cut_read
+            else -> R.string.pl_cut_cloud
+        }
+        message = str(why, t.info?.title ?: t.name, time(j.optDouble("position", 0.0)))
+        add("Lectura interrumpida", "\"${t.name}\": ${j.optString("error")}")
     }
 
     private fun liveSummary(): String = live?.let { "%s de %s\n%s".format(time(it.position), time(it.duration), it.line) } ?: ""
@@ -2133,8 +2936,9 @@ class Player(private val context: Context) {
     private fun buildPath(src: Source): Path? {
         val w = lastWire ?: return null
         val stages = mutableListOf<Stage>()
+        // Un MP3, AAC, Opus o Vorbis no tiene bits propios: los de `bits` son los del decodificador.
         stages += Stage("Origen", "${src.codec} · " + if (src.dsd) "DSD${src.dsdMultiple} (${khz(src.sampleRate)})" else
-            "${src.bits} bit / ${khz(src.sampleRate)}" + (if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy_kbps, src.bitrate / 1000)))
+            (if (src.floatSource && !src.lossless) "" else "${src.bits} bit / ") + khz(src.sampleRate) + (if (src.lossless) str(R.string.pl_dot_lossless) else str(R.string.pl_dot_lossy_kbps, src.bitrate / 1000)))
         if (analysisFor != index) loadAnalysis(index)
         analysis?.takeIf { it.mqa >= 2 }?.let { stages += Stage("MQA", analysisText(it)) }
         stages += Stage("Decodificador", when {
@@ -2143,21 +2947,27 @@ class Player(private val context: Context) {
                 (if (src.channels == 1) str(R.string.pl_mono_dup) else "")
         })
         val wRate = w.getInt("sampleRate")
-        val wBits = w.getInt("validBits")
-        val resampled = conversion.contains("soxr") && !src.dsd && src.sampleRate != wRate
-        val dsdPcm = src.dsd && !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
+        val wBits = signal?.sentBits?.takeIf { it > 0 } ?: w.getInt("validBits")   // los de esta canción: puede ir encadenada a otra
+        val dithered = signal?.reduced == true
+        val conversion = signal?.conversionText.orEmpty()
+        val resampled = signal?.conversion == Signal.Conversion.RESAMPLE
+        val dsdPcm = signal?.conversion == Signal.Conversion.DSD_TO_PCM
         stages += Stage("Motor", when {
             w.optBoolean("dop") -> str(R.string.pl_dop_wire, khz(wRate))
             w.optBoolean("nativeDsd") -> str(R.string.pl_native_dsd_wire, khz(wRate))
-            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion"
-            resampled -> str(R.string.pl_resample_wire, khz(src.sampleRate), khz(wRate), conversion)
+            dsdPcm -> "DSD → PCM $wBits bit / ${khz(wRate)} · $conversion" + (if (dithered) str(R.string.pl_with_dither) else "")
+            resampled -> str(R.string.pl_resample_wire, khz(src.sampleRate), khz(wRate), conversion) + (if (dithered) str(R.string.pl_bits_dither, wBits) else "")
+            dithered && src.floatSource -> str(R.string.pl_float_wire, wBits, khz(wRate))
+            dithered -> str(R.string.pl_reduced_wire, src.bits, wBits, khz(wRate))
             else -> str(R.string.pl_pcm_wire, wBits, khz(wRate)) +
                 (if (!src.floatSource && src.bits < wBits) str(R.string.pl_padded, src.bits, wBits) else "")
         })
         val pcmWire = !w.optBoolean("dop") && !w.optBoolean("nativeDsd")
         stages += processingStages(src, pcmWire)
-        val processed = pcmWire && (dsp.active || rgMode != RgMode.OFF)
+        val processed = pcmWire && (dsp.active || gainOf(src) != 0.0)
         val digitalVolume = volumeControl == VolumeControl.SOFTWARE && exclusiveVolume < 1f
+        // Lo procesado se redondea a 24 bits de todos modos: ahí solo cuenta como reducción quedar por debajo.
+        val reduced = dithered && (wBits < 24 || !processed && !digitalVolume)
         when (volumeControl) {
             VolumeControl.HARDWARE, VolumeControl.SOFTWARE, VolumeControl.FIXED -> stages += Stage("Volumen", volumeText() +
                 (if (digitalVolume) str(R.string.pl_tpdf, usbStatsBits()) else ""))
@@ -2165,16 +2975,19 @@ class Player(private val context: Context) {
         }
         val level: Level
         var note: String? = null
+        var evidence: Evidence? = null
         val usbStats = lastUsb
         if (usbStats != null) {
             val confirmed = usbStats.optInt("confirmedRate")
             stages += Stage("Salida", str(R.string.pl_usb_direct, dacName.orEmpty(), usbStats.optString("mode"), usbStats.optInt("bits")) +
-                (if (confirmed > 0) str(R.string.pl_dac_confirmed, khz(confirmed)) else ""))
+                (if (confirmed > 0) str(R.string.pl_dac_confirmed, khz(confirmed)) else str(R.string.pl_dac_silent)))
+            evidence = if (confirmed == 0) Evidence.COMPATIBLE else if (confirmed == wRate) Evidence.CONFIRMED else null
             level = when {
                 confirmed != 0 && confirmed != wRate -> Level.RATE_MISMATCH
                 usbStats.optInt("clockValid", -1) == 0 -> Level.CLOCK_INVALID
                 dsdPcm -> Level.DSD_TO_PCM
                 resampled -> Level.RESAMPLED_NIMBEAT
+                reduced -> Level.REDUCED_BITS
                 digitalVolume -> Level.DIGITAL_VOLUME
                 else -> Level.PATH_BIT_PERFECT
             }
@@ -2182,6 +2995,7 @@ class Player(private val context: Context) {
                 Level.PATH_BIT_PERFECT -> if (w.optBoolean("dop")) str(R.string.pl_dop_intact) else null
                 Level.DSD_TO_PCM -> dsdPcmReason ?: str(R.string.pl_dsd_to_pcm)
                 Level.RESAMPLED_NIMBEAT -> str(R.string.pl_dac_no_rate, khz(src.sampleRate))
+                Level.REDUCED_BITS -> if (src.floatSource) str(R.string.pl_float_note, wBits) else str(R.string.pl_reduced_note, src.bits, khz(wRate), wBits)
                 Level.DIGITAL_VOLUME -> str(R.string.pl_at_100)
                 Level.CLOCK_INVALID -> str(R.string.pl_clock_bad) +
                     str(R.string.pl_clock_bad2)
@@ -2198,6 +3012,7 @@ class Player(private val context: Context) {
                     stages += Stage("Volumen", str(R.string.pl_android_vol_low, it))
                 }
                 stages += Stage("Salida", str(R.string.pl_usb_via_android, khz(actual), fmt))
+                if (mix.result == AndroidMixer.Result.BIT_PERFECT || mix.result == AndroidMixer.Result.NO_RESAMPLING) evidence = Evidence.REQUESTED
                 level = when {
                     mix.result == AndroidMixer.Result.RESAMPLED || mix.result == AndroidMixer.Result.NOT_AVAILABLE -> Level.RESAMPLED
                     dsdPcm -> Level.DSD_TO_PCM
@@ -2230,14 +3045,14 @@ class Player(private val context: Context) {
             } else {
                 val where = if (localDeviceId != 0) str(R.string.pl_chosen_x, deviceLabel) else str(R.string.pl_android_picks, deviceLabel)
                 stages += Stage("Salida", "$where · AAudio ${khz(actual)} $fmt")
-                btPlaying?.let { stages += Stage("Bluetooth", str(R.string.pl_codec_x, it.text) + if (it.rate > 0 && it.rate != actual) str(R.string.pl_android_converts, khz(actual), khz(it.rate)) else "") }
+                btPlaying?.let { stages += Stage("Bluetooth", (if (it.known) str(R.string.pl_codec_x, it.text) else it.text) + (if (it.rate > 0 && it.rate != actual) str(R.string.pl_android_converts, khz(actual), khz(it.rate)) else "") + (it.silence?.let { s -> ". $s." } ?: "")) }
                 level = if (dsdPcm) Level.DSD_TO_PCM else Level.MIXED
                 note = btNote ?: directNote ?: btPlaying?.let { str(R.string.pl_bt_compresses, it.name) } ?: if (dsdPcm) str(R.string.pl_dsd_then_mix)
                     else str(R.string.pl_android_mixes)
             }
         }
-        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages)
-        return Path(level, note, stages)
+        if (processed && level in BIT_PERFECT_LEVELS) return Path(Level.PROCESSED, processedNote(), stages, evidence)
+        return Path(level, note, stages, evidence)
     }
 
     private fun usbStatsBits(): Int = (lastUsb?.optInt("bits") ?: 24).coerceIn(16, 24)
@@ -2251,32 +3066,43 @@ class Player(private val context: Context) {
     fun selectTarget(dev: RemoteDevice?) {
         if (dev?.id == target?.id || connecting != null) return
         scope.launch {
-            ops.withLock {
+            swapping {
                 val i = index
                 val at = positionSeconds()
-                val had = i in queue.indices && (playing || suspended || busy)
+                val had = i in queue.indices && (playing || suspended)
                 val wasPlaying = playing && !paused
+                // Conectar puede tardar: mientras tanto la canción sigue en su punto, no detenida (D-344).
+                busy = had && wasPlaying
                 if (target != null) remoteDisconnect() else if (playing) { stopLocked(); abandonFocus() }
-                suspended = false
+                if (had) parkAt(i, at)
+                halted = !wasPlaying   // desde aquí cuenta lo que se pida mientras conecta
+                interrupted = false
                 if (dev == null) {
                     add("Salida", "Vuelve a este teléfono")
-                    if (had) { if (wasPlaying) fullStart(i, at) else { suspended = true; parked = true; resumeAt = at } }
-                    return@withLock
+                    syncDevice()
+                    bind(localKey)
+                    if (had && wasPlaying) fullStart(i, at)
+                    return@swapping
                 }
                 connecting = dev
                 val r = try { remotes.connect(dev) } catch (e: Exception) {
                     fail(str(R.string.pl_connect_failed, dev.name, e.message ?: e.javaClass.simpleName))
                     null
                 } finally { connecting = null }
-                if (r == null) {
-                    if (had) { suspended = true; parked = true; resumeAt = at }   // queda en pausa en el teléfono
-                    return@withLock
-                }
+                if (r == null) return@swapping   // queda en pausa en el teléfono
                 renderer = r
                 target = dev
                 remoteInfo = describeCaps(r)
                 add("Salida · ${dev.kind.label}", "${dev.name} ${dev.model}\n${remoteInfo}")
-                if (had) remoteStart(i, at, play = wasPlaying)
+                // Pausa o Detener mientras conectaba: no se le manda nada, así no suena ni un instante. Reproducir la carga ahí.
+                val play = !halted
+                if (had && stopping?.isActive != true && (play || !wasPlaying)) {
+                    settleHalt()
+                    remoteStart(i, resumeAt, play)
+                } else {
+                    settleHalt()
+                    setPausedState(false)
+                }
             }
         }
     }
@@ -2312,25 +3138,35 @@ class Player(private val context: Context) {
         return publisher.prepare(songOf(queue[i]), r, force, processing())
     }
 
+    /**
+     * La canción llegó al equipo, o no va a llegar: desde aquí cuenta la pausa del equipo. Pero si otra espera su turno, una Pausa de
+     * mientras tanto también es para ella.
+     */
+    private fun settleHalt() { if (inLine == 0) halted = false }
+
     /** Carga la pista [i] en el equipo desde [at] segundos. Con [ops] tomado. */
     private suspend fun remoteStart(i: Int, at: Double, play: Boolean = true) {
         val r = renderer ?: return
         if (i !in queue.indices) return
         busy = true
+        openingAt = at
         try {
             remotePoll?.cancel()
             remotePoll = null
             val prep = try { prepareRemote(i, r) } catch (e: Exception) {
                 fail(str(R.string.pl_prepare_failed, queue[i].name, r.device.name, e.message ?: e.javaClass.simpleName))
-                return
+                return remoteWaits(i, at)
             }
+            if (play && halted) return remoteWaits(i, at)   // Pausa o Detener llegaron antes de mandarla
             try {
                 r.load(prep.item, at)
-                if (!play) runCatching { r.pause() }
+                if (!play || halted) runCatching { r.pause() }
             } catch (e: Exception) {
                 fail(str(R.string.pl_remote_play_failed, r.device.name, queue[i].name, e.message ?: e.javaClass.simpleName))
-                return
+                return remoteWaits(i, at, silence = true)   // no se sabe con qué se quedó el equipo
             }
+            val sounds = play && !halted
+            settleHalt()
             remoteNow = prep
             remoteNext = null
             remoteNextIndex = -1
@@ -2344,19 +3180,33 @@ class Player(private val context: Context) {
             source = src
             loadMeta(i)
             playing = true
-            paused = !play
+            paused = !sounds
             playingOutput = null
             remoteCommandAt = System.currentTimeMillis()
             live = Live(at, prep.source.seconds, 0, 0, "")
             volumeControl = if (r.hasVolume) VolumeControl.REMOTE else VolumeControl.NONE
             path = remotePath(prep, r)
-            holdLocks(play)
+            holdLocks(sounds)
             add("Pista ${i + 1} en ${r.device.name}", "${queue[i].name}\n${deliveryText(prep.item)}\n${prep.item.url.substringBefore("?")}")
-            remoteQueueNext()
+            queueRemoteNext(prep)
             remotePoll = scope.launch { pollRemote() }
         } finally {
             busy = false
         }
+    }
+
+    /**
+     * La canción [i] no llegó al equipo: queda en pausa en [at], y Reproducir la manda otra vez. Si el equipo seguía con la anterior, o
+     * con [silence], se le pide que calle: en su turno, porque puede tardar, y no si antes se le mandó otra.
+     */
+    private fun remoteWaits(i: Int, at: Double, silence: Boolean = playing && !paused) {
+        if (silence) renderer?.let { r -> scope.launch { ops.withLock { if (!playing && renderer === r) runCatching { r.stop() } } } }
+        playing = false
+        paused = false
+        settleHalt()
+        volumeControl = VolumeControl.NONE
+        holdLocks(false)
+        parkAt(i, at)
     }
 
     /** Le entrega al equipo la siguiente de la cola (o ninguna). Con [ops] tomado. */
@@ -2402,6 +3252,7 @@ class Player(private val context: Context) {
             val st = try { r.status() } catch (e: Exception) {
                 if (++errors >= 6) {
                     fail(str(R.string.pl_remote_lost, r.device.name))
+                    halts.note("Se perdió la conexión con el equipo de la red")
                     ops.withLock {
                         remoteHalt(stop = false)
                         if (index in queue.indices) { suspended = true; parked = true }   // se reanuda en el mismo punto
@@ -2427,12 +3278,12 @@ class Player(private val context: Context) {
                     if (fresh) paused = st.state == RemoteState.PAUSED
                 }
                 RemoteState.ENDED, RemoteState.STOPPED, RemoteState.NO_MEDIA -> if (sawPlay && fresh) {
-                    scope.launch { onRemoteEnded() }
+                    scope.launch { onRemoteEnded(now) }
                     return
                 }
                 RemoteState.ERROR -> if (fresh) {
                     fail(st.error ?: "${r.device.name} no pudo reproducir la canción.")
-                    scope.launch { onRemoteEnded() }
+                    scope.launch { onRemoteEnded(now) }
                     return
                 }
                 RemoteState.BUFFERING -> {}
@@ -2466,13 +3317,19 @@ class Player(private val context: Context) {
         path = remotePath(nx, r)
         // La posición de la nueva ya, sin esperar la próxima consulta.
         live = Live(st.position, nx.source.seconds, 0, 0, "${r.device.name} · reproduciendo")
-        scope.launch { ops.withLock { if (remoteNow === nx) remoteQueueNext() } }   // preparar la otra no demora la pantalla
+        queueRemoteNext(nx)
     }
 
-    /** Terminó la canción y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
-    private suspend fun onRemoteEnded() {
+    /** Entrega la que sigue a [now] en su turno: prepararla no demora la pantalla ni los botones. */
+    private fun queueRemoteNext(now: Publisher.Prepared) {
+        scope.launch { ops.withLock { if (playing && remoteNow === now) remoteQueueNext() } }
+    }
+
+    /** Terminó [now] y el equipo no tenía la siguiente: se carga a mano (con una pausa corta) o termina la cola. */
+    private suspend fun onRemoteEnded(now: Publisher.Prepared) {
         ops.withLock {
-            if (target == null || !playing) return@withLock
+            // Mientras esperaba su turno se eligió otra, o ya se le mandó: suena esa, no la que seguía (D-344).
+            if (target == null || !playing || starting > 0 || remoteNow !== now) return@withLock
             val n = nextOf(index)
             if (n in queue.indices) remoteStart(n, 0.0)
             else {
@@ -2486,22 +3343,27 @@ class Player(private val context: Context) {
     private fun remotePlay() {
         val r = renderer ?: return
         when {
+            // Se está mandando otra: si se había pausado, ya no. La que sonaba no vuelve.
+            busy || starting > 0 -> paused = false
             playing && paused -> {
                 paused = false
                 remoteCommandAt = System.currentTimeMillis()
                 holdLocks(true)
                 scope.launch { runCatching { r.play() }.onFailure { fail("${r.device.name}: ${it.message}") } }
             }
-            busy || starting > 0 || playing -> {}
+            playing -> {}
             ended -> playIndex(0)
             index >= 0 -> playIndex(index, if (suspended) resumeAt else 0.0)
         }
     }
 
-    private fun remotePause() {
+    private fun remotePause(by: By) {
         val r = renderer ?: return
-        if (!playing || paused) return
-        paused = true
+        if (playing && !paused || busy || starting > 0) halts.note("Pausa en el equipo de la red: ${by.name()}")
+        if (busy || starting > 0) halted = true   // la que se está mandando no suena al llegar
+        val sounds = playing && !paused
+        if (sounds || halted) paused = true
+        if (!sounds) return
         remoteCommandAt = System.currentTimeMillis()
         holdLocks(false)
         scope.launch { runCatching { r.pause() }.onFailure { fail("${r.device.name}: ${it.message}") } }
@@ -2533,7 +3395,7 @@ class Player(private val context: Context) {
         renderer?.let { r -> runCatching { r.release() } }
         renderer = null
         target = null
-        halted = false   // cuenta la pausa del equipo, no una de antes en el teléfono
+        settleHalt()
         remoteInfo = null
         remoteNow = null
         remoteNext = null
@@ -2543,9 +3405,18 @@ class Player(private val context: Context) {
 
     @android.annotation.SuppressLint("WakelockTimeout")
     private fun holdLocks(on: Boolean) {
-        if (on) { if (!wakeLock.isHeld) wakeLock.acquire(); if (wifiLock?.isHeld == false) wifiLock.acquire() }
-        else { if (wakeLock.isHeld) wakeLock.release(); if (wifiLock?.isHeld == true) wifiLock.release() }
+        if (on) { if (!wakeLock.isHeld) wakeLock.acquire() } else if (wakeLock.isHeld) wakeLock.release()
+        remoteActive = on
     }
+
+    /**
+     * Hace falta el Wi-Fi (D-344): un equipo de la red suena, o la canción de ahora o la que sigue vienen de la nube o de un servidor.
+     * No para archivos del teléfono ni con la música en pausa hace rato, detenida o esperando que la persona la retome.
+     */
+    private fun needsWifi(): Boolean = if (target != null) remoteActive else
+        (playing || busy) && !resting && (fromNetwork(index) || fromNetwork(nextOf(index)))
+
+    private fun fromNetwork(i: Int): Boolean = queue.getOrNull(i)?.let { !isLocal(it.uri) && it.info?.copy?.offline != true } ?: false
 
     private fun sourceOf(s: app.nimbeat.remote.Formats.Source) = Source(
         codec = s.codec, dsd = s.dsd, sampleRate = s.sampleRate, channels = 2, bits = s.bits, seconds = s.seconds,
@@ -2682,6 +3553,7 @@ class Player(private val context: Context) {
 
     private fun pushRg() {
         if (engineUsed) engine.setReplayGain(rgEngineMode(), rgUntaggedDb, rgPreventClip)
+        signal = signal?.copy(gainDb = source?.let(::replayGainFor)?.first ?: 0.0)   // el motor lo confirma enseguida
         if (target != null) publisher.update(processing())
         refreshPath()
     }
@@ -2702,12 +3574,15 @@ class Player(private val context: Context) {
         return 20 * kotlin.math.log10(lin) to (from + if (limited) ", limitada por el pico" else "")
     }
 
+    /** Los dB que ReplayGain le cambia a [src], según el motor. */
+    private fun gainOf(src: Source): Double = signal?.gainDb ?: replayGainFor(src)?.first ?: 0.0
+
     /** Etapas de la ruta de señal para el procesado (D-64: todo esto quita el bit-perfect). */
     private fun processingStages(src: Source, pcm: Boolean): List<Stage> {
         val out = mutableListOf<Stage>()
         if (rgMode != RgMode.OFF) out += Stage("ReplayGain", if (!pcm) str(R.string.pl_not_dsd_dop) else
             replayGainFor(src)!!.let { (db, from) -> "${rgMode.label}" + (if (rgMode == RgMode.AUTO) " (${if (rgEngineMode() == 2) str(R.string.pl_album_lc) else str(R.string.pl_song_lc)})" else "") +
-                ": ${Eq.db(db)}, $from" })
+                ": ${Eq.db(db)}, $from" }, applied = pcm && (target != null || gainOf(src) != 0.0))
         if (dsp.eqActive) out += Stage("Ecualizador", if (!pcm) str(R.string.pl_eq_not_dsd) else
             str(R.string.pl_eq_stage, Eq.label(dsp.preset.name), dsp.preset.bands.size, Eq.db(dsp.preset.preampDb)) +
                 (if (dsp.preset.autoPreamp) str(R.string.pl_auto_paren) else "") + str(R.string.pl_double_precision))
@@ -2719,7 +3594,7 @@ class Player(private val context: Context) {
     private fun processedNote(): String {
         val what = listOfNotNull(
             str(R.string.pl_proc_eq).takeIf { dsp.eqActive }, str(R.string.pl_proc_crossfeed).takeIf { dsp.crossfeed > 0 },
-            str(R.string.pl_proc_balance).takeIf { dsp.balance != 0.0 }, "ReplayGain".takeIf { rgMode != RgMode.OFF },
+            str(R.string.pl_proc_balance).takeIf { dsp.balance != 0.0 }, "ReplayGain".takeIf { rgMode != RgMode.OFF && (target != null || source?.let(::gainOf) != 0.0) },
         )
         val list = if (what.size > 1) what.dropLast(1).joinToString(", ") + str(R.string.pl_and) + what.last() else what.firstOrNull() ?: str(R.string.pl_proc_generic)
         return str(if (what.size > 1) R.string.pl_proc_note_many else R.string.pl_proc_note_one, list.replaceFirstChar { it.uppercase() }) +
@@ -2735,10 +3610,13 @@ class Player(private val context: Context) {
     /** Vuelve a abrir la salida en el mismo punto (cambió algo que decide el formato de cable). */
     private fun reopenHere(why: String) {
         scope.launch {
-            ops.withLock {
-                if (!playing || target != null) return@withLock
+            swapping {
+                if (!playing || target != null) return@swapping
                 val at = live?.position ?: 0.0
                 add(why, "Se reabre la salida en el mismo punto")
+                busy = true
+                openingAt = at
+                bind(soundKey)
                 stopLocked()
                 fullStart(index, at)
             }
@@ -2751,31 +3629,39 @@ class Player(private val context: Context) {
         override fun onReceive(c: Context, i: Intent) {
             @Suppress("DEPRECATION")
             val dev = i.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
-            if (usb.device?.deviceName == dev.deviceName) {
+            val held = usb.device?.deviceName == dev.deviceName
+            if (coming && (held && playingOutput == Output.EXCLUSIVE || usbKey(dev) in boundComing))   // sonaba ahí, o la elegida se pidió para ahí
+                loseComing("se desconectó el DAC", str(R.string.pl_dac_disconnected))
+            if (held) {
                 gate.connected(0)   // una orden de volumen en vuelo ya no cuenta
-                if (playing && playingOutput == Output.EXCLUSIVE) fail(str(R.string.pl_dac_disconnected))
                 scope.launch {
-                    ops.withLock {
-                        if (playingOutput == Output.EXCLUSIVE) stopLocked()
-                        engine.usbDetach()
-                        usb.close()
-                        dacName = null
-                        usbReport = null
+                    swapping {
+                        val other = usb.device.let { it != null && it.deviceName != dev.deviceName }   // mientras tanto se abrió en otro
+                        if (playing && playingOutput == Output.EXCLUSIVE && !other) lose("Se desconectó el cable del DAC", str(R.string.pl_dac_disconnected), maybeBack = false)
+                        if (usb.device?.deviceName == dev.deviceName) dropDac()
                     }
                 }
             }
             releasedDac = false   // al reconectar el cable, Android vuelve a ver el DAC
             autoExclusive = false
             syncDevice(excluding = dev.deviceName)
+            quietIfGone()
             if (output == Output.SHARED) warning = null
         }
     }
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            comeback.becameNoisy()
             // La salida de Android se desconectó (audífonos, Bluetooth o el DAC): pausa, para no seguir por el altavoz.
-            if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
-                pause()
+            if (coming) {
+                // Con el ajuste apagado, si sonara la salida se cerraría sola y quedaría en pausa igual: aquí nadie la sigue. No cuenta
+                // si lo que suena, o la salida para la que se pidió, no es una de esas.
+                if (if (playingOutput != null) playingOutput != Output.EXCLUSIVE && (pauseOnDisconnect || soundKey != SPEAKER)
+                    else boundComing.any { !it.startsWith("usb:") })
+                    loseComing("se desconectaron los audífonos o el Bluetooth", str(R.string.pl_android_out_gone))
+            } else if (pauseOnDisconnect && playing && !paused && playingOutput != Output.EXCLUSIVE && target == null) {
+                pause { "se desconectaron los audífonos o el Bluetooth" }
                 add("Salida de audio desconectada", "Pausa (los audífonos o el Bluetooth se desconectaron).")
             }
         }
@@ -2788,8 +3674,8 @@ class Player(private val context: Context) {
                 it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             if (outputs.isEmpty()) return
             // Unos audífonos Bluetooth con perfil Fijo: se les pone su códec al conectarse (D-139).
-            added.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }.mapNotNull { it.address?.takeIf { a -> a.isNotBlank() } }.forEach { a ->
-                scope.launch { delay(1500); applyFixed("bt:$a") }
+            added.filter { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }.map { bt.key(it.address, it.productName?.toString().orEmpty()) }.filter { btAddress(it) != null }.forEach { key ->
+                scope.launch { delay(1500); btWork.withLock { if (btProfileOf(key).mode == BtProfile.Mode.FIXED) applyFixed(key, tell = false) } }
             }
             localChoice = null   // se conectó algo: suena ahí, como hace Android
             if (!playing && !busy) syncDevice() else refreshShown()
@@ -2797,6 +3683,7 @@ class Player(private val context: Context) {
 
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
             if (!playing && !busy) syncDevice() else refreshShown()
+            quietIfGone()
         }
     }
 
@@ -2827,7 +3714,7 @@ class Player(private val context: Context) {
                 suspended = false
                 abandonFocus()
                 mixer.clear()
-                if (dacName != null) releaseDac("app cerrada") else { gate.connected(0); engine.usbDetach(); usb.close() }
+                if (dacName != null) releaseDac("app cerrada") else dropDac()
                 if (target != null) remoteDisconnect()
                 server.stop()
             }
@@ -2838,6 +3725,9 @@ class Player(private val context: Context) {
     @androidx.annotation.VisibleForTesting
     internal fun cancelBackgroundWorkForTest() {
         scope.cancel()
+        // Los avisos del sistema son de todos: un reproductor ya cerrado no puede callar al de la prueba siguiente.
+        listOf(usbDetached, noisy).forEach { runCatching { context.unregisterReceiver(it) } }
+        am.unregisterAudioDeviceCallback(devices)
     }
 
     // ---------------------------------------------------------------- informe
@@ -2856,9 +3746,16 @@ class Player(private val context: Context) {
         if (suspended) appendLine((if (parked) "En pausa tras cambiar de salida" else "Salida cerrada por pausa larga") + " (se reanuda en ${time(resumeAt)})")
         path?.let { p ->
             appendLine("Ruta de señal: ${p.level?.label ?: "-"}" + (p.note?.let { " ($it)" } ?: ""))
+            p.evidence?.let { appendLine("  Frecuencia: " + when (it) {
+                Evidence.CONFIRMED -> "confirmada por el DAC"
+                Evidence.REQUESTED -> "solicitada a Android, sin confirmar"
+                Evidence.COMPATIBLE -> "enviada tal cual; el DAC no informa la suya"
+            }) }
             p.stages.forEach { appendLine("  ${it.title}: ${it.detail}") }
         }
         live?.let { appendLine("En vivo: ${liveSummary()}") }
+        append(btReport())
+        halts.lines().takeIf { it.isNotEmpty() }?.let { appendLine("\n== Por qué se detuvo la música ==\n" + it.joinToString("\n")) }
         appendLine()
         append(log.joinToString("\n\n"))
     }
@@ -2882,6 +3779,13 @@ class Player(private val context: Context) {
         const val RANGE_DB = 60.0      // la barra va de −60 dB a 0 dB (y abajo del todo, silencio)
         const val STEP_DB = 2.0        // un toque de los botones de volumen
         const val VOLUME_STEPS = (RANGE_DB / STEP_DB).toInt()   // 30 pasos de 2 dB (la sesión multimedia los usa)
+        private val APP = By { "la app" }
+        /** Lo que se espera a que el servicio llegue al primer plano. Android da un servicio en mucho menos. */
+        const val FOREGROUND_WAIT_MS = 2_000L
+        /** En pausa este rato, el Wi-Fi ya no se retiene, aunque la salida siga abierta. */
+        const val REST_MS = 300_000L
+        /** Lo que se espera la respuesta al permiso USB. Si llega después, el permiso queda dado para la próxima vez. */
+        const val PERMISSION_WAIT_MS = 60_000L
         val LONG_PAUSE_OPTIONS = listOf(5, 15, 30, 0)          // D-29: minutos de pausa larga que cierran la salida; 0 = nunca
         fun dbOf(v: Float): Double = RANGE_DB * (v - 1.0)
         fun gainOf(v: Float): Double = if (v <= 0f) 0.0 else Math.pow(10.0, dbOf(v) / 20.0)

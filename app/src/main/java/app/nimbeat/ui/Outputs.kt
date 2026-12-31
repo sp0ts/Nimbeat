@@ -8,11 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import app.nimbeat.player.BtCodecs
 import app.nimbeat.player.BtPlan
 import app.nimbeat.player.BtProfile
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.requiredSize
@@ -151,7 +149,7 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
     }
     val sheets = LocalSheets.current
     var shown by rememberSaveable { mutableStateOf(unfold) }
-    val headphones = player.localOutputs.filter { it.kind == Player.LocalKind.BLUETOOTH && it.connected && player.btAddress(it.key) != null }
+    val headphones = player.localOutputs.filter { it.kind == Player.LocalKind.BLUETOOTH && it.connected }
     headphones.forEach { o -> LaunchedEffect(o.key) { player.refreshBt(o.key) } }
     fun options(key: String) = sheets.show { OutputSheet(player, key) { sheets.close(); onDac() } }
     SubPage(str(R.string.group_sound_outputs), onBack) {
@@ -192,7 +190,7 @@ internal fun OutputsPage(player: Player, onBack: () -> Unit, onEqualizer: () -> 
                 val dacs = player.localOutputs.any { it.kind == Player.LocalKind.USB }
                 headphones.forEachIndexed { n, o ->
                     val name = player.nameOf(o)
-                    SettingRow(str(R.string.out_bt_codec), player.btStatus[o.key]?.let { "$name · ${it.current.text}" } ?: str(R.string.sound_codec_choose, name),
+                    SettingRow(str(R.string.out_bt_codec), btNow(player, o)?.let { "$name · $it" } ?: str(R.string.sound_codec_choose, name),
                         first = !dacs && n == 0) { sheets.show { BtCodecSheet(player, o.key) } }
                 }
                 SettingRow(str(R.string.out_each), str(R.string.out_each_note), first = !dacs && headphones.isEmpty()) {
@@ -314,7 +312,8 @@ private fun OutputCard(player: Player, i: OutItem, modifier: Modifier, onClick: 
  * reproducir ahí y lo propio de su tipo. La abren mantener presionada su tarjeta y «Options for each output».
  */
 @Composable
-private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
+private fun OutputSheet(player: Player, opened: String, onDac: () -> Unit) {
+    val key = player.outputKey(opened)
     val sheets = LocalSheets.current
     val local = player.localOutputs.firstOrNull { it.key == key }
     val remote = if (local == null) remoteList(player).firstOrNull { it.id == key } else null
@@ -358,8 +357,8 @@ private fun OutputSheet(player: Player, key: String, onDac: () -> Unit) {
                 if (local.connected && key == player.deviceKey) SheetOption(str(R.string.out_x_settings, name), onDac, LineIcons.Dac, trailing = LineIcons.Chevron)
                 if (!local.connected) SheetOption(str(R.string.out_forget), { player.forgetDac(key); sheets.close() }, LineIcons.Trash, danger = true)
             }
-            Player.LocalKind.BLUETOOTH -> if (local.connected && player.btAddress(key) != null)
-                SheetOption(str(R.string.out_bt_codec), { sheets.show { BtCodecSheet(player, key) } }, LineIcons.Bluetooth, player.btStatus[key]?.current?.text, trailing = LineIcons.Chevron)
+            Player.LocalKind.BLUETOOTH -> if (local.connected)
+                SheetOption(str(R.string.out_bt_codec), { sheets.show { BtCodecSheet(player, key) } }, LineIcons.Bluetooth, btNow(player, local), trailing = LineIcons.Chevron)
             Player.LocalKind.WIRED -> if (player.quadDacPhone)
                 SheetOption(str(R.string.quad_title), { sheets.show { QuadDacSheet(player) } }, LineIcons.Wrench, quadNow(player), trailing = LineIcons.Chevron)
             Player.LocalKind.SPEAKER -> Unit
@@ -441,7 +440,7 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
     val live = key == player.deviceKey
     val here = live && player.target == null
     var stored by remember(key, live) { mutableStateOf(player.profileOf(key)) }
-    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume) else stored
+    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume, player.reduceBits) else stored
     fun save(n: Player.Profile) { stored = n; player.editProfile(key, n) }
     val exclusiveNow = player.output == Player.Output.EXCLUSIVE || (player.output == Player.Output.AUTO && player.autoExclusive)
     val before = remember { player.message }
@@ -451,6 +450,7 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
                 DacState(player, connected = dac.connected, here = here, exclusiveNow = exclusiveNow)
                 // Lo que avisa el reproductor al cambiar de modo (p. ej. que hay que reconectar el cable).
                 if (here) listOfNotNull(player.message?.takeIf { it != before }, player.warning).distinct().forEach { Banner(it, icon = LineIcons.Info) }
+                if (here) LoudBanner(player, before)
             }
         }
         item {
@@ -503,6 +503,14 @@ internal fun DacPage(player: Player, onBack: () -> Unit) {
                     Player.DsdPref.NATIVE -> R.string.dac_dsd_native_note
                 }))
                 if (locked) DacNote(str(R.string.out_change_when_stopped))
+            }
+        }
+        if (exclusive) item {
+            val locked = live && player.playing
+            GlassGroup {
+                SettingSwitch(str(R.string.dac_reduce_bits), p.reduceBits, { on -> if (live) player.changeReduceBits(on) else save(p.copy(reduceBits = on)) },
+                    note = str(if (locked) R.string.out_change_when_stopped else R.string.dac_reduce_bits_note), first = true, enabled = !locked,
+                    info = str(R.string.dac_reduce_bits_body))
             }
         }
         if (here && exclusiveNow && player.dacClocks.size > 1) item {
@@ -572,7 +580,7 @@ private fun DacNote(text: String, color: Color = Nb.muted) = Text(text, style = 
 @Composable
 private fun DacVolume(player: Player) {
     val control = player.volumeControl
-    val fixed = control == Player.VolumeControl.FIXED
+    val fixed = player.volumeStuck
     Column(Modifier.padding(horizontal = 6.dp)) {
         VolumeRow(if (control == Player.VolumeControl.ANDROID) player.androidVolume else player.exclusiveVolume,
             { player.setVolume(it) }, { player.commitVolume() }, enabled = !fixed)
@@ -617,86 +625,118 @@ private fun NetworkLine(player: Player) {
     }
 }
 
-/** El códec Bluetooth de estos audífonos y su perfil (D-139). */
+/** En una línea: con qué códec van estos audífonos o, si no se puede saber, qué falta. null si todavía no se leyó. */
+private fun btNow(player: Player, o: Player.LocalOutput): String? = when {
+    !player.btAllowed() -> str(R.string.bt_row_permission)
+    o.leAudio -> "LE Audio"
+    else -> player.btStatus[o.key]?.current?.text
+        ?: str(R.string.bt_row_authorize).takeIf { player.btError[o.key] != null && player.bt.needsAuthorization && player.btAddress(o.key)?.let(player.bt::isAuthorized) == false }
+}
+
+/**
+ * El códec Bluetooth de unos audífonos y su perfil (D-139), o qué falta para verlo (D-345). [opened] es la clave con que se abrió: al
+ * dar el permiso Android dice su dirección, y la clave cambia.
+ */
 @Composable
-private fun BtCodecSheet(player: Player, key: String) {
-    val addr = player.btAddress(key) ?: return   // sin dirección no se puede pedir su códec (la fila no se muestra)
-    val scope = rememberCoroutineScope()
+private fun BtCodecSheet(player: Player, opened: String) {
+    val key = player.outputKey(opened)
+    val o = player.localOutputs.firstOrNull { it.key == key && it.connected }
+    val ask = rememberAsk(Manifest.permission.BLUETOOTH_CONNECT) { player.permissionsChanged() }
+    SheetTitle(str(R.string.out_bt_codec))
+    if (o != null) Text(player.nameOf(o), style = NbType.sub.copy(fontWeight = FontWeight.Bold, color = Nb.ink))
+    when {
+        o == null -> SheetText(str(R.string.bt_off))
+        !player.btAllowed() -> {
+            SheetText(str(R.string.out_bt_permission))
+            if (ask.blocked) SheetText(str(R.string.perm_blocked))
+            TextLink(str(if (ask.blocked) R.string.perm_open else R.string.allow), ask.request)
+        }
+        o.leAudio -> SheetText(str(R.string.bt_le_body))
+        player.btAddress(key) == null -> SheetText(str(R.string.bt_no_address_body))
+        else -> BtCodecOptions(player, key, player.btAddress(key)!!)
+    }
+}
+
+@Composable
+private fun BtCodecOptions(player: Player, key: String, address: String) {
     var tick by remember { mutableIntStateOf(0) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var applied by remember { mutableStateOf(false) }   // el resultado se cuenta solo a quien cambió algo aquí
     val association = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { tick++ }
     LaunchedEffect(key, tick) { player.refreshBt(key) }
     val status = player.btStatus[key]
     val p = player.btProfileOf(key)
-    SheetTitle(str(R.string.out_bt_codec))
-    player.localOutputs.firstOrNull { it.key == key }?.let { Text(player.nameOf(it), style = NbType.sub.copy(fontWeight = FontWeight.Bold, color = Nb.ink)) }
+    val authorized = remember(key, tick) { !player.bt.needsAuthorization || player.bt.isAuthorized(address) }
+    fun set(n: BtProfile) { applied = true; player.setBtProfile(key, n) }
+    // Cómo terminó: también en el aviso de abajo, porque en un teléfono chico el final de la hoja queda fuera de la vista.
+    val said = player.btSaid[key].takeIf { applied }
+    val sheets = LocalSheets.current
+    LaunchedEffect(said) { if (said != null && said != str(R.string.bt_applying)) sheets.snack = Snack(said) }
     SheetText(str(R.string.out_bt_codec_body))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when {
-            !player.bt.hasPermission() -> {
-                SheetText(str(R.string.out_bt_permission))
-                TextLink(str(R.string.allow), { if (Build.VERSION.SDK_INT >= 31) permission.launch(Manifest.permission.BLUETOOTH_CONNECT) })
+        if (status != null) {
+            Text(str(R.string.out_now_x, status.current.text), style = NbType.optionTitle, color = Nb.ink)
+            val pick = status.current.type == BtCodecs.LDAC && status.current.quality == 0L && p.ldac == 0L && p.mode != BtProfile.Mode.SYSTEM
+            status.current.silence?.let { SheetText("$it." + if (pick) " " + str(R.string.bt_quality_pick) else "") }
+            val able = status.selectable.distinctBy { it.type }
+            if (p.mode == BtProfile.Mode.SYSTEM && able.isNotEmpty()) SheetText(str(R.string.bt_supports, able.joinToString(", ") { c ->
+                c.rateList.maxOrNull()?.let { str(R.string.bt_supports_up_to, c.name, Player.khz(it)) } ?: c.name
+            }))
+        } else if (authorized) Text(str(R.string.out_codec_unreadable) + (player.btError[key]?.let { ": $it" } ?: ""), style = NbType.optionTitle, color = Nb.muted)
+        if (!authorized) {
+            SheetText(str(R.string.out_bt_authorize_note))
+            TextLink(str(R.string.out_bt_authorize), {
+                if (Build.VERSION.SDK_INT >= 33) player.bt.authorize(address,
+                    { sender -> association.launch(IntentSenderRequest.Builder(sender).build()) },
+                    { ok, why -> problem = if (ok) null else str(R.string.out_not_authorized) + (why?.let { ": $it" } ?: ""); tick++ })
+            })
+        }
+        Segmented(BtProfile.Mode.entries.map { it.label }, p.mode.ordinal, { set(p.copy(mode = BtProfile.Mode.entries[it])) })
+        SheetText(p.mode.hint)
+        if (p.mode != BtProfile.Mode.SYSTEM && status != null) {
+            val codecs = status.selectable.filter { BtPlan.askable(it.type) }.distinctBy { it.type }
+            val cap = BtPlan.cap(status, p)
+            val type = cap?.type ?: status.current.type
+            if (codecs.size > 1) {
+                Label(str(R.string.out_codec))
+                Segmented(codecs.map { it.name }, codecs.indexOfFirst { it.type == type }, { set(p.copy(codec = codecs[it].type, rate = 0, bits = 0)) })
             }
-            else -> {
-                Text(status?.let { str(R.string.out_now_x, it.current.text) } ?: (str(R.string.out_codec_unreadable) + (player.btError[key]?.let { ": $it" } ?: "")),
-                    style = NbType.optionTitle, color = if (status != null) Nb.ink else Nb.muted)
-                if (player.bt.needsAuthorization && !player.bt.isAuthorized(addr)) {
-                    SheetText(str(R.string.out_bt_authorize_note))
-                    TextLink(str(R.string.out_bt_authorize), {
-                        if (Build.VERSION.SDK_INT >= 33) player.bt.authorize(addr,
-                            { sender -> association.launch(IntentSenderRequest.Builder(sender).build()) },
-                            { ok, why -> message = if (ok) null else str(R.string.out_not_authorized) + (why?.let { ": $it" } ?: ""); tick++ })
-                    })
+            // Los kbps dependen de la frecuencia; según la canción varía, así que se ven los nominales y la nota dice los otros.
+            val rate = if (p.mode == BtProfile.Mode.FIXED && cap != null) BtPlan.rates(status, p, cap).first() else 0
+            if (p.mode == BtProfile.Mode.FIXED && cap != null) {
+                val rates = cap.rateList.filter { it >= 44_100 }
+                if (rates.size > 1) {
+                    Label(str(R.string.out_rate))
+                    Segmented(rates.map { khzShort(it) }, rates.indexOf(rate), { set(p.copy(rate = rates[it])) })
                 }
-                Segmented(BtProfile.Mode.entries.map { it.label }, p.mode.ordinal, { player.setBtProfile(key, p.copy(mode = BtProfile.Mode.entries[it])) })
-                SheetText(p.mode.hint)
-                val type = p.codec?.takeIf { t -> status?.selectable?.any { it.type == t } == true } ?: status?.current?.type
-                val cap = status?.selectable?.firstOrNull { it.type == type }
-                if (p.mode != BtProfile.Mode.SYSTEM && status != null) {
-                    val codecs = status.selectable.map { it.type }.distinct()
-                    if (codecs.size > 1) {
-                        Label(str(R.string.out_codec))
-                        Segmented(codecs.map { BtCodecs.codecName(it) }, codecs.indexOf(type).coerceAtLeast(0),
-                            { player.setBtProfile(key, p.copy(codec = codecs[it], rate = 0, bits = 0)) })
-                    }
-                    if (p.mode == BtProfile.Mode.FIXED && cap != null) {
-                        val rates = cap.rateList.filter { it >= 44_100 }
-                        if (rates.size > 1) {
-                            Label(str(R.string.out_rate))
-                            val r = BtPlan.rates(status, p, cap).first()
-                            Segmented(rates.map { khzShort(it) }, rates.indexOf(r).coerceAtLeast(0), { player.setBtProfile(key, p.copy(rate = rates[it])) })
-                        }
-                        val bits = cap.bitList
-                        if (bits.size > 1) {
-                            Label("Bits")
-                            val b = p.bits.takeIf { it in bits } ?: BtCodecs.bestBits(cap)
-                            Segmented(bits.map { "$it" }, bits.indexOf(b).coerceAtLeast(0), { player.setBtProfile(key, p.copy(bits = bits[it])) })
-                        }
-                    }
-                    if (type == BtCodecs.LDAC) {
-                        Label(str(R.string.out_ldac_quality))
-                        val q = p.ldac.takeIf { it != 0L } ?: status.current.specific1.takeIf { status.current.type == BtCodecs.LDAC } ?: 1003L
-                        val qs = BtCodecs.LDAC_QUALITY
-                        Segmented(qs.map { it.second.removeSuffix(" kbps") }, qs.indexOfFirst { it.first == q }.coerceAtLeast(0),
-                            { player.setBtProfile(key, p.copy(ldac = qs[it].first)) })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        TextLink(str(R.string.out_apply_now), { player.applyBtNow(key); scope.launch { kotlinx.coroutines.delay(3500); tick++ } })
-                        TextLink(str(R.string.out_read_again), { tick++ })
-                    }
+                val bits = cap.bitList
+                if (bits.size > 1) {
+                    Label("Bits")
+                    Segmented(bits.map { "$it" }, bits.indexOf(p.bits.takeIf { it in bits } ?: BtCodecs.bestBits(cap)), { set(p.copy(bits = bits[it])) })
                 }
-                (message ?: player.btNote.takeIf { player.localKey == key })?.let { SheetText(it) }
-                if (p.mode == BtProfile.Mode.FOLLOW) SheetText(str(R.string.out_bt_follow_note))
+            }
+            if (type == BtCodecs.LDAC) {
+                Label(str(R.string.out_ldac_quality))
+                // Sin saber la calidad no se marca ninguna: marcarla haría creer que ya se pidió (D-346).
+                val qualities = BtCodecs.LDAC_QUALITIES.toList()
+                Segmented(qualities.map { BtCodecs.ldacKbps(it, rate)?.toString() ?: str(R.string.bt_adaptive) },
+                    qualities.indexOf(p.ldac.takeIf { it != 0L } ?: status.current.quality), { set(p.copy(ldac = qualities[it])) })
+                if (p.mode == BtProfile.Mode.FOLLOW) SheetText(str(R.string.bt_ldac_441))
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            if (p.mode != BtProfile.Mode.SYSTEM) TextLink(str(R.string.out_apply_now), { applied = true; problem = null; sheets.snack = null; player.applyBtNow(key) })
+            TextLink(str(R.string.out_read_again), { tick++ })
+        }
+        (problem ?: said ?: player.btNote.takeIf { player.localKey == key })?.let { Text(it, style = NbType.sub, color = Nb.ink) }
+        if (p.mode == BtProfile.Mode.FOLLOW) SheetText(str(R.string.out_bt_follow_note))
     }
 }
 
 @Composable
 private fun Label(text: String) = Text(text, style = NbType.chip, color = Nb.ink, modifier = Modifier.padding(top = 4.dp))
 
-private fun khzShort(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(java.util.Locale.ROOT, "%.1f", hz / 1000.0).replace('.', ',')
+private fun khzShort(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(UiText.locale, "%.1f", hz / 1000.0)
 
 /** La fila del Quad DAC de LG en Advanced (D-138): en otros teléfonos dice que no está. */
 @Composable
@@ -756,6 +796,7 @@ internal fun SoundSheet(player: Player, onSettings: () -> Unit, onSignalPath: ()
     if (path?.level != null) SoundLevel(player, path, path.level, onSignalPath)
     // Un aviso que llega con la hoja abierta (p. ej. no se pudo conectar a un equipo) quedaría tapado: se dice aquí.
     player.message?.takeIf { it != before }?.let { SheetNotice(it) }
+    LoudBanner(player, before)
     SoundOutputs(player)
     NetworkState(player)
     SoundVolume(player)
@@ -847,6 +888,16 @@ private fun BannerButton(text: String, color: Color, onClick: () -> Unit) {
     }
 }
 
+/** Las opciones de una canción que sonaría al máximo (D-340). Si el aviso ya estaba al abrir la página ([before]), se repite aquí. */
+@Composable
+private fun LoudBanner(player: Player, before: String?) {
+    if (player.loudAsk == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        player.message?.takeIf { it == before }?.let { Banner(it, icon = LineIcons.Info) }
+        LoudChoice(player) { label, main, onClick -> BannerButton(label, if (main) Nb.ink else Nb.muted, onClick) }
+    }
+}
+
 /** Un aviso del reproductor dentro de la hoja. */
 @Composable
 private fun SheetNotice(text: String) {
@@ -874,9 +925,7 @@ private fun SoundOutputs(player: Player) {
                     local?.kind == Player.LocalKind.USB -> if (i.live) "${local.kind.label} · ${player.output.label}" else local.kind.label
                     local?.kind == Player.LocalKind.SPEAKER -> str(R.string.sound_built_in)
                     local?.kind == Player.LocalKind.BLUETOOTH -> listOfNotNull(local.kind.label,
-                        player.btPlaying?.takeIf { i.live }?.let { c ->
-                            listOfNotNull(c.name, BtCodecs.ldacName(c.specific1).takeIf { c.type == BtCodecs.LDAC }).joinToString(" ")
-                        }).joinToString(" · ")
+                        player.btPlaying?.takeIf { i.live }?.brief).joinToString(" · ")
                     else -> local?.kind?.label ?: i.detail
                 }
                 val icon = if (local?.kind == Player.LocalKind.SPEAKER) LineIcons.Volume else i.icon
@@ -936,7 +985,7 @@ private fun SoundVolume(player: Player) {
             VolumeRow(player.androidVolume, { player.changeAndroidVolume(it) }, {})
         }
         control == Player.VolumeControl.HARDWARE -> VolumeNote(str(R.string.sound_volume_note, liveOutput(player).first), Nb.muted)
-        control == Player.VolumeControl.SOFTWARE -> Column {
+        control == Player.VolumeControl.SOFTWARE || control == Player.VolumeControl.FIXED && !player.volumeStuck -> Column {
             VolumeRow(player.exclusiveVolume, { player.setVolume(it) }, { player.commitVolume() })
             Text(player.volumeText(), style = NbType.secondary)
         }

@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nimbeat.library.db.LyricsSource
-import java.util.Locale
 
 @Composable
 internal fun InfoRow(label: String, value: String?) {
@@ -24,7 +23,7 @@ internal fun InfoRow(label: String, value: String?) {
 }
 
 internal fun rate(hz: Int) = if (hz >= 1_000_000) "DSD${hz / 44100}" else
-    (if (hz % 1000 == 0) "${hz / 1000}" else String.format(Locale.ROOT, "%.1f", hz / 1000.0)) + " kHz"
+    (if (hz % 1000 == 0) "${hz / 1000}" else String.format(UiText.locale, "%.1f", hz / 1000.0)) + " kHz"
 internal fun channels(n: Int) = when (n) { 0 -> null; 1 -> "mono"; 2 -> str(R.string.info_stereo); else -> str(R.string.info_channels, n) }
 internal fun lyricsName(source: String) = when (source) {
     LyricsSource.EMBEDDED -> str(R.string.info_lyrics_embedded)

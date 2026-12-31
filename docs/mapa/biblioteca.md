@@ -85,7 +85,7 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 | Hoja de información: una tarjeta por copia | `SongInfoSheet.kt` | `SongInfoSheet`, `CopyCard`, `CopyExtras` | 46-90, 132-152, 156-165 |
 | Formato, tamaño y ruta de una copia | `SongInfoSheet.kt` | `copyAudio`, `fileSize`, `copyPath` | 177-187, 192-195, 198-208 |
 | Información de una canción del catálogo de Tidal | `SongInfoSheet.kt` | `CatalogSongSheet` | 94-116 |
-| Fila de un dato, frecuencia y canales | `SongInfo.kt` | `InfoRow`, `rate`, `channels` | 18-24, 26-27, 28 |
+| Fila de un dato, frecuencia y canales | `SongInfo.kt` | `InfoRow`, `rate`, `channels` | 17-23, 25-26, 27 |
 
 ## Copias y descargas
 
@@ -106,9 +106,9 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 | Un álbum y sus canciones | `LibraryDao.kt` | `album`, `albumSongs` | 249, 254 |
 | Un artista: sus álbumes y en cuáles aparece | `LibraryDao.kt` | `artistRow`, `albumsBy`, `appearsOn`, `tracksBy` | 202, 236, 242, 247 |
 | Qué se puede descargar y qué ya está | `LibraryDao.kt` | `albumCloudTrackIds`, `offlineTrackIds` | 360, 355 |
-| Qué copia suena | `library/Library.kt` | `looksOf` | 732-758 |
-| Datos de la hoja de información | `library/Library.kt` | `songDetails` | 803-820 |
-| Foto elegida para un artista | `library/Library.kt` | `setArtistPhoto`, `setArtistAlbum`, `clearArtistChoice` | 500-505, 508-513, 516-520 |
+| Qué copia suena | `library/Library.kt` | `looksOf` | 733-759 |
+| Datos de la hoja de información | `library/Library.kt` | `songDetails` | 804-821 |
+| Foto elegida para un artista | `library/Library.kt` | `setArtistPhoto`, `setArtistAlbum`, `clearArtistChoice` | 501-506, 509-514, 517-521 |
 
 ## Archivos
 

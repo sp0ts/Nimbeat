@@ -42,6 +42,7 @@ sealed interface SettingsPage {
     data object Appearance : SettingsPage
     data object Diagnostics : SettingsPage
     data object DirectProbe : SettingsPage
+    data object Permissions : SettingsPage
     data object About : SettingsPage
     data object Licenses : SettingsPage
     data object Lyrics : SettingsPage
@@ -85,6 +86,7 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
             val probe = (context as? app.nimbeat.NimbeatApp)?.directProbe ?: remember { app.nimbeat.player.DirectProbeRunner(context) }
             DirectProbePage(probe, player, back)
         }
+        SettingsPage.Permissions -> PermissionsPage(library, player, back)
         SettingsPage.About -> AboutPage(back, onLicenses = { open(SettingsPage.Licenses) }, onSetup = { ui.openSetup() })
         SettingsPage.Licenses -> LicensesPage(back)
         SettingsPage.Lyrics -> LyricsSettingsPage(library, back)
@@ -132,6 +134,7 @@ internal fun settingsIndex(): List<SettingsEntry> {
         SettingsEntry(str(R.string.idx_output_mode), sound, "exclusivo compartido sistema automatico usb dac bit perfect exclusive shared system automatic", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.volume), sound, "volumen dac software exclusivo volume software exclusive", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_dsd_dop), sound, "dsd dop nativo native", SettingsPage.Outputs()),
+        SettingsEntry(str(R.string.dac_reduce_bits), sound, "dac exclusivo profundidad dither 16 24 bit exclusive depth", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_dac_settings), sound, "perfil perfiles dispositivo dac olvidar profile profiles device forget", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.idx_rename_output), sound, "renombrar nombre salida altavoz audifonos rename name output speaker headphones", SettingsPage.Outputs()),
         SettingsEntry(str(R.string.out_bt_codec), sound, "ldac aptx aac sbc audifonos inalambricos wireless headphones codec", SettingsPage.Outputs()),
@@ -177,6 +180,7 @@ internal fun settingsIndex(): List<SettingsEntry> {
         SettingsEntry(str(R.string.direct_test), advanced, "quad dac lg hifi directo bit-perfect g7 v50 direct", SettingsPage.DirectProbe),
         SettingsEntry(str(R.string.profile), advanced, "perfil audiofilo esencial profile audiophile essential", unfolded),
 
+        SettingsEntry(str(R.string.perm_title), str(R.string.tab_you), "permisos notificaciones bateria restringida segundo plano almacenamiento carpetas bluetooth dispositivos cercanos permissions notifications battery restricted background storage folders nearby devices", SettingsPage.Permissions),
         SettingsEntry(str(R.string.about_version), about, "version acerca about", SettingsPage.About),
         SettingsEntry(str(R.string.about_licenses), about, "licencia ffmpeg soxr license open source", SettingsPage.Licenses),
         SettingsEntry(str(R.string.setup_run_again), about, "asistente inicio configuracion wizard assistant first run setup", SettingsPage.About),

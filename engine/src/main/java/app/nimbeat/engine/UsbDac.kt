@@ -23,46 +23,59 @@ class UsbDac(private val context: Context) {
     private var connection: UsbDeviceConnection? = null
     var device: UsbDevice? = null
         private set
+    /** Interfaces de audio del DAC abierto que Android no dejó tomar (micrófono, control). Sin la de control puede no haber volumen ni frecuencia. */
+    var unclaimed: List<Int> = emptyList()
+        private set
 
     fun findAudioDevices(): List<UsbDevice> = manager.deviceList.values.filter { dev ->
         (0 until dev.interfaceCount).any {
             val i = dev.getInterface(it)
-            i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == 2
+            i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == STREAMING
         }
     }
 
     fun describe(dev: UsbDevice): String =
         "${dev.manufacturerName ?: "?"} ${dev.productName ?: "?"} (%04x:%04x)".format(dev.vendorId, dev.productId)
 
+    /** Ya hay permiso para usarlo: abrirlo no le pregunta nada a la persona. */
+    fun allowed(dev: UsbDevice): Boolean = manager.hasPermission(dev)
+
     suspend fun requestPermission(dev: UsbDevice): Boolean {
-        if (manager.hasPermission(dev)) return true
+        if (allowed(dev)) return true
         return suspendCancellableCoroutine { cont ->
             val action = "${context.packageName}.USB_PERMISSION"
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
-                    context.unregisterReceiver(this)
+                    runCatching { context.unregisterReceiver(this) }
                     if (cont.isActive) cont.resume(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
                 }
             }
             ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+            cont.invokeOnCancellation { runCatching { context.unregisterReceiver(receiver) } }
             val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             val intent = Intent(action).setPackage(context.packageName)
             manager.requestPermission(dev, PendingIntent.getBroadcast(context, 0, intent, flags))
         }
     }
 
-    /** Devuelve (fd, descriptores) o null. */
+    /**
+     * Devuelve (fd, descriptores), o null si Android no lo abre o no suelta la interfaz por la que sale la música (D-298): sin ella
+     * no hay nada que hacer, y lo que se alcanzó a tomar se devuelve. Las demás se toman si se puede y no impiden sonar ([unclaimed]).
+     */
     fun open(dev: UsbDevice): Pair<Int, ByteArray>? {
         close()
         val conn = manager.openDevice(dev) ?: return null
-        for (i in 0 until dev.interfaceCount) {
-            val intf = dev.getInterface(i)
-            if (intf.interfaceClass == UsbConstants.USB_CLASS_AUDIO && intf.alternateSetting == 0) {
-                conn.claimInterface(intf, true)
-            }
-        }
         connection = conn
         device = dev
+        val audio = (0 until dev.interfaceCount).map { dev.getInterface(it) }.filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }
+        // Solo AudioStreaming: una interfaz MIDI también tiene un endpoint de salida.
+        val playback = audio.filter { i -> i.interfaceSubclass == STREAMING && (0 until i.endpointCount).any { i.getEndpoint(it).direction == UsbConstants.USB_DIR_OUT } }.map { it.id }.toSet()
+        val (claimed, missed) = audio.filter { it.alternateSetting == 0 }.partition { conn.claimInterface(it, true) }
+        if (playback.isNotEmpty() && claimed.none { it.id in playback }) {
+            close()
+            return null
+        }
+        unclaimed = missed.map { it.id }
         return conn.fileDescriptor to conn.rawDescriptors
     }
 
@@ -97,5 +110,10 @@ class UsbDac(private val context: Context) {
         }
         connection = null
         device = null
+        unclaimed = emptyList()
+    }
+
+    private companion object {
+        const val STREAMING = 2   // bInterfaceSubClass de AudioStreaming
     }
 }

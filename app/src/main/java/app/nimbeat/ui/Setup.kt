@@ -115,12 +115,12 @@ import app.nimbeat.ui.components.reduceMotion
 
 // Asistente de primer inicio (D-154, D-276): `fidelidad/prototipo/asistente` (`.wz` en su CSS).
 
-/** Los cuatro pasos con barra de progreso; el 0 es la bienvenida y [SUMMARY], el resumen. */
-private const val STEPS = 4
-private const val SUMMARY = 5
+/** Los cinco pasos con barra de progreso; el 0 es la bienvenida y [SUMMARY], el resumen. */
+private const val STEPS = 5
+private const val SUMMARY = 6
 
 /**
- * Bienvenida, perfil, fuentes, sonido, apariencia y resumen. Cada elección se guarda al momento. Saltarlo lleva a Inicio,
+ * Bienvenida, perfil, fuentes, sonido, apariencia, permisos (D-345) y resumen. Cada elección se guarda al momento. Saltarlo lleva a Inicio,
  * que ofrece seguir; cerrar la app a mitad lo retoma con «Welcome back». Se repite desde You › About. Conectar una fuente
  * se hace aquí mismo y vuelve al paso de Fuentes.
  */
@@ -167,6 +167,7 @@ internal fun SetupWizard(library: Library, player: Player, ui: UiSettings, sheet
                                         2 -> SourcesStep(library, cloud, connect::open)
                                         3 -> SoundStep(player, ui)
                                         4 -> LookStep(ui)
+                                        5 -> PermissionsStep(library, player)
                                         else -> Summary(library, player, ui)
                                     }
                                 }
@@ -216,7 +217,7 @@ private fun profileName(p: ListenerProfile) = str(if (p == ListenerProfile.AUDIO
 
 // ---------------------------------------------------------------- marco
 
-private fun stepName(step: Int) = str(when (step) { 1 -> R.string.setup_profile; 2 -> R.string.setup_sources; 3 -> R.string.setup_sound; else -> R.string.setup_look })
+private fun stepName(step: Int) = str(when (step) { 1 -> R.string.setup_profile; 2 -> R.string.setup_sources; 3 -> R.string.setup_sound; 4 -> R.string.setup_look; else -> R.string.perm_title })
 
 /** Márgenes negativos del CSS: [top] y [bottom] acercan lo que está arriba y abajo. */
 private fun Modifier.pull(top: Dp = 0.dp, bottom: Dp = 0.dp) = layout { measurable, constraints ->
@@ -254,7 +255,7 @@ private fun WideButton(text: String, onClick: () -> Unit, secondary: Boolean = f
     }
 }
 
-/** Volver (o cerrar, al repetirlo), los cuatro tramos y «Skip»; debajo, en qué paso está (`.top` y `.prg`). */
+/** Volver (o cerrar, al repetirlo), los cinco tramos y «Skip»; debajo, en qué paso está (`.top` y `.prg`). */
 @Composable
 private fun StepBar(ui: UiSettings, step: Int, onClose: () -> Unit, onSkip: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -778,7 +779,7 @@ private fun PathLine(path: SetupPath) {
 private fun DacOptions(player: Player, dac: Player.LocalOutput) {
     val live = dac.key == player.deviceKey
     var stored by remember(dac.key, live) { mutableStateOf(player.profileOf(dac.key)) }
-    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume) else stored
+    val p = if (live) Player.Profile(player.output, player.volumeMode, player.dsdPref, player.exclusiveVolume, player.reduceBits) else stored
     fun save(n: Player.Profile) { stored = n; player.editProfile(dac.key, n) }
     val enabled = !live || !player.busy
     Label(str(R.string.setup_usb_mode))
@@ -855,6 +856,16 @@ private fun LookStep(ui: UiSettings) {
     SetupRow(LineIcons.Globe, str(R.string.language_title), language.value, first = true, onClick = language.open) {
         Icon(LineIcons.Chevron, null, tint = Nb.ink, modifier = Modifier.size(18.dp))
     }
+}
+
+// ---------------------------------------------------------------- 5 · permisos
+
+@Composable
+private fun PermissionsStep(library: Library, player: Player) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { Permissions.noteShown(context) }
+    StepTitle(str(R.string.perm_setup_title), str(R.string.perm_setup_body))
+    PermissionList(library, player)
 }
 
 // ---------------------------------------------------------------- resumen

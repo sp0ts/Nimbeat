@@ -387,7 +387,7 @@ private fun PlayerCard(modifier: Modifier = Modifier, content: @Composable Colum
 
 /** Botón de píldora de 44: lleno (tinta) o de vidrio. */
 @Composable
-private fun PlayerPill(text: String, icon: ImageVector?, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit) {
+internal fun PlayerPill(text: String, icon: ImageVector?, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit) {
     val c = LocalPlayerColors.current
     val shape = RoundedCornerShape(22.dp)
     val ink = if (filled) c.base else c.ink

@@ -242,7 +242,7 @@ private fun SyncIssuesSheet(issues: List<app.nimbeat.library.tidal.TidalSyncIssu
     }
 }
 
-private val changeTime get() = SimpleDateFormat("d MMM HH:mm", app.nimbeat.ui.UiText.locale)
+private val changeTime get() = SimpleDateFormat(UiText.datePattern("dMMM") + " HH:mm", UiText.dates)
 
 @Composable
 private fun ChangeLine(c: app.nimbeat.library.db.TidalChangeEntity) {

@@ -79,4 +79,30 @@ class BtPlanTest {
         val l = BtCodecs.Config(BtCodecs.LDAC, mask(96_000), bits(24), 0x2, 1000L)
         assertFalse(BtPlan.same(l, l.copy(specific1 = 1003L)))
     }
+
+    @Test fun ldacKbpsFollowTheRate() {
+        fun kbps(q: Long, hz: Int) = BtCodecs.ldacName(q, hz)
+        listOf(48_000, 96_000, 0).forEach { hz -> assertEquals(listOf("990 kbps", "660 kbps", "330 kbps"), listOf(1000L, 1001, 1002).map { kbps(it, hz) }) }
+        listOf(44_100, 88_200).forEach { hz -> assertEquals(listOf("909 kbps", "606 kbps", "303 kbps"), listOf(1000L, 1001, 1002).map { kbps(it, hz) }) }
+        assertEquals("adaptativo", kbps(1003, 44_100))
+        assertEquals(null, kbps(0, 96_000))
+    }
+
+    /** El S24 no dice la calidad (D-346): una sin elegir no se pide; una elegida, una vez; y lo que no se sabe no cuenta como fallo. */
+    @Test fun anUnreportedQuality() {
+        val now = BtCodecs.Config(BtCodecs.LDAC, mask(96_000), bits(24), 0x2, 0)
+        val want = now.copy(specific1 = 1000)
+        assertEquals("LDAC · 24 bit / 96 kHz", now.text)
+        assertTrue(BtPlan.same(now, now))
+        assertFalse(BtPlan.same(now, want))
+        assertTrue(BtPlan.accepted(now, want))
+        assertTrue(BtPlan.same(now.asking(1000), want))
+        assertFalse("pedida no es confirmada", BtPlan.sure(now.asking(1000), want))
+        assertTrue(BtPlan.sure(now.copy(specific1 = 1000), want))
+        assertTrue("sin una calidad elegida no hay nada que confirmar", BtPlan.sure(now, now))
+        assertEquals("LDAC 990 kbps (pedido) · 24 bit / 96 kHz", now.asking(1000).text)
+        assertFalse(BtPlan.accepted(now.copy(specific1 = 1002), want))
+        assertEquals("lo que informa Android manda", "LDAC 330 kbps · 24 bit / 96 kHz", now.copy(specific1 = 1002).asking(1000).text)
+        assertFalse(BtPlan.accepted(now.copy(bits = bits(16)), want))
+    }
 }

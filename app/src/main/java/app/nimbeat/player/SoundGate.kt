@@ -10,6 +10,9 @@ import kotlinx.coroutines.sync.withLock
  * La única puerta por la que sale música (D-288). La salida se abre callada ([arm]), se aplica el volumen ([digital] o
  * [dac]) y [release] la suelta solo con ese volumen aplicado y con el foco de audio. Las órdenes de volumen al DAC van de a
  * una y gana la última; lo que responda un DAC que ya no está se descarta. Todo se llama desde el hilo principal.
+ *
+ * Al cambiar quién lleva el volumen (D-340) nunca suena más fuerte ni un instante: el que va a bajar baja primero, y el otro sube
+ * cuando lo primero ya se oye.
  */
 internal class SoundGate(private val out: Out) {
     interface Out {
@@ -17,6 +20,10 @@ internal class SoundGate(private val out: Out) {
         fun silence(on: Boolean)
         /** Ganancia del motor (1 = no toca la señal). */
         fun gain(gain: Double)
+        /** Calla del todo sin pausar, también DSD y con el volumen en el DAC (D-295). */
+        fun mute(on: Boolean)
+        /** Espera a que se oiga el último cambio de [gain]: lo que ya iba en camino al DAC lleva el anterior. */
+        suspend fun heard()
         /** Le pide el volumen al DAC de esa conexión y espera su respuesta. false: no lo aceptó. */
         suspend fun order(connection: Int, db: Double): Boolean
         fun focus(): Boolean
@@ -36,6 +43,8 @@ internal class SoundGate(private val out: Out) {
     private var wanted: Double? = null   // dB pedidos al DAC; null: el volumen no lo lleva el DAC
     private var asked = 0                // número del último volumen pedido
     private var settled = 0              // hasta cuál se resolvió (aplicado, rechazado o ya sin efecto)
+    private var lifting = false          // lo pedido es subir el DAC a 0 dB, con el volumen ya en el motor
+    private var zero = false             // la barra está en 0: el mínimo del DAC se puede oír
     private val line = Mutex()
 
     private fun hold() {
@@ -66,22 +75,52 @@ internal class SoundGate(private val out: Out) {
     /** La salida se cerró: lo que el DAC conteste a una orden pendiente ya no cuenta. */
     fun forget() {
         wanted = null
+        lifting = false
         settled = ++asked
     }
 
-    /** Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. */
-    fun digital(gain: Double) {
+    /** Se va a cerrar la salida: calla en el acto, aunque cerrarla tarde. */
+    fun close() {
+        hold()
         forget()
+    }
+
+    /**
+     * Volumen en el motor, fijo o de Android: vale en el acto, y lo que responda el DAC a una orden anterior ya no. Con [lift],
+     * el DAC quedó bajo por una orden de Nimbeat y las dos bajadas se sumarían: vuelve a 0 dB cuando ya se oye la del motor. Si no
+     * acepta, queda más bajo de lo pedido y nada más: no es motivo para callar. Con [mute] (la barra en 0 y un volumen que no se puede
+     * bajar) calla del todo antes de tocar la ganancia.
+     */
+    suspend fun digital(gain: Double, lift: Boolean = false, mute: Boolean = false) {
+        if (mute) out.mute(true)
         out.gain(gain)
+        if (!mute) out.mute(false)
+        if (!lift) forget() else if (!lifting || settled == asked) {
+            lifting = true
+            wanted = 0.0
+            asked++
+        }
         applied = true
+        if (lift) settle()
+    }
+
+    /** Nada puede bajar la música y sonaría a tope: en pausa y sin volumen aplicado, así que [release] no la suelta. */
+    fun block() {
+        forget()
+        applied = false
+        pause(true)
     }
 
     /**
      * Volumen en el DAC. Hasta que lo acepta, el motor conserva la ganancia que tenía (al pasar de software a hardware no
-     * sube) y, si la música está callada, sigue callada; si lo rechaza, queda en pausa. Devuelve [agreed].
+     * sube) y, si la música está callada, sigue callada; si lo rechaza, queda en pausa. Con [mute] (la barra en 0) calla primero, y
+     * vuelve a oírse cuando el DAC acepta el volumen siguiente. Devuelve [agreed].
      */
-    suspend fun dac(db: Double): Boolean {
+    suspend fun dac(db: Double, mute: Boolean = false): Boolean {
+        zero = mute
+        if (mute) out.mute(true)
         wanted = db
+        lifting = false
         asked++
         return settle()
     }
@@ -100,11 +139,19 @@ internal class SoundGate(private val out: Out) {
             while (dac == connection && settled != asked) {
                 val now = wanted ?: break
                 val upTo = asked
+                if (lifting) {
+                    out.heard()
+                    if (upTo != asked) continue
+                }
                 val ok = out.order(dac, now)
-                if (upTo != asked) continue   // mientras tanto se movió la barra, se pasó a Software o se fue el DAC
+                if (upTo != asked) continue   // mientras tanto se movió la barra, cambió quién lleva el volumen o se fue el DAC
                 settled = upTo
+                if (lifting) continue
                 applied = ok
-                if (ok) out.gain(1.0) else {
+                if (ok) {
+                    out.gain(1.0)
+                    if (!zero) out.mute(false)
+                } else {
                     pause(true)
                     out.refused()
                 }

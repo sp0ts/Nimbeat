@@ -24,8 +24,14 @@ class SoundGateTest {
         var refusals = 0
         val orders = mutableListOf<Order>()
         override fun silence(on: Boolean) { silent = on }
-        override fun gain(gain: Double) { this.gain = gain }
-        override suspend fun order(connection: Int, db: Double): Boolean = Order(connection, db).also { orders += it }.answer.await()
+        var muted = false
+        /** Cada cosa que se le manda al motor o al DAC, en orden. */
+        val steps = mutableListOf<String>()
+        var hearing: CompletableDeferred<Unit>? = null
+        override fun gain(gain: Double) { this.gain = gain; steps += "motor $gain" }
+        override fun mute(on: Boolean) { if (muted != on) steps += "callado $on"; muted = on }
+        override suspend fun heard() { hearing?.await(); steps += "se oye" }
+        override suspend fun order(connection: Int, db: Double): Boolean = Order(connection, db).also { orders += it; steps += "DAC $db" }.answer.await()
         override fun focus(): Boolean { focusAsked++; return focus }
         override fun refused() { refusals++ }
     }
@@ -302,5 +308,109 @@ class SoundGateTest {
         answer(2, true)
         again.join()
         assertFalse(out.silent)
+    }
+
+    // ---------------------------------------------- D-340: quién lleva el volumen, y el 0
+
+    @Test fun hardwareToSoftwareLowersFirstAndLiftsLater() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-30.0) } }
+        answer(0, true)
+        start.join()
+        out.steps.clear()
+        out.hearing = CompletableDeferred()
+        val change = now { gate.digital(0.03, lift = true) }
+        assertEquals(listOf("motor 0.03"), out.steps)          // el DAC sigue bajo: suena más bajo un momento, nunca más fuerte
+        out.hearing!!.complete(Unit)
+        repeat(5) { yield() }
+        assertEquals(listOf("motor 0.03", "se oye", "DAC 0.0"), out.steps)
+        answer(1, true)
+        change.join()
+        assertEquals(0.03, out.gain, 0.0)
+        assertFalse(out.silent || gate.paused)
+    }
+
+    @Test fun movingTheBarDuringTheLiftOrdersItOnce() = runBlocking {
+        gate.connected(1)
+        gate.arm()
+        out.hearing = CompletableDeferred()
+        val first = now { gate.digital(0.03, lift = true) }
+        val drag = (1..10).map { now { gate.digital(0.03 + it / 100.0, lift = true) } }
+        out.hearing!!.complete(Unit)
+        repeat(5) { yield() }
+        assertEquals(1, out.orders.size)
+        assertFalse(gate.agreed)                               // recién abierta, espera a que el DAC vuelva a 0 dB
+        answer(0, true)
+        (drag + first).forEach { it.join() }
+        assertEquals(1, out.orders.size)
+        assertEquals(0.13, out.gain, 1e-9)
+        assertTrue(gate.agreed)
+    }
+
+    @Test fun aRefusedLiftIsNotAReasonToPause() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.digital(0.03, lift = true) } }
+        repeat(5) { yield() }
+        answer(0, false)
+        start.join()
+        assertEquals(0, out.refusals)
+        assertFalse(out.silent || gate.paused)
+        assertEquals(0.03, out.gain, 0.0)
+    }
+
+    @Test fun backToTheDacDuringTheLift() = runBlocking {
+        gate.connected(1)
+        gate.arm()
+        val lift = now { gate.digital(0.03, lift = true) }
+        repeat(5) { yield() }
+        val back = now { gate.dac(-30.0) }                     // el DAC ya recibió «0 dB» y todavía no contesta
+        answer(0, true)
+        assertEquals(0.03, out.gain, 0.0)                      // ese sí no pone el motor al 100 %
+        assertEquals(listOf(0.0, -30.0), out.orders.map { it.db })
+        answer(1, true)
+        listOf(lift, back).forEach { it.join() }
+        assertEquals(1.0, out.gain, 0.0)
+    }
+
+    @Test fun zeroMutesBeforeTheOrderAndComesBackAfterTheAnswer() = runBlocking {
+        gate.connected(1)
+        val start = now { open { gate.dac(-30.0) } }
+        answer(0, true)
+        start.join()
+        out.steps.clear()
+        val down = now { gate.dac(-200.0, mute = true) }
+        assertEquals(listOf("callado true", "DAC -200.0"), out.steps)
+        answer(1, true)
+        down.join()
+        assertTrue(out.muted)
+        out.steps.clear()
+        val up = now { gate.dac(-40.0) }
+        assertEquals(listOf("DAC -40.0"), out.steps)
+        assertTrue(out.muted)
+        answer(2, true)
+        up.join()
+        assertEquals(listOf("DAC -40.0", "motor 1.0", "callado false"), out.steps)
+        // Si no acepta el volumen nuevo, sigue callada.
+        now { gate.dac(-200.0, mute = true) }
+        answer(3, true)
+        now { gate.dac(-20.0) }
+        answer(4, false)
+        assertTrue(out.muted && gate.paused)
+        // Y al pasar a Software (o a una salida de Android) manda la ganancia, que se pone antes.
+        out.steps.clear()
+        gate.digital(0.5)
+        assertEquals(listOf("motor 0.5", "callado false"), out.steps)
+    }
+
+    @Test fun blockedMusicIsNotReleased() = runBlocking {
+        open { gate.digital(0.03) }
+        gate.block()
+        assertTrue(out.silent && gate.paused)
+        assertEquals(0.03, out.gain, 0.0)
+        gate.pause(false)
+        assertFalse(gate.agree() || gate.release())
+        assertTrue(out.silent && gate.paused)
+        gate.digital(1.0)
+        assertTrue(gate.release())
     }
 }

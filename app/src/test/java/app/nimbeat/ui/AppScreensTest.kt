@@ -139,9 +139,14 @@ class AppScreensTest {
     private fun see(text: String, retry: (() -> Unit)? = null) {
         if (!waitText(text) && (retry == null || run { retry(); !waitText(text) })) throw AssertionError("No aparece \"$text\"")
         // El mini muestra título y artista: el mismo texto puede estar en la pantalla y en el mini.
-        val nodes = compose.onAllNodesWithText(text)
-        if ((0 until nodes.fetchSemanticsNodes().size).none { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) {
-            throw AssertionError("No se ve \"$text\"")
+        // Y puede existir un instante antes de quedar a la vista (una hoja que sube): se espera, no se mira una sola vez.
+        val until = System.currentTimeMillis() + 15000
+        while (true) {
+            val nodes = compose.onAllNodesWithText(text)
+            if ((0 until nodes.fetchSemanticsNodes().size).any { runCatching { nodes[it].isDisplayed() }.getOrDefault(false) }) return
+            if (System.currentTimeMillis() > until) throw AssertionError("No se ve \"$text\"")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
         }
     }
 
@@ -210,7 +215,13 @@ class AppScreensTest {
 
     /** Como [scrollToNode], y falla si no llega. */
     private fun scrollToNodeOrFail(target: SemanticsMatcher) {
-        if (!scrollToNode(target)) throw AssertionError("No llego a $target")
+        // La página puede estar todavía leyendo la biblioteca (un esqueleto, sin la fila): se vuelve a mirar, como en scrollTo.
+        val until = System.currentTimeMillis() + 15000
+        while (!scrollToNode(target)) {
+            if (System.currentTimeMillis() > until) throw AssertionError("No llego a $target")
+            compose.mainClock.advanceTimeBy(50)
+            Thread.sleep(20)
+        }
     }
 
     /**
@@ -1126,6 +1137,20 @@ class AppScreensTest {
         shot("historial-vacio")
     }
 
+    /** Las fechas siguen al país del teléfono; los decimales, solo al idioma (D-346). */
+    private fun oldDate(expected: String) {
+        val library = sampleLibrary()
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            val at = java.time.LocalDateTime.of(2024, 12, 9, 12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            library.dao.insertPlay(app.nimbeat.library.db.PlayEntity(sourceId = 1, location = "ya-no-existe", playedAt = at))
+        }
+        compose.setContent { NimbeatTheme { ListeningHistoryPage(library, SongActions({ _, _, _ -> }, {}, {}, {}, { _, _ -> }), onBack = {}) } }
+        see(expected)
+    }
+    @Test @Config(qualifiers = "en-rGB") fun datesInTheUnitedKingdom() = oldDate("9 Dec 2024")
+    @Test @Config(qualifiers = "en-rUS") fun datesInTheUnitedStates() = oldDate("Dec 9, 2024")
+    @Test @Config(qualifiers = "es-rMX") fun datesInMexico() = oldDate("9 dic 2024")
+
     /**
      * You (paso 7): el perfil cambia solo el ReplayGain y volver a elegir el mismo no lo toca; volver de un resultado del
      * buscador conserva lo escrito; «Música descargada» abre Biblioteca con lo disponible sin conexión, y Atrás vuelve.
@@ -1183,7 +1208,7 @@ class AppScreensTest {
         // Lo que se ve al llegar, cuando el título de la entrada no es el de la fila.
         val lands = mapOf(
             "Modo de salida" to "Ajustes de FiiO Q11", "Volumen" to "Ajustes de FiiO Q11", "DSD nativo o DoP" to "Ajustes de FiiO Q11",
-            "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
+            "Ajustes de cada DAC" to "Ajustes de FiiO Q11", "Reducir bits si el DAC no llega" to "Ajustes de FiiO Q11", "Cambiar el nombre de una salida" to "Opciones de cada salida",
             "Chromecast y DLNA" to "Buscar de nuevo", "AutoEQ" to "Busca tus audífonos en AutoEQ",
             "Artistas del álbum o de cada canción" to "Artistas según", "Biblioteca al abrir Nimbeat" to "Al abrir Nimbeat",
             "MQA" to "Buscar MQA en segundo plano", "Imágenes de los artistas" to "Imágenes de artistas de internet",
@@ -1276,6 +1301,10 @@ class AppScreensTest {
         }
         scrollTo("Fijo (Solo el DAC): usa la perilla del DAC")
         scrollTo("Nativo"); tap("Nativo"); assertEquals(Player.DsdPref.NATIVE, player.dsdPref)
+        // Un solo interruptor para quitarle bits a lo que no cabe, apagado de entrada (D-292).
+        val reduce = "Reducir bits si el DAC no llega"
+        scrollTo(reduce); assertFalse(player.reduceBits)
+        for (on in listOf(true, false, true)) { tap(reduce); compose.waitForIdle(); assertEquals(on, player.reduceBits) }
         // En uso no se olvida: lo explica y no se va.
         scrollTo("Olvidar este DAC"); tap("Olvidar este DAC")
         waitFor { idleMain(); sheets.open }
@@ -1288,6 +1317,10 @@ class AppScreensTest {
         val phone = player.output
         scrollTo("Compartido"); tap("Compartido")
         assertEquals(Player.Output.SHARED, player.profileOf(dac).output); assertEquals(phone, player.output)
+        compose.waitForIdle(); compose.onNodeWithText(reduce).assertDoesNotExist()   // solo cuenta en exclusivo
+        scrollTo("Exclusivo"); tap("Exclusivo"); scrollTo(reduce)
+        assertTrue(player.profileOf(dac).reduceBits)   // lo que se eligió para ese DAC, y se puede cambiar sin tenerlo conectado
+        tap(reduce); assertFalse(player.profileOf(dac).reduceBits); assertTrue(player.reduceBits)
         scrollTo("Olvidar este DAC"); tap("Olvidar este DAC"); tap("Olvidar")
         assertEquals(1, backs); assertFalse(player.knownDacs.containsKey(dac))
     }
@@ -1623,6 +1656,10 @@ class AppScreensTest {
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         snapBoth("w4")
         ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
+        tap("Continue")
+        see("Optional permissions")
+        snapBoth("w4-permisos")
+        ui.changeThemeMode(ThemeMode.SYSTEM); compose.waitForIdle()
         tap("See summary")
         see("You're all set")
         shot("85-asistente-resumen")
@@ -1664,7 +1701,7 @@ class AppScreensTest {
         see("Finish setting up")
         assertEquals(ListenerProfile.ESSENTIAL, ui.profile)
         assertEquals(Player.RgMode.ALBUM, player.rgMode)
-        seeSome("0 of 4 steps done")
+        seeSome("0 of 5 steps done")
         // Al abrir la app otra vez sigue en Inicio, no en el asistente.
         compose.runOnUiThread { ui = UiSettings(compose.activity) }
         see("Finish setting up")
@@ -1679,7 +1716,7 @@ class AppScreensTest {
         see("Where is your music?")
         tap("Skip")
         tap("Skip for now")
-        seeSome("1 of 4 steps done")
+        seeSome("1 of 5 steps done")
         tap("Not now")
         seeSome("You can run setup again")
         assertEquals(true, ui.setupDone)
@@ -1695,7 +1732,7 @@ class AppScreensTest {
         var ui by androidx.compose.runtime.mutableStateOf(UiSettings(compose.activity))
         compose.setContent { NimbeatTheme { androidx.compose.runtime.key(ui) { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } } }
         see("Welcome back")
-        see("You stopped at Sound, step 3 of 4. Everything you chose is saved.")
+        see("You stopped at Sound, step 3 of 5. Everything you chose is saved.")
         tap("Continue setup")
         see("Where do you listen?")
         compose.runOnUiThread { ui = UiSettings(compose.activity) }

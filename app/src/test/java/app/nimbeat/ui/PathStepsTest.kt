@@ -65,6 +65,22 @@ class PathStepsTest {
         assertEquals("Step 4 changes the sound", changedStepsText(listOf(4), false))
     }
 
+    /** D-291: ReplayGain encendido, pero a esta canción no le cambia nada. */
+    @Test fun replayGainAtZeroIsNotAChange() {
+        val idle = play(Player.Level.BIT_PERFECT_REQUESTED, file + Player.Stage("ReplayGain", "0 dB", applied = false) + stage("Android") + stage("Salida"))
+        assertEquals(emptyList<Int>(), changed(idle))
+        val active = play(Player.Level.PROCESSED, file + stage("ReplayGain") + stage("Volumen") + stage("Salida"))
+        assertEquals(listOf(4), changed(active))
+    }
+
+    /** D-292: quitarle bits a la canción es un cambio del paso de proceso, en ámbar. */
+    @Test fun fewerBitsIsAChange() {
+        val path = play(Player.Level.REDUCED_BITS, onDac)
+        assertEquals(listOf(4), changed(path))
+        assertEquals(SoundTone.WARN, soundTone(Player.Level.REDUCED_BITS, onDac))
+        assertEquals("1 of 6 steps changes the sound", soundSummary(player, path))
+    }
+
     @Test fun bluetoothIsOneOutputStep() {
         val path = play(Player.Level.MIXED, file + stage("Salida") + stage("Bluetooth"), Player.VolumeControl.ANDROID, "bt:wh1000")
         assertEquals(six, titles(path))

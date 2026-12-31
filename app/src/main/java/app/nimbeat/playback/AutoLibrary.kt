@@ -211,11 +211,12 @@ class AutoLibraryCallback(
     private val play: suspend (List<Long>, Int) -> Unit,
 ) : MediaLibrarySession.Callback {
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        val base = super.onConnect(session, controller)
-        if (custom.isEmpty() || !base.isAccepted) return base
+        // No se copia el resultado de super.onConnect: en Media3 1.11 es un marcador con las listas vacías («usa lo de
+        // siempre»), y copiarlo dejaba sin permisos a todos, también a la notificación. Me gusta, solo a los de confianza (D-299).
+        val base = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()
+        if (!controller.isTrusted) return base
         val commands = base.availableSessionCommands.buildUpon().apply { custom.keys.forEach { add(it) } }.build()
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(commands).setAvailablePlayerCommands(base.availablePlayerCommands).build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).setAvailableSessionCommands(commands).build()
     }
 
     override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,

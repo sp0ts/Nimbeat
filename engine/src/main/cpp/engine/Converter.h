@@ -16,6 +16,7 @@ namespace nimbeat {
 class DsdDecimator {
 public:
     void init(uint32_t dsdRate, uint32_t channels);
+    static uint32_t rateFor(uint32_t dsdRate);   // a qué frecuencia decima
     uint32_t outRate() const { return outRate_; }
     uint32_t bytesPerOutput() const { return bytesPerOut_; }
     // in: un byte por canal y frame, entrelazado (MSB primero en el tiempo). Añade a out muestras estéreo.
@@ -46,9 +47,15 @@ public:
     ~Converter();
     bool init(const Signature& sig, std::string& error);
     const Signature& signature() const { return sig_; }
+    // Las muestras salen divididas por kHeadroom (D-290): remuestrear puede pasar de 0 dBFS entre muestras, y recortar
+    // aquí no deja que el volumen lo salve. Quien las usa las multiplica. Sin esto salen a escala completa, saturadas.
+    static constexpr int kHeadroom = 8;      // +18 dB; el redondeo queda a −179 dBFS
+    void leaveHeadroom() { scale_ = 2147483648.0 / kHeadroom; }
 
     // PCM estéreo int32 justificado → añade a out frames estéreo int32 a outRate.
     void pushPcm(const int32_t* in, size_t frames, std::vector<int32_t>& out);
+    // Lo mismo desde float, sin recortar lo que pase de 0 dBFS.
+    void pushFloat(const float* in, size_t frames, std::vector<int32_t>& out);
     // DSD: un byte por canal y frame (channels 1 o 2) → añade a out frames estéreo int32.
     void pushDsd(const uint8_t* in, size_t frames, uint32_t channels, std::vector<int32_t>& out);
     // Fin real del audio: entrega lo que queda dentro del filtro.
@@ -59,13 +66,15 @@ public:
     double ratio() const;   // frames de salida por frame de entrada (DSD: por byte por canal)
     // Frames de salida que todavía están dentro del filtro (lo ya entregado que aún no salió).
     uint64_t pending() const;
-    std::string describe() const;
+    std::string describe() const { return describe(sig_); }
+    static std::string describe(const Signature& sig);   // lo que haría, sin prepararlo
 
 private:
     void resample(const double* in, size_t frames, std::vector<int32_t>& out);
     void appendInt(const double* in, size_t frames, std::vector<int32_t>& out);
 
     Signature sig_;
+    double scale_ = 2147483648.0;
     soxr_t soxr_ = nullptr;
     uint32_t midRate_ = 0;                   // frecuencia que entra a soxr
     DsdDecimator dsd_;

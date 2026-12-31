@@ -16,12 +16,14 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 
 | Prueba | Archivo |
 |---|---|
-| Pantallas completas | `AppScreensTest.kt`, `HomeTest.kt`, `ToolsPagesTest.kt`, `SourcesTest.kt`, `TabletTest.kt`, `NavigationTest.kt` |
+| Pantallas completas | `AppScreensTest.kt`, `HomeTest.kt`, `ToolsPagesTest.kt`, `SourcesTest.kt`, `TabletTest.kt`, `NavigationTest.kt`, `BluetoothSheetTest.kt`, `PermissionsTest.kt`, `MainActivityTest.kt` |
 | Capturas en claro, oscuro y tableta | `FidelityShotsTest.kt`, con los datos de `FidelityFixture.kt` |
-| Reproductor y ecualizador | `PlayerStartTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `DirectProbeRunnerTest.kt` |
+| Reproductor y ecualizador | `PlayerStartTest.kt` (con el motor de mentira), `PlayerRig.kt` (lo común), `PlayerVolumeTest.kt`, `PlayerDepthTest.kt`, `PlayerResumeTest.kt`, `PlayerNextTest.kt`, `PlayerOrdersTest.kt`, `PlayerQueueIdleTest.kt`, `PlayerDiagnosticsTest.kt`, `NextTryTest.kt`, `PlayerSignalTest.kt`, `SoundGateTest.kt`, `EqTest.kt`, `BtPlanTest.kt`, `BtAsksTest.kt`, `BtProxyTest.kt`, `PlayerBluetoothTest.kt` (con `BtStage.kt`), `DirectProbeRunnerTest.kt` |
+| Sesión y notificación | `PlaybackServiceTest.kt` |
 | Chromecast y DLNA | `RemoteTest.kt` |
 | Lectura, etiquetas y fuentes | carpeta `library/src/test` |
-| Motor | `host_tests.cpp` |
+| Tomar el DAC en exclusivo | `UsbDacTest.kt` |
+| Motor | `host_tests.cpp`, con el AAudio de mentira de `fake/aaudio/AAudio.h` |
 
 ## Compilar
 
@@ -45,6 +47,6 @@ El módulo `lab` es otra app, pequeña, para probar el motor y el DAC sin la bib
 
 | Contenido | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Su pantalla | `lab/MainActivity.kt` | `LabScreen` | 124-403 |
+| Su pantalla | `lab/MainActivity.kt` | `LabScreen` | 124-404 |
 | Salida de Android de prueba | `AndroidOutput.kt` | `AndroidOutput` | 22-227 |
 | Informe del dispositivo | `DeviceProbe.kt` | `DeviceProbe` | 17-67 |

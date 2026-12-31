@@ -22,8 +22,8 @@ struct TranscodeJob {
 
 // Convierte el archivo abierto en `fd` (el descriptor sigue siendo de quien llama) y lo escribe en `outPath`.
 // `tags` son las etiquetas que se escriben (TITLE, ARTIST…); la ganancia de ReplayGain se copia del original.
-// Devuelve un JSON: {"format":"FLAC","rate":48000,"bits":16,"kbps":…,"seconds":…} o {"error":"…"}.
-// Si falla o se cancela, no deja el archivo de salida.
+// Devuelve un JSON: {"format":"FLAC","rate":48000,"bits":16,"kbps":…,"seconds":…} o {"error":"…"} (con "cancelled":true
+// si se canceló). `outPath` aparece solo si el origen se leyó entero y todo se escribió (D-289); si no, queda como estaba.
 std::string transcodeFile(int fd, const std::string& outPath, TranscodeTarget target,
                           const std::vector<std::pair<std::string, std::string>>& tags, TranscodeJob* job);
 

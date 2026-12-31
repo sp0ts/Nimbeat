@@ -20,6 +20,9 @@ import kotlin.concurrent.withLock
 /** Trae un archivo remoto desde [offset] hasta el final; [consume] lee el cuerpo y puede cortar cuando quiera. */
 fun interface RangeFetcher {
     suspend fun fetch(offset: Long, consume: (InputStream) -> Unit)
+
+    /** Por qué no llega nada ahora, si se sabe: la nube pidió esperar. Es lo que se dice cuando una lectura no aguanta más. */
+    fun waiting(): IOException? = null
 }
 
 /**
@@ -74,12 +77,14 @@ class RemoteStream(
         var left = TimeUnit.MILLISECONDS.toNanos(readTimeoutMs)
         while (!have[c]) {
             if (closed) throw IOException("stream cerrado")
-            val running = job?.isActive == true
+            // Con [failure] puesta la descarga actual ya se rindió, aunque todavía figure activa un instante: nadie
+            // volvería a avisar, y quien repite la lectura enseguida esperaría el plazo entero.
+            val running = job?.isActive == true && failure == null
             if (!running || c < cursor || c > cursor + AHEAD) {
                 failure = null
                 restart(c)
             }
-            if (left <= 0) throw failure ?: IOException(tr("la nube no respondió a tiempo", "the cloud didn't answer in time"))
+            if (left <= 0) throw failure ?: fetcher.waiting() ?: IOException(tr("la nube no respondió a tiempo", "the cloud didn't answer in time"))
             left = arrived.awaitNanos(left)
             // La descarga deja [failure] solo cuando se rinde en la generación actual, y avisa
             // antes de terminar: si aquí aún se ve activa, esperar de nuevo nos dejaba colgados
