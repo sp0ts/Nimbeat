@@ -55,6 +55,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.system.measureTimeMillis
+
+/** La prueba de los bloques de álbumes (D-347): si está en marcha y qué dio la última. */
+data class BlockProbe(val running: Boolean = false, val result: String? = null)
 
 /** Lo que muestra la tarjeta de Tidal en Ajustes y Biblioteca. */
 data class TidalState(
@@ -122,7 +126,9 @@ class Tidal internal constructor(
 
     /** Null si el APK no trae las claves de cliente. */
     val api: TidalApi? = if (!keys.available) null else TidalApi(http, keys, credentials, log,
-        apiBase = apiBase ?: "https://api.tidal.com/v1/", authBase = authBase ?: "https://auth.tidal.com/v1/oauth2/")
+        apiBase = apiBase ?: "https://api.tidal.com/v1/", authBase = authBase ?: "https://auth.tidal.com/v1/oauth2/",
+        // En las pruebas, la API oficial es el mismo servidor simulado.
+        openBase = apiBase?.let { it.removeSuffix("v1/") + "v2/" } ?: "https://openapi.tidal.com/v2/")
 
     /** Pedidos a Tidal (sin tokens), para Ajustes › Diagnóstico. */
     val diagnostics: StateFlow<List<String>> = log.lines
@@ -641,6 +647,85 @@ class Tidal internal constructor(
                     }
                 }
             }.awaitAll()
+        }
+    }
+
+    // ------------------------------------------------------------------ prueba de los bloques (D-347)
+
+    private val _blockProbe = MutableStateFlow(BlockProbe())
+    /** La prueba de los bloques de álbumes, para Ajustes › Diagnóstico. */
+    val blockProbe: StateFlow<BlockProbe> = _blockProbe
+
+    /**
+     * Mide si la API oficial entrega álbumes de a [TidalApi.BLOCK] con esta cuenta y cuánto tarda, frente a pedirlos de
+     * a uno. Solo lee: no cambia la biblioteca ni la cuenta.
+     */
+    fun probeBlocks() {
+        if (_blockProbe.value.running) return
+        _blockProbe.value = BlockProbe(running = true)
+        scope.launch(Dispatchers.IO) {
+            var result: String? = null
+            try {
+                result = runBlockProbe()
+                log.add("Prueba de bloques: $result")
+            } finally {
+                _blockProbe.value = BlockProbe(result = result)
+            }
+        }
+    }
+
+    private suspend fun runBlockProbe(): String {
+        val api = requireApi()
+        // Con la sincronización a la vez, los tiempos no dirían nada.
+        if (!lock.tryLock()) return tr("Tidal se está sincronizando. Prueba cuando termine.", "Tidal is syncing. Try again when it finishes.")
+        try {
+            val ids = sourceId()?.let { sid -> dao.sourceInstances(sid) }.orEmpty()
+                .mapNotNull { it.folder.removePrefix("album:").toLongOrNull()?.takeIf { id -> id > 0 } }.distinct().take(PROBE_ALBUMS)
+            if (ids.isEmpty()) return tr("Todavía no hay álbumes de Tidal en tu biblioteca. Sincroniza y vuelve a probar.",
+                "There are no Tidal albums in your library yet. Sync and try again.")
+            log.add("Prueba de bloques: ${ids.size} álbumes, login ${if (api.session.value?.pkce == true) "web" else "con código"}")
+
+            val sample = ids.take(PROBE_SINGLES)
+            val singles = HashMap<Long, List<String>>()
+            val singleMs = measureTimeMillis {
+                for (id in sample) try {
+                    singles[id] = api.album(id).artists
+                } catch (e: TidalException) {
+                    if (e.code != 404) throw e   // un álbum que Tidal ya no tiene no detiene la prueba
+                }
+            } / sample.size
+
+            val blocks = ids.chunked(TidalApi.BLOCK)
+            val got = HashMap<Long, List<String>>()
+            var done = 0
+            var failure: TidalException? = null
+            val blockMs = measureTimeMillis {
+                for (block in blocks) try {
+                    got += api.albumArtistsBlock(block)
+                    done++
+                } catch (e: TidalException) {
+                    failure = e
+                    break
+                }
+            }
+            failure?.let { e ->
+                return if (done == 0) tr("No funcionó: Tidal rechazó el primer bloque (${e.message}).", "It didn't work: Tidal refused the first block (${e.message}).")
+                else tr("Funcionó a medias: $done de ${blocks.size} bloques y después falló (${e.message}).",
+                    "It partly worked: $done of ${blocks.size} blocks, then it failed (${e.message}).")
+            }
+            val compared = singles.keys.filter { it in got }
+            val different = compared.filter { got[it] != singles[it] }
+            different.forEach { log.add("Prueba de bloques: álbum $it, de a uno ${singles[it]}, en bloque ${got[it]}") }
+            fun sec(ms: Long) = "%.1f".format(java.util.Locale.getDefault(), ms / 1000.0)
+            val same = compared.size - different.size
+            return tr("${got.size} de ${ids.size} álbumes en ${blocks.size} bloques: ${sec(blockMs)} s. De a uno serían unos ${sec(singleMs * ids.size)} s. " +
+                "Artistas iguales en $same de ${compared.size} comparados.",
+                "${got.size} of ${ids.size} albums in ${blocks.size} blocks: ${sec(blockMs)} s. One by one it would take about ${sec(singleMs * ids.size)} s. " +
+                "Same artists in $same of ${compared.size} compared.")
+        } catch (e: TidalException) {
+            return tr("No se pudo hacer la prueba: ${e.message}", "Couldn't run the test: ${e.message}")
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -1202,6 +1287,9 @@ class Tidal internal constructor(
         private const val DAY_MS = 24 * 3600_000L
         private const val HOUR_MS = 3600_000L
         private const val KEEP_CHANGES = 200
+        /** La prueba de los bloques: cuántos álbumes pide en bloque y cuántos de a uno para comparar. */
+        private const val PROBE_ALBUMS = 500
+        private const val PROBE_SINGLES = 10
         private const val MAX_ARTIST_ALBUMS = 60
         private const val MAX_RELEASE_ARTISTS = 30
         private const val MAX_AUDIO_RECORDS = 4096

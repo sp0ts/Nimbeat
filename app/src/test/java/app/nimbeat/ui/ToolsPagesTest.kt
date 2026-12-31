@@ -294,6 +294,24 @@ class ToolsPagesTest {
         gone("event 45.")
     }
 
+    /** La prueba de los bloques de Tidal (D-347): solo con la cuenta conectada, y el resultado queda en su fila. */
+    @Suppress("UNCHECKED_CAST")
+    @Test fun theTidalBlocksRowNeedsTheAccountAndKeepsItsResult() {
+        val seeded = FidelityFixture.seed(compose.activity)
+        val state = seeded.library.tidal.state as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalState>
+        val probe = seeded.library.tidal.blockProbe as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.BlockProbe>
+        app(seeded = seeded); you()
+        state.value = state.value.copy(connected = false)
+        open(R.string.advanced, R.string.diagnostics)
+        seen(r(R.string.diag_log)); assertFalse(has(r(R.string.diag_blocks)))
+        state.value = state.value.copy(connected = true)
+        seen(r(R.string.diag_blocks_body))
+        probe.value = app.nimbeat.library.tidal.BlockProbe(running = true)
+        seen(r(R.string.diag_blocks_running))
+        probe.value = app.nimbeat.library.tidal.BlockProbe(result = "500 of 500 albums")
+        seen("500 of 500 albums")
+    }
+
     // ---------------------------------------------------------------- 17 y 18: letras
 
     private val verses = listOf("Verso inventado uno", "Verso inventado dos", "Verso inventado tres")

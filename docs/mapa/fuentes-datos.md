@@ -39,13 +39,15 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 314-320, 323-502 |
-| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 782-796, 814-818, 894-913 |
-| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 836-845, 848-857 |
-| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1088-1093 |
-| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 919, 948-958, 925 |
-| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 34-429 |
-| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 432-446 |
+| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 320-326, 329-508 |
+| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 867-881, 899-903, 979-998 |
+| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 921-930, 933-942 |
+| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1173-1178 |
+| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 1004, 1033-1043, 1010 |
+| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 35-470 |
+| Álbumes en bloques de 20, por la API oficial (D-347) | `TidalApi.kt` | `TidalApi.albumArtistsBlock` | 200-223 |
+| La prueba de esos bloques | `Tidal.kt` | `Tidal.probeBlocks`, `Tidal.runBlockProbe` | 663-675, 677-730 |
+| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 473-487 |
 | Leer el audio | `TidalMedia.kt` | `TidalMedia` | 31-280 |
 | Datos de álbumes, canciones y calidad | `TidalModels.kt` | `TAlbum`, `TTrack`, `TidalAudioFormat` | 22-46, 48-89, 131-146 |
 

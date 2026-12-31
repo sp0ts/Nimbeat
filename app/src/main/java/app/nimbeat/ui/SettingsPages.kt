@@ -50,6 +50,7 @@ import app.nimbeat.BuildConfig
 import app.nimbeat.MqaScan
 import app.nimbeat.R
 import app.nimbeat.library.Library
+import app.nimbeat.library.tidal.BlockProbe
 import app.nimbeat.player.Player
 import app.nimbeat.ui.components.GlassGroup
 import app.nimbeat.ui.components.GroupDivider
@@ -443,7 +444,7 @@ private fun DacClockRow(player: Player) {
 
 @Composable
 internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit,
-                             onDirectProbe: () -> Unit) {
+                             onDirectProbe: () -> Unit, blocks: BlockProbe? = null, onBlocks: () -> Unit = {}) {
     val sheets = LocalSheets.current
     var showLog by remember { mutableStateOf(false) }
     var showTidal by remember { mutableStateOf(false) }
@@ -469,6 +470,13 @@ internal fun DiagnosticsPage(player: Player, tidalLog: List<String>, onBack: () 
         }
         item { LogCard(str(R.string.diag_log), str(R.string.diag_log_body, player.log.size), player.log, showLog) { showLog = !showLog } }
         if (tidalLog.isNotEmpty()) item { LogCard("Tidal", str(R.string.diag_tidal_body, tidalLog.size), tidalLog, showTidal) { showTidal = !showTidal } }
+        // La prueba de D-347: solo con la cuenta conectada.
+        if (blocks != null) item {
+            GlassGroup {
+                SettingRow(str(R.string.diag_blocks), if (blocks.running) str(R.string.diag_blocks_running) else blocks.result ?: str(R.string.diag_blocks_body),
+                    first = true, enabled = !blocks.running, padding = 8.dp, action = str(R.string.diag_blocks_run), onClick = onBlocks)
+            }
+        }
     }
 }
 

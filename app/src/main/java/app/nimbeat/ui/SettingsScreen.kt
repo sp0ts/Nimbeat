@@ -80,7 +80,9 @@ fun SettingsHost(library: Library, player: Player, ui: UiSettings, nav: Navigati
         SettingsPage.AutoEq -> AutoEqPage(player, back)
         SettingsPage.Appearance -> AppearancePage(ui, back)
         SettingsPage.Diagnostics -> DiagnosticsPage(player, library.tidal.diagnostics.collectAsState().value, back, onCopy, onShare,
-            onDirectProbe = { open(SettingsPage.DirectProbe) })
+            onDirectProbe = { open(SettingsPage.DirectProbe) },
+            blocks = library.tidal.blockProbe.collectAsState().value.takeIf { library.tidal.state.collectAsState().value.connected },
+            onBlocks = { library.tidal.probeBlocks() })
         SettingsPage.DirectProbe -> {
             val context = LocalContext.current.applicationContext
             val probe = (context as? app.nimbeat.NimbeatApp)?.directProbe ?: remember { app.nimbeat.player.DirectProbeRunner(context) }

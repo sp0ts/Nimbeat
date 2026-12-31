@@ -17,7 +17,7 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Abrir una página de Biblioteca o de Ajustes desde otra pantalla | `RootScreen.kt` | `Navigation.openLibrary`, `Navigation.openSettings` | 168-172, 158-162 |
 | Qué pantalla dibuja cada pestaña | `RootScreen.kt` | `RootScreen` › `when (nav.tab)` | 382 |
 | Páginas que existen en Biblioteca | `LibraryScreen.kt` | `Page`, `LibraryBrowser` | 72-88, 137-144 |
-| Páginas que existen en Ajustes | `SettingsScreen.kt` | `SettingsPage`, `SettingsHost` | 18-50, 53-95 |
+| Páginas que existen en Ajustes | `SettingsScreen.kt` | `SettingsPage`, `SettingsHost` | 18-50, 53-97 |
 | Menú de abajo (teléfono) | `RootScreen.kt` | `BottomBar` | 490-495 |
 | Aspecto del menú de abajo | `components/PlayerUi.kt` | `PillNavBar`, `NavButton` | 156-178, 127-148 |
 | Menú lateral (tableta y horizontal) | `RootScreen.kt` | `SideRail` | 480-486 |

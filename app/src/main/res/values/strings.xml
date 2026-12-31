@@ -776,6 +776,10 @@
     <string name="diag_log">Log</string>
     <string name="diag_log_body">%1$d events this session.</string>
     <string name="diag_tidal_body">%1$d events: login, sync and playback. No tokens or your password.</string>
+    <string name="diag_blocks">Tidal blocks</string>
+    <string name="diag_blocks_body">Measures whether Tidal can send 20 albums per request and how long it takes. Read-only: your library and account don\'t change.</string>
+    <string name="diag_blocks_running">Testing… This can take a minute.</string>
+    <string name="diag_blocks_run">Test</string>
     <string name="lic_fonts_name">Hanken Grotesk and JetBrains Mono</string>
     <string name="lic_androidx_name">AndroidX, Jetpack Compose, Room, Media3 and OkHttp</string>
     <!-- SettingsSources.kt (E9) -->
