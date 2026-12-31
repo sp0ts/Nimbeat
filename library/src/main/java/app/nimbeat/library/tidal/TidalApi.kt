@@ -169,7 +169,9 @@ class TidalApi(
 
     // ------------------------------------------------------------------ biblioteca del usuario
 
-    suspend fun favoriteTracks(): TList<TTrack> = list("users/${requireSession().userId}/favorites/tracks", ORDER) { TTrack.from(it.optJSONObject("item")) }
+    /** [onPage] recibe cada página apenas llega (las canciones más nuevas primero) y cuántas son en total. */
+    suspend fun favoriteTracks(onPage: suspend (List<TTrack>, Int?) -> Unit = { _, _ -> }): TList<TTrack> =
+        list("users/${requireSession().userId}/favorites/tracks", ORDER, onPage = onPage) { TTrack.from(it.optJSONObject("item")) }
     suspend fun favoriteAlbums(): TList<TAlbum> = list("users/${requireSession().userId}/favorites/albums", ORDER) { TAlbum.from(it.optJSONObject("item")) }
     suspend fun favoriteArtists(): TList<TArtist> = list("users/${requireSession().userId}/favorites/artists", ORDER) { TArtist.from(it.optJSONObject("item")) }
 
@@ -193,7 +195,7 @@ class TidalApi(
     suspend fun album(id: Long): TAlbum = TAlbum.from(get("albums/$id")) ?: throw TidalException("Álbum $id ilegible")
 
     /**
-     * Los artistas de hasta [BLOCK] álbumes en un solo pedido, por la API oficial (D-347). Un álbum que Tidal no devuelve
+     * Los artistas de hasta [BLOCK] álbumes en un solo pedido, por la API oficial (D-347, D-348). Un álbum que Tidal no devuelve
      * no está en el resultado. Aquí un 401 no renueva la sesión: puede ser que esta API no acepte el inicio de sesión
      * de Nimbeat, y renovar por eso podría cerrarla.
      */
@@ -299,7 +301,7 @@ class TidalApi(
      */
     private suspend fun <T : Any> list(
         path: String, params: Map<String, String> = emptyMap(), max: Int? = null, pageSize: Int = PAGE,
-        only: (JSONObject) -> Boolean = { true }, parse: (JSONObject) -> T?,
+        only: (JSONObject) -> Boolean = { true }, onPage: suspend (List<T>, Int?) -> Unit = { _, _ -> }, parse: (JSONObject) -> T?,
     ): TList<T> {
         val out = ArrayList<T>()
         val unreadNames = ArrayList<String>()
@@ -319,6 +321,7 @@ class TidalApi(
             // Repitió la página o dio otra: seguir sería leer lo mismo sin fin.
             if (page == previousPage || json.optInt("offset", offset) != offset) { intact = false; break }
             previousPage = page
+            val before = out.size
             for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i)
                 if (o != null && !only(o)) continue
@@ -331,6 +334,7 @@ class TidalApi(
                 } else out += item
             }
             seen += array.length()
+            onPage(out.subList(before, out.size).toList(), total)
             if (max != null && out.size >= max) {
                 return TList(out.take(max), complete = intact, counted = total != null, unreadNames = unreadNames)
             }

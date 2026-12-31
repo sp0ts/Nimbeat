@@ -55,10 +55,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import kotlin.system.measureTimeMillis
-
-/** La prueba de los bloques de álbumes (D-347): si está en marcha y qué dio la última. */
-data class BlockProbe(val running: Boolean = false, val result: String? = null)
 
 /** Lo que muestra la tarjeta de Tidal en Ajustes y Biblioteca. */
 data class TidalState(
@@ -332,12 +328,53 @@ class Tidal internal constructor(
         val sid = ensureSource(session)
         val progress = { text: String, done: Int, total: Int -> report(sid, ScanState(ScanState.Phase.READING, done, total, text)) }
         val parts = Parts(api, session.userId)
+        val started = System.currentTimeMillis()
+        var firstShown = 0L
+        blocksRefused = false
         _state.update { it.copy(syncing = true, error = null, sourceId = sid) }
         report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: enviando cambios", "Tidal: sending changes")))
         try {
             accountWrites.withLock { pushPending(session.userId) }
             report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus favoritos", "Tidal: reading your favorites")))
-            val favTracks = parts.list(tr("canciones con me gusta", "liked songs"), tr("Canción", "Song"), api::favoriteTracks)
+            val before = dao.sourceInstances(sid).groupBy { it.folder }
+
+            // Lo nuevo entra a la biblioteca apenas se lee, sin esperar al resto (D-348). Lo que sobra se quita al final.
+            val placed = before.values.flatten().mapTo(HashSet()) { it.location }
+            val unliked = (dao.pendingTidalChanges() + dao.sentTidalChangesSince(System.currentTimeMillis() - RECENT_MS))
+                .filter { it.kind == TRACKS && !it.on }.mapTo(HashSet()) { it.ref }
+            suspend fun show(tracks: List<TTrack>): Map<String, String> {
+                val fresh = tracks.filter { it.streamable && it.id.toString() !in unliked && placed.add(it.id.toString()) }
+                if (fresh.isEmpty()) return emptyMap()
+                val artists = albumArtists(fresh.map { it.albumId }, oneByOne = false)
+                currentCoroutineContext().ensureActive()
+                parts.requireCurrentAccount()
+                val covers = HashMap<String, String>()
+                db.runInTransaction {
+                    val librarian = Librarian(dao, mergeDuplicates)
+                    place(sid, fresh.associate { it.id to (it to it.albumArtist) }, artists, covers) { dao.instance(sid, it) }
+                        .forEach { librarian.attachFolder(dao.folderInstances(sid, it)) }
+                }
+                if (firstShown == 0L) firstShown = System.currentTimeMillis()
+                return covers
+            }
+            // Las de playlists y álbumes se juntan, para no redibujar la biblioteca con cada uno.
+            val waiting = ArrayList<TTrack>()
+            suspend fun showLater(tracks: List<TTrack>) {
+                waiting += tracks
+                if (waiting.size >= SHOW_EVERY) { show(waiting); waiting.clear() }
+            }
+
+            val favTracks = coroutineScope {
+                parts.list(tr("canciones con me gusta", "liked songs"), tr("Canción", "Song")) {
+                    var read = 0
+                    api.favoriteTracks { page, total ->
+                        val covers = show(page)
+                        if (covers.isNotEmpty()) launch { fetchCovers(sid, covers) }
+                        read += page.size
+                        progress(tr("Tidal: canciones con me gusta", "Tidal: liked songs"), read, total ?: read)
+                    }
+                }
+            }
             val favAlbums = parts.list(tr("álbumes con me gusta", "liked albums"), tr("Álbum", "Album"), api::favoriteAlbums)
             val favArtists = parts.list(tr("artistas que sigues", "artists you follow"), tr("Artista", "Artist"), api::favoriteArtists)
             report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: leyendo tus playlists", "Tidal: reading your playlists")))
@@ -347,7 +384,6 @@ class Tidal internal constructor(
             }
 
             // Lo que no se pudo leer entero: se conserva lo que ya había de esa parte y el resto se sincroniza igual.
-            val before = dao.sourceInstances(sid).groupBy { it.folder }
             val snap = loadSnapshot()
             // Los ids leídos y, si la lista llegó incompleta, los que ya se conocían.
             fun known(ids: List<Long>, complete: Boolean, previous: Set<Long>?) =
@@ -378,6 +414,7 @@ class Tidal internal constructor(
                 val old = snap?.playlists?.get(p.uuid)
                 val read = parts.read(p.title, kind = "Playlist", itemKind = tr("Canción", "Song")) { playlistTracks(p, old) }
                 listTracks[p.uuid] = if (read?.complete == true) read else withCached(read, playlistCache(p.uuid))
+                showLater(listTracks.getValue(p.uuid))
                 if (read?.complete != true) removeOthers = false
                 when {
                     read == null -> old?.let { stamps[p.uuid] = it }
@@ -430,12 +467,15 @@ class Tidal internal constructor(
                 val tracks = if (read?.complete == true) read else withCached(read, albumCache(id))
                 val artist = album?.let(::rememberArtists) ?: tracks.firstOrNull()?.albumArtist.orEmpty()
                 tracks.forEach { t -> desired[t.id] = t to artist.ifBlank { t.albumArtist } }
+                showLater(tracks)
             }
 
             currentCoroutineContext().ensureActive()
             parts.requireCurrentAccount()
             progress(tr("Tidal: ordenando la biblioteca", "Tidal: sorting the library"), 0, desired.size)
-            apply(sid, desired, keep, removeOthers)
+            apply(sid, desired, keep, removeOthers) { done, total ->
+                progress(tr("Tidal: datos de los álbumes", "Tidal: album details"), done, total)
+            }
 
             // Me gusta: lo marcado en Tidal es Me gusta en Nimbeat; lo desmarcado allá se desmarca acá.
             val previouslyPresent = before.values.flatten().mapTo(HashSet()) { it.location }
@@ -483,6 +523,9 @@ class Tidal internal constructor(
             dao.source(sid)?.let { dao.updateSource(it.copy(lastScanAt = if (warning == null) now else it.lastScanAt, lastError = null)) }
             val summary = tr("Tidal: ${desired.size} canciones · ${trackIds.size} me gusta · ${albumIds.size} álbumes · $playlistCount playlists",
                 "Tidal: ${desired.size} songs · ${trackIds.size} liked · ${albumIds.size} albums · $playlistCount playlists")
+            val seconds = { ms: Long -> "%.1f s".format(java.util.Locale.ROOT, ms / 1000.0) }
+            log.add("Sincronización: ${desired.size} canciones en ${seconds(now - started)}" +
+                if (firstShown > 0) ", las primeras a los ${seconds(firstShown - started)}" else "")
             report(sid, ScanState(ScanState.Phase.DONE, desired.size, desired.size,
                 if (warning == null) summary else "$summary · $warning"))
             afterSync()
@@ -595,10 +638,10 @@ class Tidal internal constructor(
      * Pone en la biblioteca las pistas [desired] (id → pista y artista del álbum). Con [removeOthers] quita las demás
      * copias de Tidal (salvo [keep]). Arma canciones y álbumes por álbum de Tidal y baja las portadas que falten.
      */
-    private suspend fun apply(sid: Long, desired: Map<Long, Pair<TTrack, String>>, keep: Set<String>, removeOthers: Boolean) {
+    private suspend fun apply(sid: Long, desired: Map<Long, Pair<TTrack, String>>, keep: Set<String>, removeOthers: Boolean,
+                              onAlbums: (Int, Int) -> Unit = { _, _ -> }) {
         val existing = dao.sourceInstances(sid).associateBy { it.location }
-        val albumArtists = albumArtists(desired.values.map { it.first.albumId })
-        val now = System.currentTimeMillis()
+        val albumArtists = albumArtists(desired.values.map { it.first.albumId }, onProgress = onAlbums)
         val folders = HashSet<String>()
         val covers = HashMap<String, String>()
         val librarian = Librarian(dao, mergeDuplicates)
@@ -610,154 +653,114 @@ class Tidal internal constructor(
                 gone.forEach { existing[it]?.folder?.let(folders::add) }
                 gone.chunked(500).forEach { dao.deleteInstances(sid, it) }
             }
-            for ((id, pair) in desired) {
-                val (t, listed) = pair
-                // Sin la ficha del álbum no se cambia lo que ya había: lo listado puede traer un solo artista.
-                val albumArtist = albumArtists[t.albumId]
-                    ?: existing[id.toString()]?.albumArtist?.takeIf { it.isNotBlank() } ?: listed
-                val fresh = instanceOf(sid, t, albumArtist, now)
-                t.coverUrl?.let { covers.putIfAbsent(fresh.folder, it) }
-                val old = existing[fresh.location]
-                when {
-                    old == null -> { dao.insertInstance(fresh); folders += fresh.folder }
-                    signature(old) != signature(fresh) -> {
-                        // Se conserva la frecuencia exacta que dio Tidal al reproducir si la calidad no cambió.
-                        val exact = old.rev == fresh.rev && old.sampleRate > 0
-                        dao.updateInstance(fresh.copy(id = old.id, trackId = old.trackId,
-                            sampleRate = if (exact) old.sampleRate else fresh.sampleRate, bitDepth = if (exact) old.bitDepth else fresh.bitDepth))
-                        folders += fresh.folder
-                        folders += old.folder
-                    }
-                }
-            }
+            folders += place(sid, desired, albumArtists, covers) { existing[it] }
             folders.forEach { librarian.attachFolder(dao.folderInstances(sid, it)) }
             librarian.cleanup()
             syncContext.ensureActive()
         }
-        // Portadas de los álbumes nuevos.
-        val missing = folders.filter { covers[it] != null && dao.folderHasArt(sid, it) == 0 }
-        val gate = Semaphore(6)
-        coroutineScope {
-            missing.map { folder ->
+        fetchCovers(sid, covers)
+    }
+
+    /**
+     * Guarda las copias de [tracks] que son nuevas o cambiaron y anota sus portadas en [covers]. Devuelve los álbumes que
+     * hay que volver a ordenar. Se llama dentro de una transacción.
+     */
+    private fun place(sid: Long, tracks: Map<Long, Pair<TTrack, String>>, albumArtists: Map<Long, String>,
+                      covers: MutableMap<String, String>, existing: (String) -> InstanceEntity?): Set<String> {
+        val now = System.currentTimeMillis()
+        val folders = HashSet<String>()
+        for ((id, pair) in tracks) {
+            val (t, listed) = pair
+            val old = existing(id.toString())
+            // Sin la ficha del álbum no se cambia lo que ya había: lo listado puede traer un solo artista.
+            val albumArtist = albumArtists[t.albumId] ?: old?.albumArtist?.takeIf { it.isNotBlank() } ?: listed
+            val fresh = instanceOf(sid, t, albumArtist, now)
+            t.coverUrl?.let { covers.putIfAbsent(fresh.folder, it) }
+            when {
+                old == null -> { dao.insertInstance(fresh); folders += fresh.folder }
+                signature(old) != signature(fresh) -> {
+                    // Se conserva la frecuencia exacta que dio Tidal al reproducir si la calidad no cambió.
+                    val exact = old.rev == fresh.rev && old.sampleRate > 0
+                    dao.updateInstance(fresh.copy(id = old.id, trackId = old.trackId,
+                        sampleRate = if (exact) old.sampleRate else fresh.sampleRate, bitDepth = if (exact) old.bitDepth else fresh.bitDepth))
+                    folders += fresh.folder
+                    folders += old.folder
+                }
+            }
+        }
+        return folders
+    }
+
+    private val coverGate = Semaphore(6)
+
+    /** Baja las portadas que falten de [covers] (álbum → dirección). Se guardan por grupos, para no redibujar con cada una. */
+    private suspend fun fetchCovers(sid: Long, covers: Map<String, String>) = coroutineScope {
+        for (group in covers.keys.filter { dao.folderHasArt(sid, it) == 0 }.chunked(COVER_GROUP)) {
+            val saved = group.map { folder ->
                 async(Dispatchers.IO) {
-                    gate.withPermit {
-                        val bytes = runCatching { download(covers.getValue(folder)) }.getOrNull() ?: return@withPermit
-                        val path = runCatching { art.save(bytes) }.getOrNull() ?: return@withPermit
-                        db.runInTransaction { dao.folderAlbums(sid, folder).forEach { if (dao.artOf(it) == null) dao.setAlbumArt(it, path) } }
-                    }
+                    coverGate.withPermit { runCatching { art.save(download(covers.getValue(folder))) }.getOrNull()?.let { folder to it } }
                 }
-            }.awaitAll()
+            }.awaitAll().filterNotNull()
+            if (saved.isNotEmpty()) db.runInTransaction {
+                for ((folder, path) in saved) dao.folderAlbums(sid, folder).forEach { if (dao.artOf(it) == null) dao.setAlbumArt(it, path) }
+            }
         }
     }
 
-    // ------------------------------------------------------------------ prueba de los bloques (D-347)
-
-    private val _blockProbe = MutableStateFlow(BlockProbe())
-    /** La prueba de los bloques de álbumes, para Ajustes › Diagnóstico. */
-    val blockProbe: StateFlow<BlockProbe> = _blockProbe
+    /** La API oficial no aceptó los bloques: hasta la próxima sincronización, los álbumes se piden de a uno. */
+    @Volatile private var blocksRefused = false
 
     /**
-     * Mide si la API oficial entrega álbumes de a [TidalApi.BLOCK] con esta cuenta y cuánto tarda, frente a pedirlos de
-     * a uno. Solo lee: no cambia la biblioteca ni la cuenta.
+     * Todos los artistas de cada álbum (D-257). Las listas de canciones traen uno solo o ninguno: se piden una vez, de a
+     * [TidalApi.BLOCK] álbumes (D-348), y se guardan. Los que no lleguen así se piden de a uno si [oneByOne]; el que no se
+     * pueda leer queda para la próxima vez.
      */
-    fun probeBlocks() {
-        if (_blockProbe.value.running) return
-        _blockProbe.value = BlockProbe(running = true)
-        scope.launch(Dispatchers.IO) {
-            var result: String? = null
-            try {
-                result = runBlockProbe()
-                log.add("Prueba de bloques: $result")
-            } finally {
-                _blockProbe.value = BlockProbe(result = result)
-            }
-        }
-    }
-
-    private suspend fun runBlockProbe(): String {
-        val api = requireApi()
-        // Con la sincronización a la vez, los tiempos no dirían nada.
-        if (!lock.tryLock()) return tr("Tidal se está sincronizando. Prueba cuando termine.", "Tidal is syncing. Try again when it finishes.")
-        try {
-            val ids = sourceId()?.let { sid -> dao.sourceInstances(sid) }.orEmpty()
-                .mapNotNull { it.folder.removePrefix("album:").toLongOrNull()?.takeIf { id -> id > 0 } }.distinct().take(PROBE_ALBUMS)
-            if (ids.isEmpty()) return tr("Todavía no hay álbumes de Tidal en tu biblioteca. Sincroniza y vuelve a probar.",
-                "There are no Tidal albums in your library yet. Sync and try again.")
-            log.add("Prueba de bloques: ${ids.size} álbumes, login ${if (api.session.value?.pkce == true) "web" else "con código"}")
-
-            val sample = ids.take(PROBE_SINGLES)
-            val singles = HashMap<Long, List<String>>()
-            val singleMs = measureTimeMillis {
-                for (id in sample) try {
-                    singles[id] = api.album(id).artists
-                } catch (e: TidalException) {
-                    if (e.code != 404) throw e   // un álbum que Tidal ya no tiene no detiene la prueba
-                }
-            } / sample.size
-
-            val blocks = ids.chunked(TidalApi.BLOCK)
-            val got = HashMap<Long, List<String>>()
-            var done = 0
-            var failure: TidalException? = null
-            val blockMs = measureTimeMillis {
-                for (block in blocks) try {
-                    got += api.albumArtistsBlock(block)
-                    done++
-                } catch (e: TidalException) {
-                    failure = e
-                    break
-                }
-            }
-            failure?.let { e ->
-                return if (done == 0) tr("No funcionó: Tidal rechazó el primer bloque (${e.message}).", "It didn't work: Tidal refused the first block (${e.message}).")
-                else tr("Funcionó a medias: $done de ${blocks.size} bloques y después falló (${e.message}).",
-                    "It partly worked: $done of ${blocks.size} blocks, then it failed (${e.message}).")
-            }
-            val compared = singles.keys.filter { it in got }
-            val different = compared.filter { got[it] != singles[it] }
-            different.forEach { log.add("Prueba de bloques: álbum $it, de a uno ${singles[it]}, en bloque ${got[it]}") }
-            fun sec(ms: Long) = "%.1f".format(java.util.Locale.getDefault(), ms / 1000.0)
-            val same = compared.size - different.size
-            return tr("${got.size} de ${ids.size} álbumes en ${blocks.size} bloques: ${sec(blockMs)} s. De a uno serían unos ${sec(singleMs * ids.size)} s. " +
-                "Artistas iguales en $same de ${compared.size} comparados.",
-                "${got.size} of ${ids.size} albums in ${blocks.size} blocks: ${sec(blockMs)} s. One by one it would take about ${sec(singleMs * ids.size)} s. " +
-                "Same artists in $same of ${compared.size} compared.")
-        } catch (e: TidalException) {
-            return tr("No se pudo hacer la prueba: ${e.message}", "Couldn't run the test: ${e.message}")
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    /**
-     * Todos los artistas de cada álbum (D-257). Las listas de canciones traen uno solo o ninguno: se lee la ficha del
-     * álbum una vez y se guarda. El que no se pueda leer queda para la próxima vez.
-     */
-    private suspend fun albumArtists(ids: List<Long>): Map<Long, String> {
+    private suspend fun albumArtists(ids: List<Long>, oneByOne: Boolean = true, onProgress: (Int, Int) -> Unit = { _, _ -> }): Map<Long, String> {
         val out = HashMap<Long, String>()
-        var reachable = true
+        val missing = ArrayList<Long>()
         for (id in ids.filter { it > 0 }.distinct()) {
-            currentCoroutineContext().ensureActive()
             val saved = albumArtistsCache(id).takeIf { it.exists() }?.readText()
-            if (saved != null) { out[id] = saved; continue }
-            if (!reachable) continue
+            if (saved != null) out[id] = saved else missing += id
+        }
+        var done = 0
+        // Sin red, sin sesión o con demasiadas peticiones no se insiste con los demás.
+        fun stops(e: TidalException) = e.offline || e.expired || e.code == 429
+        for (block in missing.chunked(TidalApi.BLOCK)) {
+            if (blocksRefused) break
+            currentCoroutineContext().ensureActive()
+            try {
+                requireApi().albumArtistsBlock(block).forEach { (id, names) -> saveArtists(id, names.joinToString("; "))?.let { out[id] = it } }
+            } catch (e: TidalException) {
+                if (stops(e)) return out
+                blocksRefused = true
+                log.add("Álbumes en bloque: ${e.message}. Se piden de a uno")
+            }
+            done += block.size
+            onProgress(done, missing.size)
+        }
+        if (!oneByOne) return out
+        val rest = missing.filter { it !in out }
+        for ((n, id) in rest.withIndex()) {
+            currentCoroutineContext().ensureActive()
             try {
                 rememberArtists(requireApi().album(id))?.let { out[id] = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TidalException) {
-                // Sin red, sin sesión o con demasiadas peticiones no se insiste con los demás.
-                if (e.offline || e.expired || e.code == 429) reachable = false
+                if (stops(e)) return out
             } catch (e: Exception) {
                 log.add("Artistas del álbum $id: ${e.javaClass.simpleName}")
             }
+            onProgress(missing.size - rest.size + n + 1, missing.size)
         }
         return out
     }
 
-    private fun rememberArtists(album: TAlbum): String? {
-        val artists = album.artist.takeIf { it.isNotBlank() } ?: return null
-        albumArtistsCache(album.id).apply { parentFile?.mkdirs(); writeText(artists) }
+    private fun rememberArtists(album: TAlbum): String? = saveArtists(album.id, album.artist)
+
+    private fun saveArtists(id: Long, artists: String): String? {
+        if (artists.isBlank()) return null
+        albumArtistsCache(id).apply { parentFile?.mkdirs(); writeText(artists) }
         return artists
     }
 
@@ -1287,9 +1290,9 @@ class Tidal internal constructor(
         private const val DAY_MS = 24 * 3600_000L
         private const val HOUR_MS = 3600_000L
         private const val KEEP_CHANGES = 200
-        /** La prueba de los bloques: cuántos álbumes pide en bloque y cuántos de a uno para comparar. */
-        private const val PROBE_ALBUMS = 500
-        private const val PROBE_SINGLES = 10
+        /** Cada cuántas canciones de playlists y álbumes se muestra lo nuevo, y cuántas portadas se guardan juntas. */
+        private const val SHOW_EVERY = 100
+        private const val COVER_GROUP = 24
         private const val MAX_ARTIST_ALBUMS = 60
         private const val MAX_RELEASE_ARTISTS = 30
         private const val MAX_AUDIO_RECORDS = 4096

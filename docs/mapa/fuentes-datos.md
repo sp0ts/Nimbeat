@@ -39,15 +39,17 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 320-326, 329-508 |
-| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 867-881, 899-903, 979-998 |
-| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 921-930, 933-942 |
-| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1173-1178 |
-| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 1004, 1033-1043, 1010 |
-| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 35-470 |
-| Álbumes en bloques de 20, por la API oficial (D-347) | `TidalApi.kt` | `TidalApi.albumArtistsBlock` | 200-223 |
-| La prueba de esos bloques | `Tidal.kt` | `Tidal.probeBlocks`, `Tidal.runBlockProbe` | 663-675, 677-730 |
-| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 473-487 |
+| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 316-322, 325-551 |
+| Lo que se ve mientras se carga (D-348) | `Tidal.kt` | `Tidal.sync` › `suspend fun show(`, `Tidal.place` | 345, 668-692 |
+| Todos los artistas de cada álbum: en bloque y, si no, de a uno | `Tidal.kt` | `Tidal.albumArtists` | 718-757 |
+| → el pedido de 20 álbumes por la API oficial (D-347) | `TidalApi.kt` | `TidalApi.albumArtistsBlock` | 202-225 |
+| Portadas de Tidal | `Tidal.kt` | `Tidal.fetchCovers` | 697-708 |
+| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 870-884, 902-906, 982-1001 |
+| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 924-933, 936-945 |
+| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1176-1181 |
+| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 1007, 1036-1046, 1013 |
+| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 35-474 |
+| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 477-491 |
 | Leer el audio | `TidalMedia.kt` | `TidalMedia` | 31-280 |
 | Datos de álbumes, canciones y calidad | `TidalModels.kt` | `TAlbum`, `TTrack`, `TidalAudioFormat` | 22-46, 48-89, 131-146 |
 

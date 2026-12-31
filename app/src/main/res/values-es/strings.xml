@@ -776,10 +776,6 @@
     <string name="diag_log">Registro</string>
     <string name="diag_log_body">%1$d eventos de esta sesión.</string>
     <string name="diag_tidal_body">%1$d eventos: login, sincronización y reproducción. No incluye tokens ni tu contraseña.</string>
-    <string name="diag_blocks">Bloques de Tidal</string>
-    <string name="diag_blocks_body">Mide si Tidal entrega 20 álbumes por pedido y cuánto tarda. Solo lee: no cambia tu biblioteca ni tu cuenta.</string>
-    <string name="diag_blocks_running">Probando… Puede tardar un minuto.</string>
-    <string name="diag_blocks_run">Probar</string>
     <string name="lic_fonts_name">Hanken Grotesk y JetBrains Mono</string>
     <string name="lic_androidx_name">AndroidX, Jetpack Compose, Room, Media3 y OkHttp</string>
     <!-- SettingsSources.kt (E9) -->

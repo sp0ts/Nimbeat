@@ -324,7 +324,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                         actionLabel = stringResource(R.string.retry), onAction = { library.scan(s.id) })
                 }
             }
-            scanning?.let { (id, st) -> notice { ScanCard(known.firstOrNull { it.id == id }?.name, st) } }
+            scanning?.let { (id, st) -> notice { ScanCard(known.firstOrNull { it.id == id }, st) } }
             if (regrouping) notice { GlassCard(Modifier.fillMaxWidth()) { Text(stringResource(R.string.lib_regrouping), style = NbType.sub) } }
             if (tidalShown) notice { TidalLibraryCard(library, onTidalSettings) }
 
@@ -635,11 +635,11 @@ private fun SourceFolders(sources: List<SourceRow>, actions: SongActions) {
 }
 
 @Composable
-private fun ScanCard(name: String?, st: ScanState) {
+private fun ScanCard(source: SourceRow?, st: ScanState) {
     GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val what = if (st.detail == "Portadas") str(R.string.lib_covers) else str(R.string.lib_reading_tags)
         Text(
-            (name?.let { "$it · " } ?: "") + when (st.phase) {
+            (source?.name?.let { "$it · " } ?: "") + if (source?.kind == SourceKind.TIDAL) scanText(source, st) else when (st.phase) {
                 ScanState.Phase.READING -> str(R.string.lib_scan_progress, what, st.done, st.total)
                 else -> str(R.string.lib_scan_finding, st.done)
             },
