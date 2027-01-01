@@ -16,7 +16,7 @@ Las decisiones se citan por su número (D-xx) y están en [`DECISIONS.md`](../DE
 |---|---|
 | Colores, letra, íconos, textos, menú, minirreproductor, botones, hojas y avisos comunes | [Interfaz: base](interfaz-base.md) |
 | Inicio, Buscar o Historial de escucha | [Inicio, Buscar e Historial](inicio-buscar-historial.md) |
-| Biblioteca, álbum, artista, carpetas, filtros, menú ⋮ de una canción, copias o descargas | [Biblioteca](biblioteca.md) |
+| Biblioteca (Mi música y Streaming), álbum, artista, carpetas, filtros, menú ⋮ de una canción, copias o descargas | [Biblioteca](biblioteca.md) |
 | Playlists, Me gusta o importar una playlist | [Playlists](playlists.md) |
 | Catálogo de Tidal | [Tidal](tidal.md) |
 | Pantalla de lo que suena, cola, letras o ruta de señal | [Reproduciendo](reproduciendo.md) |

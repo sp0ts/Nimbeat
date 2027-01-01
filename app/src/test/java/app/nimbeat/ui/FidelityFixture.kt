@@ -45,7 +45,10 @@ internal object FidelityFixture {
         val albums: Map<String, Long>,
         val tracks: Map<String, List<Long>>,
         val covers: Map<String, String>,
-    )
+    ) {
+        /** Cuántas canciones se ven en Mi música: todas menos las que solo están en Tidal (D-349). */
+        val own: Int by lazy { runBlocking(Dispatchers.IO) { library.dao.trackCountIn(app.nimbeat.library.db.OWN_SOURCES).first() } }
+    }
 
     private data class SourceSpec(val key: String, val kind: String, val name: String, val root: String, val account: String, val songs: Int)
     private data class Quality(val format: String, val bits: Int, val rate: Int, val kbps: Int)

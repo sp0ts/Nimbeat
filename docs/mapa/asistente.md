@@ -32,7 +32,7 @@
 | Resumen final | `Setup.kt` | `Summary`, `SummaryRow` | 874-899, 902-913 |
 | Logo | `Setup.kt` | `NimbeatLogo`, `Mark` | 919-931, 325-346 |
 | Tarjeta de Inicio para seguir después | `Setup.kt` | `FinishSetupCard` | 935-948 |
-| Avance guardado, saltar, terminar y repetir | `UiSettings.kt` | `openSetup`, `changeSetupStep`, `pauseSetup`, `finishSetup` | 100-106, 119-122, 125-130, 132-140 |
+| Avance guardado, saltar, terminar y repetir | `UiSettings.kt` | `openSetup`, `changeSetupStep`, `pauseSetup`, `finishSetup` | 105-111, 124-127, 130-135, 137-145 |
 
 ## Antes de tocar
 

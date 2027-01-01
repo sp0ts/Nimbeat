@@ -737,8 +737,8 @@ class AppScreensTest {
             compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
 
             tab("Biblioteca")
-            tap("Tidal")
-            seeSome("canción con me gusta")
+            // Con solo Tidal, la Biblioteca se abre en Streaming (D-349).
+            seeSome("canciones en Tidal")
             scrollTo("Ahí vamos (2026 Remaster)") { tab("Inicio"); tab("Biblioteca") }
             shot("40-tidal-biblioteca")
             scrollTop()   // las pestañas, con «Catálogo» en lugar de «Carpetas»

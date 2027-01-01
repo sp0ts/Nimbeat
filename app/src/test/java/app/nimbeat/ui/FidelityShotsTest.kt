@@ -550,7 +550,7 @@ class FidelityShotsTest {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-01-home") {
                 waitFor {
-                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText(thousands(seeded.own), substring = true).fetchSemanticsNodes().isNotEmpty() &&
                         compose.onAllNodesWithText("Canción Animal", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
                 waitArt(seeded.covers.getValue("animal"), 300)
@@ -558,7 +558,7 @@ class FidelityShotsTest {
             step("$prefix-02-library-albums") {
                 tab("Library")
                 waitFor {
-                    compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText(thousands(seeded.own), substring = true).fetchSemanticsNodes().isNotEmpty() &&
                         compose.onAllNodesWithText("Clics Modernos").fetchSemanticsNodes().isNotEmpty()
                 }
                 waitArt(seeded.covers.getValue("clics"), 300)
@@ -799,7 +799,7 @@ class FidelityShotsTest {
             waitArt(seeded.covers.getValue("clics"), 300)
             step("$prefix-lib-scrolled") {
                 drag(compose.activity.window.decorView.height * 0.3f)
-                seen("Library · 4,318")
+                seen("My music · " + thousands(seeded.own))
                 waitArt(seeded.covers.getValue("amor"), 300)
             }
             repeat(3) { drag(-compose.activity.window.decorView.height * 0.5f) }
@@ -846,10 +846,22 @@ class FidelityShotsTest {
             }
             db { sampleAccounts.forEach(dao::updateSource) }
             step("$prefix-lib-tidal") {
-                chip("Tidal"); tap("Albums")
+                tap("Streaming"); tap("Albums")
                 seen("Catalogue")
-                waitFor { compose.onAllNodesWithText("410 songs in Tidal", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText("410 songs on Tidal", substring = true).fetchSemanticsNodes().isNotEmpty() }
             }
+            // La primera carga de Tidal (D-349): las etapas, la línea con lo que falta y la pausa sin internet.
+            @Suppress("UNCHECKED_CAST")
+            val tidal = library.tidal.state as kotlinx.coroutines.flow.MutableStateFlow<app.nimbeat.library.tidal.TidalState>
+            val stages = app.nimbeat.library.tidal.TidalLoad.Stage.entries
+            fun load(stage: Int, done: Int, total: Int) = app.nimbeat.library.tidal.TidalLoad(stages[stage], done, total, mapOf(stages[0] to 5012))
+            step("$prefix-lib-load-songs") {
+                tap("Songs"); tidal.value = tidal.value.copy(syncing = true, load = load(0, 300, 5012)); seen("Bringing your Tidal music")
+            }
+            step("$prefix-lib-load-albums") { tap("Albums"); tidal.value = tidal.value.copy(load = load(2, 340, 2500)); seen("Completing albums") }
+            step("$prefix-lib-load-open") { tap("Completing albums"); seen("Bringing your Tidal music") }
+            step("$prefix-lib-load-paused") { tidal.value = tidal.value.copy(load = load(2, 340, 2500).copy(paused = true)); seen("loading is paused") }
+            tidal.value = tidal.value.copy(syncing = false, load = null)
             // Cargando: la primera actualización de una fuente, con la biblioteca todavía sin canciones.
             ui.selectLibrary(0)
             // Se quitan las fuentes (con ellas sus canciones) y se vuelven a crear vacías.
@@ -872,6 +884,7 @@ class FidelityShotsTest {
                 db { runBlocking { dao.sourceRows().first() }.forEach { dao.deleteSource(it.id) }; dao.deleteOrphanTracks(); dao.deleteOrphanAlbums() }
                 seen("No music yet")
             }
+            step("$prefix-lib-connect") { tap("Streaming"); seen("Connect your Tidal account") }
         } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0) }
     }
 
@@ -1011,8 +1024,11 @@ class FidelityShotsTest {
             back()
             step("$prefix-07-album-discs") { open("Rumours", "Not downloaded"); scrollTo("DISC 2"); art("rumours", 600) }
             back()
+            // Solo está en Tidal: se abre desde Streaming (D-349).
+            ui.selectLibrary(STREAMING)
             step("$prefix-07-album-nocover") { open("The Complete Blue Train Sessions at Van Gelder Studio, Hackensack (Remastered)", "Plays from Tidal") }
             back()
+            ui.selectLibrary(0)
             step("$prefix-07-album-one") { open("Kind of Blue", "Plays from NAS"); art("kob", 600) }
             step("$prefix-40-copies-one") { tapAction("Which copy plays"); seen("smb://nas.local/music") }
             back()
@@ -1046,8 +1062,9 @@ class FidelityShotsTest {
             back()
             step("$prefix-08-artist-appears") { drag(compose.activity.window.decorView.height * 0.5f); art("animal", 300) }
             back()
+            ui.selectLibrary(STREAMING)   // John Coltrane solo está en Tidal
             step("$prefix-08-artist-noimage") { open("John Coltrane", "Play all"); seen("5 songs") }
-        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true } }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); library.onlineCheck = { true } }
     }
 
     /**
@@ -1091,7 +1108,10 @@ class FidelityShotsTest {
             step("$prefix-search-song-top") { searchFor("un millon"); seen("Song · Soda Stereo"); art("animal") }
             step("$prefix-search-album-top") { searchFor("bocanada"); seen("Album · Gustavo Cerati"); art("bocanada") }
             step("$prefix-search-artist-top") { searchFor("soda"); seen("Artist · "); art("animal", 200) }
-            step("$prefix-search-many") { searchFor("a"); seen("See all artists"); art("animal", 200) }
+            // Buscando en todo van dos grupos (D-349); con una parte elegida, las secciones completas.
+            step("$prefix-search-groups") { searchFor("a"); seen("My music"); seen("See all ("); art("animal", 200) }
+            step("$prefix-search-groups-end") { scrollTo("Saved in your Tidal"); end() }
+            step("$prefix-search-many") { scrollTop(); chip("My music"); seen("See all artists"); art("animal", 200) }
             step("$prefix-search-many-end") { end(); seen("See all songs") }
             step("$prefix-search-seeall-songs") { press("See all songs"); seen("for “a”") }
             back()
@@ -1099,6 +1119,7 @@ class FidelityShotsTest {
             back()
             step("$prefix-search-seeall-artists") { seeAll("See all artists", "for “a”") }
             back()
+            scrollTop(); chip("All")
             step("$prefix-search-long") { searchFor("blue train"); seen("alternate take 8"); seen("TOP RESULT") }
             step("$prefix-search-scope-nas") { searchFor("kind of blue"); chip("NAS"); seen("TOP RESULT"); art("kob") }
             step("$prefix-search-scope-phone") { chip("Phone"); searchFor("bocanada"); seen("Album · Gustavo Cerati"); art("bocanada") }
@@ -1107,7 +1128,7 @@ class FidelityShotsTest {
             step("$prefix-search-none") { searchFor("qwzx"); seen("No results for “qwzx”") }
             step("$prefix-search-keyboard") {
                 keyboard = (300 * compose.activity.resources.displayMetrics.density).toInt()
-                searchFor("a"); seen("See all artists"); statusBar(); compose.waitForIdle()
+                searchFor("a"); seen("See all ("); statusBar(); compose.waitForIdle()
                 repeat(6) { drag(compose.activity.window.decorView.height * 0.25f) }
                 art("animal", 200)
             }
@@ -1235,12 +1256,12 @@ class FidelityShotsTest {
                 compose.mainClock.advanceTimeBy(600); compose.waitForIdle()
             }
             free.countDown()
-            step("$prefix-search-tidal-scope") { searchFor("cerati"); chip("Tidal"); scrollTo("From the Tidal catalogue"); art() }
+            step("$prefix-search-tidal-scope") { searchFor("cerati"); chip("Streaming"); scrollTo("From the Tidal catalogue"); art() }
             chip("All")
             searchFor("")
             step("$prefix-lib-releases") {
                 tab("Library")
-                chip("Tidal")
+                tap("Streaming")
                 tap("Catalogue")
                 scrollTo("Fuerza Natural")
                 waitArt(covers[0], 300); waitArt(covers[1], 300)
@@ -1694,7 +1715,7 @@ class FidelityShotsTest {
             tab("Buscar")
             step("$prefix-09-search") { seen("Busca por palabras sueltas"); seen("Jellyfin") }
             step("$prefix-10-search-results") { searchFor("cerati"); seen("MEJOR RESULTADO"); seen("Bocanada"); waitArt(seeded.covers.getValue("bocanada"), 300) }
-            step("$prefix-search-many") { searchFor("a"); seen("Ver todos los artistas"); waitArt(seeded.covers.getValue("animal"), 200) }
+            step("$prefix-search-many") { searchFor("a"); chip("Mi música"); seen("Ver todos los artistas"); waitArt(seeded.covers.getValue("animal"), 200) }
             step("$prefix-search-seeall") { scrollTo("Canciones"); compose.onAllNodes(hasText("Ver todas las canciones", substring = true) and hasClickAction())[0]
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); seen("para “a”") }
             back()
@@ -2734,10 +2755,10 @@ class FidelityShotsTest {
         fun noSnack(text: String) = waitFor(20000) { idleMain(); compose.mainClock.advanceTimeBy(500); !has(text) }
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
-            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(4318)); backdrop(mode == ThemeMode.DARK)
+            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(seeded.own)); backdrop(mode == ThemeMode.DARK)
             tap(r(app.nimbeat.R.string.lib_playlists)); seen("Rock nacional")
             val liked = r(app.nimbeat.R.string.liked)
-            step("$prefix-pl-tab") { seen("Domingo"); art("animal", "kob", "clics", "artaud"); if (!low) art("rumours", "ram"); settle() }
+            step("$prefix-pl-tab") { seen("Domingo"); art("animal", "clics", "artaud"); if (!low) art("rumours", "ram"); settle() }
             // La importación: leyendo, buscando, ya importada, con error y terminada (con y sin canciones que faltan).
             fun state(name: String, st: app.nimbeat.library.playlists.Playlists.ImportState, wait: String) = step("$prefix-$name") { import.value = st; seen(wait); settle() }
             val running = app.nimbeat.library.playlists.Playlists.ImportState(running = true, name = "Domingo", origin = app.nimbeat.library.db.PlaylistOrigin.SPOTIFY, done = 24, total = 40)
@@ -2773,12 +2794,15 @@ class FidelityShotsTest {
             // Me gusta y las tres playlists del prototipo.
             step("$prefix-pl-liked") { open(liked, "animal", "kob", "bocanada", "amor") }
             back()
+            // Las de la cuenta de Tidal están en Streaming (D-349).
+            scrollTop(); tap(sectionName(streaming = true))
             step("$prefix-pl-jazz") { open("Late night jazz", "kob", "train") }
             if (!low) {
                 step("$prefix-pl-jazz-menu") { tapDesc(more); seen(r(app.nimbeat.R.string.pl_duplicate)); settle() }
                 close()
             }
             back()
+            scrollTop(); tap(sectionName(streaming = false))
             step("$prefix-pl-dom") { open("Domingo", "rumours", "ram", "amor", "bocanada") }
             step("$prefix-pl-dom-review") { tap(r(app.nimbeat.R.string.pl_review)); if (land) scrollTo("Missing song 1") else seen("Missing song 1"); settle() }
             if (!low) {
@@ -2924,7 +2948,7 @@ class FidelityShotsTest {
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
             step("$prefix-rail") {
-                waitFor { compose.onAllNodesWithText("4,318", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                waitFor { compose.onAllNodesWithText(thousands(seeded.own), substring = true).fetchSemanticsNodes().isNotEmpty() }
                 waitArt(seeded.covers.getValue("animal"), 300)
             }
             step("$prefix-library") {
@@ -3006,7 +3030,7 @@ class FidelityShotsTest {
         fun seen(text: String) = waitFor { idleMain(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         try {
             show { RootScreen(seeded.library, player, ui, onCopy = {}, onShare = {}) }
-            step("$prefix-home") { seen("4,318"); if (!land) seen("Keep listening"); waitArt(seeded.covers.getValue("animal")) }
+            step("$prefix-home") { seen(thousands(seeded.own)); if (!land) seen("Keep listening"); waitArt(seeded.covers.getValue("animal")) }
             reach("$prefix-home", "Keep listening")
             step("$prefix-library") { tab("Library"); seen("Clics Modernos"); waitArt(seeded.covers.getValue("clics")) }
             step("$prefix-filter") { tapDesc("Filter and sort"); seen("Available offline only") }
@@ -3231,7 +3255,7 @@ class FidelityShotsTest {
         fun option(id: Int) { press(more); seen(r(id)); pick(r(id)) }
         try {
             show { RootScreen(library, player, ui, onCopy = {}, onShare = {}) }
-            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(4318)); backdrop(mode == ThemeMode.DARK)
+            tab(r(app.nimbeat.R.string.tab_library)); seen(thousands(seeded.own)); backdrop(mode == ThemeMode.DARK)
 
             // Lámina 6: descargar un álbum.
             tap(r(app.nimbeat.R.string.albums_title)); scrollTo("Canción Animal"); tap("Canción Animal"); waitFor { idleMain(); compose.onAllNodes(hasContentDescription(r(app.nimbeat.R.string.more_options_x, "Canción Animal"))).fetchSemanticsNodes().isNotEmpty() }; settle()

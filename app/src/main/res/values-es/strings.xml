@@ -1016,14 +1016,6 @@
         <item quantity="one">%1$s línea</item>
         <item quantity="other">%1$s líneas</item>
     </plurals>
-    <plurals name="tidal_liked_songs">
-        <item quantity="one">%1$s canción con me gusta</item>
-        <item quantity="other">%1$s canciones con me gusta</item>
-    </plurals>
-    <plurals name="tidal_followed_artists">
-        <item quantity="one">%1$s artista que sigues</item>
-        <item quantity="other">%1$s artistas que sigues</item>
-    </plurals>
     <plurals name="playlists_count">
         <item quantity="one">%1$s playlist</item>
         <item quantity="other">%1$s playlists</item>
@@ -2208,4 +2200,38 @@
         <item quantity="one">%1$d carpeta, y se puede leer.</item>
         <item quantity="other">%1$d carpetas, y todas se pueden leer.</item>
     </plurals>
+    <!-- Biblioteca en dos partes: Mi música y Streaming (D-349) -->
+    <string name="lib_section_mine">Mi música</string>
+    <string name="lib_section_streaming">Streaming</string>
+    <string name="lib_streaming_sub">Tu música de servicios de streaming</string>
+    <string name="lib_in_tidal">%1$s en Tidal</string>
+    <string name="lib_tidal_settings">Abrir los ajustes de Tidal</string>
+    <string name="lib_also_mine">También en Mi música</string>
+    <string name="lib_own_empty_title">Todavía no hay música tuya</string>
+    <string name="lib_own_empty_body">Agrega una carpeta del teléfono, Dropbox o un servidor. Lo de Tidal está en Streaming.</string>
+    <string name="td_syncing_short">Sincronizando…</string>
+    <string name="td_load_subtitle">%1$s de %2$s canciones</string>
+    <string name="td_load_n_of">%1$s de %2$s</string>
+    <string name="td_load_title">Trayendo tu música de Tidal</string>
+    <string name="td_load_body">Ya puedes escuchar lo que va llegando.</string>
+    <string name="td_load_songs">Canciones</string>
+    <string name="td_load_playlists">Playlists</string>
+    <string name="td_load_albums">Datos de los álbumes</string>
+    <string name="td_load_later">Después</string>
+    <string name="td_load_done">Listo</string>
+    <string name="td_load_doing_playlists">Completando playlists</string>
+    <string name="td_load_doing_albums">Completando álbumes</string>
+    <string name="td_load_details">Ver las etapas</string>
+    <string name="td_load_less">Ver menos</string>
+    <string name="td_paused_title">Sin conexión: la carga está en pausa</string>
+    <string name="td_paused_body">Lo que llegó quedó guardado. Sigue sola cuando vuelva internet.</string>
+    <string name="td_connect_title">Conecta tu cuenta de Tidal</string>
+    <string name="td_connect_body">Tus me gusta, álbumes y playlists de Tidal quedan aquí, aparte de tus archivos.</string>
+    <string name="td_connect_need">Necesitas una suscripción activa.</string>
+    <string name="td_no_playlists">Todavía no hay playlists de Tidal</string>
+    <string name="td_no_playlists_body">Las de tu cuenta aparecen aquí al sincronizar. Las que creas en Nimbeat están en Mi música.</string>
+    <string name="home_added_own">Solo de Mi música</string>
+    <string name="home_in_mine">en Mi música</string>
+    <string name="home_in_streaming">en Streaming</string>
+    <string name="search_saved_tidal">Guardado en tu Tidal</string>
 </resources>

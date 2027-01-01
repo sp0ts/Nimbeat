@@ -79,7 +79,7 @@ class CopiesSheetsTest {
         val ui = UiSettings(compose.activity).apply { finishSetup(); selectLibrary(0) }
         compose.setContent { NimbeatTheme { RootScreen(library, player, ui, onCopy = {}, onShare = {}) } }
         click(hasContentDescription(r(R.string.tab_library)) or hasText(r(R.string.tab_library)))
-        seen(thousands(4318))
+        seen(thousands(seeded.own))
     }
 
     private fun r(id: Int, vararg args: Any) = if (args.isEmpty()) compose.activity.getString(id) else compose.activity.getString(id, *args)
@@ -171,7 +171,7 @@ class CopiesSheetsTest {
             }
         }
         click(R.string.albums_title); seen("Clics Modernos")
-        compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(11); compose.waitForIdle()
+        compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(10); compose.waitForIdle()
         click("Canción Animal"); press(r(R.string.more_options_x, "Canción Animal"))
         pick(R.string.lib_download_album)
         val download = compose.onNode(hasText(r(R.string.download)) and hasClickAction() and inSheet)

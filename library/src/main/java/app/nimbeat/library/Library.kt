@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -281,11 +282,14 @@ class Library(
                 downloads.revalidate(SourceKind.TIDAL, TIDAL_RECHECK_MS) { inst -> inst.location.toLongOrNull()?.let { tidal.stillAvailable(it) } }
             }
         }
-        // Al abrir la app y cada 15 minutos mientras siga abierta.
+        // Al abrir la app y cada 15 minutos mientras siga abierta. Si la primera carga se cortó por falta de internet,
+        // sigue apenas vuelve, cada vez con más espera por si la red no sirve (D-349).
         if (tidal.api != null) scope.launch {
+            var wait = RESUME_MS
             while (true) {
                 tidal.syncNow()?.join()
-                delay(Tidal.SYNC_EVERY_MS)
+                val resumed = withTimeoutOrNull(Tidal.SYNC_EVERY_MS) { tidal.awaitResume(); delay(wait); true } != null
+                wait = if (resumed) minOf(wait * 2, MAX_RESUME_MS) else RESUME_MS
             }
         }
     }
@@ -523,15 +527,12 @@ class Library(
     private fun pruneArtistArt() = runCatching { artistArt.prune(dao.artistImagePaths()) }
 
     /** Búsqueda por palabras (prefijos): "beat abb" encuentra "Abbey Road" de The Beatles. */
-    /** Buscar en toda la biblioteca o, con [kind], solo en lo de ese tipo de fuente. */
+    /** Buscar en toda la biblioteca o, con [kind], solo en lo de ese tipo de fuente (OWN_KIND: lo propio, todo menos Tidal). */
     fun search(text: String, kind: String? = null) = if (kind == null) dao.search(ftsQuery(text)) else dao.searchIn(ftsQuery(text), kind)
     fun searchArtists(text: String, kind: String? = null) =
         if (kind == null) dao.searchArtists(likePattern(text)) else dao.searchArtistsIn(likePattern(text), kind)
-    fun searchAlbums(text: String, kind: String? = null) = dao.searchAlbums(likePattern(text)).map { list ->
-        if (kind == null) list else list.filter {
-            it.kinds.orEmpty().split(',').contains(kind)
-        }
-    }
+    fun searchAlbums(text: String, kind: String? = null) =
+        if (kind == null) dao.searchAlbums(likePattern(text)) else dao.searchAlbumsIn(likePattern(text), kind)
 
     // ------------------------------------------------------------------ opciones por fuente (D-122)
 
@@ -1071,6 +1072,8 @@ class Library(
         /** Para buscar en las claves normalizadas: "%te%para%" (sin tildes ni signos). */
         fun likePattern(text: String): String = Names.key(text).split(' ').filter { it.isNotEmpty() }.joinToString("%", "%", "%")
         private const val MERGE = "mergeDuplicates"
+        private const val RESUME_MS = 5_000L
+        private const val MAX_RESUME_MS = 5 * 60_000L
         private const val PREFER_QUALITY = "preferQuality"
         private const val DOWNLOAD_QUALITY = "downloadQuality"
         private const val TIDAL_RECHECK_MS = 30L * 24 * 3600 * 1000

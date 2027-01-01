@@ -135,18 +135,19 @@ internal val LocalTidalLibrary = compositionLocalOf<Library?> { null }
 /** Las páginas de la biblioteca: muestra la de arriba de la pila; "atrás" lo resuelve la navegación (D-134). */
 @Composable
 internal fun LibraryBrowser(library: Library, ui: UiSettings, actions: SongActions, stack: List<Page>, onBack: () -> Unit, onSources: () -> Unit,
-                            onTidalSettings: () -> Unit = onSources) {
+                            onTidalSettings: () -> Unit = onSources, onTidalConnect: () -> Unit = onTidalSettings) {
     val back = onBack   // vuelve a donde se estaba (D-134), no solo a la página de abajo
     // Cada página guarda su estado (pestaña, orden, posición de la lista) al abrir otra encima: "atrás" vuelve igual.
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val page = stack.last()
-    saved.SaveableStateProvider(page.toString()) { LibraryPageContent(library, ui, actions, page, back, onSources, onTidalSettings) }
+    saved.SaveableStateProvider(page.toString()) { LibraryPageContent(library, ui, actions, page, back, onSources, onTidalSettings, onTidalConnect) }
 }
 
 @Composable
-private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongActions, page: Page, back: () -> Unit, onSources: () -> Unit, onTidalSettings: () -> Unit) {
+private fun LibraryPageContent(library: Library, ui: UiSettings, actions: SongActions, page: Page, back: () -> Unit, onSources: () -> Unit, onTidalSettings: () -> Unit,
+                               onTidalConnect: () -> Unit) {
     when (page) {
-        Page.Home -> LibraryHome(library, ui, actions, onSources, onTidalSettings)
+        Page.Home -> LibraryHome(library, ui, actions, onSources, onTidalSettings, onTidalConnect)
         is Page.Album -> AlbumPage(library, page.id, actions, back)
         is Page.Artist -> ArtistPage(library, page, ui.artistsPerTrack, actions, back)
         is Page.Folder -> FolderPage(library, page, actions, back)

@@ -385,7 +385,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     else -> tabState.SaveableStateProvider("home-$shelf") { HomeShelfPage(library, shelf, nav) }
                 }
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onBack = nav::back, onSources = { nav.openSettings(SettingsPage.Sources) },
-                    onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
+                    onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) },
+                    onTidalConnect = { nav.openSettings(SettingsPage.Sources, SettingsPage.TidalLogin) })
                 MainTab.PLAYING -> when (val lp = nav.lyrics.lastOrNull()) {
                     is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)

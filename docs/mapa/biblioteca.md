@@ -9,42 +9,57 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La pantalla: cabecera, avisos y contenido | `LibraryHome.kt` | `LibraryHome` | 132-442 |
-| Título y cuenta de canciones | `LibraryHome.kt` | `LibraryHome` › `item(key = "title"` | 283 |
-| Fila de fuentes («Todo», Dropbox, Tidal…) | `LibraryTiles.kt` | `LibraryTiles` | 21-40 |
+| La pantalla: cabecera, avisos y contenido | `LibraryHome.kt` | `LibraryHome` | 138-501 |
+| Título y cuenta de canciones | `LibraryHome.kt` | `LibraryHome` › `item(key = "title"` | 318 |
+| Fila de fuentes de Mi música («Todas», Dropbox, NAS…) | `LibraryTiles.kt` | `LibraryTiles` | 21-40 |
 | Icono y nombre de cada fuente en esa fila | `LibraryTiles.kt` | `kindIcon`, `libraryName` | 43-49, 52-58 |
-| Pestañas: cuáles hay y su orden | `LibraryHome.kt` | `Tab` | 114-117 |
-| Fila de pestañas | `LibraryHome.kt` | `LibraryHome` › `item(key = "tabs"` | 300 |
-| Cabecera que queda fija al bajar | `LibraryHome.kt` | `rememberPinned` | 450-456 |
-| Hoja «Filtrar y ordenar» | `LibraryHome.kt` | `FilterOptions`, `LibraryFilterSheet` | 666-702, 655-662 |
-| Órdenes disponibles | `LibraryHome.kt` | `AlbumSort`, `SongSort`, `ArtistSort` | 119, 120, 121 |
+| Pestañas: cuáles hay y su orden | `LibraryHome.kt` | `Tab` | 120-123 |
+| Fila de pestañas | `LibraryHome.kt` | `LibraryHome` › `item(key = "tabs"` | 356 |
+| Cabecera que queda fija al bajar | `LibraryHome.kt` | `rememberPinned` | 509-515 |
+| Hoja «Filtrar y ordenar» | `LibraryHome.kt` | `FilterOptions`, `LibraryFilterSheet` | 735-771, 724-731 |
+| Órdenes disponibles | `LibraryHome.kt` | `AlbumSort`, `SongSort`, `ArtistSort` | 125, 126, 127 |
 | Filtros de calidad | `LibraryTiles.kt` | `QualityFilter` | 61-69 |
-| Filtro activo, con su × | `LibraryHome.kt` | `ActiveFilter` | 477-480 |
-| Nada cumple el filtro | `LibraryHome.kt` | `NothingMatches` | 484-492 |
-| Aviso «sin conexión» | `LibraryHome.kt` | `LibraryHome` › `R.string.lib_offline_title` | 315 |
-| Avance de la lectura de una fuente | `LibraryHome.kt` | `ScanCard` | 638-651 |
-| Lo que se ve mientras carga | `LibraryHome.kt` | `librarySkeleton`, `SkeletonTile` | 495-508, 511-517 |
+| Filtro activo, con su × | `LibraryHome.kt` | `ActiveFilter` | 536-539 |
+| Nada cumple el filtro | `LibraryHome.kt` | `NothingMatches` | 543-551 |
+| Aviso «sin conexión» | `LibraryHome.kt` | `LibraryHome` › `R.string.lib_offline_title` | 372 |
+| Avance de la lectura de una fuente | `LibraryHome.kt` | `ScanCard` | 707-720 |
+| Lo que se ve mientras carga | `LibraryHome.kt` | `librarySkeleton`, `SkeletonTile` | 554-567, 570-576 |
 | Desplazador rápido por letras | `FastScroller.kt` | `FastScroller` | 51-110 |
+
+## Mi música y Streaming
+
+La Biblioteca tiene dos partes (D-349): lo propio, que son todas las fuentes menos Tidal, y Streaming, que es Tidal.
+
+| Cambio | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| El título que elige la parte | `LibrarySections.kt` | `SectionedHeader`, `sectionName` | 56-79, 48 |
+| Cuál se abre y qué fuentes se ven | `LibraryHome.kt` | `LibraryHome` › `val streaming = split` | 178 |
+| → dónde se guarda lo elegido | `UiSettings.kt` | `librarySource`, `STREAMING` | 37-38, 194 |
+| → las consultas de lo propio | `LibraryDao.kt` | `OWN_SOURCES`, `OWN_KIND`, `trackCountIn`, `tidalAlsoOwn`, `hasOwnOffline` | 75, 76, 283, 287, 291 |
+| Tarjeta de la primera carga de Tidal, con sus etapas | `LibrarySections.kt` | `TidalLoadCard`, `StageMark` | 86-130, 139-145 |
+| Aviso de la carga en pausa | `LibrarySections.kt` | `TidalPaused` | 149 |
+| Streaming sin una cuenta | `LibraryHome.kt` | `ConnectStreaming` | 699-704 |
+| «También en Mi música» | `LibraryHome.kt` | `LibraryHome` › `val alsoOwn` | 202 |
 
 ## Portadas y filas
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Portada de la cuadrícula | `LibraryHome.kt` | `LibraryGridTile` | 521-532 |
-| Álbum en la cuadrícula: artista, calidad y copias | `LibraryHome.kt` | `LibraryAlbumTile` | 552-574 |
-| Fila de un artista | `LibraryHome.kt` | `LibraryArtistRow` | 578-584 |
-| Fila de una canción | `LibraryHome.kt` | `LibrarySongRow`, `SongRowView` | 588-597, 602-617 |
-| Color de los puntos de copias | `LibraryHome.kt` | `sourceKindColors`, `copyColors` | 536-537, 539-540 |
-| Imagen de una portada y su memoria | `LibraryScreen.kt` | `ArtImage`, `artCache` | 294-314, 290 |
-| Texto de una calidad («24/96», «DSD») | `LibraryScreen.kt` | `qualityLabel`, `hiRes` | 167-171, 164 |
+| Portada de la cuadrícula | `LibraryHome.kt` | `LibraryGridTile` | 580-591 |
+| Álbum en la cuadrícula: artista, calidad y copias | `LibraryHome.kt` | `LibraryAlbumTile` | 611-633 |
+| Fila de un artista | `LibraryHome.kt` | `LibraryArtistRow` | 637-643 |
+| Fila de una canción | `LibraryHome.kt` | `LibrarySongRow`, `SongRowView` | 647-657, 662-677 |
+| Color de los puntos de copias | `LibraryHome.kt` | `sourceKindColors`, `copyColors` | 595-596, 598-599 |
+| Imagen de una portada y su memoria | `LibraryScreen.kt` | `ArtImage`, `artCache` | 295-315, 291 |
+| Texto de una calidad («24/96», «DSD») | `LibraryScreen.kt` | `qualityLabel`, `hiRes` | 168-172, 165 |
 
 ## Carpetas
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Pestaña Carpetas: una fila por fuente | `LibraryHome.kt` | `SourceFolders` | 621-635 |
-| Página de una carpeta | `LibraryScreen.kt` | `FolderPage` | 234-276 |
-| Fila de una subcarpeta y su cuenta | `LibraryScreen.kt` | `FolderLine`, `childFolders` | 280-286, 174-183 |
+| Pestaña Carpetas: una fila por fuente | `LibraryHome.kt` | `SourceFolders` | 681-695 |
+| Página de una carpeta | `LibraryScreen.kt` | `FolderPage` | 235-277 |
+| Fila de una subcarpeta y su cuenta | `LibraryScreen.kt` | `FolderLine`, `childFolders` | 281-287, 175-184 |
 
 ## Página de un álbum
 
@@ -102,13 +117,13 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 
 | Dato | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Álbumes, artistas y canciones de una fuente | `LibraryDao.kt` | `albumsIn`, `artistsIn`, `songsIn` | 183, 192, 253 |
-| Un álbum y sus canciones | `LibraryDao.kt` | `album`, `albumSongs` | 249, 254 |
-| Un artista: sus álbumes y en cuáles aparece | `LibraryDao.kt` | `artistRow`, `albumsBy`, `appearsOn`, `tracksBy` | 202, 236, 242, 247 |
-| Qué se puede descargar y qué ya está | `LibraryDao.kt` | `albumCloudTrackIds`, `offlineTrackIds` | 360, 355 |
-| Qué copia suena | `library/Library.kt` | `looksOf` | 733-759 |
-| Datos de la hoja de información | `library/Library.kt` | `songDetails` | 804-821 |
-| Foto elegida para un artista | `library/Library.kt` | `setArtistPhoto`, `setArtistAlbum`, `clearArtistChoice` | 501-506, 509-514, 517-521 |
+| Álbumes, artistas y canciones de una fuente | `LibraryDao.kt` | `albumsIn`, `artistsIn`, `songsIn` | 193, 202, 263 |
+| Un álbum y sus canciones | `LibraryDao.kt` | `album`, `albumSongs` | 259, 264 |
+| Un artista: sus álbumes y en cuáles aparece | `LibraryDao.kt` | `artistRow`, `albumsBy`, `appearsOn`, `tracksBy` | 212, 246, 252, 257 |
+| Qué se puede descargar y qué ya está | `LibraryDao.kt` | `albumCloudTrackIds`, `offlineTrackIds` | 385, 380 |
+| Qué copia suena | `library/Library.kt` | `looksOf` | 734-760 |
+| Datos de la hoja de información | `library/Library.kt` | `songDetails` | 805-822 |
+| Foto elegida para un artista | `library/Library.kt` | `setArtistPhoto`, `setArtistAlbum`, `clearArtistChoice` | 505-510, 513-518, 521-525 |
 
 ## Archivos
 
@@ -116,6 +131,7 @@ La pestaña Playlists está en [Playlists](playlists.md) y el catálogo, en [Tid
 |---|---|
 | `LibraryScreen.kt` | Los casos de `Page`, `SongActions`, carpetas y portadas |
 | `LibraryHome.kt` | La pantalla Biblioteca, sus filas y su filtro |
+| `LibrarySections.kt` | Mi música y Streaming: el título que elige, la primera carga de Tidal y su pausa |
 | `LibraryTiles.kt`, `LibraryLabels.kt` | Fila de fuentes, filtros de calidad y nombres |
 | `AlbumScreen.kt`, `ArtistScreen.kt` | Las dos páginas |
 | `SongMenu.kt`, `SongInfo.kt`, `SongInfoSheet.kt` | Menú e información |

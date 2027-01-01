@@ -39,13 +39,18 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Las hojas para conectar
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 314-320, 323-502 |
-| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 782-796, 814-818, 894-913 |
-| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 836-845, 848-857 |
-| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1088-1093 |
-| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 919, 948-958, 925 |
-| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 34-429 |
-| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 432-446 |
+| Sincronizar con la cuenta | `Tidal.kt` | `Tidal.syncNow`, `Tidal.sync` | 328-334, 347-581 |
+| Lo que se ve mientras se carga (D-348) | `Tidal.kt` | `Tidal.sync` › `suspend fun show(`, `Tidal.place` | 372, 698-722 |
+| Todos los artistas de cada álbum: en bloque y, si no, de a uno | `Tidal.kt` | `Tidal.albumArtists` | 748-787 |
+| → el pedido de 20 álbumes por la API oficial (D-347) | `TidalApi.kt` | `TidalApi.albumArtistsBlock` | 202-225 |
+| Por dónde va la primera carga, y su pausa sin internet (D-349) | `Tidal.kt` | `TidalLoad`, `Tidal.awaitResume` | 84-87, 337-339 |
+| Portadas de Tidal | `Tidal.kt` | `Tidal.fetchCovers` | 727-738 |
+| Me gusta y seguidos hacia Tidal | `Tidal.kt` | `Tidal.favoriteTrack`, `Tidal.follow`, `Tidal.pushPending` | 900-914, 932-936, 1012-1031 |
+| Agregar sin Me gusta | `Tidal.kt` | `Tidal.keepTracks`, `Tidal.keepAlbum` | 954-963, 966-975 |
+| Elegir la calidad | `Tidal.kt` | `Tidal.currentQuality` | 1206-1211 |
+| Mixes, novedades y búsqueda | `Tidal.kt` | `Tidal.mixes`, `Tidal.newReleases`, `Tidal.search` | 1037, 1066-1076, 1043 |
+| Pedidos a Tidal e inicio de sesión | `TidalApi.kt` | `TidalApi` | 35-474 |
+| Claves que se ponen al compilar | `TidalApi.kt` | `TidalKeys` | 477-491 |
 | Leer el audio | `TidalMedia.kt` | `TidalMedia` | 31-280 |
 | Datos de álbumes, canciones y calidad | `TidalModels.kt` | `TAlbum`, `TTrack`, `TidalAudioFormat` | 22-46, 48-89, 131-146 |
 
