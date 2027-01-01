@@ -29,12 +29,15 @@ Una sola clase de pruebas: agrega `--tests '*NombreTest*'`.
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Versión de la app | `app/build.gradle.kts` | `versionCode =`, `versionName =` | 38, 39 |
+| Versión de la app | `app/build.gradle.kts` | `versionCode =`, `versionName =` | 43, 44 |
 | Claves de Tidal al compilar | `app/build.gradle.kts` | `localProps` | 10 |
+| Firma fija de los APK (D-350, [guía](../firma-apk.md)) | `app/build.gradle.kts` | `signingConfigs {` | 50 |
+| → lee los secretos y comprueba que sea la de siempre | `.github/scripts/preparar-firma.sh` | `#!/usr/bin/env bash` | 1 |
+| → comprueba los APK terminados | `.github/scripts/comprobar-firma.sh` | `#!/usr/bin/env bash` | 1 |
 | Módulos del proyecto | `settings.gradle.kts` | `include(` | 17 |
 | Versiones de las bibliotecas | `gradle/libs.versions.toml` | `[versions]` | 1 |
 | Permisos y componentes de Android | `app/src/main/AndroidManifest.xml` | `<application` | 29 |
-| Revisión automática y APK en GitHub | `.github/workflows/android.yml` | `Pruebas de la biblioteca` | 70 |
+| Revisión automática y APK en GitHub | `.github/workflows/android.yml` | `Pruebas de la biblioteca` | 76 |
 | Revisión de este mapa en GitHub | `.github/workflows/mapa.yml` | `lineas.py --revisar` | 18 |
 | Compilar FFmpeg | `engine/ffmpeg/build.sh` | `#!/usr/bin/env bash` | 1 |
 | Compilar libsoxr | `engine/soxr/build.sh` | `#!/usr/bin/env bash` | 1 |

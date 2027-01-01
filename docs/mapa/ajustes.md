@@ -104,7 +104,7 @@ En otros archivos del mapa: [Fuentes](fuentes-pantallas.md), [Sonido y salidas, 
 | Traducción de los textos de esa prueba | `DirectProbeText.kt` | `DirectProbeText` | 11-109 |
 | Página Acerca de | `SettingsPages.kt` | `AboutPage` | 499-521 |
 | Lista de licencias | `SettingsPages.kt` | `licenses` | 536-544 |
-| Número de versión | `app/build.gradle.kts` | `versionCode =`, `versionName =` | 38, 39 |
+| Número de versión | `app/build.gradle.kts` | `versionCode =`, `versionName =` | 43, 44 |
 
 ## Piezas de las páginas de ajustes
 

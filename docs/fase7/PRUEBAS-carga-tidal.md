@@ -4,7 +4,7 @@ Qué cambió: tus canciones aparecen mientras se cargan, desde la más nueva, y 
 
 ## Antes de empezar
 
-- Cada APK de GitHub sale con una firma distinta: hay que **desinstalar** el anterior, y eso borra los datos de Nimbeat en el teléfono (fuentes, ajustes, playlists propias, historial y descargas).
+- Si el APK que tienes es anterior a la firma fija (D-350), hay que **desinstalarlo** una última vez, y eso borra los datos de Nimbeat en el teléfono (fuentes, ajustes, playlists propias, historial y descargas).
 - Usa Wi-Fi.
 
 ## 1. La primera carga

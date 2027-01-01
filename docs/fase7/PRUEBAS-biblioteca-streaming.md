@@ -4,7 +4,7 @@ Qué cambió: la Biblioteca tiene dos partes que no se mezclan. Arriba, en el t�
 
 ## Antes de empezar
 
-Cada APK de GitHub sale con una firma distinta: hay que **desinstalar** el anterior. Eso borra los datos de Nimbeat en el teléfono (fuentes, ajustes, playlists propias, historial y descargas). Tu música, tu Dropbox y tu cuenta de Tidal no se tocan.
+Si el APK que tienes es anterior a la firma fija (D-350), hay que **desinstalarlo** una última vez. Eso borra los datos de Nimbeat en el teléfono (fuentes, ajustes, playlists propias, historial y descargas). Tu música, tu Dropbox y tu cuenta de Tidal no se tocan. Desde ahí, cada versión se instala encima.
 
 ## 1. La primera carga
 
