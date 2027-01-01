@@ -5,7 +5,9 @@ set -euo pipefail
 expected=$(tr -d '[:space:]' < "$(dirname "$0")/../firma-sha256.txt")
 apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
 for apk in "$@"; do
-  actual=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-  [ "$actual" = "$expected" ] || { echo "::error::$apk no salió con la firma fija"; exit 1; }
+  # Cada versión de apksigner empieza la línea distinto («Signer #1», «V3.0 Signer:»): solo cuenta la huella. Tiene que
+  # haber una sola, la de siempre.
+  actual=$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
+  [ "$actual" = "$expected" ] || { echo "::error::$apk no salió con la firma fija (huella: ${actual:-ninguna})"; exit 1; }
   echo "$apk: firma fija"
 done
