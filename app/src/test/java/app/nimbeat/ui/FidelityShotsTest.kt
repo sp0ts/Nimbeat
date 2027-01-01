@@ -1024,8 +1024,11 @@ class FidelityShotsTest {
             back()
             step("$prefix-07-album-discs") { open("Rumours", "Not downloaded"); scrollTo("DISC 2"); art("rumours", 600) }
             back()
+            // Solo está en Tidal: se abre desde Streaming (D-349).
+            ui.selectLibrary(STREAMING)
             step("$prefix-07-album-nocover") { open("The Complete Blue Train Sessions at Van Gelder Studio, Hackensack (Remastered)", "Plays from Tidal") }
             back()
+            ui.selectLibrary(0)
             step("$prefix-07-album-one") { open("Kind of Blue", "Plays from NAS"); art("kob", 600) }
             step("$prefix-40-copies-one") { tapAction("Which copy plays"); seen("smb://nas.local/music") }
             back()
@@ -1059,8 +1062,9 @@ class FidelityShotsTest {
             back()
             step("$prefix-08-artist-appears") { drag(compose.activity.window.decorView.height * 0.5f); art("animal", 300) }
             back()
+            ui.selectLibrary(STREAMING)   // John Coltrane solo está en Tidal
             step("$prefix-08-artist-noimage") { open("John Coltrane", "Play all"); seen("5 songs") }
-        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); library.onlineCheck = { true } }
+        } finally { ui.changeThemeMode(ThemeMode.SYSTEM); ui.selectLibrary(0); library.onlineCheck = { true } }
     }
 
     /**
