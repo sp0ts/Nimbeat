@@ -160,31 +160,6 @@ internal fun syncLabel(s: TidalState): String = when {
 
 // ---------------------------------------------------------------- Biblioteca › Tidal
 
-/**
- * Tarjeta de Tidal en la Biblioteca: qué entra desde tu cuenta y cuándo se sincronizó. El catálogo es la pestaña
- * «Catalogue» (D-160).
- */
-@Composable
-internal fun TidalLibraryCard(library: Library, onSettings: () -> Unit) {
-    val s by library.tidal.state.collectAsState()
-    GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RowIcon(LineIcons.Tidal, tint = Nb.tidal, iconSize = 18.dp)
-            Column(Modifier.weight(1f)) {
-                Text("Tidal", style = NbType.rowTitle, color = Nb.ink)
-                Text(syncLabel(s), style = NbType.secondary, color = if (s.error != null) Nb.warn else Nb.muted)
-            }
-            TextLink(str(R.string.settings), onSettings)
-        }
-        Text(
-            listOf(qty(R.plurals.tidal_liked_songs, s.tracks, thousands(s.tracks)), qty(R.plurals.albums, s.albums, thousands(s.albums)),
-                qty(R.plurals.tidal_followed_artists, s.artists, thousands(s.artists)), qty(R.plurals.playlists_count, s.playlists, thousands(s.playlists))).joinToString(" · "),
-            style = NbType.secondary,
-        )
-        s.error?.let { Text(it, style = NbType.secondary, color = Nb.warn) }
-    }
-}
-
 /** Lo que muestra el catálogo: mixes para ti y novedades de los artistas que sigues. */
 internal class TidalCatalogData(val mixes: List<TMix>, val releases: List<TAlbum>, val error: String?, val loading: Boolean)
 

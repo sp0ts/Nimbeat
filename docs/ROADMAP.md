@@ -152,7 +152,8 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 
 ## Fase 7: Más fuentes 🧪 (Tidal en dev29; servidores, red y Android Auto en dev32)
 - **7a. Tidal (dev29, guía `docs/fase7/PRUEBAS-dev29.md`; D-132):** portado de la prueba de concepto (`c6d9d70`), con la interfaz de la ronda 3. Login web (PKCE, Hi-Res) y respaldo con código; biblioteca sincronizada (me gusta, álbumes, artistas seguidos, playlists de solo lectura con "Duplicar para editar"); me gusta en las dos direcciones; catálogo, páginas de álbum y artista y Buscar con alcance por fuente; reproducción CD y Hi-Res (DASH) por el motor; calidad por Wi-Fi y datos; "Preferir mi copia / Preferir Tidal"; Ajustes › Tidal con registro de cambios.
-- **Tidal, carga de la biblioteca (D-347, D-348):** 🧪 álbumes en bloques de 20 y canciones visibles mientras se carga, guía `docs/fase7/PRUEBAS-carga-tidal.md`. Los bloques ya funcionaron con la cuenta del usuario; falta probar la carga completa. Después: Biblioteca Streaming (maquetas hechas, sin aprobar).
+- **Tidal, carga de la biblioteca (D-347, D-348):** ✅ álbumes en bloques de 20 y canciones visibles mientras se carga. Probada por el usuario.
+- **Biblioteca en dos partes, Mi música y Streaming (D-349):** 🧪 guía `docs/fase7/PRUEBAS-biblioteca-streaming.md`. Falta la prueba en el teléfono.
 - **7b. Servidores y carpetas de red (dev32, guía `docs/fase7/PRUEBAS-dev32.md`; D-135):** Navidrome/Subsonic, Jellyfin y Plex (con sus playlists, de solo lectura) y carpetas SMB, SFTP, FTP/FTPS y WebDAV. Con ellos, **Android Auto** (D-136) y Buscar que recuerda la búsqueda al volver.
 - Más adelante (decidido por el usuario): OneDrive (Graph: delta y descargas con Range) → Box → Google Drive (D-40, D-43, D-120).
 

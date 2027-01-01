@@ -57,6 +57,7 @@ import app.nimbeat.library.Names
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.ArtistRow
 import app.nimbeat.library.db.SongRow
+import app.nimbeat.library.db.OWN_KIND
 import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.TrackEntity
 import app.nimbeat.ui.components.Chip
@@ -90,31 +91,38 @@ private class Found(
 
 /**
  * Search (`V.search`, D-270): campo, chips de dónde buscar y, sin texto, las búsquedas recientes; con texto, el mejor
- * resultado, tres por sección y, con Tidal conectado (D-132), su catálogo. [seeAll] es la vista completa de una sección.
+ * resultado, tres por sección y, con Tidal conectado (D-132), su catálogo. Al buscar en todo con música propia y de Tidal, los
+ * resultados van en dos grupos, Mi música y Streaming (D-349). [seeAll] es la vista completa de una sección.
  */
 @Composable
 fun SearchScreen(
     library: Library, actions: SongActions, ui: UiSettings, seeAll: SearchSection?, onSeeAll: (SearchSection) -> Unit, onBack: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var scope by rememberSaveable { mutableStateOf<String?>(null) }   // null = todo; si no, un tipo de fuente
+    var scope by rememberSaveable { mutableStateOf<String?>(null) }   // null = todo; si no, un tipo de fuente u OWN_KIND
     val sources by remember { library.dao.sourceRows() }.collectAsState(emptyList())
     val tidal by library.tidal.state.collectAsState()
     val kinds = remember(sources) { sources.map { it.kind }.distinct() }
-    val where = scope?.takeIf { it in kinds }
+    // Con música propia y de Tidal se elige entre las dos partes y, si hay varias, entre las fuentes propias.
+    val ownKinds = kinds.filter { it != SourceKind.TIDAL }
+    val split = ownKinds.isNotEmpty() && SourceKind.TIDAL in kinds
+    val scopes = if (split) listOf(OWN_KIND, SourceKind.TIDAL) + ownKinds.takeIf { it.size > 1 }.orEmpty() else kinds
+    val where = scope?.takeIf { it in scopes }
     val blank = Library.ftsQuery(query).isBlank()
     val key = query to where
-    val found by remember(query, where) {
-        if (blank) flowOf(Found(key))
-        else combine(library.search(query, where), library.searchArtists(query, where), library.searchAlbums(query, where)) { t, ar, al ->
-            Found(key, t, ar, al)
-        }
-    }.collectAsState(Found(null))
+    fun foundIn(kind: String?) = combine(library.search(query, kind), library.searchArtists(query, kind), library.searchAlbums(query, kind)) { t, ar, al ->
+        Found(query to kind, t, ar, al)
+    }
+    val found by remember(query, where) { if (blank) flowOf(Found(key)) else foundIn(where) }.collectAsState(Found(null))
+    val grouped = split && where == null && !blank && seeAll == null
+    val groups by remember(query, grouped) {
+        if (!grouped) flowOf(null) else combine(foundIn(OWN_KIND), foundIn(SourceKind.TIDAL)) { own, streaming -> own to streaming }
+    }.collectAsState(null)
     val songs = if (blank) emptyList() else found.songs
     val artists = if (blank) emptyList() else found.artists
     val albums = if (blank) emptyList() else found.albums
     // Las consultas responden en otro hilo: hasta entonces no se puede decir que no hay nada.
-    val pending = found.key != key
+    val pending = found.key != key || grouped && groups?.first?.key?.first != query
     var retry by remember { mutableIntStateOf(0) }
     val catalogOn = tidal.connected && (where == null || where == SourceKind.TIDAL)
     val catalog = rememberTidalSearch(library, if (blank) "" else query, catalogOn && seeAll == null, retry)
@@ -124,7 +132,7 @@ fun SearchScreen(
     val allAlbums by remember { library.dao.albums() }.collectAsState(emptyList())
     val albumById = remember(allAlbums) { allAlbums.associateBy { it.id } }
     val colorsOf = albumCopyColors(library)
-    fun scopeName(kind: String) =
+    fun scopeName(kind: String) = if (split && (kind == OWN_KIND || kind == SourceKind.TIDAL)) sectionName(streaming = kind == SourceKind.TIDAL) else
         sources.firstOrNull { it.kind == kind }?.let { it.label?.takeIf { l -> l.isNotBlank() } ?: it.name.ifBlank { kindName(kind) } }
             ?: kindName(kind)
 
@@ -133,12 +141,15 @@ fun SearchScreen(
     val shownArtists = artists.filter { top !is Top.Artist || it.id != top.a.id }
     val shownAlbums = albums.filter { top !is Top.Album || it.id != top.a.id }
     val shownSongs = songs.filter { top !is Top.Song || it.id != top.t.id }
+    /** Las filas de un grupo: lo mejor de cada clase, sin repetir el mejor resultado. */
+    val ownGroup = groups?.first?.let { Group(it, top) }
+    val streamingGroup = groups?.second?.let { Group(it, top) }
     val visible = when (seeAll) {
         SearchSection.SONGS -> songs
-        null -> shownSongs.take(PER_SECTION) + listOfNotNull((top as? Top.Song)?.t)
+        null -> if (grouped) ownGroup?.songs.orEmpty() + streamingGroup?.songs.orEmpty() + listOfNotNull((top as? Top.Song)?.t) else shownSongs.take(PER_SECTION) + listOfNotNull((top as? Top.Song)?.t)
         else -> emptyList()
     }
-    val ids = visible.map { it.id }
+    val ids = visible.map { it.id }.distinct()
     val songRows by remember(ids) {
         if (ids.isEmpty()) flowOf(emptyList()) else library.dao.songRows(ids)
     }.collectAsState(emptyList())
@@ -146,7 +157,9 @@ fun SearchScreen(
     val row: (TrackEntity) -> SongRow = { t -> rowById[t.id] ?: provisionalRow(t, albumById[t.albumId]) }
     val songItem: @Composable (TrackEntity, Modifier) -> Unit = { t, modifier ->
         LibrarySongRow(row(t), albumById[t.albumId]?.artPath, albumById[t.albumId]?.let(colorsOf).orEmpty(), actions, modifier) {
-            actions.play(songs.map { it.id }, songs.indexOf(t), false)
+            // Una canción de un grupo puede no estar entre las primeras de toda la búsqueda: entonces suena sola.
+            val at = songs.indexOfFirst { it.id == t.id }
+            if (at >= 0) actions.play(songs.map { it.id }, at, false) else actions.play(listOf(t.id), 0, false)
         }
     }
     val artistItem: @Composable (ArtistRow, Modifier) -> Unit = { a, modifier ->
@@ -154,9 +167,10 @@ fun SearchScreen(
             modifier, leading = { ArtistAvatar(a, 48.dp) }) { actions.open(Page.Artist(a.id, a.name)) }
     }
     val albumItem: @Composable (AlbumRow, Modifier) -> Unit = { a, modifier ->
+        val kind = if (grouped) stringResource(R.string.search_kind_album) else null   // en un grupo van mezclados con lo demás
         val detail = albumQuality(a)?.detail?.takeIf { it.isNotBlank() }?.replace(",", ".")
         val colors = colorsOf(a)
-        SearchRow(a.title, listOfNotNull(a.artist.takeIf { it.isNotBlank() }, a.year.takeIf { it > 0 }?.toString(), detail).joinToString(" · "),
+        SearchRow(a.title, listOfNotNull(kind, a.artist.takeIf { it.isNotBlank() }, a.year.takeIf { it > 0 }?.toString(), detail).joinToString(" · "),
             modifier, leading = { ArtImage(a.artPath, Modifier.size(48.dp), corner = 12.dp, px = 200) },
             trailing = if (colors.isEmpty()) null else ({ CopyDots(colors, label = stringResource(R.string.search_sources)) }),
             clickLabel = stringResource(R.string.open_x, a.title)) { actions.open(Page.Album(a.id)) }
@@ -195,14 +209,17 @@ fun SearchScreen(
             SearchField(query, { query = it }, placeholder = when (where) {
                 null -> stringResource(R.string.search_hint)
                 SourceKind.LOCAL -> stringResource(R.string.search_hint_phone)
-                else -> stringResource(R.string.search_hint_in, kindName(where))
+                SourceKind.TIDAL -> stringResource(R.string.search_hint_in, kindName(where))
+                else -> stringResource(R.string.search_hint_in, scopeName(where))
             }, focusRequester = focus, iconSize = 18.dp, endPadding = 7.dp)
         }
         if (kinds.size > 1) item(key = "chips") {
             SourceChips(Modifier.padding(top = 12.dp).bleed(18.dp), horizontal = 18.dp) {
                 Chip(stringResource(R.string.search_scope_all), selected = where == null, onClick = { scope = null })
-                kinds.forEach { k ->
-                    val color = sources.firstOrNull { it.kind == k }?.let { Nb.sourceColor(it) } ?: kindColor(k)
+                scopes.forEach { k ->
+                    // Las dos partes van sin punto; cada fuente, con su color.
+                    val color = if (split && (k == OWN_KIND || k == SourceKind.TIDAL)) null
+                        else sources.firstOrNull { it.kind == k }?.let { Nb.sourceColor(it) } ?: kindColor(k)
                     Chip(scopeName(k), selected = where == k, dotColor = color, onClick = { scope = k })
                 }
             }
@@ -252,15 +269,28 @@ fun SearchScreen(
                 TopResultCard(top, actions, songs, (top as? Top.Song)?.let { row(it.t) }, albumById, Modifier.padding(top = 4.dp))
             }
         }
-        if (shownArtists.isNotEmpty()) {
+        if (grouped) {
+            fun group(g: Group?, kind: String) {
+                if (g == null || g.total == 0) return
+                item(key = "g$kind") {
+                    GroupHeader(scopeName(kind), g.total.takeIf { it > g.size }, if (kind == SourceKind.TIDAL) stringResource(R.string.search_saved_tidal) else null) { scope = kind }
+                }
+                itemsIndexed(g.artists, key = { _, a -> "g$kind-ar${a.id}" }) { i, a -> artistItem(a, Modifier.firstRow(i)) }
+                itemsIndexed(g.albums, key = { _, a -> "g$kind-al${a.id}" }) { i, a -> albumItem(a, Modifier.firstRow(i + g.artists.size)) }
+                itemsIndexed(g.songs, key = { _, t -> "g$kind-t${t.id}" }) { i, t -> songItem(t, Modifier.firstRow(i + g.artists.size + g.albums.size)) }
+            }
+            group(ownGroup, OWN_KIND)
+            group(streamingGroup, SourceKind.TIDAL)
+        }
+        if (!grouped && shownArtists.isNotEmpty()) {
             item(key = "arH") { ResultsHeader(SearchSection.ARTISTS, shownArtists.size, onSeeAll) }
             itemsIndexed(shownArtists.take(PER_SECTION), key = { _, a -> "ar${a.id}" }) { i, a -> artistItem(a, Modifier.firstRow(i)) }
         }
-        if (shownAlbums.isNotEmpty()) {
+        if (!grouped && shownAlbums.isNotEmpty()) {
             item(key = "alH") { ResultsHeader(SearchSection.ALBUMS, shownAlbums.size, onSeeAll) }
             itemsIndexed(shownAlbums.take(PER_SECTION), key = { _, a -> "al${a.id}" }) { i, a -> albumItem(a, Modifier.firstRow(i)) }
         }
-        if (shownSongs.isNotEmpty()) {
+        if (!grouped && shownSongs.isNotEmpty()) {
             item(key = "soH") { ResultsHeader(SearchSection.SONGS, shownSongs.size, onSeeAll) }
             itemsIndexed(shownSongs.take(PER_SECTION), key = { _, t -> "t${t.id}" }) { i, t -> songItem(t, Modifier.firstRow(i)) }
         }
@@ -268,6 +298,30 @@ fun SearchScreen(
             if (catalogFailed) tidalUnreachable(catalog) { retry++ }
             else tidalSearchResults(library, catalog, catalogPending, actions)
         }
+    }
+}
+
+/** Lo que se ve de una parte al buscar en todo: un artista, dos álbumes y tres canciones. [total] cuenta todo lo encontrado. */
+private class Group(found: Found, top: Top?) {
+    private val allArtists = found.artists.filter { top !is Top.Artist || it.id != top.a.id }
+    private val allAlbums = found.albums.filter { top !is Top.Album || it.id != top.a.id }
+    private val allSongs = found.songs.filter { top !is Top.Song || it.id != top.t.id }
+    val artists = allArtists.take(1)
+    val albums = allAlbums.take(2)
+    val songs = allSongs.take(PER_SECTION)
+    val size = artists.size + albums.size + songs.size
+    val total = allArtists.size + allAlbums.size + allSongs.size
+}
+
+/** El título de una parte con «Ver todo (N)», que busca solo en ella, y debajo de dónde sale. */
+@Composable
+private fun GroupHeader(title: String, count: Int?, note: String?, onSeeAll: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle(title, Modifier.weight(1f))
+            if (count != null) TextLink(stringResource(R.string.see_all_n, count), onSeeAll, color = Nb.muted)
+        }
+        if (note != null) Text(note, style = NbType.overline, color = Nb.muted)
     }
 }
 

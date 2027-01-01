@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -72,7 +73,18 @@ data class TidalState(
     val artists: Int = 0,
     val playlists: Int = 0,
     val syncIssues: List<TidalSyncIssue> = emptyList(),
+    /** La primera carga de la cuenta mientras no termina; null el resto del tiempo. */
+    val load: TidalLoad? = null,
 )
+
+/**
+ * Por dónde va la primera carga (D-349): la etapa, cuánto lleva y el total de las ya terminadas. [paused]: se cortó por
+ * falta de internet y sigue sola cuando vuelva.
+ */
+data class TidalLoad(val stage: Stage = Stage.SONGS, val done: Int = 0, val total: Int = 0, val totals: Map<Stage, Int> = emptyMap(),
+                     val paused: Boolean = false) {
+    enum class Stage { SONGS, PLAYLISTS, ALBUMS }
+}
 
 data class TidalSyncIssue(val kind: String, val name: String, val reason: String)
 
@@ -240,7 +252,7 @@ class Tidal internal constructor(
     fun logout() {
         job?.cancel()
         api?.logout() ?: credentials.remove(TidalApi.SESSION)
-        _state.update { it.copy(syncIssues = emptyList()) }
+        _state.update { it.copy(syncIssues = emptyList(), load = null) }
         refreshState()
         onSignedOut()
     }
@@ -276,7 +288,7 @@ class Tidal internal constructor(
         prefs.edit().remove(LAST_SYNC).remove(COUNTS).apply()
         _kept.value = TidalKept()
         _favorites.value = TidalFavorites()
-        _state.update { it.copy(syncIssues = emptyList()) }
+        _state.update { it.copy(syncIssues = emptyList(), load = null) }
     }
 
     private suspend fun ensureSource(session: TidalSession): Long = accountWrites.withLock {
@@ -321,17 +333,32 @@ class Tidal internal constructor(
         }
     }
 
+    /** Espera a que haya internet si la primera carga quedó en pausa. Si no quedó en pausa, no termina. */
+    internal suspend fun awaitResume() {
+        combine(networkQualityChanges, _state) { _, s -> s.load?.paused == true && online() }.first { it }
+    }
+
+    private fun online(): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        return cm.activeNetwork?.let(cm::getNetworkCapabilities)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
     /** Sincroniza ahora y espera (para la prueba y para el ciclo de 15 minutos). */
     suspend fun sync() = lock.withLock {
         val api = api ?: return@withLock
         val session = api.session.value ?: return@withLock
         val sid = ensureSource(session)
         val progress = { text: String, done: Int, total: Int -> report(sid, ScanState(ScanState.Phase.READING, done, total, text)) }
+        val first = loadSnapshot() == null
+        fun stage(stage: TidalLoad.Stage, text: String, done: Int, total: Int) {
+            progress(text, done, total)
+            if (first) _state.update { it.copy(load = TidalLoad(stage, done, total, it.load?.totals.orEmpty() + (stage to total))) }
+        }
         val parts = Parts(api, session.userId)
         val started = System.currentTimeMillis()
         var firstShown = 0L
         blocksRefused = false
-        _state.update { it.copy(syncing = true, error = null, sourceId = sid) }
+        _state.update { it.copy(syncing = true, error = null, sourceId = sid, load = if (first) TidalLoad() else null) }
         report(sid, ScanState(ScanState.Phase.LISTING, detail = tr("Tidal: enviando cambios", "Tidal: sending changes")))
         try {
             accountWrites.withLock { pushPending(session.userId) }
@@ -371,7 +398,7 @@ class Tidal internal constructor(
                         val covers = show(page)
                         if (covers.isNotEmpty()) launch { fetchCovers(sid, covers) }
                         read += page.size
-                        progress(tr("Tidal: canciones con me gusta", "Tidal: liked songs"), read, total ?: read)
+                        stage(TidalLoad.Stage.SONGS, tr("Tidal: canciones con me gusta", "Tidal: liked songs"), read, total ?: read)
                     }
                 }
             }
@@ -410,7 +437,7 @@ class Tidal internal constructor(
             val listTracks = LinkedHashMap<String, List<TTrack>>()
             val stamps = LinkedHashMap<String, String>()   // la versión de cada playlist que queda guardada
             lists.forEachIndexed { n, p ->
-                progress("Tidal: playlist ${p.title}", n, lists.size)
+                stage(TidalLoad.Stage.PLAYLISTS, "Tidal: playlist ${p.title}", n, lists.size)
                 val old = snap?.playlists?.get(p.uuid)
                 val read = parts.read(p.title, kind = "Playlist", itemKind = tr("Canción", "Song")) { playlistTracks(p, old) }
                 listTracks[p.uuid] = if (read?.complete == true) read else withCached(read, playlistCache(p.uuid))
@@ -449,7 +476,7 @@ class Tidal internal constructor(
                 artistIds.forEachIndexed { n, id ->
                     val name = names[id].orEmpty()
                     val shown = name.ifBlank { tr("un artista seguido", "an artist you follow") }
-                    progress(tr("Tidal: álbumes de $shown", "Tidal: albums by $shown"), n, artistIds.size)
+                    stage(TidalLoad.Stage.ALBUMS, tr("Tidal: álbumes de $shown", "Tidal: albums by $shown"), n, artistIds.size)
                     val read = parts.read(name, kind = tr("Artista", "Artist"), itemKind = tr("Álbum", "Album")) { followedAlbums(id) }
                     // Sin saber qué álbumes son suyos no se puede decidir qué sobra.
                     if (read?.complete != true) removeOthers = false
@@ -459,7 +486,7 @@ class Tidal internal constructor(
             }
             var n = 0
             for ((id, album) in albums) {
-                progress(tr("Tidal: álbumes", "Tidal: albums"), n++, albums.size)
+                stage(TidalLoad.Stage.ALBUMS, tr("Tidal: álbumes", "Tidal: albums"), n++, albums.size)
                 val name = album?.title ?: before["album:$id"]?.firstOrNull()?.album.orEmpty()
                 val read = parts.read(name, kind = tr("Álbum", "Album"), itemKind = tr("Canción", "Song")) { albumTracks(id, album?.tracks ?: 0) }
                 // Un álbum que no se leyó entero no confirma que se hayan eliminado sus canciones.
@@ -474,7 +501,7 @@ class Tidal internal constructor(
             parts.requireCurrentAccount()
             progress(tr("Tidal: ordenando la biblioteca", "Tidal: sorting the library"), 0, desired.size)
             apply(sid, desired, keep, removeOthers) { done, total ->
-                progress(tr("Tidal: datos de los álbumes", "Tidal: album details"), done, total)
+                stage(TidalLoad.Stage.ALBUMS, tr("Tidal: datos de los álbumes", "Tidal: album details"), done, total)
             }
 
             // Me gusta: lo marcado en Tidal es Me gusta en Nimbeat; lo desmarcado allá se desmarca acá.
@@ -529,7 +556,9 @@ class Tidal internal constructor(
             report(sid, ScanState(ScanState.Phase.DONE, desired.size, desired.size,
                 if (warning == null) summary else "$summary · $warning"))
             afterSync()
+            _state.update { it.copy(load = null) }
         } catch (e: CancellationException) {
+            _state.update { it.copy(load = null) }
             report(sid, ScanState(ScanState.Phase.CANCELLED, detail = tr("Tidal: sincronización detenida", "Tidal: sync stopped")))
             throw e
         } catch (e: Exception) {
@@ -541,7 +570,8 @@ class Tidal internal constructor(
                 else -> e.message ?: e.javaClass.simpleName
             }
             log.add("Sincronización: $text")
-            _state.update { it.copy(error = text, syncIssues = if (api.session.value?.userId == session.userId) parts.issues() else emptyList()) }
+            _state.update { it.copy(error = text, syncIssues = if (api.session.value?.userId == session.userId) parts.issues() else emptyList(),
+                load = if (e is TidalException && e.offline) it.load?.copy(paused = true) else null) }
             dao.source(sid)?.let { dao.updateSource(it.copy(lastError = text)) }
             report(sid, ScanState(ScanState.Phase.ERROR, detail = text))
         } finally {

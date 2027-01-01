@@ -4,12 +4,12 @@ Qué cambió: tus canciones aparecen mientras se cargan, desde la más nueva, y 
 
 ## Antes de empezar
 
-- Instala la versión nueva **encima** de la que tienes, sin desinstalar.
+- Cada APK de GitHub sale con una firma distinta: hay que **desinstalar** el anterior, y eso borra los datos de Nimbeat en el teléfono (fuentes, ajustes, playlists propias, historial y descargas).
 - Usa Wi-Fi.
 
 ## 1. La primera carga
 
-La carga completa solo se ve al conectar Tidal desde cero. Para repetirla hay que quitar Tidal y volver a conectarlo:
+La carga completa se ve al conectar Tidal desde cero, como después de instalar. Para repetirla sin reinstalar hay que quitar Tidal y volver a conectarlo:
 
 - **Se conservan** tus me gusta, álbumes y playlists, porque están en tu cuenta de Tidal.
 - **Se borran** lo descargado de Tidal y lo que agregaste con **+** sin me gusta. En tus playlists de Nimbeat, las canciones del catálogo de Tidal que no tengan me gusta pueden quedar sin sonar. Si tienes algo así y te importa, no hagas esta parte y pasa a la 2.

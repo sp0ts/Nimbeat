@@ -151,7 +151,7 @@ private fun HistoryRow(p: HistoryPlay, day: HistoryDay, zone: ZoneId, song: Song
         if (id == null) GoneRow(dots, Modifier.weight(1f))
         else {
             val play = { actions.play(listOf(id), 0, false) }
-            if (song != null) LibrarySongRow(song, p.artPath, dots, actions, Modifier.weight(1f), play)
+            if (song != null) LibrarySongRow(song, p.artPath, dots, actions, Modifier.weight(1f), onClick = play)
             else SongRowView(id, p.title.orEmpty(), p.artist.orEmpty(), p.artPath, dots, actions, SongMenuOptions(), Modifier.weight(1f), play)
         }
         Text(shown, style = NbType.secondary.copy(fontSize = 12.sp).tabular(), textAlign = TextAlign.End, maxLines = 1, softWrap = false,

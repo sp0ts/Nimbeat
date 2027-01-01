@@ -18,24 +18,24 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Qué pantalla dibuja cada pestaña | `RootScreen.kt` | `RootScreen` › `when (nav.tab)` | 382 |
 | Páginas que existen en Biblioteca | `LibraryScreen.kt` | `Page`, `LibraryBrowser` | 72-88, 137-144 |
 | Páginas que existen en Ajustes | `SettingsScreen.kt` | `SettingsPage`, `SettingsHost` | 18-50, 53-95 |
-| Menú de abajo (teléfono) | `RootScreen.kt` | `BottomBar` | 490-495 |
+| Menú de abajo (teléfono) | `RootScreen.kt` | `BottomBar` | 491-496 |
 | Aspecto del menú de abajo | `components/PlayerUi.kt` | `PillNavBar`, `NavButton` | 156-178, 127-148 |
-| Menú lateral (tableta y horizontal) | `RootScreen.kt` | `SideRail` | 480-486 |
+| Menú lateral (tableta y horizontal) | `RootScreen.kt` | `SideRail` | 481-487 |
 | Aspecto del menú lateral | `components/PlayerUi.kt` | `NavRail` | 182-189 |
-| Ancho desde el que vale el diseño de tableta (700 dp) | `RootScreen.kt` | `WIDE`, `isWide` | 462, 468 |
-| Pantallas que ocultan el menú y el minirreproductor | `RootScreen.kt` | `RootScreen` › `val bare` | 408 |
-| Espacio que las listas dejan abajo | `RootScreen.kt` | `RootScreen` › `val bottomSpace` | 415 |
-| Animación con que sube Reproduciendo | `RootScreen.kt` | `RootScreen` › `val rise` | 427 |
+| Ancho desde el que vale el diseño de tableta (700 dp) | `RootScreen.kt` | `WIDE`, `isWide` | 463, 469 |
+| Pantallas que ocultan el menú y el minirreproductor | `RootScreen.kt` | `RootScreen` › `val bare` | 409 |
+| Espacio que las listas dejan abajo | `RootScreen.kt` | `RootScreen` › `val bottomSpace` | 416 |
+| Animación con que sube Reproduciendo | `RootScreen.kt` | `RootScreen` › `val rise` | 428 |
 
 ### Minirreproductor
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Qué muestra, qué ícono de salida y qué hace al tocarlo | `RootScreen.kt` | `MiniPlayer` | 502-551 |
-| El minirreproductor sin nada en la cola | `RootScreen.kt` | `MiniPlayer` › `if (t == null)` | 504 |
+| Qué muestra, qué ícono de salida y qué hace al tocarlo | `RootScreen.kt` | `MiniPlayer` | 503-552 |
+| El minirreproductor sin nada en la cola | `RootScreen.kt` | `MiniPlayer` › `if (t == null)` | 505 |
 | Su aspecto (medidas, portada, progreso) | `components/PlayerUi.kt` | `MiniPlayer`, `MiniProgress` | 94-121, 83-87 |
 | Chip de salida y su punto de calidad | `components/PlayerUi.kt` | `OutputChip` | 66-79 |
-| Nombre corto de la salida («FiiO Q11» → «Q11») | `RootScreen.kt` | `shortOutputName` | 554-555 |
+| Nombre corto de la salida («FiiO Q11» → «Q11») | `RootScreen.kt` | `shortOutputName` | 555-556 |
 
 ### Acciones comunes de canciones
 
@@ -50,7 +50,7 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Agregar a una playlist | `RootScreen.kt` | `RootScreen` › `addToPlaylist = {` | 279 |
 | Descargar o quitar la descarga | `RootScreen.kt` | `RootScreen` › `download = {` | 291 |
 | Reproducir desde el catálogo de Tidal | `RootScreen.kt` | `RootScreen` › `playTidal = {` | 302 |
-| Convertir una canción de la biblioteca en pista de la cola | `RootScreen.kt` | `trackOf` | 475-476 |
+| Convertir una canción de la biblioteca en pista de la cola | `RootScreen.kt` | `trackOf` | 476-477 |
 | Menú ⋮ de una canción | `SongMenu.kt` | `SongMenu`, `songMenuOf`, `SongMenuOptions` | 60-83, 38-46, 34-36 |
 
 ### Colores, letra y fondo
@@ -97,7 +97,7 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Sellos HI-RES, DSD, CD y MQA | `QualityBadges.kt` | `QualityTag`, `CoverBadges`, `AnalysisTag`, `SongQuality` | 113-126, 133-149, 153-162, 168-177 |
 | Qué cuenta como Hi-Res, CD o con pérdida | `QualityBadges.kt` | `qualityOf` | 49-62 |
 | Imagen redonda de un artista | `ArtistArt.kt` | `ArtistAvatar` | 55-75 |
-| Portada de un archivo | `LibraryScreen.kt` | `ArtImage` | 294-314 |
+| Portada de un archivo | `LibraryScreen.kt` | `ArtImage` | 295-315 |
 | Desplazamiento rápido con letra | `FastScroller.kt` | `FastScroller` | 51-110 |
 
 ### Hojas y avisos de abajo
@@ -120,7 +120,7 @@ Los valores aprobados (colores, medidas) están en [`02-sistema-de-diseno.md`](.
 | Cómo se leen los textos fuera de una pantalla | `UiText.kt` | `str`, `qty`, `UiText` | 40-44, 47-48, 11-37 |
 | Cómo se escriben los decimales y las fechas | `UiText.kt` | `locale`, `dates`, `datePattern` | 30, 33, 36-37 |
 | Qué dibujo usa cada nombre de ícono | `Icons.kt` | `LineIcons`, `TransportIcons` | 23-84, 9-15 |
-| Preferencias de la interfaz (tema, color, asistente, búsquedas) | `UiSettings.kt` | `UiSettings` | 12-183 |
+| Preferencias de la interfaz (tema, color, asistente, búsquedas) | `UiSettings.kt` | `UiSettings` | 13-188 |
 
 ## Archivos
 

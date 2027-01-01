@@ -108,9 +108,15 @@ import app.nimbeat.ui.components.Toggle
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import app.nimbeat.library.db.OWN_SOURCES
+import app.nimbeat.library.db.PlaylistOrigin
+import app.nimbeat.library.tidal.TidalLoad
+import app.nimbeat.ui.components.PrimaryButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** Pestañas de la Biblioteca. Con Tidal elegido, «Catalogue» ocupa el lugar de «Folders» (D-160). */
+/** Pestañas de la Biblioteca. En Streaming, «Catalogue» ocupa el lugar de «Folders» (D-160, D-349). */
 private enum class Tab(@androidx.annotation.StringRes val label: Int) {
     ALBUMS(R.string.lib_albums), ARTISTS(R.string.lib_artists), SONGS(R.string.lib_songs), PLAYLISTS(R.string.lib_playlists),
     FOLDERS(R.string.lib_folders), CATALOG(R.string.lib_tab_catalog),
@@ -125,11 +131,12 @@ private val Side = 18.dp
 
 /**
  * La Biblioteca del prototipo (`V.lib`): cabecera, fila de fuentes y pestañas (que quedan fijas al bajar), avisos, filtros
- * activos y el contenido de la pestaña elegida.
+ * activos y el contenido de la pestaña elegida. Con Tidal se divide en Mi música y Streaming, que no se mezclan (D-349).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources) {
+internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions, onSources: () -> Unit, onTidalSettings: () -> Unit = onSources,
+                         onTidalConnect: () -> Unit = onTidalSettings) {
     var savedTab by rememberSaveable { mutableStateOf(Tab.ALBUMS) }
     var albumSort by rememberSaveable { mutableStateOf(AlbumSort.ARTIST) }
     var songSort by rememberSaveable { mutableStateOf(SongSort.ARTIST) }
@@ -145,26 +152,44 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     LaunchedEffect(LibraryJump.view) {
         when (LibraryJump.view) {
             LibraryJump.IMPORT -> {
+                ui.selectLibrary(OWN_SOURCES)   // las importadas quedan en Mi música
                 savedTab = Tab.PLAYLISTS
                 importPlaylist(LibraryJump.link)
                 grid.scrollToItem(0)   // arriba se ve cómo va la importación
             }
             LibraryJump.ADDED -> { savedTab = Tab.ALBUMS; albumSort = AlbumSort.ADDED }
-            LibraryJump.OFFLINE -> { savedTab = Tab.ALBUMS; onlyOffline = true }
+            LibraryJump.OFFLINE -> {
+                savedTab = Tab.ALBUMS; onlyOffline = true
+                // Si todo lo que hay sin conexión se descargó de Tidal, está en Streaming.
+                val own = withContext(Dispatchers.IO) { library.dao.hasOwnOffline() || library.dao.offlineOfKind(SourceKind.TIDAL).isEmpty() }
+                ui.selectLibrary(if (own) OWN_SOURCES else STREAMING)
+            }
         }
         LibraryJump.view = null
     }
 
     val sources by remember { library.dao.sourceRows() }.collectAsState(null)
     val known = sources.orEmpty()
-    val src = ui.librarySource.takeIf { id -> known.any { it.id == id } } ?: 0L
-    val current = known.firstOrNull { it.id == src }
-    val tidalShown = current?.kind == SourceKind.TIDAL
-    val tabs = listOf(Tab.ALBUMS, Tab.ARTISTS, Tab.SONGS, Tab.PLAYLISTS, if (tidalShown) Tab.CATALOG else Tab.FOLDERS)
+    val tidal by library.tidal.state.collectAsState()
+    val tidalRow = known.firstOrNull { it.kind == SourceKind.TIDAL }
+    val own = known.filter { it.kind != SourceKind.TIDAL }
+    // Sin Tidal en este APK no hay nada que separar: queda el título de siempre.
+    val split = tidalRow != null || tidal.available
+    val streaming = split && when (ui.librarySource) {
+        STREAMING -> true
+        0L -> own.isEmpty() && tidalRow != null
+        else -> ui.librarySource == tidalRow?.id
+    }
+    val current = if (streaming) tidalRow else own.firstOrNull { it.id == ui.librarySource }
+    val src = current?.id ?: if (streaming) STREAMING else OWN_SOURCES
+    /** Las fuentes de las que se ve música ahora. */
+    val shown = if (current != null) listOf(current) else if (streaming) emptyList() else own
+    val tabs = listOf(Tab.ALBUMS, Tab.ARTISTS, Tab.SONGS, Tab.PLAYLISTS, if (streaming) Tab.CATALOG else Tab.FOLDERS)
     val tab = if (savedTab in tabs) savedTab else Tab.ALBUMS
     val filtering = quality != QualityFilter.ALL || onlyOffline
 
-    val count by remember { library.dao.trackCount() }.collectAsState(null)
+    val count by remember(src) { library.dao.trackCountIn(src) }.collectAsState(null)
+    val ownCount by remember { library.dao.trackCountIn(OWN_SOURCES) }.collectAsState(0)
     val loadedAlbums by remember(src) { library.dao.albumsIn(src) }.collectAsState(null)
     val albums = loadedAlbums.orEmpty()
     val loadedArtists by remember(src, ui.artistsPerTrack) { library.dao.artistsIn(ui.artistsPerTrack, src) }.collectAsState(null)
@@ -174,8 +199,13 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }.collectAsState(null)
     val loadedSongs by remember(src, tab) { if (tab == Tab.SONGS) library.dao.songsIn(src) else flowOf(null) }.collectAsState(null)
     val songs = loadedSongs.orEmpty()
+    val alsoOwn by remember(streaming, tab) {
+        if (streaming && tab == Tab.SONGS) library.dao.tidalAlsoOwn().map { it.toSet() } else flowOf(emptySet<Long>())
+    }.collectAsState(emptySet())
     val loadedPlaylists by remember(tab) { if (tab == Tab.PLAYLISTS) library.playlists.all() else flowOf(null) }.collectAsState(null)
     val liked by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.likedSongs(0) else flowOf(emptyList()) }.collectAsState(emptyList())
+    // Me gusta es una sola lista: sus portadas salen de las dos partes.
+    val allArt by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.albums().map { l -> l.associate { it.id to it.artPath } } else flowOf(emptyMap()) }.collectAsState(emptyMap())
     val playlistArts by remember(tab) { if (tab == Tab.PLAYLISTS) library.dao.playlistArts().map(::groupArts) else flowOf(emptyMap()) }.collectAsState(emptyMap())
     val importState by library.playlists.state.collectAsState()
     val sheets = LocalSheets.current
@@ -183,7 +213,7 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     val scans by library.scans.collectAsState()
     val regrouping by library.regrouping.collectAsState()
     val online = rememberOnline()
-    val scanning = scans.entries.firstOrNull { it.value.running }
+    val scanning = scans.entries.firstOrNull { (id, scan) -> scan.running && shown.any { it.id == id } }
     val catalog = rememberTidalCatalog(library, tab == Tab.CATALOG)
 
     val shownAlbums = remember(albums, albumSort, onlyOffline, quality) {
@@ -228,7 +258,9 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }
     val filterActive = filtering || sortChip != null
 
-    val empty = sources != null && known.isEmpty()
+    // Sin ninguna fuente, o Streaming sin una cuenta: no hay pestañas que mostrar.
+    val connect = streaming && sources != null && tidalRow == null
+    val empty = connect || sources != null && own.isEmpty() && !streaming
     val loading = sources == null || count == null || (count == 0 && scanning != null) || when (tab) {
         Tab.ALBUMS -> loadedAlbums == null
         Tab.ARTISTS -> loadedArtists == null || (filtering && artistAlbums == null)
@@ -262,10 +294,13 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
     }
 
     val total = count ?: 0
-    val shownCount = current?.files ?: total
-    val select: (Long) -> Unit = { ui.selectLibrary(it) }
+    val section = if (split) sectionName(streaming) else stringResource(R.string.tab_library)
+    val choose: (Long) -> Unit = { id ->
+        ui.selectLibrary(id)
+        uiScope.launch { grid.scrollToItem(0) }
+    }
     val bars: @Composable () -> Unit = {
-        LibraryTiles(known, total, src, scans, select, Modifier.bleed(Side), chipsScroll, Side)
+        LibraryTiles(own, ownCount, if (current == null) 0L else src, scans, { choose(if (it == 0L) OWN_SOURCES else it) }, Modifier.bleed(Side), chipsScroll, Side)
     }
     val tabRow: @Composable () -> Unit = {
         SegmentedPill(tabs.map { stringResource(it.label) }, tabs.indexOf(tab), { savedTab = tabs[it] }, Modifier.fillMaxWidth(),
@@ -281,16 +316,37 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                val songsText = pluralStringResource(R.plurals.songs, shownCount, thousands(shownCount))
+                val songsText = pluralStringResource(R.plurals.songs, total, thousands(total))
+                val load = tidal.load
                 val subtitle = when {
+                    connect -> stringResource(R.string.lib_streaming_sub)
                     empty || sources == null || count == null -> null
+                    streaming && load != null && !load.paused && load.stage == TidalLoad.Stage.SONGS && load.total > 0 ->
+                        stringResource(R.string.td_load_subtitle, thousands(total), thousands(maxOf(load.total, total)))
+                    streaming -> stringResource(R.string.lib_in_tidal, songsText) + if (load != null) "" else
+                        " · " + if (tidal.syncing) stringResource(R.string.td_syncing_short) else syncLabel(tidal)
                     current != null -> "$songsText " + stringResource(R.string.lib_header_in, sourceName(current))
-                    else -> "$songsText " + pluralStringResource(R.plurals.lib_header_from_sources, known.size, known.size)
+                    else -> "$songsText " + pluralStringResource(R.plurals.lib_header_from_sources, own.size, own.size)
                 }
-                ScreenHeader(stringResource(R.string.tab_library), subtitle = subtitle) {
+                val filter: @Composable () -> Unit = {
                     IconButton44(LineIcons.Filter, stringResource(if (filterActive) R.string.lib_filters_on else R.string.lib_filter_sort),
                         { showFilters = true }, badge = filterActive)
                 }
+                if (split) SectionedHeader(streaming, subtitle, { choose(if (it) tidalRow?.id ?: STREAMING else OWN_SOURCES) },
+                    onSubtitle = onTidalSettings.takeIf { streaming && !connect }, subtitleAction = stringResource(R.string.lib_tidal_settings), action = filter)
+                else ScreenHeader(section, subtitle = subtitle, action = filter)
+            }
+            if (connect) {
+                full { ConnectStreaming(onTidalConnect) }
+                return@LazyVerticalGrid
+            }
+            if (empty && tidalRow != null) {
+                full {
+                    EmptyState(stringResource(R.string.lib_own_empty_title), Modifier.padding(top = 12.dp), body = stringResource(R.string.lib_own_empty_body)) {
+                        SecondaryButton(stringResource(R.string.home_add_source), onSources)
+                    }
+                }
+                return@LazyVerticalGrid
             }
             if (empty) {
                 full { EmptyLibrary(onAdd = onSources, onSetup = ui::openSetup) }
@@ -299,24 +355,25 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
             // `.lhead`: fuentes y pestañas. Arriba de los chips quedan 6 de su relleno y 8 del título reducido, aún cerrado.
             item(key = "tabs", span = { GridItemSpan(maxLineSpan) }) {
                 Column(
-                    Modifier.padding(top = if (sources == null) 6.dp else 14.dp, bottom = 8.dp)
+                    Modifier.padding(top = if (sources == null || streaming) 8.dp else 14.dp, bottom = 8.dp)
                         // Con la cabecera fija encima, esta copia no se ve ni se lee.
                         .then(if (showPinned) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (sources != null) bars()
+                    if (sources != null && !streaming) bars()
                     tabRow()
                 }
             }
 
-            // Avisos: sin conexión, fuentes con error, actualizando, reagrupando y la cuenta de Tidal.
-            val cloudShown = known.any { it.kind != SourceKind.LOCAL && (src == 0L || it.id == src) }
+            // Avisos: sin conexión, fuentes con error, actualizando, reagrupando y la primera carga de Tidal.
+            val paused = streaming && tidal.load?.paused == true
+            val cloudShown = !paused && shown.any { it.kind != SourceKind.LOCAL }
             if (!online && cloudShown) notice {
                 Banner(stringResource(R.string.lib_offline_body), title = stringResource(R.string.lib_offline_title), tone = BannerTone.Warn,
                     icon = LineIcons.Info, actionLabel = stringResource(R.string.lib_only_available).takeIf { !onlyOffline },
                     onAction = { onlyOffline = true }, stacked = true)
             }
-            known.filter { it.lastError != null && (src == 0L || it.id == src) && scans[it.id]?.running != true }.forEach { s ->
+            shown.filter { it.lastError != null && !paused && scans[it.id]?.running != true }.forEach { s ->
                 notice {
                     val open = stringResource(R.string.open_sources)
                     Banner(s.lastError.orEmpty(), Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = open, onClick = onSources),
@@ -324,9 +381,11 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                         actionLabel = stringResource(R.string.retry), onAction = { library.scan(s.id) })
                 }
             }
-            scanning?.let { (id, st) -> notice { ScanCard(known.firstOrNull { it.id == id }, st) } }
+            if (paused) notice { TidalPaused() }
+            // Tidal muestra su primera carga; las siguientes solo se dicen en la línea de la cabecera.
+            if (streaming) tidal.load?.takeIf { !it.paused }?.let { notice { TidalLoadCard(it) } }
+            else scanning?.let { (id, st) -> notice { ScanCard(known.firstOrNull { it.id == id }, st) } }
             if (regrouping) notice { GlassCard(Modifier.fillMaxWidth()) { Text(stringResource(R.string.lib_regrouping), style = NbType.sub) } }
-            if (tidalShown) notice { TidalLibraryCard(library, onTidalSettings) }
 
             // Filtros activos, cada uno con su × para quitarlo.
             if (filterActive) notice {
@@ -380,16 +439,16 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     itemsIndexed(shownSongs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, s ->
                         val ids = remember(shownSongs) { shownSongs.map { it.id } }
                         LibrarySongRow(s, artByAlbum[s.albumId], kindsByAlbum[s.albumId].orEmpty(), actions,
-                            Modifier.padding(top = if (i == 0) 12.dp else 0.dp)) { actions.play(ids, i, false) }
+                            Modifier.padding(top = if (i == 0) 12.dp else 0.dp), note = if (s.id in alsoOwn) stringResource(R.string.lib_also_mine) else null) { actions.play(ids, i, false) }
                     }
                     if (shownSongs.isNotEmpty()) notice {
                         Text(stringResource(R.string.lib_long_lists), style = NbType.sub, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                     }
                 }
-                Tab.PLAYLISTS -> playlistsTab(loadedPlaylists.orEmpty(), playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
+                Tab.PLAYLISTS -> playlistsTab(loadedPlaylists.orEmpty().filter { !split || (it.origin == PlaylistOrigin.TIDAL_SYNC) == streaming }, playlistArts, liked.size, liked.sumOf { it.durationMs }, importState, actions,
                     onNew = { sheets.show { NewPlaylistSheet { name -> sheets.close(); uiScope.launch { actions.open(Page.Playlist(library.playlists.create(name))) } } } },
-                    onImport = { importPlaylist("") }, onClearState = library.playlists::clearState, likedArts = likedArts(liked, artByAlbum::get), columns = columns)
-                Tab.FOLDERS -> notice { SourceFolders(if (current == null) known else listOf(current), actions) }
+                    onImport = { importPlaylist("") }, onClearState = library.playlists::clearState, likedArts = likedArts(liked, allArt::get), columns = columns, streaming = streaming)
+                Tab.FOLDERS -> notice { SourceFolders(shown, actions) }
                 Tab.CATALOG -> tidalCatalog(library, catalog, actions, columns)
             }
         }
@@ -407,9 +466,9 @@ internal fun LibraryHome(library: Library, ui: UiSettings, actions: SongActions,
                     .padding(start = Side, end = Side, top = 6.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.tab_library) + " · " + thousands(shownCount), style = NbType.optionTitle.copy(fontWeight = FontWeight.ExtraBold),
+                Text(section + " · " + thousands(total), style = NbType.optionTitle.copy(fontWeight = FontWeight.ExtraBold),
                     color = Nb.ink, maxLines = 1, modifier = Modifier.height(mini).semantics { heading() })
-                bars()
+                if (!streaming) bars()
                 tabRow()
             }
         }
@@ -583,16 +642,17 @@ private fun LibraryArtistRow(a: ArtistRow, modifier: Modifier, onClick: () -> Un
         onClick = onClick)
 }
 
-/** Una canción (`songRow`): portada de 44, título (en verde si es la que suena), artista y formato, copias y ⋮. */
+/** Una canción (`songRow`): portada de 44, título (en verde si es la que suena), artista y formato (o [note]), copias y ⋮. */
 @Composable
-internal fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, actions: SongActions, modifier: Modifier, onClick: () -> Unit) {
+internal fun LibrarySongRow(s: SongRow, artPath: String?, dots: List<Color>, actions: SongActions, modifier: Modifier, note: String? = null,
+                            onClick: () -> Unit) {
     val library = LocalTidalLibrary.current
     val q = if (s.tidalOnly && library != null) {
         val audio by remember(library, s.id) { library.tidalSongAudio(s.id) }.collectAsState(null)
         audio?.badge(cover = true)
     } else if (s.tidalOnly) null else qualityOf(s.rate, s.bits, s.dsd, s.formats, s.kbps)
     val format = listOfNotNull(q?.format?.uppercase(), q?.detail?.replace(",", ".")).filter { it.isNotBlank() }.joinToString(" ")
-    val sub = listOf(s.artist, format).filter { it.isNotBlank() }.joinToString(" · ")
+    val sub = listOf(s.artist, note ?: format).filter { it.isNotBlank() }.joinToString(" · ")
     SongRowView(s.id, s.title, sub, artPath, dots, actions, SongMenuOptions(), modifier, onClick)
 }
 
@@ -634,12 +694,21 @@ private fun SourceFolders(sources: List<SourceRow>, actions: SongActions) {
     }
 }
 
+/** Streaming sin una cuenta conectada. */
+@Composable
+private fun ConnectStreaming(onConnect: () -> Unit) {
+    EmptyState(stringResource(R.string.td_connect_title), body = stringResource(R.string.td_connect_body), icon = LineIcons.Tidal, vertical = 72.dp) {
+        PrimaryButton(stringResource(R.string.ts_connect_tidal), onConnect)
+        Text(stringResource(R.string.td_connect_need), style = NbType.sub, textAlign = TextAlign.Center)
+    }
+}
+
 @Composable
 private fun ScanCard(source: SourceRow?, st: ScanState) {
     GlassCard(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val what = if (st.detail == "Portadas") str(R.string.lib_covers) else str(R.string.lib_reading_tags)
         Text(
-            (source?.name?.let { "$it · " } ?: "") + if (source?.kind == SourceKind.TIDAL) scanText(source, st) else when (st.phase) {
+            (source?.name?.let { "$it · " } ?: "") + when (st.phase) {
                 ScanState.Phase.READING -> str(R.string.lib_scan_progress, what, st.done, st.total)
                 else -> str(R.string.lib_scan_finding, st.done)
             },
