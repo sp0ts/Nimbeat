@@ -399,6 +399,8 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
     /// <summary>Elige esas posiciones: el recorrido automático.</summary>
     public void Choose(params ReadOnlySpan<int> these) { foreach (var (n, i) in these.ToArray().Index()) chosen.Click(i, ctrl: n > 0); }
 
+    /// <summary>Cada fila a la vista muestra la canción que le toca: el recorrido automático.</summary>
+    public bool UpToDate => live.Count > 0 && live.All(l => l.Index < songs.Count && l.Song == songs[l.Index]);
     public int? FocusedRow => live.FirstOrDefault(l => l.HasFocus)?.Index;
     public void ShowMenu(int i) { if (live.FirstOrDefault(l => l.Index == i) is { } l) OpenMenu(i, l, new(260, l.ActualHeight / 2)); }
     public void OpenColumns() { if (headers.FirstOrDefault() is { } h) ChooseColumns((FrameworkElement?)h.ColumnsButton ?? h); }

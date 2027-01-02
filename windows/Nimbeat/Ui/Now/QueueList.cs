@@ -96,6 +96,9 @@ internal sealed partial class QueueList : UserControl
         else if (e is Border b) { b.Padding = new(4, 0, 0, 0); b.Child = l.Head ? Head(l.Text) : Controls.Hint(l.Text, s, 0); b.Translation = default; }
     }
 
+    /// <summary>Lo que se ve es lo que viene: el recorrido automático.</summary>
+    public bool UpToDate => live.Count > 0 && live.All(r => r.At < songs.Count && r.Of == songs[r.At]) && songs.Count == hub.Player.Music.Upcoming.Count;
+
     private void MoveFocus(KeyRoutedEventArgs e)
     {
         var way = e.Key switch { Windows.System.VirtualKey.Down => FocusNavigationDirection.Down, Windows.System.VirtualKey.Up => FocusNavigationDirection.Up, _ => default };
@@ -208,6 +211,7 @@ internal sealed partial class QueueRow : UserControl
     }
 
     private bool Focused => button.FocusState != FocusState.Unfocused || remove?.FocusState is not (null or FocusState.Unfocused);
+    public Song? Of => song;
     /// <summary>Su lugar en lo que viene.</summary>
     public int At { get; private set; }
 

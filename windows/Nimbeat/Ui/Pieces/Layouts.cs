@@ -6,10 +6,39 @@ using Windows.Foundation;
 namespace Nimbeat.Ui;
 
 /// <summary>
+/// Lo común a las listas: crear solo lo que se ve y, cuando llegan otros datos, soltarlo todo para dibujarlo de nuevo. <see cref="ItemsRepeater"/> no lo hace solo: con otro
+/// <c>ItemsSource</c> seguía mostrando las filas de antes, porque le devuelve al diseño las que ya tenía.
+/// </summary>
+internal abstract partial class FreshLayout : VirtualizingLayout
+{
+    private readonly List<UIElement> held = [];   // las de la última medida; las que no se piden, las recoge ItemsRepeater
+
+    protected void Hold(VirtualizingLayoutContext context, int first, int last, Func<int, Size> size)
+    {
+        held.Clear();
+        for (var i = first; i <= last; i++)
+        {
+            var e = context.GetOrCreateElementAt(i);
+            e.Measure(size(i));
+            held.Add(e);
+        }
+    }
+
+    protected override void OnItemsChangedCore(VirtualizingLayoutContext context, object source, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+    {
+        foreach (var e in held) context.RecycleElement(e);
+        held.Clear();
+        base.OnItemsChangedCore(context, source, args);
+    }
+
+    protected override void UninitializeForContextCore(VirtualizingLayoutContext context) { held.Clear(); base.UninitializeForContextCore(context); }
+}
+
+/// <summary>
 /// Las filas de una tabla, una bajo otra, cada una con su alto. Solo existen las que se ven. Como los altos se conocen de antemano, el largo de la lista y el lugar
 /// de cada fila son exactos: se puede ir a cualquiera, y volver a donde se estaba.
 /// </summary>
-internal sealed partial class RowsLayout : VirtualizingLayout
+internal sealed partial class RowsLayout : FreshLayout
 {
     private double[] tops = [0];   // el comienzo de cada fila y, al final, el largo entero
 
@@ -39,7 +68,7 @@ internal sealed partial class RowsLayout : VirtualizingLayout
     protected override Size MeasureOverride(VirtualizingLayoutContext context, Size available)
     {
         var (first, last) = Seen(context);
-        for (var i = first; i <= last; i++) context.GetOrCreateElementAt(i).Measure(new(available.Width, Height(i)));
+        Hold(context, first, last, i => new(available.Width, Height(i)));
         return new(double.IsInfinity(available.Width) ? 0 : available.Width, Length);
     }
 
@@ -54,7 +83,7 @@ internal sealed partial class RowsLayout : VirtualizingLayout
 /// <summary>Una cuadrícula: tantas columnas como quepan, todas del mismo ancho, con la portada cuadrada y su texto debajo (<c>.tiles</c>).</summary>
 /// <param name="least">El ancho mínimo de una portada.</param>
 /// <param name="words">El alto del texto.</param>
-internal sealed partial class TilesLayout(double least, double gapX, double gapY, double words) : VirtualizingLayout
+internal sealed partial class TilesLayout(double least, double gapX, double gapY, double words) : FreshLayout
 {
     public int Columns { get; private set; } = 1;
     public double Side { get; private set; } = 100;
@@ -81,7 +110,7 @@ internal sealed partial class TilesLayout(double least, double gapX, double gapY
         var width = double.IsInfinity(available.Width) ? 0 : available.Width;
         var all = Fit(width, context.ItemCount);
         var (first, last) = Seen(context);
-        for (var i = first; i <= last; i++) context.GetOrCreateElementAt(i).Measure(new(Side, Height));
+        Hold(context, first, last, _ => new(Side, Height));
         return new(width, all);
     }
 

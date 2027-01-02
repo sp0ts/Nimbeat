@@ -19,7 +19,7 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 | La cabecera con portada de un álbum o una playlist | `Pages/AlbumPage.cs` | `Hero.Make` | 81-91 |
 | Una playlist y Me gusta: mover, quitar y borrar con Deshacer | `Pages/PlaylistPage.cs` | `PlaylistPage`, `ReorderAsync`, `DeleteAsync` | 15-132, 100-112, 121-131 |
 | Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-125, 98-109, 76-85 |
-| Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 96-152, 58-77, 155-175, 178-189, 192-214 |
+| Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 96-153, 58-77, 156-176, 202-213, 216-238 |
 
 ## Cómo agregar una página
 

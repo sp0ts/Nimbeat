@@ -38,7 +38,7 @@ Ruta base: `windows/Nimbeat/Ui/`.
 |---|---|---|---|
 | Sus vistas y pestañas | `Now/NowViews.cs` | `NowViews`, `Make)> Tabs` | 14-31, 22 |
 | La vista entera, el resumen y «Nada sonando» | `Now/NowViews.cs` | `PlayingView`, `NowSummary`, `NothingView` | 34-116, 119-150, 153-197 |
-| La cola: sus dos partes, arrastrar, quitar y vaciar | `Now/QueueList.cs` | `QueueList`, `QueueRow`, `EndMove`, `OpenMenu` | 16-155, 158-233, 139-146, 111-116 |
+| La cola: sus dos partes, arrastrar, quitar y vaciar | `Now/QueueList.cs` | `QueueList`, `QueueRow`, `EndMove`, `OpenMenu` | 16-158, 161-237, 142-149, 114-119 |
 | La ruta de señal: puntos, aviso, resumen y pasos | `Now/PathList.cs` | `PathPieces`, `PathList` | 13-62, 65-113 |
 | Panel de sonido y de volumen, e ícono de una salida | `Now/SoundPanel.cs` | `SoundPanel.Show`, `SoundPanel.ShowVolume`, `SoundPanel.IconOf` | 21-76, 79-84, 19 |
 

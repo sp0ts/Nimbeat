@@ -31,6 +31,7 @@ internal sealed partial class SongLine : UserControl
     private readonly bool numbered, dense;
     private string shape = "";
     private SongRow? song;
+    public SongRow? Song => song;
     private bool over, chosen, pressed, carrying;
     private Windows.Foundation.Point from;
 

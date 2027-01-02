@@ -39,12 +39,12 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-477, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 425-439 |
-| Una fila | `Pieces/SongLine.cs` | `SongLine`, `Make`, `Show`, `Dots` | 16-329, 112-122, 134-165, 194-207 |
+| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-479, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 427-441 |
+| Una fila | `Pieces/SongLine.cs` | `SongLine`, `Make`, `Show`, `Dots` | 16-330, 113-123, 135-166, 195-208 |
 | El encabezado: ordenar y ajustar anchos | `Pieces/TableHeader.cs` | `TableHeader`, `HeaderSpec`, `Edge` | 36-149, 14-30, 114-148 |
 | Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-264, 35-51, 19-33, 267-468 |
 | Listas en columnas cortas (`columns`) | `Pieces/ColumnList.cs` | `ColumnList.Make`, `ListColumn`, `ListRow` | 33-63, 8, 11-15 |
-| Dónde va cada fila y cada portada; celdas y lo que se corta | `Pieces/Layouts.cs` | `RowsLayout`, `TilesLayout`, `Cells`, `Trail`, `Wrap`, `Handle` | 12-52, 57-94, 97-129, 132-164, 167-191, 194-201 |
+| Dónde va cada fila y cada portada; celdas y lo que se corta | `Pieces/Layouts.cs` | `FreshLayout`, `RowsLayout`, `TilesLayout`, `Cells`, `Trail`, `Wrap`, `Handle` | 12-35, 41-81, 86-123, 126-158, 161-193, 196-220, 223-230 |
 | Portadas: cargarlas, guardarlas achicadas y mostrarlas | `Pieces/Covers.cs` | `Covers.GetAsync`, `SmallAsync`, `Keep`, `ColorsAsync`, `CoverView`, `Mosaic` | 57-63, 104-130, 90-101, 157-171, 175-243, 226-242 |
 | Qué columnas hay y cuáles caben | `Library/TableColumns.cs` | `TableColumns`, `Arrange`, `Spread` | 12-70, 35-45, 48-69 |
 | Lo elegido, que sigue a lo suyo si la lista cambia | `Library/ListSelection.cs` | `ListSelection`, `Click`, `Follow` | 7-79, 20-29, 46-58 |

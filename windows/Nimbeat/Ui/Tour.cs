@@ -132,6 +132,7 @@ internal static partial class Tour
         await Step("la base y las credenciales", () => CheckAsync(app));
         await Step("lo que suena", hub.Player.StartSampleAsync);
         await Step("volver al lugar exacto", () => ComeBackAsync(hub));
+        await Step("las listas muestran lo nuevo", () => FollowAsync(hub));
         string[] all = [.. Pages.Registered.SelectMany(p => p.States.Select(s => s.Name).Prepend(p.Name)), .. Rest.Select(r => r.Name)];
         foreach (var (pass, dark, language, size, which) in new[]
         {
@@ -172,6 +173,29 @@ internal static partial class Tour
         if (back.Count != 2) throw new InvalidOperationException($"Se perdió lo elegido: {back.Count}");
         if (back.FocusedRow != 61) throw new InvalidOperationException($"Se perdió el foco: {Focus()}");
         back.Clear();
+    }
+
+    /// <summary>Con la lista a la vista, llegan otras canciones: las filas tienen que ser las nuevas.</summary>
+    private static async Task FollowAsync(Hub hub)
+    {
+        static T? Find<T>(DependencyObject e) where T : class
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(e); i++) { var c = VisualTreeHelper.GetChild(e, i); if ((c as T ?? Find<T>(c)) is { } t) return t; }
+            return null;
+        }
+        await ShowAsync(hub, "canciones");
+        await Task.Delay(Settle);
+        var songs = await hub.Library.Songs(SourceKind.OwnSources);
+        foreach (var part in new[] { songs.Skip(40).Take(30), songs.Skip(90).Take(12) })
+        {
+            IReadOnlyList<SongRow> list = [.. part];
+            await hub.Player.PlayAsync(list, 0, Origin.Library);
+            ((SongsPage)hub.Window.Frame.Page!).Table!.Show(list);
+            await Task.Delay(Settle);
+            if (Find<QueueList>(hub.Root) is not { UpToDate: true }) throw new InvalidOperationException("La cola muestra canciones de la lista anterior");
+            if (!((SongsPage)hub.Window.Frame.Page!).Table!.UpToDate) throw new InvalidOperationException("La tabla muestra canciones de la lista anterior");
+        }
+        await hub.Player.StartSampleAsync();
     }
 
     /// <summary>Lo que solo se puede probar en Windows: el cifrado de las claves y la base compilada a nativo.</summary>
