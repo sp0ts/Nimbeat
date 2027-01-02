@@ -8,22 +8,26 @@ namespace Nimbeat.Data;
 /// </summary>
 /// <param name="InCloud">Solo la nube propia. Tidal va en <paramref name="InTidal"/>: es streaming, no se descarga.</param>
 /// <param name="Kinds">Los tipos de fuente con copias, separados por coma.</param>
+/// <param name="Sources">Los ids de esas fuentes, separados por coma.</param>
 public sealed record AlbumRow(long Id, string Title, string Artist, int Year, string? ArtPath, int Tracks, int Rate, int Bits, bool Dsd, string? Formats, int Kbps,
-    bool OnPc, bool InCloud, bool InTidal, string? Kinds, long AddedAt, int OfflineTracks)
+    bool OnPc, bool InCloud, bool InTidal, string? Kinds, long AddedAt, int OfflineTracks, string? Sources, long DurationMs, string? Genre)
 {
     internal static AlbumRow Read(Row r) => new(r.Long(), r.Text(), r.Text(), r.Int(), r.TextOrNull(), r.Int(), r.Int(), r.Int(), r.Flag(), r.TextOrNull(), r.Int(),
-        r.Flag(), r.Flag(), r.Flag(), r.TextOrNull(), r.Long(), r.Int());
+        r.Flag(), r.Flag(), r.Flag(), r.TextOrNull(), r.Long(), r.Int(), r.TextOrNull(), r.LongOrNull() ?? 0, r.TextOrNull());
 }
 
 /// <summary>Una canción para las listas, con la mejor calidad de sus copias y si se puede escuchar sin conexión.</summary>
 /// <param name="Mqa">D-140: el análisis encontró MQA en alguna copia.</param>
 /// <param name="Cloud">Tiene copia en una nube propia (se puede descargar; Tidal no).</param>
 /// <param name="Offline">Alguna copia ya está descargada (D-144).</param>
+/// <param name="ArtPath">La portada de su álbum.</param>
+/// <param name="Sources">Los ids de las fuentes donde está, separados por coma.</param>
 public sealed record SongRow(long Id, string Title, string Artist, string Album, long AlbumId, int Disc, int Number, int Year, long DurationMs, int Rate, int Bits, bool Dsd,
-    string? Formats, int Kbps, bool Available, long AddedAt, bool Mqa, bool Cloud, bool Offline, bool TidalOnly)
+    string? Formats, int Kbps, bool Available, long AddedAt, bool Mqa, bool Cloud, bool Offline, bool TidalOnly,
+    string Genre, string? ArtPath, string? Sources)
 {
     internal static SongRow Read(Row r) => new(r.Long(), r.Text(), r.Text(), r.Text(), r.Long(), r.Int(), r.Int(), r.Int(), r.Long(), r.Int(), r.Int(), r.Flag(),
-        r.TextOrNull(), r.Int(), r.Flag(), r.Long(), r.Flag(), r.Flag(), r.Flag(), r.Flag());
+        r.TextOrNull(), r.Int(), r.Flag(), r.Long(), r.Flag(), r.Flag(), r.Flag(), r.Flag(), r.Text(), r.TextOrNull(), r.TextOrNull());
 }
 
 /// <summary>Un artista con su imagen (D-129): lo elegido a mano y lo encontrado en internet; los álbumes van aparte (<c>Covers</c>).</summary>
@@ -70,6 +74,10 @@ public sealed record HistoryPlay(long PlayId, long PlayedAt, long? TrackId, stri
     internal static HistoryPlay Read(Row r) => new(r.Long(), r.Long(), r.LongOrNull(), r.TextOrNull(), r.TextOrNull(), r.TextOrNull(), r.LongOrNull(), r.TextOrNull(), r.LongOrNull(), r.Long(), r.Text());
 }
 
+/// <summary>El archivo de una canción en este PC: la raíz de la fuente y la ruta dentro de ella.</summary>
+public sealed record LocalCopy(long TrackId, string Root, string Path);
+/// <summary>Cuándo sonó por última vez una canción.</summary>
+public sealed record TrackPlay(long TrackId, long LastPlayed);
 public sealed record AlbumPlay(long AlbumId, long LastPlayed);
 public sealed record OfflineUsage(int Files, long Bytes);
 /// <summary>Lo descargado de una calidad (D-148): vacío es el original.</summary>

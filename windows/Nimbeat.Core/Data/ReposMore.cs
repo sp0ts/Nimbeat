@@ -10,6 +10,8 @@ public sealed class LikeRepo(SqlSession db)
     public void Like(long trackId, long at) => db.Execute("INSERT OR REPLACE INTO likes (matchKey, likedAt) SELECT matchKey, @at FROM tracks WHERE id = @id", ("at", at), ("id", trackId));
     public void Unlike(long trackId) => db.Execute("DELETE FROM likes WHERE matchKey = (SELECT matchKey FROM tracks WHERE id = @id)", ("id", trackId));
     public int Count() => (int)db.Number("SELECT COUNT(*) FROM likes");
+    /// <summary>Las canciones de la biblioteca con Me gusta, para encender los corazones de una lista.</summary>
+    public List<long> Tracks() => db.Query("SELECT t.id FROM likes l JOIN tracks t ON t.matchKey = l.matchKey", r => r.Long());
     /// <summary>La más reciente primero; una por canción aunque esté repetida.</summary>
     public List<SongRow> Songs(long source) => db.Query(Sql.Song + "JOIN likes l ON l.matchKey = t.matchKey WHERE (@src = 0 OR i.sourceId = @src) GROUP BY t.matchKey ORDER BY MAX(l.likedAt) DESC",
         SongRow.Read, ("src", source));
@@ -31,6 +33,10 @@ public sealed class HistoryRepo(SqlSession db)
         SELECT t.albumId, MAX(p.playedAt) AS lastPlayed FROM plays p JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location JOIN tracks t ON t.id = i.trackId
         GROUP BY t.albumId ORDER BY lastPlayed DESC LIMIT @n
         """, r => new AlbumPlay(r.Long(), r.Long()), ("n", limit));
+    /// <summary>La última vez de cada canción que sonó.</summary>
+    public List<TrackPlay> LastPlayed() => db.Query("""
+        SELECT i.trackId, MAX(p.playedAt) FROM plays p JOIN instances i ON i.sourceId = p.sourceId AND i.location = p.location WHERE i.trackId IS NOT NULL GROUP BY i.trackId
+        """, r => new TrackPlay(r.Long(), r.Long()));
     public void DeleteBefore(long before) => db.Execute("DELETE FROM plays WHERE playedAt < @before", ("before", before));
     public void Clear() => db.Execute("DELETE FROM plays");
 }

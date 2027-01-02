@@ -18,7 +18,8 @@ internal static class Sql
     public const string Album = $"""
         SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id), {CopyQuality},
         MAX(s.kind = 'LOCAL'), MAX(s.kind NOT IN ('LOCAL', 'TIDAL')), MAX(s.kind = 'TIDAL'), GROUP_CONCAT(DISTINCT s.kind), MIN(i.scannedAt),
-        COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END)
+        COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END), GROUP_CONCAT(DISTINCT s.id),
+        (SELECT SUM(d.durationMs) FROM tracks d WHERE d.albumId = a.id), (SELECT d.genre FROM tracks d WHERE d.albumId = a.id AND d.genre != '' LIMIT 1)
         FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
         LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
         """ + "\n";
@@ -27,7 +28,7 @@ internal static class Sql
     public const string Song = $"""
         SELECT t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs, {CopyQuality},
         MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL), MIN(i.scannedAt), MAX(COALESCE(an.mqa, 0) >= 2), MAX(s.kind NOT IN ('LOCAL', 'TIDAL')),
-        MAX(o.instanceId IS NOT NULL), MIN(s.kind = 'TIDAL')
+        MAX(o.instanceId IS NOT NULL), MIN(s.kind = 'TIDAL'), t.genre, (SELECT al.artPath FROM albums al WHERE al.id = t.albumId), GROUP_CONCAT(DISTINCT s.id)
         FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
         LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
         LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev
@@ -98,6 +99,11 @@ public sealed class InstanceRepo(SqlSession db)
     /// <summary>Copias cuyo archivo se llama <paramref name="name"/> (sin importar mayúsculas): para emparejar rutas de un M3U.</summary>
     public List<InstanceEntity> ByFileName(string name) => db.Query(Select + @"WHERE trackId IS NOT NULL AND (path = @name COLLATE NOCASE OR path LIKE @pattern ESCAPE '\')", InstanceEntity.Read,
         ("name", name), ("pattern", "%/" + name.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")));
+
+    /// <summary>El archivo en este PC de cada canción que tenga uno: la raíz de su fuente y su ruta dentro de ella.</summary>
+    public List<LocalCopy> LocalCopies(IEnumerable<long> trackIds) => db.Query($"""
+        SELECT i.trackId, s.root, i.path FROM instances i JOIN sources s ON s.id = i.sourceId WHERE s.kind = 'LOCAL' AND i.trackId IN {Sql.Ids} ORDER BY i.sampleRate, i.bitDepth
+        """, r => new LocalCopy(r.Long(), r.Text(), r.Text()), ("ids", trackIds));
 
     /// <summary>La canción de una copia, o null si no está.</summary>
     public long? TrackAt(long sourceId, string location) => db.NumberOrNull("SELECT trackId FROM instances WHERE sourceId = @src AND location = @location", ("src", sourceId), ("location", location));
