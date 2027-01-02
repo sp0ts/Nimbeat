@@ -73,7 +73,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | Buscar audífonos en AutoEQ | `Player/AutoEq.cs` | `AutoEq` | 11-75 |
 | → qué preset es, usarlo, cambiar las bandas y exportar | `Player/Eq.cs` | `SavedOf`, `NameOf`, `Use`, `WithKind`, `WithBand`, `Export` | 170, 173, 176, 179, 182, 187-192 |
 | «Hacerlo bit-perfect», y deshacerlo | `Player/MusicPlayer.BitPerfect.cs` | `ToBitPerfect`, `MakeBitPerfect` | 16-36, 39-59 |
-| Lo que acepta una salida, suene o no: volumen propio, formatos y mezclador | `Player/MusicPlayer.BitPerfect.cs` | `FactsOf`, `OutputFacts` | 69-79, 85 |
+| Lo que acepta una salida, suene o no: volumen propio, formatos y mezclador | `Player/MusicPlayer.BitPerfect.cs` | `FactsOf`, `OutputFacts` | 69-84, 90 |
 | → lo que responde el motor | `Player/EngineReport.cs` | `DeviceCaps` | 141-150 |
 | ReplayGain | `Player/MusicPlayer.Sound.cs` | `PushReplayGain`, `ReplayGainNumber` | 287-292, 283 |
 | La ruta de señal, en seis pasos | `Player/SignalPath.cs` | `SignalPath.Of`, `SignalFacts` | 26-73, 16-17 |

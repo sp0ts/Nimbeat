@@ -51,7 +51,8 @@ internal static class SoundPanel
         var head = new Grid { Margin = new(18, 14, 18, 10), ColumnDefinitions = { Controls.Star(), Controls.Auto() }, Children = { title, Controls.Link(S, Tx.sound_all, () => Go("salidas"), Icons.Chevron).At(column: 1) } };
         var body = new StackPanel { Children = { state, outputs, mode, effects } };
         var foot = new Border { Child = new StackPanel { Children = { Controls.Label(Tx.volume, S, top: 10), Sound.Volume(hub, S) } }, BorderBrush = S.Line, BorderThickness = new(0, 1, 0, 0), Padding = new(18, 0, 18, 14) };
-        panel = Floating.Show(by, Tx.sound, 440, new Grid { RowDefinitions = { Controls.AutoRow(), new() { Height = GridLength.Auto }, Controls.AutoRow() }, Children = { head, new Fitted(body, new(18, 0, 18, 12)).At(row: 1), foot.At(row: 2) } });
+        // Si no cabe, se desplaza lo del medio: el volumen no se va nunca.
+        panel = Floating.Show(by, Tx.sound, 440, new Grid { MaxHeight = Math.Max(200, by.XamlRoot.Size.Height - 64), RowDefinitions = { Controls.AutoRow(), new(), Controls.AutoRow() }, Children = { head, new Fitted(body, new(18, 0, 18, 12)).At(row: 1), foot.At(row: 2) } });
     }
 
     /// <summary>Las salidas en dos columnas. La primera sigue a la que use Windows.</summary>

@@ -33,21 +33,24 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 | **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `AddSource`, `UpdateAll` y `DropZones.Source` | P5 y P8 |
 | | `ChooseCopy`, `Info` y `AlbumInfo` | P6 |
 | | `Import` · `Download` y `RemoveDownload` · `Setup` | P10 · P11 · P12 |
-| **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · fuentes, fuente · tu, ajustes-…, ecualizador, salidas | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
+| **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · fuentes, fuente · tu, las secciones de Ajustes que faltan | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
 | El archivo de una canción de este PC se arma con la raíz de su fuente y su `path` (`SongCopy.LocalPath`) | Que el escaneo guarde `path` relativo a `root`, con «/» | P5 |
-| La cola no tiene el botón «Calidad: según ajustes» ni su diálogo, ni el menú «Opciones de la cola» | `QueueList`. La lógica está: `MusicPlayer.QueuePolicy` y `SetQueuePolicy` | P4 |
-| «Elegir la copia» en la cola y en los menús | `CopyChooser.AllAsync` da las copias en orden y `MusicPlayer.UseCopy` usa una. Una playlist pasa su regla y sus copias fijadas en `Playback.PlayAsync` | P6 y P10 |
+| «Elegir la copia» en la cola y en los menús | `CopyChooser.AllAsync` da las copias en orden y `MusicPlayer.UseCopy` usa una. `CopyDialogs` ya tiene la cabecera y las filas | P6 |
+| La regla de copias de una playlist no se puede cambiar (ya se respeta al reproducirla, igual que las fijadas) | `CopyDialogs.Rules` es el mismo cuadro de la cola; se guarda con `Playlists.SetCopyRule` | P10 |
 | Las fuentes de la nube, los servidores y Tidal no suenan: dicen que todavía no se puede | Poner su `ICopyOpener` en `hub.Player.Loader.Openers` ([cómo](../mapa/windows-reproductor.md#cómo-agregar-una-fuente-que-suena)). «Preferir Tidal»: `TidalFirst`, en `Playback` | P7, P8 y P9 |
 | Una llamada no pausa: nadie avisa al reproductor | `MusicPlayer.CallStarted` y `CallEnded` ya hacen lo que dice el ajuste; falta escuchar a Windows (`IAudioVolumeDuckNotification`) | P13 |
 | Al silenciar o bloquear Windows, o con las teclas multimedia, no pasa nada todavía | `MusicPlayer.Pause`, `Resume`, `Next`… | P13 |
-| El panel de sonido no tiene ecualizador, crossfeed, «Hacerlo bit-perfect» ni «Todos los ajustes»; el modo de volumen, el DSD y el permiso de reducir bits no se pueden cambiar en pantalla | `SoundPanel` y la página de cada salida, con `EditProfile`, `SetEq`, `SavePreset`, `Accepted` y `AutoEq` | P4 |
-| La frase de «Automático» en el modo de volumen (`volmode_auto`) dice «Digital con dither», y con un DAC de volumen propio lo lleva el DAC (D-357) | Ajustar esa frase en la página de la salida, según `VolumeControl` | P4 |
 | «Nada sonando» no muestra lo escuchado hace poco; sí las formas de empezar | El historial, a la derecha | P6 |
 | Un álbum no muestra de dónde suena, sus copias, «Más de…», Descargar ni la flecha de Reproducir (`Controls.Split` ya está) | `AlbumPage` | P6 |
 | El buscador no tiene los botones de dónde buscar ni separa Mi música de Streaming | `Finder.DrawAsync` | P6 |
 | Una playlist no muestra su barra de calidades, sus columnas de fuentes fijadas, las que faltan ni Editar | `PlaylistPage` | P10 |
 | El panel Sonando y Reproduciendo no tienen la pestaña Letra | Una línea en `NowPanel.Tabs` y otra en `NowViews.Tabs` | P10 |
-| Diagnóstico se abre desde Ayuda; su ruta de navegación aparece cuando exista `ajustes-avanzado` | Ponerlo en Ajustes › Avanzado | P12 |
+| Ajustes no tiene buscador, perfil ni las secciones General, Biblioteca, Almacenamiento, Letras, Windows y Acerca de | El marco está en `SettingsPage`: una sección aparece al registrar su pantalla. En Avanzado falta plegar según el perfil | P12, y cada paso las suyas |
+| «Durante una llamada» no está en Ajustes › Reproducción | `PlaybackSettingsPage`, cuando alguien avise de las llamadas | P13 |
+| «Mostrar Nimbeat al conectar un DAC USB» no está en Sonido y salidas | `OutputsPage`, con `AppSettings.OpenOnDac` | P13 |
+| Los equipos de la red no están entre las salidas, ni sus niveles en «¿Qué significan los niveles?» | `OutputsPage`, `OutputPage`, `SoundPanel` y `PathList.Meanings` | P13 |
+| Mientras llega una canción de la nube no se ve cuánto falta, ni se dice que suena otra copia | `NowSummary`: `buffering` y el aviso `np_other_copy` de la maqueta | P7 |
+| Un archivo suelto se avisa en el resumen, sin el botón «Agregar su carpeta» | `NowSummary` | P5 |
 | Los ajustes de la ventana y de las listas, Tema, Idioma, color de la portada y de reposo ya funcionan; los demás solo se guardan | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
 | `--seguro` apaga el motor y la salida; todavía no hay fuentes que apagar | Mirar `Services.Safe` antes de conectar o leer una fuente | P5, P7, P8 y P9 |
 | `Sessions.Doing` («Hacía: …» en el informe de un cierre) dice si sonaba | Llamarlo también al escanear y al descargar | P5 y P11 |
@@ -67,9 +70,13 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 | Las portadas de la muestra son dibujos más simples que los de la maqueta | Son imágenes creadas al llenar la muestra | P1 |
 | Con un volumen que no se puede bajar (DSD por DoP, o «Solo el DAC» sin volumen propio) y la barra bajo el 100 %, un diálogo pregunta antes de sonar | La maqueta solo lo muestra fijo; lo pide D-340 | P3 |
 | La ruta dice «En el DAC, al 40 %», «En silencio» o «A 16 bits» cuando pasa | La maqueta no tiene esos casos | P3 |
-| El menú Reproducción › Salida lista las salidas, sin sus ajustes | La página de salidas es del paso siguiente | P3 |
 | Sin probar en un equipo real: DoP, volumen del DAC por hardware, seguir a Windows al cambiar de salida, desconectar el DAC con la app sonando, y que un DAC colgado no trabe nada | GitHub solo tiene un dispositivo virtual sin volumen propio. Las reglas sí están probadas, con un motor de mentira | P3 |
 | Las salidas HDMI y ópticas tienen su propio tipo | La maqueta no las nombra: irían con los altavoces | P3 |
+| La maqueta no tiene «La de Windows», «Reducir bits si el DAC no llega», «Exportar a un archivo», «Cambiar nombre» de un preset ni «Guardar como playlist» | Son funciones de Android o del encargo; van con las mismas piezas (D-358) | P4 |
+| El ecualizador de una salida que no suena se abre sin pasar a ella | La maqueta cambiaba de salida al abrirlo; cambiar de equipo solo por mirar sorprende | P4 |
+| AutoEQ no muestra nada hasta escribir dos letras | La maqueta lista 11 modelos; la base real tiene casi 9.000 | P4 |
+| El botón de la salida dice el nombre completo del equipo («FiiO Q11» y no «Q11») | Windows no da un nombre corto | P4 |
+| Sin probar en un equipo real: lo que acepta un DAC, su volumen propio, los cambios de modo con música y las ventanas para elegir y guardar archivos | El recorrido usa equipos simulados y prueba importar y exportar sin esas ventanas | P4 |
 | Búfer sale como «–» cuando no suena nada | La maqueta muestra siempre 98 %: aquí es el dato real del motor | P1 |
 | Sin comprobar en un PC real: el aviso tras una caída nativa de un driver, y lo que se lee del informe de errores de Windows | En Wine y en las pruebas sí; en GitHub solo se prueba el cierre a la fuerza | P1 |
 
@@ -127,3 +134,7 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 - **Los avisos que se muestran llevan el nombre de la canción; el registro no.** `Fail` recibe aparte lo que se anota.
 - **`Window.Close` no avisa antes de cerrar:** todo lo que cierra la app pasa por `MainWindow.Leave`, que suelta el DAC y guarda la cola.
 - **`ItemsRepeater` no redibuja solo al cambiarle los datos** si el diseño es propio: devuelve las filas que ya tenía, con lo anterior. Un diseño nuevo hereda de `FreshLayout`, que las suelta.
+- **Con un menú abierto no se redibuja su botón:** al cerrarse, WinUI le devuelve el foco y, si ya no está, lo manda a cualquier parte. `Live` espera a que se cierre.
+- **Un `Btn` que hace algo con `Click` no responde al lector de pantalla ni a `Press`:** se agrega con `Then`.
+- **En el recorrido hay dos colas y dos rutas a la vez** (la del panel Sonando sigue ahí, invisible, detrás de Reproduciendo): se busca dentro de `PlayingView`.
+- **Las filas de vidrio no se ven dentro de un diálogo:** su grupo pasa por `Rows.InDialog`.

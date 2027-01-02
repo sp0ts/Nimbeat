@@ -19,7 +19,7 @@ Ruta base: `windows/Nimbeat/Ui/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| El panel que abre el reproductor, y el de volumen | `Now/SoundPanel.cs` | `SoundPanel.Show`, `SoundPanel.ShowVolume`, `Outputs` | 17-55, 82-87, 58-79 |
+| El panel que abre el reproductor, y el de volumen | `Now/SoundPanel.cs` | `SoundPanel.Show`, `SoundPanel.ShowVolume`, `Outputs` | 17-56, 83-88, 59-80 |
 | Sonido y salidas: por tipo, una por fila, y los DAC guardados | `Pages/OutputsPage.cs` | `OutputsPage`, `Kind`, `Output`, `Away` | 18-103, 54-73, 75-89, 44-45 |
 | La página de una salida | `Pages/OutputPage.cs` | `OutputPage`, `Draw`, `State`, `Forget` | 15-118, 50-81, 86-90, 112-117 |
 | → qué hace «Automático» y las otras formas de ajustar el volumen en ese equipo | `Pages/OutputPage.cs` | `VolumeWords` | 93-98 |

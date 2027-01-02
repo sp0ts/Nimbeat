@@ -47,7 +47,7 @@ internal static partial class Tour
         new("menu-angosto", (h, _) => { h.Settings.SideMenu.Value = "slim"; return Task.CompletedTask; }, h => h.Settings.SideMenu.Value = ""),
         new("menu-archivo", (h, _) => Menu(h, 0)), new("menu-reproduccion", (h, _) => Menu(h, 1)), new("menu-ver", (h, _) => Menu(h, 2)), new("menu-ayuda", (h, _) => Menu(h, 3)),
         new("menu-todo", (h, _) => Menu(h, 0)), new("panel-encima", (h, _) => { h.Do.Panel.Do(); return Task.CompletedTask; }, h => h.Do.Panel.Do()),
-        new("sonido", async (h, _) => { h.Window.Frame.OpenSound(); await Task.Delay(300); }),
+        new("sonido", async (h, _) => { h.Window.Frame.OpenSound(); await Task.Delay(300); TourSound.VolumeInSight(h); }),
         new("buscador", (h, _) => h.Window.Frame.Title.Search("los"), h => h.Window.Frame.Title.Search(null)),
         new("atajos", (h, _) => { h.Do.Shortcuts.Do(); return Task.Delay(300); }), new("playlist-nueva", (h, _) => { h.Do.NewPlaylist.Do(); return Task.Delay(300); }),
         new("aviso", (h, _) => { h.Snack.Say(Tx.liked_done, () => { }); return Task.CompletedTask; }), new("aviso-cierre", (h, _) => { h.Window.SayCrash(); return Task.CompletedTask; }, h => h.Snack.Hide()),

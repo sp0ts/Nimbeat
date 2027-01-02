@@ -68,14 +68,19 @@ public sealed partial class MusicPlayer
     /// <summary>Qué acepta una salida, suene o no. Se pregunta una vez, y otra si Windows avisa de un cambio.</summary>
     public async Task<OutputFacts> FactsOf(OutputDevice d)
     {
-        if (!facts.TryGetValue(d.Id, out var asked)) asked = facts[d.Id] = Off(() => new OutputFacts(engine.DeviceVolume(d.Id) is { Hardware: true },
-            d.Kind == OutputKind.Bluetooth ? DeviceCaps.None : engine.Caps(d.Id, OutputMode.Exclusive), engine.Caps(d.Id, OutputMode.Shared).Rates.FirstOrDefault()));
-        OutputFacts f;
-        try { f = await asked; }
+        if (!facts.TryGetValue(d.Id, out var asked))
+        {
+            // Al que suena no se le vuelve a preguntar: ya lo dijo al abrirse, y en exclusivo respondería que está en uso.
+            var said = soundKey == d.Key && opened?.Output?.Exclusive == true && Accepted.Count > 0 ? new DeviceCaps([.. Accepted.Select(x => x.Rate).Distinct()], Accepted) : d.Kind == OutputKind.Bluetooth ? DeviceCaps.None : null;
+            asked = facts[d.Id] = Off(() => new OutputFacts(engine.DeviceVolume(d.Id) is { Hardware: true }, said ?? engine.Caps(d.Id, OutputMode.Exclusive), engine.Caps(d.Id, OutputMode.Shared).Rates.FirstOrDefault()));
+        }
+        try
+        {
+            var f = await asked;
+            if (f.Exclusive.Formats.Count == 0 && d.Kind != OutputKind.Bluetooth) facts.Remove(d.Id);   // estaba en uso: se vuelve a preguntar
+            return f;
+        }
         catch { facts.Remove(d.Id); throw; }
-        if (f.Exclusive.Formats.Count > 0 || d.Kind == OutputKind.Bluetooth) return f;
-        facts.Remove(d.Id);   // estaba en uso: se vuelve a preguntar. Si lo usa Nimbeat, ya se sabe
-        return soundKey == d.Key && Accepted.Count > 0 ? f with { Exclusive = new([.. Accepted.Select(x => x.Rate).Distinct()], Accepted) } : f;
     }
 }
 

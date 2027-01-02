@@ -53,3 +53,20 @@ Con canciones de este PC: por ahora se abren con **Archivo › Abrir** o soltán
 | Reproducir, cerrar Nimbeat y abrirlo | La cola vuelve en pausa, en la misma canción y el mismo segundo |
 | Agregar canciones a la cola, ordenarlas arrastrando, quitar y vaciar; Deshacer cada vez | Todo cambia al momento, aunque esté abriendo una canción |
 | Suspender el PC con música y despertarlo | Sigue en el mismo punto, o queda en pausa ahí con un aviso |
+
+## Sonido y salidas (P4)
+
+| Prueba | Qué se espera |
+|---|---|
+| Ajustes › Sonido y salidas › la rueda del Q11 | «Lo que acepta en exclusivo» muestra las frecuencias, los bits y los DSD del Q11. «Dónde se ajusta el volumen» dice si el Q11 baja el volumen él mismo o lo hace Nimbeat |
+| En esa página, con música: cambiar Exclusivo y Compartido, las tres formas de volumen y DoP o PCM | Cada cambio se oye en el mismo punto, sin chasquidos ni golpes de volumen, y el aviso de arriba dice cómo quedó |
+| «Solo el DAC» | Si el Q11 no tiene volumen propio, la barra queda fija y pregunta antes de sonar al máximo |
+| Encender el ecualizador con música y arrastrar los puntos de la curva | Se oye al instante, sin chasquidos. Apagado o en Plano, la ruta vuelve a «Bit-perfect solicitado» |
+| Mover los puntos con las flechas, y escribir la frecuencia, la ganancia y el Q en el paramétrico | Igual que con el mouse |
+| Buscar tus audífonos en AutoEQ y elegirlos | Baja la corrección, la aplica y queda como preset |
+| Exportar el ecualizador, cambiarlo y volver a importar ese archivo | Queda la misma curva |
+| Con el ecualizador, el crossfeed y el modo compartido puestos, «Hacerlo bit-perfect» y después Deshacer | La ruta queda sin cambios, y Deshacer repone todo. El volumen no sube solo |
+| Cambiar a otra salida con su propio ecualizador y volver | Cada una suena con lo suyo |
+| Olvidar un DAC desenchufado, y Deshacer | Vuelve con su nombre y sus ajustes |
+| ReplayGain en Canción, Álbum y Automático con discos que lo traigan | El volumen se empareja y la ruta dice cuántos dB |
+| Quitar las animaciones o la transparencia en Windows | Nimbeat las sigue, y Ajustes › Apariencia lo dice |

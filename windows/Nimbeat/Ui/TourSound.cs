@@ -240,6 +240,15 @@ internal static class TourSound
         throw new InvalidOperationException($"No hizo nada: {what}. {h.Player.Path?.Title} · {h.Player.Stats?.Heard} · {h.Player.Stats?.Output?.Kind} · {h.Player.Error}");
     }
 
+    /// <summary>En el panel de Sonido, la barra del volumen se ve entera, también en la ventana más chica.</summary>
+    public static void VolumeInSight(Hub h)
+    {
+        var panel = Popups(h).OfType<FlyoutPresenter>().FirstOrDefault() ?? throw new InvalidOperationException("El panel de Sonido no se abrió");
+        var bar = Find<Slider>(panel) ?? throw new InvalidOperationException("El panel de Sonido no tiene volumen");
+        var at = bar.TransformToVisual(panel).TransformBounds(new(0, 0, bar.ActualWidth, bar.ActualHeight));
+        if (at.Top < 0 || at.Bottom > panel.ActualHeight) throw new InvalidOperationException($"El volumen quedó en {at}, fuera del panel de {panel.ActualHeight:0}");
+    }
+
     private static void Down(Page p) => p.ScrollTo(9999);
 
     /// <summary>Toca un botón por el nombre que dice el lector de pantalla.</summary>
