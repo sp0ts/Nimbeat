@@ -47,7 +47,7 @@ internal sealed partial class MainWindow : Window
         [
             ("reproduciendo", () => { notice.Hide(); return ShowPlaying(""); }), ("cola", () => ShowPlaying("cola")), ("ruta", () => ShowPlaying("ruta")),
             ("sonido", async () => { await ShowPlaying(""); await ShowSoundAsync(true); }),
-            ("lista", async () => { ShowList(true); await list!.LoadAsync(); await Task.Delay(1500); }),
+            ("lista", async () => { await ShowSoundAsync(false); ShowList(true); await list!.LoadAsync(); await Task.Delay(1500); }),
             ("diagnostico", async () => { await ShowSoundAsync(false); ShowDiagnostics(); }),
             ("aviso-cierre", async () => { await ShowPlaying(""); SayCrash(); }),
         ];

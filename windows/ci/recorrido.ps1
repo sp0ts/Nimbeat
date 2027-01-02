@@ -3,6 +3,8 @@
 param([string]$Exe, [string]$Dir)
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Dir | Out-Null
+# La pantalla de GitHub es de 1024 × 768 y la ventana mide 1180 × 780: sin esto, Windows la achica.
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "::warning::No se pudo agrandar la pantalla: $_" }
 $data = Join-Path $env:RUNNER_TEMP 'nimbeat-datos'
 $failed = 0
 

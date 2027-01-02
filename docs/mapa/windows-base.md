@@ -67,7 +67,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | La caída del motor: módulo, función y llamadas | `capi/Crash.cpp` | `crashed`, `address`, `nb_crash_file` | 68-96, 38-61, 100-106 |
 | El ZIP del informe | `Diagnostics/DiagnosticReport.cs` | `DiagnosticReport.Save` | 31-51 |
 | Qué lleva el informe, con la app abierta o sin abrirla | `Shell/Reports.cs` | `Reports.FullAsync`, `Reports.SaveWithoutApp` | 66-80, 15-36 |
-| La página Diagnóstico | `Ui/DiagnosticsPage.cs` | `DiagnosticsPage` | 15-147 |
+| La página Diagnóstico | `Ui/DiagnosticsPage.cs` | `DiagnosticsPage` | 15-151 |
 
 ### Cómo anotar algo
 

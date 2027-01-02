@@ -182,8 +182,7 @@ internal sealed partial class PlayingPage : UserControl
 
     public void Open(string screen)
     {
-        if (screen == "cola") ShowPanel(Panel.Queue);
-        if (screen == "ruta") ShowPanel(Panel.Path);
+        ShowPanel(screen switch { "cola" => Panel.Queue, "ruta" => Panel.Path, _ => Panel.Cover });
     }
 
     /// <summary>La portada de la canción; null si no tiene.</summary>

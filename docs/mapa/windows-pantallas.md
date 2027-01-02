@@ -12,11 +12,11 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 | La lista de pantallas, para `--pantalla` y el recorrido | `MainWindow.cs` | `Screens { get; }` | 83 |
 | Volver a dibujar al cambiar el idioma o el tema | `MainWindow.cs` | `Build`, `UseTheme` | 87-102, 127-136 |
 | Lo que pasa al abrir: avisos, canciones pedidas, mediciones | `MainWindow.cs` | `StartAsync` | 247-262 |
-| Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 15-356, 100-146, 281-299 |
-| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 215-226, 240-252, 254-277, 228-238 |
+| Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 15-355, 100-146, 280-298 |
+| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 214-225, 239-251, 253-276, 227-237 |
 | Panel de sonido y prueba | `SoundPanel.cs` | `SoundPanel`, `LoadAsync`, `Apply` | 12-124, 68-83, 85-90 |
 | Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 56, 88-114 |
-| Diagnóstico | `DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-147, 101-112, 79-88 |
+| Diagnóstico | `DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-151, 105-116, 83-92 |
 
 ## Piezas comunes
 
@@ -28,7 +28,7 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 | Colores de Ambient, los que salen de la portada y la letra | `Ambient.cs` | `Ambient.Use`, `CoverColors`, `Hsl`, `Font`, `Mono` | 46-61, 98-176, 179-214, 87-92, 93 |
 | Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 16-35, 38-49, 53-88 |
 | Íconos | `Icons.cs` | `Icons` | 9-51 |
-| Recorrido automático y capturas | `Tour.cs` | `Tour.RunAsync`, `CheckAsync`, `Capture` | 20-58, 61-72, 75-97 |
+| Recorrido automático y capturas | `Tour.cs` | `Tour.RunAsync`, `CheckAsync`, `Capture` | 21-61, 64-75, 78-100 |
 
 ## Cómo agregar una pantalla
 

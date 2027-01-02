@@ -6,7 +6,7 @@ namespace Nimbeat.Shell;
 /// <item><c>--diagnostico [carpeta]</c>: guarda el informe en el Escritorio (o en esa carpeta) y termina, sin abrir la ventana.</item>
 /// <item><c>--seguro</c>: abre sin fuentes ni salida de audio.</item>
 /// <item><c>--datos carpeta</c>: usa otra carpeta de datos. <c>--muestra</c>: con la biblioteca de ejemplo, en una base nueva.</item>
-/// <item><c>--recorrido carpeta</c>: pasa por todas las pantallas en claro y oscuro, guarda una captura de cada una y termina; con código
+/// <item><c>--recorrido carpeta</c>: pasa por todas las pantallas en claro, oscuro e inglés, guarda una captura de cada una y termina; con código
 /// distinto de 0 si algo falló.</item>
 /// <item>Para las pruebas: <c>--pantalla nombre</c> (las de <c>MainWindow.Screens</c>), <c>--tema claro|oscuro</c>, <c>--idioma es|en</c>,
 /// <c>--salida exclusivo|compartido|silencio</c>, <c>--desplazar</c> (mide la lista), <c>--informe archivo --segundos n</c> (guarda las

@@ -5,12 +5,13 @@ using Nimbeat.Data;
 using Nimbeat.Diagnostics;
 using Nimbeat.Sample;
 using Nimbeat.Shell;
+using Nimbeat.Texts;
 
 namespace Nimbeat.Ui;
 
 /// <summary>
 /// El recorrido automático (<c>--recorrido carpeta</c>): con la app abierta una sola vez, pasa por cada pantalla de
-/// <see cref="MainWindow.Screens"/> en claro y en oscuro y guarda una captura de cada una. Termina con código distinto de 0 si una pantalla
+/// <see cref="MainWindow.Screens"/> en claro, en oscuro y en inglés, y guarda una captura de cada una. Termina con código distinto de 0 si una pantalla
 /// falla o si se anota un error en el registro. Una pantalla nueva se agrega solo en esa lista.
 /// </summary>
 internal static partial class Tour
@@ -39,16 +40,18 @@ internal static partial class Tour
 
         if (Log.Errors > 0) { Note($"ERROR  al abrir: {Log.Errors} errores en el registro"); failed++; }
         await Step("la base y las credenciales", () => CheckAsync(app));
-        foreach (var dark in new[] { false, true })
+        foreach (var (pass, dark, language) in new[] { ("claro", false, "es"), ("oscuro", true, "es"), ("ingles", false, "en") })
         {
             window.UseTheme(dark);
-            foreach (var (name, show) in window.Screens)
-                await Step($"{(dark ? "oscuro" : "claro")}-{name}", async () =>
+            Tx.Use(language);                 // la ventana se vuelve a dibujar en el otro idioma, sin reiniciar
+            await Task.Delay(Settle);
+            foreach (var name in window.Screens.Select(s => s.Name))
+                await Step($"{pass}-{name}", async () =>
                 {
-                    await show();
+                    await window.Screens.First(s => s.Name == name).Show();
                     await Task.Delay(Settle);
                     var png = await Task.Run(() => Capture(handle));
-                    await File.WriteAllBytesAsync(Path.Combine(folder, $"{(dark ? "oscuro" : "claro")}-{name}.png"), png);
+                    await File.WriteAllBytesAsync(Path.Combine(folder, $"{pass}-{name}.png"), png);
                 });
         }
         Note(failed == 0 ? "Recorrido completo, sin errores" : $"{failed} pasos con errores");

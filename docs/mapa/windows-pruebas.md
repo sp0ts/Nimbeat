@@ -30,7 +30,7 @@
 |---|---|---|---|
 | Los pasos: núcleo, motor, sonido y app | `.github/workflows/windows.yml` | `nucleo:`, `motor:`, `sonido:`, `app:` | 25, 37, 69, 110 |
 | Claves de Tidal, desde los secretos | `.github/workflows/windows.yml` | `NIMBEAT_TIDAL_DEVICE_CLIENT_ID` | 134 |
-| Recorrer las pantallas, el informe sin ventana, el arranque seguro y el aviso de cierre | `windows/ci/recorrido.ps1` | `function Abrir` | 9 |
+| Recorrer las pantallas, el informe sin ventana, el arranque seguro y el aviso de cierre | `windows/ci/recorrido.ps1` | `function Abrir` | 11 |
 | Medir arranque, memoria y desplazamiento | `windows/ci/medir.ps1` | `$Report` | 2 |
 | Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | 4 |
 | Audio virtual | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |

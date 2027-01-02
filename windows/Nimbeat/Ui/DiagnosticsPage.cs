@@ -42,7 +42,7 @@ internal sealed partial class DiagnosticsPage : UserControl
             Children = { Controls.Small(S, Icons.Copies, Tx.diag_copy, () => _ = CopyAsync()), Controls.Small(S, Icons.Download, Tx.diag_save, () => _ = SaveAsync()) },
         }.At(column: 2));
 
-        var column = new StackPanel { MaxWidth = 940, Padding = new Thickness(20, 14, 20, 26), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var column = new StackPanel { Padding = new Thickness(20, 14, 20, 26) };
         column.Children.Add(head);
         column.Children.Add(Facts((Tx.cuts, cuts), (Tx.buffer, buffer), (Tx.diag_cpu, processor), (Tx.diag_mem, memory)));
         column.Children.Add(Label(Tx.diag_report));
@@ -55,7 +55,11 @@ internal sealed partial class DiagnosticsPage : UserControl
         events.Margin = new Thickness(0, 8, 0, 0);
         column.Children.Add(events);
 
-        Content = new Grid { Children = { new MeshBackground(player: false), new ScrollViewer { Content = column, Margin = new Thickness(0, 44, 0, 0) } } };
+        // Hasta 940 de ancho y pegado a la izquierda. Lo limita la columna: con MaxWidth en el contenido, el ScrollViewer lo corre y lo corta.
+        var wide = new Grid { Children = { column } };
+        wide.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 940 });
+        var scroll = new ScrollViewer { Content = wide, Margin = new Thickness(0, 44, 0, 0), HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = new Grid { Children = { new MeshBackground(player: false), scroll } };
         refresh.Tick += (_, _) => Refresh();
         Loaded += (_, _) => { Refresh(); ShowLog(); refresh.Start(); };
         Unloaded += (_, _) => refresh.Stop();
