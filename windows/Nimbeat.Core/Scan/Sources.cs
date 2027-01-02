@@ -27,7 +27,7 @@ public sealed record SourceListing(IReadOnlyList<SourceFile> Audio, IReadOnlyLis
     public IReadOnlyList<string> Removed { get; init; } = [];
     /// <summary>Desde dónde seguir la próxima vez, si la fuente sabe listar solo los cambios. Se guarda en <see cref="SourceEntity.Cursor"/> al terminar bien.</summary>
     public string? Cursor { get; init; }
-    /// <summary>Carpetas que no dejan leer (sin permiso). Si había algo conocido ahí, la lista no cuenta como completa.</summary>
+    /// <summary>Carpetas que no dejan leer (sin permiso, o un enlace a un disco que no está). Si había algo conocido ahí, la lista no cuenta como completa.</summary>
     public IReadOnlyList<string> Closed { get; init; } = [];
 }
 

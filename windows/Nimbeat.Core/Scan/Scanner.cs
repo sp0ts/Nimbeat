@@ -40,6 +40,9 @@ public sealed class Scanner(LibraryDatabase db, ArtStore art, Func<bool> merge)
         /// <summary>Álbumes, por carpeta y clave, que ya tienen portada o que otra canción ya está buscando.</summary>
         public required ConcurrentDictionary<(string Folder, string Album), bool> Covered { get; init; }
         public int Read;
+        private int complaints;
+        /// <summary>Un archivo que no se pudo leer bien, sin su nombre. Si son muchos, solo los primeros: el registro no puede ser eso.</summary>
+        public void Complain(SourceFile f, string what, Exception? e = null) { if (Interlocked.Increment(ref complaints) <= 20) Log.Warn(Area.Scan, $"Un archivo {f.Extension} de {f.Size >> 10} KB {what}", e); }
     }
 
     /// <param name="byHand">Lo pidió la persona: solo así una carpeta que quedó vacía vacía también la fuente.</param>
@@ -55,7 +58,7 @@ public sealed class Scanner(LibraryDatabase db, ArtStore art, Func<bool> merge)
         var present = new Dictionary<string, SourceFile>();
         foreach (var f in listing.Audio) present[f.Location] = f;
         if (listing.Complete && present.Count == 0 && known.Count > 0 && !byHand) throw new SourceTroubleException(SourceTrouble.Empty, "La carpeta está vacía y antes tenía música: no se quita nada");
-        var complete = listing.Complete && !known.Values.Any(k => listing.Closed.Any(c => k.Folder == c || k.Folder.StartsWith(c + "/", StringComparison.Ordinal)));
+        var complete = listing.Complete && !known.Values.Any(k => listing.Closed.Any(c => k.Folder == c || k.Location == c || k.Folder.StartsWith(c + "/", StringComparison.Ordinal)));
         if (!complete && listing.Complete) Log.Warn(Area.Scan, "Hay carpetas con música que ahora no dejan leer: no se quita nada");
 
         var moved = complete ? await MoveAsync(id, known, present, cancel).ConfigureAwait(false) : 0;
@@ -239,10 +242,10 @@ public sealed class Scanner(LibraryDatabase db, ArtStore art, Func<bool> merge)
                     if (r?.Picture is { } image && await art.SaveAsync(image).ConfigureAwait(false) is { } path) covers[claimed] = path;
                     else job.Covered.TryRemove((folder, claimed), out _);
                 }
-                if (r?.Damaged == true) Log.Warn(Area.Scan, $"Un archivo {f.Extension} está dañado o cortado: {f.Path}");
+                if (r?.Damaged == true) job.Complain(f, "está dañado o cortado: queda lo que se alcanzó a leer");
                 return new(f, r == null ? null : r.Tags with { Lyrics = "" }, false);
             }
-            catch (Exception e) when (e is not (OperationCanceledException or SourceTroubleException)) { Log.Warn(Area.Scan, $"No se pudo leer {f.Path}", e); return new(f, null, true); }
+            catch (Exception e) when (e is not (OperationCanceledException or SourceTroubleException)) { job.Complain(f, "no se pudo abrir: se vuelve a intentar la próxima vez", e); return new(f, null, true); }
             finally { job.Gate.Release(); Interlocked.Increment(ref job.Read); }
         }
 

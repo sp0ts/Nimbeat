@@ -41,17 +41,19 @@ public sealed class LocalFolder(string root, int concurrency = 2) : IFileSource
                 foreach (var info in new DirectoryInfo(at.Where).EnumerateFileSystemInfos("*", Plain))
                 {
                     var name = info.Name;
-                    if (name.StartsWith('.') || (info.Attributes & FileAttributes.Hidden) != 0) continue;
+                    // En Windows lo oculto lo dice el atributo, no el punto: «...And Justice for All» es un disco. «._x» son restos de macOS.
+                    if ((info.Attributes & FileAttributes.Hidden) != 0 || name.StartsWith("._", StringComparison.Ordinal)) continue;
                     var path = at.Path.Length == 0 ? name : $"{at.Path}/{name}";
                     var folder = (info.Attributes & FileAttributes.Directory) != 0;
-                    if (!folder && !AudioFiles.IsSong(name) && !AudioFiles.IsPicture(name)) continue;
+                    var link = (info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget != null;   // OneDrive marca lo suyo igual que un enlace, pero sin destino
+                    if (!folder && !link && !AudioFiles.IsSong(name) && !AudioFiles.IsPicture(name)) continue;
                     if (HasBrokenText(name)) { Log.Warn(Area.Scan, "Un archivo tiene un nombre que no es texto válido y se salta"); continue; }
                     var real = info;
-                    // OneDrive marca sus carpetas igual que un enlace, pero sin destino.
-                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget != null)
+                    if (link)
                     {
-                        real = info.ResolveLinkTarget(returnFinalTarget: true);
-                        if (real is not { Exists: true }) continue;
+                        // Roto, o a un disco que ahora no está: lo que hubiera del otro lado no se da por borrado.
+                        if (TargetOf(info) is not { } there) { closed.Add(path); continue; }
+                        real = there;
                         folder = real is DirectoryInfo;
                         if (folder)
                         {
@@ -61,6 +63,7 @@ public sealed class LocalFolder(string root, int concurrency = 2) : IFileSource
                         }
                     }
                     if (folder) { pending.Enqueue((path, real.FullName)); continue; }
+                    if (!AudioFiles.IsSong(name) && !AudioFiles.IsPicture(name)) continue;
                     var file = (FileInfo)real;
                     var made = new SourceFile(path, info.FullName, path, file.Length, RevOf(file.Length, file.LastWriteTimeUtc), IsAsleep(file.Attributes));
                     if (AudioFiles.IsPicture(name)) { images.Add(made); continue; }
@@ -80,6 +83,12 @@ public sealed class LocalFolder(string root, int concurrency = 2) : IFileSource
         CheckRoot();   // un disco que se va a mitad puede verse como una carpeta vacía
         found(audio.Count);
         return new(audio, images, complete) { Closed = closed };
+    }
+
+    private static FileSystemInfo? TargetOf(FileSystemInfo link)
+    {
+        try { return link.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } there ? there : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn(Area.Scan, "Un enlace no se pudo seguir", e); return null; }
     }
 
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(new DirectoryInfo(path).ResolveLinkTarget(true)?.FullName ?? path));

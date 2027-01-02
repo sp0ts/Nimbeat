@@ -30,7 +30,7 @@
 | Etiquetas: un archivo de verdad de cada formato (`Audio/`, hechos con ffmpeg), las de Android y miles de archivos dañados | `TagTests.cs` | `RealFilesOfEachFormat`, `AllTheId3s`, `DamagedFilesNeverBreakIt` | 17-32, 74-104, 193-210 |
 | → archivos armados byte por byte | `Bits.cs` | `Bits` | 8-60 |
 | Escanear: las de Android, listas incompletas, mover y renombrar, cancelar y retomar, portadas | `ScanTests.cs` | `AnIncompleteListNeverDeletes`, `MovedAndRenamedSongsKeepEverything`, `CancellingKeepsWhatWasReadAndResumes`, `CoversOfTheFolderAndOfTheFiles` | 173-213, 216-264, 267-283, 326-361 |
-| Carpetas de verdad: rutas largas, enlaces, vigilar, un disco que se va, y diez mil canciones con su tiempo y su memoria | `LocalLibraryTests.cs` | `ListingAFolder`, `ChangesAreNoticed`, `AFolderThatGoesAwayLosesNothing`, `TenThousandSongs` | 47-72, 184-210, 85-104, 229-250 |
+| Carpetas de verdad: rutas largas, enlaces, vigilar, un disco que se va, y diez mil canciones con su tiempo y su memoria | `LocalLibraryTests.cs` | `ListingAFolder`, `ChangesAreNoticed`, `AFolderThatGoesAwayLosesNothing`, `TenThousandSongs` | 47-76, 188-214, 89-108, 233-254 |
 | Biblioteca de muestra | `SampleTests.cs` | `SampleTests` | 7-30 |
 
 ## GitHub

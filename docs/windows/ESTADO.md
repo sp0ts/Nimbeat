@@ -30,11 +30,14 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 
 | Control o función | Falta | Lo resuelve |
 |---|---|---|
-| **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `AddSource`, `UpdateAll` y `DropZones.Source` | P5 y P8 |
-| | `ChooseCopy`, `Info` y `AlbumInfo` | P6 |
+| **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `ChooseCopy`, `Info` y `AlbumInfo` | P6 |
 | | `Import` · `Download` y `RemoveDownload` · `Setup` | P10 · P11 · P12 |
-| **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · fuentes, fuente · tu, las secciones de Ajustes que faltan | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
-| El archivo de una canción de este PC se arma con la raíz de su fuente y su `path` (`SongCopy.LocalPath`) | Que el escaneo guarde `path` relativo a `root`, con «/» | P5 |
+| **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · tu, las secciones de Ajustes que faltan | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
+| **Fuentes** solo ofrece la carpeta de este PC | El `Connect` de cada tipo en `SourceLook.Types`, su clase en `app.Sources.Kinds` y lo propio de su página en `SourcePage.Options`: acceso, dirección, Probar, huella, y lo de Tidal. [Cómo](../mapa/windows-biblioteca-datos.md#cómo-agregar-un-tipo-de-fuente) | P7, P8 y P9 |
+| La playlist que se importó no se empareja otra vez al llegar música nueva | `app.Sources.Settled` avisa cuando todo terminó de leerse. Android llama ahí a `rematch` | P10 |
+| Las fotos de artistas no se buscan al llegar música nueva | El mismo `Settled` | P11 |
+| Las copias descargadas de una fuente que se quita | `OfflineRepo` ya pierde su fila; falta borrar el archivo | P11 |
+| La imagen elegida para una playlist | No va en `AppPaths.Art`: ahí se borra lo que no es portada de un álbum | P10 |
 | «Elegir la copia» en la cola y en los menús | `CopyChooser.AllAsync` da las copias en orden y `MusicPlayer.UseCopy` usa una. `CopyDialogs` ya tiene la cabecera y las filas | P6 |
 | La regla de copias de una playlist no se puede cambiar (ya se respeta al reproducirla, igual que las fijadas) | `CopyDialogs.Rules` es el mismo cuadro de la cola; se guarda con `Playlists.SetCopyRule` | P10 |
 | Las fuentes de la nube, los servidores y Tidal no suenan: dicen que todavía no se puede | Poner su `ICopyOpener` en `hub.Player.Loader.Openers` ([cómo](../mapa/windows-reproductor.md#cómo-agregar-una-fuente-que-suena)). «Preferir Tidal»: `TidalFirst`, en `Playback` | P7, P8 y P9 |
@@ -50,10 +53,9 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 | «Mostrar Nimbeat al conectar un DAC USB» no está en Sonido y salidas | `OutputsPage`, con `AppSettings.OpenOnDac` | P13 |
 | Los equipos de la red no están entre las salidas, ni sus niveles en «¿Qué significan los niveles?» | `OutputsPage`, `OutputPage`, `SoundPanel` y `PathList.Meanings` | P13 |
 | Mientras llega una canción de la nube no se ve cuánto falta, ni se dice que suena otra copia | `NowSummary`: `buffering` y el aviso `np_other_copy` de la maqueta | P7 |
-| Un archivo suelto se avisa en el resumen, sin el botón «Agregar su carpeta» | `NowSummary` | P5 |
 | Los ajustes de la ventana y de las listas, Tema, Idioma, color de la portada y de reposo ya funcionan; los demás solo se guardan | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
-| `--seguro` apaga el motor y la salida; todavía no hay fuentes que apagar | Mirar `Services.Safe` antes de conectar o leer una fuente | P5, P7, P8 y P9 |
-| `Sessions.Doing` («Hacía: …» en el informe de un cierre) dice si sonaba | Llamarlo también al escanear y al descargar | P5 y P11 |
+| `--seguro` no lee ni vigila ninguna fuente, pero todavía no impide que una se conecte por su cuenta | Mirar `Services.Safe` antes de conectar | P7, P8 y P9 |
+| `Sessions.Doing` («Hacía: …» en el informe de un cierre) dice si sonaba y si leía una fuente | Llamarlo también al descargar, con su propio nombre de parte | P11 |
 | Las claves de Tidal llegan a `BuildInfo.Tidal…`, y nadie las usa | Pasarlas al núcleo; vacías, Tidal desactivado | P9 |
 | Las filas `offline` de la muestra apuntan a archivos que no existen | Que la limpieza de descargas no las borre con `--muestra`, o que se creen | P11 |
 | Al cerrar sesión o apagar Windows con la app abierta puede no alcanzar a borrarse la marca de sesión | Apagar ya se distingue por la hora de encendido. Falta atender `WM_ENDSESSION` para cerrar sesión y el apagado con inicio rápido | P13 |
@@ -79,6 +81,13 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 | Sin probar en un equipo real: lo que acepta un DAC, su volumen propio, los cambios de modo con música y las ventanas para elegir y guardar archivos | El recorrido usa equipos simulados y prueba importar y exportar sin esas ventanas | P4 |
 | Búfer sale como «–» cuando no suena nada | La maqueta muestra siempre 98 %: aquí es el dato real del motor | P1 |
 | Sin comprobar en un PC real: el aviso tras una caída nativa de un driver, y lo que se lee del informe de errores de Windows | En Wine y en las pruebas sí; en GitHub solo se prueba el cierre a la fuerza | P1 |
+
+| «Agregar una fuente» abre directo la elección de carpeta | La maqueta muestra antes los diez tipos; esa ventana ya está y aparece sola cuando haya dos o más | P5 |
+| La elección de carpeta tiene una flecha para entrar en cada una y «Elegir otra carpeta…», que abre la de Windows | La maqueta solo permite subir | P5 |
+| La página de una fuente dice «Dejar de leer» mientras se lee | La maqueta no tiene cómo cancelar | P5 |
+| Las canciones de un disco que no está siguen a la vista como si sonaran; al tocarlas, suena otra copia o se avisa | Android hace lo mismo con la memoria externa | P5 |
+| Los `.mka` entran con los datos de su ruta, sin duración | Android tampoco lee sus etiquetas | P5 |
+| Sin probar en un equipo real: un disco USB que se expulsa, OneDrive sin descargar, un disco que gira y una unidad de red | En GitHub solo hay un disco interno. Las reglas están probadas con una fuente de mentira | P5 |
 
 ## Pendiente del usuario
 

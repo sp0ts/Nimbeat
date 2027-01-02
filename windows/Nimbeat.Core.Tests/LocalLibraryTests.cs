@@ -49,7 +49,9 @@ public sealed class LocalLibraryTests(ITestOutputHelper output) : IAsyncLifetime
         Put("Japón/東京事変/教育/01 林檎の唄.flac"); Put("Ñandú/Ünïcode 🎵/ａ.FLAC"); Put("suelta.flac");
         var deep = string.Join('/', Enumerable.Repeat("carpeta con un nombre bastante largo para una ruta", 8)) + "/final.flac";   // más de 400 letras
         Put(deep);
-        Put(".oculta/x.flac"); Put("._basura.flac"); File.WriteAllText(Path.Combine(Music, "notas.txt"), "x"); File.WriteAllBytes(Path.Combine(Music, "cover.jpg"), Image);
+        Put(".oculta/x.flac"); File.SetAttributes(Path.Combine(Music, ".oculta"), FileAttributes.Hidden); Put("._basura.flac");
+        if (OperatingSystem.IsWindows()) Put("...And Justice for All/One.flac");   // en Linux, un punto delante es oculto
+        File.WriteAllText(Path.Combine(Music, "notas.txt"), "x"); File.WriteAllBytes(Path.Combine(Music, "cover.jpg"), Image);
         var outside = Directory.CreateDirectory(dir["fuera"]).FullName;
         File.WriteAllBytes(Path.Combine(outside, "enlazada.flac"), Flac(["TITLE=E"]));
         Directory.CreateSymbolicLink(Path.Combine(Music, "enlace"), outside);
@@ -61,8 +63,10 @@ public sealed class LocalLibraryTests(ITestOutputHelper output) : IAsyncLifetime
         var l = await List(Music);
         Assert.True(l.Complete);
         var linked = l.Audio.Single(f => f.Name == "enlazada.flac");
-        Assert.Equal(new[] { "Japón/東京事変/教育/01 林檎の唄.flac", "Ñandú/Ünïcode 🎵/ａ.FLAC", "suelta.flac", deep, linked.Path }.Order(), l.Audio.Select(f => f.Path).Order());
+        if (OperatingSystem.IsWindows()) Assert.Contains(l.Audio, f => f.Path == "...And Justice for All/One.flac");
+        Assert.Equal(new[] { "Japón/東京事変/教育/01 林檎の唄.flac", "Ñandú/Ünïcode 🎵/ａ.FLAC", "suelta.flac", deep, linked.Path }.Order(), l.Audio.Select(f => f.Path).Where(p => !p.StartsWith("...", StringComparison.Ordinal)).Order());
         Assert.Contains(linked.Path, new[] { "enlace/enlazada.flac", "otra vez/enlazada.flac" });
+        Assert.Equal(["rota"], l.Closed);   // por si el disco del otro lado vuelve
         Assert.Equal(["cover.jpg"], l.Images.Select(f => f.Path));
         Assert.All(l.Audio, f => Assert.True(File.Exists(f.Uri) && f.Size > 0));
         Assert.Equal(SourceTrouble.Away, (await Assert.ThrowsAsync<SourceTroubleException>(() => List(dir["no existe"]))).Trouble);

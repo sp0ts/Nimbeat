@@ -26,15 +26,15 @@ Rutas base: `windows/Nimbeat.Core/Library/`, `Scan/` y `Tags/`. No usan WinUI: s
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| El escaneo, paso a paso | `Scan/Scanner.cs` | `Scanner.ScanAsync` | 46-89 |
-| Archivos que cambiaron de lugar o de nombre | `Scan/Scanner.cs` | `MoveAsync` | 98-128 |
-| Leer varios a la vez, y guardar de a ratos | `Scan/Scanner.cs` | `ReadAllAsync`, `ReadUnitAsync`, `Save` | 152-212, 215-258, 288-309 |
-| Por carpetas: aparecer antes de leer | `Scan/Scanner.cs` | `PlaceByFolderAsync` | 135-147 |
-| Qué imagen es la portada; las que llegan después; cambiar la preferida | `Scan/Scanner.cs` | `BestCover`, `CoverIn`, `LateCoversAsync`, `RefreshCoversAsync` | 278-284, 267-273, 324-331, 336-363 |
+| El escaneo, paso a paso | `Scan/Scanner.cs` | `Scanner.ScanAsync` | 49-92 |
+| Archivos que cambiaron de lugar o de nombre | `Scan/Scanner.cs` | `MoveAsync` | 101-131 |
+| Leer varios a la vez, y guardar de a ratos | `Scan/Scanner.cs` | `ReadAllAsync`, `ReadUnitAsync`, `Save` | 155-215, 218-261, 291-312 |
+| Por carpetas: aparecer antes de leer | `Scan/Scanner.cs` | `PlaceByFolderAsync` | 138-150 |
+| Qué imagen es la portada; las que llegan después; cambiar la preferida | `Scan/Scanner.cs` | `BestCover`, `CoverIn`, `LateCoversAsync`, `RefreshCoversAsync` | 281-287, 270-276, 327-334, 339-366 |
 | Lo que toda fuente debe saber hacer | `Scan/Sources.cs` | `ISource`, `IFileSource`, `SourceListing`, `SourceFile` | 112-118, 121-141, 24-32, 13-18 |
 | El avance y los problemas de una fuente | `Scan/Sources.cs` | `ScanState`, `SourceTrouble`, `SourceProblem`, `SourceTroubleException` | 89-101, 47-57, 66-82, 60-63 |
 | Qué archivos son música, también para abrir sueltos | `Scan/Sources.cs` | `AudioFiles` | 34-44 |
-| Carpetas del PC: enlaces, ocultos, OneDrive, sin permiso | `Scan/LocalFolder.cs` | `LocalFolder`, `LocalFolder.IsAsleep`, `LocalFolder.Contains` | 8-132, 17, 87-92 |
+| Carpetas del PC: enlaces, ocultos, OneDrive, sin permiso | `Scan/LocalFolder.cs` | `LocalFolder`, `LocalFolder.IsAsleep`, `LocalFolder.Contains` | 8-141, 17, 96-101 |
 | Enterarse de los cambios, y de un disco que se va y vuelve | `Scan/FolderWatch.cs` | `FolderWatch` | 11-134 |
 | Si el disco es rápido o se puede desconectar | `Shell/Disks.cs` | `Disks.Of` | 14-37 |
 | Guardar las portadas, y borrar las que nadie usa | `Scan/ArtStore.cs` | `ArtStore`, `ArtStore.Prune` | 11-49, 39-48 |
