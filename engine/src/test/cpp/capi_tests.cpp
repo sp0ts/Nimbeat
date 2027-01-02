@@ -100,6 +100,109 @@ static void testUnicodeAndRename(const std::string& dir) {
     CHECK(DeleteFileW(to.c_str()));   // el motor soltó el archivo
 }
 
+// Lo que se negocia con el DAC: frecuencia y bits juntos (D-292, D-341).
+static void testNegotiation(const std::string& dir) {
+    nb_engine* e = nb_create();
+    const std::string hires = dir + "/tono.flac", cd = dir + "/otro.flac";
+    const Bytes want = wavData(dir + "/tono.wav");
+    // Con los bits de la canción, y en un formato más ancho: las muestras llegan intactas desde la primera, también si arranca callada (D-288).
+    for (const char* formats : {"96000/16 96000/24 96000/32", "44100/16 96000/32"}) {
+        nb_pause(e, 1);
+        take(nb_open_path(e, hires.c_str(), 1));
+        const std::string s = take(nb_prepare_dac(e, formats, 0, 0, 0));
+        CHECK(number(s, "sampleRate") == 96000 && number(s, "validBits") == 24 && has(s, "\"processing\":[]"));
+        uint8_t quiet[600];
+        nb_read(e, quiet, sizeof quiet);
+        nb_volume(e, 1);
+        nb_pause(e, 0);
+        CHECK(drain(e) == want);
+    }
+    // Un DAC de 16 bits a esa frecuencia: no suena sin permiso, y se dice por qué con datos.
+    take(nb_open_path(e, hires.c_str(), 1));
+    const std::string no = take(nb_prepare_dac(e, "44100/24 96000/16", 0, 0, 0));
+    printf("  Sin los bits de la canción: %s\n", no.c_str());
+    CHECK(has(no, "\"error\"") && has(no, "\"reason\":\"bits\"") && number(no, "rate") == 96000 && number(no, "needBits") == 24 && number(no, "hereBits") == 16);
+    CHECK(has(no, "{\"bits\":24,\"maxRate\":44100}") && has(no, "{\"bits\":16,\"maxRate\":96000}"));
+    // Con permiso, se redondea y la ruta lo cuenta.
+    take(nb_open_path(e, hires.c_str(), 1));
+    const std::string less = take(nb_prepare_dac(e, "44100/24 96000/16", 0, 1, 0));
+    CHECK(number(less, "sentBits") == 16 && has(less, "\"processing\":[\"bits\"]"));
+    const Bytes rounded = drain(e);
+    size_t low = 0;
+    for (size_t i = 0; i < rounded.size(); i += 3) low += rounded[i] != 0;
+    CHECK(rounded.size() == want.size() && low == 0);
+    // Una de 16 bits va en 16; si Nimbeat va a calcular, en 24, y sin tocarla sale igual.
+    take(nb_open_path(e, cd.c_str(), 1));
+    CHECK(number(take(nb_prepare_dac(e, "44100/16 44100/24", 0, 0, 0)), "cableBits") == 16);
+    const Bytes as16 = drain(e);
+    take(nb_open_path(e, cd.c_str(), 1));
+    CHECK(number(take(nb_prepare_dac(e, "44100/16 44100/24", 0, 0, 1)), "cableBits") == 24);
+    CHECK(!as16.empty() && drain(e) == as16);
+    // El DSD va por DoP solo si caben 24 bits a su frecuencia.
+    take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
+    CHECK(has(take(nb_prepare_dac(e, "176400/24", 0, 0, 0)), "\"carrier\":\"dop\""));
+    take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
+    CHECK(has(take(nb_prepare_dac(e, "96000/24 176400/16", 0, 0, 0)), "\"conversion\":\"dsd\""));
+    nb_destroy(e);
+}
+
+// Lo que cambia la señal, y que la ruta lo diga (D-291): volumen, silencio, ecualizador y ReplayGain.
+static void testProcessing(const std::string& dir) {
+    nb_engine* e = nb_create();
+    const std::string song = dir + "/tono.flac";
+    const Bytes want = wavData(dir + "/tono.wav");
+    const double flat[] = {0, 0, 0, 0, 0}, bass[] = {1, -6, 0, 0, 1, 0, 100, 6, 1};
+    auto play = [&] { take(nb_open_path(e, song.c_str(), 1)); take(nb_prepare_dac(e, "96000/24", 0, 0, 1)); return take(nb_stats(e)); };
+    nb_dsp(e, bass, 9);
+    CHECK(has(play(), "\"processing\":[\"equalizer\"]"));
+    CHECK(drain(e) != want);
+    nb_dsp(e, flat, 5);
+    nb_replay_gain(e, 1, -3, 1);
+    CHECK(has(play(), "\"processing\":[\"replayGain\"]") && std::abs(number(take(nb_stats(e)), "gainDb") + 3) < 1e-6);
+    nb_replay_gain(e, 1, 0, 1);   // encendido, pero a esta canción no le cambia nada
+    CHECK(has(play(), "\"processing\":[]"));
+    CHECK(drain(e) == want);
+    nb_mute(e, 1);
+    CHECK(has(play(), "\"processing\":[\"mute\"]"));
+    const Bytes silence = drain(e);
+    CHECK(silence == Bytes(silence.size(), 0) && silence.size() == want.size());
+    nb_mute(e, 0);
+    nb_volume(e, 0);
+    play();
+    const Bytes zero = drain(e);
+    CHECK(zero == Bytes(zero.size(), 0) && zero.size() == want.size());
+    nb_destroy(e);
+}
+
+// Cambiar la siguiente mientras suena, y pasar a otra canción sin cerrar la salida.
+static void testQueue(const std::string& dir) {
+    nb_engine* e = nb_create();
+    take(nb_open_path(e, (dir + "/tono.flac").c_str(), 1));
+    take(nb_start(e, "", 2, 0, 0, 0));
+    take(nb_next_path(e, (dir + "/otro.flac").c_str(), 2, 1));
+    CHECK(nb_next_clear(e, 1) == 1);
+    CHECK(has(take(nb_next_path(e, (dir + "/otro.flac").c_str(), 3, 99)), "\"error\":\"taken\""));
+    CHECK(has(take(nb_jump_path(e, (dir + "/otro.flac").c_str(), 4)), "\"restart\":true"));
+    CHECK(has(take(nb_jump_path(e, (dir + "/no existe.flac").c_str(), 4)), "\"error\""));
+    CHECK(has(take(nb_jump_path(e, (dir + "/tono.flac").c_str(), 5)), "\"gapless\":true"));
+    nap(200);
+    CHECK(number(take(nb_stats(e)), "trackId") == 5);
+    nb_destroy(e);
+}
+
+// Lo que se sabe de cada dispositivo, su volumen y los avisos. Cuántos hay depende del PC.
+static void testDevices() {
+    static std::atomic<int> events{0};
+    CHECK(nb_watch_devices([](void*, int32_t, const char*) { events++; }, nullptr) == 1);
+    const std::string all = take(nb_devices());
+    printf("  %s\n", all.c_str());
+    CHECK(has(all, "\"devices\":[") && !has(all, "\"error\""));
+    printf("  Volumen: %s\n  En exclusivo: %s\n", take(nb_device_volume("")).c_str(), take(nb_caps("", 0)).c_str());
+    CHECK(nb_watch_devices(nullptr, nullptr) == 1);
+    const std::string none = take(nb_caps("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}", 0));
+    CHECK(has(none, "\"error\""));
+}
+
 static void testSlowSource(const std::string& dir) {
     SlowSong song;
     song.data = fileBytes(dir + "/tono.flac");
@@ -128,7 +231,7 @@ static void testGapless(const std::string& dir) {
     nb_engine* e = nb_create();
     take(nb_open_path(e, (dir + "/tono.flac").c_str(), 1));
     take(nb_prepare(e, 0, 0));
-    CHECK(has(take(nb_next_path(e, (dir + "/tono.flac").c_str(), 2)), "\"gapless\":true"));
+    CHECK(has(take(nb_next_path(e, (dir + "/tono.flac").c_str(), 2, -1)), "\"gapless\":true"));
     Bytes want = wavData(dir + "/tono.wav");
     const Bytes once = want;
     want.insert(want.end(), once.begin(), once.end());
@@ -136,7 +239,7 @@ static void testGapless(const std::string& dir) {
     // Otro formato: el motor termina en el límite y la app sigue con nb_advance.
     take(nb_open_path(e, (dir + "/tono.flac").c_str(), 1));
     take(nb_prepare(e, 0, 0));
-    CHECK(has(take(nb_next_path(e, (dir + "/otro.flac").c_str(), 2)), "\"gapless\":false"));
+    CHECK(has(take(nb_next_path(e, (dir + "/otro.flac").c_str(), 2, -1)), "\"gapless\":false"));
     CHECK(drain(e) == once);
     CHECK(number(take(nb_advance(e)), "sampleRate") == 44100);
     CHECK(number(take(nb_prepare(e, 0, 0)), "sampleRate") == 44100);
@@ -161,7 +264,7 @@ static void testDop(const std::string& dir, bool device) {
     CHECK(has(take(nb_prepare(e, 0, 1)), "\"dsdToPcm\":true"));
     if (device) {
         take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
-        const std::string s = take(nb_start(e, "", 0, 0));
+        const std::string s = take(nb_start(e, "", 0, 0, 0, 0));
         printf("  DSD64 en exclusivo: %s\n", s.c_str());
         CHECK(has(s, "\"running\":true"));
         // Un dispositivo que no llega a 176,4 kHz (el virtual de GitHub) no puede llevar DoP: ahí va convertido a PCM.
@@ -170,7 +273,7 @@ static void testDop(const std::string& dir, bool device) {
         nap(500);
         CHECK(number(take(nb_stats(e)), "underruns") == 0);
         take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
-        CHECK(has(take(nb_start(e, "", 1, 0)), "\"dsdToPcm\":true"));   // el mezclador no puede llevar DoP
+        CHECK(has(take(nb_start(e, "", 1, 0, 0, 0)), "\"dsdToPcm\":true"));   // el mezclador no puede llevar DoP
     }
     nb_destroy(e);
 }
@@ -190,7 +293,7 @@ static void testOutput(const std::string& dir, int mode, const char* name) {
     nb_engine* e = nb_create();
     take(nb_open_path(e, (dir + "/tono.flac").c_str(), 7));
     nb_volume(e, 0.05);
-    const std::string started = take(nb_start(e, "", mode, 0));
+    const std::string started = take(nb_start(e, "", mode, 0, 0, 0));
     printf("  %s: %s\n", name, started.c_str());
     if (has(started, "\"error\"")) { CHECK(!"no empezó a sonar"); nb_destroy(e); return; }
     nap(700);
@@ -218,7 +321,7 @@ static void testSwitches(const std::string& dir, int times) {
         nb_engine* e = nb_create();
         for (int mode = 0; mode < 2; ++mode) {
             take(nb_open_path(e, (dir + "/silencio.dsf").c_str(), 1));
-            const std::string s = take(nb_start(e, "", mode, 0));
+            const std::string s = take(nb_start(e, "", mode, 0, 0, 0));
             if (!has(s, "\"running\":true")) printf("  Cambio %d, modo %d: %s\n", i, mode, s.c_str());
             CHECK(has(s, "\"running\":true"));
             nap(i % 7 * 5);
@@ -335,12 +438,15 @@ int main(int argc, char** argv) {
     testLossless(dir);
     testUnicodeAndRename(dir);
     testSlowSource(dir);
+    testNegotiation(dir);
+    testProcessing(dir);
+    testQueue(dir);
     testGapless(dir);
     testTags(dir);
     testDop(dir, false);
     testOutput(dir, 2, "Sin sonido");
     testCrashFile(dir);
-    printf("  %s\n", take(nb_devices()).c_str());
+    testDevices();
     for (int i = 2; i < argc; ++i) {
         if (!strncmp(argv[i], "--cambios=", 10)) testSwitches(dir, atoi(argv[i] + 10));
         if (!strcmp(argv[i], "--compartido")) testOutput(dir, 1, "Compartido");

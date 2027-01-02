@@ -11,7 +11,7 @@ App final en modo directo (D-351), un subagente nuevo por paso y de a uno. **Par
 | P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | Cerrado | `62b454c`. Página `#streaming` con sus estados, buscador por partes y detalles en D-353. Prueba de la maqueta completa, sin problemas |
 | P1 | Base: núcleo, app, base de datos, ajustes, credenciales, idiomas, diagnóstico, mapa y GitHub | W2 | Cerrado | `d330d28`. Nimbeat.exe con su núcleo, base, ajustes, credenciales, dos idiomas, diagnóstico completo, biblioteca de muestra, recorrido automático e instalador. Las pantallas siguen siendo las de la prueba técnica, más Diagnóstico. Decisiones D-354 y D-355. Qué usar: [mapa de Windows](../mapa/windows.md) |
 | P2 | Marco, navegación y piezas comunes | W8 | Cerrado | `386242f` a `8a90916` y el de cierre. Marco, navegación, piezas, acciones, atajos y las pantallas Canciones, Álbumes, Álbum, Playlist, Me gusta, Diagnóstico y Reproduciendo; el recorrido de GitHub pasa sin errores en tres tamaños, dos temas y dos idiomas. Decisión D-356 |
-| P3 | Motor al día y reproductor | W3 | Por empezar | |
+| P3 | Motor al día y reproductor | W3 | En curso | Leyendo el código de Android; nada entregado todavía |
 | P4 | Reproduciendo, cola, ruta, salidas, ecualizador y perfiles | W9 | Por empezar | |
 | P5 | Biblioteca del PC por dentro: etiquetas, escaneo, copias | W4 | Por empezar | |
 | P6 | Inicio, Biblioteca, álbum, artista, carpetas, Buscar, historial, menús y selección | W8 | Por empezar | |

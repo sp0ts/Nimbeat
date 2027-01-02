@@ -32,20 +32,20 @@ internal sealed unsafe class AudioEngine : IDisposable
         return SongFormat.From(Take(Native.nb_open_source(handle, in s, track)));
     }
 
-    public SongFormat Next(string path, int track) => SongFormat.From(Take(Native.nb_next_path(handle, path, track)));
+    public SongFormat Next(string path, int track) => SongFormat.From(Take(Native.nb_next_path(handle, path, track, -1)));
 
     public SongFormat Next(SongSource source, int track)
     {
         var s = Wrap(source);
-        return SongFormat.From(Take(Native.nb_next_source(handle, in s, track)));
+        return SongFormat.From(Take(Native.nb_next_source(handle, in s, track, -1)));
     }
 
-    public void ClearNext() => Native.nb_next_clear(handle);
+    public void ClearNext() => Native.nb_next_clear(handle, -1);
     public void Advance() => Take(Native.nb_advance(handle));
     /// <summary>Empieza a sonar. Devuelve cómo quedó abierta la salida y las frecuencias que acepta el dispositivo en ese modo.</summary>
     public (OutputStats Output, int[] Rates) Start(string deviceId, OutputMode mode, bool dsdToPcm)
     {
-        var j = Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0));
+        var j = Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0, 0, 1));
         return (OutputStats.From(j.GetProperty("output")), [.. j.GetProperty("rates").EnumerateArray().Select(r => r.GetInt32())]);
     }
     public void Stop() => Native.nb_stop(handle);
