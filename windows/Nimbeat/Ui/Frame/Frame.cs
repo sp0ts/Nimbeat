@@ -29,7 +29,7 @@ internal sealed partial class FrameView : UserControl
     private readonly StatusBar status;
     private readonly NowPanel now;
     private Control? before;          // dónde estaba el foco al abrir el panel encima de la página
-    private bool? panelFloats;        // se abrió encima en una ventana angosta; se olvida al ir a otro lugar
+    private bool panelFloats;         // se abrió encima en una ventana angosta; se olvida al ir a otro lugar
 
     public FrameView(Hub hub)
     {
@@ -81,7 +81,7 @@ internal sealed partial class FrameView : UserControl
     private bool Wide => ActualWidth >= WideFrom;
     /// <summary>El menú lateral solo con íconos.</summary>
     public bool Slim => hub.Settings.SideMenu.Value is { Length: > 0 } chosen ? chosen == "slim" : !Wide;
-    public bool PanelOpen => hub.Player.Current != null && (panelFloats ?? (hub.Settings.NowPanel.Value is { Length: > 0 } chosen && Wide ? chosen == "open" : ActualWidth >= (InSettings ? BigFrom : WideFrom)));
+    public bool PanelOpen => hub.Player.Current != null && (!Wide ? panelFloats : hub.Settings.NowPanel.Value is { Length: > 0 } chosen ? chosen == "open" : ActualWidth >= (InSettings ? BigFrom : WideFrom));
     /// <summary>Ajustes tiene su propia lista al lado: ahí el panel pide más ancho.</summary>
     private bool InSettings => hub.Places.Here.Page is "tu" or "diagnostico" or "licencias" or "salidas" or "salida" or "ecualizador" || hub.Places.Here.Page.StartsWith("ajustes", StringComparison.Ordinal);
     private bool PanelOnTop => PanelOpen && !Wide;
@@ -89,7 +89,7 @@ internal sealed partial class FrameView : UserControl
     public void ToggleSlim() => hub.Settings.SideMenu.Value = Slim ? "wide" : "slim";
     public void TogglePanel()
     {
-        if (Wide) { panelFloats = null; hub.Settings.NowPanel.Value = PanelOpen ? "closed" : "open"; } else { panelFloats = !PanelOpen; Arrange(); }
+        if (Wide) { hub.Settings.NowPanel.Value = PanelOpen ? "closed" : "open"; } else { panelFloats = !PanelOpen; Arrange(); }
     }
     /// <summary>Abre el panel en una de sus pestañas: «cola», «letra» o «ruta».</summary>
     public void ShowPanel(string tab)
@@ -101,6 +101,7 @@ internal sealed partial class FrameView : UserControl
     private void Arrange()
     {
         if (ActualWidth <= 0) return;
+        if (Wide) panelFloats = false;
         var open = PanelOpen;
         var wide = ActualWidth >= BigFrom ? 340.0 : 300;
         side.Width = new(Slim ? 52 : 216);
@@ -130,7 +131,7 @@ internal sealed partial class FrameView : UserControl
     private void OnPlace(bool moved)
     {
         var here = hub.Places.Here;
-        if (panelFloats == true && moved && shown != null) { panelFloats = null; Arrange(); }
+        if (moved && shown != null) panelFloats = false;
         if (!ReferenceEquals(here, shown) || Page == null)
         {
             var inside = shown?.Page == here.Page && here.Page is "streaming" or "carpetas" or "buscar";   // otra pestaña u otra carpeta: la misma pantalla, sin volver a entrar
@@ -143,7 +144,8 @@ internal sealed partial class FrameView : UserControl
 
     private void Open(Navigation.Place here, bool enters)
     {
-        var held = Focused() is { } f && Rows.Inside<Page>(f, this);
+        // Si la persona está en el menú lateral o en una barra, el teclado se queda ahí; si no (venía de la pantalla, del buscador o de la ventana recién dibujada), sigue en la pantalla.
+        var held = Focused() is not { } f || f.FocusState == FocusState.Programmatic || !(Rows.Inside<SideMenu>(f, this) || Rows.Inside<PlayerBar>(f, this) || Rows.Inside<StatusBar>(f, this) || Rows.Inside<NowPanel>(f, this) || Rows.Inside<TitleBar>(f, this) && !Rows.Inside<Finder>(f, this));
         if (Page != null) Page.CountChanged -= status.Draw;
         hub.Picked = null;
         Page = Pages.Create(hub, here);
@@ -153,7 +155,7 @@ internal sealed partial class FrameView : UserControl
         if (enters) Motion.Enter(Page);
         var page = Page;
         _ = WaitAsync();
-        async Task WaitAsync() { await page.Ready; if (Page == page && held && (Focused() is not { } now || now.XamlRoot == null || !Rows.Inside<FrameView>(now, root))) page.TakeFocus(); }
+        async Task WaitAsync() { await page.Ready; if (Page == page && held && (Focused() is not { } now || !Rows.Inside<Page>(now, this))) page.TakeFocus(); }
         status.Draw();
     }
 

@@ -27,7 +27,6 @@ internal sealed partial class Finder : UserControl
     private readonly Popup popup = new() { ShouldConstrainToRootBounds = true };
     private readonly DispatcherTimer wait = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private int asked;
-    private bool quiet;
 
     public Finder(Hub hub)
     {
@@ -39,26 +38,27 @@ internal sealed partial class Finder : UserControl
         var hint = Controls.Text("Ctrl F", 11, 600, B.Muted, line: 16);
         keys = new Border { Child = hint, CornerRadius = new(3), BorderBrush = B.Line, BorderThickness = new(1), Padding = new(6, 0, 6, 0), Margin = new(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
         var field = Rows.Field(B, input, Icons.Search, new Grid { Children = { clear, keys } }, 30, B.Glass, B.Line);
+        // Como los campos de Windows 11: la línea de abajo, más marcada.
+        var under = new Microsoft.UI.Xaml.Shapes.Rectangle { Height = 1, Fill = B.Field, Margin = new(3, 0, 3, 0), VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
         list.Padding = new(6);
         drop = new Border { Child = list, Background = Controls.Float, BorderBrush = S.Line, BorderThickness = new(1), CornerRadius = new(8) };
         Rove.Attach(list, Orientation.Vertical);
         popup.Child = drop;
-        Content = new Grid { Children = { field, popup } };
+        Content = new Grid { Children = { field, under, popup } };
         popup.VerticalOffset = 34;
 
-        input.TextChanged += (_, _) => { ShowKeys(); wait.Stop(); wait.Start(); };
+        input.TextChanged += (_, _) => { ShowKeys(); wait.Stop(); wait.Start(); if (!popup.IsOpen && input.FocusState != FocusState.Unfocused) DropDown(); };
         wait.Tick += (_, _) => { wait.Stop(); hub.Run(DrawAsync); };
-        input.GotFocus += (_, _) => { if (!quiet && input.FocusState is FocusState.Pointer or FocusState.Keyboard) DropDown(); };   // el que WinUI le da solo no lo despliega
+        // Se despliega al tocarlo, al escribir y con Ctrl + F. Con solo recibir el foco no: WinUI se lo da a veces por su cuenta.
+        field.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => DropDown()), handledEventsToo: true);
         input.PreviewKeyDown += OnKey;
         list.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == VirtualKey.Escape || e.Key == VirtualKey.Up && list.Children.OfType<Btn>().FirstOrDefault(b => b.IsTabStop || b.On) is { } first && first.FocusState != FocusState.Unfocused && first == list.Children.OfType<Btn>().First())
             {
                 e.Handled = true;
-                quiet = e.Key == VirtualKey.Escape;
                 input.Focus(FocusState.Programmatic);
-                if (quiet) popup.IsOpen = false;
-                quiet = false;
+                if (e.Key == VirtualKey.Escape) popup.IsOpen = false;
             }
         };
         LostFocus += (_, _) => hub.Later(() => { if (!Holds()) popup.IsOpen = false; });
@@ -100,7 +100,8 @@ internal sealed partial class Finder : UserControl
 
     private void OnKey(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Down && list.Children.OfType<Btn>().FirstOrDefault() is { } first) { e.Handled = true; first.IsTabStop = true; first.Focus(FocusState.Keyboard); }
+        if (e.Key == VirtualKey.Down && !popup.IsOpen) { e.Handled = true; DropDown(); }
+        else if (e.Key == VirtualKey.Down && list.Children.OfType<Btn>().FirstOrDefault() is { } first) { e.Handled = true; first.IsTabStop = true; first.Focus(FocusState.Keyboard); }
         else if (e.Key == VirtualKey.Enter && input.Text.Trim().Length > 0) { e.Handled = true; All(); }
         else if (e.Key == VirtualKey.Escape) { e.Handled = true; if (popup.IsOpen) popup.IsOpen = false; else hub.Window.Frame.Page?.TakeFocus(); }
     }

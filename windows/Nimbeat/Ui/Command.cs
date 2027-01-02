@@ -23,10 +23,11 @@ internal sealed record Shortcut(VirtualKey Key, VirtualKeyModifiers With = Virtu
         }
     }
 
-    public KeyboardAccelerator Accelerator(Action act)
+    /// <param name="act">Devuelve si la tecla se usó; si no, sigue su camino.</param>
+    public KeyboardAccelerator Accelerator(Func<bool> act)
     {
         var k = new KeyboardAccelerator { Key = Key, Modifiers = With };
-        k.Invoked += (_, e) => { e.Handled = true; act(); };
+        k.Invoked += (_, e) => e.Handled = act();
         return k;
     }
 }

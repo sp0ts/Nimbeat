@@ -11,13 +11,13 @@ Ruta base: `windows/Nimbeat/Ui/`.
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Lo que comparten el marco y las pantallas | `Ui/Hub.cs` | `Hub`, `Go`, `Run`, `Picked` | 32-98, 75-81, 87-92, 60-69 |
-| Tamaño, lugar recordado, mínimo y zonas de la barra de título que reciben clics | `Ui/MainWindow.cs` | `SetUpWindow`, `Place`, `Remember`, `SetRegions` | 96-107, 110-123, 126-131, 141-157 |
-| Tema, y los colores de la portada que suena | `Ui/MainWindow.cs` | `UseTheme`, `Recolor`, `ShowCoverOf` | 170-179, 182-189, 192-202 |
-| Lo que pasa al abrir, y medir el desplazamiento | `Ui/MainWindow.cs` | `StartAsync`, `MeasureAsync` | 255-271, 285-310 |
-| Cortes por ancho, panel encima, mostrar la pantalla y Reproduciendo, Esc | `Frame/Frame.cs` | `FrameView`, `Arrange`, `Open`, `ShowOver`, `Escape` | 15-233, 101-120, 144-158, 169-186, 193-199 |
-| Llevar canciones a una playlist con el mouse | `Frame/Frame.cs` | `Carry`, `EndCarry` | 207-214, 225-232 |
+| Tamaño, lugar recordado, mínimo y zonas de la barra de título que reciben clics | `Ui/MainWindow.cs` | `SetUpWindow`, `Place`, `Remember`, `SetRegions` | 96-107, 110-123, 126-131, 142-158 |
+| Tema, y los colores de la portada que suena | `Ui/MainWindow.cs` | `UseTheme`, `Recolor`, `ShowCoverOf` | 171-180, 183-190, 193-203 |
+| Lo que pasa al abrir, y medir el desplazamiento | `Ui/MainWindow.cs` | `StartAsync`, `MeasureAsync` | 259-275, 289-314 |
+| Cortes por ancho, panel encima, mostrar la pantalla y Reproduciendo, Esc | `Frame/Frame.cs` | `FrameView`, `Arrange`, `Open`, `ShowOver`, `Escape` | 15-235, 101-121, 145-160, 171-188, 195-201 |
+| Llevar canciones a una playlist con el mouse | `Frame/Frame.cs` | `Carry`, `EndCarry` | 209-216, 227-234 |
 | Barra de título: marca, menús, Volver y Adelante | `Frame/TitleBar.cs` | `TitleBar`, `OpenMenu`, `Fit` | 14-111, 82-105, 66-74 |
-| Buscador y lo que cae de él | `Frame/Finder.cs` | `Finder`, `DrawAsync` | 18-182, 115-167 |
+| Buscador y lo que cae de él | `Frame/Finder.cs` | `Finder`, `DrawAsync` | 18-183, 116-168 |
 | Menú lateral | `Frame/SideMenu.cs` | `SideMenu`, `Draw`, `PlaceOf`, `Target` | 18-212, 49-75, 167-177, 198-210 |
 | El filtro de Mi música que comparten sus pantallas | `Frame/SideMenu.cs` | `Filter`, `Filter.Choose` | 218-242, 235-241 |
 | Reproductor de abajo y el botón de la salida | `Frame/PlayerBar.cs` | `PlayerBar`, `Tick`, `SoundChip` | 13-172, 144-165, 175-213 |
@@ -47,11 +47,11 @@ Ruta base: `windows/Nimbeat/Ui/`.
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | **Todo lo que se puede hacer** | `Ui/Acts.cs` | `Acts` | 22-326 |
-| Una orden, su atajo y cómo se ve en un menú | `Ui/Command.cs` | `Command`, `Shortcut` | 39-52, 7-32 |
+| Una orden, su atajo y cómo se ve en un menú | `Ui/Command.cs` | `Command`, `Shortcut` | 40-53, 7-33 |
 | Menús Archivo, Reproducción, Ver y Ayuda | `Ui/Acts.cs` | `Entries)> Bar` | 300 |
 | Menú de una canción o de varias, y de un álbum | `Ui/Acts.cs` | `SongMenu`, `AlbumMenu`, `PlaylistChoices` | 244-264, 267-282, 234 |
 | Me gusta, agregar a una playlist y crearla | `Ui/Acts.cs` | `Like`, `AddTo`, `NewPlaylistAsync` | 151-156, 178-197, 212-227 |
-| Registrar los atajos | `Ui/MainWindow.cs` | `Press` | 209-213 |
+| Registrar los atajos | `Ui/MainWindow.cs` | `Press` | 210-217 |
 | Lo que se ve de la biblioteca, en memoria hasta que cambie | `Ui/LibraryData.cs` | `LibraryData`, `Songs`, `Albums`, `OnChanged` | 18-106, 69, 70, 92-98 |
 
 ### Cómo agregar una acción

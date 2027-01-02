@@ -134,7 +134,8 @@ internal sealed partial class MainWindow : Window
     public void Resize(int width, int height)
     {
         var scale = GetDpiForWindow(Handle) / 96.0;
-        AppWindow.ResizeClient(new((int)(width * scale), (int)(height * scale)));
+        if (!GetClientRect(Handle, out var inside)) return;
+        AppWindow.Resize(new((int)(width * scale) + AppWindow.Size.Width - inside.Right, (int)(height * scale) + AppWindow.Size.Height - inside.Bottom));   // ResizeClient suma la barra de título, que aquí es nuestra
     }
 
     /// <summary>Qué partes de la barra de título reciben clics; con el resto se mueve la ventana.</summary>
@@ -203,13 +204,16 @@ internal sealed partial class MainWindow : Window
 
     // ------------------------------------------------------------- teclado, mouse y lo que se suelta
 
-    private void Shortcut(VirtualKey key, Action act) => root.KeyboardAccelerators.Add(new Shortcut(key).Accelerator(act));
+    private void Shortcut(VirtualKey key, Action act) => root.KeyboardAccelerators.Add(new Shortcut(key).Accelerator(() => { act(); return true; }));
 
-    // Con un diálogo abierto no hay atajos; y al escribir, las flechas y Ctrl + A son del texto.
-    private void Press(Command c)
+    // Con un diálogo o un menú abierto no hay atajos; y al escribir, el espacio, las flechas y Ctrl + A son del texto.
+    private bool Press(Command c)
     {
-        if (Hub.Dialogs.Open || Menus.Open != null) return;
+        if (Hub.Dialogs.Open || Menus.Open != null) return false;
+        var typing = root.XamlRoot != null && FocusManager.GetFocusedElement(root.XamlRoot) is TextBox;
+        if (typing && (c.Keys!.With == VirtualKeyModifiers.None || c.Keys.Key is VirtualKey.A or VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)) return false;
         c.Do();
+        return true;
     }
 
     private void OnMouseButtons(object sender, PointerRoutedEventArgs e)
@@ -311,4 +315,8 @@ internal sealed partial class MainWindow : Window
 
     [System.Runtime.InteropServices.LibraryImport("user32")]
     private static partial uint GetDpiForWindow(nint window);
+    private struct Sides { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.LibraryImport("user32")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool GetClientRect(nint window, out Sides sides);
 }

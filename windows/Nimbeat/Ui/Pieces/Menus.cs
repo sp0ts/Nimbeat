@@ -79,7 +79,7 @@ internal static class Menus
     public static MenuFlyout ShowAt(FrameworkElement by, Point? at, IReadOnlyList<MenuEntry?> entries)
     {
         var menu = Build(entries);
-        menu.ShowAt(by, new FlyoutShowOptions { Position = at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight), Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft });
+        menu.ShowAt(by, at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight));
         return menu;
     }
 
@@ -155,22 +155,19 @@ internal static class Menus
         var g = new Grid
         {
             MinHeight = Metrics.H(32), Padding = new(10, 4, 10, 4), ColumnSpacing = 11,
-            ColumnDefinitions = { new() { Width = new(e.Icon == null && e.Art == null ? 0 : 1, e.Icon == null && e.Art == null ? GridUnitType.Pixel : GridUnitType.Auto) }, Controls.Star(), Controls.Auto(), Controls.Auto() },
         };
-        if (e.Icon == null && e.Art == null) { g.ColumnDefinitions.RemoveAt(0); }
-        var n = 0;
-        if (e.Icon != null) g.Children.Add(new Glyph(e.Icon, ink, 17).At(column: n++));
-        else if (e.Art is FrameworkElement art) { art.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(art.At(column: n++)); }
-        g.Children.Add(texts.At(column: n++));
+        void Put(FrameworkElement what, ColumnDefinition width) { g.ColumnDefinitions.Add(width); g.Children.Add(what.At(column: g.ColumnDefinitions.Count - 1)); }
+        if (e.Icon != null) Put(new Glyph(e.Icon, ink, 17), Controls.Auto());
+        else if (e.Art is FrameworkElement art) { art.VerticalAlignment = VerticalAlignment.Center; Put(art, Controls.Auto()); }
+        Put(texts, Controls.Star());
         if (e.Keys.Length > 0)
         {
             var keys = Controls.Text(e.Keys, 12, 500, S.Muted);
             (keys.VerticalAlignment, keys.Margin) = (VerticalAlignment.Center, new(14, 0, 0, 0));
-            g.Children.Add(keys.At(column: n));
+            Put(keys, Controls.Auto());
         }
-        n++;
-        if (e.Children != null) g.Children.Add(new Glyph(Icons.Chevron, S.Ink, 14).At(column: n));
-        else if (e.On == true) g.Children.Add(new Glyph(Icons.Check, S.Ink, 16).At(column: n));
+        if (e.Children != null) Put(new Glyph(Icons.Chevron, S.Ink, 14), Controls.Auto());
+        else if (e.On == true) Put(new Glyph(Icons.Check, S.Ink, 16), Controls.Auto());
         AutomationProperties.SetAccessibilityView(g, AccessibilityView.Raw);
         return g;
     }

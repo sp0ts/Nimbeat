@@ -49,7 +49,9 @@ internal static partial class Tour
             await hub.Window.Frame.Page!.Ready;
         }
         else if (name != "menu-todo") { hub.Places.Go(new(Pages.First)); await hub.Window.Frame.Page!.Ready; }
-        if (state != null) await state.Show(hub, hub.Window.Frame.Page!);
+        if (state == null) return;
+        await state.Show(hub, hub.Window.Frame.Page!);
+        if (name.StartsWith("menu-", StringComparison.Ordinal) && name != "menu-angosto") { await Task.Delay(200); if (Menus.Open == null) throw new InvalidOperationException("El menú no se abrió"); }
     }
 
     private static (PageEntry?, PageState?) Find(string name)

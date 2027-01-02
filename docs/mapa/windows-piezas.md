@@ -55,7 +55,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Menús, con submenús, teclas y opciones | `Pieces/Menus.cs` | `Menus`, `MenuEntry`, `ShowAt`, `Build` | 39-177, 14-33, 79-84, 86-99 |
+| Menús, con submenús, teclas y opciones | `Pieces/Menus.cs` | `Menus`, `MenuEntry`, `ShowAt`, `Build` | 39-174, 14-33, 79-84, 86-99 |
 | Paneles junto a un botón, y el del botón «i» | `Pieces/Floating.cs` | `Floating.Show`, `Floating.Info` | 25-42, 45-51 |
 | Lo que no cabe termina en una fila entera, con la flecha de «hay más» | `Pieces/Floating.cs` | `Fitted`, `Fit` | 58-132, 105-117 |
 | Diálogos, de a uno | `Pieces/Dialogs.cs` | `Dialogs.ShowAsync`, `DialogSpec` | 40-101, 13-26 |
