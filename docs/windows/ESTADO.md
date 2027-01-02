@@ -10,7 +10,7 @@ App final en modo directo (D-351), un subagente nuevo por paso y de a uno. **Par
 |---|---|---|---|---|
 | P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | Cerrado | `62b454c`. Página `#streaming` con sus estados, buscador por partes y detalles en D-353. Prueba de la maqueta completa, sin problemas |
 | P1 | Base: núcleo, app, base de datos, ajustes, credenciales, idiomas, diagnóstico, mapa y GitHub | W2 | Cerrado | `d330d28`. Nimbeat.exe con su núcleo, base, ajustes, credenciales, dos idiomas, diagnóstico completo, biblioteca de muestra, recorrido automático e instalador. Las pantallas siguen siendo las de la prueba técnica, más Diagnóstico. Decisiones D-354 y D-355. Qué usar: [mapa de Windows](../mapa/windows.md) |
-| P2 | Marco, navegación y piezas comunes | W8 | En curso | Núcleo: historial, selección, columnas, orden y filtros |
+| P2 | Marco, navegación y piezas comunes | W8 | En curso | Hecho y en revisión de capturas: marco, navegación, piezas, acciones, atajos y las pantallas Canciones, Álbumes, Álbum, Playlist, Me gusta, Diagnóstico y Reproduciendo. Decisión D-356 |
 | P3 | Motor al día y reproductor | W3 | Por empezar | |
 | P4 | Reproduciendo, cola, ruta, salidas, ecualizador y perfiles | W9 | Por empezar | |
 | P5 | Biblioteca del PC por dentro: etiquetas, escaneo, copias | W4 | Por empezar | |
@@ -30,11 +30,23 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 
 | Control o función | Falta | Lo resuelve |
 |---|---|---|
-| Diagnóstico se abre desde el menú «Más» y el panel de sonido | Ponerlo en Ajustes › Avanzado (con su ruta de navegación arriba) y en Ayuda. El botón Volver actual sobra entonces | P2 y P12 |
-| `Notice` (aviso que flota) | Es una pieza mínima: la definitiva es la de la maqueta, con «Deshacer» y su lugar (`placeSnack`) | P2 |
-| Los textos de Reproduciendo, el panel de sonido y la lista de prueba están escritos en español en el código | Son las pantallas de la prueba técnica, y se reemplazan enteras. Todo lo nuevo ya usa `Tx` | P2, P4 y P6 |
-| Reproduciendo muestra datos fijos con `--muestra` | Tiene que leerlos de la cola y la biblioteca | P3 y P4 |
-| Los ajustes ya se guardan, pero solo Tema e Idioma tienen efecto y control | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
+| **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `PlayNext`, `Enqueue`, `Shuffle`, `Repeat`, `OutputChoices` y `DropZones.Queue` | P3 y P4 |
+| | `AddSource`, `UpdateAll` y `DropZones.Source` | P5 y P8 |
+| | `ChooseCopy`, `Info` y `AlbumInfo` | P6 |
+| | `Import` · `Download` y `RemoveDownload` · `Setup` | P10 · P11 · P12 |
+| **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · fuentes, fuente · tu, ajustes-…, ecualizador, salidas | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
+| `Playback` lleva todo a `FilePlayer`: solo suena lo que tiene un archivo en este PC, y con `--muestra` hace como si sonara | El reproductor definitivo va dentro de `Playback`, sin cambiar lo que ven las pantallas. `FilePlayer` y su red lenta simulada (`SetSlowAsync`) se van | P3 |
+| El archivo de una canción de este PC se arma con la raíz de su fuente y su `path` (`InstanceRepo.LocalCopies`) | Que el escaneo guarde `path` relativo a `root`, con «/» | P5 |
+| La cola no se ordena, no se vacía ni separa «Agregadas por ti»; no está «Calidad: según ajustes» | `QueueList`, con el arrastre de `SongTable` como modelo | P3 y P4 |
+| El panel de sonido no tiene ecualizador, crossfeed, «Hacerlo bit-perfect» ni «Todos los ajustes»; el DSD se decide solo | `SoundPanel` y la página de cada salida | P4 |
+| La ruta siempre dice «Archivo de este PC», también con `--muestra` | La fuente y la copia que suena | P3 |
+| «Nada sonando» no muestra lo escuchado hace poco; sí las formas de empezar | El historial, a la derecha | P6 |
+| Un álbum no muestra de dónde suena, sus copias, «Más de…», Descargar ni la flecha de Reproducir (`Controls.Split` ya está) | `AlbumPage` | P6 |
+| El buscador no tiene los botones de dónde buscar ni separa Mi música de Streaming | `Finder.DrawAsync` | P6 |
+| Una playlist no muestra su barra de calidades, sus columnas de fuentes fijadas, las que faltan ni Editar | `PlaylistPage` | P10 |
+| El panel Sonando y Reproduciendo no tienen la pestaña Letra | Una línea en `NowPanel.Tabs` y otra en `NowViews.Tabs` | P10 |
+| Diagnóstico se abre desde Ayuda; su ruta de navegación aparece cuando exista `ajustes-avanzado` | Ponerlo en Ajustes › Avanzado | P12 |
+| Los ajustes de la ventana y de las listas, Tema, Idioma, color de la portada y de reposo ya funcionan; los demás solo se guardan | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
 | `Equalizers`, `EqualizerPresets` y `LastSession` guardan un JSON libre | Definir su forma | P3 |
 | `--seguro` apaga el motor y la salida; todavía no hay fuentes que apagar | Mirar `Services.Safe` antes de conectar o leer una fuente | P5, P7, P8 y P9 |
 | `Sessions.Doing` («Hacía: …» en el informe de un cierre) solo dice «abierta» | Llamarlo al sonar, al escanear y al descargar | P3, P5 y P11 |
@@ -49,6 +61,9 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 | Qué | Por qué | Paso |
 |---|---|---|
 | «Guardar» en Diagnóstico deja un ZIP en Documentos | La maqueta habla solo de «Informe»: el encargo pide el ZIP con registros y ajustes | P1 |
+| Desenfoque de menús, paneles y encabezado pegado; puntero al ajustar columnas; arrastrar con el mouse; lector de pantalla; escala de 125 % o más y «Tamaño del texto» | Programados, pero GitHub no permite verlos: no tiene tarjeta gráfica ni mouse. Se comprueban en el PC del usuario | P2 |
+| La sombra de una portada y el texto quedan hasta 2 px más abajo que en la maqueta | WinUI calcula distinto la línea de texto | P2 |
+| Las portadas de la muestra son dibujos más simples que los de la maqueta | Son imágenes creadas al llenar la muestra | P1 |
 | Búfer sale como «–» cuando no suena nada | La maqueta muestra siempre 98 %: aquí es el dato real del motor | P1 |
 | Sin comprobar en un PC real: el aviso tras una caída nativa de un driver, y lo que se lee del informe de errores de Windows | En Wine y en las pruebas sí; en GitHub solo se prueba el cierre a la fuerza | P1 |
 
@@ -95,3 +110,7 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 - **Un `MaxWidth` en el contenido de un `ScrollViewer` lo corre a la derecha y lo corta.** El ancho de lectura se limita con `MaxWidth` en la columna de un `Grid` (ver `DiagnosticsPage`).
 - **A la ventana solo se le pregunta desde su hilo**, también su `Handle`: se pide antes de pasar a un `Task.Run`.
 - **El registro se escribe siempre en español**, aunque la app esté en inglés: lo lee quien la arregla.
+- **Un `Setter` no acepta null, `IsEnabledChanged` no avisa antes de que el control esté en pantalla, y `ResizeClient` suma una barra de título** aunque la ventana dibuje la suya.
+- **WinUI le da el foco a lo primero que encuentra cuando desaparece lo que lo tenía:** nada debe abrirse solo por recibirlo.
+- **Un menú donde se hizo clic se abre con `MenuFlyout.ShowAt(elemento, punto)`.** Con `FlyoutShowOptions.Position` no apareció.
+- **Los menús y paneles van con `ShouldConstrainToRootBounds`:** así el acrílico deja ver la app y salen en las capturas.

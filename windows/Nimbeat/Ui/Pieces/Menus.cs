@@ -79,7 +79,9 @@ internal static class Menus
     public static MenuFlyout ShowAt(FrameworkElement by, Point? at, IReadOnlyList<MenuEntry?> entries)
     {
         var menu = Build(entries);
-        menu.ShowAt(by, at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight));
+        // Se ancla en la ventana y no en la fila: una fila de una lista se puede volver a usar mientras el menú está abierto.
+        var root = (FrameworkElement)by.XamlRoot.Content;
+        menu.ShowAt(root, by.TransformToVisual(root).TransformPoint(at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight)));
         return menu;
     }
 

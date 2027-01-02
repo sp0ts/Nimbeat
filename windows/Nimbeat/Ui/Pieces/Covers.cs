@@ -186,7 +186,7 @@ internal sealed partial class CoverView : Grid
         wanted = size;
         if (!stretches) (Width, Height) = (size, size);
         var note = new Glyph(icon ?? Icons.Note, s.Ink, Math.Round(size * .36));
-        instead = new Border { Background = s.Chip, CornerRadius = radius, Child = note };
+        instead = new Border { Background = s.Sheet, CornerRadius = radius, Child = new Border { Background = s.Chip, CornerRadius = radius, Child = note } };   // opaco: detrás puede haber una sombra
         (picture.CornerRadius, picture.Background, picture.Visibility) = (radius, brush, Visibility.Collapsed);
         Children.Add(instead);
         Children.Add(picture);

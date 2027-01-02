@@ -65,7 +65,7 @@ internal sealed partial class TilesLayout(double least, double gapX, double gapY
     private double Fit(double width, int count)
     {
         Columns = Math.Max(1, (int)((width + gapX) / (least + gapX)));
-        Side = Math.Floor((width - gapX * (Columns - 1)) / Columns);
+        Side = Math.Max(1, (width - gapX * (Columns - 1)) / Columns);
         var rows = (count + Columns - 1) / Columns;
         return rows == 0 ? 0 : rows * Step - gapY;
     }

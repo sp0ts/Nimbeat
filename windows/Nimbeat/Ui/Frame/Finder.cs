@@ -88,7 +88,7 @@ internal sealed partial class Finder : UserControl
 
     /// <summary>Pone un texto y muestra lo encontrado: el recorrido automático.</summary>
     public async Task ShowAsync(string text) { input.Text = text; Open(); await DrawAsync(); }
-    public void Close() { popup.IsOpen = false; input.Text = ""; }
+    public void Close() { popup.IsOpen = false; input.Text = ""; hub.Window.Frame.Page?.TakeFocus(); }
 
     private void DropDown()
     {

@@ -51,7 +51,14 @@ internal static partial class Tour
         else if (name != "menu-todo") { hub.Places.Go(new(Pages.First)); await hub.Window.Frame.Page!.Ready; }
         if (state == null) return;
         await state.Show(hub, hub.Window.Frame.Page!);
-        if (name.StartsWith("menu-", StringComparison.Ordinal) && name != "menu-angosto") { await Task.Delay(200); if (Menus.Open == null) throw new InvalidOperationException("El menú no se abrió"); }
+        if (name.StartsWith("menu-", StringComparison.Ordinal) && name != "menu-angosto") 
+        {
+            await Task.Delay(400);
+            var shown = VisualTreeHelper.GetOpenPopupsForXamlRoot(hub.Root.XamlRoot).Select(p => p.Child).OfType<MenuFlyoutPresenter>().FirstOrDefault();
+            if (Menus.Open == null || shown == null) throw new InvalidOperationException($"El menú no se abrió: {Menus.Open != null}, {shown != null}");
+            var at = shown.TransformToVisual(hub.Root).TransformBounds(new(0, 0, shown.ActualWidth, shown.ActualHeight));
+            if (at.Width < 50 || at.Left < 0 || at.Top < 0 || at.Right > hub.Root.ActualWidth || at.Bottom > hub.Root.ActualHeight) throw new InvalidOperationException($"El menú quedó en {at}");
+        }
     }
 
     private static (PageEntry?, PageState?) Find(string name)
@@ -132,12 +139,14 @@ internal static partial class Tour
     /// <summary>Desplazarse, elegir, irse y volver: todo tiene que quedar igual.</summary>
     private static async Task ComeBackAsync(Hub hub)
     {
+        string Focus() => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(hub.Root.XamlRoot) is FrameworkElement e ? $"lo tiene {e.GetType().Name} «{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(e)}»" : "nadie lo tiene";
         await ShowAsync(hub, "canciones");
         var table = ((SongsPage)hub.Window.Frame.Page!).Table!;
         table.Choose(60, 62);
         table.Focus(61, FocusState.Keyboard);
         await Task.Delay(Settle);
         var before = hub.Window.Frame.Page!.ScrollOffset;
+        if (table.FocusedRow != 61) throw new InvalidOperationException($"No tomó el foco: {Focus()}");
         await ShowAsync(hub, "album");
         await Task.Delay(Settle);
         hub.Do.Back.Do();
@@ -146,7 +155,7 @@ internal static partial class Tour
         var (page, back) = (hub.Window.Frame.Page!, ((SongsPage)hub.Window.Frame.Page!).Table!);
         if (before < 100 || Math.Abs(page.ScrollOffset - before) > 2) throw new InvalidOperationException($"No volvió a donde estaba: {before:0} y {page.ScrollOffset:0}");
         if (back.Count != 2) throw new InvalidOperationException($"Se perdió lo elegido: {back.Count}");
-        if (back.FocusedRow != 61) throw new InvalidOperationException($"Se perdió el foco: {back.FocusedRow}");
+        if (back.FocusedRow != 61) throw new InvalidOperationException($"Se perdió el foco: {Focus()}");
         back.Clear();
     }
 
