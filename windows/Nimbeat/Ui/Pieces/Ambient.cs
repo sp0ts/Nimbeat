@@ -151,6 +151,7 @@ internal sealed record CoverColors(Color First, Color? Second)
     /// <summary>Sin portada: el color de reposo elegido (D-102, D-156).</summary>
     public static CoverColors Resting { get; private set; } = At(Settings.Resting.Nocturne);
     public static void Rest(Settings.Resting choice) => Resting = At(choice);
+    public static Color ColorOf(Settings.Resting choice) => At(choice).First;
     private static CoverColors At(Settings.Resting choice) => new(Ambient.Rgb(choice switch
     {
         Settings.Resting.Midnight => 0x8FB4F0, Settings.Resting.Forest => 0x8FD1A8, Settings.Resting.Amber => 0xF0B86E, Settings.Resting.Wine => 0xE8A0B8, Settings.Resting.Graphite => 0xD6D6DCu,

@@ -2,77 +2,80 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Nimbeat.Player;
-using Nimbeat.Settings;
 using Nimbeat.Texts;
 
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// El panel de sonido que abre el reproductor (<c>FLY.sonido</c>): la ruta, la salida, el modo y el volumen, siempre a la vista. El ecualizador, el crossfeed y lo propio de cada salida
-/// llegan en el paso P4.
+/// El panel de sonido que abre el reproductor (<c>FLY.sonido</c>): la ruta, la salida, el modo, el ecualizador y el crossfeed; el volumen queda siempre a la vista, abajo. Sigue lo que
+/// pasa mientras está abierto.
 /// </summary>
 internal static class SoundPanel
 {
     private static Scheme S => Ambient.App;
 
-    /// <summary>El ícono de una salida, según su tipo.</summary>
-    public static IconData IconOf(OutputDevice? d) => d?.Kind switch { OutputKind.Usb => Icons.Usb, OutputKind.Bluetooth => Icons.Bluetooth, OutputKind.Wired => Icons.Phones, _ => Icons.Speaker };
-
     public static void Show(Hub hub, FrameworkElement by)
     {
         Flyout? panel = null;
-        var (body, music) = (new StackPanel(), hub.Player.Music);
-        void Draw()
+        var (music, settings) = (hub.Player.Music, hub.Settings);
+        void Go(string page) { panel?.Hide(); hub.Go(page); }
+
+        var state = new Live(hub, () => $"{hub.Player.Path?.Title}|{hub.Player.Path?.Brief}|{hub.Player.Error}|{music.LoudAsk}|{music.Here?.Key}|{Sound.BitPerfectKey(hub)}", () =>
         {
-            body.Children.Clear();
-            var (path, here) = (hub.Player.Path, music.Here);
-            if (path != null) body.Children.Add(PathPieces.Banner(S, path, path.Brief, Controls.Link(S, Tx.path, () => { panel?.Hide(); hub.Places.ShowOver(NowViews.Path); }, Icons.Chevron)));
-            else body.Children.Add(Controls.Hint(hub.Player.Error ?? (hub.App.Safe ? Tx.safe_body : here == null ? Tx.out_none : Tx.sound_nothing), S, 0));
-            body.Children.Add(Controls.Label(Tx.output, S));
-            var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8, ColumnDefinitions = { new(), new() } };
-            string How(OutputDevice d) => $"{d.KindName} · {(Excl(d) ? Tx.exclusive : Tx.shared)}";
-            bool Excl(OutputDevice d) => music.ProfileOf(d.Key).Mode is var m && (m == OutputChoice.Exclusive || m == OutputChoice.Auto && d.Kind == OutputKind.Usb);
-            var outputs = new List<(string Key, string Name, string Note, IconData Icon)> { ("", Tx.automatic, music.Devices.FirstOrDefault(d => d.IsDefault) is { } w ? music.NameOf(w) : Tx.language_system, Icons.Speaker) };
-            outputs.AddRange(music.Devices.Select(d => (d.Key, music.NameOf(d), How(d), IconOf(d))));
-            foreach (var (i, o) in outputs.Index())
-            {
-                if (i % 2 == 0) grid.RowDefinitions.Add(Controls.AutoRow());
-                var (name, note) = (Controls.Text(o.Name, 13.5, 700, S.Ink, line: 20), Controls.Text(o.Note, 13, 500, S.Muted, line: 18));
-                var glyph = new Glyph(o.Icon, S.Ink, 20);
-                var row = new Grid { ColumnSpacing = 10, ColumnDefinitions = { Controls.Auto(), Controls.Star() }, Children = { glyph, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, note } }.At(column: 1) } };
-                var b = new Btn(row, $"{o.Name}, {o.Note}", () => music.SelectOutput(o.Key), Role.Radio)
-                {
-                    MinHeight = Metrics.H(46), Padding = new(12, 6, 12, 6), CornerRadius = new(6), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    On = o.Key.Length == 0 ? music.Follows : !music.Follows && here?.Key == o.Key,
-                };
-                b.Look = x => (name.Foreground, note.Foreground, glyph.Brush) = x.On ? (S.OnPrimary, S.OnPrimary, S.OnPrimary) : (S.Ink, S.Muted, S.Ink);
-                grid.Children.Add(b.Fill(S.Chip, S.Press, on: S.Ink).At(i / 2, i % 2));
-            }
-            AutomationProperties.SetName(grid, Tx.output);
-            body.Children.Add(Rove.Attach(grid, Orientation.Vertical));
-            if (here == null || here.Kind == OutputKind.Bluetooth) return;   // por Bluetooth, el exclusivo no cambia nada: Windows comprime igual
-            body.Children.Add(Controls.Label(Tx.mode, S));
-            body.Children.Add(Controls.Segment(S, Tx.mode, [("excl", Tx.exclusive), ("shared", Tx.shared)], Excl(here) ? "excl" : "shared",
-                v => music.EditProfile(here.Key, p => p with { Mode = v == "shared" ? OutputChoice.Shared : OutputChoice.Exclusive }), stretch: true));
-            body.Children.Add(Controls.Hint(Excl(here) ? Tx.mode_excl_short : Tx.mode_shared_short, S));
-        }
-        // La salida y la ruta cambian un momento después de elegir: el panel las sigue mientras está abierto.
-        var shown = "";
-        void Follow()
+            if (Sound.Loud(hub, S) is { } loud) return loud;
+            if (hub.Player.Path is not { } path) return Controls.Hint(hub.Player.Error ?? (hub.App.Safe ? Tx.safe_body : music.Here == null ? Tx.out_none : Tx.sound_nothing), S, 0);
+            var link = Controls.Link(S, Tx.path, () => { panel?.Hide(); hub.Places.ShowOver(NowViews.Path); }, Icons.Chevron);
+            AutomationProperties.SetName(link, Tx.see_path);
+            var box = new StackPanel { Children = { PathPieces.Banner(S, path, path.Brief, link) } };
+            if (Sound.BitPerfect(hub, S, wide: true) is { } button) box.Children.Add(button);
+            return box;
+        });
+        var outputs = new Live(hub, () => $"{music.Follows}|{music.Here?.Key}|{string.Join(',', music.Devices.Select(d => d.Key + music.NameOf(d) + Sound.How(hub, d) + d.IsDefault))}", () => Outputs(hub));
+        var mode = new Live(hub, () => music.Here is { Kind: not OutputKind.Bluetooth } d ? $"{d.Key}|{Sound.Exclusive(hub, d.Key, d.Kind)}" : "", () => music.Here is not { Kind: not OutputKind.Bluetooth } d ? null : new StackPanel
         {
-            var key = $"{music.Here?.Key}|{music.Follows}|{music.Devices.Count}|{hub.Player.Path?.Title}|{hub.Player.Path?.Brief}|{hub.Player.Error}|{(music.Here is { } d ? music.ProfileOf(d.Key).Mode : 0)}";
-            if (key == shown) return;
-            shown = key;
-            Draw();
-        }
-        body.Loaded += (_, _) => { hub.Player.Changed += Follow; music.OutputsChanged += Follow; Follow(); };
-        body.Unloaded += (_, _) => { hub.Player.Changed -= Follow; music.OutputsChanged -= Follow; };
-        Draw();
+            Children = { Controls.Label(Tx.mode, S), Sound.Mode(hub, d, stretch: true), Controls.Hint(Sound.Exclusive(hub, d.Key, d.Kind) ? Tx.mode_excl_short : Tx.mode_shared_short, S) },
+        });
+        var effects = new Live(hub, () => music.Here is { } d ? $"{d.Key}|{Sound.EqSummary(hub, d.Key)}|{music.ProfileOf(d.Key).Crossfeed}" : "", () =>
+        {
+            if (music.Here is not { } d) return null;
+            var eq = music.EqOf(d.Key);
+            var pencil = Controls.Icon(S, Icons.Edit, Tx.eq_open, () => Go("ecualizador"), 28, 16);
+            var toggle = Controls.Switch(S, Tx.equalizer, eq.On, on => music.SetEq(d.Key, music.EqOf(d.Key) with { On = on }));
+            var (one, two) = (Rows.Row(S, Tx.equalizer, Sound.EqName(hub, eq), Controls.Row(12, pencil, toggle)), Sound.Crossfeed(hub, d.Key));
+            foreach (var r in new[] { one, two }) (r.Padding, r.MinHeight) = (new(0, 4, 0, 4), Metrics.H(48));
+            return new StackPanel { Margin = new(0, 4, 0, 0), Children = { one, two } };
+        });
+
         var title = Controls.Text(Tx.sound, 18, 800, S.Ink);
-        title.Margin = new(18, 14, 18, 10);
-        var label = Controls.Label(Tx.volume, S, top: 10);
-        var foot = new Border { Child = new StackPanel { Children = { label, Volume(hub) } }, BorderBrush = S.Line, BorderThickness = new(0, 1, 0, 0), Padding = new(18, 0, 18, 14) };
-        panel = Floating.Show(by, Tx.sound, 440, new Grid { RowDefinitions = { Controls.AutoRow(), new() { Height = GridLength.Auto }, Controls.AutoRow() }, Children = { title, new Fitted(body, new(18, 0, 18, 12)).At(row: 1), foot.At(row: 2) } });
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var head = new Grid { Margin = new(18, 14, 18, 10), ColumnDefinitions = { Controls.Star(), Controls.Auto() }, Children = { title, Controls.Link(S, Tx.sound_all, () => Go("salidas"), Icons.Chevron).At(column: 1) } };
+        var body = new StackPanel { Children = { state, outputs, mode, effects } };
+        var foot = new Border { Child = new StackPanel { Children = { Controls.Label(Tx.volume, S, top: 10), Sound.Volume(hub, S) } }, BorderBrush = S.Line, BorderThickness = new(0, 1, 0, 0), Padding = new(18, 0, 18, 14) };
+        panel = Floating.Show(by, Tx.sound, 440, new Grid { RowDefinitions = { Controls.AutoRow(), new() { Height = GridLength.Auto }, Controls.AutoRow() }, Children = { head, new Fitted(body, new(18, 0, 18, 12)).At(row: 1), foot.At(row: 2) } });
+    }
+
+    /// <summary>Las salidas en dos columnas. La primera sigue a la que use Windows.</summary>
+    private static StackPanel Outputs(Hub hub)
+    {
+        var (music, grid) = (hub.Player.Music, new Grid { ColumnSpacing = 8, RowSpacing = 8, ColumnDefinitions = { new(), new() } });
+        var all = new List<(string Key, string Name, string Note, IconData Icon)> { ("", Tx.automatic, music.Devices.FirstOrDefault(d => d.IsDefault) is { } w ? music.NameOf(w) : Tx.language_system, Icons.Speaker) };
+        all.AddRange(music.Devices.Select(d => (d.Key, music.NameOf(d), Sound.How(hub, d), Sound.IconOf(d))));
+        foreach (var (i, o) in all.Index())
+        {
+            if (i % 2 == 0) grid.RowDefinitions.Add(Controls.AutoRow());
+            var (name, note) = (Controls.Text(o.Name, 13.5, 700, S.Ink, line: 20), Controls.Text(o.Note, 13, 500, S.Muted, line: 18));
+            var glyph = new Glyph(o.Icon, S.Ink, 20);
+            var row = new Grid { ColumnSpacing = 10, ColumnDefinitions = { Controls.Auto(), Controls.Star() }, Children = { glyph, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, note } }.At(column: 1) } };
+            var b = new Btn(row, $"{o.Name}, {o.Note}", () => hub.Do.ChooseOutput(o.Key), Role.Radio)
+            {
+                MinHeight = Metrics.H(46), Padding = new(12, 6, 12, 6), CornerRadius = new(6), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                On = o.Key.Length == 0 ? music.Follows : !music.Follows && music.Here?.Key == o.Key,
+            };
+            b.Look = x => (name.Foreground, note.Foreground, glyph.Brush) = x.On ? (S.OnPrimary, S.OnPrimary, S.OnPrimary) : (S.Ink, S.Muted, S.Ink);
+            grid.Children.Add(b.Fill(S.Chip, S.Press, on: S.Ink).At(i / 2, i % 2));
+        }
+        AutomationProperties.SetName(grid, Tx.output);
+        return new StackPanel { Children = { Controls.Label(Tx.output, S), Rove.Attach(grid, Orientation.Vertical) } };
     }
 
     /// <summary>En una ventana angosta, el volumen va en su propio panel.</summary>
@@ -80,33 +83,6 @@ internal static class SoundPanel
     {
         var name = Controls.Text(hub.Player.DeviceName, 13.5, 700, S.Ink);
         name.Margin = new(0, 0, 0, 4);
-        Floating.Show(by, Tx.volume, 280, new StackPanel { Padding = new(16), Children = { name, Volume(hub) } });
-    }
-
-    private static StackPanel Volume(Hub hub)
-    {
-        var (bar, number, note) = (Controls.Bar(S, Tx.volume, 100), Controls.Text("", 13, 600, S.Ink), Controls.Hint("", S));
-        (number.MinWidth, number.TextAlignment, number.VerticalAlignment) = (44, TextAlignment.Right, VerticalAlignment.Center);
-        var mute = Controls.Icon(S, Icons.Volume, Tx.mute, hub.Do.Mute.Do);
-        var row = new Grid { ColumnSpacing = 8, ColumnDefinitions = { Controls.Auto(), Controls.Star(), Controls.Auto() }, Children = { mute, bar.At(column: 1), number.At(column: 2) } };
-        var box = new StackPanel { Children = { row, note } };
-        var updating = false;
-        void Look()
-        {
-            var (p, music) = (hub.Player, hub.Player.Music);
-            var stuck = music.VolumeStuck;
-            updating = true;
-            bar.Value = stuck ? 100 : p.Volume * 100;
-            updating = false;
-            bar.IsEnabled = mute.IsEnabled = !stuck;
-            number.Text = stuck ? Tx.@fixed : Fmt.Percent(p.Muted ? 0 : p.Volume);
-            Controls.Change(mute, p.Muted || p.Volume <= 0 ? Icons.Muted : Icons.Volume, p.Muted ? Tx.unmute : Tx.mute);
-            note.Text = stuck ? p.Stats?.Dop == true ? Tx.vol_dop(p.DeviceName) : Tx.vol_knob(p.DeviceName) : music.VolumeControl == VolumeControl.Hardware ? Tx.vol_hardware(p.DeviceName)
-                : p.Volume < 1 || p.Muted ? Tx.vol_digital : music.Exclusive ? Tx.vol_intact : music.Here?.Kind == OutputKind.Bluetooth ? Tx.vol_bt : Tx.vol_shared;
-        }
-        bar.ValueChanged += (_, _) => { if (!updating) hub.Player.Volume = bar.Value / 100; };
-        box.Loaded += (_, _) => { hub.Player.Changed += Look; Look(); };
-        box.Unloaded += (_, _) => hub.Player.Changed -= Look;
-        return box;
+        Floating.Show(by, Tx.volume, 280, new StackPanel { Padding = new(16), Children = { name, Sound.Volume(hub, S) } });
     }
 }

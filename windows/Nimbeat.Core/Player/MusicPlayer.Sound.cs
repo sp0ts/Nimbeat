@@ -207,11 +207,28 @@ public sealed partial class MusicPlayer
     public SoundEffects Effects => effects;
 
     /// <summary>El ecualizador de una salida, y cambiarlo: suena al instante (el motor funde la curva en 20 ms).</summary>
-    public EqSettings EqOf(string key) => Eq.Read(settings.Equalizers.Value.Get(key, ""));
+    public EqSettings EqOf(string key)
+    {
+        var json = settings.Equalizers.Value.Get(key, "");
+        if (eqRead.TryGetValue(key, out var known) && known.Json == json) return known.Eq;
+        return (eqRead[key] = (json, Eq.Read(json))).Eq;
+    }
+    private readonly Dictionary<string, (string Json, EqSettings Eq)> eqRead = [];   // las pantallas lo miran varias veces por segundo
     public void SetEq(string key, EqSettings eq) => settings.Equalizers.Value = settings.Equalizers.Value.With(key, Eq.Write(eq));
 
     /// <summary>Los presets guardados por la persona. Los incluidos están en <see cref="Eq.BuiltIn"/>.</summary>
-    public IReadOnlyList<EqPreset> Presets => Eq.ReadPresets(settings.EqualizerPresets.Value);
+    public IReadOnlyList<EqPreset> Presets
+    {
+        get
+        {
+            var json = settings.EqualizerPresets.Value;
+            if (presetsRead.Json != json) presetsRead = (json, Eq.ReadPresets(json));
+            return presetsRead.All;
+        }
+    }
+    private (string Json, IReadOnlyList<EqPreset> All) presetsRead = ("", []);
+    /// <summary>Los incluidos y los propios, en ese orden.</summary>
+    public IEnumerable<EqPreset> AllPresets => Eq.BuiltIn.Concat(Presets);
     /// <summary>Guarda un preset; otro con el mismo nombre se reemplaza.</summary>
     public void SavePreset(EqPreset p)
     {
@@ -230,7 +247,7 @@ public sealed partial class MusicPlayer
     public bool RenamePreset(string name, string to)
     {
         if (name == to) return true;
-        if (Eq.BuiltIn.Concat(Presets).Any(p => p.Name == to)) return false;
+        if (AllPresets.Any(p => p.Name == to)) return false;
         settings.EqualizerPresets.Value = Eq.WritePresets(Presets.Select(p => p.Name == name ? p with { Name = to } : p));
         var each = settings.Equalizers.Value;
         foreach (var (key, _) in each) if (EqOf(key) is var e && e.Base == name) each = each.With(key, Eq.Write(e with { Base = to, Preset = e.Preset with { Name = to } }));

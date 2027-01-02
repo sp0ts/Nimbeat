@@ -31,6 +31,7 @@ public static partial class Tx
     public static string volmode_dac_own => T("Siempre en el volumen propio del DAC: Nimbeat nunca toca la señal.", "Always on the DAC's own volume: Nimbeat never touches the signal.");
     public static string volmode_dac_unknown => T("Nimbeat nunca toca la señal: el volumen es el propio del DAC o, si no tiene, su perilla.", "Nimbeat never touches the signal: volume is the DAC's own or, if it has none, its knob.");
     public static string mode_shared_unknown => T("La música suena junto con las demás apps, en el mezclador de Windows, que trabaja a una sola frecuencia. No es bit-perfect.", "Music plays along with other apps, in the Windows mixer, which works at a single rate. It's not bit-perfect.");
+    public static string out_gone => T("Esa salida ya no está.", "That output is gone.");
     public static string out_windows => T("La de Windows", "Same as Windows");
     public static string out_windows_now(object? a) => F("Ahora, {0}", "Right now, {0}", a);
     public static string out_first => T("Cuál se usa", "Which one is used");
@@ -41,6 +42,13 @@ public static partial class Tx
     public static string vol_loud_yes => T("Sonar al máximo", "Play at full volume");
     public static string vol_loud_soft => T("Usar volumen por software", "Use software volume");
     public static string vol_loud_auto => T("Usar Automático", "Use Automatic");
+
+    // apariencia
+    public static string motion => T("Movimiento", "Motion");
+    public static string motion_note => T("El de Windows › Accesibilidad › Efectos visuales", "From Windows › Accessibility › Visual effects");
+    public static string look_lists => T("Listas y ventana", "Lists and window");
+    public static string ui_dense_note => T("Más canciones a la vista en las tablas", "More songs in view in the tables");
+    public static string ui_status_note => T("Abajo: las fuentes, lo elegido y la ruta de señal", "At the bottom: sources, what's selected and the signal path");
 
     // ecualizador
     public static string eq_export => T("Exportar a un archivo", "Export to a file");

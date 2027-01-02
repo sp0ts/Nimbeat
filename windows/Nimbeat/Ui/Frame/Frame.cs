@@ -83,7 +83,7 @@ internal sealed partial class FrameView : UserControl
     public bool Slim => hub.Settings.SideMenu.Value is { Length: > 0 } chosen ? chosen == "slim" : !Wide;
     public bool PanelOpen => hub.Player.Current != null && (!Wide ? panelFloats : hub.Settings.NowPanel.Value is { Length: > 0 } chosen ? chosen == "open" : ActualWidth >= (InSettings ? BigFrom : WideFrom));
     /// <summary>Ajustes tiene su propia lista al lado: ahí el panel pide más ancho.</summary>
-    private bool InSettings => hub.Places.Here.Page is "tu" or "diagnostico" or "licencias" or "salidas" or "salida" or "ecualizador" || hub.Places.Here.Page.StartsWith("ajustes", StringComparison.Ordinal);
+    private bool InSettings => hub.Places.Here.Page is "tu" or "diagnostico" or "licencias" or "salidas" or "salida" or "ecualizador" or "autoeq" || hub.Places.Here.Page.StartsWith("ajustes", StringComparison.Ordinal);
     private bool PanelOnTop => PanelOpen && !Wide;
 
     public void ToggleSlim() => hub.Settings.SideMenu.Value = Slim ? "wide" : "slim";
@@ -148,11 +148,12 @@ internal sealed partial class FrameView : UserControl
         var held = Focused() is not { } f || f.FocusState == FocusState.Programmatic || !(Rows.Inside<SideMenu>(f, this) || Rows.Inside<PlayerBar>(f, this) || Rows.Inside<StatusBar>(f, this) || Rows.Inside<NowPanel>(f, this) || Rows.Inside<TitleBar>(f, this) && !Rows.Inside<Finder>(f, this));
         if (Page != null) Page.CountChanged -= status.Draw;
         hub.Picked = null;
+        var from = Page;
         Page = Pages.Create(hub, here);
         Page.CountChanged += status.Draw;
         stage.Children.Clear();
         stage.Children.Add(Page);
-        if (enters) Motion.Enter(Page);
+        if (enters) Motion.Enter(Page.Entering(from));
         var page = Page;
         _ = WaitAsync();
         async Task WaitAsync() { await page.Ready; if (Page == page && held && (Focused() is not { } now || !Rows.Inside<Page>(now, this))) page.TakeFocus(); }

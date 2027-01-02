@@ -74,7 +74,7 @@ internal abstract partial class Page : UserControl
         if (scroller != null) Place.Memory["scroll"] = scroller.VerticalOffset;
         foreach (var (key, what) in kept) Place.Memory["+" + key] = what.Save();
         Place.Memory.Remove("focus");
-        if (FocusPath() is { } path) Place.Memory["focus"] = path;
+        if (FocusPlace.Of(this, out _) is { } path) Place.Memory["focus"] = path;
     }
 
     private void Restore()
@@ -83,31 +83,11 @@ internal abstract partial class Page : UserControl
         UpdateLayout();
         if (Recall("scroll", 0.0) is > 0 and var y) { scroller?.ChangeView(null, y, null, disableAnimation: true); UpdateLayout(); }
         foreach (var (key, what) in kept) if (Place.Memory.TryGetValue("+" + key, out var saved)) what.Restore(saved);
-        if (Recall<int[]?>("focus", null) is { } path && Walk(path) is Control c) c.Focus(FocusState.Programmatic);
+        if (Recall<int[]?>("focus", null) is { } path) FocusPlace.Return(this, path, FocusState.Programmatic);   // la pantalla se dibuja igual; el de una tabla lo recuerda ella
     }
 
-    // El foco se recuerda por su camino en la pantalla, que al volver se dibuja igual. El de una tabla lo recuerda ella.
-    private int[]? FocusPath()
-    {
-        var path = new List<int>();
-        for (var x = XamlRoot == null ? null : FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; x != null; )
-        {
-            if (x == this) { path.Reverse(); return [.. path]; }
-            if (x is IRemembers) return null;
-            var up = VisualTreeHelper.GetParent(x);
-            if (up == null) return null;
-            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(up); i++) if (VisualTreeHelper.GetChild(up, i) == x) { path.Add(i); break; }
-            x = up;
-        }
-        return null;
-    }
-
-    private DependencyObject? Walk(int[] path)
-    {
-        DependencyObject x = this;
-        foreach (var i in path) { if (i >= VisualTreeHelper.GetChildrenCount(x)) return null; x = VisualTreeHelper.GetChild(x, i); }
-        return x;
-    }
+    /// <summary>Lo que aparece con un movimiento al llegar desde esa otra pantalla.</summary>
+    public virtual FrameworkElement Entering(Page? from) => this;
 
     /// <summary>Al llegar, el teclado sigue en la pantalla.</summary>
     public void TakeFocus() { if (scroller != null) scroller.Focus(FocusState.Programmatic); else if (FocusManager.FindFirstFocusableElement(this) is Control c) c.Focus(FocusState.Programmatic); }

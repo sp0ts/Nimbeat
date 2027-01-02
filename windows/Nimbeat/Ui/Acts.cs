@@ -21,6 +21,10 @@ namespace Nimbeat.Ui;
 /// </summary>
 internal sealed class Acts
 {
+    /// <param name="Rule">La regla de una playlist.</param>
+    /// <param name="Pins">La copia fijada de cada canción.</param>
+    public sealed record PlayRules(CopyPolicy? Rule, IReadOnlyDictionary<long, long> Pins);
+
     private readonly Hub hub;
     private AppSettings Set => hub.Settings;
     private Playback Player => hub.Player;
@@ -60,7 +64,7 @@ internal sealed class Acts
         GoAlbums = Open("albumes", () => Tx.lib_albumes, Icons.Disc, Shortcut.Ctrl(VirtualKey.Number2));
         GoArtists = Open("artistas", () => Tx.lib_artistas, Icons.User, Shortcut.Ctrl(VirtualKey.Number3));
         GoSongs = Open("canciones", () => Tx.lib_canciones, Icons.Note, Shortcut.Ctrl(VirtualKey.Number4));
-        GoSettings = Open("tu", () => Tx.settings, Icons.Gear, Shortcut.Ctrl((VirtualKey)188));
+        GoSettings = Open(SettingsPage.First, () => Tx.settings, Icons.Gear, Shortcut.Ctrl((VirtualKey)188));
         GoEqualizer = Open("ecualizador", () => Tx.equalizer, Icons.Sliders);
         GoDiagnostics = Open("diagnostico", () => Tx.diagnostics, Icons.Wave);
         GoAbout = Open("ajustes-acerca", () => Tx.settings_about, Icons.Info);
@@ -117,16 +121,26 @@ internal sealed class Acts
 
     private void BumpVolume(double by)
     {
-        if (Player.Music.VolumeStuck) { hub.Snack.Say(Tx.pl_fixed_volume); return; }
+        if (Player.Music.VolumeStuck) { hub.Snack.Say(Player.Stats?.Dop == true ? Tx.vol_dop(Player.DeviceName) : Tx.vol_knob(Player.DeviceName)); return; }
         Player.Volume = Math.Round(Player.Volume + by, 2);
         hub.Snack.Say($"{Tx.volume}: {Fmt.Percent(Player.Volume)}");
+    }
+
+    /// <summary>Suena en otra salida, con Deshacer. Vacío: la que use Windows.</summary>
+    public void ChooseOutput(string key)
+    {
+        var (m, old) = (Player.Music, Set.Output.Value);
+        if (key == old) return;
+        m.SelectOutput(key);
+        hub.Snack.Say(Tx.playing_on(key.Length == 0 ? Tx.automatic : m.NameOf(m.Devices.First(d => d.Key == key))), () => m.SelectOutput(old));
     }
 
     /// <summary>Dónde suena: la que use Windows, o una de las conectadas.</summary>
     private IReadOnlyList<MenuEntry?> Outputs()
     {
         var m = Player.Music;
-        return [new(Tx.automatic, null, () => m.SelectOutput("")) { On = m.Follows }, .. m.Devices.Select(d => new MenuEntry(m.NameOf(d), null, () => m.SelectOutput(d.Key)) { On = !m.Follows && m.Here?.Key == d.Key })];
+        return [new(Tx.automatic, null, () => ChooseOutput("")) { On = m.Follows, Sub = m.Devices.FirstOrDefault(d => d.IsDefault) is { } w ? m.NameOf(w) : "" },
+            .. m.Devices.Select(d => new MenuEntry(m.NameOf(d), Sound.IconOf(d), () => ChooseOutput(d.Key)) { On = !m.Follows && m.Here?.Key == d.Key, Sub = Sound.How(hub, d) })];
     }
 
     private async Task PickAsync(bool folder)
@@ -146,7 +160,8 @@ internal sealed class Acts
     // ------------------------------------------------------------- con canciones
 
     /// <summary>Reproduce esas canciones desde una. Con <paramref name="shuffle"/>, todas en otro orden.</summary>
-    public void PlaySongs(IReadOnlyList<SongRow> songs, int start, Origin from, bool shuffle = false) => hub.Run(() => Player.PlayAsync(songs, start, from, shuffle));
+    /// <param name="rules">Lo que manda sobre Ajustes al elegir la copia: la regla de una playlist y las copias fijadas en ella.</param>
+    public void PlaySongs(IReadOnlyList<SongRow> songs, int start, Origin from, bool shuffle = false, PlayRules? rules = null) => hub.Run(() => Player.PlayAsync(songs, start, from, shuffle, rules?.Rule, rules?.Pins));
     public void PlayAlbum(AlbumRow a, bool shuffle = false) =>
         hub.Run(async () => await Player.PlayAsync(await hub.Library.AlbumSongs(a.Id), 0, new(a.Title, new("album", Navigation.Place.Key(a.Id))), shuffle));
 
@@ -317,7 +332,7 @@ internal sealed class Acts
         (Tx.menu_reproduccion, Icons.Play, () =>
         [
             Play.Entry, Next.Entry, Previous.Entry, MenuEntry.Separator, Shuffle.Entry, Repeat.Entry, MenuEntry.Separator, VolumeUp.Entry, VolumeDown.Entry, Mute.Entry, MenuEntry.Separator,
-            new(Tx.output, Icons.Speaker) { Children = OutputChoices() }, GoEqualizer?.Entry,
+            new(Tx.output, Sound.IconOf(Player.Music.Here)) { Children = OutputChoices() }, GoEqualizer?.Entry,
         ]),
         (Tx.menu_ver, Icons.SidePanel, () =>
         [

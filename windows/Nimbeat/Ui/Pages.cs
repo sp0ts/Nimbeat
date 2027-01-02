@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Nimbeat.Data;
 using Nimbeat.Navigation;
+using Nimbeat.Player;
 
 namespace Nimbeat.Ui;
 
@@ -40,6 +41,13 @@ internal static class Pages
             new("album-abajo", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Random Access Memories")); var p = (AlbumPage)h.Window.Frame.Page!; await p.Ready; p.ScrollTo(400); })),
         new("playlist", (h, p) => new PlaylistPage(h, p), async h => new("playlist", Place.Key((await (await h.App.Library).ReadAsync(s => s.Playlists.Rows())).First(p => p.Origin == PlaylistOrigin.Nimbeat).Id))),
         new("me-gusta", (h, p) => new PlaylistPage(h, p)),
+        new("salidas", (h, p) => new OutputsPage(h, p)),
+        new("salida", (h, p) => new OutputPage(h, p), h => Task.FromResult(new Place("salida", SampleEngine.Dac))),
+        new("ecualizador", (h, p) => new EqualizerPage(h, p)),
+        new("autoeq", (h, p) => new AutoEqPage(h, p)),
+        new("ajustes-reproduccion", (h, p) => new PlaybackSettingsPage(h, p)),
+        new("ajustes-apariencia", (h, p) => new LookSettingsPage(h, p)),
+        new("ajustes-avanzado", (h, p) => new AdvancedSettingsPage(h, p)),
         new("diagnostico", (h, p) => new DiagnosticsPage(h, p)),
     ];
     private static readonly Dictionary<string, PageEntry> ByName = All.ToDictionary(p => p.Name);

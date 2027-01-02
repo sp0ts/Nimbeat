@@ -203,12 +203,12 @@ internal sealed partial class SoundChip : UserControl
     public void Look()
     {
         var (path, device) = (hub.Player.Path, hub.Player.DeviceName);
-        var level = path == null ? "off" : path.Level == PathLevel.Good ? "ok" : "warn";
+        var level = path == null ? "off" : PathPieces.Word(path.Level);
         var key = device + level + path?.Title;
         if (key == shown) return;
         shown = key;
         name.Text = device;
-        icon.Icon = SoundPanel.IconOf(hub.Player.Music.Here);
+        icon.Icon = Sound.IconOf(hub.Player.Music.Here);
         dot.Children.Clear();
         dot.Children.Add(Controls.LevelDot(S, level));
         AutomationProperties.SetName(button, Tx.sound_chip(device, path?.Title ?? Tx.nothing_playing));

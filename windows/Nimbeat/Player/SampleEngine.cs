@@ -121,3 +121,15 @@ internal sealed class SampleEngine(Func<int, Song?> find, bool still) : IPlayerE
     private double db;
     public event Action? DevicesChanged { add { } remove { } }
 }
+
+/// <summary>AutoEQ de la muestra, sin red: los audífonos de la maqueta, todos con la misma corrección.</summary>
+internal sealed class SampleAutoEq : HttpMessageHandler
+{
+    private static readonly (string Name, string By)[] All = [("Sennheiser HD 600", "oratory1990"), ("Sennheiser HD 650", "oratory1990"), ("Sennheiser HD 560S", "Rtings"), ("Sony WH-1000XM5", "oratory1990"), ("FiiO FH3", "crinacle"), ("Beyerdynamic DT 770 Pro", "oratory1990")];
+    private const string Filters = "Preamp: -3.9 dB\nFilter 1: ON LSC Fc 60 Hz Gain 3.2 dB Q 0.70\nFilter 2: ON PK Fc 250 Hz Gain -1.6 dB Q 1.10\nFilter 3: ON PK Fc 3200 Hz Gain 3.4 dB Q 1.80\nFilter 4: ON PK Fc 6800 Hz Gain -2.8 dB Q 3.20\nFilter 5: ON HSC Fc 11000 Hz Gain 1.4 dB Q 0.70\n";
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop) => Task.FromResult(new HttpResponseMessage
+    {
+        Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("INDEX.md", StringComparison.Ordinal) ? string.Concat(All.Select(h => $"- [{h.Name}](./{h.By}/{Uri.EscapeDataString(h.Name)}) by {h.By}\n")) : Filters),
+    });
+}

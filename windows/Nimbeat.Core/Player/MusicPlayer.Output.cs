@@ -151,15 +151,26 @@ public sealed partial class MusicPlayer
         Tell();
     }
 
-    /// <summary>Olvida un DAC que no está conectado: su nombre y sus ajustes.</summary>
-    public void Forget(string key)
+    /// <summary>Olvida un DAC que no está en uso: su nombre y sus ajustes. Si sigue conectado, empieza de cero. Devuelve cómo deshacerlo.</summary>
+    public Action Forget(string key)
     {
-        if (Connected(key) != null) return;
+        if (key == Here?.Key) return () => { };
+        var was = (settings.KnownDacs.Value.Get(key, ""), settings.OutputNames.Value.Get(key, ""), settings.OutputProfiles.Value.Has(key) ? ProfileOf(key) : null, settings.Equalizers.Value.Get(key, ""));
         settings.KnownDacs.Value = settings.KnownDacs.Value.Without(key);
         settings.OutputNames.Value = settings.OutputNames.Value.Without(key);
         settings.OutputProfiles.Value = settings.OutputProfiles.Value.Without(key);
         settings.Equalizers.Value = settings.Equalizers.Value.Without(key);
+        if (Connected(key) is { } still) settings.KnownDacs.Value = settings.KnownDacs.Value.With(key, still.Name);
         OutputsChanged?.Invoke();
+        return () =>
+        {
+            var (name, mine, profile, eq) = was;
+            if (name.Length > 0) settings.KnownDacs.Value = settings.KnownDacs.Value.With(key, name);
+            if (mine.Length > 0) settings.OutputNames.Value = settings.OutputNames.Value.With(key, mine);
+            if (profile != null) settings.OutputProfiles.Value = settings.OutputProfiles.Value.With(key, profile);
+            if (eq.Length > 0) settings.Equalizers.Value = settings.Equalizers.Value.With(key, eq);
+            OutputsChanged?.Invoke();
+        };
     }
 
     /// <summary>Cambia el nombre con que se ve una salida; vacío, el suyo.</summary>

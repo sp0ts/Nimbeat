@@ -19,6 +19,9 @@ internal sealed class Services
     public Sessions Sessions { get; }
     /// <summary>La biblioteca. Se abre en segundo plano al empezar: quien la use la espera con <c>await</c>.</summary>
     public Task<LibraryDatabase> Library { get; }
+    /// <summary>Para bajar algo de internet que no es de una fuente. Uno para toda la app.</summary>
+    public HttpClient Http { get; } = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AutomaticDecompression = System.Net.DecompressionMethods.All })
+        { Timeout = TimeSpan.FromSeconds(30), DefaultRequestHeaders = { { "User-Agent", "Nimbeat/" + BuildInfo.Version } } };
     /// <summary>La app se cerró sola la última vez.</summary>
     public Crash? LastCrash { get; }
     /// <summary>Arranque seguro: sin fuentes ni salida de audio.</summary>

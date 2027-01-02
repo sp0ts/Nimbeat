@@ -67,7 +67,7 @@ internal sealed partial class SideMenu : UserControl
         var sources = hub.Library.Sources.Where(s => s.Kind != SourceKind.Tidal || Pages.Has("streaming")).Select(Source).ToArray();
         if (sources.Length > 0 || hub.Do.AddSource != null) Group(Tx.sources, "fuentes", sources, hub.Do.AddSource, Tx.src_none_short);
 
-        if (hub.Do.GoSettings != null) foot.Children.Add(Item(new Glyph(Icons.Gear, S.Muted, 17), Tx.settings, () => hub.Go("tu"), () => At("ajustes"))!);
+        if (hub.Do.GoSettings is { } settings) foot.Children.Add(Item(new Glyph(Icons.Gear, S.Muted, 17), Tx.settings, settings.Do, () => At("ajustes")));
         footLine.Visibility = foot.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Mark();
         Rove.Settle(list);
@@ -133,6 +133,14 @@ internal sealed partial class SideMenu : UserControl
 
     private Btn Item(FrameworkElement lead, string text, Action go, Func<bool> here, FrameworkElement? end = null, Func<bool>? lit = null)
     {
+        var b = Line(lead, text, go, slim, end, slim ? 32 : 27);
+        marks.Add((b, here, lit ?? (() => false)));
+        return b;
+    }
+
+    /// <summary>Una opción de un menú lateral (<c>.dn</c>), este o el de Ajustes. Con <see cref="Mark(Btn, bool, bool)"/> se marca.</summary>
+    public static Btn Line(FrameworkElement lead, string text, Action go, bool slim, FrameworkElement? end, double height)
+    {
         lead.VerticalAlignment = VerticalAlignment.Center;
         var words = Controls.Text(text, 13.5, 500, S.Ink);
         words.VerticalAlignment = VerticalAlignment.Center;
@@ -146,7 +154,7 @@ internal sealed partial class SideMenu : UserControl
             row.Children.Add(bar);
             if (end != null) row.Children.Add(end.At(column: 2));
         }
-        var b = new Btn(row, text, go) { Height = Metrics.H(slim ? 32 : 27), Padding = slim ? new(0) : new(10, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, FocusVisualMargin = new(1) };
+        var b = new Btn(row, text, go) { Height = Metrics.H(height), Padding = slim ? new(0) : new(10, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, FocusVisualMargin = new(1) };
         b.Look = x =>
         {
             var at = (string?)x.Tag == "aqui";
@@ -155,8 +163,15 @@ internal sealed partial class SideMenu : UserControl
             (words.FontFamily, words.FontWeight) = (Ambient.Font(x.On ? 700 : 500), Ambient.Weight(x.On ? 700 : 500));
         };
         if (slim) Controls.Tip(b, text);
-        marks.Add((b, here, lit ?? (() => false)));
         return b.Fill(Ambient.None, S.Chip);
+    }
+
+    /// <summary>Marca una opción: es donde se está, o solo está encendida.</summary>
+    public static void Mark(Btn b, bool at, bool lit = false)
+    {
+        (b.Tag, b.On) = (at ? "aqui" : "", at || lit);
+        b.Fill(Ambient.None, S.Chip, on: b.Role == Role.Link ? null : at ? S.Press : S.Chip);
+        AutomationProperties.SetItemStatus(b, at ? "●" : "");
     }
 
     // ------------------------------------------------------------- dónde se está
@@ -181,9 +196,7 @@ internal sealed partial class SideMenu : UserControl
         foreach (var (b, here, lit) in marks)
         {
             var at = here();
-            (b.Tag, b.On) = (at ? "aqui" : "", at || lit());
-            b.Fill(Ambient.None, S.Chip, on: b.Role == Role.Link ? null : at ? S.Press : S.Chip);
-            AutomationProperties.SetItemStatus(b, at ? "●" : "");
+            Mark(b, at, lit());
             if (at && hub.Places.Here.Page != shownAt) b.StartBringIntoView(new() { AnimationDesired = false });
         }
         shownAt = hub.Places.Here.Page;

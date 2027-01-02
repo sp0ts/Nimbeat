@@ -34,6 +34,8 @@ internal sealed class Playback
         Music = new MusicPlayer(new(used, sample ? new SampleSongs(Loader) : Loader, settings, TimeProvider.System, new ThreadPoolBackground(), NetworkInterface.GetIsNetworkAvailable));
         store = new PlayerStore(Music, () => app.Library, Copies, settings, TimeProvider.System);
         Measures = new Measures(Music);
+        Sample = used as SampleEngine;
+        AutoEq = new AutoEq(app.Paths.Lists, sample ? new HttpClient(new SampleAutoEq()) : app.Http);
         var doing = "";
         Music.Changed += () =>
         {
@@ -55,6 +57,10 @@ internal sealed class Playback
     /// <summary>Cada fuente que suena por internet o por la red pone ahí cómo se abren sus canciones.</summary>
     public SongLoader Loader { get; }
     public Measures Measures { get; }
+    /// <summary>La base de correcciones para audífonos.</summary>
+    public AutoEq AutoEq { get; }
+    /// <summary>El equipo simulado de <c>--muestra</c>; null con el motor de verdad.</summary>
+    public SampleEngine? Sample { get; }
 
     /// <summary>Varias veces por segundo mientras suena: el avance, la pausa, el volumen, la salida.</summary>
     public event Action? Changed;
@@ -176,14 +182,35 @@ internal sealed class Playback
 
     // ------------------------------------------------------------- muestra
 
-    /// <summary>La muestra abre como la maqueta: «Un millón de años luz», por la mitad, en un Q11.</summary>
+    /// <summary>La muestra abre como la maqueta: «Un millón de años luz», por la mitad, en un Q11 con sus ajustes de siempre.</summary>
     public async Task StartSampleAsync()
     {
         var album = (await hub.Library.Albums(SourceKind.OwnSources)).Find(a => a.Title == "Canción Animal");
         if (!sample || album == null) return;
+        ResetSampleSound();
         await PlayAsync(await hub.Library.AlbumSongs(album.Id), 1, new(album.Title, new("album", Place.Key(album.Id))));
         for (var i = 0; i < 40 && Path == null; i++) await Task.Delay(50);
         Music.Seek(161);
+    }
+
+    /// <summary>Las salidas de la muestra como las trae la maqueta: un preset propio, apagado, y un DAC que no está conectado.</summary>
+    private void ResetSampleSound()
+    {
+        var set = hub.Settings;
+        (Sample!.OwnVolume, Sample.Clips) = (false, 0);
+        set.ReplayGain.Value = ReplayGainMode.Off;
+        set.DsdProcessing.Value = DsdProcessing.Native;
+        set.OutputNames.Value = Map<string>.Empty;
+        set.FoldedOutputs.Value = Items.Create<string>([]);
+        set.KnownDacs.Value = set.KnownDacs.Value.With(SampleEngine.OldDac, "iBasso DC03 Pro");
+        var mine = new EqPreset("HD 650 (AutoEQ)", EqKind.G10, Eq.Graphic(EqKind.G10, 3.2, 2.1, 0, -1.4, -0.8, 0, 1.6, 3.4, -2.1, 1.2), Source: "AutoEQ · oratory1990");
+        set.EqualizerPresets.Value = Eq.WritePresets([mine]);
+        foreach (var key in Music.Devices.Select(d => d.Key).Append(SampleEngine.OldDac))
+        {
+            Music.EditProfile(key, _ => new OutputProfile { Volume = key switch { "xm5" => .6, "jack" => .7, "spk" => .45, _ => 1 }, VolumeMode = key == SampleEngine.OldDac ? VolumeChoice.Dac : VolumeChoice.Auto });
+            Music.SetEq(key, new(false, mine, mine.Name));
+        }
+        if (!Music.Follows) Music.SelectOutput("");
     }
 
     public void ClearSample() { if (sample) Music.Clear(); }

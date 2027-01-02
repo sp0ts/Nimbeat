@@ -136,11 +136,13 @@ internal sealed partial class NowSummary : UserControl
     {
         var (p, path) = (hub.Player, hub.Player.Path);
         var coming = p.Music.Upcoming.Take(5).ToList();
-        var key = $"{string.Join(',', coming.Select(x => x.Key))}|{p.Error}|{path?.Title}{string.Join('|', path?.Steps.Select(x => x.Value) ?? [])}";
+        var key = $"{string.Join(',', coming.Select(x => x.Key))}|{p.Current?.Key}|{p.Error}|{p.Music.LoudAsk}|{path?.Title}{string.Join('|', path?.Steps.Select(x => x.Value) ?? [])}";
         if (key == shown || p.Current == null) return;
         shown = key;
         list.Children.Clear();
-        if (p.Error is { } error) { var b = Controls.Banner(S, "warn", Icons.Info, Tx.cant_play, error); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
+        if (Sound.Loud(hub, S) is { } loud) { loud.Margin = new(0, 0, 0, 10); list.Children.Add(loud); }
+        else if (p.Error is { } error) { var b = Controls.Banner(S, "warn", Icons.Info, Tx.cant_play, error); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
+        if (p.Current.Row == null) { var b = Controls.Banner(S, "glass", Icons.Folder, Tx.outside_title, p.Current.File ?? ""); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
         if (path != null) list.Children.Add(PathPieces.Card(S, path, () => hub.Places.ShowOver(NowViews.Path)));
         var more = coming.Count > 0;
         list.Children.Add(Controls.Section(S, Tx.ui_coming, more ? Controls.Link(S, Tx.ui_see_queue, () => hub.Places.ShowOver(NowViews.Queue)) : null));

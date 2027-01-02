@@ -22,5 +22,7 @@ public sealed class AppPaths(string root)
     public string Artists => Path.Combine(Root, "artistas");
     /// <summary>La caché de lo que se escucha de la nube.</summary>
     public string Stream => Path.Combine(Root, "cache");
+    /// <summary>Listas que se bajan de internet y se pueden volver a bajar: el índice de AutoEQ.</summary>
+    public string Lists => Path.Combine(Root, "listas");
     public string Downloads => Path.Combine(Root, "descargas");
 }

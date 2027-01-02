@@ -20,6 +20,7 @@ internal sealed partial class PlaylistPage : Page
     private SongTable? table;
     private FrameworkElement? empty;
     private IReadOnlyList<PlaylistItemRow> items = [];   // las que están en la biblioteca, en el orden de la tabla
+    private PlaylistEntity? entity;
     private IDisposable? watch;
     private readonly TaskCompletionSource first = new();
 
@@ -32,9 +33,9 @@ internal sealed partial class PlaylistPage : Page
     protected override async Task LoadAsync()
     {
         var db = await Hub.App.Library;
-        watch = db.Watch(s => liked ? (null, [], s.Likes.Songs(0)) : (s.Playlists.Rows().Find(p => p.Id == Place.Number), s.Playlists.Items(Place.Number), s.Playlists.Songs(Place.Number)), x =>
+        watch = db.Watch(s => liked ? (null, null, [], s.Likes.Songs(0)) : (s.Playlists.Rows().Find(p => p.Id == Place.Number), s.Playlists.Get(Place.Number), s.Playlists.Items(Place.Number), s.Playlists.Songs(Place.Number)), x =>
         {
-            try { Show(x.Item1, x.Item2, x.Item3); first.TrySetResult(); }
+            try { entity = x.Item2; Show(x.Item1, x.Item3, x.Item4); first.TrySetResult(); }
             catch (Exception e) { first.TrySetException(e); throw; }
         });
         await first.Task;
@@ -54,14 +55,14 @@ internal sealed partial class PlaylistPage : Page
         var facts = Controls.Text(string.Join(" · ", new[] { list?.Description ?? "", Tx.songs_n(songs.Count), Listing.Minutes(ms), own ? "" : Tx.pl_readonly }.Where(t => t.Length > 0)), 13.5, 500, S.Muted, TextWrapping.Wrap, 20);
         var covers = songs.Select(s => s.ArtPath).OfType<string>().Distinct().Take(4).ToList();
         var picture = CoverView.Mosaic(S, 148, 6, liked ? [] : covers, liked ? Icons.HeartFilled : null);
-        var play = Controls.Solid(S, Icons.Play, Tx.play, () => Hub.Do.PlaySongs(table!.Songs, 0, From()));
-        var mix = Controls.Second(S, Icons.Shuffle, Tx.shuffle, () => Hub.Do.PlaySongs(table!.Songs, 0, From(), shuffle: true));
+        var play = Controls.Solid(S, Icons.Play, Tx.play, () => Hub.Do.PlaySongs(table!.Songs, 0, From(), rules: Rules()));
+        var mix = Controls.Second(S, Icons.Shuffle, Tx.shuffle, () => Hub.Do.PlaySongs(table!.Songs, 0, From(), shuffle: true, rules: Rules()));
         play.IsEnabled = mix.IsEnabled = songs.Count > 0;
         var hero = Hero.Make(S, null, name, facts, picture, [play, mix, .. !liked && own ? new UIElement[] { AlbumPage.More(by => Menus.Show(by, Menu(list!)), name) } : []]);
 
         if (table == null)
         {
-            table = Keep("canciones", new SongTable(Hub, new(TableKind.List, From) { Move = liked || !own ? null : Move, Remove = liked || !own ? null : Remove, RemoveText = Tx.pl_remove_from }));
+            table = Keep("canciones", new SongTable(Hub, new(TableKind.List, From) { Move = liked || !own ? null : Move, Remove = liked || !own ? null : Remove, RemoveText = Tx.pl_remove_from, Rules = Rules, Own = liked || !own ? null : Pin }));
             var header = table.Header(Ambient.None, lines: false);
             column.Children.Add(hero);
             column.Children.Add(header);
@@ -77,9 +78,20 @@ internal sealed partial class PlaylistPage : Page
         if (songs.Count == 0) column.Children.Add(empty = Controls.Empty(S, liked ? Tx.liked_none : Tx.pl_empty, liked ? Tx.liked_none_body : Tx.pl_empty_body));
     }
 
+    /// <summary>La regla de copias de esta playlist y las fijadas en ella (D-147).</summary>
+    private Acts.PlayRules? Rules()
+    {
+        if (entity == null) return null;
+        var pins = new Dictionary<long, long>();
+        foreach (var i in items) if (i is { TrackId: { } t, PinInstance: { } copy }) pins[t] = copy;
+        return new(CopyPolicy.Parse(entity.CopyRule, entity.CopyOrder), pins);
+    }
+
+    private MenuEntry? Pin(int at) => new(Tx.pl_pick_copy, Icons.Lock, () => Hub.Run(() => CopyDialogs.PinAsync(Hub, items[at], table!.Songs[at], Rules()?.Rule ?? new()))) { Enabled = Listing.Ids(table!.Songs[at].Sources).Length > 1 };
+
     private IReadOnlyList<MenuEntry?> Menu(PlaylistRow p) =>
     [
-        new(Tx.play, Icons.Play, () => Hub.Do.PlaySongs(table!.Songs, 0, new(p.Name, new("playlist", Place.Id)))) { Enabled = table!.Songs.Count > 0 },
+        new(Tx.play, Icons.Play, () => Hub.Do.PlaySongs(table!.Songs, 0, new(p.Name, new("playlist", Place.Id)), rules: Rules())) { Enabled = table!.Songs.Count > 0 },
         Hub.Do.Enqueue is { } enqueue ? new(Tx.add_queue, Icons.Queue, () => enqueue(table!.Songs)) : null,
         new(Tx.add_playlist, Icons.Plus) { Children = Hub.Do.PlaylistChoices(() => table!.Songs) },
         MenuEntry.Separator, new(Tx.pl_delete, Icons.Trash, () => Hub.Run(() => DeleteAsync(p))) { Danger = true },
@@ -114,8 +126,8 @@ internal sealed partial class PlaylistPage : Page
     private void Remove(int at) => Hub.Run(async () =>
     {
         var (db, item) = (await Hub.App.Library, items[at]);
-        var entity = await db.WriteAsync(s => { var e = s.Playlists.Item(item.Id); s.Playlists.DeleteItem(item.Id); return e; });
-        Hub.Snack.Say(Tx.pl_removed_song(item.Title), entity == null ? null : () => Hub.Run(() => db.WriteAsync(s => s.Playlists.InsertItems([entity]))));
+        var gone = await db.WriteAsync(s => { var e = s.Playlists.Item(item.Id); s.Playlists.DeleteItem(item.Id); return e; });
+        Hub.Snack.Say(Tx.pl_removed_song(item.Title), gone == null ? null : () => Hub.Run(() => db.WriteAsync(s => s.Playlists.InsertItems([gone]))));
     });
 
     private async Task DeleteAsync(PlaylistRow p)

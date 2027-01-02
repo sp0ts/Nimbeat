@@ -44,6 +44,9 @@ internal sealed record TableSpec(TableKind Kind, Func<Origin> From)
     public Action<int, int>? Move { get; init; }
     public Action<int>? Remove { get; init; }
     public string RemoveText { get; init; } = "";
+    /// <summary>Algo propio de esta lista en el menú de una canción, y con qué copias suenan.</summary>
+    public Func<int, MenuEntry?>? Own { get; init; }
+    public Func<Acts.PlayRules?>? Rules { get; init; }
     /// <summary>Si se ve en Streaming: lo que también está en una fuente propia lo dice.</summary>
     public bool Streaming { get; init; }
 }
@@ -295,7 +298,7 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
         if (hub.Player.Current?.TrackId == songs[i].Id) { hub.Player.Toggle(); return; }
         PlayFrom(i);
     }
-    internal void PlayFrom(int i) => hub.Do.PlaySongs(songs, i, spec.From());
+    internal void PlayFrom(int i) => hub.Do.PlaySongs(songs, i, spec.From(), rules: spec.Rules?.Invoke());
 
     internal void OpenMenu(int i, FrameworkElement by, Point? at)
     {
@@ -308,8 +311,9 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
             extra.Add(new(Tx.move_up, Icons.Up, () => move(i, i - 1)) { Enabled = i > 0 });
             extra.Add(new(Tx.move_down, Icons.Down, () => move(i, i + 1)) { Enabled = i < songs.Count - 1 });
         }
+        if (!many && spec.Own?.Invoke(i) is { } own) extra.Add(own);
         if (!many && spec.Remove is { } remove) extra.Add(new(spec.RemoveText, Icons.Close, () => remove(i)));
-        Menus.ShowAt(by, at, hub.Do.SongMenu(these, many ? () => hub.Do.PlaySongs(these, 0, spec.From()) : () => PlayFrom(i), extra));
+        Menus.ShowAt(by, at, hub.Do.SongMenu(these, many ? () => hub.Do.PlaySongs(these, 0, spec.From(), rules: spec.Rules?.Invoke()) : () => PlayFrom(i), extra));
     }
 
     private void SetActive(int i)

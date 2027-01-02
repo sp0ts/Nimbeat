@@ -6,12 +6,13 @@ using Microsoft.UI.Xaml.Input;
 using Nimbeat.Library;
 using Nimbeat.Player;
 using Nimbeat.Texts;
+using Windows.System;
 
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// La cola (<c>queuePanel</c>), en el panel Sonando y en Reproduciendo: lo que suena, lo que la persona agregó y lo que sigue. Se ordena arrastrando o desde el menú. Elegir la
-/// calidad de la cola (<see cref="MusicPlayer.SetQueuePolicy"/>) llega en el paso P4.
+/// La cola (<c>queuePanel</c>), en el panel Sonando y en Reproduciendo: lo que suena, lo que la persona agregó y lo que sigue, y qué copia suena en ella. Se ordena arrastrando, con
+/// Alt + ↑ ↓ o desde el menú; Supr quita.
 /// </summary>
 internal sealed partial class QueueList : UserControl
 {
@@ -19,7 +20,7 @@ internal sealed partial class QueueList : UserControl
     private readonly Hub hub;
     private readonly Scheme s;
     private readonly TextBlock count;
-    private readonly Btn clear;
+    private readonly Btn clear, quality, menu;
     private readonly Border now = new() { Margin = new(-4, 0, 0, 0) };
     private readonly ItemsRepeater rest;
     private readonly ScrollViewer scroll;
@@ -37,17 +38,21 @@ internal sealed partial class QueueList : UserControl
         count = Controls.Text("", 12.5, 500, s.Muted);
         count.VerticalAlignment = VerticalAlignment.Center;
         clear = Controls.Bare(s, null, Tx.queue_clear, Clear, small: true);
+        quality = Controls.Pick(s, Tx.cr_queue_quality, "", _ => hub.Run(() => CopyDialogs.QueueAsync(hub)));
+        (quality.Height, quality.HorizontalAlignment) = (Metrics.H(28), HorizontalAlignment.Left);
+        menu = Controls.Icon(s, Icons.More, Tx.queue_menu, () => Menus.Show(menu!, Options()), 28, 16, role: Role.Menu);
         rest = new ItemsRepeater { Layout = layout, ItemTemplate = new Factory(this), VerticalCacheLength = 0.5, Margin = new(-4, 0, 0, 8) };
         rest.ElementPrepared += (_, e) => Fill(e.Element, e.Index);
         rest.ElementClearing += (_, e) => { if (e.Element is QueueRow r) live.Remove(r); };
         scroll = new ScrollViewer { Content = new StackPanel { Padding = new(0, 0, 10, 0), Children = { Head(Tx.queue_now), now, rest } }, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false };
-        var top = new Grid { MinHeight = Metrics.H(28), ColumnDefinitions = { Controls.Star(), Controls.Auto() }, Padding = new(0, 0, 8, 0), Children = { count, clear.At(column: 1) } };
-        Content = new Grid { RowDefinitions = { Controls.AutoRow(), new() }, Children = { top, scroll.At(row: 1) } };
-        KeyDown += (_, e) => MoveFocus(e);
+        var top = new Grid { MinHeight = Metrics.H(28), ColumnDefinitions = { Controls.Star(), Controls.Auto() }, Padding = new(0, 0, 8, 0), Children = { count, menu.At(column: 1) } };
+        var tools = new Grid { ColumnSpacing = 8, ColumnDefinitions = { Controls.Star(), Controls.Auto() }, Padding = new(0, 0, 8, 2), Children = { quality, clear.At(column: 1) } };
+        Content = new Grid { RowDefinitions = { Controls.AutoRow(), Controls.AutoRow(), new() }, Children = { top, tools.At(row: 1), scroll.At(row: 2) } };
+        KeyDown += (_, e) => OnKey(e);
         var width = 0.0;
         SizeChanged += (_, e) => { if (Math.Abs(e.NewSize.Width - width) > 8) { width = e.NewSize.Width; Draw(); } };   // los avisos pueden ocupar otra línea
-        Loaded += (_, _) => { hub.Player.SongChanged += Draw; Draw(); };
-        Unloaded += (_, _) => hub.Player.SongChanged -= Draw;
+        Loaded += (_, _) => { hub.Player.SongChanged += Draw; hub.Player.Changed += Quality; Draw(); Quality(); };
+        Unloaded += (_, _) => { hub.Player.SongChanged -= Draw; hub.Player.Changed -= Quality; };
     }
 
     private TextBlock Head(string text) { var t = Controls.Text(text, 12, 700, s.Muted, line: 18); t.Margin = new(0, 9, 0, 2); AutomationProperties.SetHeadingLevel(t, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3); return t; }
@@ -99,17 +104,74 @@ internal sealed partial class QueueList : UserControl
     /// <summary>Lo que se ve es lo que viene: el recorrido automático.</summary>
     public bool UpToDate => live.Count > 0 && live.All(r => r.At < songs.Count && r.Of == songs[r.At]) && songs.Count == hub.Player.Music.Upcoming.Count;
 
-    private void MoveFocus(KeyRoutedEventArgs e)
+    /// <summary>Lo que va en el botón de la calidad: la regla de esta cola.</summary>
+    private void Quality()
     {
-        var way = e.Key switch { Windows.System.VirtualKey.Down => FocusNavigationDirection.Down, Windows.System.VirtualKey.Up => FocusNavigationDirection.Up, _ => default };
-        if (e.Key is Windows.System.VirtualKey.Down or Windows.System.VirtualKey.Up && FocusManager.TryMoveFocus(way, new() { SearchRoot = this })) e.Handled = true;
+        var now = Tx.cr_queue_x(Lower(CopyDialogs.NameOf(hub.Player.Music.QueuePolicy.Mode)));
+        var words = (TextBlock)((Grid)quality.Content).Children[0];
+        if (words.Text == now) return;
+        words.Text = now;
+        AutomationProperties.SetName(quality, now);
+    }
+    private static string Lower(string t) => char.ToLowerInvariant(t[0]) + t[1..];
+
+    /// <summary>El menú de la cola (<c>menu-cola</c>), y guardarla como playlist.</summary>
+    private IReadOnlyList<MenuEntry?> Options()
+    {
+        // Solo lo que está en la biblioteca puede ir a una playlist: un archivo suelto no.
+        List<Data.SongRow> known = [.. hub.Player.Queue.Select(x => x.Row).OfType<Data.SongRow>()];
+        return
+        [
+            new(Tx.cr_queue_quality, Icons.Copies, () => hub.Run(() => CopyDialogs.QueueAsync(hub))) { Sub = CopyDialogs.NameOf(hub.Player.Music.QueuePolicy.Mode) },
+            new(Tx.queue_save, Icons.Plus, () => hub.Run(() => hub.Do.NewPlaylistAsync(known))) { Enabled = known.Count > 0 },
+            MenuEntry.Separator, new(Tx.queue_clear_next, Icons.Close, Clear) { Enabled = songs.Count > 0 },
+        ];
+    }
+    /// <summary>Abre el menú de la cola: para las capturas.</summary>
+    public void ShowMenu() => Menus.Show(menu, Options());
+
+    // ------------------------------------------------------------- teclado
+
+    private void OnKey(KeyRoutedEventArgs e)
+    {
+        var at = live.FirstOrDefault(r => r.Focused) is { } row ? row.At : -1;
+        if (e.Key is VirtualKey.Down or VirtualKey.Up)
+        {
+            var step = e.Key == VirtualKey.Down ? 1 : -1;
+            if (Keys.Alt) { if (at >= 0) { e.Handled = true; Move(at, at + step); } return; }
+            if (at >= 0 && at + step >= 0 && at + step < songs.Count) { e.Handled = true; FocusRow(at + step); return; }
+            if (FocusManager.TryMoveFocus(step > 0 ? FocusNavigationDirection.Down : FocusNavigationDirection.Up, new() { SearchRoot = this })) e.Handled = true;
+        }
+        else if (at >= 0 && e.Key is VirtualKey.Home or VirtualKey.End) { e.Handled = true; FocusRow(e.Key == VirtualKey.Home ? 0 : songs.Count - 1); }
+        else if (at >= 0 && e.Key == VirtualKey.Delete) { e.Handled = true; Remove(songs[at]); }
+    }
+
+    /// <summary>Lleva el foco a una de la cola, aunque su fila todavía no exista.</summary>
+    private void FocusRow(int at)
+    {
+        if (songs.Count == 0) return;
+        at = Math.Clamp(at, 0, songs.Count - 1);
+        var line = lineOf[at];
+        rest.GetOrCreateElement(line).StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = double.NaN });
+        Rove.Land(rest, () => rest.TryGetElement(line) is QueueRow { IsLoaded: true } r && r.TakeFocus());
     }
 
     // ------------------------------------------------------------- cambios, todos con Deshacer
 
     private void Clear() => hub.Snack.Say(Tx.q_cleared, hub.Player.Music.ClearUpcoming());
-    internal void Remove(Song song) => hub.Snack.Say(Tx.q_removed, hub.Player.Music.Remove([song]));
-    internal void Move(int from, int to) { if (to >= 0 && to < songs.Count && to != from) hub.Snack.Say(Tx.q_moved, hub.Player.Music.Move(songs[from], to)); }
+    internal void Remove(Song song)
+    {
+        var at = live.FirstOrDefault(r => r.Focused)?.At;
+        hub.Snack.Say(Tx.q_removed, hub.Player.Music.Remove([song]));
+        if (at is { } i) FocusRow(i);   // el teclado sigue en la que ocupa su lugar
+    }
+    internal void Move(int from, int to)
+    {
+        if (to < 0 || to >= songs.Count || to == from) return;
+        var (song, focused) = (songs[from], live.Any(r => r.Focused));
+        hub.Snack.Say(Tx.q_moved, hub.Player.Music.Move(song, to));
+        if (focused && songs.ToList().FindIndex(x => x.Key == song.Key) is >= 0 and var at) FocusRow(at);
+    }
 
     internal void OpenMenu(FrameworkElement by, Windows.Foundation.Point? at, int i, Song song, bool isNow)
     {
@@ -210,7 +272,8 @@ internal sealed partial class QueueRow : UserControl
         Content = all;
     }
 
-    private bool Focused => button.FocusState != FocusState.Unfocused || remove?.FocusState is not (null or FocusState.Unfocused);
+    public bool Focused => button.FocusState != FocusState.Unfocused || remove?.FocusState is not (null or FocusState.Unfocused);
+    public bool TakeFocus() => button.Focus(FocusState.Keyboard);
     public Song? Of => song;
     /// <summary>Su lugar en lo que viene.</summary>
     public int At { get; private set; }

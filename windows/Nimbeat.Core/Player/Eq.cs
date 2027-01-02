@@ -137,10 +137,13 @@ public static partial class Eq
     /// <summary>Frecuencias para dibujar y para buscar el máximo: de 20 Hz a 20 kHz, en escala logarítmica.</summary>
     public static IEnumerable<double> LogFreqs(int n = 240) => Enumerable.Range(0, n).Select(i => 20 * Math.Pow(1000, i / (n - 1.0)));
 
+    /// <summary>El punto más alto de la curva, en dB.</summary>
+    public static double Top(IReadOnlyList<EqBand> bands) => LogFreqs().Max(f => CurveDb(bands, f));
+
     /// <summary>D-62: lo que hay que bajar para que el punto más alto de la curva quede en 0 dB. Nunca sube. De a 0,1 dB.</summary>
     public static double AutoPreamp(IReadOnlyList<EqBand> bands)
     {
-        var peak = LogFreqs().Max(f => CurveDb(bands, f));
+        var peak = Top(bands);
         return peak <= 0 ? 0 : -Math.Ceiling(peak * 10) / 10;
     }
 
