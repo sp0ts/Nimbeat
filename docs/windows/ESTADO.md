@@ -8,7 +8,7 @@ App final en modo directo (D-351), un subagente nuevo por paso y de a uno. **Par
 
 | Paso | Qué | Fases | Estado | Avance |
 |---|---|---|---|---|
-| P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | En curso | |
+| P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | Cerrado | `62b454c`. Página `#streaming` con sus estados, buscador por partes y detalles en D-353. Prueba de la maqueta completa, sin problemas |
 | P1 | Base: núcleo, app, base de datos, ajustes, credenciales, idiomas, diagnóstico, mapa y GitHub | W2 | Por empezar | |
 | P2 | Marco, navegación y piezas comunes | W8 | Por empezar | |
 | P3 | Motor al día y reproductor | W3 | Por empezar | |
