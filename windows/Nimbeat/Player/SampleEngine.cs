@@ -40,14 +40,24 @@ internal sealed class SampleEngine(Func<int, Song?> find, bool still) : IPlayerE
         var now = Environment.TickCount64;
         if (open != null && !paused && !still) at += (now - since) / 1000.0;
         since = now;
-        if (end && at >= Length && next != 0) (track, next, at) = (next, 0, 0);
+        if (end && at >= Length && next != 0 && Fits(formats[next])) (track, next, at) = (next, 0, 0);
     }
+    // Como el motor de verdad: sin cerrar la salida solo si va en el mismo formato.
+    private bool Fits(SongFormat f) => open != null && formats.TryGetValue(track, out var now) && RateOf(now) == RateOf(f) && Dop(now) == Dop(f);
     private double Length => formats.GetValueOrDefault(track)?.Seconds ?? 0;
 
     private OpenAnswer Take(int key, bool gapless) { var f = formats[key] = FormatOf(key); return new(f, gapless, Signal: SignalOf(f)); }
     public OpenAnswer Open(SongMedia song, int key) { lock (gate) { (open, track, next, at) = (null, key, 0, 0); return Take(key, false); } }
-    public OpenAnswer Next(SongMedia song, int key, int ifDecoding) { lock (gate) { next = key; return Take(key, true); } }
-    public OpenAnswer Jump(SongMedia song, int key) { lock (gate) { (track, next, at) = (key, 0, 0); return Take(key, true); } }
+    public OpenAnswer Next(SongMedia song, int key, int ifDecoding) { lock (gate) { next = key; return Take(key, Fits(FormatOf(key))); } }
+    public OpenAnswer Jump(SongMedia song, int key) 
+    {
+        lock (gate)
+        {
+            if (!Fits(FormatOf(key))) return Take(key, false);
+            (track, next, at) = (key, 0, 0);
+            return Take(key, true);
+        }
+    }
     public bool ClearNext(int ifDecoding) { lock (gate) next = 0; return true; }
     OpenAnswer IPlayerEngine.Advance() { lock (gate) return Take(track = next, true); }
     public StartAnswer Start(StartRequest r) { lock (gate) { Advance(end: false); open = r; return new(Output(), SignalOf(formats[track]), r.DsdToPcm, [new(384000, 16), new(384000, 24), new(384000, 32)]); } }

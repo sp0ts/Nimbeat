@@ -53,7 +53,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | Lo que se le pide al motor | `Player/IPlayerEngine.cs` | `IPlayerEngine`, `SongMedia` | 15-43, 4-7 |
 | Lo que el motor responde | `Player/EngineReport.cs` | `EngineStats`, `OutputStats`, `Signal`, `StartAnswer`, `SongFormat` | 71-109, 114-135, 46-59, 161-175, 9-35 |
 | El motor de verdad | `Engine/AudioEngine.cs` | `AudioEngine` | 12-128 |
-| El de `--muestra`, sin sonido | `Player/SampleEngine.cs` | `SampleEngine`, `SampleSongs` | 18-93, 6-11 |
+| El de `--muestra`, sin sonido | `Player/SampleEngine.cs` | `SampleEngine`, `SampleSongs` | 18-103, 6-11 |
 
 ## Salidas, volumen y sonido
 
