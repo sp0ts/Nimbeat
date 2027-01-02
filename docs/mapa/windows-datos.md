@@ -11,13 +11,14 @@ Ruta base: `windows/Nimbeat.Core/Data/`.
 | Abrir la base, apartar una dañada, copiarla antes de migrar | `LibraryDatabase.cs` | `OpenAsync`, `SetAside`, `Backup` | 41-52, 112-118, 103-110 |
 | Leer y escribir fuera del hilo de la interfaz | `LibraryDatabase.cs` | `ReadAsync`, `WriteAsync` | 123, 151-174 |
 | Que una pantalla se entere de los cambios | `LibraryDatabase.cs` | `Watch`, `Changed` | 183, 33 |
-| Las tablas y sus versiones | `Migrations.cs` | `Migrations`, `Migration` | 13-89, 4 |
+| Las tablas y sus versiones | `Migrations.cs` | `Migrations`, `Migration` | 13-95, 4 |
 | Las filas de cada tabla | `Entities.cs` | `SourceEntity`, `InstanceEntity`, `TrackEntity`, `AlbumEntity`, `PlaylistEntity` | 44-50, 62-72, 90-98, 76-81, 166-172 |
 | Tipos de fuente, y «lo propio» (D-349) | `Entities.cs` | `SourceKind` | 6-21 |
 | Lo que devuelven las consultas de las pantallas | `Data/Rows.cs` | `AlbumRow`, `SongRow`, `ArtistRow`, `SourceRow`, `PlaylistRow`, `HistoryPlay` | 12-17, 25-31, 34-37, 48-52, 55-59, 71-75 |
-| Hacer una consulta, y qué tablas toca | `SqlSession.cs` | `SqlSession.Query`, `SqlSession.Execute`, `TablesOf`, `Tables` | 73-80, 102-107, 197-207, 13-17 |
-| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 53-77, 80-133 |
-| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 136-207, 209-255, 257-316, 40 |
+| Hacer una consulta, y qué tablas toca | `SqlSession.cs` | `SqlSession.Query`, `SqlSession.Execute`, `TablesOf`, `Tables` | 74-81, 103-108, 198-208, 13-17 |
+| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 53-77, 80-130 |
+| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 133-204, 206-252, 254-313, 40 |
+| La cola guardada | `ReposMore.cs` | `QueueRepo` | 198-206 |
 | Me gusta, historial y descargas | `ReposMore.cs` | `LikeRepo`, `HistoryRepo`, `OfflineRepo` | 6-18, 21-42, 45-61 |
 | Playlists, Tidal, letras y análisis de MQA | `ReposMore.cs` | `PlaylistRepo`, `TidalRepo`, `LyricsRepo`, `AnalysisRepo` | 63-123, 126-156, 159-169, 172-195 |
 | Claves sin tildes ni mayúsculas, y separar artistas | `Library/Names.cs` | `Names.Key`, `Names.SplitArtists`, `Names.FtsQuery` | 16-35, 41-51, 65 |

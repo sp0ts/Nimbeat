@@ -81,7 +81,7 @@ public sealed partial class MusicPlayer
             await ReadDevices();
             if (running && Connected(soundKey) == null)
             {
-                if (coming != null) LoseComing(); else OutputLost(outputId, "Windows dice que ya no está", GoneText(soundKey));
+                if (coming != null) LoseComing(); else OutputLost(outputId, "Windows dice que ya no está", GoneText(soundKey), gone: true);
             }
             else if (!running && OnItsWay && Playing && (bound.Length > 0 && Connected(bound) == null || starting > 0 && boundNext.Length > 0 && Connected(boundNext) == null)) LoseComing();
             // Cambiar la salida en Windows mueve también a Nimbeat, si no se eligió una aquí: es lo que hacen todas las apps.
@@ -249,8 +249,10 @@ public sealed partial class MusicPlayer
                 Log.Info(Area.Output, $"Abierta en {Now() - began} ms: {o}" + (a.Formats.Count > 0 ? " · acepta " + string.Join(", ", a.Formats.GroupBy(x => x.Bits).OrderBy(g => g.Key).Select(g => $"{g.Key} bits hasta {g.Max(x => x.Rate)} Hz")) : ""));
                 return a;
             }
-            Log.Warn(Area.Output, $"No se abrió {device.Name} ({mode}) con {f.Label}: {a.Error} (motivo: {a.Reason}{(a.Need > 0 ? $", pide {a.Need} bits a {a.Rate} Hz y llega a {a.Here}" : "")})");
-            if (last) { await Quiet(); Fail(Explain(a, device)); }
+            var why = $"No se abrió {device.Name} ({mode}) con {f.Label}: {a.Error} (motivo: {a.Reason}{(a.Need > 0 ? $", pide {a.Need} bits a {a.Rate} Hz y llega a {a.Here}" : "")})";
+            if (!last) { Log.Warn(Area.Output, why); return null; }
+            await Quiet();
+            Fail(Explain(a, device), why, Area.Output);
             return null;
         }
     }
@@ -265,13 +267,13 @@ public sealed partial class MusicPlayer
         "noPcm" => Tx.pl_dac_no_pcm,
         "noRate" => Tx.pl_file_unreadable,
         "gone" => GoneText(d.Key),
-        _ => OutputTrouble(a.Reason, a.Error, ""),
+        _ => OutputTrouble(a.Reason),
     };
 
-    private string OutputTrouble(string reason, string error, string code) => reason switch
+    private static string OutputTrouble(string reason) => reason switch
     {
         "busy" => Tx.out_busy, "forbidden" => Tx.out_forbidden, "format" => Tx.out_format, "timeout" => Tx.out_timeout, "gone" => Tx.pl_android_out_gone, "cancelled" => Tx.out_cancelled,
-        _ => Tx.out_failed(Tx.error_code(Log.Error(Area.Output, $"La salida falló: {error} {code}"))),
+        _ => Tx.out_failed,
     };
 
     /// <summary>La salida ya está abierta y callada: se aplica el volumen y recién ahí se suelta la música (D-288).</summary>
@@ -300,13 +302,13 @@ public sealed partial class MusicPlayer
     /// <summary>
     /// La salida dejó de servir. Los avisos (Windows, el motor) llegan en cualquier orden: vale el primero, y los demás ya no encuentran nada sonando.
     /// </summary>
-    private void OutputLost(int id, string what, string notice) => Launch(() => Swapping(async () => { if (running && id == outputId) await Lose(what, notice); }));
+    private void OutputLost(int id, string what, string notice, bool gone) => Launch(() => Swapping(async () => { if (running && id == outputId) await Lose(what, notice, gone); }));
 
     /// <summary>
     /// Guarda la canción y el punto, y la deja en pausa ahí. No salta a otra salida. Si la que se perdió sigue conectada (cambió su formato en Windows, el PC despertó, un error
     /// pasajero), se reabre una vez en el mismo punto. En su turno.
     /// </summary>
-    private async Task Lose(string what, string notice)
+    private async Task Lose(string what, string notice, bool gone)
     {
         var (key, call) = (soundKey, resumeAfterCall);
         var sounded = !gate.Paused;
@@ -341,7 +343,7 @@ public sealed partial class MusicPlayer
                 }
             }
         }
-        Fail(notice);
+        Fail(notice, gone ? null : "La salida se cayó: " + what, Area.Output);   // que la desconecten no es un error
     }
 
     /// <summary>
@@ -352,7 +354,6 @@ public sealed partial class MusicPlayer
     {
         var notice = GoneText(bound.Length > 0 ? bound : boundNext);
         Pause("se desconectó la salida mientras se abría otra canción");
-        silenceNotice = notice;
-        Fail(notice);
+        Fail(silenceNotice = notice);
     }
 }

@@ -10,7 +10,7 @@
 | La app: versión, paquetes y archivos incluidos | `Nimbeat.csproj` | `<Version>`, `PackageReference`, `<Content` | 7, 41, 46 |
 | Qué Windows admite, y la escala de la pantalla | `app.manifest` | `supportedOS`, `dpiAwareness` | 6, 11 |
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
-| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testSlowSource`, `testOutput`, `testCrashFile` | 73-83, 103-125, 189-213, 282-313 |
+| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testNegotiation`, `testProcessing`, `testQueue`, `testSlowSource`, `testOutput`, `testCrashFile` | 73-83, 104-147, 150-175, 178-191, 206-228, 292-316, 385-416 |
 | Instalador y accesos del menú Inicio | `windows/instalador.iss` | `[Setup]`, `[Icons]` | 4, 44 |
 
 ## Pruebas del núcleo
@@ -23,6 +23,10 @@
 | Ajustes y credenciales | `SettingsTests.cs` | `TheyAreKept`, `CredentialsAreKeptEncrypted` | 12-38, 74-87 |
 | Historial, selección, columnas que caben y calidad | `NavigationTests.cs` | `BackReturnsToTheExactPlace`, `SelectionFollowsItsSongs`, `ColumnsThatDontFitLeaveInOrder` | 13-26, 64-77, 80-91 |
 | Textos en los dos idiomas, números y claves de nombres | `TextTests.cs` | `BothLanguagesHaveTheSameTextsAndData`, `KeysAreTheOnesOfAndroid` | 30-42, 88 |
+| El reproductor completo, también con miles de órdenes al azar | `PlayerTests.cs` | `RandomOrdersNeverBreakTheRules`, `MusicStartsWithItsVolume`, `UnpluggingPausesThereAndNeverUsesAnother` | 421-479, 17-43, 200-219 |
+| La cola contra un modelo, aleatorio y retomar | `PlayerTests.cs` | `ThousandsOfChangesMatchTheModel`, `EditingTheNextOneWhileItSounds`, `TheQueueComesBackPausedAtItsPoint` | 505-531, 534-556, 580-610 |
+| → el motor, las salidas y el reloj de mentira | `PlayerRig.cs` | `Rig`, `FakeEngine`, `Stage` | 232-267, 59-203, 9-53 |
+| Ecualizador igual al de Android, ruta de señal, qué copia suena y nombres de las salidas | `SoundTests.cs` | `TheCurveIsTheOneOfAndroid`, `ThePathSaysOnlyWhatTheEngineDid`, `TheCopyThatPlaysFollowsTheRules` | 13-23, 62-79, 86-105 |
 | Biblioteca de muestra | `SampleTests.cs` | `SampleTests` | 7-30 |
 
 ## GitHub
@@ -32,7 +36,7 @@
 | Los pasos: núcleo, motor, sonido y app | `.github/workflows/windows.yml` | `nucleo:`, `motor:`, `sonido:`, `app:` | 25, 37, 69, 110 |
 | Claves de Tidal, desde los secretos | `.github/workflows/windows.yml` | `NIMBEAT_TIDAL_DEVICE_CLIENT_ID` | 134 |
 | Recorrer las pantallas, el informe sin ventana, el arranque seguro y el aviso de cierre | `windows/ci/recorrido.ps1` | `function Abrir` | 11 |
-| Medir arranque, memoria y desplazamiento | `windows/ci/medir.ps1` | `$Report` | 2 |
+| Medir arranque, memoria y desplazamiento, y que suene de verdad en exclusivo y compartido | `windows/ci/medir.ps1` | `function Medir` | 8 |
 | Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | 4 |
 | Audio virtual | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Repetir las pruebas de sonido, también desconectando el dispositivo | `windows/ci/repetir-motor.ps1` | `$Desconectar` | 5 |

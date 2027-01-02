@@ -14,7 +14,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Los colores que salen de una portada, y el de reposo | `Pieces/Ambient.cs` | `CoverColors`, `Rest`, `Hsl` | 149-233, 153, 236-271 |
 | La letra | `Pieces/Ambient.cs` | `Font`, `Mono` | 138-143, 144 |
 | El fondo de manchas | `Pieces/Controls.cs` | `MeshBackground` | 473-511 |
-| Íconos, la marca y un ícono que cambia | `Pieces/Icons.cs` | `Icons`, `Mark`, `Glyph` | 13-100, 83-97, 103-131 |
+| Íconos, la marca y un ícono que cambia | `Pieces/Icons.cs` | `Icons`, `Mark`, `Glyph` | 13-102, 85-99, 105-133 |
 | Entradas, apariciones y «reducir movimiento» | `Pieces/Motion.cs` | `Motion` | 9-58 |
 | El alto de las cosas con «Tamaño del texto» | `Pieces/Motion.cs` | `Metrics` | 61-67 |
 

@@ -1,24 +1,16 @@
-# Windows: motor y reproductor
+# Windows: motor
 
 [Volver al índice de Windows](windows.md)
 
-**Qué hace:** reproducir. El motor en C++ es el mismo de Android ([Motor](motor.md)); aquí está lo que tiene solo Windows y cómo le habla la app.
+**Qué hace:** el motor en C++ es el mismo de Android ([Motor](motor.md)); aquí está lo que tiene solo Windows y cómo le habla la app. Quién lo usa: [Reproductor](windows-reproductor.md).
 
-## Reproductor
-
-Las pantallas y las acciones hablan solo con `Playback`. Por dentro, hoy toca archivos de este PC con `FilePlayer`, como en la prueba técnica; el definitivo llega en el paso P3.
+## Puente con C#
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **Lo que ven las pantallas:** qué suena, la cola y las órdenes | `Player/Playback.cs` | `Playback`, `PlayAsync`, `Jump`, `Mute`, `Origin` | 20-166, 58-82, 92-95, 122-129, 11-14 |
-| Hacer como si sonara, con `--muestra` | `Player/Playback.cs` | `StartSampleAsync`, `SampleStats` | 146-153, 159-165 |
-| Cola, reproducir, saltar y cambiar de salida | `Player/FilePlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 71-79, 112-130, 159-166, 249-299 |
-| Mediciones para GitHub | `Player/Measures.cs` | `Measures.Text`, `Memory` | 39-54, 60-65 |
-| Ruta de señal | `Player/SignalPath.cs` | `SignalPath.Of` | 17-46 |
-| Lo que informa el motor | `Player/EngineStats.cs` | `EngineStats`, `SongFormat`, `OutputStats` | 21-38, 7-18, 40-47 |
-| Una canción que va llegando, y la red lenta simulada | `Player/SongSource.cs` | `SongSource`, `SlowSource` | 7-14, 21-90 |
-| Hablar con el motor | `Engine/AudioEngine.cs` | `AudioEngine`, `Wrap`, `WatchCrashes` | 23-129, 102-108, 81 |
-| Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-42 |
+| Hablar con el motor | `Engine/AudioEngine.cs` | `AudioEngine`, `Wrap`, `OnDevice`, `WatchCrashes` | 12-128, 91-97, 123-127, 70 |
+| Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-52 |
+| Lo que responde, ya leído | `Player/EngineReport.cs` | `EngineStats`, `StartAnswer`, `OpenAnswer`, `DeviceVolume` | 71-109, 161-175, 145-150, 179-183 |
 
 ## Motor en Windows
 
@@ -26,15 +18,19 @@ Ruta base: `engine/src/main/cpp/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start` | 22-27, 49 |
-| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 111-140, 160-173 |
-| Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 41-52 |
+| Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start`, `nb_dsp`, `nb_watch_devices` | 22-27, 64, 73, 50 |
+| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 184-210, 248-257 |
+| Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 43-54 |
 | Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 31-50, 82-91 |
-| Lista de dispositivos | `WasapiOutput.cpp` | `wasapiDevicesJson` | 167-187 |
-| Frecuencias que acepta un DAC | `WasapiOutput.cpp` | `wasapiCaps` | 189-225 |
-| Formatos en exclusivo, por preferencia | `WasapiOutput.cpp` | `kUpTo24[]`, `kUpTo32[]` | 109, 110 |
-| Abrir y alimentar el DAC | `WasapiOutput.cpp` | `WasapiOutput::start`, `WasapiOutput::run` | 227-250, 278-410 |
-| Mensajes de error de WASAPI | `WasapiOutput.cpp` | `textOf`, `reasonOf` | 143-152, 132-141 |
+| Lista de dispositivos: nombre, tipo y modelo USB | `WasapiOutput.cpp` | `wasapiDevicesJson`, `about`, `usbIds` | 252-278, 118-140, 104-116 |
+| Avisos de Windows: uno que aparece, se va o pasa a ser el predeterminado | `WasapiOutput.cpp` | `Watcher`, `wasapiWatch` | 386-430, 434-437 |
+| Qué frecuencias y bits acepta un DAC, juntos (D-292) | `WasapiOutput.cpp` | `ask`, `wasapiCaps` | 293-319, 323-330 |
+| → lo que se le dice al motor, y el rechazo | `capi/capi.cpp` | `capsOf`, `prepared` | 94-104, 107-115 |
+| Formatos en exclusivo, del más angosto al más ancho | `WasapiOutput.cpp` | `kLayouts[]` | 161 |
+| Volumen del dispositivo | `WasapiOutput.cpp` | `wasapiVolumeJson`, `wasapiSetVolume` | 344-364, 366-377 |
+| Abrir y alimentar el DAC | `WasapiOutput.cpp` | `WasapiOutput::start`, `WasapiOutput::run` | 474-487, 522-666 |
+| No esperar para siempre a un DAC colgado | `WasapiOutput.cpp` | `within`, `WasapiOutput::stop`, `WasapiOutput::abandon` | 219-235, 489-495, 498-502 |
+| Mensajes de error de WASAPI | `WasapiOutput.cpp` | `textOf`, `reasonOf` | 205-214, 185-197 |
 | Salida sin sonido, para pruebas | `SilentOutput.cpp` | `SilentOutput::loop` | 12-22 |
 | Anotar dónde se cayó algo nativo | `capi/Crash.cpp` | `crashed`, `nb_crash_file` | 68-96, 100-106 |
 | Título, artista y portada de un archivo | `Tags.cpp` | `readTags` | 28-60 |
@@ -43,9 +39,12 @@ Ruta base: `engine/src/main/cpp/`.
 
 ## Antes de tocar
 
-- Todo lo que puede esperar (abrir, saltar, cambiar de salida) pasa por `FilePlayer.RunAsync`, de a una orden por vez. La interfaz solo lee `Stats`.
-- Una función nueva de la DLL va en `capi/nimbeat.h`, `capi/capi.cpp`, `Engine/Native.cs` y `AudioEngine.cs`.
+- Una función nueva de la DLL va en `capi/nimbeat.h`, `capi/capi.cpp`, `Engine/Native.cs` y `AudioEngine.cs`; si la usa el reproductor, también en `IPlayerEngine`, en `SampleEngine.cs` y en el motor de mentira de las pruebas (`PlayerRig.cs`).
 - Un archivo `.cpp` nuevo se agrega a `FILES` en `engine/windows.sh`. Si también lo usa Android, además en `engine/src/main/cpp/CMakeLists.txt`.
 - La DLL exporta todas las funciones del motor (`--export-all-symbols`): es lo que permite decir en cuál se cayó.
 - `nb_source.read` corre en el hilo que decodifica y puede esperar a la red. `nb_stop` espera a que termine: la app debe cancelar la descarga antes.
-- **Cómo comprobarlo:** `engine/windows.sh prueba` y, en Windows o en Wine, `capi_tests.exe prueba --compartido --exclusivo`. GitHub lo hace con un dispositivo virtual; el Q11 solo se prueba en el PC del usuario.
+- Ningún hilo de la salida puede usar el motor sin `Line::use`: si el driver no lo suelta, ese hilo se abandona y el motor sigue con otra salida o se destruye.
+- Los avisos de Windows llegan desde un hilo suyo: ahí no se llama a COM ni se espera. C# solo anota que algo cambió y vuelve a leer la lista.
+- COM sigue encendido mientras vive la app, y el que avisa de los dispositivos no se destruye: no los «arregles».
+- El formato lo elige el motor (`wireFor`); la salida abre ese o uno más ancho, nunca uno con menos bits.
+- **Cómo comprobarlo:** `engine/windows.sh prueba` y, en Windows o en Wine, `capi_tests.exe prueba --compartido --exclusivo`. GitHub lo hace con un dispositivo virtual; el Q11 solo se prueba en el PC del usuario. Wine no tiene exclusivo.

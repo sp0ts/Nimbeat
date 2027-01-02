@@ -23,9 +23,9 @@ Rutas base: `windows/Nimbeat.Core/` (núcleo) y `windows/Nimbeat/` (app).
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Todos los ajustes, su clave y su valor inicial | `Settings/AppSettings.cs` | `AppSettings` | 16-313 |
-| Guardar de una vez, leer y recuperarse de un archivo dañado | `Settings/AppSettings.cs` | `Save`, `Load`, `Flush` | 244-260, 262-273, 235-240 |
-| Lo que va al informe | `Settings/AppSettings.cs` | `ForReport` | 306-310 |
+| Todos los ajustes, su clave y su valor inicial | `Settings/AppSettings.cs` | `AppSettings` | 16-310 |
+| Guardar de una vez, leer y recuperarse de un archivo dañado | `Settings/AppSettings.cs` | `Save`, `Load`, `Flush` | 241-257, 259-270, 232-237 |
+| Lo que va al informe | `Settings/AppSettings.cs` | `ForReport` | 303-307 |
 | Las opciones de cada ajuste, y lo que recuerda cada salida | `Settings/Choices.cs` | `ThemeMode`, `OutputProfile` | 7, 45-70 |
 | Un ajuste: su valor y su aviso de cambio | `Settings/Setting.cs` | `Setting`, `Items`, `Map` | 6-26, 121-126, 134-147 |
 | Contraseñas y tokens | `Settings/Credentials.cs` | `ICredentials`, `FileCredentials`, `MemoryCredentials` | 8-13, 27-81, 84-90 |
@@ -47,7 +47,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | El espacio fino antes de » y el número junto a su unidad | `Texts/Language.cs` | `Typeset` | 79-83 |
 | Los de la maqueta | `Texts/Tx.Mockup.cs` | `tab_home` | 8 |
 | Mensajes que vienen de Android | `Texts/Tx.Android.cs` | `pl_couldnt_open` | 39 |
-| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 19 |
+| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 50 |
 | Números, kHz, dB, tamaños, tiempos y fechas | `Texts/Fmt.cs` | `Fmt` | 9-74 |
 | Traer textos de la maqueta o de Android | `textos.mjs` | `function mockup(`, `function android(` | 35, 56 |
 
@@ -66,7 +66,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | Saber si la app se cerró sola, y por qué | `Diagnostics/Sessions.cs` | `Sessions.Begin`, `Sessions.Caught` | 29-61, 70-74 |
 | La caída del motor: módulo, función y llamadas | `capi/Crash.cpp` | `crashed`, `address`, `nb_crash_file` | 68-96, 38-61, 100-106 |
 | El ZIP del informe | `Diagnostics/DiagnosticReport.cs` | `DiagnosticReport.Save` | 31-51 |
-| Qué lleva el informe, con la app abierta o sin abrirla | `Shell/Reports.cs` | `Reports.FullAsync`, `Reports.SaveWithoutApp` | 66-80, 15-36 |
+| Qué lleva el informe, con la app abierta o sin abrirla | `Shell/Reports.cs` | `Reports.FullAsync`, `Reports.SaveWithoutApp` | 79-92, 15-36 |
 | La página Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage` | 15-125 |
 
 ### Cómo anotar algo

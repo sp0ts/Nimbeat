@@ -28,7 +28,11 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | El registro, lo que se tapa, el informe o el aviso de que se cerró sola | [Base: diagnóstico](windows-base.md#diagnóstico) |
 | Una tabla, una consulta, una migración, buscar sin tildes | [Datos](windows-datos.md) |
 | Los datos de ejemplo de `--muestra` | [Datos: muestra](windows-datos.md#biblioteca-de-muestra) |
-| Reproducir, la cola, la salida WASAPI o lo que se le pide al motor | [Motor y reproductor](windows-motor.md) |
+| Reproducir, pausar, la cola, aleatorio, repetir, retomar al abrir | [Reproductor: cola](windows-reproductor.md#cola-y-controles) |
+| Una canción que no abre, se corta o no se encadena | [Reproductor: del archivo a la salida](windows-reproductor.md#del-archivo-a-la-salida) |
+| Las salidas, el exclusivo, el volumen, el ecualizador, ReplayGain o lo que dice la ruta | [Reproductor: salidas y sonido](windows-reproductor.md#salidas-volumen-y-sonido) |
+| Qué copia suena | [Reproductor](windows-reproductor.md#del-archivo-a-la-salida) |
+| WASAPI, los formatos del DAC, los avisos de dispositivos o la DLL | [Motor](windows-motor.md) |
 | Compilar, las pruebas, GitHub, las capturas o el instalador | [Pruebas y compilación](windows-pruebas.md) |
 
 ## Cambios frecuentes
@@ -44,27 +48,29 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Una acción | [Cómo agregar una acción](windows-marco.md#cómo-agregar-una-acción) |
 | Un atajo | [Cómo agregar un atajo](windows-marco.md#cómo-agregar-un-atajo) |
 | Una función del motor | [Antes de tocar](windows-motor.md#antes-de-tocar) |
+| Una fuente que suena | [Cómo agregar una fuente que suena](windows-reproductor.md#cómo-agregar-una-fuente-que-suena) |
 | Anotar un error y mostrar su código | [Cómo anotar algo](windows-base.md#cómo-anotar-algo) |
 
 ## Estructura
 
 | Proyecto | Qué contiene | Depende de |
 |---|---|---|
-| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Library`, `Navigation`, `Player`, `Sample`. Compila y se prueba en Linux | |
-| `windows/Nimbeat` | `Nimbeat.exe`: `Ui` (`Pages` pantallas, `Frame` marco, `Now` Reproduciendo, `Pieces` piezas comunes), `Engine` (puente con el motor), `Player` (reproductor provisional) y `Shell` (arranque y Windows) | `Nimbeat.Core`, `engine` |
+| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Library`, `Navigation`, `Player` (el reproductor entero), `Sample`. Compila y se prueba en Linux | |
+| `windows/Nimbeat` | `Nimbeat.exe`: `Ui` (`Pages` pantallas, `Frame` marco, `Now` Reproduciendo, `Pieces` piezas comunes), `Engine` (puente con el motor), `Player` (lo que une el reproductor con la app) y `Shell` (arranque y Windows) | `Nimbeat.Core`, `engine` |
 | `windows/Nimbeat.Core.Tests` | Pruebas del núcleo | `Nimbeat.Core` |
 | `engine/` | El motor en C++, compartido con Android; su puerta en C es `capi/` | |
 
 `Program.Main` crea un solo `Services` (carpetas, ajustes, credenciales, base y marca de sesión), que vive mientras vive la app. `MainWindow` crea un solo `Hub` con el reproductor, el historial, las acciones, los avisos y los diálogos: cada pantalla lo recibe en su constructor.
 
-**Al tocar una canción** (hoy, con el reproductor provisional de archivos sueltos; el definitivo llega en el paso P3):
+**Al tocar una canción:**
 
 1. La fila llama a `Acts.PlaySongs` con toda la lista y su posición, igual que el menú o el teclado.
-2. `Playback.PlayAsync` busca el archivo de cada canción y le da la cola a `FilePlayer`, que pone la orden en fila: se cumplen de a una y fuera del hilo de la interfaz.
-3. `AudioEngine.Open` le entrega el archivo al motor (`nb_open_path`) y `AudioEngine.Start` abre la salida WASAPI (`nb_start`).
-4. El motor decodifica, procesa y alimenta el DAC en su propio hilo.
-5. `FilePlayer.Poll` lee lo que informa el motor 5 veces por segundo (`nb_stats`), y `Playback.Changed` avisa al reproductor de abajo, al panel Sonando y a la barra de estado.
-6. `SignalPath.Of` arma con eso la ruta de señal que se ve en pantalla.
+2. `Playback.PlayAsync` elige la copia de cada una (`CopyChooser`) y le da la cola a `MusicPlayer.PlayAll`.
+3. `MusicPlayer` espera su turno, abre el archivo por su fuente (`SongLoader`) y se lo entrega al motor (`nb_open_path`), fuera del hilo de la interfaz.
+4. Elige el modo de la salida y la abre callada (`nb_pause`, `nb_start`), aplica el volumen y recién ahí suelta la música.
+5. El motor decodifica, procesa y alimenta el DAC en su propio hilo.
+6. `PollAsync` lee lo que informa el motor 4 veces por segundo (`nb_stats`), le entrega la siguiente y avisa con `Changed` al reproductor de abajo, al panel Sonando y a la barra de estado.
+7. `SignalPath.Of` arma con eso la ruta de señal que se ve en pantalla, y `PlayerStore` guarda el punto y el historial.
 
 ## Cómo se mantiene
 

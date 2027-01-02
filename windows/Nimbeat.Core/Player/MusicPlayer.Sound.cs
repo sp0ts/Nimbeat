@@ -171,10 +171,9 @@ public sealed partial class MusicPlayer
     {
         if (stopping) return;   // ya se pidió Detener: no hay nada que avisar
         resumeAfterCall = false;
-        silenceNotice = Tx.pl_volume_refused;
-        Note("Pausa: el DAC no aceptó el volumen");
         SetPaused(true);
-        Fail(silenceNotice);
+        Fail(Tx.pl_volume_refused, "El DAC no aceptó el volumen: pausa, para no sonar al máximo", Area.Output);
+        silenceNotice = Problem;
     }
 
     /// <summary>Al soltar el DAC, su volumen vuelve a como estaba: es el mismo de Windows, y las demás apps lo usan.</summary>

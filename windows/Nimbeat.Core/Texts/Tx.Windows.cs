@@ -23,7 +23,7 @@ public static partial class Tx
     public static string out_format => T("Esa salida no acepta el formato de esta canción en exclusivo. Elige Compartido.", "That output doesn't accept this song's format in exclusive mode. Choose Shared.");
     public static string out_timeout => T("La salida no respondió. La canción quedó en pausa en ese punto: desconecta y vuelve a conectar el equipo, y toca Reproducir.", "The output didn't respond. The song is paused right there: unplug and reconnect the device, then press Play.");
     public static string out_cancelled => T("Se dejó de abrir la salida.", "Opening the output was cancelled.");
-    public static string out_failed(object? a) => F("No se pudo abrir la salida de audio. {0}", "Couldn't open the audio output. {0}", a);
+    public static string out_failed => T("No se pudo usar la salida de audio. La canción quedó en pausa en ese punto.", "Couldn't use the audio output. The song is paused right there.");
     public static string out_auto_shared(object? a) => F("Suena en Compartido. {0}", "Playing in Shared. {0}", a);
     public static string vol_hardware(object? a) => F("Mueve el volumen de {0}: Nimbeat no toca la señal.", "Moves {0}'s own volume: Nimbeat doesn't touch the signal.", a);
     public static string vol_loud_title => T("Sonaría al máximo", "It would play at full volume");

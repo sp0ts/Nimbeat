@@ -146,9 +146,10 @@ public sealed partial class MusicPlayer : SoundGate.IOut
 
     private void Note(string why) => Log.Info(Area.Engine, why);
     private void Say(string text) => Said?.Invoke(text, false);
-    private void Fail(string text)
+    /// <param name="log">Lo técnico, para el registro: sin nombres de canciones. Con él, el aviso lleva el código con que se busca ahí.</param>
+    private void Fail(string text, string? log = null, Area area = Area.Engine)
     {
-        Log.Warn(Area.Engine, text);
+        if (log != null) text = $"{text} {Tx.error_code(Log.Error(area, log))}";
         if (stopping) return;   // si ya se pidió Detener, no hay nada que avisar
         Problem = text;
         Said?.Invoke(text, true);
@@ -475,7 +476,7 @@ public sealed partial class MusicPlayer : SoundGate.IOut
             if (r.Trouble is { } trouble || r.Answer.Format is not { } f)
             {
                 trouble = r.Trouble ?? new(TroubleKind.Song, r.Answer.Error);
-                Fail(Tx.pl_cant_open_x(song.Title, WhyNot(song, r.Answer, trouble)));
+                Fail(Tx.pl_cant_open_x(song.Title, WhyNot(song, r.Answer, trouble)) + ".", $"No se abrió una canción ({trouble.Kind}): {trouble.Why}", Area.Source);
                 return trouble.Kind == TroubleKind.Song ? Opening.NoSong : Opening.NoNetwork;
             }
             Arrived(song, f);
@@ -536,7 +537,7 @@ public sealed partial class MusicPlayer : SoundGate.IOut
             Replace(r.Song, next);
             var why = trouble.Kind == TroubleKind.Song ? Tx.pl_couldnt_open : Tx.pl_no_answer;
             Say(Tx.pl_played_from(NameOf(other), NameOf(failed), why));
-            Log.Warn(Area.Source, $"Copia de respaldo: {failed.Source.Kind} {failed.Source.Id} {why} ({trouble.Why}); se abre la de {other.Source.Kind} {other.Source.Id}");
+            Log.Warn(Area.Source, $"Copia de respaldo: {failed.Source.Kind} {failed.Source.Id} falló ({trouble.Kind}: {trouble.Why}); se abre la de {other.Source.Kind} {other.Source.Id}");
             r = await Hand(next, op, closes);
         }
         return r;
@@ -614,7 +615,7 @@ public sealed partial class MusicPlayer : SoundGate.IOut
             Stats = s;
             if (o.Died || o.Disconnected)   // murió: no es el final de la canción
             {
-                OutputLost(id, $"{o.Device}: {o.Error} (paso {o.Stage}, código {o.Code})", o.Reason == "gone" ? Tx.pl_android_out_gone : OutputTrouble(o.Reason, o.Error, o.Code));
+                OutputLost(id, $"{o.Device}: {o.Error} (paso {o.Stage}, código {o.Code})", o.Reason == "gone" ? GoneText(soundKey) : OutputTrouble(o.Reason), gone: o.Reason == "gone");
                 return;
             }
             var over = o.Finished || !o.Running;
