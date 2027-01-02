@@ -72,10 +72,11 @@ public sealed class DiagnosticsTests : IDisposable
         var s = new Sessions(paths);
         s.Begin("1.0", LongAgo, _ => false, _ => null);
         s.Doing("sonando");
+        s.Doing("leyendo la fuente 3", "fuentes");
         s.Caught(Thrown(new InvalidOperationException("token=abc123 se rompió")));
         var crash = Open()!;
         Assert.Contains("InvalidOperationException", crash.Cause);
-        Assert.Contains("Hacía: sonando", crash.Detail);
+        Assert.Contains("Hacía: sonando · leyendo la fuente 3", crash.Detail);
         Assert.Contains("DiagnosticsTests.Thrown", crash.Detail);
         Assert.DoesNotContain("abc123", crash.Cause + crash.Detail + s.Last());
         Assert.Contains("se rompió", s.Last());

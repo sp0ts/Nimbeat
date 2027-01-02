@@ -29,6 +29,9 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Cómo se guardan las contraseñas y los tokens | [Base: credenciales](windows-base.md#ajustes-y-credenciales) |
 | Cómo abre y cierra la app, o lo que se le puede pedir por línea de comandos | [Base: arranque](windows-base.md#arranque) |
 | El registro, lo que se tapa, el informe o el aviso de que se cerró sola | [Base: diagnóstico](windows-base.md#diagnóstico) |
+| Qué se lee de una carpeta: el escaneo, las etiquetas, las portadas, los cambios que llegan solos | [La biblioteca por dentro](windows-biblioteca-datos.md) |
+| Cómo se juntan las copias en canciones, álbumes y artistas | [La biblioteca por dentro: agrupar](windows-biblioteca-datos.md#agrupar) |
+| Agregar, actualizar o quitar una fuente, y la pantalla Fuentes | [Pantallas: Fuentes](windows-pantallas.md#fuentes) |
 | Una tabla, una consulta, una migración, buscar sin tildes | [Datos](windows-datos.md) |
 | Los datos de ejemplo de `--muestra` | [Datos: muestra](windows-datos.md#biblioteca-de-muestra) |
 | Reproducir, pausar, la cola, aleatorio, repetir, retomar al abrir | [Reproductor: cola](windows-reproductor.md#cola-y-controles) |
@@ -52,6 +55,7 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Una acción | [Cómo agregar una acción](windows-marco.md#cómo-agregar-una-acción) |
 | Un atajo | [Cómo agregar un atajo](windows-marco.md#cómo-agregar-un-atajo) |
 | Una función del motor | [Antes de tocar](windows-motor.md#antes-de-tocar) |
+| Un tipo de fuente nuevo | [Cómo agregar un tipo de fuente](windows-biblioteca-datos.md#cómo-agregar-un-tipo-de-fuente) |
 | Una fuente que suena | [Cómo agregar una fuente que suena](windows-reproductor.md#cómo-agregar-una-fuente-que-suena) |
 | Anotar un error y mostrar su código | [Cómo anotar algo](windows-base.md#cómo-anotar-algo) |
 
@@ -59,12 +63,12 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 
 | Proyecto | Qué contiene | Depende de |
 |---|---|---|
-| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Library`, `Navigation`, `Player` (el reproductor entero), `Sample`. Compila y se prueba en Linux | |
+| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Tags`, `Scan`, `Library`, `Navigation`, `Player` (el reproductor entero), `Sample`. Compila y se prueba en Linux | |
 | `windows/Nimbeat` | `Nimbeat.exe`: `Ui` (`Pages` pantallas, `Frame` marco, `Now` Reproduciendo, `Pieces` piezas comunes), `Engine` (puente con el motor), `Player` (lo que une el reproductor con la app) y `Shell` (arranque y Windows) | `Nimbeat.Core`, `engine` |
 | `windows/Nimbeat.Core.Tests` | Pruebas del núcleo | `Nimbeat.Core` |
 | `engine/` | El motor en C++, compartido con Android; su puerta en C es `capi/` | |
 
-`Program.Main` crea un solo `Services` (carpetas, ajustes, credenciales, base y marca de sesión), que vive mientras vive la app. `MainWindow` crea un solo `Hub` con el reproductor, el historial, las acciones, los avisos y los diálogos: cada pantalla lo recibe en su constructor.
+`Program.Main` crea un solo `Services` (carpetas, ajustes, credenciales, base, fuentes y marca de sesión), que vive mientras vive la app. `MainWindow` crea un solo `Hub` con el reproductor, el historial, las acciones, los avisos y los diálogos: cada pantalla lo recibe en su constructor.
 
 **Al tocar una canción:**
 
@@ -75,6 +79,14 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 5. El motor decodifica, procesa y alimenta el DAC en su propio hilo.
 6. `PollAsync` lee lo que informa el motor 4 veces por segundo (`nb_stats`), le entrega la siguiente y avisa con `Changed` al reproductor de abajo, al panel Sonando y a la barra de estado.
 7. `SignalPath.Of` arma con eso la ruta de señal que se ve en pantalla, y `PlayerStore` guarda el punto y el historial.
+
+**Al agregar una carpeta:**
+
+1. El menú Archivo, el + de Fuentes o soltarla en la ventana llaman a `Acts.AddFoldersAsync`, y esa a `MusicLibrary.AddFolderAsync`.
+2. `Scanner` lista la carpeta (`LocalFolder`), la compara con lo guardado y lee las etiquetas de lo nuevo (`AudioTagReader`), varios archivos a la vez.
+3. `Librarian` las junta en canciones, álbumes y artistas, y `ArtStore` guarda las portadas.
+4. La base avisa (`LibraryDatabase.Changed`) y las pantallas se ponen al día; el avance llega por `LibraryData.SourcesMoved`.
+5. Desde ahí, `FolderWatch` avisa de cada cambio y se vuelve a escanear solo.
 
 ## Cómo se mantiene
 

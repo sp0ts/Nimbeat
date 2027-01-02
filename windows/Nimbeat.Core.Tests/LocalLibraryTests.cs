@@ -124,6 +124,29 @@ public sealed class LocalLibraryTests(ITestOutputHelper output) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ChangingTheFolderOfASource()
+    {
+        Put("B/uno.flac"); Put("B/dos.flac");
+        var id = await Add();
+        var before = await db.ReadAsync(s => s.Instances.OfSource(id));
+        Directory.Move(Music, dir["Otro lugar"]);
+        Assert.True(await library.MoveAsync(id, dir["Otro lugar"]));
+        await Idle();
+        Assert.Equal((ScanPhase.Done, 0), (library.StateOf(id)!.Phase, library.StateOf(id)!.Total));
+        var after = await db.ReadAsync(s => s.Instances.OfSource(id));
+        Assert.Equal(before.Select(c => (c.Id, c.Location)), after.Select(c => (c.Id, c.Location)));
+        Assert.All(after, c => Assert.True(File.Exists(c.Uri)));
+        // A una vacía: no borra, lo dice
+        Directory.CreateDirectory(dir["vacía"]);
+        Assert.True(await library.MoveAsync(id, dir["vacía"]));
+        await Idle();
+        Assert.Equal((SourceTrouble.Empty, 2), (library.StateOf(id)!.Problem!.Trouble, (await Titles()).Count));
+        // Ni a una que ya es de otra fuente
+        var other = await Add(dir["Otro lugar"]);
+        Assert.False(await library.MoveAsync(other, dir["vacía"]));
+    }
+
+    [Fact]
     public async Task RemovingCanBeUndone()
     {
         Put("B/uno.flac"); Put("B/dos.flac");

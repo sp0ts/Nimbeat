@@ -19,7 +19,7 @@
 |---|---|---|---|
 | Base: todas las consultas, migrar, dañada, buscar con acentos, avisos, igual a Android | `DatabaseTests.cs` | `EveryQueryRuns`, `MigratingKeepsEverythingAndLeavesACopy`, `ADamagedOneIsSetAsideAndAnotherStarts`, `ItHasTheTablesOfAndroid` | 73-149, 174-188, 202-219, 260-277 |
 | Lo que se tapa en el registro | `RedactorTests.cs` | `NothingPersonalIsLeft`, `TheCutNeverLeavesHalfASecret` | 51-56, 114-122 |
-| Registro, cierres inesperados e informe sin secretos | `DiagnosticsTests.cs` | `ItNeverGrowsPastItsLimit`, `AnUnexpectedOneSaysWhy`, `TheReportHasNoSecrets` | 45-55, 70-86, 102-129 |
+| Registro, cierres inesperados e informe sin secretos | `DiagnosticsTests.cs` | `ItNeverGrowsPastItsLimit`, `AnUnexpectedOneSaysWhy`, `TheReportHasNoSecrets` | 45-55, 70-87, 103-130 |
 | Ajustes y credenciales | `SettingsTests.cs` | `TheyAreKept`, `CredentialsAreKeptEncrypted` | 12-38, 74-87 |
 | Historial, selección, columnas que caben y calidad | `NavigationTests.cs` | `BackReturnsToTheExactPlace`, `SelectionFollowsItsSongs`, `ColumnsThatDontFitLeaveInOrder` | 13-26, 64-77, 80-91 |
 | Textos en los dos idiomas, números y claves de nombres | `TextTests.cs` | `BothLanguagesHaveTheSameTextsAndData`, `KeysAreTheOnesOfAndroid` | 30-42, 88 |
@@ -27,6 +27,10 @@
 | La cola contra un modelo, aleatorio y retomar | `PlayerTests.cs` | `ThousandsOfChangesMatchTheModel`, `EditingTheNextOneWhileItSounds`, `TheQueueComesBackPausedAtItsPoint` | 505-531, 534-556, 580-610 |
 | → el motor, las salidas y el reloj de mentira | `PlayerRig.cs` | `Rig`, `FakeEngine`, `Stage` | 233-268, 59-204, 9-53 |
 | Ecualizador igual al de Android, ruta de señal, qué copia suena y nombres de las salidas | `SoundTests.cs` | `TheCurveIsTheOneOfAndroid`, `ThePathSaysOnlyWhatTheEngineDid`, `TheCopyThatPlaysFollowsTheRules` | 13-23, 123-140, 147-166 |
+| Etiquetas: un archivo de verdad de cada formato (`Audio/`, hechos con ffmpeg), las de Android y miles de archivos dañados | `TagTests.cs` | `RealFilesOfEachFormat`, `AllTheId3s`, `DamagedFilesNeverBreakIt` | 17-32, 74-104, 193-210 |
+| → archivos armados byte por byte | `Bits.cs` | `Bits` | 8-60 |
+| Escanear: las de Android, listas incompletas, mover y renombrar, cancelar y retomar, portadas | `ScanTests.cs` | `AnIncompleteListNeverDeletes`, `MovedAndRenamedSongsKeepEverything`, `CancellingKeepsWhatWasReadAndResumes`, `CoversOfTheFolderAndOfTheFiles` | 173-213, 216-264, 267-283, 326-361 |
+| Carpetas de verdad: rutas largas, enlaces, vigilar, un disco que se va, y diez mil canciones con su tiempo y su memoria | `LocalLibraryTests.cs` | `ListingAFolder`, `ChangesAreNoticed`, `AFolderThatGoesAwayLosesNothing`, `TenThousandSongs` | 47-72, 184-210, 85-104, 229-250 |
 | Biblioteca de muestra | `SampleTests.cs` | `SampleTests` | 7-30 |
 
 ## GitHub
@@ -37,6 +41,7 @@
 | Claves de Tidal, desde los secretos | `.github/workflows/windows.yml` | `NIMBEAT_TIDAL_DEVICE_CLIENT_ID` | 134 |
 | Recorrer las pantallas, el informe sin ventana, el arranque seguro y el aviso de cierre | `windows/ci/recorrido.ps1` | `function Abrir` | 11 |
 | Medir arranque, memoria y desplazamiento, y que suene de verdad en exclusivo y compartido | `windows/ci/medir.ps1` | `function Medir` | 8 |
+| La biblioteca con música de verdad: agregar una carpeta, verla, que suene, cambiarla, desconectarla, y diez mil canciones | `windows/ci/biblioteca.ps1` | `$Songs` | 3 |
 | Ver dónde se cayó la app | `windows/ci/depurar.ps1` | `$cdb` | 4 |
 | Audio virtual | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Repetir las pruebas de sonido, también desconectando el dispositivo | `windows/ci/repetir-motor.ps1` | `$Desconectar` | 5 |

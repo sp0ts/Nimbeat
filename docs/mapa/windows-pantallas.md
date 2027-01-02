@@ -20,7 +20,27 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 | Una playlist y Me gusta: mover, quitar y borrar con Deshacer | `Pages/PlaylistPage.cs` | `PlaylistPage`, `ReorderAsync`, `DeleteAsync` | 15-147, 115-127, 136-146 |
 | Ajustes, las salidas, el ecualizador y AutoEQ | `Pages/SettingsPage.cs` | `SettingsPage`: todas están en [Sonido y ajustes](windows-sonido.md) | 14-100 |
 | Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 14-94, 69-80, 47-56 |
+| El recorrido con música de verdad, y la fuente que se queda leyendo para la captura | `Ui/TourLibrary.cs` | `TourLibrary.RunAsync`, `TourLibrary.Reading` | 55-222, 23-31 |
 | Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 99-160, 59-79, 163-183, 209-220, 223-245 |
+
+## Fuentes
+
+Ruta base: `windows/Nimbeat/Ui/`. Lo que pasa por dentro está en [La biblioteca por dentro](windows-biblioteca-datos.md).
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Fuentes: la nube, la tabla con su estado y agregar otra | `Pages/SourcesPage.cs` | `SourcesPage` | 15-131 |
+| Todavía no hay música: por dónde empezar | `Pages/SourcesPage.cs` | `SourcesPage.Empty` | 67-74 |
+| Una fuente: sus datos, sus opciones, lo último que llegó y quitarla | `Pages/SourcePage.cs` | `SourcePage`, `SourcePage.Options`, `MoveAsync` | 15-150, 104-115, 128-132 |
+| **Los tipos de fuente:** ícono, nombre y cómo se conecta cada uno | `Pieces/SourceLook.cs` | `SourceLook.Types`, `SourceType` | 19, 13 |
+| En qué está una fuente, en palabras y en un punto; su aviso y su menú | `Pieces/SourceLook.cs` | `SourceLook.Of`, `SourceLook.Dot`, `SourceLook.Banner`, `SourceLook.Menu` | 40-57, 60-66, 69-77, 80 |
+| Agregar, actualizar y quitar, con sus diálogos | `Pieces/SourceLook.cs` | `SourceLook.AddAsync`, `SourceLook.Update`, `SourceLook.RemoveAsync` | 115-126, 96-100, 103-112 |
+| Elegir una carpeta del PC | `Pieces/FolderDialog.cs` | `FolderDialog`, `PickAsync`, `MusicFolder`, `CountAsync` | 18-156, 61-70, 52, 143-155 |
+| Agregar carpetas: soltadas, elegidas o la de un archivo | `Ui/Acts.cs` | `AddFoldersAsync` | 163-172 |
+
+**Para que se pueda agregar otro tipo de fuente:** su `Connect` en `SourceLook.Types`. Con eso aparece en el menú Archivo, en el botón + de Fuentes, en la pantalla Fuentes y en la biblioteca vacía; con dos o más, primero se elige cuál. Lo propio de su página es una fila más en `SourcePage.Options`.
+
+El avance llega por `hub.Library.SourcesMoved`, unas pocas veces por segundo, y solo cambia textos en su lugar. `SourcesChanged` es otra cosa: cambiaron las fuentes y hay que volver a dibujar.
 
 ## Cómo agregar una página
 
