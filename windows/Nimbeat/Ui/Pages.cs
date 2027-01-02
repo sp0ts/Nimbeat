@@ -37,7 +37,7 @@ internal static class Pages
             new("canciones-final", (_, p) => { ((SongsPage)p).Table?.Focus(((SongsPage)p).Table!.Songs.Count - 1, FocusState.Keyboard); return Task.CompletedTask; })),
         new("album", (h, p) => new AlbumPage(h, p), h => AlbumNamed(h, "Canción Animal"),
             new("album-discos", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Atlas de sonidos")); await h.Window.Frame.Page!.Ready; }),
-            new("album-abajo", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Random Access Memories")); var p = (AlbumPage)h.Window.Frame.Page!; await p.Ready; p.ScrollTo(160); })),
+            new("album-abajo", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Random Access Memories")); var p = (AlbumPage)h.Window.Frame.Page!; await p.Ready; p.ScrollTo(400); })),
         new("playlist", (h, p) => new PlaylistPage(h, p), async h => new("playlist", Place.Key((await (await h.App.Library).ReadAsync(s => s.Playlists.Rows())).First(p => p.Origin == PlaylistOrigin.Nimbeat).Id))),
         new("me-gusta", (h, p) => new PlaylistPage(h, p)),
         new("diagnostico", (h, p) => new DiagnosticsPage(h, p)),

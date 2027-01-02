@@ -19,7 +19,7 @@ namespace Nimbeat.Ui;
 internal static partial class Tour
 {
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(600), Most = TimeSpan.FromSeconds(30);
-    private static readonly string[] Sizes = ["albumes", "canciones", "album", "reproduciendo", "buscador", "menu-todo"];
+    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
 
     /// <summary>Lo que no es una pantalla: las vistas de Reproduciendo, los menús, los paneles y los avisos.</summary>
     private static readonly PageState[] Rest =
@@ -30,7 +30,7 @@ internal static partial class Tour
         new("panel-cerrado", (h, _) => { h.Settings.NowPanel.Value = "closed"; return Task.CompletedTask; }, h => h.Settings.NowPanel.Value = ""),
         new("menu-angosto", (h, _) => { h.Settings.SideMenu.Value = "slim"; return Task.CompletedTask; }, h => h.Settings.SideMenu.Value = ""),
         new("menu-archivo", (h, _) => Menu(h, 0)), new("menu-reproduccion", (h, _) => Menu(h, 1)), new("menu-ver", (h, _) => Menu(h, 2)), new("menu-ayuda", (h, _) => Menu(h, 3)),
-        new("menu-todo", (h, _) => Menu(h, 0)),
+        new("menu-todo", (h, _) => Menu(h, 0)), new("panel-encima", (h, _) => { h.Do.Panel.Do(); return Task.CompletedTask; }, h => h.Do.Panel.Do()),
         new("sonido", async (h, _) => { h.Window.Frame.OpenSound(); await Task.Delay(300); }),
         new("buscador", (h, _) => h.Window.Frame.Title.Search("los"), h => h.Window.Frame.Title.Search(null)),
         new("atajos", (h, _) => { h.Do.Shortcuts.Do(); return Task.Delay(300); }), new("playlist-nueva", (h, _) => { h.Do.NewPlaylist.Do(); return Task.Delay(300); }),
@@ -48,6 +48,7 @@ internal static partial class Tour
             hub.Places.Go(entry.Sample == null ? new(entry.Name) : await entry.Sample(hub));
             await hub.Window.Frame.Page!.Ready;
         }
+        else if (name != "menu-todo") { hub.Places.Go(new(Pages.First)); await hub.Window.Frame.Page!.Ready; }
         if (state != null) await state.Show(hub, hub.Window.Frame.Page!);
     }
 
@@ -118,7 +119,7 @@ internal static partial class Tour
             Tx.Use(language);                 // la ventana se vuelve a dibujar en el otro idioma, sin reiniciar
             hub.Places.Go(new(Pages.First));
             await Task.Delay(Settle);
-            foreach (var name in which) if (name != "menu-todo" || size.Item1 < 1100) await Shot(pass, name);
+            foreach (var name in which) if (!Narrow.Contains(name) || size.Item1 < 1100) await Shot(pass, name);
         }
         Note(failed == 0 ? "Recorrido completo, sin errores" : $"{failed} pasos con errores");
         await File.WriteAllLinesAsync(Path.Combine(folder, "recorrido.txt"), report);
@@ -164,7 +165,7 @@ internal static partial class Tour
     /// <summary>La ventana como se ve, también lo que dibuja la tarjeta gráfica, en PNG.</summary>
     private static unsafe byte[] Capture(nint window)
     {
-        if (!GetWindowRect(window, out var r)) throw new InvalidOperationException("La ventana no existe");
+        if (!GetClientRect(window, out var r)) throw new InvalidOperationException("La ventana no existe");
         var (w, h) = (r.Right - r.Left, r.Bottom - r.Top);
         var screen = GetDC(0);
         var dc = CreateCompatibleDC(screen);
@@ -173,7 +174,7 @@ internal static partial class Tour
         var old = SelectObject(dc, bitmap);
         try
         {
-            if (bitmap == 0 || !PrintWindow(window, dc, 2)) throw new InvalidOperationException("Windows no entregó la imagen de la ventana");
+            if (bitmap == 0 || !PrintWindow(window, dc, 3)) throw new InvalidOperationException("Windows no entregó la imagen de la ventana");
             GdiFlush();
             return Png.Encode(new ReadOnlySpan<byte>((void*)bits, w * h * 4), w, h);
         }
@@ -189,7 +190,7 @@ internal static partial class Tour
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, X, Y, Used, Important, Colors; }
 
-    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out Rect rect);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetClientRect(nint window, out Rect rect);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool PrintWindow(nint window, nint dc, uint flags);
     [LibraryImport("user32")] private static partial nint GetDC(nint window);
     [LibraryImport("user32")] private static partial int ReleaseDC(nint window, nint dc);

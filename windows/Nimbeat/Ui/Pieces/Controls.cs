@@ -431,7 +431,7 @@ internal static class Controls
     /// <summary>Sombra suave detrás de una pieza redondeada.</summary>
     public static UIElement Shadow(double radius, float blur, float down, float opacity)
     {
-        var shape = new Rectangle { RadiusX = radius, RadiusY = radius, Fill = new SolidColorBrush(Colors.Black), Margin = new Thickness(1) };   // el molde, tapado por la pieza
+        var shape = new Rectangle { RadiusX = radius, RadiusY = radius, Fill = Ambient.App.Sheet, Margin = new Thickness(1) };   // el molde: solo se ve tras una pieza translúcida
         var host = new Grid { IsHitTestVisible = false };
         host.Children.Add(shape);
         shape.SizeChanged += (_, e) =>

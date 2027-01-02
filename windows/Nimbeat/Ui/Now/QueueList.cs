@@ -85,10 +85,10 @@ internal sealed partial class QueueRow : UserControl
         time.VerticalAlignment = VerticalAlignment.Center;
         var row = new Grid
         {
-            ColumnSpacing = 8, Padding = new(2, 0, 6, 0), ColumnDefinitions = { new() { Width = new(now ? 18 : 0) }, Controls.Auto(), Controls.Star(), Controls.Auto() },
+            ColumnSpacing = 8, Padding = new(2, 0, 6, 0), ColumnDefinitions = { new() { Width = new(18) }, Controls.Auto(), Controls.Star(), Controls.Auto() },
             Children = { cover.At(column: 1), new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, artist } }.At(column: 2), time.At(column: 3) },
         };
-        if (now) row.Children.Add(new Glyph(Icons.Wave, s.Good, 16)); else row.ColumnSpacing = 8;
+        if (now) row.Children.Add(new Glyph(Icons.Wave, s.Good, 16));
         button = Rows.Wide(new Btn(row, "", () => { if (!now) hub.Player.Jump(index); else hub.Player.Seek(0); }, Role.Row) { Height = Metrics.H(40) }, s);
         button.ContextRequested += (_, e) =>
         {

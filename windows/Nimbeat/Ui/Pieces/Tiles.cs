@@ -67,7 +67,7 @@ internal sealed partial class Tiles : UserControl, IPicked, IRemembers
     private readonly ListSelection chosen = new();
     private readonly List<TableHeader> headers = [];
     private IReadOnlyList<TileItem> items = [];
-    private ScrollViewer? scroller;
+    private ScrollViewer? scroller { get { for (DependencyObject? x = VisualTreeHelper.GetParent(this); x != null; x = VisualTreeHelper.GetParent(x)) if (x is ScrollViewer v) return v; return null; } }
     private int active;
     private double width;
 
@@ -89,7 +89,6 @@ internal sealed partial class Tiles : UserControl, IPicked, IRemembers
         {
             Ambient.Changed += Refresh; hub.Library.SourcesChanged += Refresh;
             if (spec.Songs != null) hub.List = this;
-            for (DependencyObject? x = VisualTreeHelper.GetParent(this); x != null; x = VisualTreeHelper.GetParent(x)) if (x is ScrollViewer v) { scroller = v; break; }
         };
         Unloaded += (_, _) =>
         {
@@ -322,7 +321,7 @@ internal sealed partial class Tile : UserControl
         }
         else
         {
-            cover = new CoverView(S, 180, new CornerRadius(spec.Round ? 1000 : 6), stretches: true) { VerticalAlignment = VerticalAlignment.Stretch };
+            cover = new CoverView(S, 180, new CornerRadius(spec.Round ? 1000 : 6), stretches: true);
             var picture = new Grid { Background = Ambient.None, Children = { Controls.Shadow(spec.Round ? 1000 : 6, 10, 3, .16f), cover } };
             seal = new Grid();
             picture.Children.Add(seal);

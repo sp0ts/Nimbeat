@@ -91,14 +91,14 @@ internal sealed partial class NowPanel : UserControl
     private void Quality() { if (hub.Player.Format?.Label is { } label && quality.Text != label) quality.Text = label; }
 
     /// <summary>El artista y el álbum de lo que suena: se tocan si existe su pantalla.</summary>
-    public static IEnumerable<FrameworkElement> SongLinks(Hub hub, Scheme s, Song song, double size = 13)
+    public static IEnumerable<FrameworkElement> SongLinks(Hub hub, Scheme s, Song song, double size = 13, bool even = false)
     {
         FrameworkElement Of(string text, bool strong, Action? go)
         {
             if (go != null) { var l = Controls.Link(s, text, go, size: size, weight: strong ? 600 : 500, ink: strong ? s.Ink : s.Muted); (l.HorizontalAlignment, l.MinHeight) = (HorizontalAlignment.Left, 18); return l; }
             return Controls.Text(text, size, strong ? 600 : 500, strong ? s.Ink : s.Muted, line: 18);
         }
-        if (song.Artist.Length > 0) yield return Of(song.Artist, true, song.Row is { } r && Pages.Has("artista") ? () => hub.Do.GoArtist(r) : null);
+        if (song.Artist.Length > 0) yield return Of(song.Artist, !even, song.Row is { } r && Pages.Has("artista") ? () => hub.Do.GoArtist(r) : null);
         if (song.Album.Length > 0) yield return Of(song.Album, false, song.AlbumId > 0 && Pages.Has("album") ? () => hub.Go("album", song.AlbumId) : null);
     }
 

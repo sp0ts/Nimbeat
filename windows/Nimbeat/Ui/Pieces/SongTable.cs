@@ -69,7 +69,7 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
     private int[] lineOf = [];               // en qué línea está cada canción
     private IReadOnlyList<SongRow> songs = [];
     private Dictionary<long, long>? played;
-    private ScrollViewer? scroller;
+    private ScrollViewer? scroller => Above<ScrollViewer>();
     private int active;                      // la fila que recibe el foco con Tab
     private double width;
 
@@ -93,7 +93,6 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
             hub.Player.SongChanged += Paint; hub.Player.Changed += PaintPlaying; hub.Library.LikedChanged += Paint; hub.Library.SourcesChanged += Paint; Ambient.Changed += Paint;
             hub.Settings.Columns.Changed += Fit; hub.Settings.ColumnWidths.Changed += Fit; hub.Settings.CompactRows.Changed += Rebuild;
             hub.List = this;
-            scroller = Above<ScrollViewer>();
         };
         Unloaded += (_, _) =>
         {

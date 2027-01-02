@@ -48,7 +48,7 @@ internal sealed partial class Finder : UserControl
 
         input.TextChanged += (_, _) => { ShowKeys(); wait.Stop(); wait.Start(); };
         wait.Tick += (_, _) => { wait.Stop(); hub.Run(DrawAsync); };
-        input.GotFocus += (_, _) => { if (!quiet) DropDown(); };
+        input.GotFocus += (_, _) => { if (!quiet && input.FocusState is FocusState.Pointer or FocusState.Keyboard) DropDown(); };   // el que WinUI le da solo no lo despliega
         input.PreviewKeyDown += OnKey;
         list.PreviewKeyDown += (_, e) =>
         {

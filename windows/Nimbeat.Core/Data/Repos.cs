@@ -18,7 +18,8 @@ internal static class Sql
     public const string Album = $"""
         SELECT a.id, a.title, a.artist, a.year, a.artPath, COUNT(DISTINCT t.id), {CopyQuality},
         MAX(s.kind = 'LOCAL'), MAX(s.kind NOT IN ('LOCAL', 'TIDAL')), MAX(s.kind = 'TIDAL'), GROUP_CONCAT(DISTINCT s.kind), MIN(i.scannedAt),
-        COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END), GROUP_CONCAT(DISTINCT s.id),
+        COUNT(DISTINCT CASE WHEN s.kind = 'LOCAL' OR o.instanceId IS NOT NULL THEN t.id END),
+        (SELECT GROUP_CONCAT(DISTINCT x.sourceId) FROM tracks y JOIN instances x ON x.trackId = y.id WHERE y.albumId = a.id),
         (SELECT SUM(d.durationMs) FROM tracks d WHERE d.albumId = a.id), (SELECT d.genre FROM tracks d WHERE d.albumId = a.id AND d.genre != '' LIMIT 1)
         FROM albums a JOIN tracks t ON t.albumId = a.id JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
         LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
@@ -28,7 +29,8 @@ internal static class Sql
     public const string Song = $"""
         SELECT t.id, t.title, t.artist, t.album, t.albumId, t.disc, t.number, t.year, t.durationMs, {CopyQuality},
         MAX(s.kind = 'LOCAL' OR o.instanceId IS NOT NULL), MIN(i.scannedAt), MAX(COALESCE(an.mqa, 0) >= 2), MAX(s.kind NOT IN ('LOCAL', 'TIDAL')),
-        MAX(o.instanceId IS NOT NULL), MIN(s.kind = 'TIDAL'), t.genre, (SELECT al.artPath FROM albums al WHERE al.id = t.albumId), GROUP_CONCAT(DISTINCT s.id)
+        MAX(o.instanceId IS NOT NULL), MIN(s.kind = 'TIDAL'), t.genre, (SELECT al.artPath FROM albums al WHERE al.id = t.albumId),
+        (SELECT GROUP_CONCAT(DISTINCT x.sourceId) FROM instances x WHERE x.trackId = t.id)
         FROM tracks t JOIN instances i ON i.trackId = t.id JOIN sources s ON s.id = i.sourceId
         LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
         LEFT JOIN analysis an ON an.instanceId = i.id AND an.rev = i.rev

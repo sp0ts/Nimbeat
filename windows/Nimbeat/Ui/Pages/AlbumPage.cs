@@ -50,7 +50,7 @@ internal sealed partial class AlbumPage : Page
         var header = table.Header(Ambient.None, lines: false);
         column.Children.Add(header);
         column.Children.Add(table);
-        var note = Controls.Text(Tx.added_x(Listing.Ago(a.AddedAt)) + (a.OnPc ? " · " + Tx.in_this_pc : a.OfflineTracks > 0 ? " · " + Tx.n_downloaded(a.OfflineTracks, a.Tracks) : ""), 13, 500, S.Muted, line: 19);
+        var note = Controls.Text(Tx.added_x(Tx.Lower(Listing.Ago(a.AddedAt))) + (a.OnPc ? " · " + Tx.in_this_pc : a.OfflineTracks > 0 ? " · " + Tx.n_downloaded(a.OfflineTracks, a.Tracks) : ""), 13, 500, S.Muted, line: 19);
         note.Margin = new(20, 14, 20, 26);
         column.Children.Add(note);
         if (scroll == null) { scroll = Scroll(column); Content = table.Sticky(scroll, header); } else { ((Grid)Content).Children.Clear(); Content = table.Sticky(scroll, header); }

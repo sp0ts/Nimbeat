@@ -36,6 +36,7 @@ internal sealed partial class MainWindow : Window
     private bool? chosenDark;          // pedido con --tema o por el recorrido; si no, lo que digan los ajustes
     private Song? colored;
     private RectInt32[] regions = [];
+    private bool closed;
 
     public MainWindow(Services app)
     {
@@ -68,7 +69,7 @@ internal sealed partial class MainWindow : Window
         app.Settings.Language.Changed += () => Tx.Use(app.Settings.Language.Value);
         Tx.LanguageChanged += () => DispatcherQueue.TryEnqueue(Build);
         Hub.Player.SongChanged += Recolor;
-        Closed += (_, _) => { Remember(); player.Dispose(); };
+        Closed += (_, _) => { Remember(); closed = true; player.Dispose(); };
         CompositionTarget.Rendered += FirstFrame;
     }
 
@@ -117,6 +118,7 @@ internal sealed partial class MainWindow : Window
             ? (Math.Clamp(wanted.X, area.X, area.X + area.Width - w), Math.Clamp(wanted.Y, area.Y, area.Y + area.Height - h))
             : (area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
         AppWindow.MoveAndResize(new(x, y, w, h));
+        if (was.Count != 4 || fixedSize) Resize(Math.Min(FirstWidth, (int)(area.Width / scale)), Math.Min(FirstHeight, (int)(area.Height / scale)));   // el tamaño de la maqueta es el de adentro, sin los bordes de Windows
         if (app.Settings.WindowMaximized.Value && !fixedSize && AppWindow.Presenter is OverlappedPresenter p) p.Maximize();
     }
 
@@ -132,13 +134,13 @@ internal sealed partial class MainWindow : Window
     public void Resize(int width, int height)
     {
         var scale = GetDpiForWindow(Handle) / 96.0;
-        AppWindow.Resize(new((int)(width * scale), (int)(height * scale)));
+        AppWindow.ResizeClient(new((int)(width * scale), (int)(height * scale)));
     }
 
     /// <summary>Qué partes de la barra de título reciben clics; con el resto se mueve la ventana.</summary>
     public void SetRegions()
     {
-        if (root.XamlRoot == null || Frame == null) return;
+        if (closed || root.XamlRoot == null || Frame == null) return;
         var scale = root.XamlRoot.RasterizationScale;
         Frame.Title.Leave(AppWindow.TitleBar.RightInset / scale);
         var now = Frame.Title.Clickable.Where(e => e.ActualWidth > 0 && e.XamlRoot != null).Select(e =>

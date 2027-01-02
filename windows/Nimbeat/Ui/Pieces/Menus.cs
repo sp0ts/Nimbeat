@@ -86,9 +86,9 @@ internal static class Menus
     public static MenuFlyout Build(IReadOnlyList<MenuEntry?> entries)
     {
         var style = new Style(typeof(MenuFlyoutPresenter));
-        foreach (var (what, value) in new (DependencyProperty, object?)[]
+        foreach (var (what, value) in new (DependencyProperty, object)[]
         {
-            (MenuFlyoutPresenter.SystemBackdropProperty, null), (Control.BackgroundProperty, Controls.Float), (Control.BorderBrushProperty, S.Line), (Control.BorderThicknessProperty, new Thickness(1)),
+            (Control.BackgroundProperty, Controls.Float), (Control.BorderBrushProperty, S.Line), (Control.BorderThicknessProperty, new Thickness(1)),
             (Control.PaddingProperty, new Thickness(4)), (Control.CornerRadiusProperty, new CornerRadius(8)), (FrameworkElement.MinWidthProperty, 240.0), (FrameworkElement.MaxWidthProperty, 340.0),
         }) style.Setters.Add(new Setter(what, value));
         var menu = new MenuFlyout { MenuFlyoutPresenterStyle = style, ShouldConstrainToRootBounds = true, AreOpenCloseAnimationsEnabled = Motion.On };

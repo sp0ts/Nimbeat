@@ -190,7 +190,7 @@ internal sealed partial class CoverView : Grid
         (picture.CornerRadius, picture.Background, picture.Visibility) = (radius, brush, Visibility.Collapsed);
         Children.Add(instead);
         Children.Add(picture);
-        VerticalAlignment = VerticalAlignment.Center;
+        VerticalAlignment = stretches ? VerticalAlignment.Stretch : VerticalAlignment.Center;
     }
     public CoverView(Scheme s, double size, double radius) : this(s, size, new CornerRadius(radius)) { }
 
@@ -236,7 +236,6 @@ internal sealed partial class CoverView : Grid
         {
             var part = new CoverView(s, size / 2, new CornerRadius(i == 0 ? radius : 0, i == 1 ? radius : 0, i == 3 ? radius : 0, i == 2 ? radius : 0), stretches: true);
             part.Show(covers[i]);
-            part.VerticalAlignment = VerticalAlignment.Stretch;
             g.Children.Add(part.At(i / 2, i % 2));
         }
         return g;

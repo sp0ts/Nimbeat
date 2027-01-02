@@ -46,6 +46,7 @@ internal sealed partial class Btn : Button
         RegisterPropertyChangedCallback(IsPointerOverProperty, (_, _) => Paint());
         RegisterPropertyChangedCallback(IsPressedProperty, (_, _) => Paint());
         IsEnabledChanged += (_, _) => Paint();
+        Loaded += (_, _) => Paint();   // antes de estar en pantalla, WinUI no avisa que se desactivó
         Paint();
     }
 

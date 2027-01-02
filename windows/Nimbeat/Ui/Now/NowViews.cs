@@ -35,7 +35,7 @@ internal sealed partial class PlayingView : UserControl
 {
     private static readonly Scheme S = Ambient.Player;
     private readonly Hub hub;
-    private readonly CoverView cover = new(S, 600, new CornerRadius(8), stretches: true) { VerticalAlignment = VerticalAlignment.Stretch };
+    private readonly CoverView cover = new(S, 600, new CornerRadius(8), stretches: true);
     private readonly Grid square = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock title = Controls.Text("", 26, 800, S.Ink, TextWrapping.Wrap, 32);
     private readonly StackPanel links = new() { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new(0, 2, 0, 0) };
@@ -93,7 +93,7 @@ internal sealed partial class PlayingView : UserControl
         if (hub.Player.Current is not { } s) { hub.Window.Frame.RefreshOver(); return; }
         title.Text = s.Title;
         links.Children.Clear();
-        foreach (var l in NowPanel.SongLinks(hub, S, s, 14)) links.Children.Add(l);
+        foreach (var l in NowPanel.SongLinks(hub, S, s, 14, even: true)) links.Children.Add(l);
         if (s.Row is { Year: > 0 } r) links.Children.Add(Controls.Text(r.Year.ToString(), 14, 500, S.Muted, line: 18));
         originName.Text = hub.Player.From.Name;
         hub.Window.ShowCoverOf(s, cover);
