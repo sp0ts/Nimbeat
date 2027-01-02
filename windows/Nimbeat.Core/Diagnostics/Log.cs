@@ -74,12 +74,14 @@ public static class Log
         Area.Network => "red", Area.Data => "base", _ => "interfaz",
     };
 
+    public static string LevelName(Level level) => level switch { Level.Error => "ERROR", Level.Warning => "AVISO", _ => "-    " };
+
     /// <summary>«2027-01-02 21:31:04.120  ERROR  red  RED-3F9A  No se pudo…», y debajo la causa y la pila, con sangría.</summary>
     public static string Format(LogLine l)
     {
         var b = new StringBuilder();
         b.Append(l.At.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)).Append("  ")
-            .Append(l.Level switch { Level.Error => "ERROR", Level.Warning => "AVISO", _ => "-    " }).Append("  ").Append(Name(l.Area).PadRight(8)).Append("  ");
+            .Append(LevelName(l.Level)).Append("  ").Append(Name(l.Area).PadRight(8)).Append("  ");
         if (l.Code.Length > 0) b.Append(l.Code).Append("  ");
         b.Append(l.Text);
         foreach (var d in l.Detail.Split('\n', StringSplitOptions.RemoveEmptyEntries)) b.Append("\n    ").Append(d.TrimEnd());

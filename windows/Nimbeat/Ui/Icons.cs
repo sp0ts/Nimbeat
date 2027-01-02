@@ -25,6 +25,8 @@ internal static class Icons
     public static readonly IconData Back = new("M15 6l-6 6 6 6");
     public static readonly IconData Chevron = new("M10 6l6 6-6 6");
     public static readonly IconData Close = new("M6 6l12 12M18 6L6 18");
+    public static readonly IconData Copies = new("M10.5 8h6a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-6A2.5 2.5 0 0 1 8 16.5v-6A2.5 2.5 0 0 1 10.5 8zM15 5H7a2 2 0 0 0-2 2v8");
+    public static readonly IconData Download = new("M12 4v11M7 10l5 5 5-5M5 20h14");
     public static readonly IconData Wave = new("M3 12h2M7 9v6M11 5v14M15 8v8M19 11v2");
     public static readonly IconData Plus = new("M12 5v14M5 12h14");
     public static readonly IconData Note = new("M4.2 17.5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0zM14.2 15.5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0zM9.8 17.5V6l10-2v11.5");

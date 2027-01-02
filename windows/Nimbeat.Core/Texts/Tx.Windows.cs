@@ -3,6 +3,10 @@ namespace Nimbeat.Texts;
 // Lo que no está en la maqueta ni en Android.
 public static partial class Tx
 {
+    // abrir
+    public static string open_folder => T("Abrir una carpeta", "Open a folder");
+    public static string language_system => T("El de Windows", "Same as Windows");
+
     // diagnóstico y cierres
     public static string crash_title => T("Nimbeat se cerró solo la última vez", "Nimbeat closed by itself last time");
     public static string crash_body => T("Quedó guardado qué pasó. Con ese informe se puede encontrar la causa.", "What happened was saved. That report helps find the cause.");
@@ -13,5 +17,6 @@ public static partial class Tx
     public static string error_code(object? a) => F("Código {0}", "Code {0}", a);
     public static string report_saved_in(object? a) => F("Informe guardado en {0}", "Report saved in {0}", a);
     public static string report_failed(object? a) => F("No se pudo guardar el informe. Código {0}", "Couldn't save the report. Code {0}", a);
+    public static string library_failed => T("No se pudo abrir la biblioteca.", "Couldn't open the library.");
     public static string data_reset => T("La biblioteca estaba dañada: se guardó aparte y se empezó otra. Tus archivos no se tocaron.", "The library was damaged: it was set aside and a new one was started. Your files weren't touched.");
 }

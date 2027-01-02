@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Nimbeat.Diagnostics;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -30,7 +31,7 @@ internal static class Covers
             await image.SetSourceAsync(stream);
             return (image, colors);
         }
-        catch (Exception) { return null; }   // una imagen dañada o de un tipo que Windows no abre: como si no tuviera
+        catch (Exception e) { Log.Warn(Area.Interface, "No se pudo abrir una portada", e); return null; }   // dañada o de un tipo que Windows no abre: como si no tuviera
     }
 
     /// <summary>La portada del prototipo («Canción Animal», app.js), dibujada con vectores.</summary>
@@ -51,7 +52,7 @@ internal static class Covers
     /// <summary>Crea, una sola vez, las portadas de la lista de prueba como JPEG de 500 × 500, para que cueste lo que cuesta leer imágenes reales.</summary>
     public static Task<string> GenerateAsync() => Task.Run(async () =>
     {
-        var dir = Path.Combine(Path.GetTempPath(), "nimbeat-lab-portadas");
+        var dir = Path.Combine(Path.GetTempPath(), "nimbeat-portadas-prueba");
         Directory.CreateDirectory(dir);
         const int size = 500;
         for (var n = 0; n < Generated; n++)

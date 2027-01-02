@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Nimbeat.Diagnostics;
 using Nimbeat.Engine;
 using Nimbeat.Texts;
 
@@ -7,7 +8,7 @@ namespace Nimbeat.Player;
 internal sealed record Song(string Path, string Title, string Artist, string Album);
 
 /// <summary>
-/// El reproductor de la prueba: una cola de archivos, encadenados sin pausa cuando el formato coincide. Todo lo público se
+/// El reproductor de archivos sueltos, mientras llega el definitivo (paso P3): una cola de archivos, encadenados sin pausa cuando el formato coincide. Todo lo público se
 /// usa desde el hilo de la interfaz; lo que puede esperar corre aparte, de a una orden por vez. El id de pista que se le
 /// da al motor es la posición en la cola.
 /// </summary>
@@ -19,7 +20,8 @@ internal sealed partial class FilePlayer : IDisposable
         ".flac", ".wav", ".w64", ".aif", ".aiff", ".caf", ".m4a", ".mp3", ".aac", ".ogg", ".opus", ".ape", ".wv", ".tta", ".dsf", ".dff",
     };
 
-    private readonly AudioEngine engine = new();
+    private readonly Lazy<AudioEngine> lazy = new(() => new AudioEngine());   // en el arranque seguro no se llega a cargar
+    private readonly bool silent;
     private readonly SemaphoreSlim commands = new(1, 1);
     private readonly DispatcherQueueTimer timer;
     private readonly Dictionary<int, SongFormat> formats = [];
@@ -29,15 +31,16 @@ internal sealed partial class FilePlayer : IDisposable
     private double volume = 1;
     private double resumeAt;                 // dónde quedó la canción cuando se desconectó el dispositivo
 
-    public FilePlayer(DispatcherQueue ui, Report report)
+    public FilePlayer(DispatcherQueue ui, Measures measures, bool silent)
     {
-        Log = report;
+        (Measures, this.silent) = (measures, silent);
         timer = ui.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(200);
         timer.Tick += (_, _) => Poll();
     }
 
-    public Report Log { get; }
+    private AudioEngine audio => lazy.Value;
+    public Measures Measures { get; }
     public IReadOnlyList<Song> Queue { get; private set; } = [];
     public int Index { get; private set; } = -1;
     public Song? Current => Index >= 0 && Index < Queue.Count ? Queue[Index] : null;
@@ -63,6 +66,7 @@ internal sealed partial class FilePlayer : IDisposable
     /// <summary>Reemplaza la cola con estos archivos y carpetas, y empieza a sonar.</summary>
     public async Task OpenAsync(IReadOnlyList<string> paths)
     {
+        if (silent) { Fail(Tx.safe_body); return; }
         var songs = await Task.Run(() => Find(paths));
         if (songs.Count == 0) { Fail("No hay canciones que Nimbeat pueda reproducir ahí."); return; }
         lock (shared) formats.Clear();
@@ -80,6 +84,7 @@ internal sealed partial class FilePlayer : IDisposable
                     .Where(IsSong).Order(StringComparer.OrdinalIgnoreCase).Take(500));
             else if (IsSong(p) && File.Exists(p)) files.Add(p);
         }
+        Log.Info(Area.App, $"Abrir {files.Count} archivos");
         return files.ConvertAll(f =>
         {
             var (title, artist, album) = AudioEngine.Tags(f);
@@ -103,9 +108,9 @@ internal sealed partial class FilePlayer : IDisposable
         return RunAsync(() =>
         {
             CancelArriving();
-            engine.Pause(paused);
+            audio.Pause(paused);
             Remember(index, Open(song.Path, index, next: false));
-            if (from > 0) engine.Seek(index, from);
+            if (from > 0) audio.Seek(index, from);
             StartOutput();
             QueueNext(index);
         });
@@ -116,7 +121,7 @@ internal sealed partial class FilePlayer : IDisposable
         if (Current == null) return;
         if (Stats?.Output is not { Running: true }) { _ = PlayAsync(Index, resumeAt); return; }
         Playing = !Playing;
-        engine.Pause(!Playing);
+        audio.Pause(!Playing);
         Changed?.Invoke();
     }
 
@@ -128,21 +133,22 @@ internal sealed partial class FilePlayer : IDisposable
     {
         var index = Index;
         if (Stats?.Output is not { Running: true }) { _ = PlayAsync(index, seconds, !Playing); return; }
-        _ = RunAsync(() => engine.Seek(index, seconds), latest: false);
+        _ = RunAsync(() => audio.Seek(index, seconds), latest: false);
     }
 
     public double Volume
     {
         get => volume;
-        set { volume = Math.Clamp(value, 0, 1); engine.Volume(volume); Changed?.Invoke(); }
+        set { volume = Math.Clamp(value, 0, 1); if (!silent) audio.Volume(volume); Changed?.Invoke(); }
     }
 
     /// <summary>Cambia la salida y sigue desde el mismo punto.</summary>
     public Task SetOutputAsync(Device? device, OutputMode mode, bool dsdToPcm)
     {
+        if (silent) return Task.CompletedTask;
         if (device == Device && mode == Mode && dsdToPcm == DsdToPcm) return Task.CompletedTask;
         (Device, Mode, DsdToPcm) = (device, mode, dsdToPcm);
-        Log.Add($"Salida: {device?.Name ?? "predeterminada"}, {Name(mode)}{(dsdToPcm ? ", DSD a PCM" : "")}");
+        Measures.Add($"Salida: {device?.Name ?? "predeterminada"}, {Name(mode)}{(dsdToPcm ? ", DSD a PCM" : "")}");
         return Current == null ? Task.CompletedTask : PlayAsync(Index, Stats?.Position ?? 0, !Playing);
     }
 
@@ -150,7 +156,7 @@ internal sealed partial class FilePlayer : IDisposable
     {
         if (kilobytesPerSecond == SlowKilobytes) return Task.CompletedTask;
         SlowKilobytes = kilobytesPerSecond;
-        Log.Add(kilobytesPerSecond > 0 ? $"Red lenta: {kilobytesPerSecond} KB/s" : "Red lenta: apagada");
+        Measures.Add(kilobytesPerSecond > 0 ? $"Red lenta: {kilobytesPerSecond} KB/s" : "Red lenta: apagada");
         return Current == null ? Task.CompletedTask : PlayAsync(Index, 0, !Playing);
     }
 
@@ -170,7 +176,13 @@ internal sealed partial class FilePlayer : IDisposable
         }
         catch (EngineException e)
         {
-            if (mine == order) Fail(e.Message);
+            var code = Log.Error(Area.Engine, $"{e.Message} (motivo: {e.Reason})");
+            if (mine == order) Fail($"{e.Message} {Tx.error_code(code)}");
+        }
+        catch (Exception e)   // falta la DLL del motor, o un error de la app
+        {
+            var code = Log.Error(Area.Engine, "No se pudo cumplir una orden del reproductor", e);
+            if (mine == order) Fail($"{Tx.pl_couldnt_open} {Tx.error_code(code)}");
         }
         finally { commands.Release(); }
         Poll();
@@ -180,22 +192,24 @@ internal sealed partial class FilePlayer : IDisposable
     {
         Error = message;
         Playing = false;
-        Log.Add("Error: " + message);
+        Measures.Add("Error: " + message);
         Changed?.Invoke();
     }
 
     private void StartOutput()
     {
-        var rates = string.Join(", ", engine.Start(Device?.Id ?? "", Mode, DsdToPcm).Select(r => Fmt.KHz(r)));
-        if (rates.Length > 0) Log.Rates = $"{Name(Mode)}: {rates}";
+        var (output, accepted) = audio.Start(Device?.Id ?? "", Mode, DsdToPcm);
+        Log.Info(Area.Output, $"Abierta: {output.Kind} · {output.Device} · {output.Format} · {output.Rate} Hz · {output.BufferMs:0.#} ms");
+        var rates = string.Join(", ", accepted.Select(r => Fmt.KHz(r)));
+        if (rates.Length > 0) Measures.Rates = $"{Name(Mode)}: {rates}";
     }
 
     private SongFormat Open(string path, int index, bool next)
     {
-        if (SlowKilobytes == 0) return next ? engine.Next(path, index) : engine.Open(path, index);
+        if (SlowKilobytes == 0) return next ? audio.Next(path, index) : audio.Open(path, index);
         var source = new SlowSource(path, SlowKilobytes);
         lock (shared) arriving[index] = source;
-        return next ? engine.Next(source, index) : engine.Open(source, index);
+        return next ? audio.Next(source, index) : audio.Open(source, index);
     }
 
     private void Remember(int index, SongFormat f) { lock (shared) formats[index] = f; }
@@ -215,22 +229,22 @@ internal sealed partial class FilePlayer : IDisposable
         for (var i = after + 1; i < Queue.Count; i++)
         {
             try { Remember(i, Open(Queue[i].Path, i, next: true)); return; }
-            catch (EngineException e) { Log.Add($"Se salta «{Queue[i].Title}»: {e.Message}"); }
+            catch (EngineException e) { Log.Warn(Area.Engine, $"Se salta una canción de la cola: {e.Message}"); Measures.Add($"Se salta «{Queue[i].Title}»: {e.Message}"); }
         }
     }
 
     private void Poll()
     {
-        if (commands.CurrentCount == 0 || Index < 0) { Changed?.Invoke(); return; }
+        if (commands.CurrentCount == 0 || Index < 0 || !lazy.IsValueCreated) { Changed?.Invoke(); return; }
         EngineStats s;
-        try { s = engine.Stats(); }
-        catch (EngineException) { return; }
+        try { s = audio.Stats(); }
+        catch (EngineException e) { Log.Error(Area.Engine, "El motor no informó cómo va", e); return; }
         Stats = s;
         if (s.Output == null) { timer.Stop(); Changed?.Invoke(); return; }
 
         if (s.Track != Index && s.Output.Running)   // el motor encadenó la siguiente sin pausa
         {
-            Log.Song(Queue[Index], FormatOf(Index), s, "sin pausa");
+            Measures.Song(Queue[Index], FormatOf(Index), s, "sin pausa");
             Index = s.Track;
             SongChanged?.Invoke();
             _ = RunAsync(() => QueueNext(s.Track), latest: false);
@@ -238,24 +252,26 @@ internal sealed partial class FilePlayer : IDisposable
         else if (s.Output.Disconnected)
         {
             resumeAt = s.Position;
+            Log.Warn(Area.Output, $"Se desconectó {s.Output.Device}");
             Fail($"Se desconectó {s.Output.Device}.");
-            _ = RunAsync(engine.Stop);
+            _ = RunAsync(audio.Stop);
         }
         else if (!s.Output.Running && s.Output.Error.Length > 0)
         {
+            Log.Error(Area.Output, $"Se cortó la salida: {s.Output.Error}");
             Fail(s.Output.Error);
-            _ = RunAsync(engine.Stop);
+            _ = RunAsync(audio.Stop);
         }
         else if (s.Output.Finished)
         {
-            Log.Song(Queue[Index], FormatOf(Index), s, s.HasNext ? "cambio de formato" : "fin de la cola");
+            Measures.Song(Queue[Index], FormatOf(Index), s, s.HasNext ? "cambio de formato" : "fin de la cola");
             if (s.HasNext)   // otro formato: hay que abrir la salida de nuevo
             {
                 var next = Index = s.NextTrack;
                 SongChanged?.Invoke();
                 _ = RunAsync(() =>
                 {
-                    engine.Advance();
+                    audio.Advance();
                     StartOutput();
                     QueueNext(next);
                 }, latest: false);
@@ -263,7 +279,7 @@ internal sealed partial class FilePlayer : IDisposable
             else
             {
                 Playing = false;
-                _ = RunAsync(engine.Stop);
+                _ = RunAsync(audio.Stop);
             }
         }
         Changed?.Invoke();
@@ -273,6 +289,6 @@ internal sealed partial class FilePlayer : IDisposable
     {
         timer.Stop();
         CancelArriving();
-        engine.Dispose();
+        if (lazy.IsValueCreated) audio.Dispose();
     }
 }

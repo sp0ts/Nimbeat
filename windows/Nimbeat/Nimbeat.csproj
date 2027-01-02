@@ -48,4 +48,30 @@
     <!-- El motor y sus DLL: engine/windows.sh, o el artefacto motor-windows de GitHub. -->
     <Content Include="..\..\engine\out\windows-x64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!--
+    Lo que se sabe recién al compilar: la versión, el commit y las claves de Tidal (D-132). Las claves llegan por variables de entorno desde los
+    secretos de GitHub y se escriben solo en obj/, que no está en el repositorio. Sin ellas quedan vacías y Tidal, desactivado.
+  -->
+  <Target Name="WriteBuildInfo" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</BuildInfoFile>
+      <BuildInfoText>
+namespace Nimbeat%3B
+internal static class BuildInfo
+{
+    public const string Version = @"$(Version)"%3B
+    public const string Commit = @"$(NIMBEAT_COMMIT)"%3B
+    public const string TidalDeviceClientId = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_DEVICE_CLIENT_ID)'))"%3B
+    public const string TidalDeviceClientSecret = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET)'))"%3B
+    public const string TidalPkceClientId = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_PKCE_CLIENT_ID)'))"%3B
+    public const string TidalPkceClientSecret = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_PKCE_CLIENT_SECRET)'))"%3B
+}
+      </BuildInfoText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BuildInfoFile)" Lines="$(BuildInfoText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(BuildInfoFile)" />
+      <FileWrites Include="$(BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
 </Project>

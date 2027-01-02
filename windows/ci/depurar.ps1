@@ -1,5 +1,5 @@
 # Repite una apertura que se cerro sola dentro del depurador de Windows y muestra donde fallo.
-# Uso: depurar.ps1 <NimbeatLab.exe> <argumentos>
+# Uso: depurar.ps1 <Nimbeat.exe> <argumentos>
 param([string]$Exe, [string[]]$Arguments)
 $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
 if (-not (Test-Path $cdb)) { Write-Output 'Sin cdb en esta maquina'; exit 0 }

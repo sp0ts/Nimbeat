@@ -44,6 +44,25 @@ internal static class Controls
         return b;
     }
 
+    /// <summary>El botón chico de las páginas (`.btn.sec.small`): 30 de alto y esquinas de 4, con ícono o sin él.</summary>
+    public static Button Small(Scheme s, IconData? icon, string text, Action click)
+    {
+        var label = Text(text, 13, 700, s.Ink);
+        var b = Glass(s, icon == null ? label : IconText(icon, label, s.Ink, 16), text, click, 30);
+        (b.CornerRadius, b.Padding) = (new CornerRadius(4), new Thickness(12, 0, 12, 0));
+        ToolTipService.SetToolTip(b, null);   // ya lo dice el botón
+        return b;
+    }
+
+    /// <summary>Un texto que se toca (`.link`).</summary>
+    public static Button Link(Scheme s, TextBlock text, Action click)
+    {
+        var b = Bare(text, text.Text, click, 26, double.NaN, new SolidColorBrush(Colors.Transparent), s.Glass);
+        (b.CornerRadius, b.Padding) = (new CornerRadius(6), new Thickness(6, 0, 6, 0));
+        ToolTipService.SetToolTip(b, null);
+        return b;
+    }
+
     private static Button Bare(UIElement content, string label, Action click, double height, double? width, Brush rest, Brush hover)
     {
         var b = new Button

@@ -37,4 +37,6 @@ internal static unsafe partial class Native
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint nb_tags(string path);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)] internal static partial nint nb_cover(string path, out int size);
+
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)] internal static partial int nb_crash_file(string path);
 }

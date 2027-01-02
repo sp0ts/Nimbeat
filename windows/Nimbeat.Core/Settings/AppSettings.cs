@@ -17,15 +17,17 @@ public sealed class AppSettings : IDisposable
 {
     private static readonly TimeSpan Later = TimeSpan.FromMilliseconds(400);
     private readonly string? path;
+    private readonly bool keep;
     private readonly Dictionary<string, Setting> all = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> unknown = new(StringComparer.Ordinal);   // de una versión más nueva: se conservan
     private readonly Lock saving = new();
     private readonly Timer timer;
 
     /// <param name="path">El archivo; null para tenerlos solo en memoria.</param>
-    public AppSettings(string? path)
+    /// <param name="keep">False: solo leerlos, sin escribir ni apartar nada (el informe sin abrir la app).</param>
+    public AppSettings(string? path, bool keep = true)
     {
-        this.path = path;
+        (this.path, this.keep) = (path, keep);
         timer = new Timer(_ => Save());
 
         // apariencia
@@ -225,14 +227,14 @@ public sealed class AppSettings : IDisposable
 
     internal void OnChanged(Setting s)
     {
-        if (path != null) timer.Change(Later, Timeout.InfiniteTimeSpan);
+        if (path != null && keep) timer.Change(Later, Timeout.InfiniteTimeSpan);
         Changed?.Invoke(s);
     }
 
     /// <summary>Los guarda ahora, si falta algo por guardar. Al cerrar la app.</summary>
     public void Flush()
     {
-        if (path == null) return;
+        if (path == null || !keep) return;
         timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Save();
     }
@@ -261,7 +263,7 @@ public sealed class AppSettings : IDisposable
     {
         if (path == null || !File.Exists(path) && !File.Exists(Previous)) return;
         if (TryLoad(path)) return;
-        if (File.Exists(path))
+        if (keep && File.Exists(path))
         {
             var aside = $"{path}.dañado-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
             try { File.Move(path, aside, overwrite: true); }

@@ -60,6 +60,10 @@ NB_API char* nb_tags(const char* path);
 // La portada guardada en el archivo, tal cual (JPEG, PNG…). nullptr si no tiene.
 NB_API uint8_t* nb_cover(const char* path, int32_t* size);
 
+// Si algo nativo se cae (el motor, un driver o un componente de Windows), anota dónde en este archivo. Una sola vez, al abrir la app y
+// antes que nada. No atiende la falla: la app se cierra igual. 0 si no se pudo poner.
+NB_API int32_t nb_crash_file(const char* path);
+
 // Para las pruebas: prepara el motor sin salida (rate 0 = la de la canción) y lee lo que recibiría el DAC en PCM de
 // 24 bits. nb_read devuelve bytes, 0 si todavía no hay y -1 al terminar.
 NB_API char* nb_prepare(nb_engine* e, int32_t rate, int32_t dsd_pcm);

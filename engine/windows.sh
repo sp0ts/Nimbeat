@@ -21,7 +21,7 @@ JOBS="$(nproc 2>/dev/null || echo 4)"
 # Sin Transcoder.cpp (convertir descargas): llega con la biblioteca, en la W3.
 FILES=(decoder/FileSource decoder/OpenDecoder decoder/DsdReader decoder/FfmpegDecoder decoder/Tags
        engine/Engine engine/Analyzer engine/Converter engine/Dsp
-       output/SilentOutput output/WasapiOutput capi/capi)
+       output/SilentOutput output/WasapiOutput capi/capi capi/Crash)
 # gnu++20 y no c++20: MinGW solo define M_PI así. _WIN32_WINNT: Windows 10.
 FLAGS=(-std=gnu++20 -O2 -Wall -Wextra -Wno-unused-parameter -fno-exceptions -DNOMINMAX -DUNICODE -D_WIN32_WINNT=0x0A00
        -I"$SRC" -I"$FF/include" -I"$SX/include")
@@ -29,8 +29,9 @@ FLAGS=(-std=gnu++20 -O2 -Wall -Wextra -Wno-unused-parameter -fno-exceptions -DNO
 rm -rf "$OBJ" "$OUT"; mkdir -p "$OBJ" "$OUT"
 for f in "${FILES[@]}"; do echo "$f"; done | xargs -P "$JOBS" -I{} sh -c '
     out="$1/$(basename "$2").o"; src="$3/$2.cpp"; shift 3; "$@" -c "$src" -o "$out"' _ "$OBJ" {} "$SRC" "$CXX" "${FLAGS[@]}"
-# Las bibliotecas de C++ van dentro de la DLL. FFmpeg y libsoxr, aparte: son LGPL (D-85).
-"$CXX" -shared -static -s -o "$OUT/nimbeat_engine.dll" "$OBJ"/*.o \
+# Las bibliotecas de C++ van dentro de la DLL. FFmpeg y libsoxr, aparte: son LGPL (D-85). Se exportan todas las funciones del motor,
+# no solo las de capi: así, si se cae, Crash.cpp puede decir en cuál.
+"$CXX" -shared -static -s -Wl,--export-all-symbols -o "$OUT/nimbeat_engine.dll" "$OBJ"/*.o \
     -L"$FF/bin" -L"$SX/lib" -Wl,-Bdynamic -lavformat -lavcodec -lavutil -l:libsoxr.dll.a -Wl,-Bstatic -lole32 -lavrt -lksguid -luuid
 cp "$FF"/bin/*.dll "$SX/bin/libsoxr.dll" "$OUT/"
 

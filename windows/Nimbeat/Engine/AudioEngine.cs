@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Nimbeat.Diagnostics;
 using Nimbeat.Player;
 
 namespace Nimbeat.Engine;
@@ -41,9 +42,12 @@ internal sealed unsafe class AudioEngine : IDisposable
 
     public void ClearNext() => Native.nb_next_clear(handle);
     public void Advance() => Take(Native.nb_advance(handle));
-    /// <summary>Empieza a sonar. Devuelve las frecuencias que acepta el dispositivo en ese modo.</summary>
-    public int[] Start(string deviceId, OutputMode mode, bool dsdToPcm) =>
-        [.. Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0)).GetProperty("rates").EnumerateArray().Select(r => r.GetInt32())];
+    /// <summary>Empieza a sonar. Devuelve cómo quedó abierta la salida y las frecuencias que acepta el dispositivo en ese modo.</summary>
+    public (OutputStats Output, int[] Rates) Start(string deviceId, OutputMode mode, bool dsdToPcm)
+    {
+        var j = Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0));
+        return (OutputStats.From(j.GetProperty("output")), [.. j.GetProperty("rates").EnumerateArray().Select(r => r.GetInt32())]);
+    }
     public void Stop() => Native.nb_stop(handle);
     public void Pause(bool paused) => Native.nb_pause(handle, paused ? 1 : 0);
     public bool Seek(int track, double seconds) => Native.nb_seek(handle, track, seconds) != 0;
@@ -72,6 +76,9 @@ internal sealed unsafe class AudioEngine : IDisposable
         try { return new ReadOnlySpan<byte>((void*)p, size).ToArray(); }
         finally { Native.nb_free(p); }
     }
+
+    /// <summary>Que una caída nativa quede anotada en ese archivo (ver capi/Crash.cpp). Una vez, al abrir la app.</summary>
+    public static bool WatchCrashes(string file) => Native.nb_crash_file(file) != 0;
 
     public void Dispose()
     {
@@ -108,7 +115,8 @@ internal sealed unsafe class AudioEngine : IDisposable
             var source = (SongSource)GCHandle.FromIntPtr(context).Target!;
             return source.Read(new Span<byte>(dst, (int)Math.Min(count, int.MaxValue)), offset);
         }
-        catch (Exception) { return -1; }   // una excepción no puede cruzar al motor: para él es un error de lectura
+        catch (OperationCanceledException) { return -1; }   // se cambió de canción: nadie la espera
+        catch (Exception e) { Log.Error(Area.Source, "No se pudo leer la canción que suena", e); return -1; }   // no puede cruzar al motor: para él es un error de lectura
     }
 
     [UnmanagedCallersOnly]

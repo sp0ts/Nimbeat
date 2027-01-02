@@ -90,6 +90,7 @@ internal static class Ambient
             Fonts[weight] = f = new FontFamily($"ms-appx:///Assets/Fonts/hanken_grotesk_{weight}.ttf#Hanken Grotesk");
         return f;
     }
+    public static readonly FontFamily Mono = new("ms-appx:///Assets/Fonts/jetbrains_mono.ttf#JetBrains Mono");
     public static FontWeight Weight(int weight) => new((ushort)weight);
 }
 

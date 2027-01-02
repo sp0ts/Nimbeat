@@ -20,8 +20,11 @@ public sealed record SongFormat(string Codec, bool IsDsd, int Rate, int Bits, in
 /// <summary>Lo que el motor informa mientras suena (nb_stats).</summary>
 public sealed record EngineStats(
     int Track, double Position, double Duration, bool Paused, bool HasNext, int NextTrack, long Underruns, long SilentFrames, double Volume,
-    int WireRate, bool Dop, bool Resampled, bool DsdToPcm, string Conversion, OutputStats? Output)
+    int WireRate, bool Dop, bool Resampled, bool DsdToPcm, string Conversion, OutputStats? Output, long Buffered)
 {
+    /// <summary>Cuánto de la cola del motor está lleno, de 0 a 1. Su tamaño es el de Engine::prepare: un segundo de estéreo o 131.072 muestras, a la potencia de 2 que sigue.</summary>
+    public double BufferLevel => Math.Min(1, Buffered * 2.0 / System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(1 << 17, WireRate * 2)));
+
     public static EngineStats From(JsonElement e)
     {
         var g = e.GetProperty("engine");
@@ -30,7 +33,7 @@ public sealed record EngineStats(
         return new EngineStats((int)g.Number("trackId"), g.Number("position"), g.Number("duration"), g.Flag("paused"), g.Flag("hasNext"), (int)g.Number("nextId"),
             (long)g.Number("underruns"), (long)g.Number("framesSilence"), g.Number("volume"), (int)g.Number("wireRate"),
             hasWire && w.Flag("dop"), hasWire && w.Flag("resampled"), hasWire && w.Flag("dsdToPcm"), g.Text("conversion"),
-            e.TryGetProperty("output", out var o) ? OutputStats.From(o) : null);
+            e.TryGetProperty("output", out var o) ? OutputStats.From(o) : null, (long)g.Number("buffered"));
     }
 }
 

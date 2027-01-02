@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Nimbeat.Engine;
 using Nimbeat.Player;
+using Nimbeat.Texts;
 
 namespace Nimbeat.Ui;
 
@@ -20,11 +21,12 @@ internal sealed partial class SoundPanel : UserControl
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly int[] speeds = [0, 2000, 500, 200];
     private List<Device> found = [];
+    private readonly bool safe;
     private bool loading;
 
-    public SoundPanel(FilePlayer player, Action close, Action testScroll, Action copyReport)
+    public SoundPanel(FilePlayer player, Action close, Action testScroll, Action openReport, bool safe)
     {
-        this.player = player;
+        (this.player, this.safe) = (player, safe);
         Width = 380;
         var column = new StackPanel { Spacing = 12, Padding = new Thickness(20, 16, 20, 20) };
         var head = new Grid { Children = { Controls.Text("Sonido y prueba", 20, 800, S.Ink) } };
@@ -48,7 +50,7 @@ internal sealed partial class SoundPanel : UserControl
         Section(column, "Red lenta", slow);
         Section(column, "Mediciones", measures);
         column.Children.Add(Wide(Controls.Glass(S, Controls.Text("Medir el desplazamiento", 13.5, 700, S.Ink), "Medir el desplazamiento", testScroll)));
-        column.Children.Add(Wide(Controls.Solid(S, Controls.Text("Copiar informe", 13.5, 800, S.Base), "Copiar informe", copyReport, 44)));
+        column.Children.Add(Wide(Controls.Solid(S, Controls.Text(Tx.diagnostics, 13.5, 800, S.Base), Tx.diagnostics, openReport, 44)));
 
         Content = Controls.Floating(new ScrollViewer { Content = column }, 28);
 
@@ -66,7 +68,7 @@ internal sealed partial class SoundPanel : UserControl
     public async Task LoadAsync()
     {
         ShowMeasures();
-        found = await Task.Run(AudioEngine.Devices);
+        found = safe ? [] : await Task.Run(AudioEngine.Devices);
         loading = true;
         devices.Items.Clear();
         devices.Items.Add(Option("Predeterminado", found.Find(d => d.IsDefault)?.Name ?? "Windows no tiene una salida de audio"));
@@ -94,7 +96,7 @@ internal sealed partial class SoundPanel : UserControl
         var o = player.Stats?.Output;
         var audio = o == null ? "" : $"\nCortes: {player.Stats!.Underruns} · Tarde: {o.Late}" +
             (o.MeasuredRate > 0 ? $"\nFrecuencia medida: {o.MeasuredRate:0} Hz" : "");
-        measures.Text = $"Arranque: {player.Log.StartupMs:0} ms\nMemoria: {Report.Memory() / 1048576.0:0} MB\nDesplazamiento: {player.Log.Scrolling ?? "sin medir"}{audio}";
+        measures.Text = $"Arranque: {player.Measures.StartupMs:0} ms\nMemoria: {Measures.Memory() / 1048576.0:0} MB\nDesplazamiento: {player.Measures.Scrolling ?? "sin medir"}{audio}";
     }
 
     private static void Section(StackPanel column, string name, FrameworkElement content)

@@ -20,7 +20,7 @@ public sealed class SettingsTests : IDisposable
             s.LongPauseMinutes.Value = 7;     // no es una opción: queda la inicial
             s.LongPauseMinutes.Value = 30;
             s.Columns.Value = ["artist", "time"];
-            s.OutputProfiles.Value = s.OutputProfiles.Value.With("{dac}", new OutputProfile(OutputMode.Exclusive, VolumeMode.Dac, DsdMode.Pcm, 0.5, true, false, -10, 2));
+            s.OutputProfiles.Value = s.OutputProfiles.Value.With("{dac}", new OutputProfile(OutputChoice.Exclusive, VolumeChoice.Dac, DsdChoice.Pcm, 0.5, true, false, -10, 2));
             s.OutputNames.Value = s.OutputNames.Value.With("{dac}", "El «bueno»");
             s.Equalizers.Value = s.Equalizers.Value.With("{dac}", """{"on":true,"bands":[1.5]}""");
             s.RememberSearch("  los   faros ", 5);
@@ -31,7 +31,7 @@ public sealed class SettingsTests : IDisposable
         using var again = new AppSettings(Json);
         Assert.Equal((ThemeMode.Dark, 30, true), (again.Theme.Value, again.LongPauseMinutes.Value, again.CoverColor.Value));
         Assert.Equal(["artist", "time"], again.Columns.Value);
-        Assert.Equal(new OutputProfile(OutputMode.Exclusive, VolumeMode.Dac, DsdMode.Pcm, 0.5, true, false, -10, 2), again.OutputProfiles.Value.Get("{dac}", new()));
+        Assert.Equal(new OutputProfile(OutputChoice.Exclusive, VolumeChoice.Dac, DsdChoice.Pcm, 0.5, true, false, -10, 2), again.OutputProfiles.Value.Get("{dac}", new()));
         Assert.Equal("El «bueno»", again.OutputNames.Value.Get("{dac}", ""));
         Assert.Equal("""{"on":true,"bands":[1.5]}""", again.Equalizers.Value.Get("{dac}", "").Replace(" ", "").ReplaceLineEndings(""));
         Assert.Equal([("los faros", 7L), ("cerati", 6L)], again.RecentSearches.Value.Select(r => (r.Text, r.At)));

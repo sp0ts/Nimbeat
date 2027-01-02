@@ -29,10 +29,10 @@ public enum TidalFollow { Artist, Albums }
 public enum TidalOwn { Mine, Tidal }
 public enum RepeatMode { Off, All, One }
 
-public enum OutputMode { Auto, Exclusive, Shared }
+public enum OutputChoice { Auto, Exclusive, Shared }
 /// <summary>Quién baja el volumen en exclusivo (D-26).</summary>
-public enum VolumeMode { Auto, Dac, Software }
-public enum DsdMode { Auto, Dop, Pcm }
+public enum VolumeChoice { Auto, Dac, Software }
+public enum DsdChoice { Auto, Dop, Pcm }
 
 /// <summary>
 /// Lo que se ajusta en cada salida (D-121): cada una recuerda lo suyo. El ecualizador va aparte, en <see cref="AppSettings.Equalizers"/>.
@@ -42,7 +42,7 @@ public enum DsdMode { Auto, Dop, Pcm }
 /// <param name="AlwaysPcm">Un equipo de la red que falla con algún formato: siempre PCM (D-124).</param>
 /// <param name="Balance">De −50 (izquierda) a 50.</param>
 /// <param name="Crossfeed">0 apagado, 1 suave, 2 medio, 3 fuerte.</param>
-public sealed record OutputProfile(OutputMode Mode = OutputMode.Auto, VolumeMode VolumeMode = VolumeMode.Auto, DsdMode Dsd = DsdMode.Auto, double Volume = 1,
+public sealed record OutputProfile(OutputChoice Mode = OutputChoice.Auto, VolumeChoice VolumeMode = VolumeChoice.Auto, DsdChoice Dsd = DsdChoice.Auto, double Volume = 1,
     bool ReduceBits = false, bool AlwaysPcm = false, double Balance = 0, int Crossfeed = 0)
 {
     internal static readonly Codec<OutputProfile> Codec = new((w, p) =>
@@ -62,7 +62,7 @@ public sealed record OutputProfile(OutputMode Mode = OutputMode.Auto, VolumeMode
         p = new();
         if (e.ValueKind != JsonValueKind.Object) return false;
         T Of<T>(string key, Codec<T> codec, T otherwise) => e.TryGetProperty(key, out var x) && codec.Read(x, out var v) ? v : otherwise;
-        p = new(Of("mode", Codecs.Enum<OutputMode>(), p.Mode), Of("volumeMode", Codecs.Enum<VolumeMode>(), p.VolumeMode), Of("dsd", Codecs.Enum<DsdMode>(), p.Dsd),
+        p = new(Of("mode", Codecs.Enum<OutputChoice>(), p.Mode), Of("volumeMode", Codecs.Enum<VolumeChoice>(), p.VolumeMode), Of("dsd", Codecs.Enum<DsdChoice>(), p.Dsd),
             Math.Clamp(Of("volume", Codecs.Number, 1), 0, 1), Of("reduceBits", Codecs.Flag, false), Of("alwaysPcm", Codecs.Flag, false),
             Math.Clamp(Of("balance", Codecs.Number, 0), -50, 50), Math.Clamp(Of("crossfeed", Codecs.Int, 0), 0, 3));
         return true;

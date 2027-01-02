@@ -5,8 +5,8 @@ using Nimbeat.Engine;
 
 namespace Nimbeat.Player;
 
-/// <summary>Lo que se mide en la W0 (metas en docs/windows/PLAN-W0.md), y el informe que el usuario copia.</summary>
-internal sealed partial class Report
+/// <summary>Lo que se mide (metas en docs/windows/PLAN-COMPLETO.md, sección 5): arranque, memoria, desplazamiento y cortes. Lo lee GitHub con <c>--informe</c>.</summary>
+internal sealed partial class Measures
 {
     private readonly List<string> lines = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -32,16 +32,16 @@ internal sealed partial class Report
         Add($"«{song.Title}» {f?.Label}: {o.Kind}, {o.Format}, {o.Rate} Hz{measured}, cortes {s.Underruns}, tarde {o.Late} ({end})");
     }
 
+    /// <summary>Lo medido, para el informe de diagnóstico. Los nombres de las canciones no van.</summary>
+    public List<string> Lines() => [$"Arranque: {StartupMs:0} ms", $"Memoria: {Memory() / 1048576.0:0} MB", $"Desplazamiento: {Scrolling ?? "sin medir"}", $"El dispositivo acepta en {Rates ?? "—"}"];
+
+    /// <summary>Lo medido y lo que sonó, para GitHub.</summary>
     public string Text(FilePlayer player)
     {
         var b = new StringBuilder();
-        b.AppendLine($"Nimbeat Lab para Windows {typeof(Report).Assembly.GetName().Version?.ToString(3)}");
-        b.AppendLine($"Windows {Environment.OSVersion.Version}, {Environment.ProcessorCount} núcleos");
-        b.AppendLine($"Arranque: {StartupMs:0} ms");
-        b.AppendLine($"Memoria: {Memory() / 1048576.0:0} MB");
-        b.AppendLine($"Desplazamiento: {Scrolling ?? "sin medir"}");
-        b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {FilePlayer.Name(player.Mode)}, volumen {player.Volume:P0}");
-        b.AppendLine($"El dispositivo acepta en {Rates ?? "—"}");
+        b.AppendLine($"Nimbeat {BuildInfo.Version} para Windows {Environment.OSVersion.Version}, {Environment.ProcessorCount} núcleos");
+        foreach (var l in Lines()) b.AppendLine(l);
+        b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {FilePlayer.Name(player.Mode)}, volumen {player.Volume * 100:0} %");
         if (player.Stats is { } s)
         {
             b.AppendLine($"Ahora: {player.FormatOf(player.Index)?.Label}, posición {s.Position:0.0} de {s.Duration:0.0} s, cortes {s.Underruns}");

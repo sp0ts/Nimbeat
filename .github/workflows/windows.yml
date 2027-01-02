@@ -1,9 +1,10 @@
 name: Windows
 
-# La app de Windows (D-281). El motor se compila en Linux, igual que el de Android; la app y las pruebas de sonido
-# necesitan Windows.
+# La app de Windows (D-281). El motor y el núcleo se compilan y prueban en Linux; la app y las pruebas de sonido necesitan Windows.
+# Un cambio en una rama corre una sola vez, por su PR; push queda para main.
 on:
   push:
+    branches: [main]
     paths: &windows
       - 'windows/**'
       - 'engine/**'
@@ -15,7 +16,24 @@ on:
 permissions:
   contents: read
 
+# Un commit nuevo del PR deja sin efecto la compilación del anterior.
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  nucleo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pruebas del núcleo
+        run: dotnet test windows/Nimbeat.Core.Tests --logger "console;verbosity=normal"
+
   motor:
     runs-on: ubuntu-24.04
     steps:
@@ -104,30 +122,57 @@ jobs:
           name: motor-windows
           path: engine/out/windows-x64
 
+      - name: Pruebas del núcleo en Windows
+        run: dotnet test windows/Nimbeat.Core.Tests
+
+      # Las claves de Tidal (D-132) son opcionales: sin los secretos (un PR desde otra copia del repositorio), la app sale con Tidal
+      # desactivado. Solo se cuentan; nunca se muestra su valor. Quedan en obj/, que no se sube.
       - name: Compilar la app a código nativo
-        run: dotnet publish windows/Nimbeat.Lab -c Release -p:Platform=x64 -o publicado
+        shell: pwsh
+        env:
+          NIMBEAT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+        run: |
+          $n = @(Get-ChildItem env:NIMBEAT_TIDAL_* | Where-Object Value).Count
+          "Tidal: $n de 4 claves presentes"
+          if ($n -ne 4) { Write-Output '::warning::La app sale sin Tidal: faltan claves en los secretos del repositorio' }
+          dotnet publish windows/Nimbeat -c Release -p:Platform=x64 -o publicado
 
       - name: Crear el instalador y el ZIP
         shell: pwsh
         run: |
           Remove-Item publicado/*.pdb, publicado/capi_tests.exe -ErrorAction SilentlyContinue
+          foreach ($f in 'Nimbeat.exe', 'Nimbeat.pri', 'nimbeat_engine.dll', 'e_sqlite3.dll') {   # sin Nimbeat.pri, WinUI no encuentra sus estilos
+            if (-not (Test-Path "publicado/$f")) { Write-Output "::error::Falta $f"; exit 1 }
+          }
+          $version = ([xml](Get-Content windows/Nimbeat/Nimbeat.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
-          & $iscc /Q "/DOrigen=$pwd\publicado" /DVersion=0.1.0 windows/instalador.iss
+          & $iscc /Q "/DOrigen=$pwd\publicado" "/DVersion=$version" windows/instalador.iss
           if ($LASTEXITCODE) { exit 1 }
-          Compress-Archive publicado/* windows/salida/NimbeatLab-0.1.0-portable.zip
+          Compress-Archive publicado/* "windows/salida/Nimbeat-$version-portable.zip"
           Get-ChildItem windows/salida | ForEach-Object { '{0}: {1:0.0} MB' -f $_.Name, ($_.Length / 1MB) }
           'Instalada: {0:0.0} MB' -f ((Get-ChildItem publicado -Recurse | Measure-Object Length -Sum).Sum / 1MB)
-          if (-not (Test-Path publicado/NimbeatLab.pri)) { Write-Output '::error::Falta NimbeatLab.pri: WinUI no encontrará sus estilos'; exit 1 }
           Get-ChildItem publicado -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { '{0,8:0.00} MB  {1}' -f ($_.Length / 1MB), $_.Name }
 
-      - uses: actions/upload-artifact@v4
+      - name: Subir el instalador
+        uses: actions/upload-artifact@v4
         with:
-          name: nimbeat-lab-windows
+          name: INSTALADOR-Nimbeat-Windows
           path: windows/salida
+
+      - name: Recorrer todas las pantallas
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: windows/ci/recorrido.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\capturas"
 
       - name: Audio virtual
         id: audio
+        if: ${{ !cancelled() }}
         continue-on-error: true
         shell: pwsh
         run: windows/ci/audio-virtual.ps1
@@ -135,14 +180,10 @@ jobs:
       - name: Medir arranque, memoria y desplazamiento
         if: ${{ !cancelled() }}
         shell: pwsh
+        timeout-minutes: 5
         run: |
           $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'exclusivo' } else { 'silencio' }
-          windows/ci/medir.ps1 "$pwd\publicado\NimbeatLab.exe" "$pwd\engine\out\windows-x64\prueba" $salida "$pwd\informe.txt"
-
-      - name: Capturas de las pantallas
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: windows/ci/capturas.ps1 "$pwd\publicado\NimbeatLab.exe" "$pwd\capturas"
+          windows/ci/medir.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\engine\out\windows-x64\prueba" $salida "$pwd\informe.txt"
 
       - name: Subir capturas e informe
         if: ${{ !cancelled() }}

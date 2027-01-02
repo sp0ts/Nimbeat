@@ -278,7 +278,54 @@ static LONG WINAPI crashed(EXCEPTION_POINTERS* p) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Una caída dentro del motor queda anotada, con su función. Se prueba en otro proceso, porque ese se cierra de verdad.
+static void testCrashFile(const std::string& dir) {
+    printf("Anotar una caída\n");
+    const std::string file = dir + "/caída.txt";
+    wchar_t wide[1024], line[2048];
+    MultiByteToWideChar(CP_UTF8, 0, file.c_str(), -1, wide, 1024);
+    DeleteFileW(wide);
+    wchar_t exe[1024];
+    GetModuleFileNameW(nullptr, exe, 1024);
+    swprintf(line, 2048, L"\"%ls\" --caer \"%ls\"", exe, wide);
+    STARTUPINFOW start{};
+    start.cb = sizeof start;
+    PROCESS_INFORMATION child{};
+    CHECK(CreateProcessW(exe, line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &child));
+    WaitForSingleObject(child.hProcess, 20000);
+    DWORD code = 0;
+    GetExitCodeProcess(child.hProcess, &code);
+    CHECK(code != 0);
+    CloseHandle(child.hProcess);
+    CloseHandle(child.hThread);
+    char text[4096] = "";
+    DWORD got = 0;
+    const HANDLE h = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    if (h == INVALID_HANDLE_VALUE) return;
+    ReadFile(h, text, sizeof text - 1, &got, nullptr);
+    CloseHandle(h);
+    const std::string s(text, got);
+    printf("%s\n", s.substr(0, 300).c_str());
+    CHECK(s.rfind("0xc0000005 en nimbeat_engine.dll+", 0) == 0);
+    CHECK(has(s, "Engine"));
+    CHECK(has(s, "la app+"));   // y quién la llamó
+}
+
+// El proceso que se cae a propósito: un motor que no existe.
+static int fall() {
+    int args = 0;
+    wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &args);
+    char file[2048];
+    WideCharToMultiByte(CP_UTF8, 0, wide[2], -1, file, sizeof file, nullptr, nullptr);
+    SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
+    if (!nb_crash_file(file)) return 0;
+    nb_volume(reinterpret_cast<nb_engine*>(16), 0.5);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && !strcmp(argv[1], "--caer")) return fall();
     AddVectoredExceptionHandler(1, crashed);
     SetConsoleOutputCP(CP_UTF8);
     setvbuf(stdout, nullptr, _IONBF, 0);   // si algo se cae, que se vea hasta dónde llegó
@@ -292,6 +339,7 @@ int main(int argc, char** argv) {
     testTags(dir);
     testDop(dir, false);
     testOutput(dir, 2, "Sin sonido");
+    testCrashFile(dir);
     printf("  %s\n", take(nb_devices()).c_str());
     for (int i = 2; i < argc; ++i) {
         if (!strncmp(argv[i], "--cambios=", 10)) testSwitches(dir, atoi(argv[i] + 10));

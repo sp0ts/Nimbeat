@@ -76,7 +76,7 @@ public static partial class Tx
     /// El número y su unidad no se separan (U+00A0). En Hanken Grotesk, » se monta sobre la última letra sin un espacio fino
     /// (U+202F) antes.
     /// </summary>
-    internal static string Typeset(string text)
+    public static string Typeset(string text)
     {
         if (text.Contains('»')) text = BeforeClosing().Replace(text, "$1\u202f»");
         return text.AsSpan().IndexOfAnyInRange('0', '9') < 0 ? text : BeforeUnit().Replace(text, "$1\u00a0");
