@@ -74,6 +74,26 @@ public static partial class Tx
     public static string path_vol_muted_note => T("La música sigue corriendo y no se oye", "The music keeps going and isn't heard");
     public static string path_src_download => T("Descargada en este PC", "Downloaded to this PC");
 
+    // fuentes de este PC
+    public static string src_away => T("No responde o no hay conexión. Lo que ya se leyó sigue en tu biblioteca.", "It isn't responding or there's no connection. What was already read stays in your library.");
+    public static string src_away_pc => T("La carpeta no está: se movió, se borró o su disco no está conectado. Nada se quita de tu biblioteca; al volver, se pone al día sola.", "The folder isn't there: it was moved, deleted or its drive isn't connected. Nothing leaves your library; when it's back, it updates by itself.");
+    public static string src_denied => T("Windows no deja leer esta carpeta. Revisa sus permisos.", "Windows won't let this folder be read. Check its permissions.");
+    public static string src_empty_now => T("La carpeta está vacía y antes tenía música. Nada se quita de tu biblioteca; si la vaciaste tú, toca Actualizar ahora.", "The folder is empty and used to have music. Nothing leaves your library; if you emptied it, press Update now.");
+    public static string src_failed => T("No se pudo leer esta fuente. Se vuelve a intentar sola.", "This source couldn't be read. It will be tried again by itself.");
+    public static string src_away_short => T("no está", "not there");
+    public static string src_failed_short => T("con error", "error");
+    public static string src_looking(object? a) => F("Buscando música: {0}", "Looking for music: {0}", a);
+    public static string src_waiting => T("En espera", "Waiting");
+    public static string src_cancelled => T("Cancelado. Lo leído queda guardado.", "Cancelled. What was read is saved.");
+    public static string src_added_x(object? a) => F("{0} agregada. Su música va apareciendo mientras se lee.", "{0} added. Its music shows up as it's read.", a);
+    public static string src_already(object? a) => F("Esa carpeta ya está en tu biblioteca, en {0}", "That folder is already in your library, in {0}", a);
+    public static string src_not_folder => T("Suelta una carpeta, o un archivo que esté en ella.", "Drop a folder, or a file that's in it.");
+    public static string src_no_folder => T("No se pudo abrir esa carpeta.", "Couldn't open that folder.");
+    public static string src_done_new(object? a) => F("{0} nuevas", "{0} new", a);
+    public static string src_unread(object? a) => F("{0} archivos no se pudieron leer. Se vuelve a intentar la próxima vez.", "{0} files couldn't be read. They'll be tried again next time.", a);
+    public static string pick_folder => T("Elegir otra carpeta…", "Pick another folder…");
+    public static string cancel_reading => T("Dejar de leer", "Stop reading");
+
     // diagnóstico y cierres
     public static string crash_title => T("Nimbeat se cerró solo la última vez", "Nimbeat closed by itself last time");
     public static string crash_body => T("Quedó guardado qué pasó. Con ese informe se puede encontrar la causa.", "What happened was saved. That report helps find the cause.");

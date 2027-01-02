@@ -84,7 +84,8 @@ public sealed record FolderCount(string Folder, int Files);
 public sealed record SourceFolder(long SourceId, string Folder);
 public sealed record FolderArt(long SourceId, string Folder, string ArtPath);
 public sealed record TidalQualityRef(long SourceId, string Location, string Rev);
-public sealed record LocationRev(string Location, string Rev);
+/// <summary>Un archivo ya conocido de una fuente.</summary>
+public sealed record KnownFile(long Id, string Location, string Folder, string Rev);
 
 /// <summary>Una copia por revisar si es MQA (D-145).</summary>
 public sealed record MqaCandidate(long Id, string Uri, string Rev, long Size, int BitrateKbps, string Kind)

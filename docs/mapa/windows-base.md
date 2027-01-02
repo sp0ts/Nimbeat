@@ -47,7 +47,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | El espacio fino antes de » y el número junto a su unidad | `Texts/Language.cs` | `Typeset` | 79-83 |
 | Los de la maqueta | `Texts/Tx.Mockup.cs` | `tab_home` | 8 |
 | Mensajes que vienen de Android | `Texts/Tx.Android.cs` | `pl_couldnt_open` | 39 |
-| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 78 |
+| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 98 |
 | Números, kHz, dB, tamaños, tiempos y fechas | `Texts/Fmt.cs` | `Fmt` | 9-74 |
 | Traer textos de la maqueta o de Android | `textos.mjs` | `function mockup(`, `function android(` | 35, 56 |
 

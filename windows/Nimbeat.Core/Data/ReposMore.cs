@@ -21,6 +21,9 @@ public sealed class LikeRepo(SqlSession db)
 public sealed class HistoryRepo(SqlSession db)
 {
     public void Add(PlayEntity p) => db.Insert("plays", PlayEntity.Columns, p.Values());
+    public List<PlayEntity> OfSource(long sourceId) => db.Query("SELECT sourceId, location, playedAt, id FROM plays WHERE sourceId = @src", r => new PlayEntity(r.Long(), r.Text(), r.Long(), r.Long()), ("src", sourceId));
+    /// <summary>Un archivo cambió de lugar: su historial va con él.</summary>
+    public void Move(long sourceId, string from, string to) => db.Execute("UPDATE plays SET location = @to WHERE sourceId = @src AND location = @from", ("to", to), ("src", sourceId), ("from", from));
     public int CountSince(long since) => (int)db.Number("SELECT COUNT(*) FROM plays WHERE playedAt >= @since", ("since", since));
     /// <summary>Una fila por reproducción, de la más reciente a la más vieja.</summary>
     public List<HistoryPlay> Page(int limit, int offset) => db.Query("""

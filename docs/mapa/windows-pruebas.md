@@ -17,7 +17,7 @@
 
 | Qué prueba | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Base: todas las consultas, migrar, dañada, buscar con acentos, avisos, igual a Android | `DatabaseTests.cs` | `EveryQueryRuns`, `MigratingKeepsEverythingAndLeavesACopy`, `ADamagedOneIsSetAsideAndAnotherStarts`, `ItHasTheTablesOfAndroid` | 73-148, 173-187, 201-218, 259-276 |
+| Base: todas las consultas, migrar, dañada, buscar con acentos, avisos, igual a Android | `DatabaseTests.cs` | `EveryQueryRuns`, `MigratingKeepsEverythingAndLeavesACopy`, `ADamagedOneIsSetAsideAndAnotherStarts`, `ItHasTheTablesOfAndroid` | 73-149, 174-188, 202-219, 260-277 |
 | Lo que se tapa en el registro | `RedactorTests.cs` | `NothingPersonalIsLeft`, `TheCutNeverLeavesHalfASecret` | 51-56, 114-122 |
 | Registro, cierres inesperados e informe sin secretos | `DiagnosticsTests.cs` | `ItNeverGrowsPastItsLimit`, `AnUnexpectedOneSaysWhy`, `TheReportHasNoSecrets` | 45-55, 70-86, 102-129 |
 | Ajustes y credenciales | `SettingsTests.cs` | `TheyAreKept`, `CredentialsAreKeptEncrypted` | 12-38, 74-87 |

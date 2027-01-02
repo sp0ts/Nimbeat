@@ -63,6 +63,10 @@ public sealed class SourceRepo(SqlSession db)
     public void SetLabel(long id, string? label) => db.Execute("UPDATE sources SET label = @v WHERE id = @id", ("v", label), ("id", id));
     public void SetColor(long id, int colorIndex) => db.Execute("UPDATE sources SET colorIndex = @v WHERE id = @id", ("v", colorIndex), ("id", id));
 
+    /// <summary>Cómo terminó de ponerse al día: cuándo, y qué le pasa ahora (<see cref="Scan.SourceTrouble"/>); null: nada.</summary>
+    public void SetScanned(long id, long at, string? cursor) => db.Execute("UPDATE sources SET lastScanAt = @at, lastError = NULL, cursor = @cursor WHERE id = @id", ("at", at), ("cursor", cursor), ("id", id));
+    public void SetError(long id, string? error) => db.Execute("UPDATE sources SET lastError = @v WHERE id = @id AND lastError IS NOT @v", ("v", error), ("id", id));
+
     /// <summary>Las fuentes con cuántos archivos tiene cada una.</summary>
     public List<SourceRow> Rows() => db.Query("""
         SELECT s.id, s.kind, s.name, s.root, s.lastScanAt, s.lastError, COUNT(i.id), s.organizeBy, s.coverFrom, s.label, s.account, s.colorIndex
@@ -83,8 +87,18 @@ public sealed class InstanceRepo(SqlSession db)
 
     public long Insert(InstanceEntity i) => db.Insert(Table, InstanceEntity.Columns, i.Values());
     public void Update(InstanceEntity i) => db.Update(Table, InstanceEntity.Columns, i.Values());
+    public void SetTrack(long id, long track) => db.Execute("UPDATE instances SET trackId = @v WHERE id = @id", ("v", track), ("id", id));
     /// <summary>Lo que hay guardado de una fuente, para comparar con su lista y leer solo lo nuevo.</summary>
-    public List<LocationRev> Revs(long sourceId) => db.Query("SELECT location, rev FROM instances WHERE sourceId = @src", r => new LocationRev(r.Text(), r.Text()), ("src", sourceId));
+    public List<KnownFile> Known(long sourceId) => db.Query("SELECT id, location, folder, rev FROM instances WHERE sourceId = @src", r => new KnownFile(r.Long(), r.Text(), r.Text(), r.Text()), ("src", sourceId));
+    /// <summary>La copia está ahora en otro lugar de su fuente. Sin revisión: falta volver a leerla.</summary>
+    public void Move(long id, string location, string uri, string path, string folder) =>
+        db.Execute("UPDATE instances SET location = @location, uri = @uri, path = @path, folder = @folder, rev = '' WHERE id = @id", ("location", location), ("uri", uri), ("path", path), ("folder", folder), ("id", id));
+    /// <summary>Todo lo de una fuente pasa a otra que la contiene, bajo la carpeta <paramref name="prefix"/> («Rock/»), con su historial.</summary>
+    public void Absorb(long from, long to, string prefix)
+    {
+        db.Execute("UPDATE plays SET sourceId = @to, location = @prefix || location WHERE sourceId = @from", ("to", to), ("prefix", prefix), ("from", from));
+        db.Execute("UPDATE instances SET sourceId = @to, location = @prefix || location, path = @prefix || path, folder = RTRIM(@prefix || folder, '/') WHERE sourceId = @from", ("to", to), ("prefix", prefix), ("from", from));
+    }
     public InstanceEntity? At(long sourceId, string location) => db.One(Select + "WHERE sourceId = @src AND location = @location", InstanceEntity.Read, ("src", sourceId), ("location", location));
     public List<InstanceEntity> OfFolder(long sourceId, string folder) => db.Query(Select + "WHERE sourceId = @src AND folder = @folder", InstanceEntity.Read, ("src", sourceId), ("folder", folder));
     public List<InstanceEntity> OfSource(long sourceId) => db.Query(Select + "WHERE sourceId = @src", InstanceEntity.Read, ("src", sourceId));
@@ -106,6 +120,14 @@ public sealed class InstanceRepo(SqlSession db)
 
     /// <summary>La canción de una copia, o null si no está.</summary>
     public long? TrackAt(long sourceId, string location) => db.NumberOrNull("SELECT trackId FROM instances WHERE sourceId = @src AND location = @location", ("src", sourceId), ("location", location));
+
+    /// <summary>Qué álbumes (por su clave) de cada carpeta ya tienen portada, y qué carpetas tienen alguno sin ella.</summary>
+    public List<(string Folder, string Key)> AlbumsWithArt(long sourceId) => db.Query("""
+        SELECT DISTINCT i.folder, a.key FROM instances i JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId WHERE i.sourceId = @src AND a.artPath IS NOT NULL
+        """, r => (r.Text(), r.Text()), ("src", sourceId));
+    public List<string> FoldersWithoutArt(long sourceId) => db.Query("""
+        SELECT DISTINCT i.folder FROM instances i JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId WHERE i.sourceId = @src AND a.artPath IS NULL
+        """, r => r.Text(), ("src", sourceId));
 
     public bool FolderHasArt(long sourceId, string folder) => db.Number("""
         SELECT EXISTS(SELECT 1 FROM instances i JOIN tracks t ON t.id = i.trackId JOIN albums a ON a.id = t.albumId WHERE i.sourceId = @src AND i.folder = @folder AND a.artPath IS NOT NULL)
@@ -261,6 +283,7 @@ public sealed class ArtistRepo(SqlSession db)
     /// <summary>−1 si ya hay uno con esa clave.</summary>
     public long Insert(ArtistEntity a) => db.Insert("artists", ArtistEntity.Columns, a.Values(), or: "IGNORE");
     public long? Id(string key) => db.NumberOrNull("SELECT id FROM artists WHERE key = @v", ("v", key));
+    public void Unlink(long trackId) => db.Execute("DELETE FROM track_artists WHERE trackId = @id", ("id", trackId));
     public void Link(TrackArtistEntity r) => db.Insert("track_artists", TrackArtistEntity.Columns, r.Values(), or: "IGNORE");
 
     /// <summary>Artistas del álbum (o todos, con invitados: <paramref name="guests"/>) con canciones en esa fuente.</summary>

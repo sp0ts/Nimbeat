@@ -55,6 +55,6 @@ internal sealed class Bits
     public static byte[] Tag(int version, int flags, params byte[][] frames) { byte[] all = [.. frames.SelectMany(f => f)]; return new Bits().Text("ID3").Add((byte)version, 0, (byte)flags).Synch(all.Length).Add(all).All; }
 
     public static RangeReader Reader(byte[] data) => new(data.Length, (at, n) => new(data[(int)at..(int)Math.Min(data.Length, at + n)]));
-    public static TagResult? Scan(RangeReader src, Func<TrackTags, bool>? picture = null) => AudioTagReader.ReadAsync(src, picture).GetAwaiter().GetResult();
-    public static TagResult Read(byte[] data, bool picture = false) => Scan(Reader(data), picture ? _ => true : null)!;
+    public static TagResult? TryRead(RangeReader src, Func<TrackTags, bool>? picture = null) => AudioTagReader.ReadAsync(src, picture).GetAwaiter().GetResult();
+    public static TagResult Read(byte[] data, bool picture = false) => TryRead(Reader(data), picture ? _ => true : null)!;
 }

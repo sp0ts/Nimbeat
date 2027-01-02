@@ -44,7 +44,7 @@ public sealed class TagTests
     public void ThePictureIsDecidedWithTheTags()
     {
         TrackTags? asked = null;
-        var r = Scan(Reader(Flac(["TITLE=x", "ALBUM=Y"], Image)), t => { asked = t; return false; })!;
+        var r = TryRead(Reader(Flac(["TITLE=x", "ALBUM=Y"], Image)), t => { asked = t; return false; })!;
         Assert.Equal(("Y", null), (asked!.Album, r.Picture));
     }
 
@@ -177,15 +177,15 @@ public sealed class TagTests
             if (at < small.Length) small.AsSpan((int)at, (int)Math.Min(n, small.Length - at)).CopyTo(b);
             return new(b);
         });
-        Assert.Equal("x", Scan(r)!.Tags.Title);
+        Assert.Equal("x", TryRead(r)!.Tags.Title);
         Assert.True(fetched <= RangeReader.Block, $"{fetched}");
     }
 
     [Fact]
     public void AnUnknownFormatGivesNothing()
     {
-        Assert.Null(Scan(Reader([.. Enumerable.Repeat((byte)7, 5000)])));
-        Assert.Null(Scan(Reader([1, 2, 3])));
+        Assert.Null(TryRead(Reader([.. Enumerable.Repeat((byte)7, 5000)])));
+        Assert.Null(TryRead(Reader([1, 2, 3])));
     }
 
     /// <summary>Un archivo cortado en cualquier parte, o con bytes cambiados al azar, nunca falla ni cuelga: da lo que se alcanzó a leer.</summary>
@@ -196,17 +196,17 @@ public sealed class TagTests
         List<byte[]> all = [.. Directory.GetFiles(Audio(""), "*.*").Where(f => !f.EndsWith(".jpg")).Select(File.ReadAllBytes), Flac(["TITLE=x"], Image), Mp3(), M4a()];
         foreach (var good in all)
         {
-            for (var i = 0; i < 60; i++) _ = Scan(Reader(good[..random.Next(good.Length)]), _ => true);
+            for (var i = 0; i < 60; i++) _ = TryRead(Reader(good[..random.Next(good.Length)]), _ => true);
             for (var i = 0; i < 300; i++)
             {
                 var bad = (byte[])good.Clone();
                 for (var n = random.Next(1, 30); n > 0; n--) bad[random.Next(random.Next(2) == 0 ? Math.Min(bad.Length, 600) : bad.Length)] = (byte)random.Next(256);
-                _ = Scan(Reader(bad), _ => true);
+                _ = TryRead(Reader(bad), _ => true);
             }
         }
         // Cortado justo después de los comentarios: el título queda
         var cut = Flac(["TITLE=Entera", "ALBUM=Y"], Image)[..200];
-        Assert.Equal("Entera", Scan(Reader(cut), _ => true)!.Tags.Title);
+        Assert.Equal("Entera", TryRead(Reader(cut), _ => true)!.Tags.Title);
     }
 
     /// <summary>Lo que falla al traer los datos no es culpa del archivo: llega a quien lo pidió.</summary>

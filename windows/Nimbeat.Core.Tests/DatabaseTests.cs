@@ -89,11 +89,11 @@ public sealed class DatabaseTests : IDisposable
             Assert.Equal(1, s.Sources.CopiedElsewhere(src));
 
             s.Instances.Update(copy with { Rev = "2" });
-            Assert.Equal("2", s.Instances.Revs(src).Single().Rev); Assert.Equal(2, s.Instances.OfTracks([t]).Count);
+            Assert.Equal("2", s.Instances.Known(src).Single().Rev); Assert.Equal(2, s.Instances.OfTracks([t]).Count);
             Assert.NotNull(s.Instances.At(src, copy.Location)); Assert.NotNull(s.Instances.Get(copy.Id)); Assert.NotNull(s.Instances.Sample(src));
             Assert.Single(s.Instances.OfFolder(src, copy.Folder)); Assert.Single(s.Instances.OfSource(src)); Assert.Single(s.Instances.Folders(src));
             Assert.Single(s.Instances.ByFileName("01 - dos.FLAC")); Assert.Equal(t, s.Instances.TrackAt(src, copy.Location)); Assert.Null(s.Instances.TrackAt(src, "no"));
-            Assert.False(s.Instances.FolderHasArt(src, copy.Folder));
+            Assert.False(s.Instances.FolderHasArt(src, copy.Folder)); Assert.Equal([copy.Folder], s.Instances.FoldersWithoutArt(src)); Assert.Empty(s.Instances.AlbumsWithArt(src));
             s.Albums.SetArt(album.Id, "a.jpg"); s.Albums.SetYear(album.Id, 2000);
             Assert.True(s.Instances.FolderHasArt(src, copy.Folder)); Assert.Single(s.Instances.ArtOf([src])); Assert.Single(s.Instances.FoldersOf([src])); Assert.Single(s.Instances.AlbumsOfFolder(src, copy.Folder));
             Assert.Equal(("a.jpg", 1990), (s.Albums.Art(album.Id), s.Albums.Get(album.Id)!.Year)); Assert.Single(s.Albums.ArtPaths());
@@ -112,8 +112,9 @@ public sealed class DatabaseTests : IDisposable
             s.Artists.PutImage(new("ana", UserPath: "foto", WebPath: "web")); Assert.Equal("foto", s.Artists.Image("ana")!.UserPath); Assert.Equal(2, s.Artists.ImagePaths().Count); Assert.Equal(1, s.Artists.WebFound());
             s.Artists.ResetWeb(); Assert.Empty(s.Artists.ToCheck()); Assert.Single(s.Artists.Titles(ana, 5)); Assert.Single(s.Artists.Recordings(ana, 5));
 
+            s.Sources.SetError(src, "AWAY"); Assert.Equal("AWAY", s.Sources.Get(src)!.LastError); s.Sources.SetScanned(src, 8, "c"); Assert.Equal((8L, null, "c"), (s.Sources.Get(src)!.LastScanAt, s.Sources.Get(src)!.LastError, s.Sources.Get(src)!.Cursor));
             s.Likes.Like(t, 1); Assert.True(s.Likes.IsLiked(t)); Assert.True(s.Likes.IsLiked("ana|dos")); Assert.Equal(1, s.Likes.Count()); Assert.Equal([t], s.Likes.Tracks()); s.Likes.Unlike(t); Assert.False(s.Likes.IsLiked(t));
-            s.History.Add(new(src, copy.Location, 50)); Assert.Equal(1, s.History.CountSince(10)); Assert.Single(s.History.RecentAlbums(3)); Assert.Equal(new TrackPlay(t, 50), s.History.LastPlayed().Single()); s.History.DeleteBefore(60); Assert.Empty(s.History.Page(5, 0)); s.History.Clear();
+            s.History.Add(new(src, "antes", 50)); s.History.Move(src, "antes", copy.Location); Assert.Equal(copy.Location, s.History.OfSource(src).Single().Location); Assert.Equal(1, s.History.CountSince(10)); Assert.Single(s.History.RecentAlbums(3)); Assert.Equal(new TrackPlay(t, 50), s.History.LastPlayed().Single()); s.History.DeleteBefore(60); Assert.Empty(s.History.Page(5, 0)); s.History.Clear();
 
             s.Offline.Put(new(copy.Id, "f", "2", 9, 1, "mid")); s.Offline.SetChecked(copy.Id, 7); Assert.Equal(7, s.Offline.Get(copy.Id)!.CheckedAt); Assert.Single(s.Offline.Get([copy.Id])); Assert.Single(s.Offline.All());
             Assert.Single(s.Offline.OfKind(SourceKind.Dropbox)); Assert.Single(s.Offline.Paths()); Assert.Equal([t], s.Offline.Tracks()); Assert.Equal(9, s.Offline.Usage().Bytes); Assert.Equal("mid", s.Offline.ByQuality().Single().Quality);
