@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>Las piezas comunes de la interfaz, con las medidas del prototipo.</summary>
 internal static class Controls

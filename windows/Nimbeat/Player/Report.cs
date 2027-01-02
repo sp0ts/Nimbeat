@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using Nimbeat.Lab.Engine;
+using Nimbeat.Engine;
 
-namespace Nimbeat.Lab.Player;
+namespace Nimbeat.Player;
 
 /// <summary>Lo que se mide en la W0 (metas en docs/windows/PLAN-W0.md), y el informe que el usuario copia.</summary>
 internal sealed partial class Report
@@ -32,7 +32,7 @@ internal sealed partial class Report
         Add($"«{song.Title}» {f?.Label}: {o.Kind}, {o.Format}, {o.Rate} Hz{measured}, cortes {s.Underruns}, tarde {o.Late} ({end})");
     }
 
-    public string Text(LabPlayer player)
+    public string Text(FilePlayer player)
     {
         var b = new StringBuilder();
         b.AppendLine($"Nimbeat Lab para Windows {typeof(Report).Assembly.GetName().Version?.ToString(3)}");
@@ -40,7 +40,7 @@ internal sealed partial class Report
         b.AppendLine($"Arranque: {StartupMs:0} ms");
         b.AppendLine($"Memoria: {Memory() / 1048576.0:0} MB");
         b.AppendLine($"Desplazamiento: {Scrolling ?? "sin medir"}");
-        b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {LabPlayer.Name(player.Mode)}, volumen {player.Volume:P0}");
+        b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {FilePlayer.Name(player.Mode)}, volumen {player.Volume:P0}");
         b.AppendLine($"El dispositivo acepta en {Rates ?? "—"}");
         if (player.Stats is { } s)
         {

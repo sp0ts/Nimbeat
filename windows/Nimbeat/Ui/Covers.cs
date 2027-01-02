@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>Portadas: la de cada archivo, la de muestra del prototipo y las inventadas para la lista de prueba.</summary>
 internal static class Covers

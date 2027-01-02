@@ -9,7 +9,7 @@ using Windows.Storage.Streams;
 using Windows.UI;
 using Windows.UI.Text;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>
 /// Los colores de una parte de la app. Los pinceles son siempre los mismos y solo cambian de color: con otro tema u otra

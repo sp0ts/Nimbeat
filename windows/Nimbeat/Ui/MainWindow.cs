@@ -6,18 +6,18 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
-using Nimbeat.Lab.Engine;
-using Nimbeat.Lab.Player;
+using Nimbeat.Engine;
+using Nimbeat.Player;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.System;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 internal sealed partial class MainWindow : Window
 {
     private readonly Report report = new();
-    private readonly LabPlayer player;
+    private readonly FilePlayer player;
     private readonly PlayingPage playing;
     private readonly SoundPanel sound;
     private readonly Options options;
@@ -31,7 +31,7 @@ internal sealed partial class MainWindow : Window
     {
         this.options = options;
         chosenDark = options.Dark;
-        player = new LabPlayer(DispatcherQueue, report);
+        player = new FilePlayer(DispatcherQueue, report);
         Ambient.Use(IsDark(), options.Sample ? Covers.SampleColors : null);
 
         playing = new PlayingPage(player, options.Sample, () => ShowList(true), () => ShowSound(sound!.Visibility == Visibility.Collapsed), Menu, () => _ = PickAsync(folder: false));
@@ -155,7 +155,7 @@ internal sealed partial class MainWindow : Window
             return;
         }
         var picker = new FileOpenPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.MusicLibrary };
-        foreach (var e in LabPlayer.FileTypes) picker.FileTypeFilter.Add(e);
+        foreach (var e in FilePlayer.FileTypes) picker.FileTypeFilter.Add(e);
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0) await player.OpenAsync(files.Select(f => f.Path).ToList());
     }

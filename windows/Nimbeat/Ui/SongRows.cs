@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 internal sealed record RowData(string Title, string Subtitle, string Duration, string? Cover);
 

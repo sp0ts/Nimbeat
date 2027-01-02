@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Nimbeat Lab para Windows: la prueba técnica W0 (docs/windows/PLAN-W0.md). Sin XAML: la interfaz se escribe en C#. -->
+  <!-- Nimbeat para Windows: pantallas, puente con el motor e integración con Windows. Sin XAML: la interfaz se escribe en C#. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>NimbeatLab</AssemblyName>
-    <RootNamespace>Nimbeat.Lab</RootNamespace>
-    <Version>0.1.0</Version>
+    <AssemblyName>Nimbeat</AssemblyName>
+    <RootNamespace>Nimbeat</RootNamespace>
+    <Version>1.0.0-dev</Version>
+    <Product>Nimbeat</Product>
+    <Company>Nimbeat</Company>
+    <Copyright>Apache 2.0</Copyright>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -21,12 +24,13 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <!-- Aunque no se empaquete: sin esto, al publicar falta NimbeatLab.pri y WinUI no encuentra sus estilos. -->
+    <!-- Aunque no se empaquete: sin esto, al publicar falta Nimbeat.pri y WinUI no encuentra sus estilos. -->
     <EnableMsixTooling>true</EnableMsixTooling>
 
     <!-- Código nativo: sin .NET instalado y sin compilar al arrancar (D-281). -->
     <PublishAot>true</PublishAot>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Con los datos de idioma de Windows: buscar y agrupar sin tildes necesita separar letra y tilde (Names.Key). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <OptimizationPreference>Size</OptimizationPreference>
     <StackTraceSupport>true</StackTraceSupport>
     <SatelliteResourceLanguages>es;en</SatelliteResourceLanguages>
@@ -35,6 +39,7 @@
   <ItemGroup>
     <!-- Solo WinUI: el paquete completo del Windows App SDK trae además los módulos de IA. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <ProjectReference Include="..\Nimbeat.Core\Nimbeat.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,10 +1,10 @@
-namespace Nimbeat.Lab.Engine;
+namespace Nimbeat.Player;
 
 /// <summary>
 /// De dónde lee el motor una canción que no es un archivo completo. <see cref="Read"/> corre en el hilo que decodifica y
 /// puede esperar a que lleguen los bytes; <see cref="Cancel"/> suelta esa espera.
 /// </summary>
-internal abstract class SongSource : IDisposable
+public abstract class SongSource : IDisposable
 {
     public abstract long Size { get; }
     /// <summary>Bytes leídos, 0 al final.</summary>
@@ -18,7 +18,7 @@ internal abstract class SongSource : IDisposable
 /// bloques desde donde se está leyendo; si se lee lejos de ahí (un salto), sigue desde el punto nuevo y al terminar
 /// completa lo que faltaba. Es la misma idea que RemoteStream en Android (D-47).
 /// </summary>
-internal sealed class SlowSource : SongSource
+public sealed class SlowSource : SongSource
 {
     private const int Chunk = 64 * 1024;
     private readonly Microsoft.Win32.SafeHandles.SafeFileHandle file;

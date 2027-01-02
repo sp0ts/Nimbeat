@@ -1,0 +1,17 @@
+namespace Nimbeat.Texts;
+
+// Lo que no está en la maqueta ni en Android.
+public static partial class Tx
+{
+    // diagnóstico y cierres
+    public static string crash_title => T("Nimbeat se cerró solo la última vez", "Nimbeat closed by itself last time");
+    public static string crash_body => T("Quedó guardado qué pasó. Con ese informe se puede encontrar la causa.", "What happened was saved. That report helps find the cause.");
+    public static string crash_see => T("Ver diagnóstico", "See diagnostics");
+    public static string crash_last => T("Último cierre inesperado", "Last unexpected close");
+    public static string safe_title => T("Arranque seguro", "Safe start");
+    public static string safe_body => T("Sin fuentes ni salida de audio. Cierra y abre Nimbeat para volver a lo normal.", "No sources and no audio output. Close and reopen Nimbeat to go back to normal.");
+    public static string error_code(object? a) => F("Código {0}", "Code {0}", a);
+    public static string report_saved_in(object? a) => F("Informe guardado en {0}", "Report saved in {0}", a);
+    public static string report_failed(object? a) => F("No se pudo guardar el informe. Código {0}", "Couldn't save the report. Code {0}", a);
+    public static string data_reset => T("La biblioteca estaba dañada: se guardó aparte y se empezó otra. Tus archivos no se tocaron.", "The library was damaged: it was set aside and a new one was started. Your files weren't touched.");
+}

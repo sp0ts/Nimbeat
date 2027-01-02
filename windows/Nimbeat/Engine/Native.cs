@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Nimbeat.Lab.Engine;
+namespace Nimbeat.Engine;
 
 /// <summary>Las funciones de nimbeat_engine.dll. Qué hace cada una: engine/src/main/cpp/capi/nimbeat.h.</summary>
 internal static unsafe partial class Native

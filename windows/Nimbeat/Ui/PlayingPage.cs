@@ -4,11 +4,12 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Nimbeat.Lab.Engine;
-using Nimbeat.Lab.Player;
+using Nimbeat.Engine;
+using Nimbeat.Player;
+using Nimbeat.Texts;
 using Path = System.IO.Path;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>Reproduciendo, según el diseño ancho del prototipo (`V.player`): portada, cola o ruta a la izquierda; controles a la derecha.</summary>
 internal sealed partial class PlayingPage : UserControl
@@ -16,7 +17,7 @@ internal sealed partial class PlayingPage : UserControl
     private enum Panel { Cover, Queue, Path }
 
     private static readonly Scheme S = Ambient.Player;
-    private readonly LabPlayer player;
+    private readonly FilePlayer player;
     private readonly bool sample;
     private readonly Grid side = new();   // la cola o la ruta, cuando están abiertas
     private readonly FrameworkElement coverView, emptyView;
@@ -38,7 +39,7 @@ internal sealed partial class PlayingPage : UserControl
     private bool? shownPlaying;
     private string shownPath = "";
 
-    public PlayingPage(LabPlayer player, bool sample, Action openList, Action openSound, Func<FlyoutBase> menu, Action openFiles)
+    public PlayingPage(FilePlayer player, bool sample, Action openList, Action openSound, Func<FlyoutBase> menu, Action openFiles)
     {
         this.player = player;
         this.sample = sample;
@@ -290,7 +291,7 @@ internal sealed partial class PlayingPage : UserControl
         if (!seekLater.IsEnabled && s is { Duration: > 0 } && s.Track == player.Index) ShowPosition(s.Position, s.Duration);
         else if (song == null) ShowPosition(0, 1);
         outputName.Text = s?.Output?.Device is { Length: > 0 } name ? name : player.Device?.Name ?? "Sonido";
-        ShowPath(SignalPath.Of(player), player.FormatOf(player.Index));
+        ShowPath(SignalPath.Of(player.Current?.Path ?? "", player.FormatOf(player.Index), player.Stats, player.SlowKilobytes), player.FormatOf(player.Index));
 
         var arrived = player.ArrivedOf(player.Index);
         notice.Text = player.Error ?? (arrived is < 1 ? $"Llegó el {arrived * 100:0} % de la canción" : "");
@@ -330,8 +331,8 @@ internal sealed partial class PlayingPage : UserControl
 
     private void ShowTime(double position, double duration)
     {
-        elapsed.Text = Format.Time(position);
-        left.Text = "−" + Format.Time(duration - position);
+        elapsed.Text = Fmt.Time(position);
+        left.Text = "−" + Fmt.Time(duration - position);
     }
 
     private void ShowPath(SignalPath? path, SongFormat? f)
@@ -339,7 +340,7 @@ internal sealed partial class PlayingPage : UserControl
         level.Text = path?.Title ?? "Ruta de señal";
         changes.Text = path?.Summary ?? "";
         format.Text = f?.Label ?? "";
-        kbps.Text = f is { Kbps: > 0 } ? Format.Thousands(f.Kbps) + " kbps" : "";
+        kbps.Text = f is { Kbps: > 0 } ? Fmt.Number(f.Kbps) + " kbps" : "";
         for (var i = 0; i < dots.Length; i++) dots[i].Fill = path != null && path.Steps[i].Changed ? Ambient.Warn : S.Ink;
         outputDot.Fill = path?.Level switch { PathLevel.Good => Ambient.Good, PathLevel.Processed => Ambient.Warn, _ => S.Muted };
         if (panel != Panel.Path) return;

@@ -2,16 +2,16 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Nimbeat.Lab.Engine;
-using Nimbeat.Lab.Player;
+using Nimbeat.Engine;
+using Nimbeat.Player;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>El panel de prueba: salida, modo, DSD, volumen, red lenta, mediciones e informe. Flota a la derecha.</summary>
 internal sealed partial class SoundPanel : UserControl
 {
     private static readonly Scheme S = Ambient.App;
-    private readonly LabPlayer player;
+    private readonly FilePlayer player;
     private readonly RadioButtons devices = new(), modes = new();
     private readonly ToggleSwitch dsd = Switch("Convertir el DSD a PCM", "No", "Sí");
     private readonly ComboBox slow = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -22,7 +22,7 @@ internal sealed partial class SoundPanel : UserControl
     private List<Device> found = [];
     private bool loading;
 
-    public SoundPanel(LabPlayer player, Action close, Action testScroll, Action copyReport)
+    public SoundPanel(FilePlayer player, Action close, Action testScroll, Action copyReport)
     {
         this.player = player;
         Width = 380;

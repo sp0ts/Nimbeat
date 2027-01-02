@@ -3,10 +3,10 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
-using Nimbeat.Lab.Player;
-using Nimbeat.Lab.Ui;
+using Nimbeat.Player;
+using Nimbeat.Ui;
 
-namespace Nimbeat.Lab;
+namespace Nimbeat;
 
 internal static class Program
 {

@@ -1,9 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Nimbeat.Lab.Player;
+using Nimbeat.Player;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>10.000 canciones inventadas con portada, para probar el desplazamiento, y el minirreproductor de vidrio encima.</summary>
 internal sealed partial class ListPage : UserControl
@@ -15,7 +15,7 @@ internal sealed partial class ListPage : UserControl
     private static readonly string[] Artists = ["Los Faros", "Marea Alta", "Clara Vidal", "Radio Norte", "Puente Viejo", "Las Horas", "Tomás Rey"];
     private static readonly string[] Formats = ["FLAC 16/44,1", "FLAC 24/96", "ALAC 24/48", "DSD64", "MP3 320"];
 
-    private readonly LabPlayer player;
+    private readonly FilePlayer player;
     private readonly Grid holder = new();
     private readonly TextBlock miniTitle = Controls.Text("", 14, 800, S.Ink), miniArtist = Controls.Text("", 12.5, 500, S.Muted);
     private readonly Button miniPlay;
@@ -23,7 +23,7 @@ internal sealed partial class ListPage : UserControl
     private SongRows? rows;
     private Task? loading;
 
-    public ListPage(LabPlayer player, Action back)
+    public ListPage(FilePlayer player, Action back)
     {
         this.player = player;
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Controls.Text("Lista de prueba", 24, 800, S.Ink), Controls.Text("10.000 canciones inventadas", 13.5, 500, S.Muted) } };

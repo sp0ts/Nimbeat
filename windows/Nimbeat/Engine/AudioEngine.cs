@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Nimbeat.Player;
 
-namespace Nimbeat.Lab.Engine;
+namespace Nimbeat.Engine;
 
 internal enum OutputMode { Exclusive = 0, Shared = 1, Silent = 2 }
 
@@ -117,13 +118,4 @@ internal sealed unsafe class AudioEngine : IDisposable
         ((SongSource)h.Target!).Dispose();
         h.Free();
     }
-}
-
-internal static class JsonReading
-{
-    public static string Text(this JsonElement e, string key) =>
-        e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
-    public static double Number(this JsonElement e, string key) =>
-        e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
-    public static bool Flag(this JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
 }

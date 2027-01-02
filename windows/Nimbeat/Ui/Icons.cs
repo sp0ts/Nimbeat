@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 
-namespace Nimbeat.Lab.Ui;
+namespace Nimbeat.Ui;
 
 /// <summary>Los íconos del prototipo (docs/rediseno/fidelidad/iconos.json), en trazos de 24 × 24. <c>Filled</c>: se rellenan.</summary>
 internal sealed record IconData(string Path, bool Filled = false, double Stroke = 1.8);

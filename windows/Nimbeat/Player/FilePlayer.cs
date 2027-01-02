@@ -1,7 +1,8 @@
 using Microsoft.UI.Dispatching;
-using Nimbeat.Lab.Engine;
+using Nimbeat.Engine;
+using Nimbeat.Texts;
 
-namespace Nimbeat.Lab.Player;
+namespace Nimbeat.Player;
 
 internal sealed record Song(string Path, string Title, string Artist, string Album);
 
@@ -10,7 +11,7 @@ internal sealed record Song(string Path, string Title, string Artist, string Alb
 /// usa desde el hilo de la interfaz; lo que puede esperar corre aparte, de a una orden por vez. El id de pista que se le
 /// da al motor es la posición en la cola.
 /// </summary>
-internal sealed partial class LabPlayer : IDisposable
+internal sealed partial class FilePlayer : IDisposable
 {
     public static IEnumerable<string> FileTypes => Extensions;
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
@@ -28,7 +29,7 @@ internal sealed partial class LabPlayer : IDisposable
     private double volume = 1;
     private double resumeAt;                 // dónde quedó la canción cuando se desconectó el dispositivo
 
-    public LabPlayer(DispatcherQueue ui, Report report)
+    public FilePlayer(DispatcherQueue ui, Report report)
     {
         Log = report;
         timer = ui.CreateTimer();
@@ -185,7 +186,7 @@ internal sealed partial class LabPlayer : IDisposable
 
     private void StartOutput()
     {
-        var rates = string.Join(", ", engine.Start(Device?.Id ?? "", Mode, DsdToPcm).Select(r => Format.KHz(r)));
+        var rates = string.Join(", ", engine.Start(Device?.Id ?? "", Mode, DsdToPcm).Select(r => Fmt.KHz(r)));
         if (rates.Length > 0) Log.Rates = $"{Name(Mode)}: {rates}";
     }
 
