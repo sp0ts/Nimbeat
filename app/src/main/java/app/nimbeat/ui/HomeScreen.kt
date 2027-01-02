@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import app.nimbeat.library.db.AlbumRow
 import app.nimbeat.library.db.HistoryPlay
+import app.nimbeat.library.db.OWN_SOURCES
+import app.nimbeat.library.db.SourceKind
 import app.nimbeat.library.db.SourceRow
 import app.nimbeat.ui.components.ShelfTile
 import app.nimbeat.ui.components.Skeleton
@@ -99,6 +101,9 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
     val sourceRows by remember { library.dao.sourceRows() }.collectAsState(null)
     val albumRows by remember { library.dao.albums() }.collectAsState(null)
     val songCount by remember { library.dao.trackCount() }.collectAsState(null)
+    // Lo de Tidal entra de golpe con la fecha de la primera carga: lo agregado se cuenta solo con lo propio (D-349).
+    val ownRows by remember { library.dao.albumsIn(OWN_SOURCES) }.collectAsState(emptyList())
+    val ownCount by remember { library.dao.trackCountIn(OWN_SOURCES) }.collectAsState(0)
     val scans by library.scans.collectAsState()
     val duplicates by remember { library.dao.duplicateTrackCount() }.collectAsState(0)
     val plays by remember { library.dao.recentAlbums(ALL_PLAYED) }.collectAsState(null)
@@ -112,9 +117,10 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
 
     val byId = remember(albums) { albums.associateBy { it.id } }
     val recent = remember(plays, byId) { plays.orEmpty().asSequence().mapNotNull { byId[it.albumId] }.take(12).toList() }
-    val added = remember(albums) { albums.sortedByDescending { it.addedAt }.take(12) }
+    val added = remember(ownRows) { ownRows.sortedByDescending { it.addedAt }.take(12) }
+    val tidal = sources.firstOrNull { it.kind == SourceKind.TIDAL }
     val rediscover = remember(albums, stale, seed) { stale.ifEmpty { albums }.shuffled(kotlin.random.Random(seed)).take(12) }
-    val newAlbums = remember(albums, now) { albums.count { it.addedAt >= now - DAY_MS } }
+    val newAlbums = remember(ownRows, now) { ownRows.count { it.addedAt >= now - DAY_MS } }
     val scanning = sources.any { scans[it.id]?.running == true }
     val broken = sources.firstOrNull { it.lastError != null && scans[it.id]?.running != true }
     val count = songCount ?: 0
@@ -133,14 +139,15 @@ fun HomeScreen(library: Library, player: Player, nav: Navigation, actions: SongA
                 resume?.let { add("resume" to { ResumeCard(library, it, actions) }) }
                 // Tu biblioteca (D-157, R-13): la nube de fuentes proporcional a las canciones y su leyenda.
                 if (sources.isNotEmpty()) add("cloud" to {
-                    SourceCloudCard(sources, count, duplicates, broken?.id,
+                    SourceCloudCard(sources, count, duplicates, broken?.id, ownCount, tidal,
                         onSource = { ui.selectLibrary(it); nav.select(MainTab.LIBRARY) }, onSources = addSource)
                 })
                 if (recent.isNotEmpty()) add("recent" to {
                     AlbumShelf(stringResource(R.string.home_keep_listening), recent, nav, actions) { nav.openSettings(SettingsPage.History) }
                 })
-                add("added" to {
-                    AlbumShelf(stringResource(R.string.home_recently_added), added, nav, actions) { nav.openShelf(HomeShelf.ADDED) }
+                if (added.isNotEmpty()) add("added" to {
+                    AlbumShelf(stringResource(R.string.home_recently_added), added, nav, actions,
+                        note = if (tidal != null) stringResource(R.string.home_added_own) else null) { nav.openShelf(HomeShelf.ADDED) }
                 })
                 add("rediscover" to {
                     AlbumShelf(stringResource(R.string.home_rediscover), rediscover, nav, actions) {
@@ -269,13 +276,16 @@ private fun ResumeCard(library: Library, play: HistoryPlay, actions: SongActions
 
 /**
  * Nube de fuentes (D-157): un círculo por fuente, con el área proporcional a sus canciones, y la leyenda con las 4
- * más grandes y "+N más" (D-159, H-3). Tocar una fuente abre la Biblioteca filtrada por ella.
+ * más grandes y "+N más" (D-159, H-3). Tocar una fuente abre la Biblioteca filtrada por ella. Con Tidal, abajo va cuánto hay
+ * en cada parte de la Biblioteca (D-349).
  */
 @Composable
-private fun SourceCloudCard(sources: List<SourceRow>, total: Int, duplicates: Int, failed: Long?, onSource: (Long) -> Unit, onSources: () -> Unit) {
+private fun SourceCloudCard(sources: List<SourceRow>, total: Int, duplicates: Int, failed: Long?, ownCount: Int, tidal: SourceRow?, onSource: (Long) -> Unit, onSources: () -> Unit) {
     val sorted = remember(sources) { sources.sortedByDescending { it.files } }
     val songLabel = pluralStringResource(R.plurals.songs, total, thousands(total))
     val summary = stringResource(R.string.home_shared_summary, thousands(duplicates))
+    val inMine = stringResource(R.string.home_in_mine)
+    val inStreaming = stringResource(R.string.home_in_streaming)
     GlassCard(padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.home_your_library), style = NbType.cardTitle, color = Nb.ink, modifier = Modifier.weight(1f).semantics { heading() })
@@ -296,9 +306,17 @@ private fun SourceCloudCard(sources: List<SourceRow>, total: Int, duplicates: In
             }
         }
         Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Nb.ink)) { append(songLabel) }
-            append(" · ")
-            append(summary)
+            val strong = SpanStyle(fontWeight = FontWeight.Bold, color = Nb.ink)
+            if (tidal == null) {
+                withStyle(strong) { append(songLabel) }
+                append(" · ")
+                append(summary)
+            } else {
+                withStyle(strong) { append(thousands(ownCount)) }
+                append(" ${inMine} · ")
+                withStyle(strong) { append(thousands(tidal.files)) }
+                append(" $inStreaming")
+            }
         }, style = NbType.sub.tabular())
     }
 }
@@ -443,12 +461,15 @@ private fun greeting(): String = stringResource(when (java.util.Calendar.getInst
 
 /** Un estante de álbumes que se desliza de lado y se detiene en cada portada: tocar abre el álbum; el botón lo reproduce. */
 @Composable
-private fun AlbumShelf(title: String, list: List<AlbumRow>, nav: Navigation, actions: SongActions, seeAll: () -> Unit) {
+private fun AlbumShelf(title: String, list: List<AlbumRow>, nav: Navigation, actions: SongActions, note: String? = null, seeAll: () -> Unit) {
     if (list.isEmpty()) return
     val state = rememberLazyListState()
     val start = if (isWide()) 18.dp else 0.dp
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(title, Modifier.padding(horizontal = 18.dp), actionLabel = stringResource(R.string.see_all_link), onAction = seeAll)
+        Column {
+            SectionHeader(title, Modifier.padding(horizontal = 18.dp), actionLabel = stringResource(R.string.see_all_link), onAction = seeAll)
+            if (note != null) Text(note, style = NbType.sub, modifier = Modifier.padding(horizontal = 18.dp))
+        }
         // `scroll-snap-type: x mandatory` sin margen: en el teléfono la primera portada queda pegada al
         // borde (referencia light-01-home); en tableta, alineada con el título (light-tablet-home).
         LazyRow(state = state, flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
@@ -464,7 +485,7 @@ private fun AlbumShelf(title: String, list: List<AlbumRow>, nav: Navigation, act
 @Composable
 internal fun HomeShelfPage(library: Library, shelf: HomeShelf, nav: Navigation) {
     val added = shelf == HomeShelf.ADDED
-    val all by remember { library.dao.albums() }.collectAsState(emptyList())
+    val all by remember { if (added) library.dao.albumsIn(OWN_SOURCES) else library.dao.albums() }.collectAsState(emptyList())
     val plays by remember { library.dao.recentAlbums(ALL_PLAYED) }.collectAsState(emptyList())
     val now = remember { System.currentTimeMillis() }
     val lastPlayed = remember(plays) { plays.associate { it.albumId to it.lastPlayed } }

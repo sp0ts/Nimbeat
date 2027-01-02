@@ -71,6 +71,16 @@ const val SONG_SELECT = """SELECT t.id, t.title, t.artist, t.album, t.albumId, t
 private const val ARTIST_IMAGE = "ar.`key` AS `key`, im.userPath AS userPath, ua.artPath AS userAlbumArt, im.webPath AS webPath"
 private const val ARTIST_IMAGE_JOIN = "LEFT JOIN artist_images im ON im.`key` = ar.`key` LEFT JOIN albums ua ON ua.`key` = im.userAlbumKey"
 
+/** En vez del id de una fuente o de su tipo: todo lo propio, es decir, todas las fuentes menos Tidal (D-349). */
+const val OWN_SOURCES = -1L
+const val OWN_KIND = "OWN"
+
+/** La copia está en la fuente `:src` (0: cualquiera; [OWN_SOURCES]: lo propio) o es del tipo `:kind`. */
+private const val IN_SOURCE = "(:src = 0 OR i.sourceId = :src OR (:src = $OWN_SOURCES AND s.kind != 'TIDAL'))"
+private const val IN_KIND = "(s.kind = :kind OR (:kind = '$OWN_KIND' AND s.kind != 'TIDAL'))"
+private const val TRACK_IN_SOURCE = """(:src = 0 OR t.id IN (SELECT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId
+              WHERE i.sourceId = :src OR (:src = $OWN_SOURCES AND s.kind != 'TIDAL')))"""
+
 private const val ALBUM_ORDER = "ORDER BY a.artist COLLATE NOCASE, a.year, a.title COLLATE NOCASE"
 data class ArtistRow(
     val id: Long, val name: String, val albums: Int, val tracks: Int,
@@ -179,21 +189,21 @@ interface LibraryDao {
 
     @Query("$ALBUM_SELECT GROUP BY a.id $ALBUM_ORDER") fun albums(): Flow<List<AlbumRow>>
 
-    /** Los álbumes con copias en la fuente [src] (0: todas, la biblioteca unificada). */
-    @Query("$ALBUM_SELECT WHERE :src = 0 OR i.sourceId = :src GROUP BY a.id $ALBUM_ORDER") fun albumsIn(src: Long): Flow<List<AlbumRow>>
+    /** Los álbumes con copias en la fuente [src] (0: todas; [OWN_SOURCES]: todas menos Tidal). */
+    @Query("$ALBUM_SELECT WHERE $IN_SOURCE GROUP BY a.id $ALBUM_ORDER") fun albumsIn(src: Long): Flow<List<AlbumRow>>
 
     @Query("$ALBUM_SELECT WHERE a.id IN (:ids) GROUP BY a.id") fun albumsByIds(ids: List<Long>): Flow<List<AlbumRow>>
 
     /** Artistas del álbum (o todos, con invitados: [all]) con canciones en la fuente [src] (0: todas). */
     @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
               FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
-              WHERE (r.role = 1 OR :all) AND (:src = 0 OR t.id IN (SELECT trackId FROM instances WHERE sourceId = :src))
+              WHERE (r.role = 1 OR :all) AND $TRACK_IN_SOURCE
               GROUP BY ar.id ORDER BY ar.name COLLATE NOCASE""")
     fun artistsIn(all: Boolean, src: Long): Flow<List<ArtistRow>>
 
     /** Qué artista tiene canciones en qué álbum, con las mismas reglas que [artistsIn] (para filtrar artistas). */
     @Query("""SELECT DISTINCT r.artistId AS artistId, t.albumId AS albumId FROM track_artists r JOIN tracks t ON t.id = r.trackId
-              WHERE (r.role = 1 OR :all) AND (:src = 0 OR t.id IN (SELECT trackId FROM instances WHERE sourceId = :src))""")
+              WHERE (r.role = 1 OR :all) AND $TRACK_IN_SOURCE""")
     fun artistAlbums(all: Boolean, src: Long): Flow<List<ArtistAlbum>>
     fun artists(all: Boolean): Flow<List<ArtistRow>> = artistsIn(all, 0)
 
@@ -250,7 +260,7 @@ interface LibraryDao {
     @Query("SELECT * FROM albums WHERE id = :id") fun albumEntity(id: Long): AlbumEntity?
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY disc, number, title COLLATE NOCASE") fun albumTracks(albumId: Long): Flow<List<TrackEntity>>
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE") fun allTracks(): Flow<List<TrackEntity>>
-    @Query("$SONG_SELECT WHERE :src = 0 OR i.sourceId = :src GROUP BY t.id ORDER BY t.title COLLATE NOCASE") fun songsIn(src: Long): Flow<List<SongRow>>
+    @Query("$SONG_SELECT WHERE $IN_SOURCE GROUP BY t.id ORDER BY t.title COLLATE NOCASE") fun songsIn(src: Long): Flow<List<SongRow>>
     @Query("$SONG_SELECT WHERE t.albumId = :albumId GROUP BY t.id ORDER BY t.disc, t.number, t.title COLLATE NOCASE") fun albumSongs(albumId: Long): Flow<List<SongRow>>
     /** Las filas de unas canciones sueltas (Search: la calidad y lo de Tidal de cada una). */
     @Query("$SONG_SELECT WHERE t.id IN (:ids) GROUP BY t.id") fun songRows(ids: List<Long>): Flow<List<SongRow>>
@@ -263,11 +273,22 @@ interface LibraryDao {
 
     /** Buscar dentro de un tipo de fuente (Buscar › Teléfono, Dropbox o Tidal). */
     @Query("""SELECT t.* FROM tracks t JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH :query
-              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
+              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND $IN_KIND)
               ORDER BY t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.disc, t.number LIMIT 300""")
     fun searchIn(query: String, kind: String): Flow<List<TrackEntity>>
 
     @Query("SELECT COUNT(*) FROM tracks") fun trackCount(): Flow<Int>
+    /** Cuántas canciones distintas hay en la fuente [src] (0: todas; [OWN_SOURCES]: todas menos Tidal). */
+    @Query("SELECT COUNT(DISTINCT i.trackId) FROM instances i JOIN sources s ON s.id = i.sourceId WHERE $IN_SOURCE")
+    fun trackCountIn(src: Long): Flow<Int>
+    /** Las canciones de Tidal que además tienen una copia propia. */
+    @Query("""SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId WHERE s.kind = 'TIDAL'
+              AND EXISTS (SELECT 1 FROM instances o JOIN sources os ON os.id = o.sourceId WHERE o.trackId = i.trackId AND os.kind != 'TIDAL')""")
+    fun tidalAlsoOwn(): Flow<List<Long>>
+    /** Hay música propia que suena sin conexión: en el teléfono o descargada. */
+    @Query("""SELECT EXISTS(SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId LEFT JOIN offline o ON o.instanceId = i.id AND o.rev = i.rev
+              WHERE s.kind = 'LOCAL' OR (s.kind != 'TIDAL' AND o.instanceId IS NOT NULL))""")
+    fun hasOwnOffline(): Boolean
     /** Canciones que existen en más de una fuente (o con más de una copia); se cuenta una vez cada una. */
     @Query("SELECT COUNT(*) FROM (SELECT trackId FROM instances WHERE trackId IS NOT NULL GROUP BY trackId HAVING COUNT(*) > 1)")
     fun duplicateTrackCount(): Flow<Int>
@@ -280,11 +301,15 @@ interface LibraryDao {
     @Query("""SELECT ar.id, ar.name, COUNT(DISTINCT t.albumId) AS albums, COUNT(DISTINCT t.id) AS tracks, $ARTIST_IMAGE
               FROM artists ar JOIN track_artists r ON r.artistId = ar.id JOIN tracks t ON t.id = r.trackId $ARTIST_IMAGE_JOIN
               WHERE ar.`key` LIKE :pattern
-              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND s.kind = :kind)
+              AND EXISTS (SELECT 1 FROM instances i JOIN sources s ON s.id = i.sourceId WHERE i.trackId = t.id AND $IN_KIND)
               GROUP BY ar.id ORDER BY tracks DESC LIMIT 12""")
     fun searchArtistsIn(pattern: String, kind: String): Flow<List<ArtistRow>>
     @Query("$ALBUM_SELECT WHERE (a.`key` LIKE :pattern OR a.artist LIKE :pattern) GROUP BY a.id ORDER BY a.title COLLATE NOCASE LIMIT 30")
     fun searchAlbums(pattern: String): Flow<List<AlbumRow>>
+    /** Como [searchAlbums], solo los que tienen copias de ese tipo de fuente. La fila describe todas sus copias. */
+    @Query("""$ALBUM_SELECT WHERE (a.`key` LIKE :pattern OR a.artist LIKE :pattern) GROUP BY a.id HAVING MAX($IN_KIND)
+              ORDER BY a.title COLLATE NOCASE LIMIT 30""")
+    fun searchAlbumsIn(pattern: String, kind: String): Flow<List<AlbumRow>>
 
     // ------------------------------------------------------------------ carpetas (pestaña Carpetas)
 

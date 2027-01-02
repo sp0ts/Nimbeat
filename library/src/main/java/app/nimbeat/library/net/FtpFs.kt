@@ -111,6 +111,8 @@ class FtpFs(private val address: NetAddress, private val user: String, private v
         }
     }
 
+    override fun size(path: String): Long? = borrow { c -> c.getSize(abs(path))?.trim()?.toLongOrNull() }
+
     override fun close() {
         closed = true
         while (true) { val c = idle.pollFirst() ?: break; runCatching { c.logout(); c.disconnect() } }

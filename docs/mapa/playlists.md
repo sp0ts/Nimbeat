@@ -7,20 +7,20 @@
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Pestaña Playlists | `PlaylistScreens.kt` | `playlistsTab` | 182-209 |
-| Tarjeta de una playlist y de Me gusta | `PlaylistScreens.kt` | `PlaylistTile`, `LikedTile` | 222-233, 215-219 |
-| Portada: propia, mosaico o nota | `PlaylistScreens.kt` | `PlaylistCover`, `NoteArt`, `mosaic` | 155-169, 173-177, 212 |
-| La página | `PlaylistScreens.kt` | `PlaylistPage` | 251-420 |
-| Cabecera y línea de origen | `PlaylistScreens.kt` | `PlaylistHead`, `originLine`, `originName` | 439-447, 423-435, 107-117 |
-| Botones Reproducir y Aleatorio | `PlaylistScreens.kt` | `PlayRow` | 454-471 |
-| Barra de calidades | `PlaylistScreens.kt` | `QualityMix` | 478-495 |
-| Regla de copias de la playlist | `PlaylistScreens.kt` | `RulePill` | 499-507 |
-| Fila de una canción | `PlaylistScreens.kt` | `PlaylistSongRow`, `RowThumb` | 629-683, 604-620 |
-| Ordenar arrastrando | `PlaylistScreens.kt` | `RowReorder`, `DragHandle` | 547-581, 590-600 |
-| Fijar una copia en la playlist | `PlaylistScreens.kt` | `PickCopySheet` | 700-722 |
-| Página Me gusta | `PlaylistScreens.kt` | `LikedPage`, `LikedCover` | 728-761, 768-773 |
-| Hojas «Nueva playlist» y «Agregar a playlist» | `PlaylistScreens.kt` | `NewPlaylistSheet`, `AddToPlaylistSheet` | 779-784, 795-807 |
-| Lo que se ve mientras carga | `PlaylistScreens.kt` | `PlaylistSkeleton` | 522-538 |
+| Pestaña Playlists | `PlaylistScreens.kt` | `playlistsTab` | 185-212 |
+| Tarjeta de una playlist y de Me gusta | `PlaylistScreens.kt` | `PlaylistTile`, `LikedTile` | 225-236, 218-222 |
+| Portada: propia, mosaico o nota | `PlaylistScreens.kt` | `PlaylistCover`, `NoteArt`, `mosaic` | 155-169, 173-177, 215 |
+| La página | `PlaylistScreens.kt` | `PlaylistPage` | 254-423 |
+| Cabecera y línea de origen | `PlaylistScreens.kt` | `PlaylistHead`, `originLine`, `originName` | 442-450, 426-438, 107-117 |
+| Botones Reproducir y Aleatorio | `PlaylistScreens.kt` | `PlayRow` | 457-474 |
+| Barra de calidades | `PlaylistScreens.kt` | `QualityMix` | 481-498 |
+| Regla de copias de la playlist | `PlaylistScreens.kt` | `RulePill` | 502-510 |
+| Fila de una canción | `PlaylistScreens.kt` | `PlaylistSongRow`, `RowThumb` | 632-686, 607-623 |
+| Ordenar arrastrando | `PlaylistScreens.kt` | `RowReorder`, `DragHandle` | 550-584, 593-603 |
+| Fijar una copia en la playlist | `PlaylistScreens.kt` | `PickCopySheet` | 703-725 |
+| Página Me gusta | `PlaylistScreens.kt` | `LikedPage`, `LikedCover` | 731-764, 771-776 |
+| Hojas «Nueva playlist» y «Agregar a playlist» | `PlaylistScreens.kt` | `NewPlaylistSheet`, `AddToPlaylistSheet` | 782-787, 798-810 |
+| Lo que se ve mientras carga | `PlaylistScreens.kt` | `PlaylistSkeleton` | 525-541 |
 
 ## Editar, vincular y actualizar
 
@@ -54,6 +54,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/playlists/`.
 
 ## Antes de tocar
 
+- En la Biblioteca, las de la cuenta de Tidal (`TIDAL_SYNC`) van en Streaming y las demás en Mi música (D-349).
 - Las playlists de Tidal y de un servidor son de solo lectura (D-132): `editablePlaylists` deja fuera las que no se pueden editar.
 - `PlaylistHead` y `PlayRow` también se usan en la página Me gusta.
 - **Cómo comprobarlo:** `AppScreensTest.kt`, las pruebas de `library/src/test` y las capturas de `FidelityShotsTest.kt`.

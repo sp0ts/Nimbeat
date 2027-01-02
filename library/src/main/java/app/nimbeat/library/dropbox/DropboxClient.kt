@@ -2,6 +2,8 @@
 // Cambios de Nimbeat: org.json en vez de Gson, descarga completa a archivo y prioridad de la reproducción.
 package app.nimbeat.library.dropbox
 
+import app.nimbeat.library.publish
+import app.nimbeat.library.server.waitAsked
 import app.nimbeat.library.tr
 
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +38,7 @@ data class DropboxPage(val entries: List<DropboxEntry>, val cursor: String, val 
 data class DropboxFolder(val name: String, val path: String)
 data class DropboxFolderListing(val folders: List<DropboxFolder>, val audioFiles: Int)
 
-open class DropboxApiException(val status: Int, val summary: String) : IOException("Dropbox HTTP $status: $summary")
+open class DropboxApiException(val status: Int, val summary: String, val retryAfterMs: Long? = null) : IOException("Dropbox HTTP $status: $summary")
 /** El cursor de list_folder ya no vale: hay que listar desde cero. */
 class DropboxCursorResetException : DropboxApiException(409, "reset")
 class DropboxPathNotFoundException(val path: String) : DropboxApiException(409, "path/not_found")
@@ -197,23 +199,14 @@ class DropboxClient(
     suspend fun downloadTo(pathOrId: String, target: File, priority: Boolean = true) {
         if (priority) playbackDownloads.incrementAndGet()
         try {
-            val tmp = File(target.path + ".part")
-            call("files/download", contentHost, { b ->
-                b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId))).post(EMPTY)
-            }) { resp ->
-                val body = resp.body ?: throw IOException(tr("Dropbox respondió sin contenido", "Dropbox sent an empty answer"))
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(1 shl 16)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                        }
-                    }
+            publish(target) { tmp ->
+                call("files/download", contentHost, { b ->
+                    b.header("Dropbox-API-Arg", apiArg(JSONObject().put("path", pathOrId))).post(EMPTY)
+                }) { resp ->
+                    val body = resp.body ?: throw IOException(tr("Dropbox respondió sin contenido", "Dropbox sent an empty answer"))
+                    body.byteStream().use { input -> tmp.outputStream().use { out -> input.copyTo(out, 1 shl 16) } }
                 }
             }
-            if (!tmp.renameTo(target)) { tmp.delete(); throw IOException(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}")) }
         } finally {
             if (priority) playbackDownloads.decrementAndGet()
         }
@@ -238,6 +231,8 @@ class DropboxClient(
             var refreshed = false
             while (true) {
                 coroutineContext.ensureActive()
+                // Otra llamada ya recibió un 429: volver a abrir una canción no lo acorta (D-342).
+                (quietUntil - System.currentTimeMillis()).takeIf { it > 0 }?.let { delay(it) }
                 attempt++
                 val outcome: Outcome<T> = try { http.newCall(
                     build(Request.Builder().url("$host/2/$endpoint").header("Authorization", "Bearer ${token()}")).build(),
@@ -247,8 +242,10 @@ class DropboxClient(
                         resp.code == 401 && !refreshed -> Outcome.Refresh
                         resp.code == 401 -> throw DropboxAuthException("api HTTP 401 en $endpoint")
                         (resp.code == 429 || resp.code >= 500) && attempt < MAX_ATTEMPTS ->
-                            Outcome.Wait(retryAfterMs(resp.header("Retry-After"), attempt))
-                        else -> throw DropboxApiException(resp.code, errorSummary(resp.body?.string().orEmpty()))
+                            Outcome.Wait(retryAfterMs(resp.header("Retry-After"), attempt)).also {
+                                if (resp.code == 429) quietUntil = System.currentTimeMillis() + it.ms
+                            }
+                        else -> throw DropboxApiException(resp.code, errorSummary(resp.body?.string().orEmpty()), waitAsked(resp.header("Retry-After")))
                     }
                 } } catch (e: IOException) {
                     if (!retryCuts || e is DropboxApiException || e is DropboxAuthException || ++cuts > MAX_CUTS) throw e
@@ -262,6 +259,13 @@ class DropboxClient(
             }
             @Suppress("UNREACHABLE_CODE") error("inalcanzable")
         }
+
+    /** Hasta cuándo pidió esperar Dropbox con su último 429. */
+    @Volatile private var quietUntil = 0L
+
+    /** Lo que falta de esa espera, como el error que sería, o null si no hay que esperar. */
+    fun waiting(): DropboxApiException? = (quietUntil - System.currentTimeMillis()).takeIf { it > 0 }
+        ?.let { DropboxApiException(429, "too_many_requests", it) }
 
     private sealed interface Outcome<out T> {
         class Ok<T>(val value: T) : Outcome<T>

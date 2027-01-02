@@ -1,5 +1,8 @@
 #include "decoder/Decoder.h"
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <utility>
 #ifdef _WIN32
 #include <windows.h>
@@ -14,6 +17,17 @@ namespace nimbeat {
 namespace {
 
 #ifdef _WIN32
+// El motivo de Windows como errno: así se decide igual que en Android si vale la pena repetir la lectura (D-289).
+int reasonOf(DWORD e) {
+    switch (e) {
+        case ERROR_INVALID_HANDLE: return EBADF;
+        case ERROR_ACCESS_DENIED: return EACCES;
+        case ERROR_DEV_NOT_EXIST: case ERROR_NOT_READY: case ERROR_DEVICE_NOT_CONNECTED: return ENODEV;
+        case ERROR_SEM_TIMEOUT: case ERROR_TIMEOUT: return ETIMEDOUT;
+        default: return EIO;
+    }
+}
+
 class HandleSource final : public ByteSource {
 public:
     explicit HandleSource(HANDLE h) : h_(h) {
@@ -28,7 +42,7 @@ public:
         at.OffsetHigh = (DWORD)(offset >> 32);
         DWORD got = 0;
         if (ReadFile(h_, dst, (DWORD)std::min<size_t>(n, 1u << 30), &got, &at)) return got;
-        return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
+        return GetLastError() == ERROR_HANDLE_EOF ? 0 : -reasonOf(GetLastError());
     }
 private:
     HANDLE h_;
@@ -44,7 +58,11 @@ public:
     }
     ~FdSource() override { close(fd_); }
     int64_t size() const override { return size_; }
-    int64_t readAt(void* dst, size_t n, int64_t offset) override { return pread(fd_, dst, n, offset); }
+    int64_t readAt(void* dst, size_t n, int64_t offset) override {
+        ssize_t r;
+        do r = pread(fd_, dst, n, offset); while (r < 0 && errno == EINTR);
+        return r < 0 ? -(errno ? errno : EIO) : r;
+    }
 private:
     int fd_;
     int64_t size_ = 0;
@@ -79,15 +97,30 @@ std::shared_ptr<ByteSource> fdSource(int fd) {
 }
 #endif
 
-FileSource::FileSource(std::shared_ptr<ByteSource> src) : src_(std::move(src)), size_(src_ ? src_->size() : 0) {}
+namespace { thread_local int gaveUp = 0; }
+int openReadError() { return gaveUp; }
+void forgetReadErrors() { gaveUp = 0; }
+
+FileSource::FileSource(std::shared_ptr<ByteSource> src, const std::atomic<bool>* hurry) : src_(std::move(src)), size_(src_ ? src_->size() : 0), hurry_(hurry) {
+    insist(kInsistOpen, false);
+}
 
 size_t FileSource::read(void* dst, size_t n) {
-    if (!src_) return 0;
+    error_ = 0;
+    if (!src_) { error_ = gaveUp = EBADF; return 0; }
     size_t done = 0;
     auto* p = static_cast<uint8_t*>(dst);
     while (done < n) {
         const int64_t r = src_->readAt(p + done, n - done, pos_);
+        if (r < 0 && size_ > 0 && pos_ >= size_) break;   // ya no quedaba nada por leer
+        if (r < 0) {
+            const int e = (int)-r;
+            const bool passing = e == EIO || e == EAGAIN || e == ETIMEDOUT;   // los demás (descriptor cerrado, sin permiso) no se arreglan solos
+            if (passing && spare_ > 0 && !hurried()) { --spare_; continue; }
+            error_ = gaveUp = e;
+        }
         if (r <= 0) break;
+        spare_ = std::max(spare_, each_);
         done += (size_t)r;
         pos_ += r;
     }
@@ -100,6 +133,14 @@ bool FileSource::seek(int64_t offset, int origin) {
     if (np < 0 || np > size_) return false;
     pos_ = np;
     return true;
+}
+
+std::string readFailure(int error) { return std::string("No se pudo seguir leyendo el archivo (") + strerror(error) + ")"; }
+
+std::string incomplete(double has, double wants) {
+    char b[96];
+    snprintf(b, sizeof b, "El archivo está incompleto: tiene %.1f de %.1f s", has, wants);
+    return b;
 }
 
 }  // namespace nimbeat

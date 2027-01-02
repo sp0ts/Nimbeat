@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -152,6 +153,35 @@ class DropboxTest {
         tokenResponse = { json("""{"error":"invalid_grant"}""", 400) }
         queue("/2/users/get_current_account", json("{}", 401))
         try { c.currentAccount(); fail() } catch (_: DropboxAuthException) {}
+    }
+
+    /** Tras un 429, ninguna otra llamada le vuelve a pedir nada a Dropbox hasta que pase lo que pidió esperar (D-342). */
+    @Test fun aWaitAskedByDropboxIsForEveryone() = runBlocking {
+        val c = client()
+        c.currentAccount()
+        calls.clear()
+        assertEquals(null, c.waiting())
+        queue("/2/users/get_current_account", MockResponse().setResponseCode(429).setHeader("Retry-After", "2"))
+        val first = launch(kotlinx.coroutines.Dispatchers.IO) { c.currentAccount() }
+        while (calls.isEmpty()) kotlinx.coroutines.delay(5)
+        kotlinx.coroutines.delay(300)   // la respuesta llegó
+        val second = launch(kotlinx.coroutines.Dispatchers.IO) { c.currentAccount() }
+        kotlinx.coroutines.delay(1000)
+        assertEquals(1, calls.size)
+        // Quien no puede esperar tanto sabe por qué y cuánto falta.
+        c.waiting()!!.let { assertEquals(429, it.status); assertTrue("${it.retryAfterMs}", it.retryAfterMs!! in 1..2000) }
+        first.join(); second.join()
+        assertEquals(3, calls.size)
+        assertEquals(null, c.waiting())
+    }
+
+    /** Lo que no se pudo abrir dice por qué, con el código y la espera que pidió. */
+    @Test fun aFailureTellsItsCode() = runBlocking {
+        val c = client()
+        try { c.fetchFrom("id:nada", 0) {}; fail() } catch (e: app.nimbeat.library.dropbox.DropboxApiException) {
+            assertEquals(409, e.status)
+            assertEquals(null, e.retryAfterMs)
+        }
     }
 
     @Test fun retriesWhenTheConnectionDrops() = runBlocking {

@@ -26,7 +26,7 @@ abstract class NowPlayingWidget(private val layout: Int) : AppWidgetProvider() {
         super.onReceive(context, intent)
         val player = (context.applicationContext as NimbeatApp).player
         when (intent.action) {
-            Widgets.PLAY -> if (player.current != null) player.togglePause()
+            Widgets.PLAY -> if (player.current != null) player.togglePause { "el widget" }
             Widgets.NEXT -> if (player.current != null) player.next()
             Widgets.PREV -> if (player.current != null) player.previous()
             else -> return
@@ -93,7 +93,7 @@ object Widgets {
         }
         return State(
             m?.title?.ifBlank { null } ?: t.name.substringBeforeLast('.'), m?.artist.orEmpty(), m?.album.orEmpty(), quality,
-            player.playing && !player.paused, artBitmap, false,
+            player.isActive(), artBitmap, false,
         )
     }
 
@@ -106,7 +106,7 @@ object Widgets {
         }
     }
 
-    private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(java.util.Locale.ROOT, "%.1f", hz / 1000.0)
+    private fun khz(hz: Int) = if (hz % 1000 == 0) "${hz / 1000}" else String.format(app.nimbeat.ui.UiText.locale, "%.1f", hz / 1000.0)
 
     /** Portada reducida (los widgets tienen un límite de memoria). */
     private fun decode(path: String): Bitmap? {

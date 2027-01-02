@@ -173,6 +173,7 @@ internal fun YouScreen(library: Library, player: Player, ui: UiSettings, open: (
                     }), if (UiText.locale.language == "es") "Español" else "English")) { open(SettingsPage.Appearance) }
                 YouRow(LineIcons.Wrench, stringResource(R.string.advanced), stringResource(
                     if (ui.profile == ListenerProfile.ESSENTIAL) R.string.group_advanced_folded else R.string.group_advanced_sub)) { open(SettingsPage.Advanced()) }
+                YouRow(LineIcons.Lock, stringResource(R.string.perm_title), stringResource(R.string.perm_sub)) { open(SettingsPage.Permissions) }
                 YouRow(LineIcons.Info, stringResource(R.string.about), stringResource(R.string.group_about_sub)) { open(SettingsPage.About) }
             }
         }

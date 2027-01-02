@@ -9,6 +9,7 @@ captures/
 *.apk
 *.keystore
 *.jks
+*.p12
 /engine/ffmpeg/out/
 /engine/ffmpeg/.build/
 /engine/soxr/out/

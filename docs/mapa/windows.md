@@ -33,9 +33,9 @@ Rutas base: `windows/` (la app) y `engine/src/main/cpp/` (el motor, compartido c
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start` | 22-27, 49 |
-| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 105-134, 151-164 |
-| Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 40-48 |
-| Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 17-36, 64-73 |
+| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 111-140, 160-173 |
+| Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 41-52 |
+| Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 31-50, 82-91 |
 | Lista de dispositivos | `WasapiOutput.cpp` | `wasapiDevicesJson` | 167-187 |
 | Frecuencias que acepta un DAC | `WasapiOutput.cpp` | `wasapiCaps` | 189-225 |
 | Formatos en exclusivo, por preferencia | `WasapiOutput.cpp` | `kUpTo24[]`, `kUpTo32[]` | 109, 110 |

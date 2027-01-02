@@ -26,20 +26,20 @@ import kotlinx.coroutines.launch
  * los botones mueven el volumen del equipo.
  */
 @OptIn(UnstableApi::class)
-class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLooper()) {
+class SessionPlayer(private val p: Player, private val by: Player.By = Player.By { "la sesión multimedia" }) : SimpleBasePlayer(Looper.getMainLooper()) {
     private val scope = MainScope()
 
     /** Lo que cambia la sesión. La posición no está: se lee al momento con [Player.positionSeconds]. */
     private data class Shape(
         val queue: List<Player.Track>, val index: Int, val playing: Boolean, val paused: Boolean, val busy: Boolean,
-        val suspended: Boolean, val ended: Boolean, val volume: Player.VolumeControl, val steps: Int,
+        val suspended: Boolean, val active: Boolean, val ended: Boolean, val volume: Player.VolumeControl, val steps: Int,
         val meta: Map<*, Player.TrackMeta>, val duration: Double?,
     )
 
     init {
         scope.launch {
             snapshotFlow {
-                Shape(p.queue.toList(), p.index, p.playing, p.paused, p.busy, p.suspended, p.ended, p.volumeControl,
+                Shape(p.queue.toList(), p.index, p.playing, p.paused, p.busy, p.suspended, p.isActive(), p.ended, p.volumeControl,
                     p.volumeSteps(), p.meta.toMap(), p.live?.duration)
             }.collect { invalidateState() }
         }
@@ -63,7 +63,9 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             }
             Player.VolumeControl.FIXED -> {
                 commands.add(COMMAND_GET_DEVICE_VOLUME)
-                b.setDeviceInfo(remote).setDeviceVolume(Player.VOLUME_STEPS)
+                val silent = p.exclusiveVolume <= 0f   // con la barra en 0 calla, y los botones la suben: Nimbeat pregunta antes (D-340)
+                if (silent) commands.add(COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
+                b.setDeviceInfo(remote).setDeviceVolume(if (silent) 0 else Player.VOLUME_STEPS)
             }
             else -> {}
         }
@@ -78,10 +80,10 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             p.busy -> STATE_BUFFERING
             p.playing || p.suspended -> STATE_READY
             p.ended -> STATE_ENDED
-            else -> STATE_IDLE   // detenido: la notificación se quita
+            else -> STATE_IDLE   // detenido: la notificación queda, se puede descartar, y el primer plano se suelta al rato (D-299)
         }
         b.setPlaybackState(state)
-        b.setPlayWhenReady((p.busy || p.playing) && !p.paused, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        b.setPlayWhenReady((p.busy || p.playing) && p.isActive(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         return b.build()
     }
 
@@ -93,7 +95,9 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
             .setAlbumTitle(m?.album)
             .setIsPlayable(true)
             .setIsBrowsable(false)
-        m?.art?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        // La portada, solo en la canción actual: Media3 decodifica y guarda una imagen por cada canción de la cola que la
+        // traiga (varios MB cada una, en el hilo principal), y en una cola larga Android puede cerrar la app (D-299).
+        if (i == p.index) m?.art?.let { md.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
         val seconds = p.durationOf(i)
         return MediaItemData.Builder("$i|${t.uri}")
             .setMediaItem(MediaItem.Builder().setMediaId(i.toString()).setUri(t.uri).setMediaMetadata(md.build()).build())
@@ -106,7 +110,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
         // Tras elegir algo en el auto, Media3 manda "reproducir" enseguida: la cola nueva ya empieza sola y un "reproducir"
         // adelantado reabriría la pista anterior.
         if (playWhenReady && android.os.SystemClock.elapsedRealtime() < holdPlayUntil) return done
-        if (playWhenReady) p.play() else p.pause()
+        if (playWhenReady) p.play() else p.pause(by)
         return done
     }
 
@@ -120,7 +124,7 @@ class SessionPlayer(private val p: Player) : SimpleBasePlayer(Looper.getMainLoop
     override fun handlePrepare(): ListenableFuture<*> = done
 
     override fun handleStop(): ListenableFuture<*> {
-        p.stop()
+        p.stop(by)
         return done
     }
 

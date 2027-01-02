@@ -36,7 +36,7 @@ import app.nimbeat.library.tidal.TidalQuality
 import app.nimbeat.player.Player
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
+
 
 /**
  * Información de una canción (`SH.info`, D-144), desde ⋮ o al mantenerla presionada: una tarjeta por copia, la que suena
@@ -161,7 +161,7 @@ private fun CopyExtras(c: CopyDetails) {
         InfoRow("MQA", (if (a.mqaStudio) "MQA Studio" else "MQA") + (if (a.mqaRate > 0) str(R.string.info_mqa_original, rate(a.mqaRate)) else ""))
     }
     if (i.fromPath) InfoRow(str(R.string.info_data), str(R.string.info_from_path))
-    InfoRow(str(R.string.info_added), SimpleDateFormat("d MMM yyyy, HH:mm", UiText.locale).format(Date(i.scannedAt)))
+    InfoRow(str(R.string.info_added), SimpleDateFormat(UiText.datePattern("dMMMy") + ", HH:mm", UiText.dates).format(Date(i.scannedAt)))
 }
 
 /** El nombre corto de la fuente, igual que en las copias del álbum. */
@@ -191,7 +191,7 @@ private fun depthAndRate(bits: Int, hz: Int): String? =
 
 private fun fileSize(b: Long): String {
     val mb = b / (1024.0 * 1024)
-    return if (mb >= 1024) "%.1f GB".format(Locale.ROOT, mb / 1024) else "%.1f MB".format(Locale.ROOT, mb)
+    return if (mb >= 1024) "%.1f GB".format(UiText.locale, mb / 1024) else "%.1f MB".format(UiText.locale, mb)
 }
 
 /** Dónde está el archivo: «Personal account · /Music/…/01.flac», «smb://nas.local/music/…/01.flac». */

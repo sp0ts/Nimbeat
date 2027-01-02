@@ -336,7 +336,7 @@ int32_t WasapiOutput::run(void* ready) {
     UINT64 clockHz = 0;
     if (SUCCEEDED(client->GetService(__uuidof(IAudioClock), clock.outVoid()))) clock->GetFrequency(&clockHz);
     bufferFrames_ = frames;
-    engine_->setOutputBits(bits_);
+    engine_->setOutputBits(bits_, exclusive ? bits_ : 0);   // en exclusivo, lo que no quepa se redondea con dither y la ruta lo dice (D-292)
 
     std::vector<int32_t> wire((size_t)frames * 2);
     std::vector<float> stereo(exclusive ? 0 : (size_t)frames * 2);

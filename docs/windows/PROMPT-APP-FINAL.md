@@ -6,7 +6,7 @@ Construye **Nimbeat para Windows, la aplicación final completa, de un solo tir�
 2. `docs/windows/PLAN-COMPLETO.md`: qué entra y qué no, la estructura del código y las fases W2 a W12. Su sección «Modo directo» cambia cómo se trabaja y manda sobre el resto.
 3. `docs/windows/ESTADO.md`: dónde va el trabajo, cómo compilar desde Linux y lo ya aprendido.
 4. `docs/mapa/README.md` y `docs/mapa/windows.md`: dónde está cada cosa.
-5. En `docs/DECISIONS.md`: D-73, D-132, D-258 y D-281 a D-289.
+5. En `docs/DECISIONS.md`: D-73, D-132, D-258, D-281 a D-287, D-351 y D-352 (Windows); y D-288 a D-296, D-340 a D-343 y D-347 a D-349 (lo nuevo del motor, el reproductor y Tidal). El siguiente número libre es D-353: compruébalo también en `main` antes de usarlo.
 
 ## Dónde
 
@@ -18,6 +18,7 @@ Construye **Nimbeat para Windows, la aplicación final completa, de un solo tir�
 - `docs/windows/maqueta/index.html` es la única fuente de verdad: colores, medidas, textos en español e inglés, estados y comportamiento. Los valores se copian de `estilos/` y `codigo/`, no se aproximan a ojo.
 - `docs/windows/maqueta/WINUI.md` dice con qué pieza de WinUI se hace cada cosa. Las capturas están en `docs/windows/maqueta/referencia/`, y `pruebas/referencia.js` genera las que falten.
 - Si WinUI no puede igualar algo, usa lo más parecido y anótalo. No rediseñes.
+- **Un cambio pedido después de aprobarla (D-352):** la Biblioteca se divide en **Mi música** y **Streaming**, como en Android (D-349). Empieza por ajustar la maqueta a esa decisión, con sus mismas piezas, y sigue sin pedirme aprobación. Las reglas están en `docs/mapa/biblioteca.md`, «Mi música y Streaming».
 
 ## Qué construir
 
@@ -29,6 +30,8 @@ Todas las funciones de la tabla «Entra» del plan. Orden sugerido, para tener p
 4. **Fuentes (W5):** Dropbox; Navidrome, Jellyfin y Plex; SMB, SFTP, FTP y WebDAV. Después, **Tidal (W6)**.
 5. **Playlists, letras, copias y descargas (W7)**, y **ajustes, fuentes y asistente (W10)**.
 6. **Windows y DLNA (W11)** y **versión final con instalador (W12)**.
+
+**El motor y el reproductor cambiaron mucho a fines de diciembre.** Porta el código de Android que está hoy en la rama, no lo que recuerdes ni lo que describan documentos antiguos.
 
 El código de Android es la referencia de cada función: se porta a C# con sus mismas reglas. Encuéntralo con `docs/mapa/`. Un botón que la app muestra tiene que funcionar: nada de pantallas de adorno ni de funciones simuladas.
 
@@ -55,6 +58,26 @@ Como habrá pocas pruebas, la app tiene que explicar por sí sola qué falló.
 - **Si no llega a abrir:** `Nimbeat.exe --diagnostico` guarda el informe sin abrir la ventana, y `--seguro` abre sin fuentes ni salida de audio. Los dos quedan como accesos en el menú Inicio.
 - **Guardar informe** crea un ZIP con registros, versión, ajustes y dispositivos. **Nunca** incluye contraseñas, tokens ni direcciones con claves: se tapan al escribir el registro.
 - **Errores en pantalla:** en palabras simples, con un código corto que se pueda buscar en el registro.
+
+## Lo nuevo del motor que Windows tiene que aprovechar
+
+La rama ya trae el motor de `main` y compila para Windows. Falta usar lo nuevo desde la app, sobre todo en el paso del reproductor:
+
+| Qué | Decisión | En Windows |
+|---|---|---|
+| La música empieza con su volumen ya aplicado | D-288 | `nb_pause(1)`, `nb_start`, `nb_volume` y recién ahí `nb_pause(0)`. Igual al cambiar de formato, de salida o de modo |
+| Una canción cortada no es una terminada | D-289, D-296 | Mostrar el motivo que informa el motor. Si al abrir viene `"reason":"read"`, fue la red o el disco: se reintenta |
+| La ruta sale de datos | D-291 | Armarla con `signal` (de `nb_start`) y `heard` (de `nb_stats`), no con textos. `SignalPath.cs` de Nimbeat Lab usa la forma antigua |
+| Frecuencia y bits se eligen juntos | D-292, D-341 | `capi.cpp` todavía negocia solo la frecuencia. Falta pasar los formatos que WASAPI acepta (`OutputCaps::dac`, `formats`, `reduceBits` y `processed`) y devolver el rechazo con `Engine::refusalJson` |
+| Callar de verdad | D-295, D-340 | `nb_mute` ya existe en la DLL; falta en `Native.cs`. Nunca queda al máximo sin que yo lo pida |
+| La siguiente que no abre no corta la cola | D-342 | Los mismos reintentos y esperas que `Player.kt` |
+| Si la salida se va, queda en pausa en su punto | D-343 | Con los avisos de dispositivos de Windows; no salta a otra salida |
+| Tidal por bloques y música que aparece mientras carga | D-347, D-348 | Igual que `Tidal.kt` y `TidalApi.kt` |
+| Datos tapados en los registros | D-342 | Las mismas reglas que en Android para el diagnóstico |
+
+No aplican en Windows: permisos (D-345), códec Bluetooth (D-346), notificación y servicio en primer plano (D-299, D-344), USB directo (D-293, D-294, D-297, D-298) y firma del APK (D-350). Lo que esas decisiones enseñan sobre no quedarse esperando a un DAC que no responde sí vale para WASAPI.
+
+Las pruebas de Android de `app/src/test/java/app/nimbeat/player/` muestran los casos difíciles: úsalas como lista de lo que el reproductor de C# tiene que resolver, sin portarlas todas.
 
 ## Lo que ya se sabe
 

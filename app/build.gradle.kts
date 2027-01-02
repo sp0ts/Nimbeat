@@ -20,6 +20,11 @@ val tidalKeys = mapOf(
     "TIDAL_PKCE_CLIENT_SECRET" to tidalKey("pkceClientSecret", "NIMBEAT_TIDAL_PKCE_CLIENT_SECRET"),
 )
 
+// Firma fija de los APK (D-350): un almacén de claves fuera del repositorio. local.properties en el PC, o variables de
+// entorno (GitHub Actions). Sin él se usa la clave de depuración, que es distinta en cada máquina.
+val keystoreFile = (localProps.getProperty("nimbeat.keystore.file") ?: System.getenv("NIMBEAT_KEYSTORE_FILE")).orEmpty().trim()
+val keystorePassword = (localProps.getProperty("nimbeat.keystore.password") ?: System.getenv("NIMBEAT_KEYSTORE_PASSWORD")).orEmpty().trim()
+
 fun tidalMethod(method: String): String =
     if (tidalKeys.getValue("TIDAL_${method}_CLIENT_ID").isNotBlank() &&
         tidalKeys.getValue("TIDAL_${method}_CLIENT_SECRET").isNotBlank()) "configurado" else "sin configurar"
@@ -42,12 +47,21 @@ android {
         manifestPlaceholders["dropboxScheme"] = "db-$dropboxAppKey"
     }
 
+    signingConfigs {
+        if (keystoreFile.isNotEmpty()) create("nimbeat") {
+            storeFile = file(keystoreFile)
+            storePassword = keystorePassword
+            keyAlias = "nimbeat"
+            keyPassword = keystorePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Mientras no haya firma de publicación (fase 7), el APK de prueba se firma con la clave de depuración.
-            signingConfig = signingConfigs.getByName("debug")
+            // La firma de publicación en Play se decide aparte (fase 8).
+            signingConfig = signingConfigs.findByName("nimbeat") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -58,6 +72,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Los 512 MB de fábrica no alcanzan desde que hay pruebas en varias versiones de Android.
+        unitTests.all { it.maxHeapSize = "2g" }
     }
 
     compileOptions {

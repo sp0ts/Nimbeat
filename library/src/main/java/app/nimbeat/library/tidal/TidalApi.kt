@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -39,6 +40,8 @@ class TidalApi(
     private val apiBase: String = "https://api.tidal.com/v1/",
     private val authBase: String = "https://auth.tidal.com/v1/oauth2/",
     private val loginBase: String = "https://login.tidal.com/",
+    /** La API oficial. Solo se usa para pedir álbumes en bloque ([albumArtistsBlock]). */
+    private val openBase: String = "https://openapi.tidal.com/v2/",
 ) {
     private val refreshLock = Mutex()
     private val _session = MutableStateFlow(credentials.get(SESSION)?.let(TidalSession::fromJson)
@@ -166,7 +169,9 @@ class TidalApi(
 
     // ------------------------------------------------------------------ biblioteca del usuario
 
-    suspend fun favoriteTracks(): TList<TTrack> = list("users/${requireSession().userId}/favorites/tracks", ORDER) { TTrack.from(it.optJSONObject("item")) }
+    /** [onPage] recibe cada página apenas llega (las canciones más nuevas primero) y cuántas son en total. */
+    suspend fun favoriteTracks(onPage: suspend (List<TTrack>, Int?) -> Unit = { _, _ -> }): TList<TTrack> =
+        list("users/${requireSession().userId}/favorites/tracks", ORDER, onPage = onPage) { TTrack.from(it.optJSONObject("item")) }
     suspend fun favoriteAlbums(): TList<TAlbum> = list("users/${requireSession().userId}/favorites/albums", ORDER) { TAlbum.from(it.optJSONObject("item")) }
     suspend fun favoriteArtists(): TList<TArtist> = list("users/${requireSession().userId}/favorites/artists", ORDER) { TArtist.from(it.optJSONObject("item")) }
 
@@ -188,6 +193,37 @@ class TidalApi(
     // ------------------------------------------------------------------ catálogo
 
     suspend fun album(id: Long): TAlbum = TAlbum.from(get("albums/$id")) ?: throw TidalException("Álbum $id ilegible")
+
+    /**
+     * Los artistas de hasta [BLOCK] álbumes en un solo pedido, por la API oficial (D-347, D-348). Un álbum que Tidal no devuelve
+     * no está en el resultado. Aquí un 401 no renueva la sesión: puede ser que esta API no acepte el inicio de sesión
+     * de Nimbeat, y renovar por eso podría cerrarla.
+     */
+    suspend fun albumArtistsBlock(ids: List<Long>): Map<Long, List<String>> {
+        require(ids.size in 1..BLOCK) { "De 1 a $BLOCK álbumes por pedido" }
+        refresh(force = false)
+        val s = requireSession()
+        val url = (openBase + "albums").toHttpUrl().newBuilder().apply {
+            addQueryParameter("countryCode", s.countryCode)
+            addQueryParameter("include", "artists")
+            ids.forEach { addQueryParameter("filter[id]", "$it") }
+        }.build()
+        val (code, body) = io { call(authorized(url, s).header("Accept", "application/vnd.api+json").build(), "GET v2/albums (${ids.size})") }
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        if (code !in 200..299) {
+            val detail = json?.optJSONArray("errors").objects().firstOrNull()?.let { it.optString("detail").ifBlank { it.optString("code") } }
+            throw TidalException("HTTP $code" + (detail?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""), code)
+        }
+        val albums = json?.optJSONArray("data") ?: throw TidalException(tr("Tidal respondió algo ilegible en albums", "Tidal sent an unreadable answer for albums"))
+        val names = json.optJSONArray("included").objects().filter { it.optString("type") == "artists" }
+            .associate { it.optString("id") to it.optJSONObject("attributes")?.optString("name").orEmpty() }
+        return albums.objects().mapNotNull { album ->
+            val id = album.optString("id").toLongOrNull() ?: return@mapNotNull null
+            val artists = album.optJSONObject("relationships")?.optJSONObject("artists")?.optJSONArray("data").objects()
+            id to artists.mapNotNull { names[it.optString("id")]?.takeIf(String::isNotBlank) }
+        }.toMap()
+    }
+
     suspend fun albumTracks(id: Long): TList<TTrack> {
         val userId = requireSession().userId
         return try {
@@ -265,7 +301,7 @@ class TidalApi(
      */
     private suspend fun <T : Any> list(
         path: String, params: Map<String, String> = emptyMap(), max: Int? = null, pageSize: Int = PAGE,
-        only: (JSONObject) -> Boolean = { true }, parse: (JSONObject) -> T?,
+        only: (JSONObject) -> Boolean = { true }, onPage: suspend (List<T>, Int?) -> Unit = { _, _ -> }, parse: (JSONObject) -> T?,
     ): TList<T> {
         val out = ArrayList<T>()
         val unreadNames = ArrayList<String>()
@@ -285,6 +321,7 @@ class TidalApi(
             // Repitió la página o dio otra: seguir sería leer lo mismo sin fin.
             if (page == previousPage || json.optInt("offset", offset) != offset) { intact = false; break }
             previousPage = page
+            val before = out.size
             for (i in 0 until array.length()) {
                 val o = array.optJSONObject(i)
                 if (o != null && !only(o)) continue
@@ -297,6 +334,7 @@ class TidalApi(
                 } else out += item
             }
             seen += array.length()
+            onPage(out.subList(before, out.size).toList(), total)
             if (max != null && out.size >= max) {
                 return TList(out.take(max), complete = intact, counted = total != null, unreadNames = unreadNames)
             }
@@ -336,24 +374,29 @@ class TidalApi(
             addQueryParameter("countryCode", s.countryCode)
             if (s.sessionId.isNotEmpty() && method == "GET") addQueryParameter("sessionId", s.sessionId)
         }.build()
-        val builder = Request.Builder().url(url)
-            .header("Authorization", "${s.tokenType} ${s.accessToken}")
-            .header("User-Agent", USER_AGENT)
-            .header("x-tidal-client-version", CLIENT_VERSION)
+        val builder = authorized(url, s)
         when (method) {
             "POST" -> builder.post(FormBody.Builder().apply { form.orEmpty().forEach { (k, v) -> add(k, v) } }.build())
             "DELETE" -> builder.delete()
         }
-        return try {
-            http.newCall(builder.build()).execute().use { r ->
-                val body = r.body?.string().orEmpty()
-                log.add("$method $diagnosticPath → ${r.code}")
-                r.code to body
-            }
-        } catch (e: IOException) {
-            log.add("$method $diagnosticPath → sin conexión")
-            throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
+        return call(builder.build(), "$method $diagnosticPath")
+    }
+
+    private fun authorized(url: HttpUrl, s: TidalSession) = Request.Builder().url(url)
+        .header("Authorization", "${s.tokenType} ${s.accessToken}")
+        .header("User-Agent", USER_AGENT)
+        .header("x-tidal-client-version", CLIENT_VERSION)
+
+    /** Hace el pedido y anota [label] con su resultado en el registro. */
+    private fun call(request: Request, label: String): Pair<Int, String> = try {
+        http.newCall(request).execute().use { r ->
+            val body = r.body?.string().orEmpty()
+            log.add("$label → ${r.code}")
+            r.code to body
         }
+    } catch (e: IOException) {
+        log.add("$label → sin conexión")
+        throw TidalException(tr("Sin conexión con Tidal", "No connection to Tidal"), 0, offline = true)
     }
 
     /** Renueva el token si está por caducar (o siempre, con [force]). */
@@ -422,6 +465,8 @@ class TidalApi(
         const val USER_AGENT = "Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/91.0.4472.114 Safari/537.36"
         private const val SCOPE = "r_usr w_usr w_sub"
         private const val PAGE = 100
+        /** Cuántos álbumes admite la API oficial por pedido. */
+        const val BLOCK = 20
         private val ACCOUNT_PATH = Regex("^users/[^/]+")
         private val ORDER = mapOf("order" to "DATE", "orderDirection" to "DESC")
         private val FAVORITE_FIELD = mapOf("tracks" to "trackIds", "albums" to "albumIds", "artists" to "artistIds", "playlists" to "uuids")

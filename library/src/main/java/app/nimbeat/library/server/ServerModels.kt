@@ -63,7 +63,10 @@ data class ServerInfo(val name: String, val version: String, val product: String
 class ServerAuthException(message: String) : IOException(message)
 
 /** El servidor respondió con un error. */
-class ServerException(message: String, val status: Int = 0) : IOException(message)
+class ServerException(message: String, val status: Int = 0, val retryAfterMs: Long? = null) : IOException(message)
+
+/** Los milisegundos que pide esperar una cabecera Retry-After en segundos, o null si no los dice. */
+internal fun waitAsked(header: String?): Long? = header?.trim()?.toLongOrNull()?.coerceIn(1, 3600)?.times(1000)
 
 /** Lo que Nimbeat necesita de Navidrome/Subsonic, Jellyfin o Plex. */
 interface ServerApi {
@@ -90,7 +93,7 @@ internal fun OkHttpClient.call(req: Request): Response = newCall(req).execute()
 
 internal fun Response.jsonOrThrow(what: String): JSONObject = use { r ->
     if (r.code == 401 || r.code == 403) throw ServerAuthException(tr("$what: usuario o clave no válidos (HTTP ${r.code})", "$what: invalid user or password (HTTP ${r.code})"))
-    if (!r.isSuccessful) throw ServerException(tr("$what: el servidor respondió HTTP ${r.code}", "$what: the server answered HTTP ${r.code}"), r.code)
+    if (!r.isSuccessful) throw ServerException(tr("$what: el servidor respondió HTTP ${r.code}", "$what: the server answered HTTP ${r.code}"), r.code, waitAsked(r.header("Retry-After")))
     val text = r.body?.string().orEmpty()
     try { JSONObject(text) } catch (e: Exception) { throw ServerException(tr("$what: respuesta que no se entiende (¿es la dirección correcta?)", "$what: unreadable answer (is the address right?)")) }
 }
@@ -99,7 +102,7 @@ internal fun Response.jsonOrThrow(what: String): JSONObject = use { r ->
 internal fun Response.consumeFrom(offset: Long, consume: (InputStream) -> Unit) = use { r ->
     if (r.code == 401 || r.code == 403) throw ServerAuthException(tr("El servidor no deja leer el archivo (HTTP ${r.code})", "The server won't let us read the file (HTTP ${r.code})"))
     if (r.code == 416) return@use
-    if (!r.isSuccessful) throw ServerException(tr("El servidor respondió HTTP ${r.code} al pedir el archivo", "The server answered HTTP ${r.code} when asked for the file"), r.code)
+    if (!r.isSuccessful) throw ServerException(tr("El servidor respondió HTTP ${r.code} al pedir el archivo", "The server answered HTTP ${r.code} when asked for the file"), r.code, waitAsked(r.header("Retry-After")))
     val type = r.header("Content-Type").orEmpty()
     if (type.contains("json") || type.contains("xml") || type.startsWith("text/")) {
         throw ServerException(tr("El servidor no entregó el archivo: ", "The server didn't send the file: ") + r.body?.string().orEmpty().take(200))

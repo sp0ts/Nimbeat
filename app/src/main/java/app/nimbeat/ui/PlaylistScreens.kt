@@ -178,19 +178,22 @@ private fun NoteArt(modifier: Modifier, iconSize: Dp? = null) {
 
 // ---------------------------------------------------------------- pestaña Playlists
 
-/** La pestaña Playlists de la Biblioteca (`V.lib`): botones, «Liked songs» primero y la cuadrícula de playlists. */
+/**
+ * La pestaña Playlists de la Biblioteca (`V.lib`): botones, «Liked songs» primero y la cuadrícula de playlists. En Streaming
+ * ([streaming]) van las de la cuenta de Tidal, que son de solo lectura: sin crear ni importar.
+ */
 internal fun LazyGridScope.playlistsTab(
     rows: List<PlaylistRow>, arts: Map<Long, List<String>>, liked: Int, likedMs: Long, state: Playlists.ImportState,
     actions: SongActions, onNew: () -> Unit, onImport: () -> Unit, onClearState: () -> Unit, likedArts: List<String> = emptyList(),
-    columns: Int = 2,
+    columns: Int = 2, streaming: Boolean = false,
 ) {
-    item(span = { GridItemSpan(maxLineSpan) }) {
+    if (!streaming) item(span = { GridItemSpan(maxLineSpan) }) {
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             app.nimbeat.ui.components.SmallButton(str(R.string.new_playlist), onNew, icon = LineIcons.Plus, iconSize = 16.dp)
             app.nimbeat.ui.components.SmallButton(str(R.string.pl_import), onImport, icon = LineIcons.Link, filled = false, iconSize = 16.dp)
         }
     }
-    if (state.running || state.result != null || state.error != null || state.existingId != null)
+    if (!streaming && (state.running || state.result != null || state.error != null || state.existingId != null))
         item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(top = 12.dp)) { ImportStatus(state, actions.open, onClearState) } }
     item(key = "liked") {
         LikedTile(liked, likedArts, Modifier.padding(top = tileTop(0, columns))) { actions.open(Page.Liked) }
@@ -202,8 +205,8 @@ internal fun LazyGridScope.playlistsTab(
     }
     if (rows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
         GlassCard(Modifier.padding(top = 14.dp).fillMaxWidth()) {
-            Text(str(R.string.pl_none_title), style = NbType.rowTitle, color = Nb.ink)
-            Text(str(R.string.pl_none_body), style = NbType.secondary)
+            Text(str(if (streaming) R.string.td_no_playlists else R.string.pl_none_title), style = NbType.rowTitle, color = Nb.ink)
+            Text(str(if (streaming) R.string.td_no_playlists_body else R.string.pl_none_body), style = NbType.secondary)
         }
     }
 }

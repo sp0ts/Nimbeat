@@ -204,7 +204,8 @@ class Navigation {
 }
 
 @Composable
-fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit) {
+fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> Unit, onShare: () -> Unit,
+               /** La app de verdad mira los permisos al abrirse (D-345). */ checkPermissions: Boolean = false) {
     val nav = remember { Navigation() }
     // Reproduciendo recuerda su panel (Letras, Cola…) al volver de Buscar o Editar letra.
     // Cada pestaña guarda su estado (texto de Buscar, filtros, posición de las listas) mientras se está en otra.
@@ -368,6 +369,7 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
         val none = withContext(Dispatchers.IO) { library.dao.sourceRows().first().isEmpty() }
         if (none) ui.openSetup() else ui.finishSetup()
     }
+    if (checkPermissions) PermissionsOnce(library, player, ui, sheets)
     if (ui.setupOpen) {
         SetupWizard(library, player, ui, sheets)
         return
@@ -383,7 +385,8 @@ fun RootScreen(library: Library, player: Player, ui: UiSettings, onCopy: () -> U
                     else -> tabState.SaveableStateProvider("home-$shelf") { HomeShelfPage(library, shelf, nav) }
                 }
                 MainTab.LIBRARY -> LibraryBrowser(library, ui, actions, nav.library, onBack = nav::back, onSources = { nav.openSettings(SettingsPage.Sources) },
-                    onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) })
+                    onTidalSettings = { nav.openSettings(SettingsPage.Sources, SettingsPage.Tidal) },
+                    onTidalConnect = { nav.openSettings(SettingsPage.Sources, SettingsPage.TidalLogin) })
                 MainTab.PLAYING -> when (val lp = nav.lyrics.lastOrNull()) {
                     is LyricsPage.Search -> LyricsSearchPage(library, lp, onBack = { nav.back() })
                     is LyricsPage.Edit -> LyricsEditPage(library, lp, onBack = { nav.back() }, onSync = nav::openLyrics)
@@ -539,11 +542,11 @@ internal fun MiniPlayer(player: Player, onPicker: () -> Unit = {}, onShuffleAll:
     // El punto ámbar del chip es más claro que el texto de aviso (`och()` del prototipo).
     val dot = when (level?.tone) { Player.Tone.WARN -> Color(0xFFC27A1E); null -> Nb.muted; else -> toneColor(level.tone) }
     val outputDescription = stringResource(R.string.sound_chip, outputName) + (level?.let { ", ${it.label}" } ?: "")
-    val playingNow = player.playing && !player.paused
+    val playingNow = player.isActive()
     AmbientMiniPlayer(
         artPath = t.artPath, title = m?.title ?: t.name, artist = m?.artist ?: t.folder, progress = progress,
         outputIcon = outputIcon, outputName = shortOutputName(outputName), qualityColor = dot, playing = playingNow,
-        onTogglePlay = { if (!player.busy) player.togglePause() }, onClick = onOpen, onOutputClick = onPicker,
+        onTogglePlay = { player.togglePause() }, onClick = onOpen, onOutputClick = onPicker,
         outputDescription = outputDescription, modifier = modifier.widthIn(max = 560.dp).testTag("miniplayer"),
     )
 }

@@ -1,5 +1,6 @@
 #include "capi/nimbeat.h"
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -42,12 +43,16 @@ public:
     explicit AppSource(const nb_source& s) : s_(s) {}
     ~AppSource() override { if (s_.close) s_.close(s_.ctx); }
     int64_t size() const override { return s_.size; }
-    int64_t readAt(void* dst, size_t n, int64_t offset) override { return s_.read(s_.ctx, dst, (int64_t)n, offset); }
+    int64_t readAt(void* dst, size_t n, int64_t offset) override {
+        const int64_t got = s_.read(s_.ctx, dst, (int64_t)n, offset);
+        return got < 0 ? -EIO : got;   // la app solo dice que falló: se repite como un tropiezo de la red (D-289)
+    }
 private:
     nb_source s_;
 };
 
 char* open(nb_engine* e, std::shared_ptr<ByteSource> src, int32_t track) {
+    e->engine.hurryUp();   // quien tenga el candado puede estar insistiendo con una lectura que falla
     std::lock_guard<std::mutex> g(e->lock);
     e->output.reset();   // ninguna salida puede estar leyendo mientras se abre
     return give(e->engine.openFile(std::move(src), track));
@@ -56,8 +61,8 @@ char* open(nb_engine* e, std::shared_ptr<ByteSource> src, int32_t track) {
 // Se abre fuera del candado: analizar el archivo puede tardar.
 char* openNext(nb_engine* e, std::shared_ptr<ByteSource> src, int32_t track) {
     std::string error;
-    auto dec = openDecoder(std::move(src), error);
-    if (!dec) return fail(error);
+    auto dec = openDecoder(std::move(src), error, e->engine.hurry());
+    if (!dec) return give(Engine::openErrorJson(error));
     std::lock_guard<std::mutex> g(e->lock);
     return give(e->engine.setNext(std::move(dec), track));
 }
@@ -77,6 +82,7 @@ nb_engine* nb_create(void) { return new nb_engine(); }
 
 void nb_destroy(nb_engine* e) {
     if (!e) return;
+    e->engine.hurryUp();
     e->output.reset();
     e->engine.stop();
     delete e;
@@ -130,10 +136,11 @@ char* nb_start(nb_engine* e, const char* device, int32_t mode, int32_t dsd_pcm) 
     }
     std::string rates;
     for (uint32_t r : dev.rates) rates += (rates.empty() ? "" : ",") + std::to_string(r);
-    return give("{\"wire\":" + wireJson(e->engine) + ",\"output\":" + e->output->statsJson() + ",\"rates\":[" + rates + "]}");
+    return give("{\"wire\":" + wireJson(e->engine) + ",\"signal\":" + e->engine.signalJson(e->engine.source()) + ",\"output\":" + e->output->statsJson() + ",\"rates\":[" + rates + "]}");
 }
 
 void nb_stop(nb_engine* e) {
+    e->engine.hurryUp();
     std::lock_guard<std::mutex> g(e->lock);
     e->output.reset();
     e->engine.stop();
@@ -147,6 +154,8 @@ int32_t nb_seek(nb_engine* e, int32_t track, double seconds) {
 }
 
 void nb_volume(nb_engine* e, double gain) { e->engine.setVolume(gain); }
+
+void nb_mute(nb_engine* e, int32_t muted) { e->engine.setMuted(muted != 0); }
 
 char* nb_stats(nb_engine* e) {
     std::unique_lock<std::mutex> g(e->lock, std::try_to_lock);

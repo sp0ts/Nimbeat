@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.nimbeat.library.db.OWN_SOURCES
 
 /**
  * Ajustes de la interfaz y de la biblioteca que valen para todas las fuentes (D-121, D-122). Se guardan en el
@@ -28,7 +29,11 @@ class UiSettings(context: Context) {
     var openLastLibrary by mutableStateOf(prefs.getBoolean("openLastLibrary", false))
         private set
 
-    /** La biblioteca elegida (id de la fuente; 0 = unificada). Al abrir parte de la última solo si [openLastLibrary]. */
+    /**
+     * Lo elegido en la Biblioteca (D-349): el id de una fuente (la de Tidal es Streaming), [OWN_SOURCES] para todo lo propio,
+     * [STREAMING] para Streaming aunque no haya cuenta, o 0 si no se eligió nada: lo propio o, si solo hay Tidal, Streaming.
+     * Al abrir parte de la última solo si [openLastLibrary].
+     */
     var librarySource by mutableStateOf(if (prefs.getBoolean("openLastLibrary", false)) prefs.getLong("librarySource", 0) else 0L)
         private set
 
@@ -184,3 +189,6 @@ class UiSettings(context: Context) {
 
 /** Perfil de quien escucha (D-154): solo cambia los valores de partida, nunca quita opciones. */
 enum class ListenerProfile { AUDIOPHILE, ESSENTIAL }
+
+/** Streaming elegido sin una cuenta de Tidal: no es el id de ninguna fuente. */
+internal const val STREAMING = -2L

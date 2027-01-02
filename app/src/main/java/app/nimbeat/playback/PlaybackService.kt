@@ -45,7 +45,15 @@ class PlaybackService : MediaLibraryService() {
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).setChannelName(R.string.notification_channel).build()
         )
-        val player = SessionPlayer(nimbeat)
+        val player = SessionPlayer(nimbeat) { whoAsks() }
+        nimbeat.foreground = inForeground
+        setListener(object : Listener {
+            // Android no dejó pasar a primer plano (la app estaba detrás): sin él no puede seguir sonando (D-344).
+            override fun onForegroundServiceStartNotAllowedException() {
+                nimbeat.leftWithoutForeground("Android no dejó pasar a primer plano")
+                tellStopped()
+            }
+        })
         val library = app.library
         // Me gusta en la notificación (D-164): un botón de corazón que marca o desmarca la canción que suena.
         val like = androidx.media3.session.SessionCommand(LIKE, android.os.Bundle.EMPTY)
@@ -78,7 +86,45 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private companion object { const val LIKE = "app.nimbeat.LIKE" }
+    private companion object {
+        const val LIKE = "app.nimbeat.LIKE"
+        const val STOPPED_ID = 7201
+    }
+
+    /** El servicio está en primer plano: Media3 lo pidió y Android lo aceptó. */
+    private var onStage = false
+    private val inForeground = { onStage }
+
+    // Media3 llama aquí cada vez que cambia la sesión, y el futuro termina cuando ya pasó (o no) a primer plano.
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): com.google.common.util.concurrent.ListenableFuture<Void> {
+        if (!startInForegroundRequired) onStage = false
+        val done = super.onUpdateNotificationAsync(session, startInForegroundRequired)
+        if (startInForegroundRequired) done.addListener({
+            onStage = runCatching { done.get() }.isSuccess && (android.os.Build.VERSION.SDK_INT < 29 || foregroundServiceType != 0)
+        }, androidx.core.content.ContextCompat.getMainExecutor(this))
+        return done
+    }
+
+    /** Quién manda la orden en curso, para Diagnóstico: el paquete, traducido si es de los de siempre. */
+    private fun whoAsks(): String = when (val from = session?.controllerForCurrentRequest?.packageName) {
+        null, "android", MediaSession.ControllerInfo.LEGACY_CONTROLLER_PACKAGE_NAME -> "un botón del sistema (audífonos, auto o notificación)"
+        packageName, "com.android.systemui" -> "la notificación"
+        "com.android.bluetooth" -> "el Bluetooth"
+        "com.google.android.projection.gearhead" -> "Android Auto"
+        else -> from
+    }
+
+    /** Un aviso que no necesita primer plano: tocarlo abre la app, donde Reproducir sí puede. */
+    private fun tellStopped() {
+        val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+        val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+        runCatching {
+            manager.createNotificationChannel(android.app.NotificationChannel(channel, getString(R.string.notification_channel), android.app.NotificationManager.IMPORTANCE_LOW))
+            manager.notify(STOPPED_ID, android.app.Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_w_note)
+                .setContentTitle(getString(R.string.notification_stopped)).setContentText(getString(R.string.notification_stopped_text))
+                .setContentIntent(session?.sessionActivity).setAutoCancel(true).build())
+        }
+    }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
@@ -99,8 +145,10 @@ class PlaybackService : MediaLibraryService() {
         session = null
         callback?.release()
         callback = null
-        // Sin pantalla ni sesión: nadie puede reanudar desde aquí. La salida se cierra y el DAC vuelve a Android.
-        if (!nimbeat.isActive()) nimbeat.shutdown()
+        if (nimbeat.foreground === inForeground) nimbeat.foreground = null
+        // Sin pantalla ni sesión: nadie puede reanudar desde aquí. La salida se cierra y el DAC vuelve a Android. Con música
+        // sonando, el servicio se vuelve a levantar: sin él, Android la calla o la congela (D-344).
+        if (!nimbeat.isActive()) nimbeat.shutdown() else app.reviveService()
         super.onDestroy()
     }
 }

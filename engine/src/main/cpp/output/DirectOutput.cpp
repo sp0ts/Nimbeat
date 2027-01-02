@@ -1,5 +1,6 @@
 #include "output/DirectOutput.h"
 #include <algorithm>
+#include <chrono>
 #include "core/Json.h"
 #include "core/Log.h"
 
@@ -7,6 +8,9 @@ namespace nimbeat {
 
 namespace {
 constexpr int32_t kDeadObject = -32;   // el sistema de audio cerró la pista (audífonos desconectados, audioserver reiniciado)
+// Android no aceptó audio en este momento, pero la pista sigue viva: se le ofrece el mismo otra vez (D-293).
+constexpr int32_t kInterrupted = -4, kWouldBlock = -11, kTimedOut = -110;
+constexpr int kRetryMs = 5, kPatienceMs = 2000;
 }
 
 bool DirectOutput::start(Engine* engine, std::string& error, std::string& reason) {
@@ -71,18 +75,24 @@ void DirectOutput::loop() {
         if (real == 0 && engine_->finished()) { finished_ = true; break; }
         convertWire(scratch_.data(), chunk * 2, Container::S24Packed, bytes_.data());
         size_t off = 0;
+        int waited = 0;
         while (off < bytes_.size() && running_.load()) {
             const ssize_t n = track_.write(bytes_.data() + off, bytes_.size() - off);
-            if (n < 0) {
+            if (n <= 0) {
                 if (!running_.load()) return;   // stop() interrumpió la escritura
-                writeError_ = (int)n;
+                if ((n == 0 || n == kInterrupted || n == kWouldBlock) && waited < kPatienceMs) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(kRetryMs));
+                    waited += kRetryMs;
+                    continue;
+                }
+                writeError_ = n ? (int)n : kTimedOut;
                 if (n == kDeadObject) disconnected_ = true;
                 running_ = false;
                 LOGE("salida directa: write %d", (int)n);
                 return;
             }
-            if (n == 0) break;   // stop() despertó a write()
             off += (size_t)n;
+            waited = 0;
         }
         written_ += (int64_t)(off / 6);
     }
@@ -117,7 +127,9 @@ std::string DirectOutput::statsJson() const {
         .num("deviceId", track_.isOpen() ? track_.routedDevice() : -1)
         .num("xruns", track_.isOpen() ? track_.underruns() : 0)
         .num("framesPlayed", hasPos ? (long long)played : (long long)written_.load());
-    if (writeError_.load() != 0) j.num("writeError", writeError_.load());
+    if (const int e = writeError_.load())
+        j.num("writeError", e).str("stage", "write").num("code", e)
+            .str("error", e == kDeadObject ? "Android cerró la salida directa" : "Android dejó de aceptar audio en la salida directa");
     j.end();
     return j.text();
 }

@@ -10,7 +10,7 @@ Ruta base: `library/src/main/java/app/nimbeat/library/`. Este módulo no tiene p
 |---|---|---|---|
 | Tablas y columnas | `Entities.kt` | `SourceEntity`, `InstanceEntity`, `TrackEntity`, `AlbumEntity`, `ArtistEntity`, `PlaylistEntity` | 13-30, 70-98, 119-134, 101-108, 111-115, 225-246 |
 | Tipos de fuente | `Entities.kt` | `SourceKind` | 32-48 |
-| Todas las consultas | `LibraryDao.kt` | `LibraryDao` | 121-511 |
+| Todas las consultas | `LibraryDao.kt` | `LibraryDao` | 131-536 |
 | Versión y migraciones | `LibraryDatabase.kt` | `version =`, `autoMigrations =` | 13, 21 |
 
 Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-51).
@@ -21,8 +21,8 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Actualizar una fuente o todas | `library/Library.kt` | `scan`, `scanAll`, `cancel` | 330-339, 394, 396 |
-| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1055-1063 |
+| Actualizar una fuente o todas | `library/Library.kt` | `scan`, `scanAll`, `cancel` | 335-344, 399, 401 |
+| Qué lector usa cada fuente | `library/Library.kt` | `sourceOf` | 1057-1065 |
 | Comparar y leer solo lo nuevo | `Scanner.kt` | `Scanner.scan` | 43-113 |
 | Lo que toda fuente debe saber hacer | `LibrarySource.kt` | `LibrarySource` | 15-38 |
 | Carpetas del teléfono | `LocalFolderSource.kt` | `LocalFolderSource` | 18-83 |
@@ -45,22 +45,23 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 |---|---|---|---|
 | Juntar archivos en canciones, álbumes y artistas | `Librarian.kt` | `Librarian.attachFolder`, `Librarian.match` | 22-30, 81-95 |
 | Cómo se comparan los nombres | `Names.kt` | `Names.key`, `Names.splitArtists` | 17-18, 24-34 |
-| Orden de preferencia entre copias | `library/Library.kt` | `copyOrder`, `candidates` | 618-635, 648-654 |
+| Orden de preferencia entre copias | `library/Library.kt` | `copyOrder`, `candidates` | 620-637, 650-656 |
 | Reglas de copias | `library/CopyRules.kt` | `CopyMode`, `CopyPolicy` | 7-19, 25-35 |
-| Qué suena y qué se muestra | `library/Library.kt` | `playablesOf`, `looksOf` | 761-764, 732-758 |
-| Otra copia si una falla | `library/Library.kt` | `alternative` | 888-897 |
-| Reagrupar todo | `library/Library.kt` | `regroupNow` | 565-575 |
+| Qué suena y qué se muestra | `library/Library.kt` | `playablesOf`, `looksOf` | 763-766, 734-760 |
+| Otra copia si una falla | `library/Library.kt` | `alternative` | 890-899 |
+| Reagrupar todo | `library/Library.kt` | `regroupNow` | 567-577 |
 | Color de cada fuente | `library/SourceColors.kt` | `SourceColors` | 14-58 |
 
 ## Abrir, caché y descargas
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 931-957, 960-967 |
-| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 31-178 |
+| Abrir una copia para el motor | `library/Library.kt` | `open`, `openOther` | 934-959, 962-969 |
+| Leer de la nube mientras suena | `RemoteStream.kt` | `RemoteStream` | 34-183 |
 | Caché y su límite | `StreamCache.kt` | `StreamCache` | 26-146 |
 | Cola de descargas | `Downloads.kt` | `Downloads.add`, `Downloads.work` | 109-117, 210-231 |
 | Calidades de descarga | `Downloads.kt` | `DownloadQuality` | 34-42 |
+| Guardar un archivo solo si llegó entero | `Downloads.kt` | `publish` | 411-424 |
 | Descargas en segundo plano y su notificación | `DownloadWork.kt` | `DownloadWorker` | 32-97 |
 | Portadas guardadas | `ArtStore.kt` | `ArtStore` | 10-39 |
 
@@ -71,7 +72,7 @@ Una `TrackEntity` es la canción; cada archivo suyo es una `InstanceEntity` (D-5
 | Orden de búsqueda de una letra | `lyrics/Lyrics.kt` | `Lyrics.load` | 87-129 |
 | Letras de internet | `LrcLib.kt` | `LrcLib` | 29-94 |
 | Leer y escribir LRC | `Lrc.kt` | `Lrc.parse`, `Lrc.format` | 35-64, 67-69 |
-| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1005-1013, 1016-1042 |
+| Letra dentro del archivo o al lado | `library/Library.kt` | `embeddedLyrics`, `sidecarLyrics` | 1007-1015, 1018-1044 |
 | Fotos de artistas de internet | `ArtistWeb.kt` | `ArtistWeb.find` | 47-58 |
 | Accesos cifrados | `Credentials.kt` | `KeystoreCredentials` | 24-63 |
 | Mensajes de este módulo en los dos idiomas | `LibText.kt` | `tr` | 13 |

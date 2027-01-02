@@ -125,5 +125,5 @@ object Formats {
         return Caps(mimes, maxRate = 384_000, l16Rates = l16)
     }
 
-    fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(java.util.Locale("es"), hz / 1000.0)
+    fun khz(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000} kHz" else "%.1f kHz".format(app.nimbeat.ui.UiText.locale, hz / 1000.0)
 }

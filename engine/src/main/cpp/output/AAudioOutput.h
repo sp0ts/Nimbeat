@@ -9,7 +9,8 @@
 namespace nimbeat {
 
 // Salida por el sistema de audio de Android con AAudio (D-22). La salida pide el audio al motor desde su
-// callback (modelo pull, D-11). Si el dispositivo se desconecta, AAudio corta el stream: no salta al altavoz.
+// callback (modelo pull, D-11). Si el dispositivo se desconecta, AAudio corta el stream: no salta al altavoz. Con ese o con
+// cualquier otro error la salida murió ("died") y hay que abrir otra; no terminó la canción (D-293).
 // La elección del mezclador (frecuencia, bit-perfect) se hace antes, desde Kotlin, con setPreferredMixerAttributes.
 class AAudioOutput {
 public:
@@ -41,6 +42,7 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<bool> disconnected_{false};
     std::atomic<int> lastError_{0};
+    std::atomic<int64_t> calledMs_{0};   // cuándo pidió audio por última vez (reloj monótono)
 };
 
 }  // namespace nimbeat

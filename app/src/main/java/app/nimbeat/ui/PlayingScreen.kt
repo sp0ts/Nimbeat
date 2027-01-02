@@ -212,7 +212,11 @@ private fun NowPlaying(
     }
     val bottom: @Composable () -> Unit = {
         val c = LocalPlayerColors.current
-        player.message?.let { PlayerBanner(it) }
+        player.message?.let { text ->
+            PlayerBanner(text) {
+                if (player.loudAsk != null) LoudChoice(player) { label, main, onClick -> PlayerPill(label, null, Modifier.fillMaxWidth(), filled = main, onClick = onClick) }
+            }
+        }
         player.warning?.let { PlayerBanner(it) }
         TitleRow(player, track, library, open)
         if (player.busy) LoadingStrip(track) else SignalStrip(player, track, onSignalPath)
@@ -386,13 +390,26 @@ private fun Stage(player: Player, library: Library, track: Player.Track, panel: 
 
 /** `.banner.pg`: un aviso del reproductor (p. ej. que suena otra copia), encima del título. */
 @Composable
-private fun PlayerBanner(text: String) {
+private fun PlayerBanner(text: String, below: @Composable () -> Unit = {}) {
     val c = LocalPlayerColors.current
     val shape = RoundedCornerShape(16.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(c.glass).border(1.dp, c.glassLine, shape).padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(LineIcons.Info, null, tint = c.ink, modifier = Modifier.size(18.dp))
-        Text(text, style = NbType.body.copy(fontSize = 13.5.sp), color = c.ink, modifier = Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.glass).border(1.dp, c.glassLine, shape).padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(LineIcons.Info, null, tint = c.ink, modifier = Modifier.size(18.dp))
+            Text(text, style = NbType.body.copy(fontSize = 13.5.sp), color = c.ink, modifier = Modifier.weight(1f))
+        }
+        below()
+    }
+}
+
+/** Las dos salidas del aviso de que una canción sonaría al máximo (D-340): el modo que sí deja bajarla, o confirmar. */
+@Composable
+internal fun LoudChoice(player: Player, button: @Composable (label: String, main: Boolean, onClick: () -> Unit) -> Unit) {
+    val other = player.loudAsk ?: return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        button(stringResource(R.string.loud_use, other.label), true) { player.playSofter() }
+        button(stringResource(R.string.loud_play), false) { player.playLoud() }
     }
 }
 
@@ -470,7 +487,7 @@ internal fun soundTone(level: Player.Level, stages: List<Player.Stage>): SoundTo
     level == Player.Level.RESAMPLED || level == Player.Level.RATE_MISMATCH || level == Player.Level.CLOCK_INVALID ||
         stages.any { it.title == "Bluetooth" } -> SoundTone.BAD
     level == Player.Level.PROCESSED || level == Player.Level.DIGITAL_VOLUME || level == Player.Level.RESAMPLED_NIMBEAT ||
-        level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> SoundTone.WARN
+        level == Player.Level.REDUCED_BITS || level == Player.Level.DSD_TO_PCM || level == Player.Level.REMOTE_CONVERTED || level == Player.Level.MIXED -> SoundTone.WARN
     else -> SoundTone.OK
 }
 
@@ -537,8 +554,8 @@ private fun changedStages(player: Player, path: Player.Path): Set<Int> {
     return path.stages.mapIndexedNotNull { i, s ->
         val changed = when (s.title) {
             // Con la ruta bit-perfect solo queda el DSD intacto: las etapas dicen que no se aplicaron.
-            in PROCESSING_STAGES -> level != Player.Level.PATH_BIT_PERFECT
-            "Motor" -> level == Player.Level.RESAMPLED_NIMBEAT || level == Player.Level.DSD_TO_PCM
+            in PROCESSING_STAGES -> s.applied && level != Player.Level.PATH_BIT_PERFECT
+            "Motor" -> level == Player.Level.RESAMPLED_NIMBEAT || level == Player.Level.DSD_TO_PCM || level == Player.Level.REDUCED_BITS
             "Volumen" -> level == Player.Level.DIGITAL_VOLUME ||
                 player.volumeControl == Player.VolumeControl.SOFTWARE && player.exclusiveVolume < 1f && level != Player.Level.PATH_BIT_PERFECT ||
                 android in 0 until i && !player.directNow
@@ -603,8 +620,8 @@ private fun SignalStrip(player: Player, track: Player.Track, onSignalPath: () ->
         onClickLabel = stringResource(R.string.open_signal_path))
 }
 
-/** 44100 → "44.1", 96000 → "96": para "24/96". */
-private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(Locale.ROOT, hz / 1000.0)
+/** 44100 → "44.1" (en español, "44,1"), 96000 → "96": para "24/96". */
+private fun kilo(hz: Int): String = if (hz % 1000 == 0) "${hz / 1000}" else "%.1f".format(UiText.locale, hz / 1000.0)
 
 /**
  * Mientras abre la canción (`.strip` de carga). El prototipo muestra el porcentaje; la app no lo sabe, así que la barra
@@ -748,15 +765,15 @@ private fun originOf(track: Player.Track): String {
 }
 
 internal fun megabytes(bytes: Long): String =
-    if (bytes < 1_048_576) "${(bytes + 1023) / 1024} KB" else "%.1f MB".format(Locale("es"), bytes / 1_048_576.0)
+    if (bytes < 1_048_576) "${(bytes + 1023) / 1024} KB" else "%.1f MB".format(UiText.locale, bytes / 1_048_576.0)
 
 @Composable
 private fun Transport(player: Player) {
     val c = LocalPlayerColors.current
     val enabled = !player.busy
-    AmbientTransport(playing = player.playing && !player.paused, shuffle = player.shuffle, repeat = player.repeat != Player.Repeat.OFF,
+    AmbientTransport(playing = player.isActive(), shuffle = player.shuffle, repeat = player.repeat != Player.Repeat.OFF,
         onShuffle = { player.toggleShuffle() }, onPrevious = { if (enabled) player.previous() },
-        onPlayPause = { if (enabled) player.togglePause() }, onNext = { if (enabled && player.hasNext) player.next() },
+        onPlayPause = { player.togglePause() }, onNext = { if (enabled && player.hasNext) player.next() },
         onRepeat = { player.cycleRepeat() }, repeatOne = player.repeat == Player.Repeat.ONE, ink = c.ink, onInk = c.base)
 }
 

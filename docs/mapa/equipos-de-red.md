@@ -6,8 +6,8 @@ Ruta base: `app/src/main/java/app/nimbeat/remote/`. La lista que se ve en pantal
 
 | Cambio | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Buscar equipos | `RemoteDevices.kt` | `RemoteDevices.refresh`, `RemoteDevices.watch` | 60-82, 50-53 |
-| Conectarse a uno | `RemoteDevices.kt` | `RemoteDevices.connect` | 99-105 |
+| Buscar equipos | `RemoteDevices.kt` | `RemoteDevices.refresh`, `RemoteDevices.watch` | 63-85, 53-56 |
+| Conectarse a uno | `RemoteDevices.kt` | `RemoteDevices.connect` | 102-108 |
 | Qué formatos acepta un Chromecast | `Formats.kt` | `CAST`, `CAST_RATES` | 40, 42 |
 | Qué formatos acepta un equipo DLNA | `Formats.kt` | `capsFromProtocolInfo`, `ALIASES` | 113-126, 46-58 |
 | Decidir si va intacta o convertida | `Formats.kt` | `plan` | 89-110 |
@@ -19,13 +19,15 @@ Ruta base: `app/src/main/java/app/nimbeat/remote/`. La lista que se ve en pantal
 | Órdenes a un equipo DLNA | `Dlna.kt` | `DlnaRenderer` | 182-322 |
 | Búsqueda de equipos DLNA | `Dlna.kt` | `Ssdp` | 28-82 |
 | Lo que todo equipo debe saber hacer | `Renderer.kt` | `Renderer` | 35-53 |
-| Pasar la reproducción a un equipo | `Player.kt` | `selectTarget`, `remoteStart` | 2251-2282, 2316-2360 |
-| Encadenar la siguiente en el equipo | `Player.kt` | `remoteQueueNext`, `remoteAdvanced` | 2363-2390, 2452-2470 |
-| Seguir su estado | `Player.kt` | `pollRemote` | 2392-2449 |
-| Opción «Formato: Siempre PCM» | `Player.kt` | `setRemoteAlwaysPcm` | 617 |
+| Pasar la reproducción a un equipo | `Player.kt` | `selectTarget`, `remoteStart` | 3066-3108, 3148-3196 |
+| → si no llega a sonar, queda en su punto | `Player.kt` | `remoteWaits` | 3202-3210 |
+| Encadenar la siguiente en el equipo | `Player.kt` | `remoteQueueNext`, `remoteAdvanced` | 3213-3240, 3303-3321 |
+| Seguir su estado | `Player.kt` | `pollRemote` | 3242-3300 |
+| Opción «Formato: Siempre PCM» | `Player.kt` | `setRemoteAlwaysPcm` | 727 |
 
 ## Antes de tocar
 
 - Para otro tipo de equipo, implementa `Renderer` y conéctalo en `RemoteDevices.connect`: el resto no cambia.
 - Con el ecualizador o ReplayGain activos la canción se convierte siempre, porque el equipo no los aplica (D-126).
-- **Cómo comprobarlo:** `RemoteTest.kt`. La búsqueda y la reproducción solo se comprueban en tu red.
+- Una Pausa o un Detener mientras se conecta o carga queda en `halted`; `remoteStart` la mira antes de mandar la canción y la borra al cumplirla.
+- **Cómo comprobarlo:** `RemoteTest.kt` y `PlayerOrdersTest.kt` (con un equipo de mentira). La búsqueda y la reproducción solo se comprueban en tu red.

@@ -31,7 +31,7 @@ La conexión y la lectura de cada servicio están en [Fuentes: conexión y lectu
 | Ubicación | `SourcesScreen.kt` | `LocationSheet`, `locationOf` | 569-574, 565 |
 | Probar la conexión | `SourcesScreen.kt` | `SourcePage` › `library.testConnection` | 462 |
 | Quitar la fuente | `SourcesScreen.kt` | `RemoveSource` | 498-508 |
-| → qué hacen en la biblioteca | `library/Library.kt` | `setLabel`, `setOrganizeBy`, `setCoverFrom`, `testConnection`, `remove` | 688, 542-546, 549-555, 361-364, 399-421 |
+| → qué hacen en la biblioteca | `library/Library.kt` | `setLabel`, `setOrganizeBy`, `setCoverFrom`, `testConnection`, `remove` | 690, 544-548, 551-557, 366-369, 404-426 |
 
 ## Hojas para conectar
 

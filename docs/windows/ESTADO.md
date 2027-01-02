@@ -6,7 +6,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Ronda | Estado |
 |---|---|---|
-| W2 a W12 · App final | — | Por empezar, en una sesión nueva y en modo directo (D-289). Encargo: [`PROMPT-APP-FINAL.md`](PROMPT-APP-FINAL.md) |
+| W2 a W12 · App final | — | Por empezar, en una sesión nueva y en modo directo (D-351). Encargo: [`PROMPT-APP-FINAL.md`](PROMPT-APP-FINAL.md), actualizado el 2027-01-02 con el motor nuevo de `main` y la Biblioteca dividida (D-352) |
 
 ## Pendiente del usuario
 
@@ -19,7 +19,7 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 | Fase | Commit | Comentario de cierre |
 |---|---|---|
-| W1 · Maqueta final | `9cfde6d` | **Aprobada por el usuario el 2026-12-30** (D-289). [Revisión 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8057883145) y [Corrección 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8062380957). Capturas en `maqueta/referencia/`. Menor pendiente para la app: al soltar una canción en una playlist de solo lectura, decir por qué no entra |
+| W1 · Maqueta final | `9cfde6d` | **Aprobada por el usuario el 2026-12-30** (D-351). [Revisión 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8057883145) y [Corrección 2](https://github.com/sp0ts/Nimbeat/pull/12#issuecomment-8062380957). Capturas en `maqueta/referencia/`. Menor pendiente para la app: al soltar una canción en una playlist de solo lectura, decir por qué no entra |
 | W0 · Prueba técnica | `c5a591c` | Programada y verde en GitHub. El usuario la probó en su PC: suena bien por el Q11 en exclusivo y compartido. DSD sin probar |
 
 ## Herramientas para trabajar desde Linux
@@ -42,3 +42,4 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 - **Una excepción después de un `await` cierra la app sin explicación:** queda en `%TEMP%\nimbeat-lab-error.txt` gracias a `UiContext`.
 - **El audio virtual de GitHub no llega a 176,4 kHz**, no hay tarjeta gráfica y el vidrio sale sin desenfoque: DoP, fluidez y desenfoque se comprueban en el PC del usuario.
 - **COM no se apaga mientras vive la app:** al soltarlo, Windows podía estar avisando de un DAC que se conectaba o se iba, y la app se cerraba con `0xC0000005` (corregido en `4dea591`). Se veía en 1 de cada 40 compilaciones; `windows/ci/repetir-motor.ps1 … -Desconectar` lo repite en minutos.
+- **El motor de `main` (D-288 a D-298) ya está unido** y conserva `ByteSource`. Una lectura que falla devuelve −errno: así el motor sabe si repetirla. Lo que la app de Windows todavía no usa está en la tabla de `PROMPT-APP-FINAL.md`.

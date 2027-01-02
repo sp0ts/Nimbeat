@@ -1,6 +1,8 @@
 package app.nimbeat.library
 
 import androidx.test.core.app.ApplicationProvider
+import app.nimbeat.library.db.OWN_KIND
+import app.nimbeat.library.db.OWN_SOURCES
 import app.nimbeat.library.db.PlaylistOrigin
 import app.nimbeat.library.db.SourceEntity
 import app.nimbeat.library.db.SourceKind
@@ -19,6 +21,7 @@ import app.nimbeat.library.tidal.TTrack
 import app.nimbeat.library.tidal.TidalApi
 import app.nimbeat.library.tidal.TidalException
 import app.nimbeat.library.tidal.TidalKeys
+import app.nimbeat.library.tidal.TidalLoad
 import app.nimbeat.library.tidal.TidalMedia
 import app.nimbeat.library.tidal.TidalQuality
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +71,10 @@ class TidalTest {
     @Volatile private var combinedPlaylists: List<JSONObject>? = null
     @Volatile private var includeSecondAlbum = false
     @Volatile private var signosArtists = emptyList<String>()
+    /** Lo que contesta la API oficial, y si se espera antes de dar los álbumes con me gusta. */
+    @Volatile private var openStatus = 200
+    @Volatile private var albumsGate: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var albumsCut = false
     @Volatile private var unavailableFavoriteTracks = emptySet<Long>()
     @Volatile private var unreadFavoriteTitles = emptyList<String>()
     /** Lo que anuncian las fichas y los totales de más: canciones que Tidal cuenta y ya no entrega. */
@@ -125,10 +132,14 @@ class TidalTest {
                     }
                     path.endsWith("/favorites/tracks") && request.method == "POST" -> ok("{}")
                     path.contains("/favorites/tracks/") && request.method == "DELETE" -> ok("")
+                    path.endsWith("/favorites/albums") && albumsCut -> MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     path.endsWith("/favorites/albums") -> ok(page(buildList {
+                        albumsGate?.await(10, TimeUnit.SECONDS)
                         add(favoriteAlbum(100, "Doble Vida", 2 + missingInAlbum))
                         if (includeSecondAlbum) add(favoriteAlbum(300, "Sueño Stereo", 1))
                     }))
+                    path == "/v2/albums" -> if (openStatus == 200) ok(openAlbums(request.requestUrl!!.queryParameterValues("filter[id]").map { it!! }))
+                        else ok("""{"errors":[{"code":"X","detail":"motivo"}]}""").setResponseCode(openStatus)
                     path.endsWith("/v1/albums/10") && signosArtists.isNotEmpty() -> ok(JSONObject().put("id", 10).put("title", "Signos")
                         .put("artists", JSONArray(signosArtists.map { JSONObject().put("name", it) })).toString())
                     path.endsWith("/favorites/artists") -> ok(page(listOf(JSONObject().put("item", JSONObject().put("id", 15).put("name", "Soda Stereo")))))
@@ -318,6 +329,124 @@ class TidalTest {
         assertEquals(60, api.artistAlbums(15, 60).size)
     }
 
+    /** La API oficial, como la describe su documentación: los artistas llegan aparte, en "included". Solo conoce Signos. */
+    private fun openAlbums(ids: List<String>): String {
+        val names = signosArtists.mapIndexed { i, name -> "a$i" to name }
+        val found = if (names.isEmpty()) emptyList() else ids.filter { it == "10" }
+        return JSONObject()
+            .put("data", JSONArray(found.map { id -> JSONObject().put("id", id).put("type", "albums").put("relationships", JSONObject().put("artists",
+                JSONObject().put("data", JSONArray(names.map { (ref) -> JSONObject().put("id", ref).put("type", "artists") })))) }))
+            .put("included", JSONArray(names.reversed().map { (ref, name) ->
+                JSONObject().put("id", ref).put("type", "artists").put("attributes", JSONObject().put("name", name)) }))
+            .toString()
+    }
+
+    /** D-348: si la API oficial no acepta los bloques, se pide de a uno y la sesión sigue igual. */
+    @Test fun refusedBlocksFallBackToOneByOneWithoutTouchingTheSession() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            signosArtists = listOf("Soda Stereo", "Andrea Álvarez", "Gustavo Cerati")
+            openStatus = 401
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
+            assertEquals(signosArtists.joinToString("; "), library.dao.instance(sid, "1")!!.albumArtist)
+            assertEquals("un solo intento por sincronización", 1, requests.count { it.requestUrl!!.encodedPath == "/v2/albums" })
+            assertEquals("no se renueva la sesión", 1, requests.count { it.requestUrl!!.encodedPath.endsWith("/auth/token") })
+            assertTrue(tidal.state.value.connected)
+            assertNull(tidal.state.value.error)
+        } finally { library.db.close() }
+    }
+
+    /** D-348: las canciones con me gusta se ven mientras Tidal todavía no entregó lo demás, y con sus artistas completos. */
+    @Test fun likedSongsShowBeforeTheRestArrives() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        val gate = java.util.concurrent.CountDownLatch(1)
+        try {
+            signosArtists = listOf("Soda Stereo", "Andrea Álvarez")
+            albumsGate = gate
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            val sync = tidal.syncNow()!!
+            val shown = kotlinx.coroutines.withTimeout(8_000) { library.dao.allTracks().first { it.isNotEmpty() } }
+            assertTrue("sigue sincronizando", sync.isActive)
+            kotlinx.coroutines.withTimeout(8_000) { tidal.state.first { it.load?.let { l -> l.stage == TidalLoad.Stage.SONGS && l.done == 1 && l.total == 1 } == true } }
+            assertEquals("Persiana Americana", shown.single().title)
+            assertEquals("Soda Stereo; Andrea Álvarez", shown.single().albumArtist)
+            gate.countDown()
+            sync.join()
+            assertNull("la primera carga terminó", tidal.state.value.load)
+            tidal.sync()
+            assertNull("las siguientes no son la primera", tidal.state.value.load)
+            val after = library.dao.allTracks().first()
+            assertEquals("la misma canción, no otra copia", shown.single().id, after.single { it.title == "Persiana Americana" }.id)
+            assertTrue(library.dao.likedFlow(shown.single().id).first())
+            assertTrue(tidal.diagnostics.value.any { "las primeras a los" in it })
+        } finally { gate.countDown(); library.db.close() }
+    }
+
+    /** D-349: sin internet, la primera carga queda en pausa con lo que llegó, y después termina. */
+    @Test fun firstLoadPausesOfflineAndFinishesLater() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            albumsCut = true
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            assertTrue(tidal.state.value.load!!.paused)
+            assertEquals(listOf("Persiana Americana"), library.dao.allTracks().first().map { it.title })
+            albumsCut = false
+            tidal.sync()
+            assertNull(tidal.state.value.load)
+            assertNull(tidal.state.value.error)
+            assertTrue(library.dao.allTracks().first().size > 1)
+        } finally { library.db.close() }
+    }
+
+    /** D-349: lo propio es todo menos Tidal; una canción que está en los dos lados sale en los dos. */
+    @Test fun ownMusicAndTidalAreListedApart() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
+            tidalHosts = server.url("/v1/").toString() to server.url("/auth/").toString())
+        try {
+            val tidal = library.tidal
+            tidal.awaitDeviceLogin(tidal.startDeviceLogin())
+            tidal.syncNow()?.join()
+            val dao = library.dao
+            val sid = dao.sources().single().id
+            val all = dao.allTracks().first()
+            assertEquals(0, dao.trackCountIn(OWN_SOURCES).first())
+            assertTrue(dao.albumsIn(OWN_SOURCES).first().isEmpty())
+            assertFalse(dao.hasOwnOffline())
+
+            // «Persiana Americana» está además en el teléfono.
+            val phone = dao.insertSource(SourceEntity(kind = SourceKind.LOCAL, name = "Teléfono", root = "x"))
+            val copy = dao.instance(sid, "1")!!
+            dao.insertInstance(copy.copy(id = 0, sourceId = phone, location = "a.flac", format = "FLAC"))
+            val both = copy.trackId!!
+            assertEquals(1, dao.trackCountIn(OWN_SOURCES).first())
+            assertEquals(all.size, dao.trackCountIn(sid).first())
+            assertEquals(listOf(both), dao.songsIn(OWN_SOURCES).first().map { it.id })
+            assertEquals(listOf("Signos"), dao.albumsIn(OWN_SOURCES).first().map { it.title })
+            assertEquals("la fila de Mi música no cuenta la copia de Tidal", SourceKind.LOCAL, dao.albumsIn(OWN_SOURCES).first().single().kinds)
+            assertEquals(listOf(both), dao.tidalAlsoOwn().first())
+            assertEquals(1, dao.artistsIn(false, OWN_SOURCES).first().single().tracks)
+            assertTrue(dao.hasOwnOffline())
+            assertEquals(listOf("Signos"), library.searchAlbums("s", OWN_KIND).first().map { it.title })
+            assertTrue(library.searchAlbums("s", SourceKind.TIDAL).first().size > 1)
+            assertEquals(listOf(both), library.search("persiana", OWN_KIND).first().map { it.id })
+            assertTrue(library.search("furia", OWN_KIND).first().isEmpty())
+            assertEquals(1, library.searchArtists("soda", OWN_KIND).first().single().tracks)
+        } finally { library.db.close() }
+    }
+
     @Test fun looseTracksTakeEveryArtistFromTheirAlbum() = runBlocking(Dispatchers.IO) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val library = Library(context, "clave", MemoryCredentials(), tidalKeys = TidalKeys("dev", "devsecret", "", ""),
@@ -330,8 +459,9 @@ class TidalTest {
             tidal.sync()
             val sid = library.dao.sources().single { it.kind == SourceKind.TIDAL }.id
             assertEquals(signosArtists.joinToString("; "), library.dao.instance(sid, "1")!!.albumArtist)
-            // La ficha se lee una sola vez.
-            assertEquals(1, requests.count { it.requestUrl!!.encodedPath.endsWith("/v1/albums/10") })
+            // Llega en un bloque y una sola vez: la ficha suelta no se pide.
+            assertEquals(1, requests.count { it.requestUrl!!.encodedPath == "/v2/albums" && "10" in it.requestUrl!!.queryParameterValues("filter[id]") })
+            assertEquals(0, requests.count { it.requestUrl!!.encodedPath.endsWith("/v1/albums/10") })
         } finally { library.db.close() }
     }
 

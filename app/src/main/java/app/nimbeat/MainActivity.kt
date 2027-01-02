@@ -20,6 +20,7 @@ import app.nimbeat.playback.PlaybackService
 import app.nimbeat.player.Player
 import app.nimbeat.ui.NimbeatTheme
 import app.nimbeat.ui.Nb
+import app.nimbeat.ui.Permissions
 import app.nimbeat.ui.RootScreen
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             NimbeatTheme {
-                RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport)
+                RootScreen(app.library, player, ui, onCopy = ::copyReport, onShare = ::shareReport, checkPermissions = true)
             }
         }
         openWith(intent)
@@ -60,15 +61,14 @@ class MainActivity : ComponentActivity() {
      * (D-141). Sin él, las descargas siguen igual, solo que sin el aviso de progreso.
      */
     private fun askNotificationsForDownloads(app: NimbeatApp) {
-        if (android.os.Build.VERSION.SDK_INT < 33) return
-        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        if (prefs.getBoolean("askedNotifications", false)) return
+        val permission = Permissions.NOTIFICATIONS
+        fun offered() = Permissions.shown(this) || Permissions.refused(this, permission) || Permissions.granted(this, permission)
+        if (!Permissions.asksNotifications() || offered()) return
         lifecycleScope.launch {
             app.library.downloads.state.first { it.active }
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                prefs.edit().putBoolean("askedNotifications", true).apply()
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41)   // sin respuesta que esperar
-            }
+            if (offered()) return@launch   // se ofreció en la lista de permisos mientras tanto (D-345)
+            Permissions.noteAsked(this@MainActivity, permission)
+            requestPermissions(arrayOf(permission), 41)   // sin respuesta que esperar
         }
     }
 
@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
         player.loadFiles(listOf(uri))
     }
 
+    /** Un permiso se puede dar o quitar en los ajustes del teléfono (D-345). */
+    override fun onResume() {
+        super.onResume()
+        player.permissionsChanged()
+    }
+
     override fun onStop() {
         super.onStop()
         player.saveSession()
@@ -123,8 +129,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * El informe del reproductor, el registro de Tidal si hay cuenta (sin datos de la cuenta ni claves, D-132) y el último
-     * cierre inesperado de la app, si lo hubo.
+     * El informe del reproductor, el registro de Tidal si hay cuenta (sin datos de la cuenta ni claves, D-132), por qué Android cerró
+     * la app las últimas veces (D-344) y el último cierre inesperado, si lo hubo.
      */
     private fun report(): String {
         val app = application as NimbeatApp
@@ -132,6 +138,7 @@ class MainActivity : ComponentActivity() {
         return player.report() +
             (if (tidal.isEmpty()) "" else "\n\n== Tidal ==\n" + tidal.takeLast(40).joinToString("\n")) +
             app.directProbe.report() +
+            (ExitReasons.last(app).takeIf { it.isNotEmpty() }?.let { "\n\n== Últimos cierres de la app, según Android ==\n" + it.joinToString("\n") } ?: "") +
             (app.lastCrash()?.let { "\n\n== Último cierre inesperado ==\n$it" } ?: "")
     }
 

@@ -264,9 +264,7 @@ class Downloads(
             // si ya se escuchó entera, se copia de la caché de streaming sin volver a la red
             val cached = cache.complete(Library.streamKey(inst), ext.lowercase())
             if (cached != null) {
-                val tmp = File(target.path + ".part")
-                cached.copyTo(tmp, overwrite = true)
-                if (!tmp.renameTo(target)) error(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}"))
+                publish(target, atLeast = cached.length()) { cached.copyTo(it, overwrite = true) }
             } else {
                 get(inst, target)
             }
@@ -403,5 +401,24 @@ class Downloads(
                 else -> minOf(original, if (i.format.uppercase() in DSD) kbps(2400) else kbps(850))
             }
         }
+    }
+}
+
+/**
+ * Deja [target] solo si [write] lo escribió entero (D-289): pasa por un temporal, que se borra si algo falla, y la copia
+ * que hubiera antes queda como estaba. [atLeast]: los bytes que dijo tener la fuente (0 = no se sabe).
+ */
+internal inline fun publish(target: File, atLeast: Long = 0, write: (File) -> Unit) {
+    val tmp = File(target.path + ".part")
+    tmp.parentFile?.mkdirs()
+    try {
+        write(tmp)
+        val size = tmp.length()
+        if (size == 0L || size < atLeast) throw IOException(tr("llegó incompleta: $size de $atLeast bytes", "it arrived incomplete: $size of $atLeast bytes"))
+        java.io.RandomAccessFile(tmp, "rw").use { it.fd.sync() }   // que el disco lleno se note aquí y no después
+        if (!tmp.renameTo(target)) throw IOException(tr("No se pudo guardar ${target.name}", "Couldn't save ${target.name}"))
+    } catch (e: Throwable) {
+        tmp.delete()
+        throw e
     }
 }

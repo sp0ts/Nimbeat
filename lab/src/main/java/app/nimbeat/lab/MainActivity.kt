@@ -162,7 +162,8 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
     }
 
     fun friendlyError(e: String) =
-        if (e.contains("No such device", ignoreCase = true)) "El DAC se desconectó. Vuelve a conectarlo y toca \"Reconectar DAC\"." else e
+        if (e.contains("No such device", ignoreCase = true)) "El DAC se desconectó. Vuelve a conectarlo y toca \"Reconectar DAC\"."
+        else if (e == "No hay un DAC USB conectado") "$e: toca \"Conectar DAC USB\" primero." else e
 
     // Refresca la lista de salidas de Android. En las salidas Android elige sola la primera salida USB (el DAC);
     // si el dispositivo elegido desapareció (p. ej. Android volvió a crear el DAC con otro id), se reemplaza.
@@ -353,14 +354,14 @@ private fun LabScreen(engine: NativeEngine, usb: UsbDac, android: AndroidOutput,
                     starting = true
                     scope.launch {
                       try {
-                        val wire = withContext(Dispatchers.IO) { engine.prepare(dsd.mode) }
+                        val alt = altText.toIntOrNull() ?: -1
+                        val wire = withContext(Dispatchers.IO) { if (output == Output.USB) engine.prepareUsb(dsd.mode, altOverride = alt) else engine.prepare(dsd.mode) }
                         val w = JSONObject(wire)
-                        if (w.has("error")) { add("Reproducir", "Error: ${w.getString("error")}"); return@launch }
+                        if (w.has("error")) { add("Reproducir", "Error: ${friendlyError(w.getString("error"))}"); return@launch }
                         val title = "Reproducir ${fileName ?: ""} · ${output.label} · DSD ${dsd.label}"
                         if (output == Output.USB) {
-                            val r = JSONObject(engine.usbStart(altText.toIntOrNull() ?: -1))
-                            if (r.has("error")) r.put("error", friendlyError(r.getString("error")).let {
-                                if (it == "No hay un DAC USB conectado") "$it: toca \"Conectar DAC USB\" primero." else it })
+                            val r = JSONObject(engine.usbStart(alt))
+                            if (r.has("error")) r.put("error", friendlyError(r.getString("error")))
                             add(title, "Formato de cable: ${w.toString(2)}\nUSB: ${r.toString(2)}")
                             if (!r.has("error")) { playStartMs = System.currentTimeMillis(); stallWarned = false; playing = true; playingOutput = Output.USB } else engine.stop()
                         } else {

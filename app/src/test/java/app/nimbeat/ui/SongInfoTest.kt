@@ -36,9 +36,9 @@ class SongInfoTest {
     }
 
     @Test fun whatTheFileIs() {
-        assertEquals("FLAC · 24-bit / 96 kHz · 4.608 kbps · 38.2 MB", copyAudio(details(SourceKind.SMB, "", "")))
+        assertEquals("FLAC · 24-bit / 96 kHz · 4.608 kbps · 38,2 MB", copyAudio(details(SourceKind.SMB, "", "")))
         assertEquals("DSF · DSD64 · 5.645 kbps", copyAudio(details(SourceKind.SMB, "", "", format = "DSF", bits = 1, rate = 2_822_400, kbps = 5645, size = 0)))
-        assertEquals("MP3 · 44.1 kHz · 320 kbps", copyAudio(details(SourceKind.SMB, "", "", format = "MP3", bits = 0, rate = 44_100, kbps = 320, size = 0)))
+        assertEquals("MP3 · 44,1 kHz · 320 kbps", copyAudio(details(SourceKind.SMB, "", "", format = "MP3", bits = 0, rate = 44_100, kbps = 320, size = 0)))
     }
 
     private fun copy(source: Long, plays: Boolean, rate: Int = 96_000, blocked: Boolean = false) =
