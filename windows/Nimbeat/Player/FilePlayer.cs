@@ -5,7 +5,11 @@ using Nimbeat.Texts;
 
 namespace Nimbeat.Player;
 
-internal sealed record Song(string Path, string Title, string Artist, string Album);
+/// <summary>Una canción de la cola. Las que no son de la biblioteca no llevan ids.</summary>
+internal sealed record Song(string Path, string Title, string Artist, string Album, long TrackId = 0, long AlbumId = 0, string? ArtPath = null, double Seconds = 0)
+{
+    public Nimbeat.Data.SongRow? Row { get; init; }
+}
 
 /// <summary>
 /// El reproductor de archivos sueltos, mientras llega el definitivo (paso P3): una cola de archivos, encadenados sin pausa cuando el formato coincide. Todo lo público se
@@ -68,10 +72,19 @@ internal sealed partial class FilePlayer : IDisposable
     {
         if (silent) { Fail(Tx.safe_body); return; }
         var songs = await Task.Run(() => Find(paths));
-        if (songs.Count == 0) { Fail("No hay canciones que Nimbeat pueda reproducir ahí."); return; }
+        if (songs.Count == 0) { Fail(Tx.nothing_to_play); return; }
         lock (shared) formats.Clear();
         Queue = songs;
         await PlayAsync(0);
+    }
+
+    /// <summary>Lo mismo con canciones cuyo archivo ya se sabe.</summary>
+    public async Task PlaySongsAsync(IReadOnlyList<Song> songs, int start)
+    {
+        if (silent) { Fail(Tx.safe_body); return; }
+        lock (shared) formats.Clear();
+        Queue = songs;
+        await PlayAsync(start);
     }
 
     private static List<Song> Find(IReadOnlyList<string> paths)
@@ -253,7 +266,7 @@ internal sealed partial class FilePlayer : IDisposable
         {
             resumeAt = s.Position;
             Log.Warn(Area.Output, $"Se desconectó {s.Output.Device}");
-            Fail($"Se desconectó {s.Output.Device}.");
+            Fail(Tx.output_gone(s.Output.Device));
             _ = RunAsync(audio.Stop);
         }
         else if (!s.Output.Running && s.Output.Error.Length > 0)

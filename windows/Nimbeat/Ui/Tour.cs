@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Nimbeat.Data;
 using Nimbeat.Diagnostics;
 using Nimbeat.Sample;
@@ -10,20 +12,68 @@ using Nimbeat.Texts;
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// El recorrido automático (<c>--recorrido carpeta</c>): con la app abierta una sola vez, pasa por cada pantalla de
-/// <see cref="MainWindow.Screens"/> en claro, en oscuro y en inglés, y guarda una captura de cada una. Termina con código distinto de 0 si una pantalla
-/// falla o si se anota un error en el registro. Una pantalla nueva se agrega solo en esa lista.
+/// El recorrido automático (<c>--recorrido carpeta</c>): con la app abierta una sola vez, pasa por cada pantalla de <see cref="Pages"/> con sus estados, por Reproduciendo y por el marco, en claro,
+/// en oscuro y en inglés, y por algunas en la ventana más chica y en una grande; guarda una captura de cada una. Termina con código distinto de 0 si algo falla o si se anota un error
+/// en el registro. Una pantalla nueva entra sola.
 /// </summary>
 internal static partial class Tour
 {
-    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(700), Most = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(600), Most = TimeSpan.FromSeconds(30);
+    private static readonly string[] Sizes = ["albumes", "canciones", "album", "reproduciendo", "buscador", "menu-todo"];
+
+    /// <summary>Lo que no es una pantalla: las vistas de Reproduciendo, los menús, los paneles y los avisos.</summary>
+    private static readonly PageState[] Rest =
+    [
+        new("reproduciendo", (h, _) => Over(h, NowViews.Summary), h => h.Places.ShowOver(null)), new("cola", (h, _) => Over(h, NowViews.Queue), h => h.Places.ShowOver(null)), new("ruta", (h, _) => Over(h, NowViews.Path), h => h.Places.ShowOver(null)),
+        new("nada-sonando", (h, _) => { h.Player.ClearSample(); return Over(h, NowViews.Nothing); }, h => { h.Places.ShowOver(null); h.Run(h.Player.StartSampleAsync); }),
+        new("panel-ruta", (h, _) => { h.Settings.NowTab.Value = "ruta"; return Task.CompletedTask; }, h => h.Settings.NowTab.Value = "cola"),
+        new("panel-cerrado", (h, _) => { h.Settings.NowPanel.Value = "closed"; return Task.CompletedTask; }, h => h.Settings.NowPanel.Value = ""),
+        new("menu-angosto", (h, _) => { h.Settings.SideMenu.Value = "slim"; return Task.CompletedTask; }, h => h.Settings.SideMenu.Value = ""),
+        new("menu-archivo", (h, _) => Menu(h, 0)), new("menu-reproduccion", (h, _) => Menu(h, 1)), new("menu-ver", (h, _) => Menu(h, 2)), new("menu-ayuda", (h, _) => Menu(h, 3)),
+        new("menu-todo", (h, _) => Menu(h, 0)),
+        new("sonido", async (h, _) => { h.Window.Frame.OpenSound(); await Task.Delay(300); }),
+        new("buscador", (h, _) => h.Window.Frame.Title.Search("los"), h => h.Window.Frame.Title.Search(null)),
+        new("atajos", (h, _) => { h.Do.Shortcuts.Do(); return Task.Delay(300); }), new("playlist-nueva", (h, _) => { h.Do.NewPlaylist.Do(); return Task.Delay(300); }),
+        new("aviso", (h, _) => { h.Snack.Say(Tx.liked_done, () => { }); return Task.CompletedTask; }), new("aviso-cierre", (h, _) => { h.Window.SayCrash(); return Task.CompletedTask; }, h => h.Snack.Hide()),
+    ];
+    private static Task Over(Hub h, string view) { h.Places.ShowOver(view); return Task.CompletedTask; }
+    private static Task Menu(Hub h, int at) { h.Window.Frame.Title.OpenMenu(at); return Task.CompletedTask; }
+
+    /// <summary>Abre una pantalla o un estado por su nombre (<c>--pantalla</c>).</summary>
+    public static async Task ShowAsync(Hub hub, string name)
+    {
+        var (entry, state) = Find(name);
+        if (entry != null)
+        {
+            hub.Places.Go(entry.Sample == null ? new(entry.Name) : await entry.Sample(hub));
+            await hub.Window.Frame.Page!.Ready;
+        }
+        if (state != null) await state.Show(hub, hub.Window.Frame.Page!);
+    }
+
+    private static (PageEntry?, PageState?) Find(string name)
+    {
+        foreach (var p in Pages.Registered) { if (p.Name == name) return (p, null); if (Array.Find(p.States, s => s.Name == name) is { } s) return (p, s); }
+        return (null, Array.Find(Rest, s => s.Name == name));
+    }
+
+    /// <summary>Cierra lo que haya quedado abierto.</summary>
+    private static async Task TidyAsync(Hub hub, PageState? state)
+    {
+        Menus.Open?.Hide();
+        foreach (var p in VisualTreeHelper.GetOpenPopupsForXamlRoot(hub.Root.XamlRoot)) if (p.Child is FlyoutPresenter or MenuFlyoutPresenter) p.IsOpen = false;
+        hub.Dialogs.Close();
+        state?.Undo?.Invoke(hub);
+        hub.Snack.Hide();
+        await Task.Delay(120);
+    }
 
     public static async Task RunAsync(MainWindow window, Services app, string folder)
     {
         Directory.CreateDirectory(folder);
-        var handle = window.Handle;   // solo se le puede pedir a la ventana desde su hilo
+        var (hub, handle) = (window.Hub, window.Handle);   // solo se le puede pedir a la ventana desde su hilo
         var (report, failed, clock) = (new List<string>(), 0, Stopwatch.StartNew());
-        void Note(string line) { report.Add($"{clock.Elapsed:mm\\:ss}  {line}"); }
+        void Note(string line) => report.Add($"{clock.Elapsed:mm\\:ss}  {line}");
 
         async Task Step(string name, Func<Task> work)
         {
@@ -36,28 +86,65 @@ internal static partial class Tour
             }
             catch (Exception e) { Note($"ERROR  {name}: {Log.Error(Area.Interface, "El recorrido falló en " + name, e)} {e.GetType().Name}: {e.Message}"); }
             failed++;
+            await File.WriteAllLinesAsync(Path.Combine(folder, "recorrido.txt"), report);
         }
 
+        async Task Shot(string pass, string name)
+        {
+            var state = Find(name).Item2;
+            await Step($"{pass}-{name}", async () =>
+            {
+                await ShowAsync(hub, name);
+                await Task.Delay(Settle);
+                var png = await Task.Run(() => Capture(handle));
+                await File.WriteAllBytesAsync(Path.Combine(folder, $"{pass}-{name}.png"), png);
+            });
+            await TidyAsync(hub, state);
+        }
+
+        Motion.Off = true;
         if (Log.Errors > 0) { Note($"ERROR  al abrir: {Log.Errors} errores en el registro"); failed++; }
         await Step("la base y las credenciales", () => CheckAsync(app));
-        foreach (var (pass, dark, language) in new[] { ("claro", false, "es"), ("oscuro", true, "es"), ("ingles", false, "en") })
+        await Step("lo que suena", hub.Player.StartSampleAsync);
+        await Step("volver al lugar exacto", () => ComeBackAsync(hub));
+        string[] all = [.. Pages.Registered.SelectMany(p => p.States.Select(s => s.Name).Prepend(p.Name)), .. Rest.Select(r => r.Name)];
+        foreach (var (pass, dark, language, size, which) in new[]
+        {
+            ("claro", false, "es", (1180, 780), all), ("oscuro", true, "es", (1180, 780), all), ("ingles", false, "en", (1180, 780), all), ("chica", false, "es", (820, 580), Sizes), ("grande", true, "es", (1600, 900), Sizes),
+        })
         {
             window.UseTheme(dark);
+            window.Resize(size.Item1, size.Item2);
             Tx.Use(language);                 // la ventana se vuelve a dibujar en el otro idioma, sin reiniciar
+            hub.Places.Go(new(Pages.First));
             await Task.Delay(Settle);
-            foreach (var name in window.Screens.Select(s => s.Name))
-                await Step($"{pass}-{name}", async () =>
-                {
-                    await window.Screens.First(s => s.Name == name).Show();
-                    await Task.Delay(Settle);
-                    var png = await Task.Run(() => Capture(handle));
-                    await File.WriteAllBytesAsync(Path.Combine(folder, $"{pass}-{name}.png"), png);
-                });
+            foreach (var name in which) if (name != "menu-todo" || size.Item1 < 1100) await Shot(pass, name);
         }
         Note(failed == 0 ? "Recorrido completo, sin errores" : $"{failed} pasos con errores");
         await File.WriteAllLinesAsync(Path.Combine(folder, "recorrido.txt"), report);
         Program.ExitCode = failed == 0 ? 0 : 1;
         window.Close();
+    }
+
+    /// <summary>Desplazarse, elegir, irse y volver: todo tiene que quedar igual.</summary>
+    private static async Task ComeBackAsync(Hub hub)
+    {
+        await ShowAsync(hub, "canciones");
+        var table = ((SongsPage)hub.Window.Frame.Page!).Table!;
+        table.Choose(60, 62);
+        table.Focus(61, FocusState.Keyboard);
+        await Task.Delay(Settle);
+        var before = hub.Window.Frame.Page!.ScrollOffset;
+        await ShowAsync(hub, "album");
+        await Task.Delay(Settle);
+        hub.Do.Back.Do();
+        await hub.Window.Frame.Page!.Ready;
+        await Task.Delay(Settle);
+        var (page, back) = (hub.Window.Frame.Page!, ((SongsPage)hub.Window.Frame.Page!).Table!);
+        if (before < 100 || Math.Abs(page.ScrollOffset - before) > 2) throw new InvalidOperationException($"No volvió a donde estaba: {before:0} y {page.ScrollOffset:0}");
+        if (back.Count != 2) throw new InvalidOperationException($"Se perdió lo elegido: {back.Count}");
+        if (back.FocusedRow != 61) throw new InvalidOperationException($"Se perdió el foco: {back.FocusedRow}");
+        back.Clear();
     }
 
     /// <summary>Lo que solo se puede probar en Windows: el cifrado de las claves y la base compilada a nativo.</summary>

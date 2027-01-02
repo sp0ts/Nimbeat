@@ -12,36 +12,64 @@ using Windows.UI.Text;
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// Los colores de una parte de la app. Los pinceles son siempre los mismos y solo cambian de color: con otro tema u otra
-/// portada, todo lo que los usa se actualiza solo.
+/// Los colores de una parte de la app, con los nombres de la maqueta (<c>base.css</c>). Los pinceles son siempre los mismos y solo cambian de
+/// color: con otro tema u otra portada, todo lo que los usa se actualiza solo. Lo lleno (<c>--pri</c>) es <see cref="Ink"/>, y su texto, <see cref="OnPrimary"/>.
 /// </summary>
 internal sealed class Scheme
 {
     public SolidColorBrush Ink { get; } = new();
     public SolidColorBrush Muted { get; } = new();
+    public SolidColorBrush OnPrimary { get; } = new();
     public SolidColorBrush Glass { get; } = new();
-    public SolidColorBrush GlassLine { get; } = new();
     public SolidColorBrush GlassHover { get; } = new();
+    public SolidColorBrush GlassLine { get; } = new();
+    public SolidColorBrush Line { get; } = new();
+    public SolidColorBrush Field { get; } = new();
+    public SolidColorBrush Chip { get; } = new();
+    public SolidColorBrush Press { get; } = new();
+    public SolidColorBrush Skeleton { get; } = new();
+    public SolidColorBrush Track { get; } = new();
+    /// <summary>El fondo de la ventana, y el de diálogos y paneles que tapan.</summary>
     public SolidColorBrush Base { get; } = new();
-    public SolidColorBrush Track { get; } = new(Color.FromArgb(77, 127, 127, 127));
+    public SolidColorBrush Sheet { get; } = new();
+    /// <summary>Las partes del marco y la línea que las separa.</summary>
+    public SolidColorBrush Surface { get; } = new();
+    public SolidColorBrush Edge { get; } = new();
+    /// <summary>Texto y fondo de bien, atención y mal; y los puntos de calidad, más vivos.</summary>
+    public SolidColorBrush Good { get; } = new();
+    public SolidColorBrush GoodBack { get; } = new();
+    public SolidColorBrush Warn { get; } = new();
+    public SolidColorBrush WarnBack { get; } = new();
+    public SolidColorBrush Bad { get; } = new();
+    public SolidColorBrush BadBack { get; } = new();
+    public SolidColorBrush DotGood { get; } = new();
+    public SolidColorBrush DotWarn { get; } = new();
+    public SolidColorBrush DotBad { get; } = new();
+
+    internal IEnumerable<SolidColorBrush> All => [Ink, Muted, OnPrimary, Glass, GlassHover, GlassLine, Line, Field, Chip, Press, Skeleton, Track, Base, Sheet, Surface, Edge,
+        Good, GoodBack, Warn, WarnBack, Bad, BadBack, DotGood, DotWarn, DotBad];
 }
 
 /// <summary>
-/// El sistema Ambient (docs/rediseno/02-sistema-de-diseno.md): <see cref="Player"/> son los colores de Reproduciendo
-/// (`.player` del prototipo), que salen de la portada, y <see cref="App"/> los del resto (`.app`).
+/// El sistema Ambient: <see cref="App"/> son los colores de la app, <see cref="Player"/> los de Reproduciendo, que salen de la portada, y
+/// <see cref="Bars"/> los de la barra de título, el reproductor y la barra de estado: los de la app o, con Reproduciendo abierto, los de la portada.
 /// </summary>
 internal static class Ambient
 {
-    public static readonly Scheme Player = new(), App = new();
-    public static readonly SolidColorBrush Good = new(), Warn = new(), WarnBack = new(), GoodBack = new();
+    public static readonly Scheme App = new(), Player = new(), Bars = new();
+    /// <summary>El encabezado fijo de las tablas (<c>--band</c>).</summary>
+    public static readonly SolidColorBrush Band = new();
+    public static readonly SolidColorBrush TitleSurface = new(), TitleEdge = new(), None = new(Colors.Transparent);
     public static bool Dark { get; private set; }
 
     /// <summary>Los tres colores del fondo de Reproduciendo y los tres del resto de la app.</summary>
     public static Color[] PlayerMesh { get; private set; } = [];
     public static Color[] AppMesh { get; private set; } = [];
+    /// <summary>Cambiaron los colores. Solo lo necesita lo que no usa los pinceles compartidos.</summary>
     public static event Action? Changed;
 
     private static CoverColors cover = CoverColors.Resting;
+    private static bool playing;
 
     public static void Use(bool dark, CoverColors? colors = null)
     {
@@ -49,25 +77,48 @@ internal static class Ambient
         cover = colors ?? cover;
         PlayerMesh = cover.Player(dark);
         AppMesh = cover.App(dark);
-        Set(Player, dark, ink: dark ? 0xFCEDEBu : 0x1B1418u, muted: dark ? 0xE2C6C1u : 0x4F454Au, PlayerMesh[2],
-            glass: dark ? 0.10 : 0.55, line: dark ? 0.14 : 0.80);
-        Set(App, dark, ink: dark ? 0xF5EEF2u : 0x1B1418u, muted: dark ? 0xC9B8C2u : 0x5E5459u, Rgb(dark ? 0x140E12u : 0xF7F4F3u),
-            glass: dark ? 0.07 : 0.66, line: dark ? 0.11 : 0.80);
-        Good.Color = Rgb(dark ? 0x7FDCA4u : 0x16683Au);
-        GoodBack.Color = dark ? Rgb(0x6FD39B, 0.14) : Rgb(0xE3F1E8);
-        Warn.Color = Rgb(dark ? 0xF2C08Au : 0x7A410Cu);
-        WarnBack.Color = dark ? Rgb(0xF0B86E, 0.14) : Rgb(0xF6E9DA);
+        static Color W(double a) => Rgb(0xFFFFFF, a);
+        static Color K(double a) => Rgb(0x1B1418, a);
+        if (dark)
+        {
+            Set(App, [Rgb(0xF5EEF2), Rgb(0xC9B8C2), Rgb(0x140E12), W(.07), W(.14), W(.11), W(.12), W(.5), W(.08), W(.12), W(.12), W(.22), Rgb(0x140E12), Rgb(0x211820), W(.035), W(.1),
+                Rgb(0x7FDCA4), Rgb(0x6FD39B, .14), Rgb(0xF2C08A), Rgb(0xF0B86E, .14), Rgb(0xFF9E92), Rgb(0xFF786E, .14), Rgb(0x6FD39B), Rgb(0xF0B86E), Rgb(0xFF9E92)]);
+            Set(Player, [Rgb(0xFCEDEB), Rgb(0xE2C6C1), PlayerMesh[2], Rgb(0, .2), Rgb(0, .32), W(.14), W(.16), W(.5), W(.08), W(.14), W(.12), W(.24), PlayerMesh[2], Rgb(0x211820), Rgb(0, .2), W(.1),
+                Rgb(0x96E8B6), Rgb(0x062616, .5), Rgb(0xF2C08A), Rgb(0x3A2206, .5), Rgb(0xFFB0A6), Rgb(0x400A08, .5), Rgb(0x6FD39B), Rgb(0xF0B86E), Rgb(0xFF9E92)]);
+        }
+        else
+        {
+            Set(App, [Rgb(0x1B1418), Rgb(0x5E5459), Colors.White, W(.66), W(.95), W(.8), K(.12), K(.5), K(.06), K(.1), K(.08), K(.2), Rgb(0xF7F4F3), Rgb(0xFBF8F8), W(.42), K(.13),
+                Rgb(0x16683A), Rgb(0xE3F1E8), Rgb(0x7A410C), Rgb(0xF6E9DA), Rgb(0x9A2C25), Rgb(0xF8E1DE), Rgb(0x1E8A4C), Rgb(0xC27A1E), Rgb(0xC2453B)]);
+            Set(Player, [Rgb(0x1B1418), Rgb(0x4F454A), PlayerMesh[2], W(.55), W(.8), W(.8), K(.14), K(.5), K(.06), K(.1), K(.08), Rgb(0x7F7F7F, .3), PlayerMesh[2], Rgb(0xFBF8F8), W(.3), K(.13),
+                Rgb(0x0F5A30), Rgb(0xE3F1E8), Rgb(0x6C380A), Rgb(0xF6E9DA), Rgb(0x8C241E), Rgb(0xF8E1DE), Rgb(0x1E8A4C), Rgb(0xC27A1E), Rgb(0xC2453B)]);
+        }
+        Band.Color = dark ? Rgb(0x20171D, .92) : Rgb(0xF7F0F1, .9);
+        PaintBars();
         Changed?.Invoke();
     }
 
-    private static void Set(Scheme s, bool dark, uint ink, uint muted, Color background, double glass, double line)
+    /// <summary>Con Reproduciendo abierto, las barras usan la tinta de la portada: es lo que asegura el contraste con cualquier portada.</summary>
+    public static void UsePlayerInBars(bool on)
     {
-        s.Ink.Color = Rgb(ink);
-        s.Muted.Color = Rgb(muted);
-        s.Base.Color = background;
-        s.Glass.Color = Rgb(0xFFFFFF, glass);
-        s.GlassHover.Color = Rgb(0xFFFFFF, Math.Min(1, glass + (dark ? 0.07 : 0.25)));
-        s.GlassLine.Color = Rgb(0xFFFFFF, line);
+        if (playing == on) return;
+        playing = on;
+        PaintBars();
+        Changed?.Invoke();
+    }
+
+    private static void PaintBars()
+    {
+        Set(Bars, [.. (playing ? Player : App).All.Select(b => b.Color)]);
+        TitleSurface.Color = playing ? Colors.Transparent : App.Surface.Color;
+        TitleEdge.Color = playing ? Colors.Transparent : App.Edge.Color;
+    }
+
+    // En el orden de Scheme.All.
+    private static void Set(Scheme s, Color[] colors)
+    {
+        var i = 0;
+        foreach (var b in s.All) b.Color = colors[i++];
     }
 
     public static Color Rgb(uint rgb, double alpha = 1) =>
@@ -97,8 +148,14 @@ internal static class Ambient
 /// <summary>Los colores que salen de una portada. Es el mismo cálculo de Android (CoverColor.kt).</summary>
 internal sealed record CoverColors(Color First, Color? Second)
 {
-    /// <summary>Sin portada: Nocturne, el color de reposo por defecto (D-156).</summary>
-    public static readonly CoverColors Resting = new(Ambient.Rgb(0xB9A3E8), null);
+    /// <summary>Sin portada: el color de reposo elegido (D-102, D-156).</summary>
+    public static CoverColors Resting { get; private set; } = At(Settings.Resting.Nocturne);
+    public static void Rest(Settings.Resting choice) => Resting = At(choice);
+    private static CoverColors At(Settings.Resting choice) => new(Ambient.Rgb(choice switch
+    {
+        Settings.Resting.Midnight => 0x8FB4F0, Settings.Resting.Forest => 0x8FD1A8, Settings.Resting.Amber => 0xF0B86E, Settings.Resting.Wine => 0xE8A0B8, Settings.Resting.Graphite => 0xD6D6DCu,
+        _ => 0xB9A3E8u,
+    }), null);
 
     public static async Task<CoverColors> FromAsync(IRandomAccessStream image)
     {

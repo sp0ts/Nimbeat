@@ -51,7 +51,7 @@ internal static class Reports
         lines.Add($"{Tx.output}: {s?.Output?.Device ?? player.Device?.Name ?? Tx.automatic}");
         if (s?.Output is { } o) lines.Add($"{Tx.mode}: WASAPI {o.Kind} · {o.Rate} Hz · {o.Format} · {o.BufferMs:0.#} ms");
         if (f != null) lines.Add($"{Tx.file}: {f.Label}");
-        if (SignalPath.Of(player.Current?.Path ?? "", f, s, player.SlowKilobytes) is { } path)
+        if (SignalPath.Of(player.Current?.Path ?? "", f, s) is { } path)
         {
             lines.AddRange(path.Steps.Select((step, i) => $"{i + 1}. {step.Name}: {step.Value}"));
             lines.Add($"{Tx.level}: {path.Title}");

@@ -5,6 +5,14 @@ public static partial class Tx
 {
     // abrir
     public static string open_folder => T("Abrir una carpeta", "Open a folder");
+    public static string nothing_to_play => T("No hay canciones que Nimbeat pueda reproducir ahí.", "There are no songs there that Nimbeat can play.");
+    public static string output_gone(object? a) => F("Se desconectó {0}.", "{0} was disconnected.", a);
+    public static string action_failed => T("No se pudo hacer", "That didn't work");
+    public static string page_failed => T("Esta pantalla no se pudo mostrar", "This screen couldn't be shown");
+    public static string start_note => T("Elige por dónde empezar.", "Pick where to start.");
+    public static string album_gone => T("Este álbum ya no está en tu biblioteca", "This album is no longer in your library");
+    public static string album_gone_body => T("Sus archivos se quitaron o cambiaron de álbum.", "Its files were removed or moved to another album.");
+    public static string playlist_gone => T("Esta playlist ya no existe", "This playlist no longer exists");
     public static string language_system => T("El de Windows", "Same as Windows");
 
     // diagnóstico y cierres

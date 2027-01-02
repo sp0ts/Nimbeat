@@ -17,6 +17,8 @@ public sealed class AppPaths(string root)
     public string Session => Path.Combine(Root, "sesion.txt");
     /// <summary>Portadas de los álbumes e imágenes de los artistas.</summary>
     public string Art => Path.Combine(Root, "portadas");
+    /// <summary>Las mismas, achicadas a los tamaños en que se ven. Se pueden borrar: se vuelven a hacer.</summary>
+    public string SmallArt => Path.Combine(Root, "miniaturas");
     public string Artists => Path.Combine(Root, "artistas");
     /// <summary>La caché de lo que se escucha de la nube.</summary>
     public string Stream => Path.Combine(Root, "cache");

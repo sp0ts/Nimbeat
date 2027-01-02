@@ -1,11 +1,10 @@
 using Microsoft.UI;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Windows.Storage.Pickers;
 using Nimbeat.Diagnostics;
 using Nimbeat.Engine;
 using Nimbeat.Player;
@@ -13,93 +12,85 @@ using Nimbeat.Settings;
 using Nimbeat.Shell;
 using Nimbeat.Texts;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
 using Windows.Storage;
 using Windows.System;
 
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// La ventana. Todavía con las pantallas de la prueba técnica y Diagnóstico; el marco definitivo, con menú lateral y navegación, lo arma el
-/// paso P2.
+/// La ventana: su tamaño y su lugar, el tema, los colores de la portada, los atajos y lo que se suelta en ella. Lo que se ve lo arma <see cref="FrameView"/>, que se vuelve a crear al cambiar el
+/// idioma; el historial y el reproductor siguen en <see cref="Ui.Hub"/>.
 /// </summary>
 internal sealed partial class MainWindow : Window
 {
+    private const int FirstWidth = 1180, FirstHeight = 780, LeastWidth = 820, LeastHeight = 580;
     private readonly Services app;
     private readonly Options options;
     private readonly Measures measures = new();
     private readonly FilePlayer player;
-    private readonly Grid root = new(), pages = new();
-    private readonly Notice notice = new();
+    private readonly Grid root = new();
+    private readonly DropZones drop;
     private readonly Windows.UI.ViewManagement.UISettings system = new();
-    private PlayingPage playing = null!;
-    private SoundPanel sound = null!;
-    private ListPage? list;
+    private readonly InputNonClientPointerSource caption;
     private bool? chosenDark;          // pedido con --tema o por el recorrido; si no, lo que digan los ajustes
-    private string shownCover = "";
+    private Song? colored;
+    private RectInt32[] regions = [];
 
     public MainWindow(Services app)
     {
         (this.app, options) = (app, app.Options);
         chosenDark = options.Dark;
+        CoverColors.Rest(app.Settings.Resting.Value);
+        Ambient.Use(IsDark(), CoverColors.Resting);
+        Covers.Open(app.Paths.SmallArt);
         player = new FilePlayer(DispatcherQueue, measures, app.Safe);
-        Ambient.Use(IsDark(), options.Sample ? Covers.SampleColors : null);
-        Screens =
-        [
-            ("reproduciendo", () => { notice.Hide(); return ShowPlaying(""); }), ("cola", () => ShowPlaying("cola")), ("ruta", () => ShowPlaying("ruta")),
-            ("sonido", async () => { await ShowPlaying(""); await ShowSoundAsync(true); }),
-            ("lista", async () => { await ShowSoundAsync(false); ShowList(true); await list!.LoadAsync(); await Task.Delay(1500); }),
-            ("diagnostico", async () => { await ShowSoundAsync(false); ShowDiagnostics(); }),
-            ("aviso-cierre", async () => { await ShowPlaying(""); SayCrash(); }),
-        ];
-
-        root.AllowDrop = true;
-        root.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
-        root.Drop += async (_, e) =>
-        {
-            var items = await e.DataView.GetStorageItemsAsync();
-            await player.OpenAsync(items.Select(i => i.Path).Where(p => p.Length > 0).ToList());
-        };
-        Shortcut(VirtualKey.Space, VirtualKeyModifiers.None, player.TogglePlay);
-        Shortcut(VirtualKey.Right, VirtualKeyModifiers.Control, () => _ = player.NextAsync());
-        Shortcut(VirtualKey.Left, VirtualKeyModifiers.Control, () => _ = player.PreviousAsync());
-        Shortcut(VirtualKey.O, VirtualKeyModifiers.Control, () => _ = PickAsync(folder: false));
-        Shortcut(VirtualKey.Escape, VirtualKeyModifiers.None, () => { _ = ShowSoundAsync(false); Show(playing); });
-        Content = root;
-        Build();
-
+        caption = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
         SetUpWindow();
+
+        Hub = new Hub(this, app, player);
+        drop = new DropZones(Hub);
+        Content = root;
+        foreach (var c in Hub.Do.WithKeys) root.KeyboardAccelerators.Add(c.Keys!.Accelerator(() => Press(c)));
+        Shortcut(VirtualKey.F10, () => Frame.Title.OpenMenus());
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) e.Handled = Frame.Escape(); };
+        root.PointerPressed += OnMouseButtons;
+        SetUpDrop();
+        Build();
         UseTheme();
+
         system.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => UseTheme());
+        system.TextScaleFactorChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { Metrics.Read(); Build(); });
         app.Settings.Theme.Changed += () => UseTheme();
+        app.Settings.Resting.Changed += () => { CoverColors.Rest(app.Settings.Resting.Value); Recolor(); };
+        app.Settings.CoverColor.Changed += Recolor;
         app.Settings.Language.Changed += () => Tx.Use(app.Settings.Language.Value);
         Tx.LanguageChanged += () => DispatcherQueue.TryEnqueue(Build);
-        player.Changed += () => { playing.Refresh(); list?.Refresh(); };
-        player.SongChanged += () => { playing.SongChanged(); list?.Refresh(); _ = LoadCoverAsync(); };
-        Closed += (_, _) => player.Dispose();
+        Hub.Player.SongChanged += Recolor;
+        Closed += (_, _) => { Remember(); player.Dispose(); };
         CompositionTarget.Rendered += FirstFrame;
     }
 
-    /// <summary>Las pantallas de la app y cómo llegar a cada una: las usan <c>--pantalla</c> y el recorrido automático (<see cref="Tour"/>).</summary>
-    public IReadOnlyList<(string Name, Func<Task> Show)> Screens { get; }
+    public Hub Hub { get; }
+    public FrameView Frame { get; private set; } = null!;
+    public FrameworkElement Root => root;
+    /// <summary>Lo que ocupan el reproductor y la barra de estado.</summary>
+    public double Foot => Frame.FootHeight;
     public nint Handle => Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
-    /// <summary>Crea las pantallas. Se repite al cambiar el idioma: los textos se leen al dibujar.</summary>
+    /// <summary>Crea el marco. Se repite al cambiar el idioma o el tamaño del texto: se leen al dibujar. La pantalla vuelve tal como estaba.</summary>
     private void Build()
     {
+        Frame?.Page?.Save();
+        Hub.Snack.Hide();
         root.Children.Clear();
-        pages.Children.Clear();
-        list = null;
-        playing = new PlayingPage(player, options.Sample, () => ShowList(true), () => _ = ShowSoundAsync(sound.Visibility == Visibility.Collapsed), Menu, () => _ = PickAsync(folder: false));
-        sound = new SoundPanel(player, () => _ = ShowSoundAsync(false), () => _ = MeasureAsync(), () => { _ = ShowSoundAsync(false); ShowDiagnostics(); }, app.Safe)
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(16, 48, 16, 16), Visibility = Visibility.Collapsed,
-        };
-        pages.Children.Add(playing);
-        root.Children.Add(pages);
-        root.Children.Add(sound);
-        root.Children.Add(notice);
-        (shownCover, _) = ("", LoadCoverAsync());
+        Frame = new FrameView(Hub);
+        root.Children.Add(Frame);
+        root.Children.Add(drop.Draw());
     }
+
+    // ------------------------------------------------------------- la ventana
 
     private void SetUpWindow()
     {
@@ -107,13 +98,63 @@ internal sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         AppWindow.TitleBar.ButtonBackgroundColor = AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "nimbeat.ico"));
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "nimbeat.ico"));
         var scale = GetDpiForWindow(Handle) / 96.0;
-        AppWindow.Resize(new((int)(1180 * scale), (int)(780 * scale)));
-        if (AppWindow.Presenter is OverlappedPresenter p) (p.PreferredMinimumWidth, p.PreferredMinimumHeight) = ((int)(820 * scale), (int)(580 * scale));
+        if (AppWindow.Presenter is OverlappedPresenter p) (p.PreferredMinimumWidth, p.PreferredMinimumHeight) = ((int)(LeastWidth * scale), (int)(LeastHeight * scale));
+        Place(scale);
+        AppWindow.Changed += (_, e) => { if (e.DidPositionChange || e.DidSizeChange || e.DidPresenterChange) Remember(); };
     }
 
-    // ------------------------------------------------------------- tema
+    // Donde quedó la última vez, si esa pantalla sigue ahí; si no, a su tamaño y al centro. Nunca más grande que la pantalla.
+    private void Place(double scale)
+    {
+        var was = app.Settings.WindowPlace.Value;
+        var fixedSize = options.Tour.Length > 0;
+        RectInt32 wanted = was.Count == 4 && !fixedSize ? new(was[0], was[1], was[2], was[3]) : new(0, 0, (int)(FirstWidth * scale), (int)(FirstHeight * scale));
+        var area = (was.Count == 4 && !fixedSize ? DisplayArea.GetFromRect(wanted, DisplayAreaFallback.Nearest) : DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary)).WorkArea;
+        var (w, h) = (Math.Min(wanted.Width, area.Width), Math.Min(wanted.Height, area.Height));
+        var (x, y) = was.Count == 4 && !fixedSize
+            ? (Math.Clamp(wanted.X, area.X, area.X + area.Width - w), Math.Clamp(wanted.Y, area.Y, area.Y + area.Height - h))
+            : (area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2);
+        AppWindow.MoveAndResize(new(x, y, w, h));
+        if (app.Settings.WindowMaximized.Value && !fixedSize && AppWindow.Presenter is OverlappedPresenter p) p.Maximize();
+    }
+
+    // Maximizada o minimizada, se recuerda el lugar que tenía antes.
+    private void Remember()
+    {
+        if (options.Tour.Length > 0 || AppWindow.Presenter is not OverlappedPresenter p || p.State == OverlappedPresenterState.Minimized) return;
+        app.Settings.WindowMaximized.Value = p.State == OverlappedPresenterState.Maximized;
+        if (p.State == OverlappedPresenterState.Restored) app.Settings.WindowPlace.Value = new([AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height]);
+    }
+
+    /// <summary>Cambia el tamaño, en píxeles de la maqueta: el recorrido automático.</summary>
+    public void Resize(int width, int height)
+    {
+        var scale = GetDpiForWindow(Handle) / 96.0;
+        AppWindow.Resize(new((int)(width * scale), (int)(height * scale)));
+    }
+
+    /// <summary>Qué partes de la barra de título reciben clics; con el resto se mueve la ventana.</summary>
+    public void SetRegions()
+    {
+        if (root.XamlRoot == null || Frame == null) return;
+        var scale = root.XamlRoot.RasterizationScale;
+        Frame.Title.Leave(AppWindow.TitleBar.RightInset / scale);
+        var now = Frame.Title.Clickable.Where(e => e.ActualWidth > 0 && e.XamlRoot != null).Select(e =>
+        {
+            var r = e.TransformToVisual(null).TransformBounds(new(0, 0, e.ActualWidth, e.ActualHeight));
+            return new RectInt32((int)(r.X * scale), (int)(r.Y * scale), (int)Math.Ceiling(r.Width * scale), (int)Math.Ceiling(r.Height * scale));
+        }).ToArray();
+        var bar = new RectInt32(0, 0, (int)(root.ActualWidth * scale), (int)(44 * scale));
+        RectInt32[] all = [bar, .. now];
+        if (all.SequenceEqual(regions)) return;
+        regions = all;
+        caption.SetRegionRects(NonClientRegionKind.Caption, [bar]);
+        caption.SetRegionRects(NonClientRegionKind.Passthrough, now);
+    }
+
+    // ------------------------------------------------------------- tema y colores
 
     private bool IsDark()
     {
@@ -130,110 +171,75 @@ internal sealed partial class MainWindow : Window
         var dark = IsDark();
         root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         AppWindow.TitleBar.ButtonForegroundColor = Ambient.Rgb(dark ? 0xF5EEF2u : 0x1B1418u);
-        AppWindow.TitleBar.ButtonHoverForegroundColor = AppWindow.TitleBar.ButtonForegroundColor;
-        AppWindow.TitleBar.ButtonHoverBackgroundColor = Ambient.Rgb(dark ? 0xFFFFFFu : 0x000000u, 0.10);
+        AppWindow.TitleBar.ButtonHoverForegroundColor = AppWindow.TitleBar.ButtonPressedForegroundColor = AppWindow.TitleBar.ButtonForegroundColor;
+        AppWindow.TitleBar.ButtonHoverBackgroundColor = AppWindow.TitleBar.ButtonPressedBackgroundColor = Ambient.Rgb(dark ? 0xFFFFFFu : 0x000000u, 0.10);
         if (dark != Ambient.Dark) Ambient.Use(dark);
     }
 
-    private async Task LoadCoverAsync()
+    /// <summary>La portada de lo que suena tiñe la app; sin portada, o con eso apagado, el color de reposo.</summary>
+    private void Recolor() => Hub.Run(async () =>
     {
-        var path = player.Current?.Path ?? "";
-        if (path == shownCover) return;
-        shownCover = path;
-        var file = path.Length == 0 ? null : await Task.Run(() => AudioEngine.Cover(path));
-        var cover = file == null ? null : await Covers.LoadAsync(file);
-        if (path != shownCover) return;   // mientras tanto cambió la canción
-        playing.SetCover(cover?.Image);
-        Ambient.Use(Ambient.Dark, cover?.Colors ?? CoverColors.Resting);
-    }
+        var song = colored = Hub.Player.Current;
+        CoverColors? found = null;
+        if (song != null && app.Settings.CoverColor.Value)
+            found = song.ArtPath is { } art ? await Covers.ColorsAsync(art, () => File.ReadAllBytes(art)) : await Covers.ColorsAsync(song.Path, () => AudioEngine.Cover(song.Path) ?? throw new FileNotFoundException("Sin portada"));
+        if (song == colored) Ambient.Use(Ambient.Dark, found ?? CoverColors.Resting);
+    });
 
-    // ------------------------------------------------------------- navegación y menú
-
-    private async Task ShowSoundAsync(bool show)
+    /// <summary>Pone la portada de una canción de la cola: la de su álbum o, si es un archivo suelto, la que trae adentro.</summary>
+    public void ShowCoverOf(Song song, CoverView view)
     {
-        if (show == (sound.Visibility == Visibility.Visible)) return;
-        sound.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show) await sound.LoadAsync();
-    }
-
-    private void Show(UIElement page)
-    {
-        if (pages.Children.Contains(page)) return;
-        pages.Children.Clear();
-        pages.Children.Add(page);
-    }
-
-    private async Task ShowPlaying(string panel)
-    {
-        await ShowSoundAsync(false);
-        Show(playing);
-        playing.Open(panel);
-    }
-
-    private void ShowList(bool show)
-    {
-        if (show && list == null) { list = new ListPage(player, () => ShowList(false)); _ = list.LoadAsync(); }
-        Show(show ? list! : playing);
-    }
-
-    private void ShowDiagnostics() => Show(new DiagnosticsPage(app, player, notice, () => Show(playing)));
-
-    private FlyoutBase Menu()
-    {
-        var m = new MenuFlyout();
-        MenuFlyoutItem Item(string text, Action click)
+        if (song.ArtPath != null || song.TrackId > 0 || app.Options.Sample) { view.Show(song.ArtPath); return; }
+        view.Show((string?)null);
+        Hub.Run(async () =>
         {
-            var item = new MenuFlyoutItem { Text = text, FontFamily = Ambient.Font(500) };
-            item.Click += (_, _) => click();
-            return item;
-        }
-        MenuFlyoutSubItem Choices(string title, params ReadOnlySpan<(string Text, bool On, Action Click)> all)
+            var file = await Task.Run(() => AudioEngine.Cover(song.Path));
+            var image = file == null ? null : await Covers.OfFileAsync(file);
+            if (Hub.Player.Current == song) view.Show(image);
+        });
+    }
+
+    // ------------------------------------------------------------- teclado, mouse y lo que se suelta
+
+    private void Shortcut(VirtualKey key, Action act) => root.KeyboardAccelerators.Add(new Shortcut(key).Accelerator(act));
+
+    // Con un diálogo abierto no hay atajos; y al escribir, las flechas y Ctrl + A son del texto.
+    private void Press(Command c)
+    {
+        if (Hub.Dialogs.Open || Menus.Open != null) return;
+        c.Do();
+    }
+
+    private void OnMouseButtons(object sender, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(null).Properties;
+        if (p.IsXButton1Pressed) { e.Handled = true; Hub.Do.Back.Do(); } else if (p.IsXButton2Pressed) { e.Handled = true; Hub.Do.Forward.Do(); }
+    }
+
+    private void SetUpDrop()
+    {
+        root.AllowDrop = true;
+        root.DragOver += (_, e) =>
         {
-            var sub = new MenuFlyoutSubItem { Text = title, FontFamily = Ambient.Font(500) };
-            foreach (var (text, on, click) in all)
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.IsCaptionVisible = false;
+            drop.Show(e.GetPosition(root));
+        };
+        root.DragLeave += (_, _) => drop.Hide();
+        root.Drop += (_, e) =>
+        {
+            var act = drop.Take();
+            Hub.Run(async () =>
             {
-                var item = new RadioMenuFlyoutItem { Text = text, IsChecked = on, GroupName = title, FontFamily = Ambient.Font(500) };
-                item.Click += (_, _) => click();
-                sub.Items.Add(item);
-            }
-            return sub;
-        }
-        var (theme, language) = (app.Settings.Theme, app.Settings.Language);
-        m.Items.Add(Item(Tx.st_open, () => _ = PickAsync(folder: false)));
-        m.Items.Add(Item(Tx.open_folder, () => _ = PickAsync(folder: true)));
-        m.Items.Add(new MenuFlyoutSeparator());
-        m.Items.Add(Choices(Tx.theme, (Tx.c_theme_system, theme.Value == ThemeMode.System, () => theme.Value = ThemeMode.System), (Tx.c_theme_light, theme.Value == ThemeMode.Light, () => theme.Value = ThemeMode.Light),
-            (Tx.c_theme_dark, theme.Value == ThemeMode.Dark, () => theme.Value = ThemeMode.Dark)));
-        m.Items.Add(Choices(Tx.language, (Tx.language_system, language.Value == "system", () => language.Value = "system"), ("Español", language.Value == "es", () => language.Value = "es"),
-            ("English", language.Value == "en", () => language.Value = "en")));
-        m.Items.Add(new MenuFlyoutSeparator());
-        m.Items.Add(Item(Tx.diagnostics, ShowDiagnostics));
-        return m;
+                var items = await e.DataView.GetStorageItemsAsync();
+                var paths = items.Select(i => i.Path).Where(p => p.Length > 0).ToList();
+                if (paths.Count > 0) act?.Invoke(paths);
+            });
+        };
     }
 
-    private async Task PickAsync(bool folder)
-    {
-        if (folder)
-        {
-            var one = await new FolderPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.MusicLibrary }.PickSingleFolderAsync();
-            if (one != null) await player.OpenAsync([one.Path]);
-            return;
-        }
-        var picker = new FileOpenPicker(AppWindow.Id) { SuggestedStartLocation = PickerLocationId.MusicLibrary };
-        foreach (var e in FilePlayer.FileTypes) picker.FileTypeFilter.Add(e);
-        var files = await picker.PickMultipleFilesAsync();
-        if (files.Count > 0) await player.OpenAsync(files.Select(f => f.Path).ToList());
-    }
-
-    private void Shortcut(VirtualKey key, VirtualKeyModifiers with, Action action)
-    {
-        var k = new KeyboardAccelerator { Key = key, Modifiers = with };
-        k.Invoked += (_, e) => { e.Handled = true; action(); };
-        root.KeyboardAccelerators.Add(k);
-        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-    }
-
-    // ------------------------------------------------------------- mediciones
+    // ------------------------------------------------------------- al abrir, y las mediciones
 
     private async void FirstFrame(object? sender, RenderedEventArgs e)
     {
@@ -246,14 +252,15 @@ internal sealed partial class MainWindow : Window
 
     private async Task StartAsync()
     {
-        if (options.Tour.Length > 0) { await player.SetOutputAsync(null, Engine.OutputMode.Silent, dsdToPcm: false); await Tour.RunAsync(this, app, options.Tour); return; }
+        if (options.Tour.Length > 0) { await player.SetOutputAsync(null, OutputMode.Silent, dsdToPcm: false); await Tour.RunAsync(this, app, options.Tour); return; }
         _ = CheckLibraryAsync();
         if (app.LastCrash != null) SayCrash();
-        else if (app.Safe) notice.Show(Tx.safe_title, Tx.safe_body, stays: true);
-        var mode = options.Output switch { "compartido" => Engine.OutputMode.Shared, "silencio" => Engine.OutputMode.Silent, _ => Engine.OutputMode.Exclusive };
+        else if (app.Safe) Hub.Snack.Show(Tx.safe_title, Tx.safe_body, stays: true);
+        var mode = options.Output switch { "compartido" => OutputMode.Shared, "silencio" => OutputMode.Silent, _ => OutputMode.Exclusive };
         await player.SetOutputAsync(null, mode, dsdToPcm: false);
-        if (options.Songs.Count > 0) await player.OpenAsync(options.Songs);
-        foreach (var (name, show) in Screens) if (name == options.Screen) await show();
+        if (options.Sample) await Hub.Player.StartSampleAsync();
+        if (options.Songs.Count > 0) await Hub.Player.OpenAsync(options.Songs);
+        if (options.Screen.Length > 0) await Tour.ShowAsync(Hub, options.Screen);
         if (options.Scroll) await MeasureAsync();
         if (options.Measures.Length == 0) return;
         await Task.Delay(TimeSpan.FromSeconds(options.Seconds));
@@ -261,22 +268,43 @@ internal sealed partial class MainWindow : Window
         Close();
     }
 
-    private void SayCrash() => notice.Show(Tx.crash_title, Tx.crash_body, (Tx.crash_see, ShowDiagnostics), stays: true);
+    public void SayCrash() => Hub.Snack.Show(Tx.crash_title, Tx.crash_body, (Tx.crash_see, () => Hub.Go("diagnostico")), stays: true);
 
     private async Task CheckLibraryAsync()
     {
-        try { if ((await app.Library).WasDamaged) notice.Show(Tx.data_reset, stays: true); }
-        catch (Exception e) { notice.Show(Tx.library_failed, Tx.error_code(Log.Error(Area.Interface, "La app sigue sin biblioteca", e)), (Tx.crash_see, ShowDiagnostics), stays: true); }
+        try { if ((await app.Library).WasDamaged) Hub.Snack.Show(Tx.data_reset, stays: true); }
+        catch (Exception e) { Hub.Snack.Show(Tx.library_failed, Tx.error_code(Log.Error(Area.Interface, "La app sigue sin biblioteca", e)), (Tx.crash_see, () => Hub.Go("diagnostico")), stays: true); }
     }
 
+    /// <summary>
+    /// Recorre 10.000 canciones en 6 s, a velocidad creciente, y mide el tiempo entre cuadros en el hilo de la interfaz. El desplazamiento con la rueda lo mueve otro hilo de
+    /// Windows, así que es más exigente.
+    /// </summary>
     private async Task MeasureAsync()
     {
-        await ShowSoundAsync(false);
-        ShowList(true);
-        measures.Scrolling = await list!.MeasureAsync();
+        Hub.Go("canciones");
+        var scroller = await ((SongsPage)Frame.Page!).ShowManyAsync(10_000);
+        await Task.Delay(800);
+        var (frames, done, clock) = (new List<double>(), new TaskCompletionSource(), System.Diagnostics.Stopwatch.StartNew());
+        double last = 0, offset = 0;
+        void Step(object? sender, object e)
+        {
+            var now = clock.Elapsed.TotalMilliseconds;
+            var delta = now - last;
+            last = now;
+            if (now > 300) frames.Add(delta);   // el primer tramo es el arranque
+            offset += delta * (1 + now / 1500);  // de 1.000 a 5.000 px por segundo
+            scroller.ChangeView(null, offset, null, disableAnimation: true);
+            if (now > 6000) done.TrySetResult();
+        }
+        CompositionTarget.Rendering += Step;
+        await done.Task;
+        CompositionTarget.Rendering -= Step;
+        frames.Sort();
+        var typical = frames[frames.Count / 2];
+        measures.Scrolling = $"{1000 / typical:0} cuadros por segundo, {frames.Count(f => f > typical * 1.5)} de {frames.Count} tarde, 95 % en {frames[frames.Count * 95 / 100]:0.0} ms, peor {frames[^1]:0.0} ms";
         measures.Add("Desplazamiento: " + measures.Scrolling);
         measures.Add($"Memoria tras recorrer la lista: {Measures.Memory() / 1048576.0:0} MB");
-        if (options.Measures.Length == 0) { ShowList(false); await ShowSoundAsync(true); }
     }
 
     [System.Runtime.InteropServices.LibraryImport("user32")]

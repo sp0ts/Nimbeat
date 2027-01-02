@@ -29,7 +29,7 @@ public static class TableColumns
     /// <summary>Lo que cabe: las columnas a la vista, las que no cupieron, y el ancho de todas las partes (primera, título, columnas y final).</summary>
     public sealed record Fit(IReadOnlyList<TableColumn> Shown, IReadOnlyList<string> Hidden, double[] Widths);
 
-    /// <param name="space">El ancho de la fila, con sus márgenes.</param>
+    /// <param name="space">El ancho de la fila, con sus márgenes, que se salen de la página 8 px por lado.</param>
     /// <param name="widths">Los ajustados a mano: quedan fijos.</param>
     /// <param name="picked">Las que se acaban de marcar, de la más vieja a la más nueva.</param>
     public static Fit Arrange(TableColumn[] all, IEnumerable<string> wanted, double space, double first, double last, double title = 150,
@@ -40,7 +40,7 @@ public static class TableColumns
         double WidthOf(TableColumn c) => widths?.Invoke(c.Key) ?? c.Width;
         int Rank(TableColumn c) { var at = picked == null ? -1 : Enumerable.Range(0, picked.Count).FirstOrDefault(i => picked[i] == c.Key, -1); return at < 0 ? c.Keep : 100 + at; }
         double Needs() => first + title + last + shown.Sum(c => WidthOf(c) + Gap) + 2 * Side + Gap;
-        while (shown.Count > 0 && Needs() > space) shown.Remove(shown.MinBy(Rank)!);
+        while (shown.Count > 0 && Needs() > space - 2 * Side) shown.Remove(shown.MinBy(Rank)!);
         return new(shown, [.. asked.Except(shown).Select(c => c.Key)], Spread(shown, space, first, last, widths));
     }
 

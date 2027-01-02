@@ -11,34 +11,37 @@ public sealed record PathStep(string Name, string Value, string Detail, bool Cha
 /// La ruta de señal (D-70, D-73, D-158) con lo que informa el motor. WASAPI no confirma la frecuencia real del DAC como el
 /// USB directo de Android, así que en exclusivo se dice «solicitado» y no «verificado».
 /// </summary>
-public sealed record SignalPath(PathLevel Level, string Title, string Summary, IReadOnlyList<PathStep> Steps)
+public sealed record SignalPath(PathLevel Level, string Title, string Summary, string Note, IReadOnlyList<PathStep> Steps)
 {
     /// <param name="file">La ruta de la canción.</param>
-    /// <param name="slowKilobytes">La red simulada, en KB por segundo; 0 si no se simula.</param>
-    public static SignalPath? Of(string file, SongFormat? format, EngineStats? stats, int slowKilobytes = 0)
+    public static SignalPath? Of(string file, SongFormat? format, EngineStats? stats)
     {
         if (format is not { } f || stats is not { Output: { } o } s) return null;
-        var exclusive = o.Kind == "exclusive";
-        var silent = o.Kind == "silent";
+        var (exclusive, silent) = (o.Kind == "exclusive", o.Kind == "silent");
         // Con pérdida, el decodificador entrega 32 bits: no hay unos «bits originales» que cuidar.
         var cut = exclusive && !f.IsDsd && f.Lossless && f.Bits > o.Bits;
-        var converted = s.Resampled || s.DsdToPcm;
+        var (from, to) = (Fmt.Decimal(f.Rate / 1000.0), Fmt.Decimal(o.Rate / 1000.0));
+        var volume = Math.Round(s.Volume * 100);
         var steps = new List<PathStep>
         {
-            new("Fuente", slowKilobytes > 0 ? $"Red simulada · {slowKilobytes} KB/s" : "Archivo de este PC", Path.GetDirectoryName(file) ?? "", false),
-            new("Archivo", f.Label, f.Lossless ? "El archivo tal como se guardó" : "Formato con pérdida", false),
-            new("Decodificación", f.IsDsd ? (s.Dop ? "Enviado como DoP" : "Lector propio de DSD") : f.Lossless ? "FFmpeg · bit a bit" : "FFmpeg", "Al decodificar no se pierde nada", false),
-            new("Procesamiento", converted ? s.Conversion : "Nada aplicado", converted ? "La salida no admite el formato original" : "Sin ecualizador ni conversión", converted),
+            new(Tx.step_source, Tx.path_src_file, Path.GetDirectoryName(file) ?? "", false),
+            new(Tx.step_file, f.Label, f.IsDsd ? Tx.path_file_dsd : f.Lossless ? Tx.path_file_note : Tx.path_file_lossy, false),
+            s.Dop ? new(Tx.step_decode, Tx.path_dec_dop, Tx.path_dec_dop_note, false)
+                : s.DsdToPcm ? new(Tx.step_decode, Tx.path_dec_pcm(to), exclusive ? Tx.path_dec_pcm_note : Tx.path_dec_pcm_mix, true)
+                : new(Tx.step_decode, f.Lossless ? Tx.path_dec_exact : Tx.path_dec_lossy, f.Lossless ? Tx.path_dec_note : Tx.path_dec_lossy_note, false),
+            s.Resampled ? new(Tx.step_process, Tx.proc_rate(from, to), exclusive ? Tx.path_proc_rate_excl(from) : Tx.path_proc_rate, true) : new(Tx.step_process, Tx.path_nothing, Tx.path_proc_off, false),
             // El DoP no se puede escalar: el motor lo entrega intacto y el volumen queda en el DAC.
-            s.Dop ? new("Volumen", "En el DAC", "El volumen digital no afecta al DSD", false)
-                : new("Volumen", s.Volume >= 1 ? "Digital al 100 %" : $"Digital al {s.Volume * 100:0} %", s.Volume >= 1 ? "La señal queda intacta" : "Calculado en 64 bits con dither", s.Volume < 1),
-            new("Salida", silent ? "Sin sonido (prueba)" : $"{o.Device} · {Fmt.KHz(o.Rate)} · {o.Format}",
-                exclusive ? "WASAPI exclusivo: sin el mezclador de Windows" : silent ? "No hay un dispositivo de audio" : "WASAPI compartido: pasa por el mezclador de Windows", !exclusive || cut),
+            s.Dop ? new(Tx.step_volume, Tx.path_vol_dop, Tx.path_vol_dop_note, false)
+                : new(Tx.step_volume, Tx.path_vol_digital(volume), s.Volume >= 1 ? Tx.path_vol_intact : Tx.path_vol_dither, s.Volume < 1),
+            silent ? new(Tx.step_output, Tx.off, "", true)
+                : new(Tx.step_output, o.Device + " · " + (!exclusive ? Tx.path_out_mixer(to) : s.Dop ? Tx.path_out_dop(to) : Tx.path_out_pcm(Fmt.KHz(o.Rate), o.Bits)), exclusive ? Tx.path_out_excl_note : Tx.path_out_mixer_note, !exclusive || cut),
         };
-        var first = steps.FindIndex(x => x.Changed);
-        if (first < 0)
-            return new(PathLevel.Good, s.Dop ? "DSD por DoP" : "Bit-perfect solicitado", "6 pasos · nada cambió", steps);
-        var others = steps.Count(x => x.Changed) - 1;
-        return new(PathLevel.Processed, "Sin pérdida, procesado", $"{steps[first].Name}{(others > 0 ? $" · +{others} más" : "")}", steps);
+        var count = steps.Count(x => x.Changed);
+        if (count == 0) return new(PathLevel.Good, Tx.level_requested, Tx.path_unchanged, f.Lossless ? Tx.path_banner_ok : Tx.path_banner_ok_lossy, steps);
+        var title = !exclusive && !silent ? Tx.level_mixed : s.DsdToPcm ? Tx.level_dsd_pcm : f.Lossless || f.IsDsd ? Tx.level_processed : Tx.level_lossy_processed;
+        var which = steps.Select((x, i) => x.Changed ? i + 1 : 0).Where(i => i > 0).ToList();
+        var note = !exclusive && !silent ? !s.Resampled ? Tx.path_banner_mixed : f.Rate > o.Rate ? Tx.path_banner_mixed_rate(from, to) : Tx.path_banner_mixed_up(from, to)
+            : which.Count == 1 ? Tx.path_banner_one(which[0]) : Tx.path_banner_many(string.Join(", ", which.SkipLast(1)), which[^1]);
+        return new(PathLevel.Processed, title, Tx.path_changed_n(count), note, steps);
     }
 }
