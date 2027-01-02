@@ -65,7 +65,7 @@ Primero, una vez: `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windo
 
 ## Maqueta
 
-La maqueta navegable de la fase W1: todas las pantallas de escritorio con su aspecto final, en HTML, CSS y JavaScript sin compilar. Se abre [`index.html`](../windows/maqueta/index.html) en el navegador. Cuando el usuario la apruebe, manda sobre el aspecto de la app.
+La maqueta navegable de la fase W1: todas las pantallas de escritorio con su aspecto final, en HTML, CSS y JavaScript sin compilar. Se abre [`index.html`](../windows/maqueta/index.html) en el navegador. Está aprobada (D-351) y manda sobre el aspecto de la app. La Biblioteca se divide en Mi música y Streaming (D-352, D-353).
 
 Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `#` de la dirección; la lista completa es `SCREENS`, en `maqueta.js`.
 
@@ -127,6 +127,7 @@ Ruta base: `docs/windows/maqueta/codigo/`. Cada pantalla tiene un nombre en el `
 Los estilos están en `docs/windows/maqueta/estilos/`: `base.css` (colores, letra y piezas), `marco.css` (la ventana, menús y diálogos), `tablas.css`, `pantallas.css`, `reproduciendo.css` y `maqueta.css` (la barra de afuera).
 
 - Equivalencias con WinUI: [`WINUI.md`](../windows/maqueta/WINUI.md). Funciones I-01 a I-85: [`INVENTARIO.md`](../windows/maqueta/INVENTARIO.md).
+- Capturas en `docs/windows/maqueta/referencia/`. En las de diálogos, detrás del velo todavía se ve el menú lateral anterior a D-352: manda el de las demás.
 - Una pantalla nueva se agrega en `PAGES`, `DIALOG`, `FLY` o `PLAYER`, en `SCREENS`, y sus textos en `TX`, con su nombre `p_…`.
 - **Cómo comprobarlo:** `node docs/windows/maqueta/pruebas/probar.js`. Con `--capturas carpeta` guarda además las capturas de referencia; con `--solo=ruta,cola`, `--prueba=W1-30`, `--rapido` o `--parte=1/3` revisa menos.
 
