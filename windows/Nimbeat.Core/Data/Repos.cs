@@ -93,6 +93,9 @@ public sealed class InstanceRepo(SqlSession db)
     /// <summary>La copia está ahora en otro lugar de su fuente. Sin revisión: falta volver a leerla.</summary>
     public void Move(long id, string location, string uri, string path, string folder) =>
         db.Execute("UPDATE instances SET location = @location, uri = @uri, path = @path, folder = @folder, rev = '' WHERE id = @id", ("location", location), ("uri", uri), ("path", path), ("folder", folder), ("id", id));
+    /// <summary>La carpeta de la fuente cambió: la ruta completa de cada archivo también.</summary>
+    public void SetUris(long sourceId, string root) => db.Execute("UPDATE instances SET uri = @root || REPLACE(path, '/', @slash) WHERE sourceId = @src",
+        ("root", root), ("slash", Path.DirectorySeparatorChar.ToString()), ("src", sourceId));
     /// <summary>Todo lo de una fuente pasa a otra que la contiene, bajo la carpeta <paramref name="prefix"/> («Rock/»), con su historial.</summary>
     public void Absorb(long from, long to, string prefix)
     {

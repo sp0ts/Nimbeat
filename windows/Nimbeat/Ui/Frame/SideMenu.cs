@@ -24,6 +24,7 @@ internal sealed partial class SideMenu : UserControl
     private readonly ScrollViewer scroll;
     private readonly List<(Btn Button, Func<bool> Here, Func<bool> Lit)> marks = [];
     private readonly Dictionary<Btn, (long Id, bool ReadOnly)> drops = [];
+    private readonly List<Action> counts = [];
     private Btn? target;
     private bool slim;
 
@@ -36,8 +37,8 @@ internal sealed partial class SideMenu : UserControl
         var all = new Grid { RowDefinitions = { new(), Controls.AutoRow() }, Children = { scroll, footLine.At(row: 1) } };
         Content = new Border { Child = all, Background = S.Surface, BorderBrush = S.Edge, BorderThickness = new(0, 0, 1, 0) };
         Rove.Attach(list, Orientation.Vertical);
-        Loaded += (_, _) => { hub.Places.Changed += OnPlace; hub.Library.PlaylistsChanged += Draw; hub.Library.SourcesChanged += Draw; Ambient.Changed += Draw; Filter.Changed += Mark; Draw(); };
-        Unloaded += (_, _) => { hub.Places.Changed -= OnPlace; hub.Library.PlaylistsChanged -= Draw; hub.Library.SourcesChanged -= Draw; Ambient.Changed -= Draw; Filter.Changed -= Mark; };
+        Loaded += (_, _) => { hub.Places.Changed += OnPlace; hub.Library.PlaylistsChanged += Draw; hub.Library.SourcesChanged += Draw; hub.Library.SourcesMoved += Count; Ambient.Changed += Draw; Filter.Changed += Mark; Draw(); };
+        Unloaded += (_, _) => { hub.Places.Changed -= OnPlace; hub.Library.PlaylistsChanged -= Draw; hub.Library.SourcesChanged -= Draw; hub.Library.SourcesMoved -= Count; Ambient.Changed -= Draw; Filter.Changed -= Mark; };
     }
 
     public bool Slim { get => slim; set { if (slim == value && list.Children.Count > 0) return; slim = value; Draw(); } }
@@ -53,6 +54,7 @@ internal sealed partial class SideMenu : UserControl
         foot.Children.Clear();
         marks.Clear();
         drops.Clear();
+        counts.Clear();
         list.Padding = slim ? new(5, 6, 5, 4) : new(6, 5, 6, 4);
 
         Group("", null, [Go("inicio", Icons.Home, Tx.tab_home), Go("historial", Icons.Clock, Tx.ui_history), Go("descargas", Icons.Download, Tx.st_downloads)]);
@@ -122,14 +124,26 @@ internal sealed partial class SideMenu : UserControl
         var gone = s.LastError != null;
         var dot = new Ellipse { Width = 9, Height = 9, Margin = new(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
         if (gone) (dot.Stroke, dot.StrokeThickness, dot.StrokeDashArray) = (S.Ink, 1.5, [1.5, 1.5]); else dot.Fill = new SolidColorBrush(LibraryData.ColorOf(s));
-        var (name, state) = (LibraryData.NameOf(s), gone ? Tx.offline_short : Fmt.Number(s.Files));
-        var end = Controls.Text(state, 12, 500, gone ? S.Warn : S.Muted);
-        end.VerticalAlignment = VerticalAlignment.Center;
+        var name = LibraryData.NameOf(s);
+        var (words, moving) = (Controls.Text("", 12, 500, S.Muted), SourceLook.Dot(S, "scan", 7));
+        var end = Controls.Row(6, moving, words);
         var b = Item(dot, name, () => Filter.Choose(hub, s), () => false, end, () => Filter.Source == s.Id && Filter.Applies(hub.Places.Here.Page));
-        AutomationProperties.SetName(b, $"{name}: {state}");
-        if (slim) Controls.Tip(b, $"{name}: {state}");
+        void Now()
+        {
+            var st = SourceLook.Of(hub, hub.Library.Source(s.Id) ?? s);
+            (words.Text, words.Foreground) = (st.Short, st.Level switch { "warn" => S.Warn, "bad" => S.Bad, _ => S.Muted });
+            moving.Visibility = st.Level == "scan" ? Visibility.Visible : Visibility.Collapsed;
+            var told = st.Level == "ok" ? $"{name}: {st.Text}, {Tx.songs_n((hub.Library.Source(s.Id) ?? s).Files)}" : $"{name}: {st.Text}";
+            AutomationProperties.SetName(b, told);
+            Controls.Tip(b, told);
+        }
+        counts.Add(Now);
+        Now();
+        b.ContextRequested += (_, e) => { e.Handled = true; Menus.ShowAt(b, e.TryGetPosition(b, out var p) ? p : null, SourceLook.Menu(hub, hub.Library.Source(s.Id) ?? s)); };
         return b;
     }
+    /// <summary>Solo los números y el avance de las fuentes.</summary>
+    private void Count() { foreach (var c in counts) c(); }
 
     private Btn Item(FrameworkElement lead, string text, Action go, Func<bool> here, FrameworkElement? end = null, Func<bool>? lit = null)
     {

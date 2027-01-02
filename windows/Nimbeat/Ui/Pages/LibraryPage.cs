@@ -21,7 +21,7 @@ internal abstract partial class LibraryPage : Page
     private readonly Grid all = new() { RowDefinitions = { Controls.AutoRow(), Controls.AutoRow(), new() } };
     private readonly string key;
     private Btn? filters, order;
-    private bool drawing, again;
+    private bool drawing, again, waiting;
 
     /// <param name="key">Su nombre en los ajustes de orden y vista: «albumes», «canciones».</param>
     protected LibraryPage(Hub hub, Place place, string key, string title) : base(hub, place)
@@ -32,8 +32,8 @@ internal abstract partial class LibraryPage : Page
         head.Margin = new(0, 0, 0, 10);
         all.Children.Add(new StackPanel { Padding = new(20, 14, 20, 0), Children = { head, command } });
         Content = all;
-        Loaded += (_, _) => { hub.Library.Changed += Again; hub.Library.SourcesChanged += Again; Filter.Changed += Again; hub.Settings.Sorting.Changed += Again; hub.Settings.Views.Changed += Again; hub.PickedChanged += DrawBar; };
-        Unloaded += (_, _) => { hub.Library.Changed -= Again; hub.Library.SourcesChanged -= Again; Filter.Changed -= Again; hub.Settings.Sorting.Changed -= Again; hub.Settings.Views.Changed -= Again; hub.PickedChanged -= DrawBar; };
+        Loaded += (_, _) => { hub.Library.Changed += Again; hub.Library.SourcesChanged += Again; hub.Library.SourcesMoved += Read; Filter.Changed += Again; hub.Settings.Sorting.Changed += Again; hub.Settings.Views.Changed += Again; hub.PickedChanged += DrawBar; };
+        Unloaded += (_, _) => { hub.Library.Changed -= Again; hub.Library.SourcesChanged -= Again; hub.Library.SourcesMoved -= Read; Filter.Changed -= Again; hub.Settings.Sorting.Changed -= Again; hub.Settings.Views.Changed -= Again; hub.PickedChanged -= DrawBar; };
     }
 
     /// <summary>Lee, ordena y dibuja. Llama a <see cref="Put"/> con lo que se ve.</summary>
@@ -58,6 +58,8 @@ internal abstract partial class LibraryPage : Page
     }
 
     private void Again() => Hub.Run(RefreshAsync);
+    // Se estaba leyendo una fuente y no había nada que mostrar: al terminar, puede que siga sin haber.
+    private void Read() { if (waiting && !Hub.App.Sources.Busy) { waiting = false; Again(); } }
 
     // De a una: si algo cambia mientras se lee, se lee otra vez al terminar.
     private async Task RefreshAsync()
@@ -110,9 +112,10 @@ internal abstract partial class LibraryPage : Page
     {
         if (Filter.Now.Count == 0)
         {
-            var add = Hub.Do.AddSource is { } a ? Controls.Solid(S, Icons.Plus, Tx.add_source, a.Do) : Controls.Solid(S, Icons.Folder, Tx.open_folder, Hub.Do.OpenFolder.Do);
-            var any = Hub.Library.Sources.Count > 0;
-            return Centered(Controls.Empty(S, any ? Tx.own_empty : Tx.home_empty_title, any ? Tx.own_empty_body : Tx.home_empty_body, Cloud.Draw(S, [], 210), add));
+            // Recién agregada y todavía sin nada: se está leyendo, no está vacía.
+            if (Hub.Library.OwnSources.FirstOrDefault(s => Hub.App.Sources.StateOf(s.Id)?.Running == true) is { } reading && (waiting = true)) return Centered(Controls.Empty(S, Tx.updating_x(LibraryData.NameOf(reading)), Tx.src_added_x(LibraryData.NameOf(reading)), Cloud.Draw(S, [], 210)));
+            if (Hub.Library.Sources.Count == 0) return Centered(SourcesPage.Empty(Hub));
+            return Centered(Controls.Empty(S, Tx.own_empty, Tx.own_empty_body, Cloud.Draw(S, [], 210), Controls.Solid(S, Icons.Plus, Tx.add_source, Hub.Do.AddSource.Do)));
         }
         var where = Filter.Source > 0 && Hub.Library.Source(Filter.Source) is { } s ? LibraryData.NameOf(s) : SideMenu.HasStreaming(Hub) ? Tx.lib_mine : Tx.your_library_lc;
         var what = Filter.Now.Offline && Filter.Now.Quality == "all" ? Tx.nothing_offline(where) : Tx.nothing_quality(NameOf(Filter.Now.Quality), where);
@@ -137,7 +140,7 @@ internal abstract partial class LibraryPage : Page
         [
             new(Tx.ui_all_sources, null, () => Filter.Set(Filter.Now with { Source = SourceKind.OwnSources })) { On = source == null },
             .. sources.Select(s => new MenuEntry(LibraryData.NameOf(s), null, () => Filter.Set(Filter.Now with { Source = s.Id }))
-                { Art = Dot(s), Sub = s.LastError != null ? Tx.offline_short : Tx.songs_n(s.Files), On = s.Id == now.Source }),
+                { Art = Dot(s), Sub = s.LastError != null ? SourceLook.Of(Hub, s).Text : Tx.songs_n(s.Files), On = s.Id == now.Source }),
         ]), source == null ? null : Dot(source)));
         left.Children.Add(filters = Filters(now));
         if (now.Quality != "all") left.Children.Add(On(NameOf(now.Quality), () => Filter.Set(Filter.Now with { Quality = "all" })));

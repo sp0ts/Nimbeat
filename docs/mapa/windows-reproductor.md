@@ -31,7 +31,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | Guardar la cola y retomarla al abrir (D-127) | `Player/PlayerStore.cs` | `SaveAsync`, `RestoreAsync` | 66-72, 75-100 |
 | Historial: cuándo cuenta una canción | `Player/MusicPlayer.cs` | `CountListening` | 671-680 |
 | → guardarlo | `Player/PlayerStore.cs` | `HeardAsync` | 43-47 |
-| Archivos sueltos: los que se abren o se sueltan | `Player/LooseFiles.cs` | `LooseFiles` | 7-35 |
+| Archivos sueltos: los que se abren o se sueltan | `Player/LooseFiles.cs` | `LooseFiles` | 8-30 |
 
 ## Del archivo a la salida
 

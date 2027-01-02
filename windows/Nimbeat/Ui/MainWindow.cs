@@ -258,11 +258,12 @@ internal sealed partial class MainWindow : Window
     private async Task StartAsync()
     {
         await Hub.Player.StartAsync();
-        if (options.Tour.Length > 0) { await Tour.RunAsync(this, app, options.Tour); return; }
+        Hub.Player.Music.Forced = options.Output switch { "exclusivo" => OutputMode.Exclusive, "compartido" => OutputMode.Shared, "silencio" => OutputMode.Silent, _ => null };
+        if (options.Tour.Length > 0) { await (options.Library.Length > 0 ? TourLibrary.RunAsync(this, app, options.Library, options.Tour) : Tour.RunAsync(this, app, options.Tour)); return; }
         _ = CheckLibraryAsync();
+        if (!app.Safe && !options.Sample) Hub.Run(app.Sources.StartAsync);
         if (app.LastCrash != null) SayCrash();
         else if (app.Safe) Hub.Snack.Show(Tx.safe_title, Tx.safe_body, stays: true);
-        Hub.Player.Music.Forced = options.Output switch { "exclusivo" => OutputMode.Exclusive, "compartido" => OutputMode.Shared, "silencio" => OutputMode.Silent, _ => null };
         if (options.Sample) await Hub.Player.StartSampleAsync();
         if (options.Songs.Count > 0) await Hub.Player.OpenAsync(options.Songs);
         if (options.Screen.Length > 0) await Tour.ShowAsync(Hub, options.Screen);

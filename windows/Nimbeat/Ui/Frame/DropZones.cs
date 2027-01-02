@@ -7,8 +7,7 @@ using Windows.Foundation;
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// Lo que se puede hacer al soltar archivos del Explorador en la ventana (<c>dropView</c>): un recuadro por opción. Agregar la carpeta como fuente llega en el paso P5: aparece al definir
-/// <see cref="Source"/>.
+/// Lo que se puede hacer al soltar archivos del Explorador en la ventana (<c>dropView</c>): un recuadro por opción.
 /// </summary>
 internal sealed class DropZones(Hub hub)
 {
@@ -17,17 +16,14 @@ internal sealed class DropZones(Hub hub)
     private readonly List<(Grid Box, Microsoft.UI.Xaml.Shapes.Rectangle Line, Action<IReadOnlyList<string>> Act)> zones = [];
     private int over = -1;
 
-    public Action<IReadOnlyList<string>>? Source { get; set; }
-
     /// <summary>La capa, para ponerla encima de todo. Se vuelve a dibujar con cada idioma.</summary>
     public Grid Draw()
     {
         veil.Children.Clear();
         zones.Clear();
         var row = new Grid { ColumnSpacing = 16, Padding = new(64, 48, 64, 48), VerticalAlignment = VerticalAlignment.Center };
-        void Zone(IconData icon, string title, string note, Action<IReadOnlyList<string>>? act)
+        void Zone(IconData icon, string title, string note, Action<IReadOnlyList<string>> act)
         {
-            if (act == null) return;
             var line = new Microsoft.UI.Xaml.Shapes.Rectangle { RadiusX = 8, RadiusY = 8, Fill = S.Sheet, Stroke = S.Field, StrokeThickness = 2, StrokeDashArray = [4, 3] };
             var (head, sub) = (Controls.Text(title, 19, 800, S.Ink, line: 26), Controls.Text(note, 13.5, 500, S.Muted));
             head.Margin = new(0, 8, 0, 0);
@@ -39,7 +35,7 @@ internal sealed class DropZones(Hub hub)
         }
         Zone(Icons.Play, Tx.drop_play, Tx.drop_play_note, paths => hub.Run(() => hub.Player.OpenAsync(paths)));
         Zone(Icons.Queue, Tx.drop_queue, Tx.drop_queue_note, paths => hub.Run(() => hub.Player.OpenAsync(paths, add: true)));
-        Zone(Icons.Folder, Tx.drop_folder, Tx.drop_folder_note, Source);
+        Zone(Icons.Folder, Tx.drop_folder, Tx.drop_folder_note, hub.Do.AddFolders);
         veil.Children.Add(row);
         return veil;
     }

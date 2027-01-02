@@ -47,7 +47,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-264, 35-51, 19-33, 267-468 |
 | Listas en columnas cortas (`columns`) | `Pieces/ColumnList.cs` | `ColumnList.Make`, `ListColumn`, `ListRow` | 33-63, 8, 11-15 |
 | Dónde va cada fila y cada portada; celdas y lo que se corta | `Pieces/Layouts.cs` | `FreshLayout`, `RowsLayout`, `TilesLayout`, `Cells`, `Trail`, `Wrap`, `Handle` | 12-35, 41-81, 86-123, 126-158, 161-193, 196-220, 223-230 |
-| Portadas: cargarlas, guardarlas achicadas y mostrarlas | `Pieces/Covers.cs` | `Covers.GetAsync`, `SmallAsync`, `Keep`, `ColorsAsync`, `CoverView`, `Mosaic` | 57-63, 104-130, 90-101, 157-171, 175-243, 226-242 |
+| Portadas: cargarlas, guardarlas achicadas y mostrarlas | `Pieces/Covers.cs` | `Covers.GetAsync`, `SmallAsync`, `Keep`, `ColorsAsync`, `CoverView`, `Mosaic` | 57-63, 104-114, 90-101, 171-185, 189-257, 240-256 |
 | Qué columnas hay y cuáles caben | `Library/TableColumns.cs` | `TableColumns`, `Arrange`, `Spread` | 12-70, 35-45, 48-69 |
 | Lo elegido, que sigue a lo suyo si la lista cambia | `Library/ListSelection.cs` | `ListSelection`, `Click`, `Follow` | 7-79, 20-29, 46-58 |
 | Ordenar, filtrar, la letra que salta y «hace 9 días» | `Library/Listing.cs` | `Listing.Order`, `LibraryFilter`, `Sort`, `Initial`, `Ago` | 35-51, 8-16, 19-25, 65, 68-73 |

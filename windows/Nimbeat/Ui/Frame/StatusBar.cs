@@ -42,8 +42,8 @@ internal sealed partial class StatusBar : UserControl
             Children = { Controls.Row(0, left, whatBox), new Grid { Children = { route, nothing } }.At(column: 2) },
         };
         Content = new Border { Height = Metrics.H(26), Child = row, Background = S.Surface, BorderBrush = S.Edge, BorderThickness = new(0, 1, 0, 0) };
-        Loaded += (_, _) => { hub.Library.SourcesChanged += Draw; hub.PickedChanged += Draw; hub.Player.SongChanged += Route; hub.Player.Changed += Route; hub.Places.Changed += OnPlace; Draw(); Route(); };
-        Unloaded += (_, _) => { hub.Library.SourcesChanged -= Draw; hub.PickedChanged -= Draw; hub.Player.SongChanged -= Route; hub.Player.Changed -= Route; hub.Places.Changed -= OnPlace; };
+        Loaded += (_, _) => { hub.Library.SourcesChanged += Draw; hub.Library.SourcesMoved += Draw; hub.PickedChanged += Draw; hub.Player.SongChanged += Route; hub.Player.Changed += Route; hub.Places.Changed += OnPlace; Draw(); Route(); };
+        Unloaded += (_, _) => { hub.Library.SourcesChanged -= Draw; hub.Library.SourcesMoved -= Draw; hub.PickedChanged -= Draw; hub.Player.SongChanged -= Route; hub.Player.Changed -= Route; hub.Places.Changed -= OnPlace; };
     }
 
     /// <summary>Bajo 1100 px no van la cuenta ni la fuente.</summary>
@@ -53,12 +53,16 @@ internal sealed partial class StatusBar : UserControl
     private static Btn Press(UIElement content, string label, Action go) => new Btn(content, label, go) { Height = Metrics.H(20), Padding = new(7, 0, 7, 0), FocusVisualMargin = new(-2) }.Fill(Ambient.None, S.Press);
     private void OnPlace(bool moved) => Draw();
 
+    /// <summary>Lo que dice de las fuentes.</summary>
+    public string Text => sources.Text;
+
     public void Draw()
     {
         var all = hub.Library.Sources;
         var bad = all.Count(s => s.LastError != null);
-        light.Fill = all.Count == 0 ? S.Muted : bad > 0 ? S.DotWarn : S.DotGood;
-        sources.Text = all.Count == 0 ? Tx.src_none_yet : bad > 0 ? Tx.status_some_ok(all.Count - bad, all.Count) : all.Count == 1 ? Tx.status_one_ok : Tx.status_all_ok(all.Count);
+        var (reading, now) = all.Select(s => (s, hub.App.Sources.StateOf(s.Id))).FirstOrDefault(x => x.Item2 is { Running: true });
+        light.Fill = all.Count == 0 ? S.Muted : now != null ? S.Ink : bad > 0 ? S.DotWarn : S.DotGood;
+        sources.Text = now != null ? now.Phase == Scan.ScanPhase.Reading ? Tx.status_updating(LibraryData.NameOf(reading), now.Percent) : $"{LibraryData.NameOf(reading)} · {SourceLook.Of(hub, reading).Text}" : all.Count == 0 ? Tx.src_none_yet : bad > 0 ? Tx.status_some_ok(all.Count - bad, all.Count) : all.Count == 1 ? Tx.status_one_ok : Tx.status_all_ok(all.Count);
         if (hub.Places.Over != null) what.Text = "";
         else if (hub.Picked is { } p)
         {

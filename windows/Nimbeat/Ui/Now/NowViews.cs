@@ -142,7 +142,7 @@ internal sealed partial class NowSummary : UserControl
         list.Children.Clear();
         if (Sound.Loud(hub, S) is { } loud) { loud.Margin = new(0, 0, 0, 10); list.Children.Add(loud); }
         else if (p.Error is { } error) { var b = Controls.Banner(S, "warn", Icons.Info, Tx.cant_play, error); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
-        if (p.Current.Row == null) { var b = Controls.Banner(S, "glass", Icons.Folder, Tx.outside_title, p.Current.File ?? ""); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
+        if (p.Current.Row == null) { var b = Controls.Banner(S, "glass", Icons.Folder, Tx.outside_title, p.Current.File ?? "", p.Current.File is { } file ? Controls.Link(S, Tx.outside_add, () => hub.Do.AddFolders([file])) : null); b.Margin = new(0, 0, 0, 10); list.Children.Add(b); }
         if (path != null) list.Children.Add(PathPieces.Card(S, path, () => hub.Places.ShowOver(NowViews.Path)));
         var more = coming.Count > 0;
         list.Children.Add(Controls.Section(S, Tx.ui_coming, more ? Controls.Link(S, Tx.ui_see_queue, () => hub.Places.ShowOver(NowViews.Queue)) : null));

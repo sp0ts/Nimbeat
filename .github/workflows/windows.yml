@@ -185,6 +185,14 @@ jobs:
           $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'exclusivo' } else { 'silencio' }
           windows/ci/medir.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\engine\out\windows-x64\prueba" $salida "$pwd\informe.txt"
 
+      - name: La biblioteca con música de verdad
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'compartido' } else { 'silencio' }
+          windows/ci/biblioteca.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\windows\Nimbeat.Core.Tests\Audio" $salida "$pwd\capturas"
+
       - name: Subir capturas e informe
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

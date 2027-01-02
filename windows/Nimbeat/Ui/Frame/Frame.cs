@@ -27,6 +27,7 @@ internal sealed partial class FrameView : UserControl
     private readonly SideMenu menu;
     private readonly PlayerBar player;
     private readonly StatusBar status;
+    public StatusBar Status => status;
     private readonly NowPanel now;
     private Control? before;          // dónde estaba el foco al abrir el panel encima de la página
     private bool panelFloats;         // se abrió encima en una ventana angosta; se olvida al ir a otro lugar

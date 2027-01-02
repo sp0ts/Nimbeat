@@ -32,7 +32,14 @@ internal sealed class LibraryData
     {
         var db = await hub.App.Library;
         db.Changed += changed => hub.Later(() => OnChanged(changed));
-        db.Watch(s => s.Sources.Rows(), rows => { Sources = rows; SourcesChanged?.Invoke(); });
+        db.Watch(s => s.Sources.Rows(), rows =>
+        {
+            // Mientras se lee una, su cantidad cambia a cada rato: eso no es otro menú, solo otro número.
+            var same = rows.Select(r => r with { Files = 0, LastScanAt = 0 }).SequenceEqual(Sources.Select(r => r with { Files = 0, LastScanAt = 0 }));
+            Sources = rows;
+            if (same) SourcesMoved?.Invoke(); else SourcesChanged?.Invoke();
+        });
+        hub.App.Sources.Changed += () => { if (Interlocked.Exchange(ref telling, 1) == 0) hub.Later(MovedAsync); };
         db.Watch(s => s.Likes.Tracks(), ids => { Liked = [.. ids]; LikedChanged?.Invoke(); });
         db.Watch(s => (s.Playlists.Rows(), s.Playlists.Arts(), s.Likes.Count()), x =>
         {
@@ -47,6 +54,15 @@ internal sealed class LibraryData
     public IReadOnlyList<SourceRow> OwnSources => [.. Sources.Where(s => s.Kind != SourceKind.Tidal)];
     public SourceRow? Source(long id) => Sources.FirstOrDefault(s => s.Id == id);
     public event Action? SourcesChanged;
+    /// <summary>Las fuentes son las mismas, pero cambió cuánto tienen o en qué va su lectura: unas pocas veces por segundo, solo para poner al día los números.</summary>
+    public event Action? SourcesMoved;
+    private int telling;
+    private async void MovedAsync()
+    {
+        await Task.Delay(150);
+        Volatile.Write(ref telling, 0);
+        SourcesMoved?.Invoke();
+    }
     /// <summary>Las canciones con Me gusta.</summary>
     public HashSet<long> Liked { get; private set; } = [];
     public int LikedCount { get; private set; }

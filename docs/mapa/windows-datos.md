@@ -16,8 +16,8 @@ Ruta base: `windows/Nimbeat.Core/Data/`.
 | Tipos de fuente, y «lo propio» (D-349) | `Entities.cs` | `SourceKind` | 6-21 |
 | Lo que devuelven las consultas de las pantallas | `Data/Rows.cs` | `AlbumRow`, `SongRow`, `ArtistRow`, `SourceRow`, `PlaylistRow`, `HistoryPlay` | 12-17, 25-31, 34-37, 48-52, 55-59, 71-75 |
 | Hacer una consulta, y qué tablas toca | `SqlSession.cs` | `SqlSession.Query`, `SqlSession.Execute`, `TablesOf`, `Tables` | 74-81, 103-108, 198-208, 13-17 |
-| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 53-81, 84-152 |
-| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 155-226, 228-274, 276-336, 40 |
+| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 53-81, 84-155 |
+| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 158-229, 231-277, 279-339, 40 |
 | La cola guardada | `ReposMore.cs` | `QueueRepo` | 201-209 |
 | Me gusta, historial y descargas | `ReposMore.cs` | `LikeRepo`, `HistoryRepo`, `OfflineRepo` | 6-18, 21-45, 48-64 |
 | Playlists, Tidal, letras y análisis de MQA | `ReposMore.cs` | `PlaylistRepo`, `TidalRepo`, `LyricsRepo`, `AnalysisRepo` | 66-126, 129-159, 162-172, 175-198 |

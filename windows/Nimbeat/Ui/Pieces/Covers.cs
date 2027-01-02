@@ -106,11 +106,28 @@ internal static class Covers
         var made = folder.Length == 0 ? "" : Path.Combine(folder, Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes($"{path}|{File.GetLastWriteTimeUtc(path).Ticks}"))) + $"-{px}.jpg");
         if (made.Length > 0 && File.Exists(made)) return await File.ReadAllBytesAsync(made).ConfigureAwait(false);
         var original = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
+        var small = await ShrinkAsync(original, px, long.MaxValue).ConfigureAwait(false);
+        if (made.Length > 0 && small != original)
+            try { await File.WriteAllBytesAsync(made, small).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn(Area.Interface, "No se pudo guardar una portada achicada", e); }
+        return small;
+    }
+
+    /// <summary>La portada de un álbum como se guarda en la biblioteca: de hasta 1000 px, el tamaño más grande en que se ve. Null si Windows no la puede abrir.</summary>
+    public static async Task<byte[]?> ForStoreAsync(byte[] image)
+    {
+        try { return await ShrinkAsync(image, Sizes[^1], 700_000).ConfigureAwait(false); }
+        catch (Exception e) { Log.Warn(Area.Scan, "Una portada no es una imagen que Windows pueda abrir", e); return null; }
+    }
+
+    /// <summary>En JPEG, con el lado corto de ese tamaño. Si ya es chica y pesa menos de <paramref name="most"/>, tal cual.</summary>
+    private static async Task<byte[]> ShrinkAsync(byte[] original, int px, long most)
+    {
         using var source = await StreamOf(original).ConfigureAwait(false);
         var decoder = await BitmapDecoder.CreateAsync(source).AsTask().ConfigureAwait(false);
         var (w, h) = (decoder.OrientedPixelWidth, decoder.OrientedPixelHeight);
-        if (Math.Min(w, h) <= px * 1.3) return original;
-        var k = (double)px / Math.Min(w, h);
+        if (Math.Min(w, h) <= px * 1.3 && original.Length <= most) return original;
+        var k = Math.Min(1, (double)px / Math.Min(w, h));
         var size = new BitmapTransform { ScaledWidth = (uint)Math.Round(decoder.PixelWidth * k), ScaledHeight = (uint)Math.Round(decoder.PixelHeight * k), InterpolationMode = BitmapInterpolationMode.Fant };
         var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, size, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask().ConfigureAwait(false);
         var turned = decoder.OrientedPixelWidth != decoder.PixelWidth;
@@ -123,9 +140,6 @@ internal static class Covers
         using var reader = new DataReader(target);
         await reader.LoadAsync((uint)target.Size).AsTask().ConfigureAwait(false);
         reader.ReadBytes(small);
-        if (made.Length > 0)
-            try { await File.WriteAllBytesAsync(made, small).ConfigureAwait(false); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn(Area.Interface, "No se pudo guardar una portada achicada", e); }
         return small;
     }
 

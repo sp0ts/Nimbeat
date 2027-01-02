@@ -49,6 +49,7 @@ public sealed class MusicLibrary : IAsyncDisposable
     /// <summary>De a una carpeta del PC por vez: suelen estar en el mismo disco.</summary>
     private readonly SemaphoreSlim localTurn = new(1, 1);
     private FolderWatch? watch;
+    private HashSet<long> watched = [];
 
     /// <param name="disk">Cómo es el disco de una carpeta.</param>
     /// <param name="doing">Recibe qué hace la biblioteca ahora, para el informe si la app se cierra sola; vacío: nada.</param>
@@ -90,7 +91,11 @@ public sealed class MusicLibrary : IAsyncDisposable
     private async Task WatchAsync(LibraryDatabase db)
     {
         var local = (await db.ReadAsync(s => s.Sources.All()).ConfigureAwait(false)).Where(s => s.Kind == SourceKind.Local).Select(s => new FolderWatch.Folder(s.Id, s.Root, disk(s.Root).Portable)).ToList();
-        lock (gate) watch?.Set(local);
+        lock (gate)
+        {
+            watched = [.. local.Where(f => !f.Portable).Select(f => f.Id)];
+            watch?.Set(local);
+        }
     }
 
     private void OnPresent(long id, bool there)
@@ -204,6 +209,27 @@ public sealed class MusicLibrary : IAsyncDisposable
             _ = ScanAsync(id, byHand: false);
         };
     }
+
+    /// <summary>La misma fuente, en otra carpeta: lo que tenga el mismo lugar adentro se conserva. Devuelve false si esa carpeta es de otra fuente.</summary>
+    public async Task<bool> MoveAsync(long id, string path)
+    {
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var db = await database.ConfigureAwait(false);
+        if ((await db.ReadAsync(s => s.Sources.All()).ConfigureAwait(false)).Exists(s => s.Id != id && s.Kind == SourceKind.Local && (LocalFolder.Contains(s.Root, path) || LocalFolder.Contains(path, s.Root)))) return false;
+        await StopAsync(id).ConfigureAwait(false);
+        await db.WriteAsync(s =>
+        {
+            if (s.Sources.Get(id) is not { } was) return;
+            s.Sources.Update(was with { Root = path, Name = Path.GetFileName(path) is { Length: > 0 } last ? last : path });
+            s.Instances.SetUris(id, path + (Path.EndsInDirectorySeparator(path) ? "" : Path.DirectorySeparatorChar));
+        }).ConfigureAwait(false);
+        await WatchAsync(db).ConfigureAwait(false);
+        _ = ScanAsync(id, byHand: false, now: true);   // no es «a mano»: si la nueva está vacía, no se borra nada
+        return true;
+    }
+
+    /// <summary>Se entera sola de los cambios en esa carpeta. Las de un disco que se desconecta se miran al abrir la app y cuando vuelve.</summary>
+    public bool Watches(long id) { lock (gate) return watched.Contains(id); }
 
     // ------------------------------------------------------------- escanear
 

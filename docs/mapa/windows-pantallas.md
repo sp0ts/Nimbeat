@@ -8,10 +8,10 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **La lista de pantallas** y sus estados para las capturas | `Ui/Pages.cs` | `Pages`, `PageEntry`, `PageState` | 23-75, 17, 12 |
+| **La lista de pantallas** y sus estados para las capturas | `Ui/Pages.cs` | `Pages`, `PageEntry`, `PageState` | 23-82, 17, 12 |
 | Lo que toda pantalla hace: cargar, recordar dónde estaba, volver igual, su cuenta en la barra de estado | `Ui/Page.cs` | `Page`, `LoadAsync`, `Keep`, `Save`, `Restore`, `Crumbs` | 16-109, 50, 65, 72-79, 81-88, 99-108 |
-| Mi música, lo común: título, filtros, orden, vista y cuerpo | `Pages/LibraryPage.cs` | `LibraryPage`, `ShowAsync`, `Put`, `DrawBar`, `OpenFilters`, `OpenSort`, `Nothing` | 16-213, 40, 87-94, 128-151, 171-195, 198-206, 109-120 |
-| La barra de lo elegido | `Pages/LibraryPage.cs` | `SelectionBar` | 216-245 |
+| Mi música, lo común: título, filtros, orden, vista y cuerpo | `Pages/LibraryPage.cs` | `LibraryPage`, `ShowAsync`, `Put`, `DrawBar`, `OpenFilters`, `OpenSort`, `Nothing` | 16-216, 40, 89-96, 131-154, 174-198, 201-209, 111-123 |
+| La barra de lo elegido | `Pages/LibraryPage.cs` | `SelectionBar` | 219-248 |
 | Canciones | `Pages/SongsPage.cs` | `SongsPage`, `ShowManyAsync` | 12-66, 56-65 |
 | Álbumes, en cuadrícula o en lista | `Pages/AlbumsPage.cs` | `AlbumsPage` | 11-34 |
 | Álbumes en cualquier pantalla: la tarjeta, la lista y lo que se hace con ellos | `Pages/AlbumsPage.cs` | `Albums.Item`, `Albums.Make` | 39-50, 54-59 |

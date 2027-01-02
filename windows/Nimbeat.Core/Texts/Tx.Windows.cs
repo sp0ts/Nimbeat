@@ -4,6 +4,7 @@ namespace Nimbeat.Texts;
 public static partial class Tx
 {
     // abrir
+    public static string see => T("Ver", "See");
     public static string open_folder => T("Abrir una carpeta", "Open a folder");
     public static string nothing_to_play => T("No hay canciones que Nimbeat pueda reproducir ahí.", "There are no songs there that Nimbeat can play.");
     public static string action_failed => T("No se pudo hacer", "That didn't work");
@@ -81,6 +82,20 @@ public static partial class Tx
     public static string src_empty_now => T("La carpeta está vacía y antes tenía música. Nada se quita de tu biblioteca; si la vaciaste tú, toca Actualizar ahora.", "The folder is empty and used to have music. Nothing leaves your library; if you emptied it, press Update now.");
     public static string src_failed => T("No se pudo leer esta fuente. Se vuelve a intentar sola.", "This source couldn't be read. It will be tried again by itself.");
     public static string src_away_short => T("no está", "not there");
+    public static string src_away_state => T("La carpeta no está", "The folder isn't there");
+    public static string src_denied_state => T("Sin permiso para leerla", "No permission to read it");
+    public static string src_empty_state => T("Ahora está vacía", "It's empty now");
+    public static string src_failed_state => T("No se pudo leer", "Couldn't be read");
+    public static string src_updated(object? a) => F("Actualizada {0}", "Updated {0}", a);
+    public static string src_never => T("Sin leer todavía", "Not read yet");
+    public static string src_finding => T("Buscando música…", "Looking for music…");
+    public static string src_other_folder => T("Esa carpeta es parte de otra de tus fuentes.", "That folder is part of another of your sources.");
+    public static string src_open_folder(object? a) => F("Entrar en {0}", "Open {0}", a);
+    public static string src_no_subfolders => T("No tiene subcarpetas.", "It has no subfolders.");
+    public static string src_counting => T("Contando canciones…", "Counting songs…");
+    public static string src_no_songs_here => T("Aquí no hay canciones que Nimbeat pueda reproducir.", "There are no songs here that Nimbeat can play.");
+    public static string src_gone => T("Esta fuente ya no está en tu biblioteca", "This source is no longer in your library");
+    public static string src_this_pc => T("Este PC", "This PC");
     public static string src_failed_short => T("con error", "error");
     public static string src_looking(object? a) => F("Buscando música: {0}", "Looking for music: {0}", a);
     public static string src_waiting => T("En espera", "Waiting");

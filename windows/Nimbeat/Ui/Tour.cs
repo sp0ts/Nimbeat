@@ -20,7 +20,7 @@ namespace Nimbeat.Ui;
 internal static partial class Tour
 {
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(600), Most = TimeSpan.FromSeconds(30);
-    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "cola-agregadas", "ruta-procesada", "sonido", "salidas", "salida", "ecualizador", "ecualizador-parametrico", "ajustes-reproduccion", "ajustes-apariencia", "calidad-cola", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
+    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "cola-agregadas", "ruta-procesada", "sonido", "salidas", "salida", "ecualizador", "ecualizador-parametrico", "ajustes-reproduccion", "ajustes-apariencia", "calidad-cola", "fuentes", "fuente", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
 
     /// <summary>Lo que no es una pantalla: las vistas de Reproduciendo, los menús, los paneles y los avisos.</summary>
     private static readonly PageState[] Rest =
@@ -220,7 +220,7 @@ internal static partial class Tour
     }
 
     /// <summary>La ventana como se ve, también lo que dibuja la tarjeta gráfica, en PNG.</summary>
-    private static unsafe byte[] Capture(nint window)
+    internal static unsafe byte[] Capture(nint window)
     {
         if (!GetClientRect(window, out var r)) throw new InvalidOperationException("La ventana no existe");
         var (w, h) = (r.Right - r.Left, r.Bottom - r.Top);

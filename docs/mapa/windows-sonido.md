@@ -27,7 +27,7 @@ Ruta base: `windows/Nimbeat/Ui/`.
 | **Lo que se repite**: volumen, balance, crossfeed, modo, ícono y «DAC USB · Exclusivo» | `Now/SoundPieces.cs` | `Sound.Volume`, `Sound.Balance`, `Sound.Crossfeed`, `Sound.Mode`, `Sound.IconOf`, `Sound.How` | 68-108, 111-136, 147-148, 150, 14, 25 |
 | «Hacerlo bit-perfect» y el aviso de que sonaría al máximo | `Now/SoundPieces.cs` | `Sound.BitPerfect`, `Sound.Loud` | 33-47, 51-61 |
 | Menú, cambiar el nombre, olvidar y «¿Qué significa todo esto?» | `Now/SoundPieces.cs` | `Sound.Menu`, `Sound.RenameAsync`, `Sound.ForgetAsync`, `Sound.HelpAsync` | 157, 163-171, 173-180, 183-195 |
-| Elegir una, con Deshacer | `Ui/Acts.cs` | `ChooseOutput` | 130-136 |
+| Elegir una, con Deshacer | `Ui/Acts.cs` | `ChooseOutput` | 132-138 |
 
 ## Ecualizador
 

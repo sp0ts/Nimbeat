@@ -41,6 +41,8 @@ internal sealed class Acts
         Mute = new(() => Tx.mute, Icons.Muted, Player.Mute) { Keys = Shortcut.Ctrl(VirtualKey.M), On = () => Player.Muted };
         OpenFiles = new(() => Tx.st_open, Icons.Folder, () => hub.Run(() => PickAsync(folder: false))) { Keys = Shortcut.Ctrl(VirtualKey.O) };
         OpenFolder = new(() => Tx.open_folder, Icons.Folder, () => hub.Run(() => PickAsync(folder: true)));
+        AddSource = new(() => Tx.add_source, Icons.Cloud, () => hub.Run(() => SourceLook.AddAsync(hub))) { Enabled = () => !hub.App.Safe };
+        UpdateAll = new(() => Tx.ui_update_all, Icons.Refresh, () => hub.Run(async () => { hub.Snack.Say(Tx.updating_all); await hub.App.Sources.ScanAllAsync(); })) { Enabled = () => !hub.App.Safe && hub.Library.Sources.Count > 0 };
         NewPlaylist = new(() => Tx.new_playlist, Icons.Plus, () => hub.Run(() => NewPlaylistAsync([]))) { Keys = Shortcut.Ctrl(VirtualKey.N) };
         Quit = new(() => Tx.ui_quit, Icons.Close, () => hub.Window.Leave());
         Panel = new(() => Tx.ui_panel, Icons.SidePanel, () => { if (hub.Places.Over != null) hub.Places.ShowOver(NowViews.Queue); else hub.Window.Frame.TogglePanel(); })
@@ -86,8 +88,8 @@ internal sealed class Acts
     public Command Mute { get; }
     public Command OpenFiles { get; }
     public Command OpenFolder { get; }
-    public Command? AddSource { get; set; }
-    public Command? UpdateAll { get; set; }
+    public Command AddSource { get; }
+    public Command UpdateAll { get; }
     public Command NewPlaylist { get; }
     public Command? Import { get; set; }
     public Command Quit { get; }
@@ -156,6 +158,19 @@ internal sealed class Acts
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0) await Player.OpenAsync([.. files.Select(f => f.Path)]);
     }
+
+    /// <summary>Agrega esas carpetas a la biblioteca: las que se sueltan en la ventana, las elegidas o, si son archivos, las suyas.</summary>
+    public async Task AddFoldersAsync(IReadOnlyList<string> paths)
+    {
+        if (hub.App.Safe) { hub.Snack.Show(Tx.safe_title, Tx.safe_body); return; }
+        var folders = await Task.Run(() => paths.Select(p => Directory.Exists(p) ? p : Scan.AudioFiles.IsSong(p) ? Path.GetDirectoryName(p) : null).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        if (folders.Count == 0) { hub.Snack.Say(Tx.src_not_folder); return; }
+        AddedFolder? last = null;
+        try { foreach (var f in folders) last = await hub.App.Sources.AddFolderAsync(f); }
+        catch (Scan.SourceTroubleException e) { hub.Snack.Show(Tx.src_no_folder, Tx.error_code(Diagnostics.Log.Error(Diagnostics.Area.Source, "No se pudo agregar una carpeta", e))); return; }
+        hub.Snack.Show(last!.Already ? Tx.src_already(last.Name) : Tx.src_added_x(last.Name), "", Pages.Has("fuente") ? (Tx.see, () => hub.Go("fuente", last.Id)) : null);
+    }
+    public void AddFolders(IReadOnlyList<string> paths) => hub.Run(() => AddFoldersAsync(paths));
 
     // ------------------------------------------------------------- con canciones
 
@@ -328,7 +343,7 @@ internal sealed class Acts
     /// <summary>Archivo, Reproducción, Ver y Ayuda.</summary>
     public IReadOnlyList<(string Name, IconData Icon, Func<IReadOnlyList<MenuEntry?>> Entries)> Bar =>
     [
-        (Tx.menu_archivo, Icons.Folder, () => [OpenFiles.Entry, OpenFolder.Entry, AddSource?.Entry, UpdateAll?.Entry, MenuEntry.Separator, NewPlaylist.Entry, Import?.Entry, MenuEntry.Separator, GoSettings?.Entry, Quit.Entry]),
+        (Tx.menu_archivo, Icons.Folder, () => [OpenFiles.Entry, OpenFolder.Entry, AddSource.Entry, UpdateAll.Entry, MenuEntry.Separator, NewPlaylist.Entry, Import?.Entry, MenuEntry.Separator, GoSettings?.Entry, Quit.Entry]),
         (Tx.menu_reproduccion, Icons.Play, () =>
         [
             Play.Entry, Next.Entry, Previous.Entry, MenuEntry.Separator, Shuffle.Entry, Repeat.Entry, MenuEntry.Separator, VolumeUp.Entry, VolumeDown.Entry, Mute.Entry, MenuEntry.Separator,

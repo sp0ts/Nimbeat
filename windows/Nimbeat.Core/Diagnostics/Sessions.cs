@@ -61,7 +61,16 @@ public sealed partial class Sessions(AppPaths paths)
     }
 
     /// <summary>Qué hace la app ahora («sonando», «leyendo una fuente»), para saberlo si se cierra sola.</summary>
-    public void Doing(string state) => Try(() => File.WriteAllText(paths.Session, start + state));
+    /// <param name="part">De quién es: el reproductor y la biblioteca trabajan a la vez, y se guarda lo de los dos.</param>
+    public void Doing(string state, string part = "")
+    {
+        lock (doing)
+        {
+            doing[part] = state;
+            Try(() => File.WriteAllText(paths.Session, start + string.Join(" · ", doing.Values.Where(d => d.Length > 0))));
+        }
+    }
+    private readonly SortedDictionary<string, string> doing = new(StringComparer.Ordinal);
 
     /// <summary>La app se cierra como corresponde.</summary>
     public void End() { Delete(paths.Session); Delete(ManagedCrash); }
