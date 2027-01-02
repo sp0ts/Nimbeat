@@ -40,6 +40,19 @@ internal static class Rove
         return box;
     }
 
+    /// <summary>
+    /// Lleva el foco a algo que quizás todavía no existe: una fila a la que recién se desplazó la lista. Prueba ahora y, si no se puede, cada vez que la pantalla se vuelve a acomodar.
+    /// </summary>
+    /// <param name="land">Devuelve si ya lo logró, o si ya no hace falta.</param>
+    public static void Land(FrameworkElement host, Func<bool> land)
+    {
+        if (land()) return;
+        var left = 40;
+        void Again(object? sender, object e) { if (left-- == 0 || land()) host.LayoutUpdated -= Again; }
+        host.LayoutUpdated += Again;
+        host.InvalidateMeasure();
+    }
+
     /// <summary>Después de agregar o quitar botones, o de cambiar cuál está elegido.</summary>
     public static void Settle(Panel box)
     {

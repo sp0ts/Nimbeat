@@ -32,17 +32,17 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Vacío, error y cargando | `Pieces/Controls.cs` | `Empty`, `Skeleton`, `SkeletonRows` | 340-358, 361-366, 368-379 |
 | Filas de ajustes y opciones | `Pieces/Rows.cs` | `Group`, `Row`, `Go`, `Switch`, `Segment`, `Pick`, `Option`, `Options` | 19-28, 32-41, 58-64, 67-76, 79-80, 83-94, 97-112, 115-124 |
 | Campos de texto y de búsqueda | `Pieces/Rows.cs` | `Input`, `Field`, `LabeledField`, `Search` | 146-155, 158-169, 172-184, 187-196 |
-| Flechas en una fila de botones: una sola parada de Tab | `Pieces/Rove.cs` | `Rove`, `Keys` | 13-68, 71-77 |
+| Flechas en una fila de botones: una sola parada de Tab | `Pieces/Rove.cs` | `Rove`, `Land`, `Keys` | 13-81, 47-54, 84-90 |
 | La nube de fuentes | `Pieces/Cloud.cs` | `Cloud.Draw` | 20-55 |
 
 ## Listas
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-480, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 428-442 |
+| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-477, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 425-439 |
 | Una fila | `Pieces/SongLine.cs` | `SongLine`, `Make`, `Show`, `Dots` | 16-329, 112-122, 134-165, 194-207 |
 | El encabezado: ordenar y ajustar anchos | `Pieces/TableHeader.cs` | `TableHeader`, `HeaderSpec`, `Edge` | 36-149, 14-30, 114-148 |
-| Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-265, 35-51, 19-33, 268-469 |
+| Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-264, 35-51, 19-33, 267-468 |
 | Listas en columnas cortas (`columns`) | `Pieces/ColumnList.cs` | `ColumnList.Make`, `ListColumn`, `ListRow` | 33-63, 8, 11-15 |
 | Dónde va cada fila y cada portada; celdas y lo que se corta | `Pieces/Layouts.cs` | `RowsLayout`, `TilesLayout`, `Cells`, `Trail`, `Wrap`, `Handle` | 12-52, 57-94, 97-129, 132-164, 167-191, 194-201 |
 | Portadas: cargarlas, guardarlas achicadas y mostrarlas | `Pieces/Covers.cs` | `Covers.GetAsync`, `SmallAsync`, `Keep`, `ColorsAsync`, `CoverView`, `Mosaic` | 57-63, 104-130, 90-101, 157-171, 175-243, 226-242 |
@@ -55,7 +55,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Menús, con submenús, teclas y opciones | `Pieces/Menus.cs` | `Menus`, `MenuEntry`, `ShowAt`, `Build` | 39-176, 14-33, 79-86, 88-101 |
+| Menús, con submenús, teclas y opciones | `Pieces/Menus.cs` | `Menus`, `MenuEntry`, `ShowAt`, `Build` | 39-183, 14-33, 79-93, 95-108 |
 | Paneles junto a un botón, y el del botón «i» | `Pieces/Floating.cs` | `Floating.Show`, `Floating.Info` | 25-42, 45-51 |
 | Lo que no cabe termina en una fila entera, con la flecha de «hay más» | `Pieces/Floating.cs` | `Fitted`, `Fit` | 58-132, 105-117 |
 | Diálogos, de a uno | `Pieces/Dialogs.cs` | `Dialogs.ShowAsync`, `DialogSpec` | 40-101, 13-26 |

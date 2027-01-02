@@ -366,10 +366,7 @@ internal sealed partial class SongTable : UserControl, IPicked, IRemembers
         if (i < 0 || i >= songs.Count) return;
         SetActive(i);
         Reveal(i, center);
-        if (live.FirstOrDefault(l => l.Index == i) is { } there) { there.Focus(how); return; }
-        repeater.UpdateLayout();
-        if (live.FirstOrDefault(l => l.Index == i) is { } now) now.Focus(how);
-        else hub.Later(() => live.FirstOrDefault(l => l.Index == i)?.Focus(how));
+        Rove.Land(repeater, () => active != i || live.FirstOrDefault(l => l.Index == i)?.Focus(how) == true);
     }
 
     /// <summary>Desplaza lo justo para que una fila se vea, también bajo el encabezado pegado.</summary>

@@ -206,8 +206,7 @@ internal sealed partial class Tiles : UserControl, IPicked, IRemembers
         if (i < 0 || i >= items.Count) return;
         SetActive(i);
         Reveal(i, center);
-        repeater.UpdateLayout();
-        if (live.FirstOrDefault(t => t.Index == i) is { } there) there.Focus(how); else hub.Later(() => live.FirstOrDefault(t => t.Index == i)?.Focus(how));
+        Rove.Land(repeater, () => active != i || live.FirstOrDefault(t => t.Index == i)?.Focus(how) == true);
     }
 
     private void Reveal(int i, bool center)

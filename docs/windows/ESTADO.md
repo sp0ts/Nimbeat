@@ -112,5 +112,5 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 - **El registro se escribe siempre en español**, aunque la app esté en inglés: lo lee quien la arregla.
 - **Un `Setter` no acepta null, `IsEnabledChanged` no avisa antes de que el control esté en pantalla, y `ResizeClient` suma una barra de título** aunque la ventana dibuje la suya.
 - **WinUI le da el foco a lo primero que encuentra cuando desaparece lo que lo tenía:** nada debe abrirse solo por recibirlo.
-- **Un menú donde se hizo clic se abre con `MenuFlyout.ShowAt(elemento, punto)`.** Con `FlyoutShowOptions.Position` no apareció.
+- **Un menú abierto en una posición (`ShowAt` con un punto) queda en una ventana aparte:** no sale en las capturas y su acrílico no tiene qué desenfocar. `Menus.ShowAt` lo abre junto a un elemento de 1 px puesto en ese punto.
 - **Los menús y paneles van con `ShouldConstrainToRootBounds`:** así el acrílico deja ver la app y salen en las capturas.

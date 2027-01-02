@@ -79,9 +79,16 @@ internal static class Menus
     public static MenuFlyout ShowAt(FrameworkElement by, Point? at, IReadOnlyList<MenuEntry?> entries)
     {
         var menu = Build(entries);
-        // Se ancla en la ventana y no en la fila: una fila de una lista se puede volver a usar mientras el menú está abierto.
-        var root = (FrameworkElement)by.XamlRoot.Content;
-        menu.ShowAt(root, by.TransformToVisual(root).TransformPoint(at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight)));
+        // Se ancla en un punto de la ventana y no en la fila, que se puede volver a usar mientras el menú está abierto. Y es un elemento, no una posición: con una posición
+        // WinUI abre el menú en una ventana aparte, donde el acrílico no tiene qué desenfocar.
+        var root = (Grid)by.XamlRoot.Content;
+        var point = by.TransformToVisual(root).TransformPoint(at ?? new Point(Math.Min(60, by.ActualWidth / 2), by.ActualHeight));
+        var anchor = new Border { Width = 1, Height = 1, Margin = new(point.X, point.Y, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        root.Children.Add(anchor);
+        menu.Closed += (_, _) => root.Children.Remove(anchor);
+        root.UpdateLayout();
+        menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft;
+        menu.ShowAt(anchor);
         return menu;
     }
 
