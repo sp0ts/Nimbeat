@@ -1,4 +1,31 @@
-// El catálogo de Tidal: mixes, novedades, álbum, artista y mix. Agregar (+) y Me gusta son cosas distintas (D-143).
+// Streaming: la página «Tidal», con lo de la cuenta, y su catálogo: mixes, novedades, álbum, artista y mix. Agregar (+) y Me gusta son cosas
+// distintas (D-143).
+
+/** La primera carga (D-349): mientras llegan las canciones, las tres etapas a la vista; después, una línea que se abre. */
+function loadCard() {
+  const { stage, done } = S.tload, songs = !stage, open = songs || S.ui.tload, now = loadTotal(stage), bar = `<span class="load"><i style="width:${loadPct()}%"></i></span>`, of = `<span class="num">${t("n_of", done, now)}</span>`;
+  if (!open) return `<button class="card tload" ${act("tloadopen")} aria-expanded="false"><span class="lrow"><b>${t("td_load_doing_" + LOAD_STAGES[stage])}</b>${of}${ic("down", 16)}</span>${bar}</button>`;
+  return `<div class="card tload" role="status"><span class="lrow"><span class="tx"><b>${t("td_load_title")}</b><span>${t("td_load_body")}</span></span>${songs ? "" : ib("up", t("td_load_less"), "tloadopen", undefined, { kind: "plain small", size: 16, more: `aria-expanded="true"` })}</span>${LOAD_STAGES.map((k, n) => `<span class="lrow ${n < stage ? "past" : n === stage ? "now" : ""}"><i class="lmark">${n < stage ? ic("check", 12) : ""}</i><b>${t("td_load_" + k)}</b>${n === stage ? of : `<span class="num">${n < stage ? num(loadTotal(n)) : t("td_load_later")}</span>`}</span>${n === stage ? bar : ""}`).join("")}</div>`;
+}
+const loadPaused = () => banner("warn", "info", t("td_paused_title"), t("td_paused_body"));
+/** Lo que Tidal no entregó entero. */
+const tidalIssues = () => banner("warn", "info", t("ts_not_synced", TIDAL_ISSUES.length), t("ts_incomplete"), link(t("ts_show_list"), "dialog", "tidal-no-sincronizado"));
+const connectTidal = () => emptyState(t("td_connect_title"), `${t("td_connect_body")} ${t("td_connect_need")}`, btn(t("connect_x", "Tidal"), "dialog", "conectar-tidal", { icon: "wave" }));
+/** La cuenta está conectada, pero todavía no tiene nada guardado. */
+const tidalNothing = () => emptyState(t("td_none"), t("td_none_body"), btn(t("td_see_catalog"), "go", "catalogo", { icon: "globe" }));
+
+PAGES.streaming = e => {
+  const s = S.demo === "empty" ? null : tidalSource(), tab = e.id, load = S.tload, some = s && tidalCount() > 0;
+  if (!s) return page(head(t("stream_tidal"), t("td_page_sub")) + connectTidal());
+  if (S.sel.scope === "streaming-albumes") S.sel.ids = new Set([...S.sel.ids].filter(id => inFilter(album(id), "streaming")));
+  const n = libraryCount("streaming"), sub = load && !load.paused && !load.stage ? t("td_load_subtitle", n, s.n) : count("songs", n) + (load ? "" : " · " + lower(s.busy ? t("updating_pct", 62) : t("synced_min", 12)));
+  const content = S.demo === "loading" ? libLoading(tab) : tab === "playlists" ? { body: playlistsView(streamLists()) } : some ? LIBRARY[tab](e, "streaming") : load ? libLoading(tab) : { body: tidalNothing() };
+  const plays = tab === "canciones" && some && S.demo !== "loading" && LISTS["streaming-canciones"]?.songs.length, right = plays ? btn(t("play_all"), "playlist-all", "streaming-canciones", { icon: "play", kind: "small" }) + btn(t("shuffle"), "shuffle-all", "streaming-canciones", { icon: "shuffle", kind: "sec small" }) : tab !== "playlists" && some ? btn(t("shuffle"), "shufflepart", "streaming", { icon: "shuffle", kind: "sec small" }) : "";
+  const settings = plays ? ib("gear", t("td_settings"), "go", "fuente", { size: 16, more: `data-id="${s.id}"` }) : btn(t("td_settings"), "go", "fuente", { kind: "sec small", icon: "gear", more: `data-id="${s.id}"` });
+  const bar = selecting() ? selectionBar() : tab === "playlists" ? `<span class="hint">${t("td_lists_note")}</span><span class="grow"></span>${orderBar(tab)}` : some ? `${filterBar()}<span class="grow"></span>${orderBar(tab)}` : "";
+  return `<div class="libtop">${head(esc(s.name), sub, right + settings)}<div class="parttabs">${tabs(t("lib_streaming"), STREAM_TABS.map(k => [k, t("lib_" + k)]), tab, "streamtab")}</div>${bar ? `<div class="dcmd">${bar}</div>` : ""}${load ? load.paused ? loadPaused() : loadCard() : S.demo === "error" ? tidalIssues() : ""}</div>${libBody(content)}`;
+};
+
 
 const catalogTile = c => `<div class="tile" data-tile data-ctx="catalog" data-id="${c.id}"><span class="cvw"><button class="cv" ${act("go", "tidal-album", `data-id="${c.id}"`)} tabindex="-1" aria-hidden="true">${art(c.id)}</button>${seal(c)}${ib("play", t("play_x", c.t), "playalbum", c.id, { kind: "playover", size: 18 })}${ib(S.kept.has(c.id) ? "check" : "plus", t(S.kept.has(c.id) ? "td_remove_x" : "td_add_x", c.t), "keep", c.id, { kind: "tick keep", size: 14, on: S.kept.has(c.id) })}</span><button class="name" ${act("go", "tidal-album", `data-id="${c.id}"`)}>${esc(c.t)}</button><span class="sub"><span class="cut">${esc(c.a)}</span><span class="tmeta num">${c.y} · ${dec(c.q)}</span></span></div>`;
 /** Lo que salió hace poco de los artistas que se siguen, primero lo último. */

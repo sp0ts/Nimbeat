@@ -54,11 +54,15 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 | En la maqueta | En WinUI 3 | Ya está en Lab |
 |---|---|---|
-| Menú lateral de 216 px con Biblioteca, Playlists y Fuentes en una sola lista, o de 52 px con íconos; Ajustes, abajo | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` `Left` y `LeftCompact`, plantillas propias, `PaneFooter` y `ItemInvoked` | – |
+| Menú lateral de 216 px con Inicio, Historial y Descargas, Mi música, Streaming, Playlists y Fuentes en una sola lista, o de 52 px con íconos; Ajustes, abajo | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` `Left` y `LeftCompact`, plantillas propias, `PaneFooter` y `ItemInvoked` | – |
 | Archivo, Reproducción, Ver y Ayuda; un solo botón bajo 1100 px. `F10` los abre y con uno abierto las flechas y el mouse pasan al de al lado | `MenuBar` con `MenuBarItem`; `Button` con `MenuFlyout` y `MenuFlyoutSubItem` | – |
 | Botón lleno, de vidrio, sin fondo, de ícono | `Button` con sus recursos de color | `Controls.Solid`, `Glass`, `Plain` |
 | Reproducir con flecha | `SplitButton` con `MenuFlyout` | – |
 | Pocas opciones a la vista (`rowSeg`): Modo, Volumen, DSD, Formato, tipo de ecualizador | `RadioButton` con plantilla propia dentro de un `Border`. Van a la derecha de su fila, con la explicación a la izquierda | – |
+| Página «Tidal» de Streaming, `#streaming`: pestañas Álbumes, Artistas, Canciones y Playlists. Cada una es un lugar del historial, y el menú lateral vuelve a la última | Los mismos `RadioButton` con plantilla propia de `rowSeg`, en una fila sobre los filtros. Debajo, las mismas listas y cuadrículas de Mi música | – |
+| Primera carga de Tidal, `loadCard`: tres etapas con su marca (✓, punto o vacía) y la barra de la que va; después de las canciones, una línea que se abre | `Border` propio con `ProgressBar`; la línea, un `Button` que cambia su contenido. En pausa, el aviso de color de siempre | – |
+| «También en Mi música»: escrito si cabe; si no, un ícono que lo dice | `TextBlock` o `Path` con `ToolTipService` y `AutomationProperties.Name`, según el ancho de la lista | – |
+| Dónde buscar, `scopeChips`: Todo, Mi música, Streaming y cada fuente propia | `RadioButton` con la plantilla de los filtros de calidad, en un panel que pasa a otra fila si no caben (`ItemsWrapGrid` o uno propio) | – |
 | Cola, Letra y Ruta; Resumen, Cola, Letra y Ruta | `SelectorBar` | – |
 | Interruptor de 40 × 20 | `ToggleSwitch` sin textos: es la medida de Windows 11 | `SoundPanel` |
 | Lista de opciones | `DropDownButton` con `MenuFlyout` de `RadioMenuFlyoutItem`. La línea de explicación necesita una plantilla propia | – |
@@ -86,7 +90,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 | Explicación tras el botón «i» | `Flyout` o `TeachingTip` | – |
 | Aviso con «Deshacer» | `Border` propio abajo al centro, con `AutomationProperties.LiveSetting`. Si ahí hay un panel o un diálogo abierto, se corre al lado libre o sube bajo la barra de título, `placeSnack`. Va en un `Popup` para quedar encima de los que flotan | – |
 | Avisos de color | `Border` propio o `InfoBar` con recursos | `PlayingPage.PathView` |
-| Buscador de la barra de título, con lo reciente o los primeros resultados que caen | `TextBox` y `Popup` propio, porque agrupa por tipo; `AutoSuggestBox` solo da una lista simple. `Enter` abre la página con todos los resultados. El foco que vuelve al redibujar no lo despliega | – |
+| Buscador de la barra de título, con lo reciente o los primeros resultados que caen | `TextBox` y `Popup` propio, porque agrupa por parte de la biblioteca y lleva los botones de dónde buscar; `AutoSuggestBox` solo da una lista simple. `Enter` abre la página con todos los resultados. El foco que vuelve al redibujar no lo despliega | – |
 | Curva del ecualizador, con los presets en una lista al lado | `Canvas` con `Polyline` y puntos que se arrastran con `PointerMoved`; cada punto, un control cuyo `AutomationPeer` implementa `IRangeValueProvider`. Los presets, `ListView` | – |
 | Letra sincronizada | `ItemsRepeater` en `ScrollViewer`, con `ChangeView` para centrar la línea | – |
 | Buscar, editar y sincronizar letras: ocupan el panel derecho de Reproduciendo, con la portada y el reproductor a la vista | El mismo `Grid`, con otro contenido en esa columna; `TextBox` de varias líneas para editar | – |

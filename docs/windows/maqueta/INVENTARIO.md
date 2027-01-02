@@ -10,24 +10,24 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-01 | Cuatro destinos; Reproduciendo es una capa y Ajustes va en Tú | Cambia en Windows (D-287): todo está en el menú lateral, sin «Tú» ni una pantalla Buscar. `#inicio`, la biblioteca por partes, playlists, fuentes y Ajustes, abajo. Reproduciendo, `#reproduciendo`, ocupa la ventana y deja a la vista el reproductor |
+| I-01 | Cuatro destinos; Reproduciendo es una capa y Ajustes va en Tú | Cambia en Windows (D-287): todo está en el menú lateral, sin «Tú» ni una pantalla Buscar. `#inicio`, Historial y Descargas; Mi música y Streaming (D-352), playlists, fuentes y Ajustes, abajo. Reproduciendo, `#reproduciendo`, ocupa la ventana y deja a la vista el reproductor |
 | I-02 | Minirreproductor con chip de salida | El reproductor de abajo, en todas las pantallas; `#sonido-mini` |
 | I-03 | Atrás con historial entre pestañas | Todas: botón Volver, `Alt + ←`, botón lateral del mouse. Vuelve también a Reproduciendo, en el panel donde estaba (D-134), y se salta lo que ya se borró |
 | I-04 | Cada pestaña recuerda su estado | No hay pestañas. Volver y Adelante regresan a cada lugar con su desplazamiento; la vista, el orden, las columnas y los filtros de cada lista se conservan |
 | I-05 | Reproduciendo en dos columnas | `#reproduciendo`: portada, y a la derecha Resumen, Cola, Letra o Ruta. Sin salir de la página, el panel Sonando: `#cola-lateral`, `#panel-letra`, `#panel-ruta`, `#panel-cerrado` |
 | I-06 | Saludo y línea de estado de las fuentes | `#inicio` |
 | I-07 | Retomar, solo si no hay cola | `#inicio-sin-cola` |
-| I-08 | Tu biblioteca, con la nube de fuentes | `#inicio` |
-| I-09 | Estantes, y «Ver todo» a su vista | `#inicio`, `#agregados`, `#redescubrir`, `#historial`. Las dos primeras, en cuadrícula o en lista; el historial trae al lado lo más escuchado del mes, sigue de 100 en 100 hasta «Antes», `#historial-antes`, y muestra las canciones que ya no están en la biblioteca (D-174) |
+| I-08 | Tu biblioteca, con la nube de fuentes | `#inicio`: dice cuánto hay en Mi música y cuánto en Streaming (D-349) |
+| I-09 | Estantes, y «Ver todo» a su vista | `#inicio`, `#agregados`, `#redescubrir`, `#historial`. «Agregados recientemente» y los álbumes nuevos cuentan solo lo de Mi música. Las dos primeras, en cuadrícula o en lista; el historial trae al lado lo más escuchado del mes, sigue de 100 en 100 hasta «Antes», `#historial-antes`, y muestra las canciones que ya no están en la biblioteca (D-174) |
 | I-10 | Inicio sin música | `#inicio`, estado Vacío: las formas de agregar música, a la vista |
 
 ## Biblioteca
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
-| I-11 | Filtros por fuente | Una fuente del menú lateral, o «Todas las fuentes» sobre cada lista: `#albumes` |
-| I-12 | Cuenta de canciones y fuentes | `#albumes` |
-| I-13 | Pestañas, con Catálogo si se elige Tidal | Cada una es una opción del menú lateral: `#albumes`, `#artistas`, `#canciones`, `#carpetas`, `#catalogo` si hay Tidal, y `#playlists` |
+| I-11 | Filtros por fuente | Una fuente del menú lateral, o «Todas las fuentes» sobre cada lista, que son las propias: `#albumes`. Tocar Tidal lleva a su página, `#streaming` (D-352) |
+| I-12 | Cuenta de canciones y fuentes | `#albumes`, `#streaming` |
+| I-13 | Pestañas, con Catálogo si se elige Tidal | Cada una es una opción del menú lateral. **Mi música:** `#albumes`, `#artistas`, `#canciones` y `#carpetas`. **Streaming:** «Tidal», con sus cuatro pestañas (`#streaming`, `#streaming-artistas`, `#streaming-canciones`, `#streaming-playlists`), y «Catálogo», `#catalogo`, si hay una cuenta. Aparte, `#playlists`. Estados de Streaming: `#streaming-vacio`, `#streaming-cargando`, `#streaming-cargando-playlists`, `#streaming-cargando-etapas`, `#streaming-pausa`, `#streaming-sin-cuenta`. Con Tidal como única fuente, `#solo-streaming`; sin claves de Tidal no aparece Streaming y el título es «Biblioteca», `#sin-streaming` |
 | I-14, I-15 | Filtros y orden, con lo activo a la vista | `#filtrar`, `#ordenar`, `#filtro-activo`, `#nada-coincide`; en las listas se ordena por columna o con `#ordenar-canciones`, que incluye Llegada. Las columnas se eligen y se ajustan, y el menú dice cuáles no caben: `#columnas` |
 | I-16, I-17, I-18, I-19, I-20 | Solo el rango: «Library, sin cambio de función; desplazamiento rápido nuevo» | Álbumes en cuadrícula `#albumes` o en lista `#albumes-lista`; artistas con su discografía al lado `#artistas` o en cuadrícula `#artistas-cuadricula`; canciones `#canciones`, con filas compactas o cómodas `#canciones-comoda`; carpetas `#carpetas` y `#carpeta`. Salto por letra: con el foco en la lista, se escribe la letra. Avance de lectura y sin conexión, en los estados Cargando y Error |
 | I-21 | «Suena desde…» en el álbum, y sus copias | `#album`, `#copias-album`, `#informacion` (con MQA si el archivo lo es) |
@@ -41,14 +41,14 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 |---|---|---|
 | I-30 | Editar: arrastrar, quitar con Deshacer, nombre e imagen | `#playlist-editar`; también se arrastra en `#playlist` |
 | I-33, I-34 | Revisar coincidencias y vincular a mano | `#revisar-coincidencias`, `#vincular` |
-| I-29, I-31, I-32, I-35 | Solo el rango: «Playlists, aviso de parcial» | Todas `#playlists`, en lista o cuadrícula; ver y Me gusta `#playlist`, `#me-gusta`; crear `#playlist-nueva`; agregar `#agregar-canciones`, `#agregar-a-playlist` o arrastrando al menú lateral; solo lectura `#playlist-lectura`; parcial `#playlist-parcial`; importar `#importar`, `#importar-enlace`, `#importar-dropbox`, `#importando`, `#importada`; actualizar `#actualizar-enlace`; regla de copias `#regla-copias`; fijar la copia de una canción `#fijar-copia` (D-147), con un candado en su fila |
+| I-29, I-31, I-32, I-35 | Solo el rango: «Playlists, aviso de parcial» | Las propias `#playlists` y las de la cuenta de Tidal `#streaming-playlists`, en lista o cuadrícula; Me gusta es una sola y está en las dos; ver y Me gusta `#playlist`, `#me-gusta`; crear `#playlist-nueva`; agregar `#agregar-canciones`, `#agregar-a-playlist` o arrastrando al menú lateral; solo lectura `#playlist-lectura`; parcial `#playlist-parcial`; importar `#importar`, `#importar-enlace`, `#importar-dropbox`, `#importando`, `#importada`; actualizar `#actualizar-enlace`; regla de copias `#regla-copias`; fijar la copia de una canción `#fijar-copia` (D-147), con un candado en su fila |
 
 ## Tidal y Buscar
 
 | ID | Qué dice el repositorio | En la maqueta |
 |---|---|---|
 | I-36, I-37, I-38 | Solo el rango: «Library › Tidal» | `#catalogo` (mixes y novedades), `#tidal-album`, `#tidal-artista` (seguir), `#tidal-mix`, `#calidad-tidal`; agregar con + y Me gusta por separado. Lo que Tidal no entregó entero: `#fuente-tidal` en estado Error y `#tidal-no-sincronizado` |
-| I-39, I-40, I-41 | Solo el rango: «Search», con mejor resultado, filtros, tres por sección y recientes | El buscador está siempre arriba: `#buscador`, `#buscador-recientes`. Con Entrar, la página de resultados: `#buscar-resultados`, `#buscar-tidal`, `#buscar-sin-resultados`, `#buscar-todo`; `#buscar` es esa página sin texto. Se muestran hasta ocho canciones |
+| I-39, I-40, I-41 | Solo el rango: «Search», con mejor resultado, filtros, tres por sección y recientes | El buscador está siempre arriba: `#buscador`, `#buscador-grupos`, `#buscador-recientes`. Con Entrar, la página de resultados: `#buscar-resultados`, `#buscar-grupos`, `#buscar-streaming`, `#buscar-tidal`, `#buscar-sin-resultados`, `#buscar-todo`; `#buscar` es esa página sin texto. Al buscar en todo, los resultados van en Mi música y Streaming, con hasta cinco canciones cada una, y después el catálogo; los botones Todo, Mi música, Streaming y cada fuente propia eligen dónde buscar (D-349). En una sola parte se muestran hasta ocho canciones |
 
 ## Reproduciendo
 
@@ -106,6 +106,8 @@ La lista es la de [`inventario-F13.md`](../../rediseno/fidelidad/inventario-F13.
 | Buscador de ajustes con Chromecast, códec Bluetooth, reloj del DAC, Quad DAC y prueba directa | Sin esas entradas | Son funciones que no entran (PLAN-COMPLETO) |
 | Informar el avance de la búsqueda de MQA con Wi-Fi | Solo cuántas encontró | Un PC no distingue Wi-Fi de datos; se respeta la red de uso medido |
 | Hojas inferiores | Menús, paneles y diálogos | Es la forma de escritorio |
+| El título de la Biblioteca elige entre Mi música y Streaming | Las dos partes a la vista en el menú lateral | D-352: hay lugar para las dos |
+| «Seguir escuchando» y el artista, sin separar | La página de un artista pone primero lo de la parte donde se abrió y después, con su título, lo que solo está en la otra | La lista de artistas y su discografía se ven juntas |
 | «Tú» y Buscar como destinos | Menú lateral con todo a la vista, Ajustes abajo y el buscador siempre arriba | D-287 |
 | Barra de letras al costado | Escribir la letra con el foco en la lista | Es como funciona el Explorador |
 

@@ -7,6 +7,7 @@ function originOf() {
   if (f.k === "playlist") return [plName(playlist(f.id) || playlist("liked")), act("go", f.id === "liked" ? "me-gusta" : "playlist", `data-id="${f.id}"`)];
   if (f.k === "artist") return [f.name, act("go", "artista", `data-id="${esc(f.name)}"`)];
   if (f.k === "folder" && f.src) return [f.name, act("folder", f.src, `data-path="${esc(JSON.stringify(f.path))}"`)];
+  if (f.k === "streaming") return [t("stream_tidal"), act("go", "streaming", `data-id="canciones"`)];
   if (f.k === "search") return [t("tab_search"), act("go", "buscar", `data-q="${esc(f.name || "")}"`)];
   return [{ library: t("your_library"), history: t("history"), folder: f.name, mix: f.name }[f.k] || c.a.t, act("go", { library: "canciones", history: "historial", folder: "carpetas" }[f.k] || "catalogo")];
 }

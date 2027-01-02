@@ -8,7 +8,7 @@ const device = (mode, vol, more = {}) => ({ mode, vol, muted: false, volmode: "a
 
 const S = {
   lang: "es", theme: "dark", profile: "audiophile", demo: "ok", acrylic: true,
-  hist: [{ p: "inicio" }], at: 0, libtab: "albumes", player: null,
+  hist: [{ p: "inicio" }], at: 0, libtab: "albumes", streamtab: "albumes", tload: null, player: null,
   dialog: null, fly: [], snack: null, setup: null, shell: null, dropping: false,
   now: { alb: "animal", i: 1 }, playing: true, pos: 161, past: [["animal", 0]], from: { k: "album", id: "animal" }, outside: null,
   queue: [["kob", 2, 1], ["amor", 0, 1], ...[2, 3, 4, 5, 6, 7, 8, 9].map(i => ["animal", i])],
@@ -77,8 +77,29 @@ const isDark = () => S.theme === "system" ? matchMedia("(prefers-color-scheme: d
 const src = id => S.sources.find(s => s.id === id) || SOURCES.find(s => s.id === id);
 const srcColor = id => { const s = src(id); return isDark() ? s.cd : s.c; };
 /** Las canciones que están en más de una fuente se cuentan una vez. */
-const sharedCount = () => S.sources.length > 1 ? Math.min(SHARED, 123 * S.sources.length) : 0;
-const total = () => Math.max(0, S.sources.reduce((n, s) => n + s.n, 0) - sharedCount());
+const sharedCount = (list = S.sources) => list.length > 1 ? Math.min(SHARED, 123 * list.length) : 0;
+const total = (list = S.sources) => Math.max(0, list.reduce((n, s) => n + s.n, 0) - sharedCount(list));
+/**
+ * La biblioteca tiene dos partes (D-349 y D-352): «own», Mi música, que son todas las fuentes menos Tidal; y «streaming», lo de la
+ * cuenta de Tidal. Se separa lo que se ve, no los datos: un álbum puede estar en las dos.
+ */
+const isTidal = id => src(id)?.kind === "tidal";
+const ownSources = () => S.sources.filter(s => s.kind !== "tidal"), tidalSource = () => S.sources.find(s => s.kind === "tidal");
+/** Sin claves de Tidal en la compilación no hay nada que separar: no aparece Streaming. */
+const hasStreaming = () => !S.nokeys;
+const isOwn = a => a.src.some(id => !isTidal(id));
+const inStreaming = a => a.src.some(isTidal);
+/** En qué parte se abre un álbum o un artista: la de la pantalla de la que se viene o, si no, Mi música cuando está ahí. */
+const partOf = (e, albums) => e.part || (albums.some(isOwn) ? "own" : "streaming");
+const ofPart = part => part === "streaming" ? ` data-part="streaming"` : "";
+
+/** La primera carga de Tidal: canciones, playlists y datos de los álbumes, una etapa después de la otra (`S.tload`). */
+const LOAD_STAGES = ["songs", "playlists", "albums"];
+const loadTotal = stage => { const n = tidalSource()?.n || 0; return [n, 5, Math.round(n / 11)][stage]; };
+const loadPct = () => Math.round(S.tload.done / loadTotal(S.tload.stage) * 100);
+const tidalCount = () => S.tload?.stage === 0 ? S.tload.done : tidalSource()?.n || 0;
+/** Mientras llegan las canciones, los álbumes aparecen de a poco. */
+const tidalAlbums = () => { const list = owned().filter(inStreaming); return S.tload?.stage === 0 ? list.slice(0, Math.ceil(list.length * loadPct() / 100)) : list; };
 /** Todavía no hay historial ni descargas: sin música, o Nimbeat recién instalado. */
 const nothingYet = () => S.demo === "empty" || !!S.fresh;
 /** Nada que recordar: recién instalado, o se borró el historial. */
@@ -124,7 +145,8 @@ const fullQuality = a => a.q.startsWith("DSD") ? `${a.fmt} · ${a.q}` : a.q.incl
 const kbps = a => a.q === "DSD64" ? 5645 : a.q === "DSD128" ? 11290 : a.q === "320" ? 320 : Math.round(a.q.split("/").reduce((x, y) => x * y) * 2);
 const songOf = ([alb, i]) => ({ a: album(alb), i, t: album(alb).tr[i], d: album(alb).d[i] });
 const allSongs = () => owned().flatMap(a => a.tr.map((_, i) => [a.id, i]));
-const inFilter = a => (S.lib.src === "all" || a.src.includes(S.lib.src)) && (!S.lib.offline || S.downloaded.has(a.id) || a.src.includes("pc")) &&
+/** Si un álbum se ve en una parte de la biblioteca con los filtros de ahora. Elegir una fuente es solo de Mi música. */
+const inFilter = (a, part = "own") => (part === "streaming" ? tidalAlbums().includes(a) : S.lib.src === "all" ? isOwn(a) : a.src.includes(S.lib.src)) && (!S.lib.offline || S.downloaded.has(a.id) || a.src.includes("pc")) &&
   (S.lib.q === "all" || (S.lib.q === "hires" ? a.badge === "HI-RES" : S.lib.q === "dsd" ? a.badge === "DSD" : S.lib.q === "cd" && a.badge === "CD"));
 
 // ---------------------------------------------------------------- reproducción

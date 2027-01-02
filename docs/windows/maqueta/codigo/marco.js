@@ -8,7 +8,9 @@ const DIALOG = {};  // diálogos en el centro de la ventana
 const ACT = {};     // lo que hace cada `data-a`
 
 const LIB_TABS = ["albumes", "artistas", "canciones", "playlists", "carpetas", "catalogo"];
-/** Las partes de la biblioteca que se filtran por fuente. */
+/** Las pestañas de la página «Tidal», en Streaming. */
+const STREAM_TABS = ["albumes", "artistas", "canciones", "playlists"];
+/** Las pantallas de Mi música: se filtran por fuente, sin Tidal. */
 const FILTERED = ["albumes", "artistas", "canciones", "carpetas"];
 const here = () => S.hist[S.at];
 
@@ -35,12 +37,14 @@ const forgetFrom = at => { Object.keys(scrolls).filter(k => +k.split(":")[1] >= 
 /** Lo que falta para que una pantalla sea un lugar exacto: qué carpeta, o qué búsqueda. «Carpetas», desde una carpeta, vuelve a su raíz. */
 function complete(p, params) {
   if (p === "carpetas") return params.src ? { src: params.src, path: params.path || [] } : here().p === "carpetas" ? { src: here().src, path: [] } : folderSpot(S.folder);
+  if (p === "streaming") return { id: STREAM_TABS.includes(params.id) ? params.id : S.streamtab };   // vuelve a la pestaña donde quedó
   if (p === "buscar") return { q: (params.q ?? S.search.q).trim() };
   return p === "buscar-todo" ? { ...params, q: here().q ?? S.search.q.trim() } : params;
 }
 /** Al llegar a un lugar, el buscador y las carpetas quedan como en él. */
 function arrive(e) {
-  if (LIB_TABS.includes(e.p)) S.libtab = e.p;
+  if (LIB_TABS.includes(e.p) || e.p === "streaming") S.libtab = e.p;
+  if (e.p === "streaming") S.streamtab = e.id;
   if (FILTERED.includes(e.p)) S.filtertab = e.p;
   if (e.p === "carpetas") S.folder = { src: e.src, path: e.path };
   if (e.p.startsWith("buscar")) S.search.q = e.q;
@@ -66,7 +70,7 @@ function go(p, params = {}, change) {
   S.ui.find = false;
   if (floating()) S.ui.panel = null;   // encima de la página, el panel se cierra al ir a otro lugar
   if (document.activeElement?.id === "q") document.activeElement.blur();   // el teclado sigue en la página, no en el buscador
-  if (p === "biblioteca") p = S.libtab;
+  if (p === "biblioteca") p = !ownSources().length && tidalSource() ? "streaming" : S.libtab;   // si solo hay Tidal, se abre en Streaming
   const e = { p, ...complete(p, params) };
   if (!over && sameEntry(here(), e)) { change?.(); arrive(e); return; }
   leave();
@@ -142,6 +146,7 @@ function titleBar() {
 function statusLine() {
   if (!S.sources.length || S.demo === "empty") return ["none", t("src_none_yet")];
   if (S.demo === "loading") return ["scan", t("status_updating", "NAS", 62)];
+  if (S.tload) return S.tload.paused ? ["warn", t("td_paused_short")] : ["scan", t("status_updating", tidalSource().name, loadPct())];
   if (S.demo === "error") return ["warn", t("status_some_ok", S.sources.length - 2, S.sources.length)];
   return ["ok", S.sources.length === 1 ? t("status_one_ok") : t("status_all_ok", S.sources.length)];
 }
@@ -150,23 +155,24 @@ const TIDAL_PAGES = ["catalogo", "tidal-album", "tidal-artista", "tidal-mix"];
 function placeOf(e = here()) {
   const p = e.p;
   if (["inicio", "agregados", "redescubrir"].includes(p)) return "inicio";
-  if (p === "album") return "albumes";
-  if (p === "artista") return "artistas";
+  if (p === "album") return partOf(e, [album(e.id)]) === "own" ? "albumes" : "streaming";
+  if (p === "artista") return partOf(e, albumsBy(e.id)) === "own" ? "artistas" : "streaming";
   if (TIDAL_PAGES.includes(p)) return "catalogo";
   if (p === "me-gusta") return "pl:liked";
-  if (["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(p)) return "pl:" + e.id;
-  if (["albumes", "artistas", "canciones", "carpetas", "playlists", "historial", "descargas", "fuentes"].includes(p)) return p;
+  if (["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(p)) return playlist(e.id)?.account ? "streaming" : "pl:" + e.id;
+  if (["streaming", "albumes", "artistas", "canciones", "carpetas", "playlists", "historial", "descargas", "fuentes"].includes(p)) return p;
   return p === "fuente" ? "src:" + e.id : p.startsWith("buscar") ? "" : "ajustes";
 }
 function sidebar() {
   if (S.setup) return "";
-  const at = S.player ? "" : placeOf(), thin = slim(), lists = S.demo === "empty" ? [] : S.playlists, sources = S.demo === "empty" ? [] : S.sources;
+  const at = S.player ? "" : placeOf(), thin = slim(), lists = S.demo === "empty" ? [] : ownLists(), sources = S.demo === "empty" ? [] : S.sources;
   const now = k => at === k ? ` aria-current="page"` : "", tip = label => thin ? ` data-tip="${esc(label)}" aria-label="${esc(label)}"` : "";
   const nav = (k, icon, label, p = k) => `<button class="dn" ${act("go", p)}${now(k)}${tip(t(label))}>${ic(icon, 17)}<span class="cut">${t(label)}</span></button>`;
   const title = (k, label, add) => `<div class="dh"><button class="dhb" ${act("go", k)}${now(k)}${tip(t(label))}><span>${t(label)}</span></button>${add}</div>`, plus = (label, v) => ib("plus", t(label), "dialog", v, { kind: "plain small", size: 14 });
-  const right = s => { const [k, text] = sourceState(s); return k === "ok" ? `<span class="num">${num(s.n)}</span>` : k === "scan" ? `<i class="st scan"></i><span class="num">62 %</span>` : `<em class="${k}">${t(k === "warn" ? "offline_short" : "ui_signin")}</em>`; };
-  return `<div class="nvlist dnav" data-scroll="dnav" data-rove="y">${nav("inicio", "home", "tab_home")}
-<p class="dh lone"><span>${t("tab_library")}</span></p>${nav("albumes", "disc", "lib_albumes")}${nav("artistas", "user", "lib_artistas")}${nav("canciones", "note", "lib_canciones")}${nav("carpetas", "folder", "lib_carpetas")}${sources.some(s => s.kind === "tidal") ? nav("catalogo", "wave", "ui_catalog") : ""}${nav("historial", "clock", "ui_history")}${nav("descargas", "download", "st_downloads")}
+  const right = s => { const [k, text] = sourceState(s); return k === "ok" ? `<span class="num">${num(s.n)}</span>` : k === "scan" ? `<i class="st scan"></i><span class="num">${S.tload && s.kind === "tidal" ? loadPct() : 62} %</span>` : `<em class="${k}">${t(k === "warn" ? "offline_short" : "ui_signin")}</em>`; };
+  return `<div class="nvlist dnav" data-scroll="dnav" data-rove="y">${nav("inicio", "home", "tab_home")}${nav("historial", "clock", "ui_history")}${nav("descargas", "download", "st_downloads")}
+<p class="dh lone"><span>${t(hasStreaming() ? "lib_mine" : "tab_library")}</span></p>${nav("albumes", "disc", "lib_albumes")}${nav("artistas", "user", "lib_artistas")}${nav("canciones", "note", "lib_canciones")}${nav("carpetas", "folder", "lib_carpetas")}
+${hasStreaming() ? `<p class="dh lone"><span>${t("lib_streaming")}</span></p>${nav("streaming", "wave", "stream_tidal")}${sources.some(s => s.kind === "tidal") ? nav("catalogo", "globe", "ui_catalog_short") : ""}` : ""}
 ${title("playlists", "playlists", plus("new_playlist", "playlist-nueva"))}${lists.map(p => `<button class="dn" ${act("go", p.id === "liked" ? "me-gusta" : "playlist", `data-id="${p.id}" data-ctx="playlist"`)} data-droppl="${p.id}"${now("pl:" + p.id)}${tip(plName(p))}>${plArt(p, "tiny")}<span class="cut">${esc(plName(p))}</span>${p.missing?.length ? `<i class="lv warn" role="img" aria-label="${esc(t("pl_missing_short", p.missing.length))}"></i>` : ""}</button>`).join("") || `<p class="hint">${t("pl_none_short")}</p>`}
 ${title("fuentes", "sources", plus("add_source", "agregar-fuente"))}${sources.map(s => `<button class="dn src${S.lib.src === s.id && FILTERED.includes(at) ? " on" : ""}" ${act("srcnav", s.id, `data-ctx="source" data-id="${s.id}"`)}${now("src:" + s.id)} data-tip="${esc(s.name + ": " + sourceState(s)[1])}" aria-label="${esc(s.name + ": " + sourceState(s)[1])}"><i class="dot${offline(s.id) ? " off" : ""}"${offline(s.id) ? "" : ` style="background:${srcColor(s.id)}"`}></i><span class="cut">${esc(s.name)}</span>${right(s)}</button>`).join("") || `<p class="hint">${t("src_none_short")}</p>`}</div>
 <div class="dfoot"><button class="dn" ${act("go", "tu")}${now("ajustes")}${tip(t("settings"))}>${ic("gear", 17)}<span class="cut">${t("settings")}</span></button></div>`;
@@ -191,20 +197,21 @@ function playerBar() {
   return bar + (S.ui.status ? statusBar() : "");
 }
 const minutesOf = songs => t("minutes", Math.round(songs.reduce((n, s) => n + songOf(s).d, 0) / 60));
-/** Cuántas canciones hay en la biblioteca con la fuente y los filtros de ahora. */
-const libraryCount = () => filterCount() ? sortedSongs().length : S.lib.src === "all" ? total() : src(S.lib.src).n;
+/** Cuántas canciones hay en una parte de la biblioteca con la fuente y los filtros de ahora. */
+const libraryCount = (part = "own") => filterCount() ? sortedSongs(part).length : part === "streaming" ? tidalCount() : S.lib.src === "all" ? total(ownSources()) : src(S.lib.src).n;
 /** Lo que se ve en una pantalla, contado: sus canciones y su duración, o lo que tenga. */
 function counted(e) {
   const songs = list => `${count("songs", list.length)} · ${minutesOf(list)}`, p = playlist(e.id);
   switch (e.p) {
-    case "albumes": case "artistas": case "canciones": return count("songs", libraryCount());
+    case "albumes": case "artistas": case "canciones": return ownSources().length ? count("songs", libraryCount()) : "";
+    case "streaming": return !tidalSource() ? "" : e.id === "playlists" ? count("pl_count", streamLists().length) : count("songs", libraryCount("streaming"));
     case "carpetas": { const list = folderSongs(folderSpot(e)); return list.length ? songs(list) : ""; }
     case "catalogo": return S.demo === "ok" ? t("td_counts", MIXES.length, NEW_ALBUMS().length) : "";
     case "album": case "tidal-album": return songs(artAlbum(e.id));
     case "artista": return songs(artistSongs(e.id));
     case "tidal-artista": return count("albums", CATALOG.filter(c => c.a === e.id).length);
     case "tidal-mix": return songs((MIXES.find(m => m.id === e.id) || MIXES[0]).songs);
-    case "playlists": return count("pl_count", S.playlists.length);
+    case "playlists": return count("pl_count", ownLists().length);
     case "playlist": case "me-gusta": return p ? count("songs", p.n) : "";
     case "buscar": case "buscar-todo": { const r = results(e.p === "buscar" ? undefined : e.q); return r.none ? "" : count("songs", r.so.length); }
     default: return "";
@@ -213,7 +220,7 @@ function counted(e) {
 /** Lo de la izquierda habla de la pantalla (cuántas canciones, cuáles están elegidas); lo de la derecha, de lo que suena. */
 function statusBar() {
   const [k, text] = statusLine(), e = here(), c = cur(), path = signalPath(), o = output(), chosen = S.sel.ids.size ? pickedSongs() : [];
-  const what = S.demo === "empty" || !S.sources.length || S.player ? "" : chosen.length ? `${S.sel.scope === "albumes" ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : counted(e);
+  const what = S.demo === "empty" || !S.sources.length || S.player ? "" : chosen.length ? `${pickingAlbums() ? count("albums", S.sel.ids.size) + " · " : ""}${count("selected", chosen.length)} · ${minutesOf(chosen)}` : counted(e);
   const f = c && nowFile();
   return `<div class="dstat"><button class="sb" ${act("go", "fuentes")}><i class="st ${k}"></i><span class="cut">${text}</span></button>${what ? `<span class="sb num what">${what}</span>` : ""}<span class="grow"></span>${c ? `<button class="sb route" ${act("sidetab", "ruta")} aria-label="${esc(t("signal_path") + ": " + path.title + ", " + path.summary)}"><span class="num from1">${esc(S.outside ? t("path_src_file") : src(nowCopy().id).name)}</span><span class="num">${quality(f)}</span>${stepDots(path)}<span class="to1">${esc(outShort(o))}${canExclusive(o) ? " · " + t(snd().mode === "excl" ? "exclusive" : "shared") : ""}</span><b class="${path.level}">${path.title}</b></button>` : `<span class="sb">${t("nothing_playing")}</span>`}</div>`;
 }
@@ -255,7 +262,7 @@ const scrolls = {};
 const rowKey = row => `[data-key="${CSS.escape(row.dataset.key)}"][data-scope="${CSS.escape(row.dataset.scope || "")}"]`;
 /** Cómo volver a encontrar un control después de dibujar: su fila, su acción y su posición entre los que son iguales. */
 function focusKey(el) {
-  const stays = !!el.id || !!el.closest(".ylist,.fbar");   // las listas de al lado siguen ahí al cambiar de pantalla
+  const stays = !!el.id || !!el.closest(".ylist,.fbar,.parttabs");   // las listas de al lado siguen ahí al cambiar de pantalla
   if (el.id) return { id: el.id, at: el.type === "text" ? el.selectionStart : null, stays };
   const row = el.closest("[data-key]"), root = el.closest("[data-part]");
   const own = el.dataset.a ? `[data-a="${el.dataset.a}"]` + (el.dataset.v !== undefined ? `[data-v="${CSS.escape(el.dataset.v)}"]` : ":not([data-v])") + (el.dataset.id !== undefined ? `[data-id="${CSS.escape(el.dataset.id)}"]` : "")
@@ -278,7 +285,7 @@ function sameSpot(root, key) {
 
 let shownPage = "", shownMesh = "", shownSources = "", shownFocus = "";
 function draw() {
-  const ids = S.sources.map(s => s.id);
+  const ids = S.sources.filter(s => s.n).map(s => s.id);
   if (ids.join() !== shownSources) { shownSources = ids.join(); matchSources(ids); }
   const win = $("#win"), dark = isDark(), c = cur(), e = here(), setup = !!S.setup;
   const classes = { dark, solid: !S.acrylic, slim: slim(), panel: panelOpen() && wide() && !S.player, over1: panelOpen() && !wide(), big: winW() >= 1500, nostat: !S.ui.status, playing: !!S.player && !setup, insetup: setup, dense: S.ui.dense, lyrlarge: S.set.lyrsize === "large" };
@@ -303,7 +310,7 @@ function draw() {
   const key = JSON.stringify(plainEntry(e)) + S.at;
   const had = $("#stage").contains(document.activeElement);
   const changed = paint("#main", setup ? "" : PAGES[e.p](e), key !== shownPage);
-  const inside = ["carpetas", "buscar"].includes(e.p) && shownPage.startsWith(`{"p":"${e.p}"`);   // otra carpeta u otra búsqueda: la misma pantalla, sin volver a entrar
+  const inside = ["carpetas", "buscar", "streaming"].includes(e.p) && shownPage.startsWith(`{"p":"${e.p}"`);   // otra carpeta u otra búsqueda: la misma pantalla, sin volver a entrar
   if (key !== shownPage && changed && !inside) { $("#main").classList.remove("enter"); void $("#main").offsetWidth; $("#main").classList.add("enter"); }
   if (key !== shownPage) $("#pane [aria-current]")?.scrollIntoView({ block: "nearest" });   // lo marcado se ve en el menú lateral
   shownPage = key;

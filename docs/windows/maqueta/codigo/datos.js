@@ -100,19 +100,27 @@ const MIXES = [
   { id: "m4", t: ["Mix para la noche", "Night mix"], cover: "c7", songs: [["c7", 4], ["horas", 5], ["bocanada", 7], ["clara", 5], ["ram", 3], ["atlas", 7]] },
 ];
 
-/** `mix`: cuántas canciones hay en Hi-Res, en calidad CD y con pérdida. `missing`: las que no se encontraron. */
+/** `mix`: cuántas canciones hay en Hi-Res, en calidad CD y con pérdida. `missing`: las que no se encontraron. `account`: es de la cuenta de Tidal y va en Streaming. */
 const PLAYLISTS = [
   { id: "liked", mix: [38, 40, 6], n: 84, covers: ["animal", "kob", "bocanada", "amor"],
     songs: [["animal", 1], ["kob", 0], ["bocanada", 7], ["amor", 8], ["marea", 6], ["clics", 2], ["nara", 0], ["paloma", 1], ["faros", 2], ["ram", 4], ["horas2", 2], ["artaud", 0]] },
   { id: "rock", t: "Rock nacional", pins: { "artaud:1": "dropbox" }, desc: ["Los domingos, fuerte", "Sundays, loud"], mix: [16, 24, 2], n: 42, covers: ["clics", "artaud", "animal", "amor"],
     songs: [["animal", 1], ["clics", 2], ["bocanada", 0], ["amor", 0], ["artaud", 1], ["norte", 0], ["animal", 6], ["faros", 2], ["clics", 5], ["amor", 9]] },
-  { id: "jazz", t: "Late night jazz", from: "tidal", readOnly: true, mix: [20, 8, 0], n: 28, covers: ["train", "c7", "c8", "train"],
+  { id: "jazz", t: "Late night jazz", from: "tidal", account: true, readOnly: true, mix: [20, 8, 0], n: 28, covers: ["train", "c7", "c8", "train"],
     songs: [["train", 0], ["c7", 0], ["c8", 1], ["train", 2], ["c7", 3], ["c8", 3], ["train", 3]] },
   { id: "dom", t: "Domingo", from: "spotify", fuzzy: ["clara", 3, "Domingo entero (demo)"], mix: [12, 22, 2], n: 36, covers: ["rumours", "ram", "amor", "bocanada"],
     missing: [["La siesta", "Otoño Eléctrico", 214], ["Pan y café", "Marta Sol", 187], ["Balcón (en vivo)", "Los Faros", 243], ["Lunes no", "Trío Ribera", 201]],
     songs: [["rumours", 1], ["ram", 4], ["clara", 3], ["amor", 4], ["bocanada", 2], ["rumours", 6], ["tomas", 2], ["puente", 1]] },
   { id: "bici", t: "Para salir en bici", desc: ["Rápidas y sin baladas", "Fast ones, no ballads"], mix: [9, 11, 1], n: 21, covers: ["paloma", "norte", "faros", "ram"],
     songs: [["paloma", 0], ["ram", 0], ["norte", 1], ["faros", 1], ["paloma", 3], ["ram", 11], ["marea", 4], ["norte", 0]] },
+  { id: "foco", t: "Para concentrarse", from: "tidal", account: true, readOnly: true, mix: [31, 9, 0], n: 40, covers: ["atlas", "ram", "c10", "clara2"],
+    songs: [["atlas", 2], ["ram", 9], ["c10", 1], ["clara2", 3], ["atlas", 4], ["c10", 4], ["ram", 3]] },
+  { id: "estreno", t: "Lo nuevo de la semana", from: "tidal", account: true, readOnly: true, mix: [28, 2, 0], n: 30, covers: ["c6", "c4", "c9", "c5"],
+    songs: [["c6", 0], ["c4", 1], ["c9", 4], ["c5", 0], ["paloma", 1], ["c11", 2]] },
+  { id: "setenta", t: "Los setenta", from: "tidal", account: true, readOnly: true, mix: [22, 33, 0], n: 55, covers: ["rumours"],
+    songs: [["rumours", 1], ["rumours", 4], ["rumours", 6], ["rumours", 10]] },
+  { id: "siesta", t: "Siesta", from: "tidal", account: true, readOnly: true, mix: [14, 4, 0], n: 18, covers: ["clara2", "c7", "c4", "train"],
+    songs: [["clara2", 2], ["c7", 3], ["c4", 4], ["train", 3], ["clara2", 5]] },
 ];
 
 /** Lo que se puede importar aquí: un enlace de cada servicio y los archivos de Dropbox. `total` es lo que trae; `missing`, lo que no se encontró. */
@@ -195,12 +203,12 @@ const LYRICS = [[8, "Dejé la radio encendida en el pasillo"], [15, "y una lámp
   [184, "Súbele un poco, que no se oye el mar"], [193, "súbele un poco más"], [203, "que la ciudad duerme del lado del jardín"], [214, "y aquí nadie se quiere acostar"], [236, "Nadie se quiere acostar"]];
 
 function album(id) { return ALBUMS.find(a => a.id === id) || (typeof CATALOG === "undefined" ? undefined : CATALOG.find(a => a.id === id)); }
-/** Los álbumes de las fuentes conectadas. Si ninguna de las conectadas trae datos de ejemplo, todos pasan a ser suyos. */
+/** Los álbumes de las fuentes conectadas. Si ninguna de las propias trae datos de ejemplo, los que sobran pasan a ser de la primera. */
 const owned = () => ALBUMS.filter(a => !a.hidden);
 function matchSources(ids) {
   for (const a of ALBUMS) { a.all = a.all || a.src; a.src = a.all.filter(id => ids.includes(id)); a.hidden = !a.src.length; }
-  const none = ids.length && ALBUMS.every(a => a.hidden);
-  for (const a of ALBUMS) if (a.hidden) { a.src = none ? [ids[0]] : a.all; a.hidden = !none; }
+  const spare = ids.find(id => !isTidal(id)), none = spare && !ALBUMS.some(a => !a.hidden && isOwn(a));
+  for (const a of ALBUMS) if (a.hidden) { a.src = none ? [spare] : a.all; a.hidden = !none; }
 }
 const artists = () => [...new Set(owned().map(a => a.a))].sort((a, b) => a.localeCompare(b));
 const albumsBy = artist => { const mine = owned().filter(a => a.a === artist); return (mine.length ? mine : ALBUMS.filter(a => a.a === artist)).sort((a, b) => b.y - a.y); };

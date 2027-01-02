@@ -39,7 +39,20 @@
 .resume b { font-size: 14px; line-height: 20px; }
 .finish { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 14px; margin-bottom: 10px; }
 .finish b { font-size: 14px; }
+.quick + .dt { margin-top: 8px; }
 .quick2 { bottom: 60px; }
+/* la primera carga de Tidal */
+.tload { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 14px 12px; font-size: 13px; }
+.tload .load { width: 100%; margin: 2px 0 0; }
+.lrow { display: flex; align-items: center; gap: 10px; min-height: 20px; }
+.lrow > b { flex: 1; font-weight: 600; }
+.lrow > .num { color: var(--mut); }
+.lrow.now > .num { color: var(--ink); }
+.lrow .tx { flex: 1; }
+.lmark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--mut); }
+.past .lmark { border: 0; background: var(--ok); color: var(--onpri); }
+.now .lmark { border-color: var(--ink); }
+.now .lmark::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
 .quick2 p { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 12px; }
 .dhome { display: grid; grid-template-columns: minmax(0,1fr) 236px; gap: 20px; align-items: stretch; }
 .dhome .listening { padding: 0; }

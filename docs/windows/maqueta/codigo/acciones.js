@@ -9,7 +9,7 @@ const data = el => el?.dataset || {};
 Object.assign(ACT, {
   none() {}, more: (v, d, el) => { const box = el.closest(".moreline").previousElementSibling; box.scrollBy({ top: box.clientHeight * .8, behavior: calm() ? "auto" : "smooth" }); }, browseup: () => { S.form.up = !S.form.up; },
   // navegación
-  go: (v, d) => go(v, { ...(d.id !== undefined ? { id: d.id } : {}), ...(d.q !== undefined ? { q: d.q } : {}) }), finish: (v, d) => finish(v, d.id !== undefined ? { id: d.id } : {}), back: () => back(), forward: () => moveTo(S.at + 1),
+  go: (v, d) => go(v, { ...(d.id !== undefined ? { id: d.id } : {}), ...(d.q !== undefined ? { q: d.q } : {}), ...(d.part ? { part: d.part } : {}) }), finish: (v, d) => finish(v, d.id !== undefined ? { id: d.id } : {}), back: () => back(), forward: () => moveTo(S.at + 1),
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
   panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
   dock: () => { S.fly = []; S.ui.panel = !panelOpen(); }, sidetab: v => { if (S.player) S.player = { cola: "cola", letra: "letras", ruta: "ruta" }[v]; else Object.assign(S.ui, { tab: v, panel: true }); },
@@ -31,7 +31,7 @@ Object.assign(ACT, {
   pp: () => { if (cur()) S.playing = !S.playing; else S.player = "nada-sonando"; }, next: () => next(), prev: () => previous(), shuffle: () => toggleShuffle(), repeat: () => { S.rep = (S.rep + 1) % 3; }, seekto: v => { S.pos = Math.max(0, +v); S.playing = true; S.lyrfree = false; }, resume: () => { S.now = { alb: "animal", i: 1 }; S.playing = true; },
   mute: v => { const id = v || S.out, p = snd(id); if (volumeFixed(id)) { saysFixed(id); return; } p.muted = !p.muted; }, playalbum: (v, d) => { S.fly = []; playAlbum(v, +d.n || 0); }, shufflealbum: v => { S.fly = []; playAlbum(v, 0, true); }, albumdownload: v => { S.ctx = { songs: artAlbum(v) }; ACT.dialog("descargar", {}); }, playartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }); }, shuffleartist: v => { S.fly = []; playSongs(artistSongs(v), 0, { k: "artist", name: v }, true); },
   playlist: v => { S.fly = []; const p = playlist(v); if (p.songs.length) playSongs(p.songs, 0, { k: "playlist", id: v }); else done("pl_empty"); }, shuffleplaylist: v => { S.fly = []; if (playlist(v).songs.length) playSongs(playlist(v).songs, 0, { k: "playlist", id: v }, true); else done("pl_empty"); }, playmix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }); }, shufflemix: v => { const m = MIXES.find(x => x.id === v); playSongs(m.songs, 0, { k: "mix", name: L(m.t) }, true); },
-  "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
+  "playlist-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from), "shuffle-all": v => playSongs(LISTS[v].songs, 0, LISTS[v].from, true), shuffleeverything: () => playSongs(allSongs(), 0, { k: "library" }, true), shufflepart: v => { const list = sortedSongs(v); if (list.length) playSongs(list, 0, { k: v === "streaming" ? v : "library" }, true); }, randomalbum: () => playAlbum(ALBUMS[(cur() ? ALBUMS.indexOf(cur().a) + 7 : 5) % ALBUMS.length].id), playrecent: () => playSongs(byAdded().slice(0, 4).flatMap(a => a.tr.map((_, i) => [a.id, i])), 0, { k: "library" }),
   playmode: (v, d) => { S.fly = []; ACT[d.play](v, {}); S.queueMode = { mode: d.m }; done("mode_on", t("mode_" + d.m)); }, playrow: (v, d, el) => { const r = el.closest("[data-row]"), { songs, from } = LISTS[r.dataset.scope], [alb, i] = songs[+r.dataset.n]; if (isNow(alb, i)) S.playing = !S.playing; else playSongs(songs, +r.dataset.n, from); },
   // El corazón de una canción y la playlist Me gusta son lo mismo. El de un álbum de Tidal (td:) va aparte.
   like: v => {
@@ -57,11 +57,13 @@ Object.assign(ACT, {
   qplay: v => { const n = +v; S.past.push([S.now.alb, S.now.i]); const [alb, i] = S.queue[n]; S.queue = S.queue.filter((q, k) => k > n || (q[2] && k !== n)); Object.assign(S, { now: { alb, i }, pos: 0, playing: true, outside: null }); }, qremove: v => { const [q] = S.queue.splice(+v, 1); S.fly = []; undoable(t("q_removed"), () => S.queue.splice(+v, 0, q)); }, qclear: () => { S.fly = []; const old = S.queue; S.queue = []; undoable(t("q_cleared"), () => { S.queue = old; }); }, qmove: (v, d) => { S.fly = []; REORDER.queue(+v, +v + +d.d); },
 
   // biblioteca
-  // Filtrar por fuente vale en las cuatro partes de la biblioteca; desde otro lugar, lleva a la última que se usó. En Carpetas es ir a otra carpeta.
+  // Filtrar por fuente vale en las cuatro pantallas de Mi música; desde otro lugar, lleva a la última que se usó. En Carpetas es ir a otra
+  // carpeta. Tidal no es un filtro: lleva a su página, en Streaming.
   filter: v => {
     S.fly = [];
+    if (isTidal(v)) { go("streaming"); return; }
     const p = here().p, set = () => { S.lib.src = v; }, to = FILTERED.includes(p) ? p : S.filtertab || "albumes";
-    if (to !== "carpetas") { if (to === p) set(); else go(to, {}, set); } else if (v === "all") { if (to === p) set(); else go(to, { ...S.folder }, set); } else if (src(v).kind === "tidal") go("catalogo", {}, set); else go(to, { src: v, path: S.folder.src === v ? S.folder.path : [] }, set);
+    if (to !== "carpetas") { if (to === p) set(); else go(to, {}, set); } else if (v === "all") { if (to === p) set(); else go(to, { ...S.folder }, set); } else go(to, { src: v, path: S.folder.src === v ? S.folder.path : [] }, set);
   },
   setq: v => { S.lib.q = v; }, setoffline: () => { S.lib.offline = !S.lib.offline; }, clearfilters: () => { Object.assign(S.lib, { q: "all", offline: false }); S.fly = []; }, sort: (v, d) => { if (d.k === "songs") ACT.sortsongs(v); else S.lib[d.k] = v; S.fly = []; }, sortsongs: v => { const [by, dir] = S.lib.songs; S.lib.songs = by === v ? [v, -dir] : [v, 1]; }, srcnav: v => ACT.filter(S.lib.src === v && FILTERED.includes(here().p) ? "all" : v),
   // Marcar una columna siempre la muestra, aunque salga otra: una marcada que no cabe entra en vez de desmarcarse.
@@ -70,17 +72,18 @@ Object.assign(ACT, {
     S.ui.cols = Object.keys(COLS).filter(k => k === v ? !on : S.ui.cols.includes(k));
     S.ui.picked = [...S.ui.picked.filter(k => k !== v), ...(on ? [] : [v])];
   },
+  streamtab: v => go("streaming", { id: v }), tloadopen: () => { S.ui.tload = !S.ui.tload; },
   colreset: () => { Object.assign(S.ui, { cols: [...USUAL_COLS], picked: [], widths: {} }); }, folder: (v, d) => go("carpetas", { src: v, path: d.path ? JSON.parse(d.path) : [] }),
 
   // playlists
   plcreate: () => { const name = (S.form.plnew || "").trim(); if (!name) { S.form.bad = "plnew"; return; } const songs = S.dialog.id === "songs" ? [...S.ctx.songs] : [], id = newList({ t: name, mix: mixOf(songs), n: songs.length, covers: songs.slice(0, 4).map(s => s[0]), songs }); go("playlist", { id }); done("pl_created", name); }, pldelete: v => { const old = S.playlists, p = playlist(v); S.playlists = old.filter(x => x.id !== v); go("playlists"); dropFromHistory(e => ["playlist", "playlist-editar", "revisar-coincidencias", "actualizar-enlace"].includes(e.p) && e.id === v); undoable(t("pl_deleted", p.t), () => { S.playlists = old; }); },
-  plmove: (v, d) => { S.fly = []; REORDER["playlist:" + d.id](+v, +v + +d.d); }, plremove: (v, d) => { S.fly = []; const p = playlist(d.id); editSongs(p, p.songs.filter((_, n) => n !== +v), t("pl_removed_song", songOf(p.songs[+v]).t)); }, duplicate: v => { S.fly = []; const p = playlist(v), name = `${plName(p)} (${t("copy_lc")})`, id = newList({ ...p, t: name, readOnly: false, from: null, songs: [...p.songs] }); go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
+  plmove: (v, d) => { S.fly = []; REORDER["playlist:" + d.id](+v, +v + +d.d); }, plremove: (v, d) => { S.fly = []; const p = playlist(d.id); editSongs(p, p.songs.filter((_, n) => n !== +v), t("pl_removed_song", songOf(p.songs[+v]).t)); }, duplicate: v => { S.fly = []; const p = playlist(v), name = `${plName(p)} (${t("copy_lc")})`, id = newList({ ...p, t: name, account: false, readOnly: false, from: null, songs: [...p.songs] }); go("playlist", { id }); done("pl_created", name); }, rule: (v, d) => { const p = playlist(d.id); if (p) p.rule = v; }, ordermove: (v, d) => { const [x] = S.order.splice(+v, 1); S.order.splice(+v + +d.d, 0, x); },
   pickadd: v => { const list = S.form.picked || []; S.form.picked = list.includes(v) ? list.filter(x => x !== v) : [...list, v]; }, pladd: v => { const list = (S.form.picked || []).map(k => [k.split(":")[0], +k.split(":")[1]]); S.dialog = null; addToPlaylist(v, list); }, addqclear: () => { S.form.addq = ""; }, linkqclear: () => { S.form.linkq = ""; }, linksong: (v, d) => { const p = playlist(d.id), m = p.missing[+d.n]; S.dialog = null; editSongs(p, [...p.songs, [v.split(":")[0], +v.split(":")[1]]], t("linked", m[0]), { missing: p.missing.filter(x => x !== m) }); },
   importnow: v => { S.form = { step: 0 }; const mine = S.dialog = { k: "importando", id: v }; const run = () => { if (S.dialog !== mine) return; S.form.step = Math.min(100, S.form.step + 14); if (S.form.step < 100) later(260, run); else S.form.made = importList(v); }; later(260, run); }, updapply: v => { const p = playlist(v), { fresh, gone } = linkChanges(p), off = S.form.updkeep ? [] : gone; finish("playlist", { id: v }); editSongs(p, [...p.songs.filter(s => !off.some(x => sameSong(x, s))), ...fresh], t("upd_done")); },
   pickfile: v => { S.dialog = null; S.fly = []; if (v === "m3u") { ACT.importnow("Viaje al sur.m3u8"); return; } if (v === "eq") { Object.assign(snd().eq, { kind: "para", on: true, preset: "ParametricEQ.txt", para: flatEq().para.slice(0, 5) }); S.form = {}; } if (v === "lrc") { S.lyr.from = t("ly_from_lrc"); S.player = "letras"; } done("picked_" + v); }, openfile: () => { S.shell = "abrir-con"; }, openoutside: v => outside([v]), queueoutside: v => { S.shell = null; S.closed = false; done("queued_file", v); },
 
   // buscar
-  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, findall: () => { const q = S.search.q.trim(); if (!q) return; S.search.recent = [q, ...S.search.recent.filter(x => x !== q)].slice(0, 5); go("buscar"); }, findrecent: v => { S.search.q = ""; go("buscar", { q: v }); }, findsong: v => { S.ui.find = false; playSongs(results().so, +v, { k: "search", name: S.search.q }); }, scope: v => { S.fly = []; S.search.scope = v; }, recent: v => go("buscar", { q: v }), clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: (v, d) => { const kind = { ix_dlna: "dlna", ix_bt: "bt" }[d.ix]; S.ui.folded = S.ui.folded.filter(k => k !== kind); /* lo que se buscó llega a la vista aunque esté plegado */ if (v === "ajustes-avanzado") S.advopen = true; if (v.startsWith("dlg:")) { go("tu"); S.dialog = { k: v.slice(4) }; } else go(v); S.setq = ""; },
+  clearq: () => { S.search.q = ""; later(0, () => $("#q")?.focus()); }, findall: () => { const q = S.search.q.trim(); if (!q) return; S.search.recent = [q, ...S.search.recent.filter(x => x !== q)].slice(0, 5); go("buscar"); }, findrecent: v => { S.search.q = ""; go("buscar", { q: v }); }, findsong: (v, d) => { const list = results().so, [alb, i] = d.id.split(":"); S.ui.find = false; playSongs(list, list.findIndex(s => sameSong(s, [alb, +i])), { k: "search", name: S.search.q }); }, scope: v => { S.fly = []; S.search.scope = v; }, recent: v => go("buscar", { q: v }), clearrecent: () => { const old = S.search.recent; S.search.recent = []; undoable(t("recent_cleared"), () => { S.search.recent = old; }); }, clearsetq: () => { S.setq = ""; }, setresult: (v, d) => { const kind = { ix_dlna: "dlna", ix_bt: "bt" }[d.ix]; S.ui.folded = S.ui.folded.filter(k => k !== kind); /* lo que se buscó llega a la vista aunque esté plegado */ if (v === "ajustes-avanzado") S.advopen = true; if (v.startsWith("dlg:")) { go("tu"); S.dialog = { k: v.slice(4) }; } else go(v); S.setq = ""; },
   keep: v => { S.fly = []; const on = S.kept.has(v); on ? S.kept.delete(v) : S.kept.add(v); undoable(t(on ? "td_removed" : "td_added"), () => { on ? S.kept.add(v) : S.kept.delete(v); }); }, follow: v => { const on = S.following.has(v); on ? S.following.delete(v) : S.following.add(v); undoable(t(on ? "td_unfollowed" : "td_followed", v), () => { on ? S.following.add(v) : S.following.delete(v); }); },
 
   // ajustes
@@ -100,7 +103,7 @@ Object.assign(ACT, {
 
   // fuentes
   tryconnect: (v, d) => { const f = S.form; f.error = f.bad = ""; f.works = false; const need = (id, k) => { f.bad = id; f.why = t(k); }; if (!(f.addr || "").trim()) return need("addr", "needs_address"); if (["subsonic", "jellyfin", "sftp"].includes(v) && !(f.user || "").trim()) return need("user", "needs_user"); f.busy = true; const mine = S.dialog; later(900, () => { if (S.dialog !== mine) return; f.busy = false; if (S.demo === "error" || /^(mala|bad|1234)$/i.test(f.pass || "")) { f.error = t(S.demo === "error" ? "err_no_answer" : "err_login"); if (S.demo !== "error") { f.bad = "pass"; f.why = t("err_login"); } } else if (d.test) f.works = true; else if (S.dialog.id) ACT.notedlg("reconnected"); else if (["subsonic", "jellyfin"].includes(v)) ACT.connect(v); else S.dialog = { k: v === "sftp" ? "huella-servidor" : "elegir-carpeta", kind: v }; }); },
-  connect: v => connectSource(v), removesource: v => { const old = S.sources, s = src(v); S.sources = old.filter(x => x.id !== v); if (S.lib.src === v) S.lib.src = "all"; if (S.search.scope === v) S.search.scope = "all"; go("fuentes"); dropFromHistory(e => e.p === "fuente" && e.id === v); undoable(t("source_removed", s.name), () => { S.sources = old; }); }, renamesource: v => { const s = src(v), n = (S.form.srcname ?? s.name).trim(); if (n) s.name = n; S.dialog = null; done("saved"); }, setsource: (v, d) => { S.fly = []; src(d.id)[d.k] = v; done("regrouping"); }, update: v => { S.fly = []; const s = src(v); s.busy = true; done("updating_x", s.name); later(2600, () => { s.busy = false; done("up_to_date", s.name); }); }, test: v => done(offline(v) ? "err_no_answer" : "works"),
+  connect: v => connectSource(v), removesource: v => { const old = S.sources, s = src(v); S.sources = old.filter(x => x.id !== v); if (S.lib.src === v) S.lib.src = "all"; if (s.kind === "tidal") S.tload = null; go("fuentes"); dropFromHistory(e => e.p === "fuente" && e.id === v); undoable(t("source_removed", s.name), () => { S.sources = old; }); }, renamesource: v => { const s = src(v), n = (S.form.srcname ?? s.name).trim(); if (n) s.name = n; S.dialog = null; done("saved"); }, setsource: (v, d) => { S.fly = []; src(d.id)[d.k] = v; done("regrouping"); }, update: v => { S.fly = []; const s = src(v); s.busy = true; done("updating_x", s.name); later(2600, () => { s.busy = false; done("up_to_date", s.name); }); }, test: v => done(offline(v) ? "err_no_answer" : "works"),
 });
 
 const artistSongs = v => albumsBy(v).flatMap(a => a.tr.map((_, i) => [a.id, i]));
@@ -154,10 +157,23 @@ function connectSource(kind) {
     later(260, step);
     return;
   }
-  s.busy = true;
-  go("fuentes");
+  if (kind === "tidal") firstLoad(s);
+  else { s.busy = true; later(3200, () => { s.busy = false; }); }
+  if (here().p !== "streaming") go("fuentes");   // quien conecta desde Streaming se queda ahí, viendo llegar su música
   done("source_added", s.name);
-  later(3200, () => { s.busy = false; });
+}
+/** La primera carga de Tidal avanza sola, etapa por etapa. En pausa espera a que vuelva internet. */
+function firstLoad(s) {
+  const load = S.tload = { stage: 0, done: 0 };
+  const step = () => {
+    if (S.tload !== load || !S.sources.includes(s)) return;
+    const all = loadTotal(load.stage);
+    if (!load.paused) load.done = Math.min(all, load.done + Math.ceil(all / 9));
+    if (load.done < all) { later(420, step); return; }
+    if (load.stage === 2) { S.tload = null; return; }
+    later(420, () => { if (S.tload !== load) return; load.stage++; load.done = 0; step(); });
+  };
+  later(420, step);
 }
 /** Nimbeat recién instalado: sin fuentes, sin playlists y sin nada que retomar. */
 function firstRun() { Object.assign(S, { fresh: true, sources: [], playlists: S.playlists.filter(p => p.id === "liked").map(p => ({ ...p, n: 0, mix: [0, 0, 0], covers: [], songs: [] })), liked: new Set(), downloaded: new Set(), dl: [], now: null, queue: [], past: [], playing: false }); }
@@ -171,7 +187,9 @@ function outside(names) {
 // ---------------------------------------------------------------- selección y menú de clic derecho
 
 const clearSelection = () => { S.sel = { scope: "", ids: new Set(), anchor: null }; };
-const pickedSongs = () => S.sel.scope === "albumes" ? [...S.sel.ids].flatMap(id => album(id).tr.map((_, i) => [id, i])) : [...S.sel.ids].map(Number).sort((a, b) => a - b).map(n => LISTS[S.sel.scope].songs[n]);
+/** Lo que se elige son álbumes, no canciones. */
+const pickingAlbums = () => S.sel.scope.endsWith("albumes");
+const pickedSongs = () => pickingAlbums() ? [...S.sel.ids].flatMap(id => album(id).tr.map((_, i) => [id, i])) : [...S.sel.ids].map(Number).sort((a, b) => a - b).map(n => LISTS[S.sel.scope].songs[n]);
 /** Elige una fila o portada: sola, con Ctrl se suma o se quita, y con Mayús se toma todo hasta la última. */
 function select(el, ev) {
   const { scope, key } = el.dataset;
@@ -187,7 +205,7 @@ function select(el, ev) {
 /** Ctrl + A: toda la lista donde está el foco; si no está en ninguna, la de la pantalla. */
 function selectAll(from) {
   const tiles = from.closest?.("[data-tile][data-scope]:not([data-scope=''])") || !from.closest?.("[data-row]") && $("#main [data-tile][data-scope]:not([data-scope=''])");
-  if (tiles) { const ids = sortedAlbums().map(a => a.id); S.sel = { scope: tiles.dataset.scope, ids: new Set(ids), anchor: ids[0] }; return; }
+  if (tiles) { const ids = sortedAlbums(tiles.dataset.scope === "albumes" ? "own" : "streaming").map(a => a.id); S.sel = { scope: tiles.dataset.scope, ids: new Set(ids), anchor: ids[0] }; return; }
   const row = from.closest?.("[data-row][data-ctx=song]") || $("#main [data-row][data-ctx=song]");
   if (row) S.sel = { scope: row.dataset.scope, ids: new Set(LISTS[row.dataset.scope].songs.map((_, n) => String(n))), anchor: "0" };
 }
@@ -216,7 +234,7 @@ function rowMenu(el, from, point) {
   }
   if (ctx === "folder") { const place = { src: el.dataset.src, path: JSON.parse(el.dataset.path) }; S.ctx = { songs: folderSongs(place), from: { k: "folder", name: place.path.at(-1) || src(place.src).name, ...place } }; return openFly("menu-carpeta", place, from, point); }
   if (ctx === "mix") { const m = MIXES.find(x => x.id === id); S.ctx = { songs: m.songs, from: { k: "mix", name: L(m.t) } }; return openFly("menu-mix", { id }, from, point); }
-  if (ctx === "album" && selected("albumes", id) && S.sel.ids.size > 1) { S.ctx = { songs: pickedSongs() }; return openFly("menu-cancion", {}, from, point); }
+  if (ctx === "album" && pickingAlbums() && S.sel.ids.has(id) && S.sel.ids.size > 1) { S.ctx = { songs: pickedSongs() }; return openFly("menu-cancion", {}, from, point); }
   const map = { album: ["menu-album", () => artAlbum(id)], artist: ["menu-artista", () => artistSongs(id)], playlist: ["menu-playlist", () => playlist(id).songs], catalog: ["menu-catalogo", () => artAlbum(id)], output: ["menu-salida", () => []], source: ["menu-fuente", () => []], preset: ["menu-preset", () => []] }[ctx];
   if (map) { S.ctx = { songs: map[1]() }; openFly(map[0], { id }, from, point); }
 }
@@ -477,7 +495,7 @@ function keys(ev) {
 /** El buscador de la barra de título: abrirlo, y sus teclas. */
 const openFind = (select = false) => { quiet = true; $("#q").focus(); quiet = false; S.ui.find = true; draw(); if (select) $("#q").select(); };
 function findKeys(ev, e, doIt) {
-  const k = ev.key, items = [...document.querySelectorAll(".finder button")].filter(b => b.closest("[data-rove]"));
+  const k = ev.key, items = [...document.querySelectorAll(".finder button:not(.fchip)")].filter(b => b.closest("[data-rove]"));
   const focus = to => { ev.preventDefault(); to.focus(); return true; };
   if (e.id === "q") {
     if (k === "Enter") { doIt(() => ACT.findall()); return true; }
