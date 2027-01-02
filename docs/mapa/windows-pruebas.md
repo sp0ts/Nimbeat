@@ -36,7 +36,7 @@
 | Audio virtual | `windows/ci/audio-virtual.ps1` | `$driver` | 7 |
 | Repetir las pruebas de sonido, también desconectando el dispositivo | `windows/ci/repetir-motor.ps1` | `$Desconectar` | 5 |
 
-Corre en cada push del PR; en `main`, al fusionar. Un cambio solo de documentos no lo activa.
+Corre en cada push del PR, también si ese push solo toca documentos (GitHub mira el PR entero), y en `main`, al fusionar. Un push nuevo cancela la compilación anterior. `[skip ci]` en el mensaje la evita.
 
 - **Instalador y ZIP:** artefacto `INSTALADOR-Nimbeat-Windows`. **Capturas, resultado del recorrido, informe de ejemplo y mediciones:** `capturas-windows`.
 - Para bajarlos: `gh api repos/sp0ts/nimbeat/actions/runs/<id>/artifacts` da su número, y `gh api repos/sp0ts/nimbeat/actions/artifacts/<número>/zip > x.zip`.

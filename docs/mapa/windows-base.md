@@ -61,7 +61,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| El registro: escribir, códigos cortos y límite de tamaño | `Diagnostics/Log.cs` | `Log`, `Log.Error`, `CodeOf`, `Roll` | 20-169, 60-66, 91-102, 156-168 |
+| El registro: escribir, códigos cortos y límite de tamaño | `Diagnostics/Log.cs` | `Log`, `Log.Error`, `CodeOf`, `Roll` | 20-166, 58-64, 89-100, 153-165 |
 | Lo que se tapa (D-342) | `Diagnostics/Redactor.cs` | `Redactor.Clean` | 29-63 |
 | Saber si la app se cerró sola, y por qué | `Diagnostics/Sessions.cs` | `Sessions.Begin`, `Sessions.Caught` | 29-61, 70-74 |
 | La caída del motor: módulo, función y llamadas | `capi/Crash.cpp` | `crashed`, `address`, `nb_crash_file` | 68-96, 38-61, 100-106 |

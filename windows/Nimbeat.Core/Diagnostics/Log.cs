@@ -37,8 +37,6 @@ public static class Log
     /// <summary>Errores anotados desde que se abrió la app. Lo usa el recorrido automático.</summary>
     public static int Errors => Volatile.Read(ref errors);
     public static long Count => Interlocked.Read(ref count);
-    /// <summary>Se anotó algo. Llega por el hilo que lo anotó.</summary>
-    public static event Action<LogLine>? Added;
 
     /// <summary>Empieza a escribir en <paramref name="dir"/>. Lo anotado antes, que quedó en memoria, se escribe primero.</summary>
     public static void Open(string dir)
@@ -126,7 +124,6 @@ public static class Log
             count++;
             Write(line);
         }
-        Added?.Invoke(line);
     }
 
     private static void Write(LogLine line)

@@ -92,3 +92,6 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 - **Las claves `set_…` de la maqueta son `settings_…` en `Tx`:** C# reserva `set_x` para la propiedad `x`.
 - **Con `InvariantGlobalization` activado, .NET no separa la letra de su tilde** y «canción» no encuentra «cancion». Por eso está apagado, y la cultura de la app es la invariable: lo que se muestra pasa por `Fmt`.
 - **Los nombres de espacios tapan a los de clases:** no llames `Player`, `Settings`, `Library` o `Data` a una clase, porque ya son espacios de nombres.
+- **Un `MaxWidth` en el contenido de un `ScrollViewer` lo corre a la derecha y lo corta.** El ancho de lectura se limita con `MaxWidth` en la columna de un `Grid` (ver `DiagnosticsPage`).
+- **A la ventana solo se le pregunta desde su hilo**, también su `Handle`: se pide antes de pasar a un `Task.Run`.
+- **El registro se escribe siempre en español**, aunque la app esté en inglés: lo lee quien la arregla.

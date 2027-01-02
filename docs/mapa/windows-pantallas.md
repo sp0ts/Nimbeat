@@ -34,7 +34,7 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 
 1. Su clase en `Ui/`, con los textos de `Tx` y los pinceles de `Ambient.App` o `Ambient.Player`.
 2. Cómo se llega a ella, en `MainWindow`.
-3. **Una línea en `MainWindow.Screens`**, con el nombre que tiene en la maqueta y una función que termina cuando la pantalla ya muestra sus datos. Con eso entra al recorrido de GitHub: se abre en claro y oscuro, se captura y, si anota un error, la compilación falla.
+3. **Una línea en `MainWindow.Screens`**, con el nombre que tiene en la maqueta y una función que termina cuando la pantalla ya muestra sus datos. Con eso entra al recorrido de GitHub: se abre en claro, oscuro e inglés, se captura y, si anota un error, la compilación falla.
 
 ## Antes de tocar
 
