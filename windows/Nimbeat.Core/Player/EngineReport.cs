@@ -137,6 +137,18 @@ public sealed record OutputStats(string Kind, string Device, bool Running, bool 
 /// <summary>Bits y frecuencia que un DAC acepta juntos.</summary>
 public readonly record struct PcmFormat(int Rate, int Bits);
 
+/// <summary>Lo que acepta un dispositivo. En compartido, una sola frecuencia: la del mezclador de Windows.</summary>
+public sealed record DeviceCaps(IReadOnlyList<int> Rates, IReadOnlyList<PcmFormat> Formats)
+{
+    public static readonly DeviceCaps None = new([], []);
+    public static DeviceCaps From(JsonElement e) => e.Text("error").Length > 0 ? None : new(
+        e.TryGetProperty("rates", out var rates) ? [.. rates.EnumerateArray().Select(r => r.GetInt32())] : [],
+        e.TryGetProperty("formats", out var all) ? [.. all.EnumerateArray().Select(f => new PcmFormat((int)f.Number("rate"), (int)f.Number("bits")))] : []);
+
+    /// <summary>Los DSD que le caben por DoP: 24 bits a una dieciseisava parte de su frecuencia (D-30).</summary>
+    public IReadOnlyList<int> Dop => [.. new[] { 64, 128, 256, 512 }.Where(n => Formats.Any(f => f.Bits >= 24 && f.Rate == 44100 * n / 16))];
+}
+
 /// <summary>Cómo respondió el motor al pedirle una canción.</summary>
 /// <param name="Format">Null si no se abrió.</param>
 /// <param name="Gapless">Se encadena, o cambió, sin cerrar la salida.</param>

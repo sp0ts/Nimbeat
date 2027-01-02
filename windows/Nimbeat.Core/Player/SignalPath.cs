@@ -6,7 +6,9 @@ namespace Nimbeat.Player;
 public enum PathLevel { Good, Processed, Bad }
 
 /// <summary>Un paso de la ruta de señal. <see cref="Changed"/>: aquí cambió el sonido.</summary>
-public sealed record PathStep(string Name, string Value, string Detail, bool Changed);
+/// <param name="Lossy">Y además se pierde algo que no vuelve: el Bluetooth.</param>
+/// <param name="IsPath">El detalle es la ruta de un archivo.</param>
+public sealed record PathStep(string Name, string Value, string Detail, bool Changed, bool Lossy = false, bool IsPath = false);
 
 /// <summary>Lo que hace falta para armar la ruta. Cada dato viene del motor o del reproductor; ninguno se supone.</summary>
 /// <param name="Signal">Qué le pasa a la canción que se oye, según el motor.</param>
@@ -54,7 +56,7 @@ public sealed record SignalPath(PathLevel Level, string Title, string Summary, s
                     : done.Count > 0 ? Tx.path_proc_on : notDone ? Tx.path_proc_dsd : x.ReplayGainOn ? Tx.path_proc_rg_zero : Tx.path_proc_off) + (x.Clips > 0 ? Tx.pl_proc_clipped(Fmt.Number(x.Clips)) : ""), done.Count > 0),
             Volume(x),
             silent ? new(Tx.step_output, Tx.off, "", true)
-                : bluetooth ? new(Tx.step_output, $"{x.OutputName} · {Tx.path_out_bt}", Tx.path_out_bt_note, true)
+                : bluetooth ? new(Tx.step_output, $"{x.OutputName} · {Tx.path_out_bt}", Tx.path_out_bt_note, true, Lossy: true)
                 : shared ? new(Tx.step_output, $"{x.OutputName} · {Tx.path_out_mixer(to)}", Tx.path_out_mixer_note, true)
                 : new(Tx.step_output, $"{x.OutputName} · {(g.Dop ? Tx.path_out_dop(to) : Tx.path_out_pcm(Fmt.KHz(g.SentRate), g.SentBits))}", !g.Dop && f is { Lossless: true, Bits: 16 } && g.SentBits > 16 ? Tx.path_out_excl_16 : Tx.path_out_excl_note, false),
         };
@@ -73,10 +75,10 @@ public sealed record SignalPath(PathLevel Level, string Title, string Summary, s
     /// <summary>De qué fuente y de qué copia suena.</summary>
     private static PathStep Source(Song s)
     {
-        if (s.Copy is not { } c) return new(Tx.step_source, Tx.path_src_file, System.IO.Path.GetDirectoryName(s.Path) ?? "", false);
+        if (s.Copy is not { } c) return new(Tx.step_source, Tx.path_src_file, System.IO.Path.GetDirectoryName(s.Path) ?? "", false, IsPath: true);
         var which = c.Count < 2 ? "" : " · " + (c.Why == "once" ? Tx.path_copy_once : c.Why == "pinned" ? Tx.path_copy_pinned : c.Best ? Tx.path_best_of(c.Count) : Tx.path_copy_of(c.Count));
         var place = c.Offline != null ? Tx.path_src_download : c.Source.Kind == SourceKind.Tidal ? Tx.path_src_stream : c.Source.Kind == SourceKind.Local ? System.IO.Path.GetDirectoryName(s.Path) ?? "" : c.File.Path;
-        return new(Tx.step_source, c.SourceName + which, place, false);
+        return new(Tx.step_source, c.SourceName + which, place, false, IsPath: c.Offline == null && c.Source.Kind != SourceKind.Tidal);
     }
 
     private static PathStep Volume(SignalFacts x)

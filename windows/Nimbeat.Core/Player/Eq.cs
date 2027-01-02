@@ -161,7 +161,32 @@ public static partial class Eq
         return Made(gains.Select(g => Math.Floor(g * 10 + 0.5) / 10));
     }
 
-    // ------------------------------------------------------------- importar (D-63)
+    // ------------------------------------------------------------- el preset de una salida
+
+    /// <summary>El preset del que salió lo que suena, si sigue tal cual o solo cambió de número de bandas. Null: se movió algo a mano, o ese preset ya no está.</summary>
+    public static EqPreset? SavedOf(EqSettings s, IEnumerable<EqPreset> all) => all.FirstOrDefault(p => p.Name == s.Base) is { } p && Convert(p, s.Preset.Kind) is var fit && fit.Equals(s.Preset) ? p : null;
+
+    /// <summary>Cómo se llama lo que suena: el preset, o «A mano».</summary>
+    public static string NameOf(EqSettings s, IEnumerable<EqPreset> all) => SavedOf(s, all) is { } p ? Label(p.Name) : Tx.eq_custom;
+
+    /// <summary>Pone un preset y lo enciende. Los incluidos se adaptan al número de bandas que se está usando; los demás vuelven como se guardaron.</summary>
+    public static EqSettings Use(EqSettings s, EqPreset p) => new(true, BuiltIn.Contains(p) && s.Preset.Kind != EqKind.Parametric ? Convert(p, s.Preset.Kind) : p, p.Name);
+
+    /// <summary>Cambia el número de bandas. Un preset sin tocar se adapta desde el guardado: ir y volver no lo va gastando.</summary>
+    public static EqSettings WithKind(EqSettings s, EqKind kind, IEnumerable<EqPreset> all) => s with { Preset = Convert(SavedOf(s, all) ?? s.Preset, kind) };
+
+    /// <summary>Cambia una banda. Mover la curva la enciende.</summary>
+    public static EqSettings WithBand(EqSettings s, int at, EqBand band) => s with { On = true, Preset = s.Preset with { Bands = [.. s.Preset.Bands.Select((b, i) => i == at ? band : b)] } };
+
+    // ------------------------------------------------------------- importar y exportar (D-63)
+
+    /// <summary>En el formato de Equalizer APO, que también lee <see cref="Parse"/>.</summary>
+    public static string Export(EqPreset p)
+    {
+        string N(double v, string format) => v.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+        string[] types = ["PK", "LSC", "HSC", "LPQ", "HPQ", "NO", "BP"];
+        return $"Preamp: {N(p.PreampDb, "0.0#")} dB\n" + string.Concat(p.Bands.Select((b, i) => $"Filter {i + 1}: ON {types[(int)b.Type]} Fc {N(b.Freq, "0.##")} Hz {(b.HasGain ? $"Gain {N(b.Gain, "0.0#")} dB " : "")}Q {N(b.Q, "0.0###")}\n"));
+    }
 
     [GeneratedRegex(@"[-+]?\d+(?:[.,]\d+)?")] private static partial Regex Numeral();
 

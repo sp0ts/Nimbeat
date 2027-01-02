@@ -174,6 +174,7 @@ internal sealed class FakeEngine : IPlayerEngine
     public void Dsp(double[] config) { }
     public void ReplayGain(int mode, double untaggedDb, bool preventClipping) { }
     public IReadOnlyList<OutputDevice> Devices() => [.. Connected];
+    public DeviceCaps Caps(string id, OutputMode mode) => mode == OutputMode.Shared ? new([48000], []) : new([96000], [new(96000, 24), new(176400, 24)]);
     public DeviceVolume? DeviceVolume(string id) => Volumes.GetValueOrDefault(id);
     public bool SetDeviceVolume(string id, double db)
     {

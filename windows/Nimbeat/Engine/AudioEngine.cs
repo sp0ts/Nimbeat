@@ -46,6 +46,7 @@ internal sealed unsafe class AudioEngine : IPlayerEngine, IDisposable
         if (all.Text("error") is { Length: > 0 } error) Log.Warn(Area.Output, error);
         return Outputs.Of([.. all.GetProperty("devices").EnumerateArray().Select(d => new RawOutput(d.Text("id"), d.Text("name"), d.Flag("default"), d.Text("bus"), d.Text("form"), (int)d.Number("vid"), (int)d.Number("pid")))]);
     }
+    public DeviceCaps Caps(string id, OutputMode mode) => DeviceCaps.From(Take(Native.nb_caps(id, (int)mode)));
     public DeviceVolume? DeviceVolume(string id) => Player.DeviceVolume.From(Take(Native.nb_device_volume(id)));
     public bool SetDeviceVolume(string id, double db) => Native.nb_set_device_volume(id, db) != 0;
 

@@ -1,4 +1,5 @@
 using Nimbeat.Library;
+using Nimbeat.Texts;
 
 namespace Nimbeat.Player;
 
@@ -11,13 +12,28 @@ internal sealed class SampleSongs(ISongLoader real) : ISongLoader
 }
 
 /// <summary>
-/// El motor de la muestra: un FiiO Q11 en exclusivo y los altavoces del PC, sin sonido. El reproductor es el de verdad, así que la cola, los botones y la ruta se comportan igual.
+/// El motor de la muestra: los equipos de la maqueta (un FiiO Q11, unos audífonos Bluetooth, unos con cable y los altavoces del PC), sin sonido. El reproductor es el de verdad, así que la
+/// cola, los botones y la ruta se comportan igual.
 /// </summary>
 /// <param name="find">La canción de la cola con ese número.</param>
 /// <param name="still">El tiempo no avanza: para que las capturas salgan siempre iguales.</param>
 internal sealed class SampleEngine(Func<int, Song?> find, bool still) : IPlayerEngine
 {
-    private static readonly OutputDevice[] All = [new("q11", "usb:2972:0047", "FiiO Q11", OutputKind.Usb, true), new("spk", "spk", "Altavoces del PC", OutputKind.Speakers, false)];
+    public const string Dac = "usb:2972:0047";
+    /// <summary>Uno que se conoció antes y no está conectado.</summary>
+    public const string OldDac = "usb:0661:0883";
+    private static readonly int[] Rates = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000], Plain = [44100, 48000, 96000, 192000];
+    private static OutputDevice[] All =>
+    [
+        new("q11", Dac, "FiiO Q11", OutputKind.Usb, true), new("xm5", "xm5", "WH-1000XM5", OutputKind.Bluetooth, false), new("jack", "jack", Tx.English ? "Headphones" : "Audífonos", OutputKind.Wired, false),
+        new("spk", "spk", Tx.English ? "PC speakers" : "Altavoces del PC", OutputKind.Speakers, false),
+    ];
+    /// <summary>El Q11 de la muestra pasa a tener volumen propio: para ver lo que cambia en su página.</summary>
+    public bool OwnVolume { get; set; }
+    /// <summary>Cuántas muestras dice que saturaron.</summary>
+    public long Clips { get; set; }
+    private double[] dsp = [0, 0, 0, 0, 0];
+    private int replayGain;
     private readonly Lock gate = new();
     private readonly Dictionary<int, SongFormat> formats = [];
     private int track, next;
@@ -72,7 +88,8 @@ internal sealed class SampleEngine(Func<int, Song?> find, bool still) : IPlayerE
         var (dop, rate) = (Dop(f), RateOf(f));
         var how = f.IsDsd && !dop ? Conversion.DsdToPcm : rate != f.Rate && !dop ? Conversion.Resample : Conversion.None;
         var touches = (how != Conversion.None ? Touch.Conversion : 0) | (gain != 1 && !dop ? Touch.Volume : 0) | (muted ? Touch.Mute : 0);
-        return new(how, f.Rate, f.Bits, rate, f.FloatSource && Exclusive ? 32 : 24, dop ? "dop" : "pcm", 0, touches);
+        if (!dop) touches |= (dsp[0] > 0 ? Touch.Equalizer : 0) | (dsp[2] != 0 ? Touch.Balance : 0) | (dsp[3] > 0 ? Touch.Crossfeed : 0) | (replayGain > 0 ? Touch.ReplayGain : 0);
+        return new(how, f.Rate, f.Bits, rate, f.FloatSource && Exclusive ? 32 : 24, dop ? "dop" : "pcm", replayGain > 0 && !dop ? -6.2 : 0, touches);
     }
     private OutputStats Output()
     {
@@ -87,17 +104,20 @@ internal sealed class SampleEngine(Func<int, Song?> find, bool still) : IPlayerE
             Advance();
             if (open == null) return new(track, at, Length);
             var f = formats[track];
-            return new(track, Math.Min(at, Length), Length) { Paused = paused, HasNext = next != 0, NextTrack = next, DecoderTrack = track, WireRate = RateOf(f), Buffered = (long)(RateOf(f) * 0.98), Volume = gain, Heard = SignalOf(f), Output = Output() };
+            return new(track, Math.Min(at, Length), Length) { Paused = paused, HasNext = next != 0, NextTrack = next, DecoderTrack = track, WireRate = RateOf(f), Buffered = (long)(RateOf(f) * 0.98), Volume = gain, Heard = SignalOf(f), Clips = dsp[0] > 0 ? Clips : 0, Output = Output() };
         }
     }
 
     public void Pause(bool on) { lock (gate) { Advance(); paused = on; } }
     public void Volume(double to) { lock (gate) gain = to; }
     public void Mute(bool on) { lock (gate) muted = on; }
-    public void Dsp(double[] config) { }
-    public void ReplayGain(int mode, double untaggedDb, bool preventClipping) { }
+    public void Dsp(double[] config) { lock (gate) dsp = config; }
+    public void ReplayGain(int mode, double untaggedDb, bool preventClipping) { lock (gate) replayGain = mode; }
     public IReadOnlyList<OutputDevice> Devices() => All;
-    public DeviceVolume? DeviceVolume(string id) => null;
-    public bool SetDeviceVolume(string id, double db) => false;
+    public DeviceCaps Caps(string id, OutputMode mode) => mode == OutputMode.Shared ? new([48000], []) : id == "xm5" ? DeviceCaps.None
+        : (id == "q11" ? Rates : Plain) is var rates ? new(rates, [.. rates.SelectMany(r => (id == "q11" ? new[] { 16, 24, 32 } : [16, 24]).Select(b => new PcmFormat(r, b)))]) : DeviceCaps.None;
+    public DeviceVolume? DeviceVolume(string id) => id == "q11" && OwnVolume ? new(true, -60, 0, 0.5, db, false) : null;
+    public bool SetDeviceVolume(string id, double to) { db = to; return OwnVolume; }
+    private double db;
     public event Action? DevicesChanged { add { } remove { } }
 }

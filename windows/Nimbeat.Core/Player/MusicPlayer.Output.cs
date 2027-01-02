@@ -73,6 +73,7 @@ public sealed partial class MusicPlayer
     private void DevicesMoved()
     {
         var mine = ++devicesVersion;
+        facts.Clear();
         Launch(async () =>
         {
             await Wait(250);

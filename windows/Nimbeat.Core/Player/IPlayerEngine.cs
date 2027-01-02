@@ -36,6 +36,8 @@ public interface IPlayerEngine
     void ReplayGain(int mode, double untaggedDb, bool preventClipping);
 
     IReadOnlyList<OutputDevice> Devices();
+    /// <summary>Lo que acepta un dispositivo en ese modo, aunque no suene nada. Vacío si no se pudo preguntar.</summary>
+    DeviceCaps Caps(string deviceId, OutputMode mode);
     DeviceVolume? DeviceVolume(string deviceId);
     bool SetDeviceVolume(string deviceId, double db);
     /// <summary>Apareció, se fue o cambió el predeterminado. Llega desde un hilo cualquiera.</summary>

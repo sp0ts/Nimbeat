@@ -26,10 +26,30 @@ public static partial class Tx
     public static string out_failed => T("No se pudo usar la salida de audio. La canción quedó en pausa en ese punto.", "Couldn't use the audio output. The song is paused right there.");
     public static string out_auto_shared(object? a) => F("Suena en Compartido. {0}", "Playing in Shared. {0}", a);
     public static string vol_hardware(object? a) => F("Mueve el volumen de {0}: Nimbeat no toca la señal.", "Moves {0}'s own volume: Nimbeat doesn't touch the signal.", a);
+    public static string volmode_auto_own => T("En el volumen propio del DAC: Nimbeat lo mueve ahí y no toca la señal, tampoco la del DSD.", "On the DAC's own volume: Nimbeat moves it there and doesn't touch the signal, DSD included.");
+    public static string volmode_auto_unknown => T("En el volumen propio del DAC, si lo tiene. Si no, digital con dither: al 100 % la señal pasa intacta y el DSD queda a volumen fijo.", "On the DAC's own volume, if it has one. If not, digital with dither: at 100% the signal passes untouched and DSD stays at fixed volume.");
+    public static string volmode_dac_own => T("Siempre en el volumen propio del DAC: Nimbeat nunca toca la señal.", "Always on the DAC's own volume: Nimbeat never touches the signal.");
+    public static string volmode_dac_unknown => T("Nimbeat nunca toca la señal: el volumen es el propio del DAC o, si no tiene, su perilla.", "Nimbeat never touches the signal: volume is the DAC's own or, if it has none, its knob.");
+    public static string mode_shared_unknown => T("La música suena junto con las demás apps, en el mezclador de Windows, que trabaja a una sola frecuencia. No es bit-perfect.", "Music plays along with other apps, in the Windows mixer, which works at a single rate. It's not bit-perfect.");
+    public static string out_windows => T("La de Windows", "Same as Windows");
+    public static string out_windows_now(object? a) => F("Ahora, {0}", "Right now, {0}", a);
+    public static string out_first => T("Cuál se usa", "Which one is used");
+    public static string dac_ask_failed => T("No se pudo preguntar: otra app lo está usando", "Couldn't ask: another app is using it");
+    public static string dac_bits_to(object? a, object? b) => F("{0} bit hasta {1}", "{0} bit up to {1}", a, b);
+    public static string dac_no_dop => T("No le cabe: el DSD se convierte a PCM", "It doesn't fit: DSD is converted to PCM");
     public static string vol_loud_title => T("Sonaría al máximo", "It would play at full volume");
     public static string vol_loud_yes => T("Sonar al máximo", "Play at full volume");
     public static string vol_loud_soft => T("Usar volumen por software", "Use software volume");
     public static string vol_loud_auto => T("Usar Automático", "Use Automatic");
+
+    // ecualizador
+    public static string eq_export => T("Exportar a un archivo", "Export to a file");
+    public static string eq_export_note => T("En el formato de Equalizer APO", "In the Equalizer APO format");
+    public static string eq_exported(object? a) => F("Guardado en {0}", "Saved in {0}", a);
+    public static string eq_name_taken => T("Ya hay un preset con ese nombre.", "There's already a preset with that name.");
+    public static string eq_save_failed(object? a) => F("No se pudo guardar el archivo. Código {0}", "Couldn't save the file. Code {0}", a);
+    public static string autoeq_start => T("Escribe el modelo y elige el tuyo: su corrección queda como preset.", "Type the model and pick yours: its correction becomes a preset.");
+    public static string queue_save => T("Guardar como playlist", "Save as playlist");
 
     // por qué no suena una canción
     public static string pl_file_missing => T("el archivo ya no está en su carpeta", "the file is no longer in its folder");

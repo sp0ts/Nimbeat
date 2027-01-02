@@ -219,7 +219,24 @@ public sealed partial class MusicPlayer
         if (all.FindIndex(x => x.Name == p.Name) is >= 0 and var i) all[i] = p; else all.Add(p);
         settings.EqualizerPresets.Value = Eq.WritePresets(all);
     }
-    public void DeletePreset(string name) => settings.EqualizerPresets.Value = Eq.WritePresets(Presets.Where(p => p.Name != name));
+    /// <summary>Lo saca de la lista. Las salidas que lo usan siguen sonando igual. Devuelve cómo deshacerlo.</summary>
+    public Action DeletePreset(string name)
+    {
+        var all = settings.EqualizerPresets.Value;
+        settings.EqualizerPresets.Value = Eq.WritePresets(Presets.Where(p => p.Name != name));
+        return () => settings.EqualizerPresets.Value = all;
+    }
+    /// <summary>Le cambia el nombre, también en las salidas que lo usan. False si ya hay otro que se llama así.</summary>
+    public bool RenamePreset(string name, string to)
+    {
+        if (name == to) return true;
+        if (Eq.BuiltIn.Concat(Presets).Any(p => p.Name == to)) return false;
+        settings.EqualizerPresets.Value = Eq.WritePresets(Presets.Select(p => p.Name == name ? p with { Name = to } : p));
+        var each = settings.Equalizers.Value;
+        foreach (var (key, _) in each) if (EqOf(key) is var e && e.Base == name) each = each.With(key, Eq.Write(e with { Base = to, Preset = e.Preset with { Name = to } }));
+        settings.Equalizers.Value = each;
+        return true;
+    }
 
     private void LoadEffects()
     {

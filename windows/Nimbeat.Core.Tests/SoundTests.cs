@@ -53,6 +53,67 @@ public sealed class SoundTests
         Assert.Equal(("1MORE Aero (ANC Off)", "HypetheSonics on GRAS", "HypetheSonics/GRAS%20in-ear/1MORE%20Aero%20(ANC%20Off)"), (all[0].Name, all[0].Source, all[0].Path));
     }
 
+    [Fact]
+    public void APresetKeepsItsNameUntilTheCurveMoves()
+    {
+        var mine = Eq.Parse("Preamp: -3.5 dB\nFilter 1: ON PK Fc 180 Hz Gain -3.3 dB Q 0.57\nFilter 2: ON HPQ Fc 20 Hz Q 0.707\nFilter 3: ON NO Fc 6000 Hz Q 8", "HD 650", "x")!;
+        EqPreset[] all = [.. Eq.BuiltIn, mine];
+        var s = Eq.Use(EqSettings.Initial, all[1]);
+        Assert.Equal((true, Eq.Label("Más graves")), (s.On, Eq.NameOf(s, all)));
+        // Ir a 5 bandas y volver da el mismo preset, no una copia gastada.
+        var back = Eq.WithKind(Eq.WithKind(s, EqKind.G5, all), EqKind.G10, all);
+        Assert.Equal(all[1], back.Preset);
+        Assert.Equal(EqKind.G5, Eq.Use(Eq.WithKind(s, EqKind.G5, all), all[2]).Preset.Kind);   // los incluidos siguen con las bandas en uso
+        var moved = Eq.WithBand(s, 0, s.Preset.Bands[0] with { Gain = 1 });
+        Assert.Equal((Tx.eq_custom, 1.0), (Eq.NameOf(moved, all), moved.Preset.Bands[0].Gain));
+        Assert.Equal(Tx.eq_custom, Eq.NameOf(Eq.Use(s, mine), Eq.BuiltIn));   // un preset borrado
+        // Lo que se exporta se vuelve a leer igual.
+        var read = Eq.Parse(Eq.Export(mine), "HD 650", "x")!;
+        Assert.Equal(mine, read);
+        Assert.Equal(all[1].Bands, Eq.Parse(Eq.Export(all[1]), "x", null)!.Bands);
+    }
+
+    [Fact]
+    public void RenamingAPresetFollowsTheOutputsThatUseIt()
+    {
+        using var rig = new Rig();
+        var (p, mine) = (rig.Player, Eq.BuiltIn[1] with { Name = "Mío" });
+        p.SavePreset(mine);
+        p.SetEq("a", Eq.Use(EqSettings.Initial, mine));
+        Assert.False(p.RenamePreset("Mío", "Voces"));
+        Assert.True(p.RenamePreset("Mío", "Noche"));
+        Assert.Equal("Noche", Eq.NameOf(p.EqOf("a"), p.Presets));
+        var undo = p.DeletePreset("Noche");
+        Assert.Empty(p.Presets);
+        undo();
+        Assert.Equal("Noche", p.Presets.Single().Name);
+    }
+
+    [Fact]
+    public void BitPerfectChangesOnlyWhatIsNeededAndComesBack()
+    {
+        using var rig = new Rig(r => r.Settings.Output.Value = FakeEngine.Speakers.Key);
+        var (p, dac) = (rig.Player, FakeEngine.Dac.Key);
+        p.EditProfile(dac, x => x with { Mode = OutputChoice.Shared, Crossfeed = 2, VolumeMode = VolumeChoice.Software, Volume = 0.4 });
+        p.SetEq(dac, Eq.Use(EqSettings.Initial, Eq.BuiltIn[1]));
+        rig.Settings.ReplayGain.Value = ReplayGainMode.Auto;
+        rig.Play(Rig.List(3));
+        var (plan, before) = (p.ToBitPerfect!, (p.ProfileOf(dac), p.EqOf(dac)));
+        Assert.Equal([Tx.bp_eq, Tx.bp_xf, Tx.bp_rg, Tx.bp_out("FiiO Q11"), Tx.bp_excl, Tx.bp_soft], plan.Changes);
+        Assert.True(plan.LowVolume);
+        var undo = p.MakeBitPerfect();
+        rig.Run(1000);
+        Assert.Equal((FakeEngine.Dac.Id, true, 0.4, ReplayGainMode.Off), (rig.Engine.Open_, p.Exclusive, p.Volume, rig.Settings.ReplayGain.Value));   // el volumen no se sube solo
+        Assert.False(p.Effects.Active);
+        undo();
+        rig.Run(1000);
+        Assert.Equal(FakeEngine.Speakers.Id, rig.Engine.Open_);
+        Assert.Equal(before, (p.ProfileOf(dac), p.EqOf(dac)));
+        Assert.Equal(ReplayGainMode.Auto, rig.Settings.ReplayGain.Value);
+        p.Volume = 1;
+        Assert.Equal([128, 64], new DeviceCaps([], [new(176400, 24), new(352800, 24)]).Dop.Reverse());
+    }
+
     // ------------------------------------------------------------- la ruta de señal (D-73, D-291)
 
     private static SignalPath PathOf(SongFormat f, Signal g, string kind = "exclusive", VolumeControl control = VolumeControl.Software, double volume = 1, bool rg = false, OutputKind where = OutputKind.Usb) =>
