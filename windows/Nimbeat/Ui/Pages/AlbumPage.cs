@@ -24,7 +24,6 @@ internal sealed partial class AlbumPage : Page
         Unloaded += (_, _) => hub.Library.Changed -= Again;
     }
     private void Again() => Hub.Run(LoadAsync);
-    public void ScrollTo(double y) => scroll?.ChangeView(null, y, null, true);
 
     protected override async Task LoadAsync()
     {

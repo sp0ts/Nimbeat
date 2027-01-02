@@ -58,6 +58,7 @@ internal abstract partial class Page : UserControl
         return scroller;
     }
 
+    public void ScrollTo(double y) => scroller?.ChangeView(null, y, null, disableAnimation: true);
     public double ScrollOffset => scroller?.VerticalOffset ?? 0;
 
     /// <summary>Una pieza que guarda lo suyo: una tabla, una cuadrícula.</summary>

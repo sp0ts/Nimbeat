@@ -89,6 +89,9 @@ internal sealed partial class PlaylistPage : Page
 
     private MenuEntry? Pin(int at) => new(Tx.pl_pick_copy, Icons.Lock, () => Hub.Run(() => CopyDialogs.PinAsync(Hub, items[at], table!.Songs[at], Rules()?.Rule ?? new()))) { Enabled = Listing.Ids(table!.Songs[at].Sources).Length > 1 };
 
+    /// <summary>Abre «Qué copia suena aquí» de la primera que está en varias fuentes: para las capturas.</summary>
+    public void OpenPin() { for (var i = 0; i < items.Count; i++) if (Pin(i) is { Enabled: true } e) { e.Do!(); return; } }
+
     private IReadOnlyList<MenuEntry?> Menu(PlaylistRow p) =>
     [
         new(Tx.play, Icons.Play, () => Hub.Do.PlaySongs(table!.Songs, 0, new(p.Name, new("playlist", Place.Id)), rules: Rules())) { Enabled = table!.Songs.Count > 0 },

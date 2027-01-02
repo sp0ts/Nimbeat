@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Nimbeat.Data;
 using Nimbeat.Navigation;
 using Nimbeat.Player;
+using Nimbeat.Texts;
 
 namespace Nimbeat.Ui;
 
@@ -39,13 +40,14 @@ internal static class Pages
         new("album", (h, p) => new AlbumPage(h, p), h => AlbumNamed(h, "Canción Animal"),
             new("album-discos", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Atlas de sonidos")); await h.Window.Frame.Page!.Ready; }),
             new("album-abajo", async (h, _) => { h.Places.Go(await AlbumNamed(h, "Random Access Memories")); var p = (AlbumPage)h.Window.Frame.Page!; await p.Ready; p.ScrollTo(400); })),
-        new("playlist", (h, p) => new PlaylistPage(h, p), async h => new("playlist", Place.Key((await (await h.App.Library).ReadAsync(s => s.Playlists.Rows())).First(p => p.Origin == PlaylistOrigin.Nimbeat).Id))),
+        new("playlist", (h, p) => new PlaylistPage(h, p), async h => new("playlist", Place.Key((await (await h.App.Library).ReadAsync(s => s.Playlists.Rows())).First(p => p.Origin == PlaylistOrigin.Nimbeat).Id)),
+            new PageState("fijar-copia", async (h, p) => { ((PlaylistPage)p).OpenPin(); await Task.Delay(400); })),
         new("me-gusta", (h, p) => new PlaylistPage(h, p)),
-        new("salidas", (h, p) => new OutputsPage(h, p)),
-        new("salida", (h, p) => new OutputPage(h, p), h => Task.FromResult(new Place("salida", SampleEngine.Dac))),
-        new("ecualizador", (h, p) => new EqualizerPage(h, p)),
-        new("autoeq", (h, p) => new AutoEqPage(h, p)),
-        new("ajustes-reproduccion", (h, p) => new PlaybackSettingsPage(h, p)),
+        new("salidas", (h, p) => new OutputsPage(h, p), null, TourSound.Outputs),
+        new("salida", (h, p) => new OutputPage(h, p), h => Task.FromResult(new Place("salida", SampleEngine.Dac)), TourSound.Output),
+        new("ecualizador", (h, p) => new EqualizerPage(h, p), null, TourSound.Equalizer),
+        new("autoeq", (h, p) => new AutoEqPage(h, p), null, TourSound.Headphones),
+        new("ajustes-reproduccion", (h, p) => new PlaybackSettingsPage(h, p), null, new PageState("elegir-opcion", (h, p) => { TourSound.Press(p, $"ReplayGain: {Tx.c_rg_off}"); return Task.Delay(300); })),
         new("ajustes-apariencia", (h, p) => new LookSettingsPage(h, p)),
         new("ajustes-avanzado", (h, p) => new AdvancedSettingsPage(h, p)),
         new("diagnostico", (h, p) => new DiagnosticsPage(h, p)),

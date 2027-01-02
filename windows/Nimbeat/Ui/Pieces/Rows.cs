@@ -117,7 +117,7 @@ internal static class Rows
         var group = Group(s, [.. options]);
         var list = (StackPanel)group.Child;
         var all = options as IReadOnlyList<Btn> ?? [.. options];
-        foreach (var b in all) b.Click += (_, _) => { foreach (var x in all) x.On = x == b; Rove.Settle(list); choose((string)b.Tag); };
+        foreach (var b in all) b.Then(() => { foreach (var x in all) x.On = x == b; Rove.Settle(list); choose((string)b.Tag); });
         AutomationProperties.SetName(list, label);
         Rove.Attach(list, Orientation.Vertical);
         return group;

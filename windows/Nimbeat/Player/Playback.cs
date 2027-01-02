@@ -187,11 +187,16 @@ internal sealed class Playback
     {
         var album = (await hub.Library.Albums(SourceKind.OwnSources)).Find(a => a.Title == "Canción Animal");
         if (!sample || album == null) return;
+        await Music.ReadDevices();   // sus nombres cambian con el idioma
         ResetSampleSound();
         await PlayAsync(await hub.Library.AlbumSongs(album.Id), 1, new(album.Title, new("album", Place.Key(album.Id))));
         for (var i = 0; i < 40 && Path == null; i++) await Task.Delay(50);
         Music.Seek(161);
     }
+
+    /// <summary>Lo mismo, desde algo que no puede esperar; <see cref="Restoring"/> termina cuando ya quedó.</summary>
+    public void RestoreSample() => hub.Run(() => Restoring = StartSampleAsync());
+    public Task Restoring { get; private set; } = Task.CompletedTask;
 
     /// <summary>Las salidas de la muestra como las trae la maqueta: un preset propio, apagado, y un DAC que no está conectado.</summary>
     private void ResetSampleSound()

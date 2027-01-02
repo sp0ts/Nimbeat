@@ -145,7 +145,7 @@ internal sealed partial class PathList : UserControl
         }
         var arrow = new Glyph(open ? Icons.Down : Icons.Chevron, s.Ink, 14);
         var b = new Btn(Controls.Row(6, arrow, Controls.Text(Tx.path_meaning, 13.5, 700, s.Ink)), Tx.path_meaning, null, Role.Toggle) { On = open, HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 22, FocusVisualMargin = new(-3) };
-        b.Click += (_, _) => { b.On = open = !open; arrow.Icon = open ? Icons.Down : Icons.Chevron; body.Visibility = open ? Visibility.Visible : Visibility.Collapsed; };
+        b.Then(() => { b.On = open = !open; arrow.Icon = open ? Icons.Down : Icons.Chevron; body.Visibility = open ? Visibility.Visible : Visibility.Collapsed; });
         return new Border { Margin = new(0, 16, 0, 0), Padding = new(16, 12, 16, 12), CornerRadius = new(8), Background = s.Glass, BorderBrush = s.GlassLine, BorderThickness = new(1), Child = new StackPanel { Children = { b, body } } };
     }
 

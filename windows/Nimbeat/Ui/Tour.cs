@@ -20,11 +20,12 @@ namespace Nimbeat.Ui;
 internal static partial class Tour
 {
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(600), Most = TimeSpan.FromSeconds(30);
-    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "cola-agregadas", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
+    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "cola-agregadas", "ruta-procesada", "sonido", "salidas", "salida", "ecualizador", "ecualizador-parametrico", "ajustes-reproduccion", "ajustes-apariencia", "calidad-cola", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
 
     /// <summary>Lo que no es una pantalla: las vistas de Reproduciendo, los menús, los paneles y los avisos.</summary>
     private static readonly PageState[] Rest =
     [
+        .. TourSound.States,
         new("reproduciendo", (h, _) => Over(h, NowViews.Summary), h => h.Places.ShowOver(null)), new("cola", (h, _) => Over(h, NowViews.Queue), h => h.Places.ShowOver(null)), new("ruta", (h, _) => Over(h, NowViews.Path), h => h.Places.ShowOver(null)),
         new("cola-agregadas", async (h, _) =>
         {
@@ -39,8 +40,8 @@ internal static partial class Tour
             await h.Player.PlayAsync([.. (await h.Library.Songs(SourceKind.OwnSources)).Where(s => s.Dsd).Take(3)], 0, Origin.Library);
             for (var i = 0; i < 40 && !h.Dialogs.Open; i++) await Task.Delay(50);
             if (!h.Dialogs.Open || h.Player.Playing) throw new InvalidOperationException($"Tenía que preguntar antes de sonar al máximo: {h.Player.Music.VolumeControl}, {h.Player.Path?.Title}");
-        }, h => { h.Player.Volume = 1; h.Run(h.Player.StartSampleAsync); }),
-        new("nada-sonando", (h, _) => { h.Player.ClearSample(); return Over(h, NowViews.Nothing); }, h => { h.Places.ShowOver(null); h.Run(h.Player.StartSampleAsync); }),
+        }, h => { h.Player.Volume = 1; h.Player.RestoreSample(); }),
+        new("nada-sonando", (h, _) => { h.Player.ClearSample(); return Over(h, NowViews.Nothing); }, h => { h.Places.ShowOver(null); h.Player.RestoreSample(); }),
         new("panel-ruta", (h, _) => { h.Settings.NowTab.Value = "ruta"; return Task.CompletedTask; }, h => h.Settings.NowTab.Value = "cola"),
         new("panel-cerrado", (h, _) => { h.Settings.NowPanel.Value = "closed"; return Task.CompletedTask; }, h => h.Settings.NowPanel.Value = ""),
         new("menu-angosto", (h, _) => { h.Settings.SideMenu.Value = "slim"; return Task.CompletedTask; }, h => h.Settings.SideMenu.Value = ""),
@@ -89,6 +90,7 @@ internal static partial class Tour
         foreach (var p in VisualTreeHelper.GetOpenPopupsForXamlRoot(hub.Root.XamlRoot)) if (p.Child is FlyoutPresenter or MenuFlyoutPresenter) p.IsOpen = false;
         hub.Dialogs.Close();
         state?.Undo?.Invoke(hub);
+        await hub.Player.Restoring;
         hub.Snack.Hide();
         await Task.Delay(120);
     }
@@ -133,6 +135,7 @@ internal static partial class Tour
         await Step("lo que suena", hub.Player.StartSampleAsync);
         await Step("volver al lugar exacto", () => ComeBackAsync(hub));
         await Step("las listas muestran lo nuevo", () => FollowAsync(hub));
+        foreach (var (what, check) in TourSound.Checks) { await Step(what, () => check(hub)); await TidyAsync(hub, null); await hub.Player.StartSampleAsync(); }
         string[] all = [.. Pages.Registered.SelectMany(p => p.States.Select(s => s.Name).Prepend(p.Name)), .. Rest.Select(r => r.Name)];
         foreach (var (pass, dark, language, size, which) in new[]
         {
@@ -143,6 +146,7 @@ internal static partial class Tour
             window.Resize(size.Item1, size.Item2);
             Tx.Use(language);                 // la ventana se vuelve a dibujar en el otro idioma, sin reiniciar
             hub.Places.Go(new(Pages.First));
+            await hub.Player.StartSampleAsync();
             await Task.Delay(Settle);
             foreach (var name in which) if (!Narrow.Contains(name) || size.Item1 < 1100) await Shot(pass, name);
         }

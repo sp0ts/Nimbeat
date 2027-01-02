@@ -62,6 +62,9 @@ public sealed partial class MusicPlayer
 
     private readonly Dictionary<string, Task<OutputFacts>> facts = [];
 
+    /// <summary>Lo olvida, para volver a preguntar.</summary>
+    public void ForgetFacts() => facts.Clear();
+
     /// <summary>Qué acepta una salida, suene o no. Se pregunta una vez, y otra si Windows avisa de un cambio.</summary>
     public async Task<OutputFacts> FactsOf(OutputDevice d)
     {

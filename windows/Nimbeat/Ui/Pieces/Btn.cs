@@ -29,7 +29,7 @@ internal sealed partial class Btn : Button
     private static readonly Lazy<ControlTemplate> Smooth = new(() => (ControlTemplate)XamlReader.Load(Xaml.Replace("MOTION", "<ContentPresenter.BackgroundTransition><BrushTransition Duration=\"0:0:0.15\"/></ContentPresenter.BackgroundTransition>")));
     private static readonly Lazy<ControlTemplate> Still = new(() => (ControlTemplate)XamlReader.Load(Xaml.Replace("MOTION", "")));
 
-    private readonly Action? click;
+    private Action? click;
     private bool on, over;
     private Brush rest = Ambient.None, hover = Ambient.None, press = Ambient.None;
     private Brush? chosen;
@@ -42,7 +42,7 @@ internal sealed partial class Btn : Button
         (HorizontalContentAlignment, VerticalContentAlignment, VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center, VerticalAlignment.Center);
         Controls.FocusRing(this, Ambient.App.Ink);
         if (label.Length > 0) AutomationProperties.SetName(this, label);
-        if (click != null) Click += (_, _) => click();
+        Click += (_, _) => this.click?.Invoke();
         RegisterPropertyChangedCallback(IsPointerOverProperty, (_, _) => Paint());
         RegisterPropertyChangedCallback(IsPressedProperty, (_, _) => Paint());
         IsEnabledChanged += (_, _) => Paint();
@@ -95,6 +95,9 @@ internal sealed partial class Btn : Button
         if (Underlined != null) Underlined.TextDecorations = over ? Windows.UI.Text.TextDecorations.Underline : Windows.UI.Text.TextDecorations.None;
         Look?.Invoke(this);
     }
+
+    /// <summary>Hace algo más al tocarlo, sea con el mouse, el teclado, el lector de pantalla o <see cref="Press"/>.</summary>
+    public void Then(Action more) => click += more;
 
     /// <summary>Lo toca por código: lo mismo que un clic.</summary>
     public void Press() { if (IsEnabled) click?.Invoke(); }
