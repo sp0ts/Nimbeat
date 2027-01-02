@@ -13,8 +13,8 @@ Rutas base: `windows/Nimbeat.Core/` (núcleo) y `windows/Nimbeat/` (app).
 | Lo primero que corre, y con qué código termina | `Nimbeat/Program.cs` | `Main`, `ExitCode` | 18-36, 15 |
 | Las opciones: `--seguro`, `--diagnostico`, `--datos`, `--muestra`, `--recorrido`… | `Shell/Options.cs` | `Options`, `Options.Parse` | 16-66, 33-57 |
 | Qué carpeta de datos usa | `Shell/Options.cs` | `Options.Paths` | 60-65 |
-| Dónde se guarda cada cosa | `AppPaths.cs` | `AppPaths` | 4-26 |
-| Lo que vive mientras vive la app, y cerrarla | `Shell/Services.cs` | `Services`, `Services.Close` | 13-77, 69-76 |
+| Dónde se guarda cada cosa | `AppPaths.cs` | `AppPaths` | 4-28 |
+| Lo que vive mientras vive la app, y cerrarla | `Shell/Services.cs` | `Services`, `Services.Close` | 13-80, 72-79 |
 | Excepciones de la interfaz | `Nimbeat/Program.cs` | `UiContext`, `App`, `Crash` | 50-61, 64-89, 39-43 |
 | Versión, commit y claves de Tidal, que se escriben al compilar (D-132) | `Nimbeat.csproj` | `<Version>`, `WriteBuildInfo` | 7, 55 |
 | Lo que se sabe del PC: Windows, salidas, cierres que anotó Windows | `Shell/SystemInfo.cs` | `SystemInfo.Windows`, `SystemInfo.AudioDevices`, `SystemInfo.CrashSaidByWindows` | 15-23, 38-52, 58-76 |
@@ -47,7 +47,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | El espacio fino antes de » y el número junto a su unidad | `Texts/Language.cs` | `Typeset` | 79-83 |
 | Los de la maqueta | `Texts/Tx.Mockup.cs` | `tab_home` | 8 |
 | Mensajes que vienen de Android | `Texts/Tx.Android.cs` | `pl_couldnt_open` | 39 |
-| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 50 |
+| Los propios de Windows | `Texts/Tx.Windows.cs` | `crash_title` | 78 |
 | Números, kHz, dB, tamaños, tiempos y fechas | `Texts/Fmt.cs` | `Fmt` | 9-74 |
 | Traer textos de la maqueta o de Android | `textos.mjs` | `function mockup(`, `function android(` | 35, 56 |
 
@@ -67,7 +67,7 @@ Los ajustes de cada fuente no van aquí: están en su fila de la base.
 | La caída del motor: módulo, función y llamadas | `capi/Crash.cpp` | `crashed`, `address`, `nb_crash_file` | 68-96, 38-61, 100-106 |
 | El ZIP del informe | `Diagnostics/DiagnosticReport.cs` | `DiagnosticReport.Save` | 31-51 |
 | Qué lleva el informe, con la app abierta o sin abrirla | `Shell/Reports.cs` | `Reports.FullAsync`, `Reports.SaveWithoutApp` | 79-92, 15-36 |
-| La página Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage` | 15-125 |
+| La página Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage` | 14-94 |
 
 ### Cómo anotar algo
 

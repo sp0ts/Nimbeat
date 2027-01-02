@@ -30,7 +30,7 @@ internal static class CopyDialogs
             Children =
             {
                 Controls.Text(Tx.cr_queue_body, 13.5, 500, S.Muted, TextWrapping.Wrap, 20), rules,
-                Rows.Group(S, Rows.Switch(S, Tx.cr_apply_now, Tx.cr_apply_now_body, false, on => now = on)),
+                Rows.InDialog(Rows.Group(S, Rows.Switch(S, Tx.cr_apply_now, Tx.cr_apply_now_body, false, on => now = on))),
             },
         };
         if (!await hub.Dialogs.ShowAsync(new(Tx.cr_queue_quality, body) { Width = 540, Ok = Tx.apply })) return;
@@ -71,7 +71,7 @@ internal static class CopyDialogs
         holder.Child = list;
         Draw();
         var options = Modes.Select(m => Rows.Option(S, ((int)m).ToString(), NameOf(m), NoteOf(m), m == mode)).ToList();
-        var group = Rows.Options(S, Tx.cr_queue_quality, options, v => { mode = (CopyMode)int.Parse(v); Draw(); });
+        var group = Rows.InDialog(Rows.Options(S, Tx.cr_queue_quality, options, v => { mode = (CopyMode)int.Parse(v); Draw(); }));
         ((StackPanel)group.Child).Children.Add(holder);
         return (group, () => new(mode, mode == CopyMode.Order ? [.. order] : null));
     }
@@ -101,7 +101,7 @@ internal static class CopyDialogs
             if (source != null) row.Children.Add(Dot(source));
             rows.Add(Rows.Wide(new Btn(row, $"{c.SourceName}, {tag}", () => Pick(c.Id), Role.Row), S));
         }
-        var group = Rows.Group(S, [.. rows]);
+        var group = Rows.InDialog(Rows.Group(S, [.. rows]));
         group.Margin = new(0, 12, 0, 0);
         AutomationProperties.SetName(group.Child, Tx.pl_pick_title);
         body.Children.Add(group);

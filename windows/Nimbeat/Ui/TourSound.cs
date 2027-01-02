@@ -38,7 +38,7 @@ internal static class TourSound
         new("ruta-bluetooth", async (h, _) => { await Play(h, "xm5"); await Over(h, NowViews.Path); }, Restore),
         new("ruta-dsd", async (h, _) => { await Dsd(h); await Over(h, NowViews.Path); }, Restore),
         new("ruta-procesada", async (h, _) => { UseEq(h, e => e with { On = true }); h.Settings.ReplayGain.Value = ReplayGainMode.Track; h.Player.Volume = .72; await Over(h, NowViews.Path); }, Restore),
-        new("ruta-niveles", async (h, _) => { await Over(h, NowViews.Path); var list = Find<PathList>(h.Root)!; list.Explain(); await Task.Delay(100); ((ScrollViewer)list.Content).ChangeView(null, 9999, null, true); }, Restore),
+        new("ruta-niveles", async (h, _) => { await Over(h, NowViews.Path); var list = Find<PathList>(Find<PlayingView>(h.Root)!)!; list.Explain(); await Task.Delay(100); ((Fitted)list.Content).Scroller.ChangeView(null, 9999, null, true); }, Restore),
         new("calidad-cola", async (h, _) => { await Over(h, NowViews.Queue); h.Run(() => CopyDialogs.QueueAsync(h)); await Task.Delay(400); }, Restore),
         new("calidad-cola-orden", async (h, _) =>
         {
@@ -48,7 +48,7 @@ internal static class TourSound
             await Task.Delay(400);
             if (Popups(h).Select(Find<Fitted>).OfType<Fitted>().FirstOrDefault() is { } f) f.Scroller.ChangeView(null, 9999, null, true);
         }, Restore),
-        new("menu-cola", async (h, _) => { await Over(h, NowViews.Queue); Find<QueueList>(h.Root)!.ShowMenu(); }, Restore),
+        new("menu-cola", async (h, _) => { await Over(h, NowViews.Queue); Find<QueueList>(Find<PlayingView>(h.Root)!)!.ShowMenu(); }, Restore),
         new("sonido-procesado", async (h, _) => { UseEq(h, e => e with { On = true }); await Settled(h); h.Window.Frame.OpenSound(); await Task.Delay(300); }, Restore),
         new("sonido-bluetooth", async (h, _) => { await Play(h, "xm5"); h.Window.Frame.OpenSound(); await Task.Delay(300); }, Restore),
     ];
@@ -149,11 +149,11 @@ internal static class TourSound
         await Do(Tx.eq_flat, () => Now().Preset.Flat && !Has(h, Touch.Equalizer));
         await Do(Tx.eq_n(5), () => Now().Preset.Bands.Count == 5 && curve.Points.Count == 5);
         await Do(Tx.eq_bass, () => Now().Preset.Bands.Count == 5 && Has(h, Touch.Equalizer));
-        await Do(Tx.eq_para, () => Now().Preset.Kind == EqKind.Parametric && All<TextBox>(page).Count == 15);
-        await Do(Tx.eq_add_band, () => Now().Preset.Bands.Count == 6 && curve.Points.Count == 6);
-        await Do(Tx.eq_remove_band(6), () => Now().Preset.Bands.Count == 5);
+        await Do(Tx.eq_para, () => Now().Preset.Kind == EqKind.Parametric && Find<BandTable>(page) is { } t && All<TextBox>(t).Count == 30);   // de las 10 bandas del preset
+        await Do(Tx.eq_add_band, () => Now().Preset.Bands.Count == 11 && curve.Points.Count == 11);
+        await Do(Tx.eq_remove_band(11), () => Now().Preset.Bands.Count == 10);
         Press(h, Tx.undo);
-        await Until(h, "Deshacer devuelve la banda", () => Now().Preset.Bands.Count == 6);
+        await Until(h, "Deshacer devuelve la banda", () => Now().Preset.Bands.Count == 11);
         All<Slider>(page)[0].Value = -10;
         await Until(h, "la preamplificación a mano", () => Now().Preset is { AutoPreamp: false, Preamp: -10 });
         await Do(Tx.eq_back_auto, () => Now().Preset.AutoPreamp);

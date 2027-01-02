@@ -11,7 +11,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Los pinceles de la app, de Reproduciendo y de las barras | `Pieces/Ambient.cs` | `Scheme`, `Ambient`, `Use`, `UsePlayerInBars` | 18-51, 57-146, 74-99, 102-108 |
-| Los colores que salen de una portada, y el de reposo | `Pieces/Ambient.cs` | `CoverColors`, `Rest`, `Hsl` | 149-233, 153, 236-271 |
+| Los colores que salen de una portada, y el de reposo | `Pieces/Ambient.cs` | `CoverColors`, `Rest`, `Hsl` | 149-234, 153, 237-272 |
 | La letra | `Pieces/Ambient.cs` | `Font`, `Mono` | 138-143, 144 |
 | El fondo de manchas | `Pieces/Controls.cs` | `MeshBackground` | 473-511 |
 | Íconos, la marca y un ícono que cambia | `Pieces/Icons.cs` | `Icons`, `Mark`, `Glyph` | 13-102, 85-99, 105-133 |
@@ -22,7 +22,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **El botón de toda la app**: estados, encendido y lector de pantalla | `Pieces/Btn.cs` | `Btn`, `Role`, `Fill`, `Look` | 20-138, 13, 82-87, 77 |
+| **El botón de toda la app**: estados, encendido y lector de pantalla | `Pieces/Btn.cs` | `Btn`, `Role`, `Fill`, `Look` | 20-141, 13, 82-87, 77 |
 | Lleno, secundario, de texto, de borrar, de ícono, redondo y con flecha | `Pieces/Controls.cs` | `Solid`, `Second`, `Bare`, `Danger`, `Icon`, `Round`, `Split` | 41, 43-44, 46, 48, 59-65, 112-117, 120-127 |
 | Enlace, lista de opciones y filtro que se enciende | `Pieces/Controls.cs` | `Link`, `Pick`, `Chip` | 76-82, 85-95, 98-109 |
 | Pocas opciones a la vista (`rowSeg`), pestañas y vistas | `Pieces/Controls.cs` | `Segment`, `Tabs`, `Views` | 138-155, 158-181, 184-199 |
@@ -30,16 +30,18 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Textos, títulos y notas | `Pieces/Controls.cs` | `Text`, `Title`, `Label`, `Hint`, `Head`, `Section` | 20-28, 31, 33, 35, 383-390, 393-401 |
 | Tarjeta, aviso de color, etiqueta, sellos y datos en fila | `Pieces/Controls.cs` | `Card`, `Banner`, `Tag`, `Seal`, `Mqa`, `LevelDot`, `Facts` | 272-273, 294-305, 308-313, 316-320, 323-324, 327-336, 404-420 |
 | Vacío, error y cargando | `Pieces/Controls.cs` | `Empty`, `Skeleton`, `SkeletonRows` | 341-359, 362-367, 369-380 |
-| Filas de ajustes y opciones | `Pieces/Rows.cs` | `Group`, `Row`, `Go`, `Switch`, `Segment`, `Pick`, `Option`, `Options` | 19-28, 32-41, 58-64, 67-76, 79-80, 83-94, 97-112, 115-124 |
-| Campos de texto y de búsqueda | `Pieces/Rows.cs` | `Input`, `Field`, `LabeledField`, `Search` | 146-155, 158-169, 172-184, 187-196 |
+| Filas de ajustes y opciones | `Pieces/Rows.cs` | `Group`, `Row`, `Go`, `Switch`, `Segment`, `Pick`, `Option`, `Options` | 19-28, 35-44, 61-67, 70-79, 82-83, 86-97, 100-115, 118-127 |
+| Campos de texto y de búsqueda | `Pieces/Rows.cs` | `Input`, `Field`, `LabeledField`, `Search` | 149-158, 161-172, 175-187, 190-199 |
 | Flechas en una fila de botones: una sola parada de Tab | `Pieces/Rove.cs` | `Rove`, `Land`, `Keys` | 13-81, 47-54, 84-90 |
+| **Algo que sigue al reproductor y a los ajustes** sin perder el foco | `Pieces/Live.cs` | `Live`, `FocusPlace` | 13-45, 48-73 |
+| La curva del ecualizador | `Pieces/EqCurve.cs` | `EqCurve` | 20-145 |
 | La nube de fuentes | `Pieces/Cloud.cs` | `Cloud.Draw` | 20-55 |
 
 ## Listas
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-479, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 427-441 |
+| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 60-483, 30-52, 120-137, 229-237, 240-273, 326-350, 303-317, 431-445 |
 | Una fila | `Pieces/SongLine.cs` | `SongLine`, `Make`, `Show`, `Dots` | 16-330, 113-123, 135-166, 195-208 |
 | El encabezado: ordenar y ajustar anchos | `Pieces/TableHeader.cs` | `TableHeader`, `HeaderSpec`, `Edge` | 36-149, 14-30, 114-148 |
 | Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-264, 35-51, 19-33, 267-468 |

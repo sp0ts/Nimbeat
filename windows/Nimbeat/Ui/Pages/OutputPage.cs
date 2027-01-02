@@ -70,7 +70,7 @@ internal sealed partial class OutputPage : SettingsPage
 
         Show(Called, Kind == OutputKind.Usb || Device == null ? OutputDevice.NameOf(Kind) : Original == Called ? OutputDevice.NameOf(Kind) : $"{OutputDevice.NameOf(Kind)} · {Original}", null, ("salidas", Tx.settings_sound),
             Follow(() => $"{Device != null}|{Here}|{(Here ? $"{Hub.Player.Path?.Title}{Hub.Player.Path?.Note}{Hub.Player.Error}{music.LoudAsk}" : "")}", State),
-            Kind == OutputKind.Bluetooth ? Spaced(Controls.Banner(S, "bad", Icons.Bluetooth, Tx.bt_title, Tx.bt_body)) : null,
+            Kind == OutputKind.Bluetooth ? Bluetooth() : null,
             Controls.Label(Tx.how_plays, S, 14, 6), On(Profile, How),
             Follow(() => $"{Sound.EqSummary(Hub, key)}|{music.ProfileOf(key).Crossfeed}", () => Group(Tx.out_profile,
                 Rows.Go(S, Tx.equalizer, Sound.EqSummary(Hub, key), () => Hub.Go("ecualizador", key), Icons.Sliders), Sound.Crossfeed(Hub, key, Icons.Phones, Tx.xf_body), Rows.Row(S, Tx.balance, Tx.balance_note, Sound.Balance(Hub, key), Icons.Volume))),
@@ -80,14 +80,14 @@ internal sealed partial class OutputPage : SettingsPage
                 !usb ? null : Forget())));
     }
 
-    private static FrameworkElement Spaced(FrameworkElement e) { e.Margin = new(0, 0, 0, 12); return e; }
+    private static Border Bluetooth() { var b = Controls.Banner(S, "bad", Icons.Bluetooth, Tx.bt_title, Tx.bt_body); b.Margin = new(0, 12, 0, 0); return b; }
 
     /// <summary>Cómo está ahora: lo que dice la ruta si suena aquí, o cuándo valen estos ajustes.</summary>
-    private FrameworkElement State() => Spaced(Device == null ? Controls.Banner(S, "", Icons.Usb, Tx.not_connected, Tx.applies_connect)
+    private FrameworkElement State() => Device == null ? Controls.Banner(S, "", Icons.Usb, Tx.not_connected, Tx.applies_connect)
         : !Here ? Controls.Banner(S, "", Sound.IconOf(Kind), Tx.connected, Tx.applies_choose, Controls.Link(S, Tx.play_here, () => Hub.Do.ChooseOutput(key)))
         : Sound.Loud(Hub, S) is { } loud ? loud
         : Hub.Player.Path is { } path ? PathPieces.Banner(S, path)
-        : Controls.Banner(S, "", Icons.Info, Tx.nothing_playing, Hub.Player.Error ?? Tx.sound_nothing));
+        : Controls.Banner(S, "", Icons.Info, Tx.nothing_playing, Hub.Player.Error ?? Tx.sound_nothing);
 
     /// <summary>Qué hace cada forma de ajustar el volumen en este equipo: depende de si baja el volumen él mismo (D-357).</summary>
     private string VolumeWords() => !Exclusive ? Tx.volmode_shared : music.ProfileOf(key).VolumeMode switch

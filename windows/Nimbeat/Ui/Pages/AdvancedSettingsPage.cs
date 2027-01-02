@@ -36,7 +36,9 @@ internal sealed partial class EngineFacts : UserControl
     {
         this.hub = hub;
         IsTabStop = false;
-        Content = Controls.Facts(Ambient.App, (Tx.cuts, cuts), (Tx.buffer, buffer), (Tx.diag_cpu, processor), (Tx.diag_mem, memory));
+        var card = Controls.Facts(Ambient.App, (Tx.cuts, cuts), (Tx.buffer, buffer), (Tx.diag_cpu, processor), (Tx.diag_mem, memory));
+        card.Margin = new(0);
+        Content = card;
         var every = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         every.Tick += (_, _) => Look();
         Loaded += (_, _) => { Look(); every.Start(); };

@@ -203,6 +203,7 @@ internal sealed class Playback
     {
         var set = hub.Settings;
         (Sample!.OwnVolume, Sample.Clips) = (false, 0);
+        Music.ForgetFacts();
         set.ReplayGain.Value = ReplayGainMode.Off;
         set.DsdProcessing.Value = DsdProcessing.Native;
         set.OutputNames.Value = Map<string>.Empty;

@@ -25,8 +25,8 @@
 | Textos en los dos idiomas, números y claves de nombres | `TextTests.cs` | `BothLanguagesHaveTheSameTextsAndData`, `KeysAreTheOnesOfAndroid` | 30-42, 88 |
 | El reproductor completo, también con miles de órdenes al azar | `PlayerTests.cs` | `RandomOrdersNeverBreakTheRules`, `MusicStartsWithItsVolume`, `UnpluggingPausesThereAndNeverUsesAnother` | 421-479, 17-43, 200-219 |
 | La cola contra un modelo, aleatorio y retomar | `PlayerTests.cs` | `ThousandsOfChangesMatchTheModel`, `EditingTheNextOneWhileItSounds`, `TheQueueComesBackPausedAtItsPoint` | 505-531, 534-556, 580-610 |
-| → el motor, las salidas y el reloj de mentira | `PlayerRig.cs` | `Rig`, `FakeEngine`, `Stage` | 232-267, 59-203, 9-53 |
-| Ecualizador igual al de Android, ruta de señal, qué copia suena y nombres de las salidas | `SoundTests.cs` | `TheCurveIsTheOneOfAndroid`, `ThePathSaysOnlyWhatTheEngineDid`, `TheCopyThatPlaysFollowsTheRules` | 13-23, 62-79, 86-105 |
+| → el motor, las salidas y el reloj de mentira | `PlayerRig.cs` | `Rig`, `FakeEngine`, `Stage` | 233-268, 59-204, 9-53 |
+| Ecualizador igual al de Android, ruta de señal, qué copia suena y nombres de las salidas | `SoundTests.cs` | `TheCurveIsTheOneOfAndroid`, `ThePathSaysOnlyWhatTheEngineDid`, `TheCopyThatPlaysFollowsTheRules` | 13-23, 123-140, 147-166 |
 | Biblioteca de muestra | `SampleTests.cs` | `SampleTests` | 7-30 |
 
 ## GitHub

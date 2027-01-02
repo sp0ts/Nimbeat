@@ -42,7 +42,7 @@ internal sealed partial class EqualizerPage : SettingsPage
         var foot = new Grid { ColumnSpacing = 14, Margin = new(-26, 8, 0, 0), ColumnDefinitions = { Controls.Star(), Controls.Star() }, Children = { hint, state.At(column: 1) } };
         var card = Controls.Card(S, new StackPanel { Children = { curve, foot } }, new(46, 22, 26, 14));
         var presets = Follow(() => $"{string.Join('|', music.AllPresets.Select(p => p.Name))}||{Eq.SavedOf(Now, music.AllPresets)?.Name}|{presetsWide}", Presets);
-        var main = new Grid { ColumnSpacing = 20, RowSpacing = 14, ColumnDefinitions = { Controls.Star(), new() { Width = new(190) } }, RowDefinitions = { Controls.AutoRow(), Controls.AutoRow() }, Children = { card, presets.At(column: 1) } };
+        var main = new Grid { ColumnSpacing = 20, ColumnDefinitions = { Controls.Star(), new() { Width = new(190) } }, RowDefinitions = { Controls.AutoRow(), Controls.AutoRow() }, Children = { card, presets.At(column: 1) } };
         main.SizeChanged += (_, e) =>
         {
             var wide = e.NewSize.Width < 560;
@@ -50,6 +50,7 @@ internal sealed partial class EqualizerPage : SettingsPage
             presetsWide = wide;
             (main.ColumnDefinitions[1].Width, main.ColumnSpacing) = (new(wide ? 0 : 190), wide ? 0 : 20);
             presets.At(wide ? 1 : 0, wide ? 0 : 1);
+            presets.Margin = new(0, wide ? 14 : 0, 0, 0);
             presets.Look();
         };
 
@@ -93,7 +94,7 @@ internal sealed partial class EqualizerPage : SettingsPage
 
     // ------------------------------------------------------------- presets
 
-    private StackPanel Presets()
+    private Grid Presets()
     {
         var chosen = Eq.SavedOf(Now, music.AllPresets)?.Name;
         Panel list = presetsWide ? new Grid { ColumnDefinitions = { Controls.Star(), Controls.Star(), Controls.Star() } } : new StackPanel { Spacing = 1 };
@@ -118,7 +119,8 @@ internal sealed partial class EqualizerPage : SettingsPage
         Rove.Attach(list, presetsWide ? Orientation.Horizontal : Orientation.Vertical);
         var save = Controls.Second(S, Icons.Plus, Tx.eq_save, () => Hub.Run(SaveAsync), small: true);
         (save.HorizontalAlignment, save.Margin) = (presetsWide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch, new(0, 10, 0, 0));
-        return new StackPanel { Children = { Controls.Label(Tx.eq_presets, S, 0, 6), list, save } };
+        // El botón queda abajo, a la altura del final de la curva.
+        return new Grid { RowDefinitions = { Controls.AutoRow(), new(), Controls.AutoRow() }, Children = { Controls.Label(Tx.eq_presets, S, 0, 6), list.At(row: 1), save.At(row: 2) } };
     }
 
     private IReadOnlyList<MenuEntry?> PresetMenu(EqPreset p, bool own) =>
@@ -190,6 +192,7 @@ internal sealed partial class EqualizerPage : SettingsPage
             return null;
         });
         var box = Group("", new StackPanel { Children = { row, clips, follow } })!;
+        box.Margin = new(0, 14, 0, 0);
         return box;
     }
 

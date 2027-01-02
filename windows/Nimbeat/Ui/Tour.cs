@@ -65,6 +65,7 @@ internal static partial class Tour
             await hub.Window.Frame.Page!.Ready;
         }
         else if (name != "menu-todo") { hub.Places.Go(new(Pages.First)); await hub.Window.Frame.Page!.Ready; }
+        hub.Window.Frame.Page!.ScrollTo(0);
         if (state == null) return;
         await state.Show(hub, hub.Window.Frame.Page!);
         if (name.StartsWith("menu-", StringComparison.Ordinal) && name != "menu-angosto") 
@@ -136,13 +137,15 @@ internal static partial class Tour
         await Step("volver al lugar exacto", () => ComeBackAsync(hub));
         await Step("las listas muestran lo nuevo", () => FollowAsync(hub));
         foreach (var (what, check) in TourSound.Checks) { await Step(what, () => check(hub)); await TidyAsync(hub, null); await hub.Player.StartSampleAsync(); }
+        // En claro y en inglés, todo; en oscuro, las pantallas y lo que tiene colores propios; en los otros tamaños, las que se acomodan.
+        string[] dark = [.. Pages.Registered.Select(p => p.Name), "seleccion", "ecualizador-encendido", "ruta-procesada", "ruta-bluetooth", "ruta-niveles", "calidad-cola", "sonido", "buscador", "menu-ver", "menu-cancion", "aviso", "cola-agregadas", "nada-sonando"];
         string[] all = [.. Pages.Registered.SelectMany(p => p.States.Select(s => s.Name).Prepend(p.Name)), .. Rest.Select(r => r.Name)];
-        foreach (var (pass, dark, language, size, which) in new[]
+        foreach (var (pass, night, language, size, which) in new[]
         {
-            ("claro", false, "es", (1180, 780), all), ("oscuro", true, "es", (1180, 780), all), ("ingles", false, "en", (1180, 780), all), ("chica", false, "es", (820, 580), Sizes), ("grande", true, "es", (1600, 900), Sizes),
+            ("claro", false, "es", (1180, 780), all), ("oscuro", true, "es", (1180, 780), dark), ("ingles", false, "en", (1180, 780), all), ("chica", false, "es", (820, 580), Sizes), ("grande", true, "es", (1600, 900), Sizes),
         })
         {
-            window.UseTheme(dark);
+            window.UseTheme(night);
             window.Resize(size.Item1, size.Item2);
             Tx.Use(language);                 // la ventana se vuelve a dibujar en el otro idioma, sin reiniciar
             hub.Places.Go(new(Pages.First));

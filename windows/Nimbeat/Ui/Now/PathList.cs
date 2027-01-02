@@ -70,14 +70,14 @@ internal sealed partial class PathList : UserControl
     private readonly Hub hub;
     private readonly Scheme s;
     private readonly bool small;
-    private readonly StackPanel list = new() { Padding = new(0, 0, 10, 12) };
+    private readonly StackPanel list = new();
     private string shown = "";
 
     public PathList(Hub hub, Scheme s, bool small)
     {
         (this.hub, this.s, this.small) = (hub, s, small);
         IsTabStop = false;
-        Content = new ScrollViewer { Content = list, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Content = new Fitted(list, new(0, 0, 10, 12)) { VerticalAlignment = VerticalAlignment.Top };
         Loaded += (_, _) => { hub.Player.Changed += Draw; hub.Player.SongChanged += Draw; Draw(); };
         Unloaded += (_, _) => { hub.Player.Changed -= Draw; hub.Player.SongChanged -= Draw; };
     }

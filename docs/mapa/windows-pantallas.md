@@ -8,18 +8,19 @@ Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| **La lista de pantallas** y sus estados para las capturas | `Ui/Pages.cs` | `Pages`, `PageEntry`, `PageState` | 21-65, 15, 10 |
-| Lo que toda pantalla hace: cargar, recordar dónde estaba, volver igual, su cuenta en la barra de estado | `Ui/Page.cs` | `Page`, `LoadAsync`, `Keep`, `Save`, `Restore`, `Crumbs` | 16-128, 50, 64, 71-78, 80-87, 118-127 |
+| **La lista de pantallas** y sus estados para las capturas | `Ui/Pages.cs` | `Pages`, `PageEntry`, `PageState` | 23-75, 17, 12 |
+| Lo que toda pantalla hace: cargar, recordar dónde estaba, volver igual, su cuenta en la barra de estado | `Ui/Page.cs` | `Page`, `LoadAsync`, `Keep`, `Save`, `Restore`, `Crumbs` | 16-109, 50, 65, 72-79, 81-88, 99-108 |
 | Mi música, lo común: título, filtros, orden, vista y cuerpo | `Pages/LibraryPage.cs` | `LibraryPage`, `ShowAsync`, `Put`, `DrawBar`, `OpenFilters`, `OpenSort`, `Nothing` | 16-213, 40, 87-94, 128-151, 171-195, 198-206, 109-120 |
 | La barra de lo elegido | `Pages/LibraryPage.cs` | `SelectionBar` | 216-245 |
 | Canciones | `Pages/SongsPage.cs` | `SongsPage`, `ShowManyAsync` | 12-66, 56-65 |
 | Álbumes, en cuadrícula o en lista | `Pages/AlbumsPage.cs` | `AlbumsPage` | 11-34 |
 | Álbumes en cualquier pantalla: la tarjeta, la lista y lo que se hace con ellos | `Pages/AlbumsPage.cs` | `Albums.Item`, `Albums.Make` | 39-50, 54-59 |
-| Un álbum, con sus discos | `Pages/AlbumPage.cs` | `AlbumPage` | 14-76 |
-| La cabecera con portada de un álbum o una playlist | `Pages/AlbumPage.cs` | `Hero.Make` | 81-91 |
-| Una playlist y Me gusta: mover, quitar y borrar con Deshacer | `Pages/PlaylistPage.cs` | `PlaylistPage`, `ReorderAsync`, `DeleteAsync` | 15-132, 100-112, 121-131 |
-| Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-125, 98-109, 76-85 |
-| Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 96-153, 58-77, 156-176, 202-213, 216-238 |
+| Un álbum, con sus discos | `Pages/AlbumPage.cs` | `AlbumPage` | 14-75 |
+| La cabecera con portada de un álbum o una playlist | `Pages/AlbumPage.cs` | `Hero.Make` | 80-90 |
+| Una playlist y Me gusta: mover, quitar y borrar con Deshacer | `Pages/PlaylistPage.cs` | `PlaylistPage`, `ReorderAsync`, `DeleteAsync` | 15-147, 115-127, 136-146 |
+| Ajustes, las salidas, el ecualizador y AutoEQ | `Pages/SettingsPage.cs` | `SettingsPage`: todas están en [Sonido y ajustes](windows-sonido.md) | 14-100 |
+| Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 14-94, 69-80, 47-56 |
+| Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 99-160, 59-79, 163-183, 209-220, 223-245 |
 
 ## Cómo agregar una página
 

@@ -167,7 +167,7 @@ jobs:
       - name: Recorrer todas las pantallas
         if: ${{ !cancelled() }}
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: windows/ci/recorrido.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\capturas"
 
       - name: Audio virtual

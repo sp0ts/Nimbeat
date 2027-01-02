@@ -16,7 +16,7 @@ function Abrir([string[]]$Arguments, [int]$Seconds) {
 }
 
 $tour = @('--muestra', '--datos', "`"$data`"", '--recorrido', "`"$Dir`"", '--idioma', 'es')
-$code = Abrir $tour 240
+$code = Abrir $tour 840
 if (Test-Path "$Dir\recorrido.txt") { Get-Content "$Dir\recorrido.txt" } else { Write-Host '::error::El recorrido no llegó a terminar' }
 if ($code) {
     Write-Host "::error::El recorrido terminó con código $code"; $failed++

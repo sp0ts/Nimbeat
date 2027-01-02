@@ -27,6 +27,9 @@ internal static class Rows
         return new Border { Child = list, Background = s.Glass, BorderBrush = s.GlassLine, BorderThickness = new(1), CornerRadius = new(8) };
     }
 
+    /// <summary>Un grupo dentro de un diálogo: gris, porque el vidrio no se ve sobre su fondo.</summary>
+    public static Border InDialog(Border group) { (group.Background, group.BorderThickness) = (Ambient.App.Chip, new(0)); return group; }
+
     /// <summary>Un ajuste: su nombre y su explicación a la izquierda, lo que lo cambia a la derecha.</summary>
     /// <param name="info">Lo que dice el botón «i».</param>
     public static Grid Row(Scheme s, string title, string sub, FrameworkElement? right, IconData? icon = null, string info = "")

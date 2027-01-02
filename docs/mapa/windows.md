@@ -15,7 +15,10 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | El aspecto de una pantalla: colores, medidas, textos, comportamiento | [Maqueta](windows-maqueta.md), que manda, y después [Pantallas](windows-pantallas.md) |
 | Una pantalla: Canciones, Álbumes, un álbum, una playlist, Diagnóstico | [Pantallas](windows-pantallas.md) |
 | La ventana, la barra de título, el buscador, el menú lateral, el reproductor de abajo, la barra de estado o el panel Sonando | [Marco](windows-marco.md#ventana-y-marco) |
-| Reproduciendo, la cola, la ruta que se ve o el panel de sonido | [Marco: Reproduciendo](windows-marco.md#reproduciendo) |
+| Reproduciendo, la cola o la ruta que se ve | [Marco: Reproduciendo](windows-marco.md#reproduciendo) |
+| El panel de sonido, las salidas, la página de un DAC, el ecualizador o AutoEQ | [Sonido](windows-sonido.md) |
+| Una página de Ajustes, o sus secciones | [Sonido y ajustes](windows-sonido.md#ajustes) |
+| La calidad de la cola, o la copia fijada en una playlist | [Sonido: qué copia suena](windows-sonido.md#qué-copia-suena) |
 | Volver y adelante, lo que recuerda cada pantalla | [Marco: navegación](windows-marco.md#navegación) |
 | Lo que hace un botón, un menú o una tecla | [Marco: acciones](windows-marco.md#acciones) |
 | Un botón, una fila de ajustes, un campo, los colores, los íconos o la letra | [Piezas](windows-piezas.md) |
@@ -30,7 +33,7 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Los datos de ejemplo de `--muestra` | [Datos: muestra](windows-datos.md#biblioteca-de-muestra) |
 | Reproducir, pausar, la cola, aleatorio, repetir, retomar al abrir | [Reproductor: cola](windows-reproductor.md#cola-y-controles) |
 | Una canción que no abre, se corta o no se encadena | [Reproductor: del archivo a la salida](windows-reproductor.md#del-archivo-a-la-salida) |
-| Las salidas, el exclusivo, el volumen, el ecualizador, ReplayGain o lo que dice la ruta | [Reproductor: salidas y sonido](windows-reproductor.md#salidas-volumen-y-sonido) |
+| Por dentro: las salidas, el exclusivo, el volumen, el ecualizador, ReplayGain o lo que dice la ruta | [Reproductor: salidas y sonido](windows-reproductor.md#salidas-volumen-y-sonido) |
 | Qué copia suena | [Reproductor](windows-reproductor.md#del-archivo-a-la-salida) |
 | WASAPI, los formatos del DAC, los avisos de dispositivos o la DLL | [Motor](windows-motor.md) |
 | Compilar, las pruebas, GitHub, las capturas o el instalador | [Pruebas y compilación](windows-pruebas.md) |
@@ -44,6 +47,7 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Una tabla o una columna | [Cómo cambiar la base](windows-datos.md#cómo-cambiar-la-base) |
 | Una consulta | [Cómo agregar una consulta](windows-datos.md#cómo-agregar-una-consulta) |
 | Una página | [Cómo agregar una página](windows-pantallas.md#cómo-agregar-una-página) |
+| Una página de Ajustes | [Cómo agregar una página de Ajustes](windows-sonido.md#cómo-agregar-una-página-de-ajustes) |
 | Una pieza | [Cómo agregar una pieza](windows-piezas.md#cómo-agregar-una-pieza) |
 | Una acción | [Cómo agregar una acción](windows-marco.md#cómo-agregar-una-acción) |
 | Un atajo | [Cómo agregar un atajo](windows-marco.md#cómo-agregar-un-atajo) |

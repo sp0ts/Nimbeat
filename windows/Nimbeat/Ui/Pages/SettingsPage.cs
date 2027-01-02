@@ -62,13 +62,16 @@ internal abstract partial class SettingsPage : Page
         var column = new StackPanel { Padding = new(20, 14, 20, 26) };
         if (parent is { } p && Crumbs(title, p.Page, p.Title) is { } crumbs) column.Children.Add(crumbs);
         var head = Controls.Head(S, Controls.Title(title, S), sub.Length == 0 ? null : Controls.Text(sub, 13, 500, S.Muted, TextWrapping.Wrap, 18), right);
-        head.Margin = new(0, 0, 0, 8);
         column.Children.Add(head);
         foreach (var x in parts) if (x != null) column.Children.Add(x);
+        // Un título o un grupo ya traen su espacio arriba.
+        head.Margin = new(0, 0, 0, column.Children.SkipWhile(x => x != head).Skip(1).FirstOrDefault() is { } first && Spaced(first) ? 0 : 8);
         // Hasta 940 de ancho y pegado a la izquierda. Lo limita la columna: con MaxWidth en el contenido, el ScrollViewer lo corre y lo corta.
         detail.Children.Clear();
         detail.Children.Add(Scroll(new Grid { Children = { column }, ColumnDefinitions = { new() { MaxWidth = 940 } } }));
     }
+
+    private static bool Spaced(UIElement e) => e is Live { Content: UIElement inner } ? Spaced(inner) : e is StackPanel { Margin.Top: 0, Children: [UIElement one, ..] } ? Spaced(one) : e is FrameworkElement { Margin.Top: > 0 };
 
     protected override Task LoadAsync() => Task.CompletedTask;
 

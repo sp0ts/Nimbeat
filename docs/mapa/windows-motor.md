@@ -8,9 +8,9 @@
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Hablar con el motor | `Engine/AudioEngine.cs` | `AudioEngine`, `Wrap`, `OnDevice`, `WatchCrashes` | 12-128, 91-97, 123-127, 70 |
+| Hablar con el motor | `Engine/AudioEngine.cs` | `AudioEngine`, `Wrap`, `OnDevice`, `WatchCrashes` | 12-129, 92-98, 124-128, 71 |
 | Funciones de la DLL | `Engine/Native.cs` | `Native` | 6-52 |
-| Lo que responde, ya leído | `Player/EngineReport.cs` | `EngineStats`, `StartAnswer`, `OpenAnswer`, `DeviceVolume` | 71-109, 161-175, 145-150, 179-183 |
+| Lo que responde, ya leído | `Player/EngineReport.cs` | `EngineStats`, `StartAnswer`, `OpenAnswer`, `DeviceVolume` | 71-109, 173-187, 157-162, 191-195 |
 
 ## Motor en Windows
 
