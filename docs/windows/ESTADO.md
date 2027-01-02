@@ -4,9 +4,39 @@ Lo lleva el coordinador. Si la sesión se corta, otra sigue desde aquí. El plan
 
 ## Ahora
 
-| Fase | Ronda | Estado |
+App final en modo directo (D-351), un subagente nuevo por paso y de a uno. **Para retomar:** lee [`COMO-SE-CONSTRUYE.md`](COMO-SE-CONSTRUYE.md), mira `git log` y el resultado de GitHub, y sigue con el primer paso que no diga «Cerrado». Si dice «En curso», su avance está en los commits con su prefijo y en la columna de la derecha.
+
+| Paso | Qué | Fases | Estado | Avance |
+|---|---|---|---|---|
+| P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | En curso | |
+| P1 | Base: núcleo, app, base de datos, ajustes, credenciales, idiomas, diagnóstico, mapa y GitHub | W2 | Por empezar | |
+| P2 | Marco, navegación y piezas comunes | W8 | Por empezar | |
+| P3 | Motor al día y reproductor | W3 | Por empezar | |
+| P4 | Reproduciendo, cola, ruta, salidas, ecualizador y perfiles | W9 | Por empezar | |
+| P5 | Biblioteca del PC por dentro: etiquetas, escaneo, copias | W4 | Por empezar | |
+| P6 | Inicio, Biblioteca, álbum, artista, carpetas, Buscar, historial, menús y selección | W8 | Por empezar | |
+| P7 | Dropbox, lectura por partes y caché; Navidrome, Jellyfin y Plex | W5a, W5b | Por empezar | |
+| P8 | SMB, SFTP, FTP y WebDAV; pantallas de Fuentes | W5c, W10 | Por empezar | |
+| P9 | Tidal: por dentro y sus pantallas | W6, W10 | Por empezar | |
+| P10 | Playlists, importar y letras, con sus pantallas | W7, W10 | Por empezar | |
+| P11 | Copias, descargas, imágenes de artistas y análisis de MQA, con sus pantallas | W7, W10 | Por empezar | |
+| P12 | Ajustes completos, buscador de ajustes y asistente | W10 | Por empezar | |
+| P13 | Integración con Windows y DLNA | W11 | Por empezar | |
+| P14 | Versión final: instalador, aviso de versión nueva, licencias, repaso de cada botón y guía de pruebas | W12 | Por empezar | |
+
+### Huecos entre pasos
+
+Lo que un paso dejó sin mostrar porque su función llega después. Quien lo resuelve borra la fila.
+
+| Control o función | Falta | Lo resuelve |
 |---|---|---|
-| W2 a W12 · App final | — | Por empezar, en una sesión nueva y en modo directo (D-351). Encargo: [`PROMPT-APP-FINAL.md`](PROMPT-APP-FINAL.md), actualizado el 2027-01-02 con el motor nuevo de `main` y la Biblioteca dividida (D-352) |
+
+### Diferencias y pendientes
+
+Lo que quedó distinto de la maqueta, sin hacer o sin probar.
+
+| Qué | Por qué | Paso |
+|---|---|---|
 
 ## Pendiente del usuario
 
