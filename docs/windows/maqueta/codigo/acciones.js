@@ -9,7 +9,7 @@ const data = el => el?.dataset || {};
 Object.assign(ACT, {
   none() {}, more: (v, d, el) => { const box = el.closest(".moreline").previousElementSibling; box.scrollBy({ top: box.clientHeight * .8, behavior: calm() ? "auto" : "smooth" }); }, browseup: () => { S.form.up = !S.form.up; },
   // navegación
-  go: (v, d) => go(v, { ...(d.id !== undefined ? { id: d.id } : {}), ...(d.q !== undefined ? { q: d.q } : {}), ...(d.part ? { part: d.part } : {}) }), finish: (v, d) => finish(v, d.id !== undefined ? { id: d.id } : {}), back: () => back(), forward: () => moveTo(S.at + 1),
+  go: (v, d) => go(v, { ...(d.id !== undefined ? { id: d.id } : {}), ...(d.q !== undefined ? { q: d.q } : {}), ...(d.lib ? { part: d.lib } : {}) }), finish: (v, d) => finish(v, d.id !== undefined ? { id: d.id } : {}), back: () => back(), forward: () => moveTo(S.at + 1),
   player: v => { closeLayers(); S.player = v; }, closeplayer: () => { S.player = null; S.fly = []; }, path: () => { S.fly = []; S.dialog = null; S.player = "ruta"; },
   panel: v => { S.fly = []; S.lyrfree = false; if (v === "letra-sincronizar") Object.assign(S, { pos: 0, playing: true }), S.lyr.marks = []; if (v.startsWith("letra-")) S.form = {}; S.player = S.player === v ? "reproduciendo" : v; },
   dock: () => { S.fly = []; S.ui.panel = !panelOpen(); }, sidetab: v => { if (S.player) S.player = { cola: "cola", letra: "letras", ruta: "ruta" }[v]; else Object.assign(S.ui, { tab: v, panel: true }); },

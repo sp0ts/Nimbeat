@@ -91,7 +91,7 @@ const isOwn = a => a.src.some(id => !isTidal(id));
 const inStreaming = a => a.src.some(isTidal);
 /** En qué parte se abre un álbum o un artista: la de la pantalla de la que se viene o, si no, Mi música cuando está ahí. */
 const partOf = (e, albums) => e.part || (albums.some(isOwn) ? "own" : "streaming");
-const ofPart = part => part === "streaming" ? ` data-part="streaming"` : "";
+const ofPart = part => part === "streaming" ? ` data-lib="streaming"` : "";
 
 /** La primera carga de Tidal: canciones, playlists y datos de los álbumes, una etapa después de la otra (`S.tload`). */
 const LOAD_STAGES = ["songs", "playlists", "albums"];

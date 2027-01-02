@@ -61,7 +61,7 @@
 .dr.dragging { background: var(--sheet); }
 .cell { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; color: var(--mut); border-radius: 5px; }
 .cell:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.also { flex: 0 10 auto; font-size: 12px; font-weight: 500; color: var(--mut); }
+.also { flex: none; font-size: 12px; font-weight: 500; color: var(--mut); }
 .tile .also { font-size: 12px; }
 .pinned { flex: none; display: flex; color: var(--mut); }
 .mqa { flex: none; padding: 0 5px; border-radius: 6px; border: 1px solid var(--field); font-style: normal; font-size: 11px; line-height: 15px; font-weight: 800; color: var(--ink); }

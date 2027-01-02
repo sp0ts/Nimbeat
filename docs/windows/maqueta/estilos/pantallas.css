@@ -19,7 +19,7 @@
 .tick.keep { left: auto; right: 7px; opacity: 1; }
 .tile[aria-selected=true] .cvw { outline: 3px solid var(--ink); outline-offset: 2px; outline-width: 2px; }
 .shelf { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 14px; }
-.shelf + .banner { margin-top: 22px; }
+.shelf + .banner, section + .banner { margin-top: 22px; }
 .shelfw .dt .dr { height: 34px; }
 .win:not(.dense) .tiles { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 22px 18px; }
 .people2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }

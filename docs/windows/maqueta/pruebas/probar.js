@@ -416,7 +416,7 @@ async function use(browser) {
   await test("tema, idioma y color de la portada se ven al momento", async () => {
     await show("ajustes-apariencia"); await $("#main .theme").nth(1).click(); is(await st(() => document.querySelector("#win").classList.contains("dark")), false);
     const bg = () => st(() => document.querySelector("#mesh").lastChild.style.background), a = await bg(); await $("#main [data-v=cover]").click(); if (a === await bg()) throw new Error("el fondo no cambió");
-    await $("#main .pick").click(); await page.locator("#fly button:has-text('English')").click(); if (!(await $("#pane").textContent()).includes("Library")) throw new Error("sigue en español");
+    await $("#main .pick").click(); await page.locator("#fly button:has-text('English')").click(); if (!(await $("#pane").textContent()).includes("My music")) throw new Error("sigue en español");
     await st(() => { S.lang = "es"; S.theme = "dark"; draw(); });
   });
   await test("ecualizador: arrastrar un punto cambia la ruta", async () => {
@@ -586,7 +586,8 @@ async function use(browser) {
       await dragTo(from, { x: to.x + i % 7, y: to.y + i % 3 }, 2 + i, async () => { const now = await spot(`#pane [data-droppl=${id}]`); is(now.box, to.box, `el nombre no se mueve (${id}):`); is(await st(() => [...document.querySelectorAll("#pane .target")].map(e => e.dataset.droppl)), [id], "marcada:"); });
       is(await st(`playlist("${id}").songs.length`), len + 1, `intento ${i + 1}, ${id}:`);
     }
-    const jazz = await st(() => playlist("jazz").songs.length); await dragTo(await spot(`#main [data-key='2'] ${CELL}`), await spot("#pane [data-droppl=jazz]"), 5); is(await st(() => playlist("jazz").songs.length), jazz, "una de solo lectura:");
+    is(await $("#pane [data-droppl=jazz]").count(), 0, "las de la cuenta de Tidal no están en Playlists:");
+    const fixed = await st(() => { const p = playlist("dom"); p.readOnly = true; draw(); return p.songs.length; }); await dragTo(await spot(`#main [data-key='2'] ${CELL}`), await spot("#pane [data-droppl=dom]"), 5); is(await st(() => playlist("dom").songs.length), fixed, "una de solo lectura:");
   });
   await test("W1-29: soltar un archivo en cada zona", async () => {
     const file = () => page.evaluateHandle(() => { const x = new DataTransfer(); x.items.add(new File(["x"], "Prueba.flac")); return x; });

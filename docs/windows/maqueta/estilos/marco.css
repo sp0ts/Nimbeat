@@ -112,7 +112,7 @@
 .libbody { flex: 1; min-height: 0; display: flex; position: relative; }
 .libbody .inner > .tiles { padding-top: 14px; }
 .dcmd { display: flex; align-items: center; gap: 6px; min-height: 30px; padding-bottom: 10px; border-bottom: 1px solid var(--edge); }
-.parttabs { padding-bottom: 10px; }
+.parttabs { margin-bottom: 10px; }
 .libtop .card { margin: 10px 0 12px; }
 .libtop:has(.head:last-child) { padding-bottom: 8px; border-bottom: 1px solid var(--edge); }
 .libbody .inner > .skrows, .libbody .inner > .group:first-child, .libbody .inner > .srow.card { margin-top: 12px; }
