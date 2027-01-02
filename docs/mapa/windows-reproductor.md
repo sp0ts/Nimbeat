@@ -18,7 +18,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Lo que piden las pantallas | `Player/Playback.cs` | `Playback`, `PlayAsync`, `AddAsync`, `OpenAsync`, `SongsAsync`, `CloseAsync` | 18-184, 103-110, 113-117, 129-135, 95-100, 159-168 |
+| Lo que piden las pantallas | `Player/Playback.cs` | `Playback`, `PlayAsync`, `AddAsync`, `OpenAsync`, `SongsAsync`, `CloseAsync` | 18-190, 109-116, 119-123, 135-141, 98, 165-174 |
 | Reproducir, seguir, pausar, saltar y detener | `Player/MusicPlayer.cs` | `Play`, `Resume`, `Pause`, `Seek`, `Stop`, `Next`, `Previous` | 161-172, 263-273, 313-322, 350-373, 375-392, 250, 254-258 |
 | → la última orden manda, aunque algo se esté abriendo | `Player/MusicPlayer.cs` | `StartInTurn`, `StartAt`, `SetPaused`, `LetSound` | 178-206, 208-235, 325-346, 288-302 |
 | Lo que se ve: qué suena, dónde va, por qué no suena | `Player/MusicPlayer.cs` | `Playing`, `Current`, `Position`, `Problem` | 73, 75, 77, 81 |
@@ -67,7 +67,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | Por qué no se abrió, en palabras simples | `Player/MusicPlayer.Output.cs` | `Explain`, `OutputTrouble` | 264-271, 273-277 |
 | Volumen: quién lo lleva, aplicarlo, silencio | `Player/MusicPlayer.Sound.cs` | `SetUpVolume`, `ApplyVolume`, `ToggleMute`, `GiveVolumeBack` | 89-99, 103-116, 66-72, 180-186 |
 | → el que no se puede bajar pregunta (D-340) | `Player/MusicPlayer.Sound.cs` | `AskLoud`, `PlayLoud`, `PlaySofter` | 119-132, 135-142, 145-153 |
-| → el diálogo | `Player/Playback.cs` | `AskLoud` | 150-156 |
+| → el diálogo | `Player/Playback.cs` | `AskLoud` | 156-162 |
 | Ecualizador: modelo, curva, presets, importar | `Player/Eq.cs` | `Eq`, `EqPreset`, `SoundEffects`, `Parse`, `AutoPreamp` | 65-259, 23-33, 47-59, 179-217, 141-145 |
 | → el de cada salida, y guardarlo | `Player/MusicPlayer.Sound.cs` | `EqOf`, `SetEq`, `SavePreset`, `LoadEffects` | 210, 211, 216-221, 224-230 |
 | Buscar audífonos en AutoEQ | `Player/AutoEq.cs` | `AutoEq` | 11-75 |

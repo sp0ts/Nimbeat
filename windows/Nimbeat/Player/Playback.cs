@@ -21,6 +21,7 @@ internal sealed class Playback
     private readonly AudioEngine? engine;
     private readonly PlayerStore store;
     private readonly bool sample;
+    private bool complained;
 
     public Playback(Hub hub)
     {
@@ -36,13 +37,15 @@ internal sealed class Playback
         var doing = "";
         Music.Changed += () =>
         {
+            if (complained && Music.Problem == null) { complained = false; hub.Snack.Hide(); }
             Changed?.Invoke();
             // Si la app se cierra sola, el informe dice si sonaba y cómo.
             var now = Music.Playing ? $"sonando, {(Music.Exclusive ? "exclusivo" : "compartido")}" : Music.Current != null ? "en pausa" : "abierta";
             if (now != doing) app.Sessions.Doing(doing = now);
         };
         Music.SongChanged += () => SongChanged?.Invoke();
-        Music.Said += (text, problem) => hub.Snack.Show(text, stays: problem);
+        // Un problema queda a la vista hasta que la música vuelve.
+        Music.Said += (text, problem) => { complained = problem; hub.Snack.Show(text, stays: problem); };
         Music.Asked += AskLoud;
     }
 
@@ -92,21 +95,24 @@ internal sealed class Playback
 
     /// <summary>Esas canciones de la biblioteca, cada una con la copia que le toca.</summary>
     /// <param name="rule">La regla de la playlist de donde salen, y las copias fijadas ahí, por canción.</param>
-    public async Task<List<Song>> SongsAsync(IReadOnlyList<SongRow> list, CopyPolicy? rule = null, IReadOnlyDictionary<long, long>? pins = null)
+    public async Task<List<Song>> SongsAsync(IReadOnlyList<SongRow> list, CopyPolicy? rule = null, IReadOnlyDictionary<long, long>? pins = null) => [.. (await EachAsync(list, rule, pins)).OfType<Song>()];
+
+    // Una por cada fila, en su lugar; null si ya no está en la biblioteca.
+    private async Task<IReadOnlyList<Song?>> EachAsync(IReadOnlyList<SongRow> list, CopyPolicy? rule, IReadOnlyDictionary<long, long>? pins)
     {
         CopyPolicy? RuleOf(long track) => pins != null && pins.TryGetValue(track, out var pin) ? (rule ?? new()) with { Pin = pin } : rule;
         var copies = await Copies.ForAsync([.. list.Select(s => (s.Id, RuleOf(s.Id) ?? new()))]);
-        return [.. list.Zip(copies, (s, c) => Song.Of(s, c, RuleOf(s.Id))).Where(s => s.Copy != null)];
+        return [.. list.Zip(copies, (s, c) => c == null ? null : Song.Of(s, c, RuleOf(s.Id)))];
     }
 
     /// <summary>Reemplaza la cola con esas canciones y empieza en una. Las que no tienen una copia que pueda sonar se saltan.</summary>
     public async Task PlayAsync(IReadOnlyList<SongRow> list, int start, Origin from, bool shuffle = false, CopyPolicy? rule = null, IReadOnlyDictionary<long, long>? pins = null)
     {
         if (list.Count == 0 || !Ready()) return;
-        var songs = await SongsAsync(list, rule, pins);
-        var at = songs.FindIndex(s => s.Row == list[start]);
-        if (songs.Count == 0 || at < 0 && !shuffle) { hub.Snack.Say(Tx.no_copy_now); return; }
-        Music.PlayAll(songs, Math.Max(0, at), from, shuffle);
+        var each = await EachAsync(list, rule, pins);
+        List<Song> songs = [.. each.OfType<Song>()];
+        if (songs.Count == 0 || each[start] == null && !shuffle) { hub.Snack.Say(Tx.no_copy_now); return; }
+        Music.PlayAll(songs, shuffle ? 0 : songs.IndexOf(each[start]!), from, shuffle);   // la misma canción puede estar dos veces
     }
 
     /// <summary>A continuación, o al final de lo agregado a mano.</summary>
