@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAP = ROOT / "docs" / "mapa"
 CODE = (".kt", ".cpp", ".h", ".cs")
-FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|cs|ps1|iss|manifest|xml|py|js|sh|yml|toml|properties|txt|pro)")
+FILE_NAME = re.compile(r"[\w./-]+\.(?:kt|kts|cpp|h|csproj|slnx|cs|mjs|ps1|iss|manifest|xml|py|js|sh|yml|toml|properties|txt|pro)")
 KOTLIN = r"\b(?:fun|class|object|interface|val|var|typealias)\s+(?:<[^>]*>\s+)?(?:[\w<>?, *.]+\.)?{name}\b"
 
 CSHARP_TYPE = r"^\s*(?:\w+\s+)*(?:class|struct|record|interface|enum)\s+{name}\b"
@@ -37,7 +37,7 @@ CSHARP_TUPLE = r"^\s*(?:public|private|internal|protected)\b[^=;{{}}]*[\s>)?]{na
 
 def is_production(path):
     """El código de las apps y del motor, sin las pruebas. El de Windows no tiene la carpeta src/main."""
-    return "/src/main/" in path or path.startswith("windows/")
+    return "/src/main/" in path or path.startswith("windows/") and ".Tests/" not in path
 
 
 class Ambiguous(LookupError):

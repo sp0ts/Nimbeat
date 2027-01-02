@@ -30,6 +30,17 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 
 | Control o función | Falta | Lo resuelve |
 |---|---|---|
+| Diagnóstico se abre desde el menú «Más» y el panel de sonido | Ponerlo en Ajustes › Avanzado (con su ruta de navegación arriba) y en Ayuda. El botón Volver actual sobra entonces | P2 y P12 |
+| `Notice` (aviso que flota) | Es una pieza mínima: la definitiva es la de la maqueta, con «Deshacer» y su lugar (`placeSnack`) | P2 |
+| Los textos de Reproduciendo, el panel de sonido y la lista de prueba están escritos en español en el código | Son las pantallas de la prueba técnica, y se reemplazan enteras. Todo lo nuevo ya usa `Tx` | P2, P4 y P6 |
+| Reproduciendo muestra datos fijos con `--muestra` | Tiene que leerlos de la cola y la biblioteca | P3 y P4 |
+| Los ajustes ya se guardan, pero solo Tema e Idioma tienen efecto y control | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
+| `Equalizers`, `EqualizerPresets` y `LastSession` guardan un JSON libre | Definir su forma | P3 |
+| `--seguro` apaga el motor y la salida; todavía no hay fuentes que apagar | Mirar `Services.Safe` antes de conectar o leer una fuente | P5, P7, P8 y P9 |
+| `Sessions.Doing` («Hacía: …» en el informe de un cierre) solo dice «abierta» | Llamarlo al sonar, al escanear y al descargar | P3, P5 y P11 |
+| Las claves de Tidal llegan a `BuildInfo.Tidal…`, y nadie las usa | Pasarlas al núcleo; vacías, Tidal desactivado | P9 |
+| Las filas `offline` de la muestra apuntan a archivos que no existen | Que la limpieza de descargas no las borre con `--muestra`, o que se creen | P11 |
+| Al cerrar sesión o apagar Windows con la app abierta puede no alcanzar a borrarse la marca de sesión | Apagar ya se distingue por la hora de encendido. Falta atender `WM_ENDSESSION` para cerrar sesión y el apagado con inicio rápido | P13 |
 
 ### Diferencias y pendientes
 
@@ -37,6 +48,9 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 
 | Qué | Por qué | Paso |
 |---|---|---|
+| «Guardar» en Diagnóstico deja un ZIP en Documentos | La maqueta habla solo de «Informe»: el encargo pide el ZIP con registros y ajustes | P1 |
+| Búfer sale como «–» cuando no suena nada | La maqueta muestra siempre 98 %: aquí es el dato real del motor | P1 |
+| Sin comprobar en un PC real: el aviso tras una caída nativa de un driver, y lo que se lee del informe de errores de Windows | En Wine y en las pruebas sí; en GitHub solo se prueba el cierre a la fuerza | P1 |
 
 ## Pendiente del usuario
 
@@ -57,19 +71,24 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 | Qué | Cómo |
 |---|---|
 | Instalar | `apt-get install -y dotnet-sdk-10.0 g++-mingw-w64-x86-64-posix nasm wine64 wine ffmpeg` |
-| Ver si el C# compila | `windows/revisar.sh`, en segundos |
+| Ver si el C# compila y pasan las pruebas del núcleo | `windows/revisar.sh`, en segundos. `--sin-pruebas` solo compila; `windows/revisar.sh DatabaseTests` corre unas |
+| Ahorrar compilaciones de GitHub en commits intermedios | `[skip ci]` en el mensaje. El último commit del paso va sin eso |
+| Traer un texto de Android o de la maqueta | `node windows/textos.mjs` |
 | Compilar el motor para Windows | Una vez `engine/ffmpeg/build.sh windows` y `engine/soxr/build.sh windows`; después `engine/windows.sh prueba` |
 | Probar la DLL en Wine | `mkdir -p /run/user/0` (sin esa carpeta Wine se cae) y, en `engine/out/windows-x64`, `LC_ALL=C.UTF-8 XDG_RUNTIME_DIR=/run/user/0 WINEDEBUG=-all wine capi_tests.exe prueba` |
 | Pruebas del motor en Linux | `engine/src/test/cpp/run.sh`, con FFmpeg y soxr `host` |
-| La app de verdad | Solo en GitHub: compila, mide y captura. Artefactos `nimbeat-lab-windows` y `capturas-windows` |
+| La app de verdad | Solo en GitHub: compila, recorre, mide y captura. Artefactos `INSTALADOR-Nimbeat-Windows` y `capturas-windows` ([cómo bajarlos](../mapa/windows-pruebas.md#github)) |
 
-## Lo aprendido en la W0
+## Lo aprendido
 
 - **Wine perdona errores de memoria que Windows no:** una DLL que pasa en Wine igual tiene que pasar en GitHub.
 - **Nada de `thread_local` con destructor en el motor:** MinGW los destruye mal al cerrar el hilo.
 - **No reemplazar los recursos de un botón que ya está en pantalla:** WinUI cierra la app. Se usan pinceles propios que cambian de color.
 - **`EnableMsixTooling` tiene que seguir en el proyecto:** sin él, al publicar faltan los estilos de WinUI.
-- **Una excepción después de un `await` cierra la app sin explicación:** queda en `%TEMP%\nimbeat-lab-error.txt` gracias a `UiContext`.
+- **Una excepción después de un `await` cierra la app sin explicación:** `UiContext` la guarda antes, y al volver a abrir la app lo dice.
 - **El audio virtual de GitHub no llega a 176,4 kHz**, no hay tarjeta gráfica y el vidrio sale sin desenfoque: DoP, fluidez y desenfoque se comprueban en el PC del usuario.
 - **COM no se apaga mientras vive la app:** al soltarlo, Windows podía estar avisando de un DAC que se conectaba o se iba, y la app se cerraba con `0xC0000005` (corregido en `4dea591`). Se veía en 1 de cada 40 compilaciones; `windows/ci/repetir-motor.ps1 … -Desconectar` lo repite en minutos.
 - **El motor de `main` (D-288 a D-298) ya está unido** y conserva `ByteSource`. Una lectura que falla devuelve −errno: así el motor sabe si repetirla. Lo que la app de Windows todavía no usa está en la tabla de `PROMPT-APP-FINAL.md`.
+- **Las claves `set_…` de la maqueta son `settings_…` en `Tx`:** C# reserva `set_x` para la propiedad `x`.
+- **Con `InvariantGlobalization` activado, .NET no separa la letra de su tilde** y «canción» no encuentra «cancion». Por eso está apagado, y la cultura de la app es la invariable: lo que se muestra pasa por `Fmt`.
+- **Los nombres de espacios tapan a los de clases:** no llames `Player`, `Settings`, `Library` o `Data` a una clase, porque ya son espacios de nombres.

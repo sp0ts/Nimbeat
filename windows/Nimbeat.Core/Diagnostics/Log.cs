@@ -109,7 +109,7 @@ public static class Log
         for (Exception? x = e; x != null && depth < 6; x = x.InnerException, depth++)
         {
             b.Append(depth == 0 ? "" : "por: ").Append(x.GetType().Name).Append(": ").Append(x.Message.ReplaceLineEndings(" "));
-            if (x.HResult != 0) b.Append($" (0x{x.HResult:X8})");
+            if (x.HResult != 0 && !x.Message.Contains($"{x.HResult:X8}", StringComparison.Ordinal)) b.Append($" (0x{x.HResult:X8})");
             b.Append('\n');
             if (x.StackTrace is { } stack) b.Append(stack).Append('\n');
         }

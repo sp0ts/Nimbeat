@@ -45,10 +45,11 @@ internal sealed partial class MainWindow : Window
         Ambient.Use(IsDark(), options.Sample ? Covers.SampleColors : null);
         Screens =
         [
-            ("reproduciendo", () => ShowPlaying("")), ("cola", () => ShowPlaying("cola")), ("ruta", () => ShowPlaying("ruta")),
+            ("reproduciendo", () => { notice.Hide(); return ShowPlaying(""); }), ("cola", () => ShowPlaying("cola")), ("ruta", () => ShowPlaying("ruta")),
             ("sonido", async () => { await ShowPlaying(""); await ShowSoundAsync(true); }),
             ("lista", async () => { ShowList(true); await list!.LoadAsync(); await Task.Delay(1500); }),
             ("diagnostico", async () => { await ShowSoundAsync(false); ShowDiagnostics(); }),
+            ("aviso-cierre", async () => { await ShowPlaying(""); SayCrash(); }),
         ];
 
         root.AllowDrop = true;
@@ -247,7 +248,7 @@ internal sealed partial class MainWindow : Window
     {
         if (options.Tour.Length > 0) { await player.SetOutputAsync(null, Engine.OutputMode.Silent, dsdToPcm: false); await Tour.RunAsync(this, app, options.Tour); return; }
         _ = CheckLibraryAsync();
-        if (app.LastCrash != null) notice.Show(Tx.crash_title, Tx.crash_body, (Tx.crash_see, ShowDiagnostics), stays: true);
+        if (app.LastCrash != null) SayCrash();
         else if (app.Safe) notice.Show(Tx.safe_title, Tx.safe_body, stays: true);
         var mode = options.Output switch { "compartido" => Engine.OutputMode.Shared, "silencio" => Engine.OutputMode.Silent, _ => Engine.OutputMode.Exclusive };
         await player.SetOutputAsync(null, mode, dsdToPcm: false);
@@ -259,6 +260,8 @@ internal sealed partial class MainWindow : Window
         await File.WriteAllTextAsync(options.Measures, measures.Text(player));
         Close();
     }
+
+    private void SayCrash() => notice.Show(Tx.crash_title, Tx.crash_body, (Tx.crash_see, ShowDiagnostics), stays: true);
 
     private async Task CheckLibraryAsync()
     {

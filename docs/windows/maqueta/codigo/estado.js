@@ -53,7 +53,7 @@ const luminance = rgb => rgb.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .
 const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
 const css = ([r, g, b], a = 1) => `rgba(${r},${g},${b},${a})`;
 
-/** Los colores que salen de una portada: el mismo cálculo de `CoverColors` en windows/Nimbeat.Lab/Ui/Ambient.cs. */
+/** Los colores que salen de una portada: el mismo cálculo de `CoverColors` en windows/Nimbeat/Ui/Ambient.cs. */
 function meshes(first, second, dark) {
   const a = toHsl(hex(first)), b = second ? toHsl(hex(second)) : null;
   const fit = (color, saturation, light, text, step) => {

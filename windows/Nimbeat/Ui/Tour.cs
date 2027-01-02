@@ -20,6 +20,7 @@ internal static partial class Tour
     public static async Task RunAsync(MainWindow window, Services app, string folder)
     {
         Directory.CreateDirectory(folder);
+        var handle = window.Handle;   // solo se le puede pedir a la ventana desde su hilo
         var (report, failed, clock) = (new List<string>(), 0, Stopwatch.StartNew());
         void Note(string line) { report.Add($"{clock.Elapsed:mm\\:ss}  {line}"); }
 
@@ -36,6 +37,7 @@ internal static partial class Tour
             failed++;
         }
 
+        if (Log.Errors > 0) { Note($"ERROR  al abrir: {Log.Errors} errores en el registro"); failed++; }
         await Step("la base y las credenciales", () => CheckAsync(app));
         foreach (var dark in new[] { false, true })
         {
@@ -45,7 +47,7 @@ internal static partial class Tour
                 {
                     await show();
                     await Task.Delay(Settle);
-                    var png = await Task.Run(() => Capture(window.Handle));
+                    var png = await Task.Run(() => Capture(handle));
                     await File.WriteAllBytesAsync(Path.Combine(folder, $"{(dark ? "oscuro" : "claro")}-{name}.png"), png);
                 });
         }

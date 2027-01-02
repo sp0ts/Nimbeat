@@ -1,6 +1,6 @@
 # De la maqueta a WinUI 3
 
-Cada efecto, medida, control y animación de la maqueta con su equivalente en WinUI, y la pieza de `windows/Nimbeat.Lab` que ya lo hace. La interfaz se escribe en C#, sin XAML (D-285).
+Cada efecto, medida, control y animación de la maqueta con su equivalente en WinUI, y la pieza de `windows/Nimbeat` que ya lo hace. La interfaz se escribe en C#, sin XAML (D-285).
 
 Los estilos están en `estilos/`, una regla por línea: cada medida se copia de ahí. Las clases `slim`, `panel`, `over1`, `big`, `dense` y `playing` de la ventana son estados que en la app calcula `SizeChanged`.
 
@@ -10,10 +10,10 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 ## Ventana
 
-| En la maqueta | En WinUI 3 | Ya está en Lab |
+| En la maqueta | En WinUI 3 | Ya está en la app |
 |---|---|---|
 | Tamaño inicial 1180 × 780 | `AppWindow.Resize`, por la escala de la pantalla | `MainWindow` |
-| **Mínimo 820 × 580** | `OverlappedPresenter.PreferredMinimumWidth` y `PreferredMinimumHeight`. Lab usa hoy 860 × 640: cambiarlo | `MainWindow` |
+| **Mínimo 820 × 580** | `OverlappedPresenter.PreferredMinimumWidth` y `PreferredMinimumHeight`. Ya lo usa | `MainWindow` |
 | Barra de título de 44 px con logo, menús, Volver, Adelante y buscador | `ExtendsContentIntoTitleBar` con controles dentro. Las zonas que reciben clics se declaran con `InputNonClientPointerSource.SetRegionRects`; el resto arrastra la ventana | `MainWindow`, sin los controles |
 | El marco va de borde a borde: menú lateral, página, panel Sonando, reproductor de 72 px y barra de estado de 26 px, separados por una línea de 1 px | `Grid` de tres filas y tres columnas | – |
 | Minimizar, maximizar y cerrar, de 46 × 32 | Los dibuja Windows: `TitleBarHeightOption.Standard` y colores en `AppWindow.TitleBar` | `UseTheme` |
@@ -23,7 +23,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 ## Color y materiales
 
-| En la maqueta | En WinUI 3 | Ya está en Lab |
+| En la maqueta | En WinUI 3 | Ya está en la app |
 |---|---|---|
 | Colores de cada tema | `SolidColorBrush` compartidos que cambian de color | `Ambient.App`, `Ambient.Player` |
 | Fondo de la app: tres manchas elípticas | Tres `Rectangle` con `RadialGradientBrush`, centro y radios relativos | `MeshBackground`, `Ambient.Blob` |
@@ -40,7 +40,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 ## Letra e íconos
 
-| En la maqueta | En WinUI 3 | Ya está en Lab |
+| En la maqueta | En WinUI 3 | Ya está en la app |
 |---|---|---|
 | Hanken Grotesk 400 a 800 y JetBrains Mono | `FontFamily` con `ms-appx:///Assets/Fonts/…`, un archivo por grosor | `Ambient.Font` |
 | Título de pantalla 22/28, de álbum o playlist 26/32, sección 15/22, texto 13,5/20, nota 13/18, mínimo 11 | `FontSize` y `LineHeight`. Crecen con «Tamaño del texto» de Windows | `Controls.Text` |
@@ -52,7 +52,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 ## Controles
 
-| En la maqueta | En WinUI 3 | Ya está en Lab |
+| En la maqueta | En WinUI 3 | Ya está en la app |
 |---|---|---|
 | Menú lateral de 216 px con Inicio, Historial y Descargas, Mi música, Streaming, Playlists y Fuentes en una sola lista, o de 52 px con íconos; Ajustes, abajo | Panel propio en un `ScrollViewer`, o `NavigationView` con `PaneDisplayMode` `Left` y `LeftCompact`, plantillas propias, `PaneFooter` y `ItemInvoked` | – |
 | Archivo, Reproducción, Ver y Ayuda; un solo botón bajo 1100 px. `F10` los abre y con uno abierto las flechas y el mouse pasan al de al lado | `MenuBar` con `MenuBarItem`; `Button` con `MenuFlyout` y `MenuFlyoutSubItem` | – |
@@ -101,7 +101,7 @@ Lo que la maqueta no usa porque WinUI no lo tiene: modos de mezcla, máscaras, f
 
 ## Movimiento
 
-| En la maqueta | En WinUI 3 | Ya está en Lab |
+| En la maqueta | En WinUI 3 | Ya está en la app |
 |---|---|---|
 | Color al pasar el mouse, 150 ms | Estados del control, o `BrushTransition` | `Controls.Recolor` |
 | Entrada de una pantalla: opacidad y 8 px, 220 ms | `Storyboard` con `DoubleAnimation` y `TranslateTransform` | `Controls.Fade` |
