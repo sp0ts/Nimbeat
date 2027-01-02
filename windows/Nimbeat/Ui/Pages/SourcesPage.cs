@@ -36,7 +36,7 @@ internal sealed partial class SourcesPage : Page
 
     private async Task DrawAsync()
     {
-        var (songs, twice) = await (await Hub.App.Library).ReadAsync(s => (s.Tracks.Count(), s.Tracks.Duplicates()));
+        var (songs, twice) = await (await Hub.App.Library).ReadAsync(s => (s.Tracks.Count(), s.Tracks.InSeveralSources()));
         var focus = FocusPlace.Of(this, out var state);
         paint.Clear();
         // Lo que pide atención, primero.

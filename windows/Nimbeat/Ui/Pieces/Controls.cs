@@ -401,7 +401,7 @@ internal static class Controls
     }
 
     /// <summary>Datos en una fila, separados por una línea (<c>.facts</c>): el primero, más ancho.</summary>
-    public static Border Facts(Scheme s, params ReadOnlySpan<(string Name, TextBlock Value)> facts)
+    public static Border Facts(Scheme s, params ReadOnlySpan<(string Name, FrameworkElement Value)> facts)
     {
         var row = new Grid();
         for (var i = 0; i < facts.Length; i++)

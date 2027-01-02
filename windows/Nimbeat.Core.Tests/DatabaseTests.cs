@@ -105,7 +105,7 @@ public sealed class DatabaseTests : IDisposable
             Assert.Single(s.Tracks.ByIsrc("I")); Assert.Single(s.Tracks.ByMbid("M")); Assert.Single(s.Tracks.Get([t])); Assert.Single(s.Tracks.All()); Assert.Equal("ana|dos", s.Tracks.MatchKey(t));
             Assert.Single(s.Tracks.OfAlbum(album.Id)); Assert.Single(s.Tracks.OfFolder(src, copy.Folder)); Assert.Single(s.Tracks.OfGuest(ana)); Assert.Single(s.Tracks.AlbumSongs(album.Id)); Assert.Single(s.Tracks.Songs([t]));
             Assert.Single(s.Tracks.Search("dos")); Assert.Single(s.Tracks.Search("dos", SourceKind.OwnKind)); Assert.Empty(s.Tracks.Search("dos", SourceKind.Plex)); Assert.Empty(s.Tracks.Search("  ¡! ")); Assert.Single(s.Tracks.Matching("dos ana"));
-            Assert.Equal(1, s.Tracks.Duplicates()); Assert.False(s.Tracks.HasOwnOffline());
+            Assert.Equal((1, 1), (s.Tracks.Duplicates(), s.Tracks.InSeveralSources())); Assert.False(s.Tracks.HasOwnOffline());
 
             Assert.Single(s.Artists.In(src, true)); Assert.Single(s.Artists.Albums(src, false)); Assert.Equal("Ana", s.Artists.Get(ana)!.Name); Assert.Equal(ana, s.Artists.Main(t)!.Id); Assert.Equal("ana", s.Artists.MainKey(t));
             Assert.Single(s.Artists.Search("an")); Assert.Single(s.Artists.Search("an", SourceKind.Tidal)); Assert.Single(s.Artists.Covers()); Assert.Single(s.Artists.ToCheck());

@@ -19,7 +19,7 @@ Ruta base: `engine/src/main/cpp/`.
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
 | Lo que la app le puede pedir | `capi/nimbeat.h` | `nb_source`, `nb_start`, `nb_dsp`, `nb_watch_devices` | 22-27, 64, 73, 50 |
-| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 184-210, 248-257 |
+| Cómo lo hace el motor | `capi/capi.cpp` | `nb_start`, `nb_stats` | 184-210, 249-258 |
 | Leer una canción que va llegando | `capi/capi.cpp` | `AppSource` | 43-54 |
 | Abrir un archivo por su ruta | `FileSource.cpp` | `HandleSource`, `pathSource` | 31-50, 82-91 |
 | Lista de dispositivos: nombre, tipo y modelo USB | `WasapiOutput.cpp` | `wasapiDevicesJson`, `about`, `usbIds` | 252-278, 118-140, 104-116 |

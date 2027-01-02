@@ -17,7 +17,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 333-347 |
 | → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 421-434 |
 | → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 108-128 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 514-519 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 522-527 |
 | Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 55 |
 | → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 319-328 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 68-101, 202-248 |
@@ -26,19 +26,19 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 129-155 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 937-942, 945-955 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 830, 853-935 |
-| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 81, 228 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 477-491, 833-847 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 774-828 |
-| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 262-271 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 346-364, 502-512 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 422-446 |
-| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 399-408 |
-| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 450-454 |
-| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 529-584 |
-| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 318-344 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 993-1057 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 945-950, 953-963 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 838, 861-943 |
+| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 83, 230 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 485-499, 841-855 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 782-836 |
+| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 270-279 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 354-372, 510-520 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 430-454 |
+| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 407-416 |
+| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 458-462 |
+| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 537-592 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 326-352 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 1001-1065 |
 
 ## Salidas
 

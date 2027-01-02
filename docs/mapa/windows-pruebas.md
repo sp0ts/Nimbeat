@@ -10,7 +10,7 @@
 | La app: versión, paquetes y archivos incluidos | `Nimbeat.csproj` | `<Version>`, `PackageReference`, `<Content` | 7, 41, 46 |
 | Qué Windows admite, y la escala de la pantalla | `app.manifest` | `supportedOS`, `dpiAwareness` | 6, 11 |
 | Compilar la DLL del motor desde Linux | `engine/windows.sh` | `FILES=(` | 22 |
-| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testNegotiation`, `testProcessing`, `testQueue`, `testSlowSource`, `testOutput`, `testCrashFile` | 73-83, 104-147, 150-175, 178-191, 206-228, 292-316, 385-416 |
+| Pruebas de la DLL | `capi_tests.cpp` | `testLossless`, `testNegotiation`, `testProcessing`, `testQueue`, `testSlowSource`, `testOutput`, `testCrashFile` | 74-84, 105-148, 151-176, 179-207, 222-244, 308-332, 401-432 |
 | Instalador y accesos del menú Inicio | `windows/instalador.iss` | `[Setup]`, `[Icons]` | 4, 44 |
 
 ## Pruebas del núcleo

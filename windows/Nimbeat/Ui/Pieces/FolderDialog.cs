@@ -74,7 +74,7 @@ internal sealed class FolderDialog
         try
         {
             if (path == null) return [.. DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.Name)];
-            return [.. new DirectoryInfo(path).EnumerateDirectories().Where(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0).Select(d => d.FullName).Order(StringComparer.CurrentCultureIgnoreCase).Take(MostShown)];
+            return [.. new DirectoryInfo(path).EnumerateDirectories().Where(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0 && !(d.Name.Length > 1 && d.Name[0] == '.' && char.IsLetter(d.Name[1]))).Select(d => d.FullName).Order(StringComparer.CurrentCultureIgnoreCase).Take(MostShown)];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn(Area.Interface, "Windows no deja ver una carpeta", e); return []; }
     }
@@ -111,6 +111,8 @@ internal sealed class FolderDialog
         if (folders.Count == 0) { var t = Controls.Text(Tx.src_no_subfolders, 13, 500, S.Muted); t.Margin = new(14, 11, 14, 11); list.Children.Add(t); }
         Mark();
         Rove.Settle(list);
+        // La primera vez el diálogo todavía no está en pantalla.
+        if (on is { IsLoaded: false }) on.Loaded += (_, _) => on.StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
         hub.Later(() => { if (on != null) { on.StartBringIntoView(new() { AnimationDesired = false }); if (focus) on.Focus(FocusState.Programmatic); } else if (focus) up.Focus(FocusState.Programmatic); });
         hub.Run(CountAsync);
     }

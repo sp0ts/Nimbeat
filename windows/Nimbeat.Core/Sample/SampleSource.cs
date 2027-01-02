@@ -14,7 +14,7 @@ public sealed class SampleSource : ISource
         for (var i = 0; i <= steps; i++)
         {
             var part = StopAt is { } stop ? Math.Min(stop, (double)i / steps) : (double)i / steps;
-            u.Report(new(ScanPhase.Reading, (int)(all * part), all));
+            u.Report(new(ScanPhase.Reading, (int)Math.Ceiling(all * part), all));
             await Task.Delay(StopAt != null && i == steps ? Timeout.Infinite : 60, u.Cancel).ConfigureAwait(false);
         }
         await u.Db.WriteAsync(s => s.Sources.SetScanned(u.Source.Id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), u.Source.Cursor), u.Cancel).ConfigureAwait(false);

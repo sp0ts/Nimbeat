@@ -91,20 +91,23 @@ internal sealed partial class SourcePage : Page
     {
         TextBlock Value(string text) { var t = Controls.Text(text, 14.5, 700, S.Ink, TextWrapping.Wrap, 22); return t; }
         var (state, songs) = (Value(""), Value(""));
+        var (dot, level) = (new Border { Margin = new(0, 7, 10, 0), VerticalAlignment = VerticalAlignment.Top }, "");
         paint.Add(() =>
         {
             if (Source is not { } now) return;
             var st = SourceLook.Of(Hub, now);
+            if (level != st.Level) dot.Child = SourceLook.Dot(S, level = st.Level);
             (state.Text, songs.Text) = (st.Text, Fmt.Number(now.Files));
             state.Foreground = st.Level switch { "bad" => S.Bad, "warn" => S.Warn, _ => S.Ink };
         });
-        return Controls.Facts(S, (Tx.ui_col_state, state), (Tx.songs, songs), (Tx.lib_albumes, Value(Fmt.Number(albums))), (Tx.src_last_new, Value(latest.Count > 0 ? Listing.Ago(latest[0].AddedAt) : "–")));
+        return Controls.Facts(S, (Tx.ui_col_state, new Grid { ColumnDefinitions = { Controls.Auto(), Controls.Star() }, Children = { dot, state.At(column: 1) } }), (Tx.songs, songs), (Tx.lib_albumes, Value(Fmt.Number(albums))), (Tx.src_last_new, Value(latest.Count > 0 ? Listing.Ago(latest[0].AddedAt) : "–")));
     }
 
     private Border Options(SourceRow s)
     {
         var (pc, files) = (s.Kind == SourceKind.Local, s.Kind != SourceKind.Tidal && !SourceKind.IsServer(s.Kind));
         var place = Rows.Go(S, pc || s.Kind == SourceKind.Dropbox ? Tx.folder : Tx.location, s.Root, () => Hub.Run(() => MoveAsync(s)));
+        ((TextBlock)((StackPanel)((Grid)place.Content).Children[0]).Children[1]).FontFamily = Ambient.Mono;
         return Rows.Group(S,
             Rows.Go(S, Tx.name, LibraryData.NameOf(s), () => Hub.Run(() => RenameAsync(s))),
             !files ? null : Rows.Pick(S, Tx.organize, Tx.organize_note, [(Organize.Tags, Tx.src_organize_tags, Tx.src_organize_tags_note), (Organize.Folders, Tx.src_organize_folders, Tx.src_organize_folders_note)], () => Source?.OrganizeBy ?? s.OrganizeBy,

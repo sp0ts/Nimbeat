@@ -31,11 +31,11 @@ Ruta base: `windows/Nimbeat/Ui/`. Lo que pasa por dentro está en [La biblioteca
 |---|---|---|---|
 | Fuentes: la nube, la tabla con su estado y agregar otra | `Pages/SourcesPage.cs` | `SourcesPage` | 15-131 |
 | Todavía no hay música: por dónde empezar | `Pages/SourcesPage.cs` | `SourcesPage.Empty` | 67-74 |
-| Una fuente: sus datos, sus opciones, lo último que llegó y quitarla | `Pages/SourcePage.cs` | `SourcePage`, `SourcePage.Options`, `MoveAsync` | 15-150, 104-115, 128-132 |
+| Una fuente: sus datos, sus opciones, lo último que llegó y quitarla | `Pages/SourcePage.cs` | `SourcePage`, `SourcePage.Options`, `MoveAsync` | 15-153, 106-118, 131-135 |
 | **Los tipos de fuente:** ícono, nombre y cómo se conecta cada uno | `Pieces/SourceLook.cs` | `SourceLook.Types`, `SourceType` | 19, 13 |
 | En qué está una fuente, en palabras y en un punto; su aviso y su menú | `Pieces/SourceLook.cs` | `SourceLook.Of`, `SourceLook.Dot`, `SourceLook.Banner`, `SourceLook.Menu` | 40-57, 60-66, 69-77, 80 |
 | Agregar, actualizar y quitar, con sus diálogos | `Pieces/SourceLook.cs` | `SourceLook.AddAsync`, `SourceLook.Update`, `SourceLook.RemoveAsync` | 115-126, 96-100, 103-112 |
-| Elegir una carpeta del PC | `Pieces/FolderDialog.cs` | `FolderDialog`, `PickAsync`, `MusicFolder`, `CountAsync` | 18-156, 61-70, 52, 143-155 |
+| Elegir una carpeta del PC | `Pieces/FolderDialog.cs` | `FolderDialog`, `PickAsync`, `MusicFolder`, `CountAsync` | 18-158, 61-70, 52, 145-157 |
 | Agregar carpetas: soltadas, elegidas o la de un archivo | `Ui/Acts.cs` | `AddFoldersAsync` | 163-172 |
 
 **Para que se pueda agregar otro tipo de fuente:** su `Connect` en `SourceLook.Types`. Con eso aparece en el menú Archivo, en el botón + de Fuentes, en la pantalla Fuentes y en la biblioteca vacía; con dos o más, primero se elige cuál. Lo propio de su página es una fila más en `SourcePage.Options`.

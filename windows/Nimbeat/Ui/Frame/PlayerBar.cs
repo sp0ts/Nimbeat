@@ -67,7 +67,9 @@ internal sealed partial class PlayerBar : UserControl
         dock = Controls.Icon(S, Icons.SidePanel, Tx.ui_panel_show, act.Panel.Do, role: Role.Toggle);
         full = Controls.Icon(S, Icons.Expand, Tx.ui_full, act.Full.Do, size: 17);
         close = Controls.Icon(S, Icons.Down, Tx.close_playing, () => hub.Places.ShowOver(null));
-        var end = Controls.Row(4, chip, volumeRow, volumeButton, new Rectangle { Width = 1, Height = 24, Fill = S.Edge, Margin = new(6, 0, 6, 0) }, dock, full, close);
+        // Con un nombre largo se corta el de la salida, no el botón.
+        var end = new Trail { Gap = 4, Flexible = chip, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var e in new UIElement[] { chip, volumeRow, volumeButton, new Rectangle { Width = 1, Height = 24, Fill = S.Edge, Margin = new(6, 0, 6, 0) }, dock, full, close }) end.Children.Add(e);
         end.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var c in new[] { Controls.Star(), middle, Controls.Star() }) now.ColumnDefinitions.Add(c);
         foreach (var e in new FrameworkElement[] { song, center.At(column: 1), end.At(column: 2) }) now.Children.Add(e);

@@ -47,6 +47,8 @@ public:
     bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
     bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }
     void stop();
+    // Ya detenido, cierra los archivos: en Windows, mientras uno está abierto no se puede mover, borrar ni expulsar su disco.
+    void closeFiles();
     // Alguien espera al motor (detener, otra canción): si está insistiendo con una lectura que falla, que lo deje (D-289).
     // Lo borra stop(). hurry() es esa señal, para abrir con ella los decodificadores que se le entregan.
     void hurryUp() { leaving_ = true; hurry_ = true; }

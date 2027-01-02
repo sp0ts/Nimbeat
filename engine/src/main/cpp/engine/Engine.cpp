@@ -257,6 +257,14 @@ void Engine::stop() {
     goal_ = {};
 }
 
+void Engine::closeFiles() {
+    std::unique_ptr<Decoder> cur, prev, next;   // se cierran al salir, sin el candado
+    std::lock_guard<std::mutex> g(mu_);
+    cur = std::move(cur_);
+    prev = std::move(prev_);
+    next = std::move(next_);
+}
+
 // ---------------------------------------------------------------- cola de pistas
 
 bool Engine::fits(const SourceFormat& s) const {

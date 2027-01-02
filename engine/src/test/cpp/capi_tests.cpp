@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -187,6 +188,21 @@ static void testQueue(const std::string& dir) {
     CHECK(has(take(nb_jump_path(e, (dir + "/tono.flac").c_str(), 5)), "\"gapless\":true"));
     nap(200);
     CHECK(number(take(nb_stats(e)), "trackId") == 5);
+    // Detenido no queda ningún archivo abierto: si quedara, Windows no dejaría cambiar de nombre su carpeta ni expulsar su disco.
+    const std::filesystem::path from = std::filesystem::path(dir) / "carpeta", to = std::filesystem::path(dir) / "otra carpeta";
+    std::error_code why;
+    std::filesystem::remove_all(to, why);
+    std::filesystem::create_directories(from, why);
+    std::filesystem::copy_file(std::filesystem::path(dir) / "tono.flac", from / "tono.flac", std::filesystem::copy_options::overwrite_existing, why);
+    take(nb_open_path(e, (dir + "/carpeta/tono.flac").c_str(), 6));
+    take(nb_start(e, "", 2, 0, 0, 0));
+    take(nb_next_path(e, (dir + "/carpeta/tono.flac").c_str(), 7, -1));
+    nb_stop(e);
+    std::filesystem::rename(from, to, why);
+    CHECK(!why);
+    CHECK(has(take(nb_start(e, "", 2, 0, 0, 0)), "\"error\""));   // hay que abrirla otra vez
+    take(nb_open_path(e, (dir + "/tono.flac").c_str(), 8));
+    CHECK(has(take(nb_start(e, "", 2, 0, 0, 0)), "\"wire\""));
     nb_destroy(e);
 }
 

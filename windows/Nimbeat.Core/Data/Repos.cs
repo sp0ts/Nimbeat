@@ -216,6 +216,8 @@ public sealed class TrackRepo(SqlSession db)
     public int Count(long source) => (int)db.Number($"SELECT COUNT(DISTINCT i.trackId) FROM instances i JOIN sources s ON s.id = i.sourceId WHERE {Sql.InSource}", ("src", source));
     /// <summary>Canciones con más de una copia; se cuenta una vez cada una.</summary>
     public int Duplicates() => (int)db.Number("SELECT COUNT(*) FROM (SELECT trackId FROM instances WHERE trackId IS NOT NULL GROUP BY trackId HAVING COUNT(*) > 1)");
+    /// <summary>Canciones que están en más de una fuente.</summary>
+    public int InSeveralSources() => (int)db.Number("SELECT COUNT(*) FROM (SELECT trackId FROM instances WHERE trackId IS NOT NULL GROUP BY trackId HAVING COUNT(DISTINCT sourceId) > 1)");
     /// <summary>Las canciones de Tidal que además tienen una copia propia.</summary>
     public List<long> TidalAlsoOwn() => db.Query("""
         SELECT DISTINCT i.trackId FROM instances i JOIN sources s ON s.id = i.sourceId WHERE s.kind = 'TIDAL' AND i.trackId IS NOT NULL

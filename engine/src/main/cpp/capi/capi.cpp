@@ -214,6 +214,7 @@ void nb_stop(nb_engine* e) {
     std::lock_guard<std::mutex> g(e->lock);
     e->output.reset();
     e->engine.stop();
+    e->engine.closeFiles();
 }
 
 void nb_pause(nb_engine* e, int32_t paused) { e->engine.setPaused(paused != 0); }

@@ -119,7 +119,7 @@ internal static class TourLibrary
             Must(odd.Count == 0, "Mal leídas: " + string.Join(", ", odd));
             var (same, covers) = await Read(s => (s.Instances.OfTrack(s.Tracks.All().Single(t => t.Title == "Canción del mar").Id).Count, s.Albums.Rows(0).Where(a => a.ArtPath != null).Select(a => a.Title).Order().ToList()));
             Must(same == 12, $"Los formatos son copias de una misma canción: {same}");
-            Must(covers.SequenceEqual(["Álbum 1 de Los Faros", "Álbum de prueba"]), "Portadas: " + string.Join(", ", covers));
+            Must(covers.SequenceEqual(["Álbum 1 de Los Faros", "Álbum de prueba", "Formatos"]), "Portadas: " + string.Join(", ", covers));
         });
         await Step("sus canciones se ven en la lista", async () =>
         {

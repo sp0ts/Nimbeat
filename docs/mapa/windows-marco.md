@@ -20,7 +20,7 @@ Ruta base: `windows/Nimbeat/Ui/`.
 | Buscador y lo que cae de él | `Frame/Finder.cs` | `Finder`, `DrawAsync` | 18-183, 116-168 |
 | Menú lateral | `Frame/SideMenu.cs` | `SideMenu`, `Draw`, `PlaceOf`, `Target` | 18-239, 50-77, 196-206, 225-237 |
 | El filtro de Mi música que comparten sus pantallas | `Frame/SideMenu.cs` | `Filter`, `Filter.Choose` | 245-269, 262-268 |
-| Reproductor de abajo y el botón de la salida | `Frame/PlayerBar.cs` | `PlayerBar`, `Tick`, `SoundChip` | 13-175, 145-168, 178-216 |
+| Reproductor de abajo y el botón de la salida | `Frame/PlayerBar.cs` | `PlayerBar`, `Tick`, `SoundChip` | 13-177, 147-170, 180-218 |
 | Barra de estado | `Frame/StatusBar.cs` | `StatusBar`, `Draw`, `Route` | 16-91, 59-74, 76-90 |
 | Panel Sonando y sus pestañas | `Frame/NowPanel.cs` | `NowPanel`, `Tabs`, `Shape` | 13-131, 63, 107-130 |
 | Soltar archivos del Explorador | `Frame/DropZones.cs` | `DropZones` | 12-54 |
