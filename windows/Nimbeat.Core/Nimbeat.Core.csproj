@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- El núcleo: todo lo que no es pantalla ni Windows. Compila y se prueba también en Linux. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Nimbeat</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2057;IL2067;IL2070;IL2072;IL2075;IL3050;IL3000;nullable</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Trae su propio SQLite (e_sqlite3.dll), con FTS4 y JSON: el de Windows cambia con cada versión. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nimbeat.Core.Tests" />
+    <EmbeddedResource Include="Sample\muestra.json" LogicalName="muestra.json" />
+  </ItemGroup>
+</Project>

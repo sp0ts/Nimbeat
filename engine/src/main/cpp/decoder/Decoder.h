@@ -10,17 +10,33 @@
 
 namespace nimbeat {
 
+// De dónde salen los bytes de una canción: un archivo o algo que todavía está llegando (streaming).
+class ByteSource {
+public:
+    virtual ~ByteSource() = default;
+    virtual int64_t size() const = 0;
+    // Lee hasta n bytes desde offset, sin cursor propio. Puede esperar a que lleguen. 0 = fin; negativo = −errno.
+    virtual int64_t readAt(void* dst, size_t n, int64_t offset) = 0;
+};
+
+// Un descriptor abierto (en Android, el de SAF o el del streaming). Se duplica: quien llama puede cerrar el suyo.
+// nullptr si no sirve.
+std::shared_ptr<ByteSource> fdSource(int fd);
+#ifdef _WIN32
+// Un archivo de Windows por su ruta en UTF-8. Se abre sin impedir que otros lo muevan, renombren o borren.
+std::shared_ptr<ByteSource> pathSource(const std::string& path);
+#endif
+
 // Repeticiones de una lectura que falla. Con la nube cada intento dura unos 3 s sin red.
 constexpr int kInsist = 3;        // sonando, en cada tropiezo; buscando el punto de un salto, en total
 constexpr int kInsistOpen = 1;    // al abrir, en total: se lee en muchas partes, y sin red no se espera de más
 
-// Lectura de un descriptor de archivo (de SAF) con pread, sin mover el cursor compartido. Una lectura que falla se repite
+// Un ByteSource con cursor, para los decodificadores. Una lectura que falla se repite
 // en el mismo punto, porque la nube suele volver en segundos (D-289): quien lee solo se entera si no volvió.
 class FileSource {
 public:
     // hurry: mientras valga true, alguien espera (detener, otra canción, cancelar) y las lecturas que fallan no se repiten.
-    explicit FileSource(int fd, const std::atomic<bool>* hurry = nullptr);
-    ~FileSource();
+    explicit FileSource(std::shared_ptr<ByteSource> src, const std::atomic<bool>* hurry = nullptr);
     // Bytes leídos: menos de n si se acabó el archivo o si no se pudo leer más; error() dice cuál de las dos.
     size_t read(void* dst, size_t n);
     bool seek(int64_t offset, int origin);  // origin: 0 inicio, 1 actual, 2 fin
@@ -30,10 +46,9 @@ public:
     bool hurried() const { return hurry_ && hurry_->load(); }
     int64_t tell() const { return pos_; }
     int64_t size() const { return size_; }
-    bool ok() const { return fd_ >= 0; }
+    bool ok() const { return src_ != nullptr; }
 private:
-    int64_t readAt(void* dst, size_t n, int64_t offset);   // 0 = fin; negativo = error
-    int fd_;
+    std::shared_ptr<ByteSource> src_;
     int64_t pos_ = 0;
     int64_t size_ = 0;
     const std::atomic<bool>* hurry_;
@@ -77,7 +92,8 @@ std::string readFailure(int error);
 std::string incomplete(double has, double wants);
 
 // Abre el archivo según su contenido (no por extensión). Devuelve nullptr y un mensaje si falla. hurry: ver FileSource.
-std::unique_ptr<Decoder> openDecoder(int fd, std::string& error, const std::atomic<bool>* hurry = nullptr);
+std::unique_ptr<Decoder> openDecoder(std::shared_ptr<ByteSource> src, std::string& error, const std::atomic<bool>* hurry = nullptr);
+inline std::unique_ptr<Decoder> openDecoder(int fd, std::string& error, const std::atomic<bool>* hurry = nullptr) { return openDecoder(fdSource(fd), error, hurry); }
 // Tras un openDecoder que falló en este hilo: el errno de una lectura que no llegó (sin red, tarjeta), o 0 si todo se leyó y el
 // problema es el archivo. Con lo primero vale la pena volver a intentarlo (D-342).
 int openReadError();

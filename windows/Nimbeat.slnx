@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Nimbeat.Core/Nimbeat.Core.csproj" />
+  <Project Path="Nimbeat.Core.Tests/Nimbeat.Core.Tests.csproj" />
+  <Project Path="Nimbeat/Nimbeat.csproj">
+    <Platform Project="x64" />
+  </Project>
+</Solution>

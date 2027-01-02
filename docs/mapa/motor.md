@@ -1,6 +1,6 @@
 # Motor de audio
 
-**Qué hace:** decodifica, procesa y entrega el audio al DAC o a Android. Está en C++; Kotlin le habla por `NativeEngine`.
+**Qué hace:** decodifica, procesa y entrega el audio al DAC, a Android o a Windows. Está en C++; Kotlin le habla por `NativeEngine`, y la app de Windows por una API en C ([Windows](windows.md)).
 
 Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/main/cpp/` (C++).
 
@@ -16,8 +16,8 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | DSF y DFF (DSD) | `DsdReader.cpp` | `DsfDecoder`, `DffDecoder` | 27-92, 95-129 |
 | Saber si una canción terminó o se cortó | `FfmpegDecoder.cpp` | `finish` | 333-347 |
 | → qué se hace con una lectura que no llega | `FfmpegDecoder.cpp` | `readCb` | 421-434 |
-| → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 29-48 |
-| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 514-519 |
+| → cuántas veces se repite, y cuándo no | `FileSource.cpp` | `FileSource::read` | 108-128 |
+| → avisarlo cuando deja de oírse | `Engine.cpp` | `Engine::markFailure` | 522-527 |
 | Tope antes del volumen, para archivos dañados (D-290) | `Format.h` | `kMaxPeak` | 55 |
 | → callar el bloque absurdo de un MP3, AAC, Opus o Vorbis | `FfmpegDecoder.cpp` | `absurd` | 319-328 |
 | Formato que se envía a la salida | `Engine.cpp` | `wireFor`, `Engine::prepare` | 68-101, 202-248 |
@@ -26,19 +26,19 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 | → qué se responde cuando el DAC no puede con ella | `Engine.cpp` | `Engine::refusalJson` | 129-155 |
 | Remuestreo y DSD a PCM | `Converter.cpp` | `Converter::init`, `DsdDecimator::process` | 121-142, 95-113 |
 | Ecualizador, crossfeed y balance | `Dsp.cpp` | `Dsp::process`, `biquadFor` | 208-225, 21-75 |
-| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 936-941, 944-954 |
-| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 829, 852-934 |
-| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 79, 222 |
-| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 477-491, 832-846 |
-| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 773-827 |
-| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 262-271 |
-| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 346-364, 502-512 |
-| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 422-446 |
-| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 399-408 |
-| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 450-454 |
-| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 529-584 |
-| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 318-344 |
-| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 992-1056 |
+| ReplayGain | `Engine.cpp` | `Engine::setReplayGain`, `Engine::replayGain` | 945-950, 953-963 |
+| Volumen, fundidos, redondeo final y cuenta de recortes | `Engine.cpp` | `Engine::setVolume`, `Engine::process` | 838, 861-943 |
+| Callar del todo, también DSD, sin pausar (D-295) | `Engine.h` | `setMuted`, `wantedGain` | 83, 230 |
+| Dónde empieza cada pista en la cola | `Engine.cpp` | `Engine::startSegment`, `Engine::enter` | 485-499, 841-855 |
+| Pausa, arranque callado y silencio de cada formato | `Engine.cpp` | `Engine::pull` | 782-836 |
+| Qué canción cabe en el cable abierto | `Engine.cpp` | `Engine::fits` | 270-279 |
+| Encadenar sin pausa | `Engine.cpp` | `Engine::setNext`, `Engine::chainNext` | 354-372, 510-520 |
+| Saltar a un punto | `Engine.cpp` | `Engine::seek` | 430-454 |
+| → aceptar una orden y lo que se informa mientras se cumple | `Engine.cpp` | `Engine::order` | 407-416 |
+| → qué se hace si el archivo no llega hasta ahí (D-296) | `Engine.cpp` | `Engine::reach` | 458-462 |
+| → cumplirla, o dejarla si llega otra | `Engine.cpp` | `Engine::handleCommand` | 537-592 |
+| Qué le pasa a una pista: conversión, ganancia y motivos (D-291) | `Engine.cpp` | `Engine::signalJson` | 326-352 |
+| Datos que informa | `Engine.cpp` | `Engine::statsJson` | 1001-1065 |
 
 ## Salidas
 
@@ -77,7 +77,7 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 | Archivo | Contenido |
 |---|---|
-| `FileSource.cpp` | Lee el archivo abierto por la app y repite las lecturas que fallan |
+| `FileSource.cpp` | De dónde salen los bytes de una canción (`ByteSource`): un archivo o algo que va llegando |
 | `Format.h` | Formatos de origen y de salida |
 | `RingBuffer.h` | Búfer entre el decodificador y la salida |
 | `Json.h`, `Log.h` | Informes y registro |
@@ -87,7 +87,8 @@ Rutas base: `engine/src/main/java/app/nimbeat/engine/` (Kotlin) y `engine/src/ma
 
 ## Antes de tocar
 
-- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`.
+- Una función nueva necesita tres cambios: `NativeEngine.kt`, `jni/NativeEngine.cpp` y `Engine.h` con `Engine.cpp`. En Windows, `capi/nimbeat.h`, `capi/capi.cpp` y `Engine/Native.cs`.
+- El motor es el mismo en Android y Windows: un cambio en `decoder/`, `engine/` o `core/` afecta a las dos apps.
 - El hilo que entrega audio no puede esperar ni pedir memoria: un corte ahí se oye.
 - Los datos de cada pista (de dónde viene, su ganancia, sus recortes) van en su `Segment` de la cola. Lo que se informa sale del segmento que se oye, no de lo que lee el decodificador.
 - El formato del DAC lo elige `wireFor` (frecuencia y bits juntos) y `chooseAlt` solo abre el alt que lo cumple: si cambias uno, el otro tiene que seguir coincidiendo, o el cable no lleva lo que el motor cree. Android y el Quad DAC no pasan por ahí (`OutputCaps::dac` en falso).

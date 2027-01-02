@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Compila libsoxr (remuestreo de alta calidad, D-15). Licencia: LGPL 2.1+; en Android se enlaza de forma dinámica (D-85).
 #
-# Uso:   engine/soxr/build.sh [android|host|all]     (por defecto: all)
+# Uso:   engine/soxr/build.sh [android|host|windows|all]     (por defecto: all, que es android y host)
+# windows: DLL de 64 bits con MinGW desde Linux (paquete g++-mingw-w64-x86-64-posix, D-281).
 # Requiere: ANDROID_NDK_HOME (o ANDROID_HOME/ndk/<versión>), git, cmake y un compilador para el host.
 # Resultado: engine/soxr/out/<abi>/{include,lib}  (no se sube al repositorio).
 set -euo pipefail
@@ -64,11 +65,24 @@ build_host() {
     echo "libsoxr $SOXR_TAG para el host (pruebas): listo"
 }
 
+build_windows() {
+    local tool=x86_64-w64-mingw32 build="$WORK/windows-x64" prefix="$OUT/windows-x64"
+    rm -rf "$build" "$prefix"; mkdir -p "$build"
+    cmake -S "$SRC" -B "$build" "${COMMON[@]}" -DBUILD_SHARED_LIBS=ON -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+        -DCMAKE_C_COMPILER="$tool-gcc-posix" -DCMAKE_RC_COMPILER="$tool-windres" -DCMAKE_SHARED_LINKER_FLAGS=-static-libgcc \
+        -DCMAKE_INSTALL_PREFIX="$prefix" > "$build/configure.log"
+    cmake --build "$build" -j"$JOBS" > "$build/make.log"
+    cmake --install "$build" --strip > /dev/null
+    rm -rf "$prefix/lib/pkgconfig" "$prefix/share"
+    echo "libsoxr $SOXR_TAG para windows-x64: listo"
+}
+
 fetch
 case "$TARGET" in
     android) for abi in "${ABIS[@]}"; do build_android "$abi"; done ;;
     host) build_host ;;
+    windows) build_windows ;;
     all) for abi in "${ABIS[@]}"; do build_android "$abi"; done; build_host ;;
-    *) echo "Uso: $0 [android|host|all]" >&2; exit 1 ;;
+    *) echo "Uso: $0 [android|host|windows|all]" >&2; exit 1 ;;
 esac
 echo "$SOXR_TAG" > "$OUT/VERSION"

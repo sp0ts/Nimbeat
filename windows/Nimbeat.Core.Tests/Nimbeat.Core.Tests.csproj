@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Nimbeat.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Nimbeat.Core\Nimbeat.Core.csproj" />
+    <Using Include="Xunit" />
+    <!-- Dos segundos de cada formato, hechos con ffmpeg con las mismas etiquetas. También los escanea la app en GitHub. -->
+    <Content Include="Audio/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

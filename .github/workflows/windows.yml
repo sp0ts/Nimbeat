@@ -1,0 +1,204 @@
+name: Windows
+
+# La app de Windows (D-281). El motor y el núcleo se compilan y prueban en Linux; la app y las pruebas de sonido necesitan Windows.
+# Un cambio en una rama corre una sola vez, por su PR; push queda para main.
+on:
+  push:
+    branches: [main]
+    paths: &windows
+      - 'windows/**'
+      - 'engine/**'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths: *windows
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un commit nuevo del PR deja sin efecto la compilación del anterior.
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  nucleo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pruebas del núcleo
+        run: dotnet test windows/Nimbeat.Core.Tests --logger "console;verbosity=normal"
+
+  motor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar MinGW, nasm y ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++-mingw-w64-x86-64-posix nasm ffmpeg
+
+      - name: Caché de FFmpeg y libsoxr
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/ffmpeg/out
+            engine/soxr/out
+          key: windows-x64-${{ hashFiles('engine/ffmpeg/build.sh', 'engine/soxr/build.sh') }}
+
+      - name: Compilar FFmpeg y libsoxr
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          engine/ffmpeg/build.sh windows
+          engine/soxr/build.sh windows
+
+      - name: Compilar el motor y sus pruebas
+        run: engine/windows.sh prueba
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motor-windows
+          path: engine/out/windows-x64
+          retention-days: 3
+
+  sonido:
+    needs: motor
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-windows
+          path: motor
+
+      # Las máquinas de GitHub no tienen salida de audio: se instala una virtual. Si falla la descarga o el driver,
+      # las pruebas sin sonido corren igual y WASAPI queda sin probar, con un aviso.
+      - name: Instalar un dispositivo de audio virtual
+        id: audio
+        continue-on-error: true
+        shell: pwsh
+        run: windows/ci/audio-virtual.ps1
+
+      - name: Pruebas del motor en Windows
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ('${{ steps.audio.outcome }}' -eq 'success') { $extra = '--compartido', '--exclusivo' }
+          else { Write-Output '::warning::Sin dispositivo de audio virtual: WASAPI no se probó' }
+          ./motor/capi_tests.exe motor/prueba @extra
+          Write-Output "Código de salida: $LASTEXITCODE"
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Repetir las pruebas con sonido
+        if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 3 100
+
+      - name: Conectar y desconectar el dispositivo mientras suena
+        if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: windows/ci/repetir-motor.ps1 motor/capi_tests.exe motor/prueba 4 400 -Desconectar
+
+  app:
+    needs: motor
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-windows
+          path: engine/out/windows-x64
+
+      - name: Pruebas del núcleo en Windows
+        run: dotnet test windows/Nimbeat.Core.Tests
+
+      # Las claves de Tidal (D-132) son opcionales: sin los secretos (un PR desde otra copia del repositorio), la app sale con Tidal
+      # desactivado. Solo se cuentan; nunca se muestra su valor. Quedan en obj/, que no se sube.
+      - name: Compilar la app a código nativo
+        shell: pwsh
+        env:
+          NIMBEAT_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_ID }}
+          NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
+          NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+        run: |
+          $n = @(Get-ChildItem env:NIMBEAT_TIDAL_* | Where-Object Value).Count
+          "Tidal: $n de 4 claves presentes"
+          if ($n -ne 4) { Write-Output '::warning::La app sale sin Tidal: faltan claves en los secretos del repositorio' }
+          dotnet publish windows/Nimbeat -c Release -p:Platform=x64 -o publicado
+
+      - name: Crear el instalador y el ZIP
+        shell: pwsh
+        run: |
+          Remove-Item publicado/*.pdb, publicado/capi_tests.exe -ErrorAction SilentlyContinue
+          foreach ($f in 'Nimbeat.exe', 'Nimbeat.pri', 'nimbeat_engine.dll', 'e_sqlite3.dll') {   # sin Nimbeat.pri, WinUI no encuentra sus estilos
+            if (-not (Test-Path "publicado/$f")) { Write-Output "::error::Falta $f"; exit 1 }
+          }
+          $version = ([xml](Get-Content windows/Nimbeat/Nimbeat.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc /Q "/DOrigen=$pwd\publicado" "/DVersion=$version" windows/instalador.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive publicado/* "windows/salida/Nimbeat-$version-portable.zip"
+          Get-ChildItem windows/salida | ForEach-Object { '{0}: {1:0.0} MB' -f $_.Name, ($_.Length / 1MB) }
+          'Instalada: {0:0.0} MB' -f ((Get-ChildItem publicado -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem publicado -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { '{0,8:0.00} MB  {1}' -f ($_.Length / 1MB), $_.Name }
+
+      - name: Subir el instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: INSTALADOR-Nimbeat-Windows
+          path: windows/salida
+
+      - name: Recorrer todas las pantallas
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 18
+        run: windows/ci/recorrido.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\capturas"
+
+      - name: Audio virtual
+        id: audio
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: pwsh
+        run: windows/ci/audio-virtual.ps1
+
+      - name: Medir arranque, memoria y desplazamiento
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'exclusivo' } else { 'silencio' }
+          windows/ci/medir.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\engine\out\windows-x64\prueba" $salida "$pwd\informe.txt"
+
+      - name: La biblioteca con música de verdad
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $salida = if ('${{ steps.audio.outcome }}' -eq 'success') { 'compartido' } else { 'silencio' }
+          windows/ci/biblioteca.ps1 "$pwd\publicado\Nimbeat.exe" "$pwd\windows\Nimbeat.Core.Tests\Audio" $salida "$pwd\capturas"
+
+      - name: Subir capturas e informe
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-windows
+          path: |
+            capturas
+            informe.txt
+            informe.txt.compartido.txt

@@ -40,11 +40,15 @@ class Engine {
 public:
     ~Engine();
 
-    std::string openFile(int fd, int trackId = 0);      // pista actual. JSON con el formato o {"error":...}
+    // Pista actual. JSON con el formato o {"error":...}
+    std::string openFile(std::shared_ptr<ByteSource> src, int trackId = 0);
+    std::string openFile(int fd, int trackId = 0) { return openFile(fdSource(fd), trackId); }
     // Arranca el decodificador y pre-carga la cola. caps: lo que acepta la salida que se va a abrir.
     bool prepare(DsdMode mode, const OutputCaps& caps, std::string& error);
     bool prepare(DsdMode mode, std::string& error) { return prepare(mode, OutputCaps{}, error); }
     void stop();
+    // Ya detenido, cierra los archivos: en Windows, mientras uno está abierto no se puede mover, borrar ni expulsar su disco.
+    void closeFiles();
     // Alguien espera al motor (detener, otra canción): si está insistiendo con una lectura que falla, que lo deje (D-289).
     // Lo borra stop(). hurry() es esa señal, para abrir con ella los decodificadores que se le entregan.
     void hurryUp() { leaving_ = true; hurry_ = true; }
@@ -183,6 +187,10 @@ private:
     OutputCaps caps_;
     std::unique_ptr<Converter> conv_;      // del hilo decodificador
     bool eofWait_ = false;                 // del hilo decodificador: fin de pista convertida, esperando la siguiente
+    // De decodeChunk, para no pedir memoria en cada bloque. No thread_local: MinGW los destruye mal al cerrar el hilo.
+    std::vector<int32_t> pcmBuf_, stereoBuf_;
+    std::vector<uint8_t> dsdBuf_;
+    std::vector<float> fltBuf_;
     bool rewind_ = false;                  // del hilo decodificador: cur_ ya se había empezado a leer, y suena desde el principio
     uint64_t startOffset_ = 0;             // seek pedido antes de prepare(), en unidades del archivo
 

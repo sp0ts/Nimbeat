@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Nimbeat para Windows: pantallas, puente con el motor e integración con Windows. Sin XAML: la interfaz se escribe en C#. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Nimbeat</AssemblyName>
+    <RootNamespace>Nimbeat</RootNamespace>
+    <Version>1.0.0-dev</Version>
+    <Product>Nimbeat</Product>
+    <Company>Nimbeat</Company>
+    <Copyright>Apache 2.0</Copyright>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\nimbeat.ico</ApplicationIcon>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Aunque no se empaquete: sin esto, al publicar falta Nimbeat.pri y WinUI no encuentra sus estilos. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+
+    <!-- Código nativo: sin .NET instalado y sin compilar al arrancar (D-281). -->
+    <PublishAot>true</PublishAot>
+    <!-- Con los datos de idioma de Windows: buscar y agrupar sin tildes necesita separar letra y tilde (Names.Key). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>true</StackTraceSupport>
+    <SatelliteResourceLanguages>es;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Solo WinUI: el paquete completo del Windows App SDK trae además los módulos de IA. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <ProjectReference Include="..\Nimbeat.Core\Nimbeat.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\app\src\main\res\font\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\nimbeat.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- El motor y sus DLL: engine/windows.sh, o el artefacto motor-windows de GitHub. -->
+    <Content Include="..\..\engine\out\windows-x64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!--
+    Lo que se sabe recién al compilar: la versión, el commit y las claves de Tidal (D-132). Las claves llegan por variables de entorno desde los
+    secretos de GitHub y se escriben solo en obj/, que no está en el repositorio. Sin ellas quedan vacías y Tidal, desactivado.
+  -->
+  <Target Name="WriteBuildInfo" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</BuildInfoFile>
+      <BuildInfoText>
+namespace Nimbeat%3B
+internal static class BuildInfo
+{
+    public const string Version = @"$(Version)"%3B
+    public const string Commit = @"$(NIMBEAT_COMMIT)"%3B
+    public const string TidalDeviceClientId = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_DEVICE_CLIENT_ID)'))"%3B
+    public const string TidalDeviceClientSecret = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET)'))"%3B
+    public const string TidalPkceClientId = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_PKCE_CLIENT_ID)'))"%3B
+    public const string TidalPkceClientSecret = @"$([MSBuild]::Escape('$(NIMBEAT_TIDAL_PKCE_CLIENT_SECRET)'))"%3B
+}
+      </BuildInfoText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BuildInfoFile)" Lines="$(BuildInfoText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(BuildInfoFile)" />
+      <FileWrites Include="$(BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

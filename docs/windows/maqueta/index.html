@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimbeat para Windows · Maqueta</title>
+<meta name="claude:search" content="Maqueta navegable de Nimbeat para Windows, un reproductor de música que une carpetas del PC, Dropbox, servidores propios y Tidal en una sola biblioteca. Tiene todas las pantallas de escritorio con su aspecto final: Inicio, Biblioteca, buscador, Reproduciendo, letras, cola, ruta de señal, salidas, ecualizador, fuentes, ajustes y el asistente de primer inicio. Se usa como la app, en claro y oscuro, español e inglés, y con los estados vacío, cargando y con error. Los datos son inventados y no suena.">
+<link rel="stylesheet" href="estilos/base.css">
+<link rel="stylesheet" href="estilos/marco.css">
+<link rel="stylesheet" href="estilos/pantallas.css">
+<link rel="stylesheet" href="estilos/reproduciendo.css">
+<link rel="stylesheet" href="estilos/tablas.css">
+<link rel="stylesheet" href="estilos/maqueta.css">
+</head>
+<body>
+<div id="bar" class="bar"></div>
+<div id="mindex"></div>
+<div id="stage" class="stage"><div id="frame" class="frame">
+<div id="win" class="win dark"><div id="mesh" class="mesh" aria-hidden="true"></div>
+<nav id="pane" class="pane" data-part="pane"></nav>
+<main id="main" class="main" data-part="main"></main>
+<aside id="dock" class="dock" data-part="dock"></aside>
+<div id="mini" class="miniw" data-part="mini"></div>
+<section id="player" class="player" data-part="player"></section>
+<section id="setup" class="setup" data-part="setup"></section>
+<header id="title" class="title" data-part="title"></header>
+<div id="over" class="overbox" data-part="over"></div>
+<div id="fly" class="fly" data-part="fly"></div>
+<div id="snack" class="snackw" data-part="snack" aria-live="polite"></div>
+<div id="drop" data-part="drop"></div>
+<div id="ghost" class="ghost" aria-hidden="true" hidden></div>
+<div id="tip" class="tip" role="tooltip" hidden></div></div>
+<div id="shell" class="shell" data-part="shell" hidden></div>
+</div></div>
+<script src="codigo/textos.js"></script>
+<script src="codigo/iconos.js"></script>
+<script src="codigo/datos.js"></script>
+<script src="codigo/estado.js"></script>
+<script src="codigo/piezas.js"></script>
+<script src="codigo/marco.js"></script>
+<script src="codigo/menus.js"></script>
+<script src="codigo/inicio.js"></script>
+<script src="codigo/biblioteca.js"></script>
+<script src="codigo/playlists.js"></script>
+<script src="codigo/tidal.js"></script>
+<script src="codigo/buscar.js"></script>
+<script src="codigo/letras.js"></script>
+<script src="codigo/reproduciendo.js"></script>
+<script src="codigo/sonido.js"></script>
+<script src="codigo/ajustes.js"></script>
+<script src="codigo/descargas.js"></script>
+<script src="codigo/fuentes.js"></script>
+<script src="codigo/asistente.js"></script>
+<script src="codigo/windows.js"></script>
+<script src="codigo/acciones.js"></script>
+<script src="codigo/maqueta.js"></script>
+<script>boot();</script>
+</body>
+</html>

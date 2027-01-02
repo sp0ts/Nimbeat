@@ -1,5 +1,5 @@
 // Decodificador PCM con FFmpeg (D-12): FLAC, ALAC, WAV, AIFF, W64, CAF, APE, WavPack, TTA, MP3, AAC, Opus y Vorbis.
-// Lee el archivo con un AVIOContext propio sobre FileSource (pread), así funciona con descriptores de SAF.
+// Lee el archivo con un AVIOContext propio sobre FileSource: sirve igual para un archivo que para el streaming.
 // Entrega int32 entrelazado y justificado a la izquierda, igual que el resto del motor.
 #include <algorithm>
 #include <cmath>
@@ -32,7 +32,7 @@ std::string avError(int e) {
 
 class FfmpegDecoder final : public Decoder {
 public:
-    FfmpegDecoder(int fd, const std::atomic<bool>* hurry) : file_(fd, hurry) {}
+    FfmpegDecoder(std::shared_ptr<ByteSource> src, const std::atomic<bool>* hurry) : file_(std::move(src), hurry) {}
 
     ~FfmpegDecoder() override {
         av_frame_free(&frame_);
@@ -475,11 +475,11 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Decoder> openFfmpeg(int fd, std::string& error, const std::atomic<bool>* hurry) {
+std::unique_ptr<Decoder> openFfmpeg(std::shared_ptr<ByteSource> src, std::string& error, const std::atomic<bool>* hurry) {
     av_log_set_level(AV_LOG_ERROR);
     std::unique_ptr<FfmpegDecoder> opened;
     for (int i = 0; i < 3; ++i) {   // si algo no se pudo leer y ahora sí, se abre de nuevo, desde cero: así la canción sale entera
-        auto d = std::make_unique<FfmpegDecoder>(fd, hurry);
+        auto d = std::make_unique<FfmpegDecoder>(src, hurry);
         std::string e;
         const bool ok = d->open(e), again = d->worthReopening();
         if (ok) opened = std::move(d);
