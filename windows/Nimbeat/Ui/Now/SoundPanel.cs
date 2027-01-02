@@ -46,7 +46,7 @@ internal static class SoundPanel
             body.Children.Add(Rove.Attach(grid, Orientation.Vertical));
             body.Children.Add(Controls.Label(Tx.mode, S));
             body.Children.Add(Controls.Segment(S, Tx.mode, [("excl", Tx.exclusive), ("shared", Tx.shared)], hub.Player.Mode == OutputMode.Shared ? "shared" : "excl",
-                v => hub.Run(async () => { await hub.Player.SetOutputAsync(hub.Player.Files.Device, v == "shared" ? OutputMode.Shared : OutputMode.Exclusive); Draw(); })));
+                v => hub.Run(async () => { await hub.Player.SetOutputAsync(hub.Player.Files.Device, v == "shared" ? OutputMode.Shared : OutputMode.Exclusive); Draw(); }), stretch: true));
             body.Children.Add(Controls.Hint(hub.Player.Mode == OutputMode.Shared ? Tx.mode_shared_short : Tx.mode_excl_short, S));
         }
         Draw();

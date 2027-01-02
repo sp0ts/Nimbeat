@@ -13,7 +13,7 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | Los pinceles de la app, de Reproduciendo y de las barras | `Pieces/Ambient.cs` | `Scheme`, `Ambient`, `Use`, `UsePlayerInBars` | 18-51, 57-146, 74-99, 102-108 |
 | Los colores que salen de una portada, y el de reposo | `Pieces/Ambient.cs` | `CoverColors`, `Rest`, `Hsl` | 149-233, 153, 236-271 |
 | La letra | `Pieces/Ambient.cs` | `Font`, `Mono` | 138-143, 144 |
-| El fondo de manchas | `Pieces/Controls.cs` | `MeshBackground` | 472-510 |
+| El fondo de manchas | `Pieces/Controls.cs` | `MeshBackground` | 473-511 |
 | Íconos, la marca y un ícono que cambia | `Pieces/Icons.cs` | `Icons`, `Mark`, `Glyph` | 13-100, 83-97, 103-131 |
 | Entradas, apariciones y «reducir movimiento» | `Pieces/Motion.cs` | `Motion` | 9-58 |
 | El alto de las cosas con «Tamaño del texto» | `Pieces/Motion.cs` | `Metrics` | 61-67 |
@@ -25,11 +25,11 @@ Ruta base: `windows/Nimbeat/Ui/Pieces/`.
 | **El botón de toda la app**: estados, encendido y lector de pantalla | `Pieces/Btn.cs` | `Btn`, `Role`, `Fill`, `Look` | 20-138, 13, 82-87, 77 |
 | Lleno, secundario, de texto, de borrar, de ícono, redondo y con flecha | `Pieces/Controls.cs` | `Solid`, `Second`, `Bare`, `Danger`, `Icon`, `Round`, `Split` | 41, 43-44, 46, 48, 59-65, 112-117, 120-127 |
 | Enlace, lista de opciones y filtro que se enciende | `Pieces/Controls.cs` | `Link`, `Pick`, `Chip` | 76-82, 85-95, 98-109 |
-| Pocas opciones a la vista (`rowSeg`), pestañas y vistas | `Pieces/Controls.cs` | `Segment`, `Tabs`, `Views` | 138-154, 157-180, 183-198 |
-| Interruptor, casilla, deslizador y avance | `Pieces/Controls.cs` | `Switch`, `Box`, `Bar`, `Load` | 203-219, 222-232, 235-257, 260-266 |
-| Textos, títulos y notas | `Pieces/Controls.cs` | `Text`, `Title`, `Label`, `Hint`, `Head`, `Section` | 20-28, 31, 33, 35, 382-389, 392-400 |
-| Tarjeta, aviso de color, etiqueta, sellos y datos en fila | `Pieces/Controls.cs` | `Card`, `Banner`, `Tag`, `Seal`, `Mqa`, `LevelDot`, `Facts` | 271-272, 293-304, 307-312, 315-319, 322-323, 326-335, 403-419 |
-| Vacío, error y cargando | `Pieces/Controls.cs` | `Empty`, `Skeleton`, `SkeletonRows` | 340-358, 361-366, 368-379 |
+| Pocas opciones a la vista (`rowSeg`), pestañas y vistas | `Pieces/Controls.cs` | `Segment`, `Tabs`, `Views` | 138-155, 158-181, 184-199 |
+| Interruptor, casilla, deslizador y avance | `Pieces/Controls.cs` | `Switch`, `Box`, `Bar`, `Load` | 204-220, 223-233, 236-258, 261-267 |
+| Textos, títulos y notas | `Pieces/Controls.cs` | `Text`, `Title`, `Label`, `Hint`, `Head`, `Section` | 20-28, 31, 33, 35, 383-390, 393-401 |
+| Tarjeta, aviso de color, etiqueta, sellos y datos en fila | `Pieces/Controls.cs` | `Card`, `Banner`, `Tag`, `Seal`, `Mqa`, `LevelDot`, `Facts` | 272-273, 294-305, 308-313, 316-320, 323-324, 327-336, 404-420 |
+| Vacío, error y cargando | `Pieces/Controls.cs` | `Empty`, `Skeleton`, `SkeletonRows` | 341-359, 362-367, 369-380 |
 | Filas de ajustes y opciones | `Pieces/Rows.cs` | `Group`, `Row`, `Go`, `Switch`, `Segment`, `Pick`, `Option`, `Options` | 19-28, 32-41, 58-64, 67-76, 79-80, 83-94, 97-112, 115-124 |
 | Campos de texto y de búsqueda | `Pieces/Rows.cs` | `Input`, `Field`, `LabeledField`, `Search` | 146-155, 158-169, 172-184, 187-196 |
 | Flechas en una fila de botones: una sola parada de Tab | `Pieces/Rove.cs` | `Rove`, `Land`, `Keys` | 13-81, 47-54, 84-90 |

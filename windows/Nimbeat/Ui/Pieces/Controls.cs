@@ -135,9 +135,9 @@ internal static class Controls
     // ------------------------------------------------------------- pestañas y pocas opciones
 
     /// <summary>Pocas opciones a la vista (<c>.tabs</c>, para <c>rowSeg</c> y las pestañas de una página). Con <paramref name="tabs"/> son pestañas.</summary>
-    public static Border Segment(Scheme s, string label, IReadOnlyList<(string Value, string Text)> options, string value, Action<string> choose, bool tabs = false)
+    public static Border Segment(Scheme s, string label, IReadOnlyList<(string Value, string Text)> options, string value, Action<string> choose, bool tabs = false, bool stretch = false)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        Panel row = stretch ? new Grid { ColumnSpacing = 2 } : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         foreach (var (v, text) in options)
         {
             var t = Text(text, 13, 700, s.Muted);
@@ -146,11 +146,12 @@ internal static class Controls
                 Height = Metrics.H(28), Padding = new(12, 0, 12, 0), Tag = v, On = v == value,
             };
             b.Look = x => t.Foreground = x.On ? s.OnPrimary : x.Over ? s.Ink : s.Muted;
+            if (row is Grid g) { g.ColumnDefinitions.Add(Star()); b.HorizontalAlignment = HorizontalAlignment.Stretch; b.At(column: g.ColumnDefinitions.Count - 1); }
             row.Children.Add(b.Fill(Ambient.None, s.Chip, on: s.Ink));
         }
         AutomationProperties.SetName(row, label);
         Rove.Attach(row, Orientation.Horizontal, select: true);
-        return new Border { Child = row, Padding = new(2), CornerRadius = new(6), Background = s.Glass, BorderBrush = s.GlassLine, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        return new Border { Child = row, Padding = new(2), CornerRadius = new(6), Background = s.Glass, BorderBrush = s.GlassLine, BorderThickness = new(1), HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
     }
 
     /// <summary>Pestañas con una línea debajo de la elegida (<c>.stabs</c> y <c>.pills</c>): Cola, Letra, Ruta.</summary>
