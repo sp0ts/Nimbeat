@@ -16,5 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Nimbeat.Core\Nimbeat.Core.csproj" />
     <Using Include="Xunit" />
+    <!-- Dos segundos de cada formato, hechos con ffmpeg con las mismas etiquetas. También los escanea la app en GitHub. -->
+    <Content Include="Audio/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
