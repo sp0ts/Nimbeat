@@ -13,7 +13,14 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Qué | Ve a |
 |---|---|
 | El aspecto de una pantalla: colores, medidas, textos, comportamiento | [Maqueta](windows-maqueta.md), que manda, y después [Pantallas](windows-pantallas.md) |
-| Una pantalla, el menú, los botones comunes, los colores o los íconos de la app | [Pantallas](windows-pantallas.md) |
+| Una pantalla: Canciones, Álbumes, un álbum, una playlist, Diagnóstico | [Pantallas](windows-pantallas.md) |
+| La ventana, la barra de título, el buscador, el menú lateral, el reproductor de abajo, la barra de estado o el panel Sonando | [Marco](windows-marco.md#ventana-y-marco) |
+| Reproduciendo, la cola, la ruta que se ve o el panel de sonido | [Marco: Reproduciendo](windows-marco.md#reproduciendo) |
+| Volver y adelante, lo que recuerda cada pantalla | [Marco: navegación](windows-marco.md#navegación) |
+| Lo que hace un botón, un menú o una tecla | [Marco: acciones](windows-marco.md#acciones) |
+| Un botón, una fila de ajustes, un campo, los colores, los íconos o la letra | [Piezas](windows-piezas.md) |
+| La tabla de canciones, sus columnas, la selección, una cuadrícula o las portadas | [Piezas: listas](windows-piezas.md#listas) |
+| Un menú, un panel que flota, un diálogo o un aviso con Deshacer | [Piezas: lo que flota](windows-piezas.md#lo-que-flota) |
 | Un texto o una traducción; cómo se escribe un número, un tamaño o una fecha | [Base: textos](windows-base.md#textos) |
 | Un ajuste o su valor inicial | [Base: ajustes](windows-base.md#ajustes-y-credenciales) |
 | Cómo se guardan las contraseñas y los tokens | [Base: credenciales](windows-base.md#ajustes-y-credenciales) |
@@ -32,7 +39,10 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 | Un ajuste | [Cómo agregar un ajuste](windows-base.md#cómo-agregar-un-ajuste) |
 | Una tabla o una columna | [Cómo cambiar la base](windows-datos.md#cómo-cambiar-la-base) |
 | Una consulta | [Cómo agregar una consulta](windows-datos.md#cómo-agregar-una-consulta) |
-| Una pantalla | [Cómo agregar una pantalla](windows-pantallas.md#cómo-agregar-una-pantalla) |
+| Una página | [Cómo agregar una página](windows-pantallas.md#cómo-agregar-una-página) |
+| Una pieza | [Cómo agregar una pieza](windows-piezas.md#cómo-agregar-una-pieza) |
+| Una acción | [Cómo agregar una acción](windows-marco.md#cómo-agregar-una-acción) |
+| Un atajo | [Cómo agregar un atajo](windows-marco.md#cómo-agregar-un-atajo) |
 | Una función del motor | [Antes de tocar](windows-motor.md#antes-de-tocar) |
 | Anotar un error y mostrar su código | [Cómo anotar algo](windows-base.md#cómo-anotar-algo) |
 
@@ -40,20 +50,21 @@ Cómo se trabaja: [`COMO-SE-CONSTRUYE.md`](../windows/COMO-SE-CONSTRUYE.md). En 
 
 | Proyecto | Qué contiene | Depende de |
 |---|---|---|
-| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Library`, `Player`, `Sample`. Compila y se prueba en Linux | |
-| `windows/Nimbeat` | `Nimbeat.exe`: `Ui` (pantallas), `Engine` (puente con el motor), `Player` (reproductor provisional) y `Shell` (arranque y Windows) | `Nimbeat.Core`, `engine` |
+| `windows/Nimbeat.Core` | Todo lo que no es pantalla ni Windows: `Texts`, `Settings`, `Diagnostics`, `Data`, `Library`, `Navigation`, `Player`, `Sample`. Compila y se prueba en Linux | |
+| `windows/Nimbeat` | `Nimbeat.exe`: `Ui` (`Pages` pantallas, `Frame` marco, `Now` Reproduciendo, `Pieces` piezas comunes), `Engine` (puente con el motor), `Player` (reproductor provisional) y `Shell` (arranque y Windows) | `Nimbeat.Core`, `engine` |
 | `windows/Nimbeat.Core.Tests` | Pruebas del núcleo | `Nimbeat.Core` |
 | `engine/` | El motor en C++, compartido con Android; su puerta en C es `capi/` | |
 
-`Program.Main` crea un solo `Services` (carpetas, ajustes, credenciales, base y marca de sesión), que vive mientras vive la app y llega a las pantallas por `MainWindow`.
+`Program.Main` crea un solo `Services` (carpetas, ajustes, credenciales, base y marca de sesión), que vive mientras vive la app. `MainWindow` crea un solo `Hub` con el reproductor, el historial, las acciones, los avisos y los diálogos: cada pantalla lo recibe en su constructor.
 
 **Al tocar una canción** (hoy, con el reproductor provisional de archivos sueltos; el definitivo llega en el paso P3):
 
-1. La pantalla llama a `FilePlayer.PlayAsync`, que pone la orden en fila: se cumplen de a una y fuera del hilo de la interfaz.
-2. `AudioEngine.Open` le entrega el archivo al motor (`nb_open_path`) y `AudioEngine.Start` abre la salida WASAPI (`nb_start`).
-3. El motor decodifica, procesa y alimenta el DAC en su propio hilo.
-4. `FilePlayer.Poll` lee lo que informa el motor 5 veces por segundo (`nb_stats`) y avisa con `FilePlayer.Changed`.
-5. `SignalPath.Of` arma con eso la ruta de señal que se ve en pantalla.
+1. La fila llama a `Acts.PlaySongs` con toda la lista y su posición, igual que el menú o el teclado.
+2. `Playback.PlayAsync` busca el archivo de cada canción y le da la cola a `FilePlayer`, que pone la orden en fila: se cumplen de a una y fuera del hilo de la interfaz.
+3. `AudioEngine.Open` le entrega el archivo al motor (`nb_open_path`) y `AudioEngine.Start` abre la salida WASAPI (`nb_start`).
+4. El motor decodifica, procesa y alimenta el DAC en su propio hilo.
+5. `FilePlayer.Poll` lee lo que informa el motor 5 veces por segundo (`nb_stats`), y `Playback.Changed` avisa al reproductor de abajo, al panel Sonando y a la barra de estado.
+6. `SignalPath.Of` arma con eso la ruta de señal que se ve en pantalla.
 
 ## Cómo se mantiene
 

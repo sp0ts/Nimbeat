@@ -14,12 +14,12 @@ Ruta base: `windows/Nimbeat.Core/Data/`.
 | Las tablas y sus versiones | `Migrations.cs` | `Migrations`, `Migration` | 13-89, 4 |
 | Las filas de cada tabla | `Entities.cs` | `SourceEntity`, `InstanceEntity`, `TrackEntity`, `AlbumEntity`, `PlaylistEntity` | 44-50, 62-72, 90-98, 76-81, 166-172 |
 | Tipos de fuente, y «lo propio» (D-349) | `Entities.cs` | `SourceKind` | 6-21 |
-| Lo que devuelven las consultas de las pantallas | `Rows.cs` | `AlbumRow`, `SongRow`, `ArtistRow`, `SourceRow`, `PlaylistRow`, `HistoryPlay` | 11-16, 22-27, 30-33, 44-48, 51-55, 67-71 |
+| Lo que devuelven las consultas de las pantallas | `Data/Rows.cs` | `AlbumRow`, `SongRow`, `ArtistRow`, `SourceRow`, `PlaylistRow`, `HistoryPlay` | 12-17, 25-31, 34-37, 48-52, 55-59, 71-75 |
 | Hacer una consulta, y qué tablas toca | `SqlSession.cs` | `SqlSession.Query`, `SqlSession.Execute`, `TablesOf`, `Tables` | 73-80, 102-107, 197-207, 13-17 |
-| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 50-74, 77-125 |
-| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 128-199, 201-247, 249-308, 37 |
-| Me gusta, historial y descargas | `ReposMore.cs` | `LikeRepo`, `HistoryRepo`, `OfflineRepo` | 6-16, 19-36, 39-55 |
-| Playlists, Tidal, letras y análisis de MQA | `ReposMore.cs` | `PlaylistRepo`, `TidalRepo`, `LyricsRepo`, `AnalysisRepo` | 57-117, 120-150, 153-163, 166-189 |
+| Fuentes y copias | `Repos.cs` | `SourceRepo`, `InstanceRepo` | 53-77, 80-133 |
+| Canciones, álbumes y artistas; buscar; Mi música y Streaming | `Repos.cs` | `TrackRepo`, `AlbumRepo`, `ArtistRepo`, `InSource` | 136-207, 209-255, 257-316, 40 |
+| Me gusta, historial y descargas | `ReposMore.cs` | `LikeRepo`, `HistoryRepo`, `OfflineRepo` | 6-18, 21-42, 45-61 |
+| Playlists, Tidal, letras y análisis de MQA | `ReposMore.cs` | `PlaylistRepo`, `TidalRepo`, `LyricsRepo`, `AnalysisRepo` | 63-123, 126-156, 159-169, 172-195 |
 | Claves sin tildes ni mayúsculas, y separar artistas | `Library/Names.cs` | `Names.Key`, `Names.SplitArtists`, `Names.FtsQuery` | 16-35, 41-51, 65 |
 | Color de cada fuente (D-175) | `Library/SourceColors.cs` | `SourceColors` | 9-37 |
 

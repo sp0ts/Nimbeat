@@ -2,44 +2,49 @@
 
 [Volver al índice de Windows](windows.md)
 
-**Qué hace:** la ventana y lo que se ve en ella. El aspecto lo manda la [maqueta](windows-maqueta.md). Hoy están las pantallas de la prueba técnica y Diagnóstico; el marco definitivo llega en el paso P2.
+**Qué hace:** cada pantalla de la app. Lo que las rodea está en [Marco y acciones](windows-marco.md) y con qué se dibujan, en [Piezas](windows-piezas.md). El aspecto lo manda la [maqueta](windows-maqueta.md).
 
 Ruta base: `windows/Nimbeat/Ui/`. Se escribe en C#, sin XAML (D-285).
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| La ventana, los atajos, el menú, abrir y arrastrar archivos | `MainWindow.cs` | `MainWindow`, `Menu`, `PickAsync`, `SetUpWindow` | 25-284, 181-212, 214-226, 104-114 |
-| La lista de pantallas, para `--pantalla` y el recorrido | `MainWindow.cs` | `Screens { get; }` | 83 |
-| Volver a dibujar al cambiar el idioma o el tema | `MainWindow.cs` | `Build`, `UseTheme` | 87-102, 127-136 |
-| Lo que pasa al abrir: avisos, canciones pedidas, mediciones | `MainWindow.cs` | `StartAsync` | 247-262 |
-| Reproduciendo | `PlayingPage.cs` | `PlayingPage`, `BuildControls`, `Refresh` | 15-355, 100-146, 280-298 |
-| Panel izquierdo: portada, cola o ruta | `PlayingPage.cs` | `CoverView`, `QueueView`, `PathView`, `EmptyView` | 214-225, 239-251, 253-276, 227-237 |
-| Panel de sonido y prueba | `SoundPanel.cs` | `SoundPanel`, `LoadAsync`, `Apply` | 12-124, 68-83, 85-90 |
-| Lista de 10.000 y medición del desplazamiento | `ListPage.cs` | `LoadAsync`, `MeasureAsync` | 56, 88-114 |
-| Diagnóstico | `DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-151, 105-116, 83-92 |
+| **La lista de pantallas** y sus estados para las capturas | `Ui/Pages.cs` | `Pages`, `PageEntry`, `PageState` | 21-65, 15, 10 |
+| Lo que toda pantalla hace: cargar, recordar dónde estaba, volver igual, su cuenta en la barra de estado | `Ui/Page.cs` | `Page`, `LoadAsync`, `Keep`, `Save`, `Restore`, `Crumbs` | 16-128, 50, 64, 71-78, 80-87, 118-127 |
+| Mi música, lo común: título, filtros, orden, vista y cuerpo | `Pages/LibraryPage.cs` | `LibraryPage`, `ShowAsync`, `Put`, `DrawBar`, `OpenFilters`, `OpenSort`, `Nothing` | 16-213, 40, 87-94, 128-151, 171-195, 198-206, 109-120 |
+| La barra de lo elegido | `Pages/LibraryPage.cs` | `SelectionBar` | 216-245 |
+| Canciones | `Pages/SongsPage.cs` | `SongsPage`, `ShowManyAsync` | 12-66, 56-65 |
+| Álbumes, en cuadrícula o en lista | `Pages/AlbumsPage.cs` | `AlbumsPage` | 11-34 |
+| Álbumes en cualquier pantalla: la tarjeta, la lista y lo que se hace con ellos | `Pages/AlbumsPage.cs` | `Albums.Item`, `Albums.Make` | 39-50, 54-59 |
+| Un álbum, con sus discos | `Pages/AlbumPage.cs` | `AlbumPage` | 14-76 |
+| La cabecera con portada de un álbum o una playlist | `Pages/AlbumPage.cs` | `Hero.Make` | 81-91 |
+| Una playlist y Me gusta: mover, quitar y borrar con Deshacer | `Pages/PlaylistPage.cs` | `PlaylistPage`, `ReorderAsync`, `DeleteAsync` | 15-132, 100-112, 121-131 |
+| Diagnóstico | `Pages/DiagnosticsPage.cs` | `DiagnosticsPage`, `SaveAsync`, `ShowLog` | 15-125, 98-109, 76-85 |
+| Recorrido automático, sus tamaños y las capturas | `Ui/Tour.cs` | `Tour.RunAsync`, `ShowAsync`, `ComeBackAsync`, `CheckAsync`, `Capture` | 72-128, 43-53, 131-149, 152-163, 166-188 |
 
-## Piezas comunes
+## Cómo agregar una página
 
-| Qué | Archivo | Símbolo | Línea |
-|---|---|---|---|
-| Texto, botones, vidrio, barras, sombra y fondo de color | `Controls.cs` | `Text`, `Glass`, `Plain`, `Solid`, `Small`, `Link`, `Floating`, `Bar`, `Shadow`, `MeshBackground` | 17-21, 24-32, 35-36, 39-45, 48-55, 58-64, 107-124, 127-144, 147-167, 189-221 |
-| Aviso que flota abajo, con una acción | `Notice.cs` | `Notice.Show` | 24-40 |
-| Lista virtualizada | `SongRows.cs` | `SongRows`, `NewRow` | 14-105, 41-53 |
-| Colores de Ambient, los que salen de la portada y la letra | `Ambient.cs` | `Ambient.Use`, `CoverColors`, `Hsl`, `Font`, `Mono` | 46-61, 98-176, 179-214, 87-92, 93 |
-| Portadas | `Covers.cs` | `LoadAsync`, `Sample`, `GenerateAsync` | 16-35, 38-49, 53-88 |
-| Íconos | `Icons.cs` | `Icons` | 9-51 |
-| Recorrido automático y capturas | `Tour.cs` | `Tour.RunAsync`, `CheckAsync`, `Capture` | 21-61, 64-75, 78-100 |
+1. Su clase en `Ui/Pages/`, que hereda de `Page` (o de `LibraryPage`, si es una parte de Mi música), con los textos de `Tx`:
 
-## Cómo agregar una pantalla
+   ```csharp
+   internal sealed partial class HistoryPage(Hub hub, Place place) : Page(hub, place)
+   {
+       protected override async Task LoadAsync()   // se llama al abrirla; lo que falle se ve en la pantalla, con su código
+       {
+           var plays = await (await Hub.App.Library).ReadAsync(s => s.History.Page(100, 0));
+           Content = Scroll(new StackPanel { … });  // lo que se desplaza vuelve solo a su lugar
+           Say(Tx.plays_n(plays.Count));            // la cuenta de la barra de estado
+       }
+   }
+   ```
 
-1. Su clase en `Ui/`, con los textos de `Tx` y los pinceles de `Ambient.App` o `Ambient.Player`.
-2. Cómo se llega a ella, en `MainWindow`.
-3. **Una línea en `MainWindow.Screens`**, con el nombre que tiene en la maqueta y una función que termina cuando la pantalla ya muestra sus datos. Con eso entra al recorrido de GitHub: se abre en claro, oscuro e inglés, se captura y, si anota un error, la compilación falla.
+2. **Una línea en `Pages.All`**, con el nombre que tiene en la maqueta. Con eso aparece en el menú lateral, en los menús y en los enlaces que ya la nombraban, responde a su atajo y entra al recorrido de GitHub en claro, oscuro e inglés. Si necesita un id, dile cuál abrir en `Sample`.
+3. Sus estados que valga la pena mirar (algo elegido, un menú abierto, vacía), como `PageState` en la misma línea.
+4. Lo que tiene que quedar igual al volver: una tabla o una cuadrícula, con `Keep`; un dato propio, con `Remember` y `Recall`.
 
 ## Antes de tocar
 
-- Los colores son pinceles compartidos (`Ambient.Player` y `Ambient.App`) que cambian solos con el tema y la portada: no crees un pincel con un color fijo.
-- No se reemplazan los recursos de un botón que ya está en pantalla: WinUI cierra la app.
-- Nada espera en el hilo de la interfaz. Los datos llegan con `await app.Library` y `ReadAsync` o `Watch`.
-- Los textos se leen al dibujar: al cambiar el idioma se vuelve a llamar a `Build`.
-- **Cómo comprobarlo:** `windows/revisar.sh` dice si compila. WinUI no corre en Linux: las capturas salen de GitHub ([cómo bajarlas](windows-pruebas.md#github)).
+- Una pantalla se crea **cada vez** que se llega a ella, también al volver y al cambiar el idioma: su estado vive en `Place.Memory`, no en la clase.
+- Se suscribe a los cambios en `Loaded` y se desuscribe en `Unloaded`.
+- Nada espera en el hilo de la interfaz. Lo que se pide desde un botón va en `hub.Run(…)`, que anota y dice lo que falle.
+- Un enlace a una pantalla que puede no existir se pone solo si `Pages.Has("…")`.
+- **Cómo comprobarlo:** `windows/revisar.sh` dice si compila. WinUI no corre en Linux: las capturas salen de GitHub ([cómo bajarlas](windows-pruebas.md#github)) y se miran al lado de `docs/windows/maqueta/referencia/`.

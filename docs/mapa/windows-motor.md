@@ -6,13 +6,15 @@
 
 ## Reproductor
 
-El de hoy toca archivos sueltos, como en la prueba técnica. El definitivo llega en el paso P3.
+Las pantallas y las acciones hablan solo con `Playback`. Por dentro, hoy toca archivos de este PC con `FilePlayer`, como en la prueba técnica; el definitivo llega en el paso P3.
 
 | Qué | Archivo | Símbolo | Línea |
 |---|---|---|---|
-| Cola, reproducir, saltar y cambiar de salida | `Player/FilePlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 67-75, 99-117, 146-153, 236-286 |
+| **Lo que ven las pantallas:** qué suena, la cola y las órdenes | `Player/Playback.cs` | `Playback`, `PlayAsync`, `Jump`, `Mute`, `Origin` | 20-166, 58-82, 92-95, 122-129, 11-14 |
+| Hacer como si sonara, con `--muestra` | `Player/Playback.cs` | `StartSampleAsync`, `SampleStats` | 146-153, 159-165 |
+| Cola, reproducir, saltar y cambiar de salida | `Player/FilePlayer.cs` | `OpenAsync`, `PlayAsync`, `SetOutputAsync`, `Poll` | 71-79, 112-130, 159-166, 249-299 |
 | Mediciones para GitHub | `Player/Measures.cs` | `Measures.Text`, `Memory` | 39-54, 60-65 |
-| Ruta de señal | `Player/SignalPath.cs` | `SignalPath.Of` | 18-43 |
+| Ruta de señal | `Player/SignalPath.cs` | `SignalPath.Of` | 17-46 |
 | Lo que informa el motor | `Player/EngineStats.cs` | `EngineStats`, `SongFormat`, `OutputStats` | 21-38, 7-18, 40-47 |
 | Una canción que va llegando, y la red lenta simulada | `Player/SongSource.cs` | `SongSource`, `SlowSource` | 7-14, 21-90 |
 | Hablar con el motor | `Engine/AudioEngine.cs` | `AudioEngine`, `Wrap`, `WatchCrashes` | 23-129, 102-108, 81 |

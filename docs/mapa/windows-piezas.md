@@ -1,0 +1,85 @@
+# Windows: piezas
+
+[Volver al índice de Windows](windows.md)
+
+**Qué hace:** con qué se dibujan todas las pantallas: botones, filas, tablas, cuadrículas, menús, paneles, diálogos y avisos, con las medidas de la [maqueta](windows-maqueta.md) (`piezas.js`, `base.css` y `tablas.css`).
+
+Ruta base: `windows/Nimbeat/Ui/Pieces/`.
+
+## Color, letra, íconos y movimiento
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Los pinceles de la app, de Reproduciendo y de las barras | `Pieces/Ambient.cs` | `Scheme`, `Ambient`, `Use`, `UsePlayerInBars` | 18-51, 57-146, 74-99, 102-108 |
+| Los colores que salen de una portada, y el de reposo | `Pieces/Ambient.cs` | `CoverColors`, `Rest`, `Hsl` | 149-233, 153, 236-271 |
+| La letra | `Pieces/Ambient.cs` | `Font`, `Mono` | 138-143, 144 |
+| El fondo de manchas | `Pieces/Controls.cs` | `MeshBackground` | 472-510 |
+| Íconos, la marca y un ícono que cambia | `Pieces/Icons.cs` | `Icons`, `Mark`, `Glyph` | 13-100, 83-97, 103-131 |
+| Entradas, apariciones y «reducir movimiento» | `Pieces/Motion.cs` | `Motion` | 9-58 |
+| El alto de las cosas con «Tamaño del texto» | `Pieces/Motion.cs` | `Metrics` | 61-67 |
+
+## Botones, filas y campos
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| **El botón de toda la app**: estados, encendido y lector de pantalla | `Pieces/Btn.cs` | `Btn`, `Role`, `Fill`, `Look` | 20-138, 13, 82-87, 77 |
+| Lleno, secundario, de texto, de borrar, de ícono, redondo y con flecha | `Pieces/Controls.cs` | `Solid`, `Second`, `Bare`, `Danger`, `Icon`, `Round`, `Split` | 41, 43-44, 46, 48, 59-65, 112-117, 120-127 |
+| Enlace, lista de opciones y filtro que se enciende | `Pieces/Controls.cs` | `Link`, `Pick`, `Chip` | 76-82, 85-95, 98-109 |
+| Pocas opciones a la vista (`rowSeg`), pestañas y vistas | `Pieces/Controls.cs` | `Segment`, `Tabs`, `Views` | 138-154, 157-180, 183-198 |
+| Interruptor, casilla, deslizador y avance | `Pieces/Controls.cs` | `Switch`, `Box`, `Bar`, `Load` | 203-219, 222-232, 235-257, 260-266 |
+| Textos, títulos y notas | `Pieces/Controls.cs` | `Text`, `Title`, `Label`, `Hint`, `Head`, `Section` | 20-28, 31, 33, 35, 382-389, 392-400 |
+| Tarjeta, aviso de color, etiqueta, sellos y datos en fila | `Pieces/Controls.cs` | `Card`, `Banner`, `Tag`, `Seal`, `Mqa`, `LevelDot`, `Facts` | 271-272, 293-304, 307-312, 315-319, 322-323, 326-335, 403-419 |
+| Vacío, error y cargando | `Pieces/Controls.cs` | `Empty`, `Skeleton`, `SkeletonRows` | 340-358, 361-366, 368-379 |
+| Filas de ajustes y opciones | `Pieces/Rows.cs` | `Group`, `Row`, `Go`, `Switch`, `Segment`, `Pick`, `Option`, `Options` | 19-28, 32-41, 58-64, 67-76, 79-80, 83-94, 97-112, 115-124 |
+| Campos de texto y de búsqueda | `Pieces/Rows.cs` | `Input`, `Field`, `LabeledField`, `Search` | 146-155, 158-169, 172-184, 187-196 |
+| Flechas en una fila de botones: una sola parada de Tab | `Pieces/Rove.cs` | `Rove`, `Keys` | 13-68, 71-77 |
+| La nube de fuentes | `Pieces/Cloud.cs` | `Cloud.Draw` | 20-55 |
+
+## Listas
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| **Tabla de canciones**: lo que muestra, columnas, selección, teclado, menú y arrastre | `Pieces/SongTable.cs` | `SongTable`, `TableSpec`, `Show`, `Sticky`, `ChooseColumns`, `OnKey`, `OpenMenu`, `Moving` | 57-480, 30-49, 117-134, 226-234, 237-270, 322-346, 300-313, 428-442 |
+| Una fila | `Pieces/SongLine.cs` | `SongLine`, `Make`, `Show`, `Dots` | 16-329, 112-122, 134-165, 194-207 |
+| El encabezado: ordenar y ajustar anchos | `Pieces/TableHeader.cs` | `TableHeader`, `HeaderSpec`, `Edge` | 36-149, 14-30, 114-148 |
+| Álbumes, playlists o artistas, en cuadrícula o en lista | `Pieces/Tiles.cs` | `Tiles`, `TilesSpec`, `TileItem`, `Tile` | 57-265, 35-51, 19-33, 268-469 |
+| Listas en columnas cortas (`columns`) | `Pieces/ColumnList.cs` | `ColumnList.Make`, `ListColumn`, `ListRow` | 33-63, 8, 11-15 |
+| Dónde va cada fila y cada portada; celdas y lo que se corta | `Pieces/Layouts.cs` | `RowsLayout`, `TilesLayout`, `Cells`, `Trail`, `Wrap`, `Handle` | 12-52, 57-94, 97-129, 132-164, 167-191, 194-201 |
+| Portadas: cargarlas, guardarlas achicadas y mostrarlas | `Pieces/Covers.cs` | `Covers.GetAsync`, `SmallAsync`, `Keep`, `ColorsAsync`, `CoverView`, `Mosaic` | 57-63, 104-130, 90-101, 157-171, 175-243, 226-242 |
+| Qué columnas hay y cuáles caben | `Library/TableColumns.cs` | `TableColumns`, `Arrange`, `Spread` | 12-70, 35-45, 48-69 |
+| Lo elegido, que sigue a lo suyo si la lista cambia | `Library/ListSelection.cs` | `ListSelection`, `Click`, `Follow` | 7-79, 20-29, 46-58 |
+| Ordenar, filtrar, la letra que salta y «hace 9 días» | `Library/Listing.cs` | `Listing.Order`, `LibraryFilter`, `Sort`, `Initial`, `Ago` | 35-51, 8-16, 19-25, 65, 68-73 |
+| Sellos de calidad | `Library/Quality.cs` | `Quality`, `Quality.Of` | 13-37, 26-36 |
+
+## Lo que flota
+
+| Qué | Archivo | Símbolo | Línea |
+|---|---|---|---|
+| Menús, con submenús, teclas y opciones | `Pieces/Menus.cs` | `Menus`, `MenuEntry`, `ShowAt`, `Build` | 39-177, 14-33, 79-84, 86-99 |
+| Paneles junto a un botón, y el del botón «i» | `Pieces/Floating.cs` | `Floating.Show`, `Floating.Info` | 25-42, 45-51 |
+| Lo que no cabe termina en una fila entera, con la flecha de «hay más» | `Pieces/Floating.cs` | `Fitted`, `Fit` | 58-132, 105-117 |
+| Diálogos, de a uno | `Pieces/Dialogs.cs` | `Dialogs.ShowAsync`, `DialogSpec` | 40-101, 13-26 |
+| La lista de atajos | `Pieces/ShortcutsDialog.cs` | `ShortcutsDialog.Make` | 13-37 |
+| Avisos con Deshacer, y dónde se ponen | `Pieces/Snack.cs` | `Snack`, `Say`, `Show`, `Place` | 15-89, 31, 34-64, 74-88 |
+
+## Cómo se usa
+
+- Toda pieza recibe su `Scheme`: `Ambient.App` en las pantallas, `Ambient.Player` en Reproduciendo, `Ambient.Bars` en las barras.
+- Una tabla: `new SongTable(hub, new(TableKind.List, () => origen) { Remove = … })`, se pone dentro del `Scroll` de la página, se le dan las canciones con `Show` y se guarda con `Keep`. El encabezado (`Header()`) va fuera de lo que se desplaza o, tras una portada, con `Sticky`.
+- Una cuadrícula: `Tiles`, con un `TileItem` por cosa y un `TilesSpec` que dice qué hace. Para álbumes ya está `Albums.Make`.
+- Un diálogo: `if (await hub.Dialogs.ShowAsync(new(título, cuerpo) { Ok = …, Accept = … })) …`. Abrir otro reemplaza al que está.
+- Un menú: una lista de `MenuEntry?`; las que son null no salen y las separaciones sobrantes se quitan.
+
+## Cómo agregar una pieza
+
+Solo si sirve a dos pantallas. Una función en `Controls` o `Rows` si es un dibujo; una clase `sealed partial` si tiene estado. Medidas y colores, de la maqueta; los textos, de `Tx`; los altos que llevan texto, con `Metrics.H`. Con el teclado tiene que poder usarse, y para el lector de pantalla, decir su nombre y su estado.
+
+## Antes de tocar
+
+- **Ningún color fijo:** se usan los pinceles de `Scheme`, que cambian solos con el tema y la portada.
+- **No se reemplazan los recursos de un control que ya está en pantalla:** WinUI cierra la app. `Btn` no usa recursos: se le cambian los pinceles con `Fill` o en `Look`.
+- **Solo recibe el foco lo que tiene `IsTabStop`.** En las listas lo tiene una fila a la vez: antes de `Focus` se activa (`SetActive`, `Rove`).
+- `IsEnabledChanged` no avisa si el control todavía no está en pantalla: `Btn` se vuelve a pintar al cargarse.
+- Un `Setter` no acepta null, y una clase propia que hereda de un control de WinUI tiene que ser `partial` y no genérica.
+- Las filas se reutilizan: `Show` tiene que dejar todo lo que depende de la canción, también lo que no lleva.
+- **Cómo comprobarlo:** `NavigationTests.cs` para selección, columnas y calidad. La fluidez, con `--desplazar` (10.000 filas).

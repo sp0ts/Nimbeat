@@ -21,6 +21,7 @@
 | Lo que se tapa en el registro | `RedactorTests.cs` | `NothingPersonalIsLeft`, `TheCutNeverLeavesHalfASecret` | 51-56, 114-122 |
 | Registro, cierres inesperados e informe sin secretos | `DiagnosticsTests.cs` | `ItNeverGrowsPastItsLimit`, `AnUnexpectedOneSaysWhy`, `TheReportHasNoSecrets` | 45-55, 70-86, 102-129 |
 | Ajustes y credenciales | `SettingsTests.cs` | `TheyAreKept`, `CredentialsAreKeptEncrypted` | 12-38, 74-87 |
+| Historial, selección, columnas que caben y calidad | `NavigationTests.cs` | `BackReturnsToTheExactPlace`, `SelectionFollowsItsSongs`, `ColumnsThatDontFitLeaveInOrder` | 13-26, 64-77, 80-91 |
 | Textos en los dos idiomas, números y claves de nombres | `TextTests.cs` | `BothLanguagesHaveTheSameTextsAndData`, `KeysAreTheOnesOfAndroid` | 30-42, 88 |
 | Biblioteca de muestra | `SampleTests.cs` | `SampleTests` | 7-30 |
 

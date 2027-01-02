@@ -48,6 +48,7 @@ Las pantallas nuevas se agregan al recorrido automático. WinUI no corre en Linu
 ## Cómo se entrega un paso
 
 - Commits chicos con el prefijo del paso (`P3: …`), siempre compilando, con `git push` seguido: si la sesión se corta, lo que no se subió se pierde.
+- **GitHub solo cuando haga falta ver la app.** Un commit que se sube para no perder trabajo lleva `[skip ci]` en el mensaje; sin eso va el que necesita capturas o mediciones y, siempre, el que cierra el paso. El mapa va al día en cada uno.
 - Rama `huemulmeister/magical-noether-64f566`. Sin ramas ni PR nuevos, sin reescribir la historia y sin fusionar. No se comenta en GitHub.
 - Una duda menor se decide según la maqueta o Android y se registra en `DECISIONS.md` como **revisable**, con el siguiente número libre.
 - Lo que solo puede probar el usuario (cuentas, servidores, su DAC) va a `PRUEBAS-FINAL.md`. Lo distinto de la maqueta o sin hacer, a «Diferencias y pendientes» de `ESTADO.md`, **sin adornos**.
