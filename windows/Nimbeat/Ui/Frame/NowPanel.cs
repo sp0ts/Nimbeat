@@ -33,7 +33,7 @@ internal sealed partial class NowPanel : UserControl
         var head = new Grid
         {
             Height = 40, Padding = new(14, 0, 8, 0), ColumnSpacing = 2, ColumnDefinitions = { Controls.Star(), Controls.Auto(), Controls.Auto() },
-            Children = { name, Controls.Icon(S, Icons.Expand, Tx.ui_full, hub.Do.Full.Do, 28, 15).At(column: 1), Controls.Icon(S, Icons.Close, Tx.ui_panel_hide, hub.Window.Frame.TogglePanel, 28, 15).At(column: 2) },
+            Children = { name, Controls.Icon(S, Icons.Expand, Tx.ui_full, hub.Do.Full.Do, 28, 15).At(column: 1), Controls.Icon(S, Icons.Close, Tx.ui_panel_hide, () => hub.Window.Frame.TogglePanel(), 28, 15).At(column: 2) },
         };
         quality.Margin = new(0, 4, 0, 0);
         smallButton = new Btn(small, Tx.ui_full, hub.Do.Full.Do) { Width = 88, Height = 88 };
