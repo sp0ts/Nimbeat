@@ -19,7 +19,7 @@ public sealed class PlayerStore
     private readonly CopyChooser copies;
     private readonly AppSettings settings;
     private readonly TimeProvider clock;
-    private bool queueToo, waiting, restored;
+    private bool queueToo, waiting, restored, closed;
 
     public PlayerStore(MusicPlayer player, Func<Task<LibraryDatabase>> database, CopyChooser copies, AppSettings settings, TimeProvider clock)
     {
@@ -52,14 +52,17 @@ public sealed class PlayerStore
     private async void Later(bool queueChanged)
     {
         queueToo |= queueChanged;
-        if (waiting) return;
+        if (waiting || closed) return;
         waiting = true;
-        try { await Task.Delay(Soon, clock); await SaveAsync(); }
+        try { await Task.Delay(Soon, clock); if (!closed) await SaveAsync(); }
         catch (Exception e) { Log.Error(Area.Data, "No se pudo guardar la cola", e); }
         finally { waiting = false; }
     }
 
-    /// <summary>Guarda la cola y el punto de ahora. También al cerrar la app.</summary>
+    /// <summary>Al cerrar la app: guarda lo último, y nada más después.</summary>
+    public Task CloseAsync() { closed = true; return SaveAsync(); }
+
+    /// <summary>Guarda la cola y el punto de ahora.</summary>
     public async Task SaveAsync()
     {
         if (!restored && player.Queue.Count == 0) return;   // todavía no se retomó la de la vez anterior: no se borra

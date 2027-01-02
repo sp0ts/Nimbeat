@@ -161,7 +161,7 @@ internal sealed class Playback
         try
         {
             if (hub.App.Safe) return;
-            await store.SaveAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            await store.CloseAsync().WaitAsync(TimeSpan.FromSeconds(2));
             await Music.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
         catch (Exception e) { Log.Error(Area.Engine, "El reproductor no terminó de cerrarse", e); }

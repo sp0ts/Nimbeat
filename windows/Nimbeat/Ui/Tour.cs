@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Nimbeat.Data;
 using Nimbeat.Diagnostics;
+using Nimbeat.Player;
 using Nimbeat.Sample;
 using Nimbeat.Shell;
 using Nimbeat.Texts;
@@ -19,12 +20,26 @@ namespace Nimbeat.Ui;
 internal static partial class Tour
 {
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(600), Most = TimeSpan.FromSeconds(30);
-    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
+    private static readonly string[] Sizes = ["albumes", "canciones", "album", "album-abajo", "reproduciendo", "cola-agregadas", "buscador", "atajos", "menu-todo", "panel-encima"], Narrow = ["menu-todo", "panel-encima"];
 
     /// <summary>Lo que no es una pantalla: las vistas de Reproduciendo, los menús, los paneles y los avisos.</summary>
     private static readonly PageState[] Rest =
     [
         new("reproduciendo", (h, _) => Over(h, NowViews.Summary), h => h.Places.ShowOver(null)), new("cola", (h, _) => Over(h, NowViews.Queue), h => h.Places.ShowOver(null)), new("ruta", (h, _) => Over(h, NowViews.Path), h => h.Places.ShowOver(null)),
+        new("cola-agregadas", async (h, _) =>
+        {
+            await h.Player.AddAsync([.. (await h.Library.Songs(SourceKind.OwnSources)).Take(2)], next: true);
+            h.Settings.Repeat.Value = Settings.RepeatMode.One;
+            await Over(h, NowViews.Queue);
+        }, h => { h.Settings.Repeat.Value = Settings.RepeatMode.Off; h.Player.Music.Remove([.. h.Player.Music.Upcoming.Where(s => s.Added)]); h.Places.ShowOver(null); }),
+        // Un DSD por DoP con la barra a la mitad: el volumen no se puede bajar y tiene que preguntar antes de sonar (D-340).
+        new("volumen-maximo", async (h, _) =>
+        {
+            h.Player.Volume = 0.5;
+            await h.Player.PlayAsync([.. (await h.Library.Songs(SourceKind.OwnSources)).Where(s => s.Dsd).Take(3)], 0, Origin.Library);
+            for (var i = 0; i < 40 && !h.Dialogs.Open; i++) await Task.Delay(50);
+            if (!h.Dialogs.Open || h.Player.Playing) throw new InvalidOperationException($"Tenía que preguntar antes de sonar al máximo: {h.Player.Music.VolumeControl}, {h.Player.Path?.Title}");
+        }, h => { h.Player.Volume = 1; h.Run(h.Player.StartSampleAsync); }),
         new("nada-sonando", (h, _) => { h.Player.ClearSample(); return Over(h, NowViews.Nothing); }, h => { h.Places.ShowOver(null); h.Run(h.Player.StartSampleAsync); }),
         new("panel-ruta", (h, _) => { h.Settings.NowTab.Value = "ruta"; return Task.CompletedTask; }, h => h.Settings.NowTab.Value = "cola"),
         new("panel-cerrado", (h, _) => { h.Settings.NowPanel.Value = "closed"; return Task.CompletedTask; }, h => h.Settings.NowPanel.Value = ""),

@@ -28,7 +28,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | A continuación, agregar, quitar, mover, vaciar, saltar a una | `Player/MusicPlayer.Queue.cs` | `PlayNext`, `Enqueue`, `Remove`, `Move`, `ClearUpcoming`, `Jump`, `Restore` | 103, 105, 121-126, 148-162, 138-143, 184-195, 173-181 |
 | Aleatorio y repetir | `Player/MusicPlayer.Queue.cs` | `ToggleShuffle`, `CycleRepeat`, `NextOf` | 198-220, 222, 52 |
 | Calidad de la cola y usar otra copia (D-147) | `Player/MusicPlayer.Queue.cs` | `SetQueuePolicy`, `UseCopy` | 397-412, 415-420 |
-| Guardar la cola y retomarla al abrir (D-127) | `Player/PlayerStore.cs` | `SaveAsync`, `RestoreAsync` | 63-69, 72-97 |
+| Guardar la cola y retomarla al abrir (D-127) | `Player/PlayerStore.cs` | `SaveAsync`, `RestoreAsync` | 66-72, 75-100 |
 | Historial: cuándo cuenta una canción | `Player/MusicPlayer.cs` | `CountListening` | 671-680 |
 | → guardarlo | `Player/PlayerStore.cs` | `HeardAsync` | 43-47 |
 | Archivos sueltos: los que se abren o se sueltan | `Player/LooseFiles.cs` | `LooseFiles` | 7-35 |
@@ -72,7 +72,7 @@ Ruta base: `windows/Nimbeat.Core/Player/`. No usa WinUI ni la DLL: recibe interf
 | → el de cada salida, y guardarlo | `Player/MusicPlayer.Sound.cs` | `EqOf`, `SetEq`, `SavePreset`, `LoadEffects` | 210, 211, 216-221, 224-230 |
 | Buscar audífonos en AutoEQ | `Player/AutoEq.cs` | `AutoEq` | 11-75 |
 | ReplayGain | `Player/MusicPlayer.Sound.cs` | `PushReplayGain`, `ReplayGainNumber` | 253-258, 249 |
-| La ruta de señal, en seis pasos | `Player/SignalPath.cs` | `SignalPath.Of`, `SignalFacts` | 24-70, 14-15 |
+| La ruta de señal, en seis pasos | `Player/SignalPath.cs` | `SignalPath.Of`, `SignalFacts` | 24-71, 14-15 |
 | Mediciones para GitHub | `Player/Measures.cs` | `Measures` | 8-90 |
 
 ## Cómo agregar una fuente que suena

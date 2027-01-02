@@ -36,7 +36,8 @@ public sealed record SignalPath(PathLevel Level, string Title, string Summary, s
         if (touches.HasFlag(Touch.Crossfeed)) effects.Add(Tx.proc_xf);
         if (touches.HasFlag(Touch.Balance)) effects.Add(Tx.proc_bal);
         if (touches.HasFlag(Touch.ReplayGain)) effects.Add($"{Tx.proc_rg} {Fmt.Db(g.GainDb)}");
-        var rounded = touches.HasFlag(Touch.Bits);
+        // Lo que Nimbeat ya calculó se redondea de todos modos, a 24 bits: ahí solo cuenta quedar por debajo (D-292).
+        var rounded = touches.HasFlag(Touch.Bits) && (g.SentBits < 24 || touches == Touch.Bits);
         List<string> done = [.. resampled ? [Tx.proc_rate(from, to)] : Array.Empty<string>(), .. effects, .. rounded ? [Tx.proc_bits(g.SentBits)] : Array.Empty<string>()];
         var notDone = g.Dop && (x.Effects.Active || x.ReplayGainOn);
 

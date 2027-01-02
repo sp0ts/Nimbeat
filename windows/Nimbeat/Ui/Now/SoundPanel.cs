@@ -27,7 +27,7 @@ internal static class SoundPanel
             body.Children.Clear();
             var (path, here) = (hub.Player.Path, music.Here);
             if (path != null) body.Children.Add(PathPieces.Banner(S, path, path.Brief, Controls.Link(S, Tx.path, () => { panel?.Hide(); hub.Places.ShowOver(NowViews.Path); }, Icons.Chevron)));
-            else body.Children.Add(Controls.Hint(hub.Player.Error ?? (here == null ? Tx.out_none : Tx.sound_nothing), S, 0));
+            else body.Children.Add(Controls.Hint(hub.Player.Error ?? (hub.App.Safe ? Tx.safe_body : here == null ? Tx.out_none : Tx.sound_nothing), S, 0));
             body.Children.Add(Controls.Label(Tx.output, S));
             var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8, ColumnDefinitions = { new(), new() } };
             string How(OutputDevice d) => $"{d.KindName} · {(Excl(d) ? Tx.exclusive : Tx.shared)}";

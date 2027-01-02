@@ -48,7 +48,7 @@ internal static class Reports
     {
         var lines = new List<string> { $"{SystemInfo.App} · {SystemInfo.Windows}" };
         var (s, o) = (player.Stats, player.Stats?.Output);
-        lines.Add($"{Tx.output}: {(player.Here is { } d ? $"{player.NameOf(d)} · {d.KindName}" : Tx.out_none)}");
+        lines.Add($"{Tx.output}: {(player.Here is { } d ? $"{player.NameOf(d)} · {d.KindName}" : "–")}");
         if (o != null) lines.Add($"{Tx.mode}: WASAPI {o.Kind} · {o.Rate} Hz · {o.Format} · {o.BufferMs:0.#} ms{(o.MeasuredRate > 0 ? $" · {o.MeasuredRate:0} Hz" : "")}");
         if (player.Current != null && player.Format is { } f) lines.Add($"{Tx.file}: {f.Label}");
         if (player.Path is { } path)

@@ -11,7 +11,7 @@ App final en modo directo (D-351), un subagente nuevo por paso y de a uno. **Par
 | P0 | Maqueta: Biblioteca en Mi música y Streaming (D-352) | W1 | Cerrado | `62b454c`. Página `#streaming` con sus estados, buscador por partes y detalles en D-353. Prueba de la maqueta completa, sin problemas |
 | P1 | Base: núcleo, app, base de datos, ajustes, credenciales, idiomas, diagnóstico, mapa y GitHub | W2 | Cerrado | `d330d28`. Nimbeat.exe con su núcleo, base, ajustes, credenciales, dos idiomas, diagnóstico completo, biblioteca de muestra, recorrido automático e instalador. Las pantallas siguen siendo las de la prueba técnica, más Diagnóstico. Decisiones D-354 y D-355. Qué usar: [mapa de Windows](../mapa/windows.md) |
 | P2 | Marco, navegación y piezas comunes | W8 | Cerrado | `386242f` a `8a90916` y el de cierre. Marco, navegación, piezas, acciones, atajos y las pantallas Canciones, Álbumes, Álbum, Playlist, Me gusta, Diagnóstico y Reproduciendo; el recorrido de GitHub pasa sin errores en tres tamaños, dos temas y dos idiomas. Decisión D-356 |
-| P3 | Motor al día y reproductor | W3 | En curso | Leyendo el código de Android; nada entregado todavía |
+| P3 | Motor al día y reproductor | W3 | En curso | `84aa26d` en adelante. Motor, reproductor, cola, salidas, ecualizador, ruta e interfaz conectada, con sus pruebas. Falta cerrar: capturas de GitHub y repaso |
 | P4 | Reproduciendo, cola, ruta, salidas, ecualizador y perfiles | W9 | Por empezar | |
 | P5 | Biblioteca del PC por dentro: etiquetas, escaneo, copias | W4 | Por empezar | |
 | P6 | Inicio, Biblioteca, álbum, artista, carpetas, Buscar, historial, menús y selección | W8 | Por empezar | |
@@ -30,16 +30,18 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 
 | Control o función | Falta | Lo resuelve |
 |---|---|---|
-| **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `PlayNext`, `Enqueue`, `Shuffle`, `Repeat`, `OutputChoices` y `DropZones.Queue` | P3 y P4 |
-| | `AddSource`, `UpdateAll` y `DropZones.Source` | P5 y P8 |
+| **Acciones sin definir en `Acts`** (no se ven hasta asignarlas; ya tienen su lugar en menús, barras, atajos y lista de atajos) | `AddSource`, `UpdateAll` y `DropZones.Source` | P5 y P8 |
 | | `ChooseCopy`, `Info` y `AlbumInfo` | P6 |
 | | `Import` · `Download` y `RemoveDownload` · `Setup` | P10 · P11 · P12 |
 | **Pantallas que el marco ya nombra y no existen** (`Pages.Has`): inicio, historial, artistas, artista, carpetas, buscar · streaming, catalogo · playlists · descargas · fuentes, fuente · tu, ajustes-…, ecualizador, salidas | Registrarlas con su nombre de la maqueta: su entrada del menú, su atajo y sus enlaces aparecen solos | Cada paso |
-| `Playback` lleva todo a `FilePlayer`: solo suena lo que tiene un archivo en este PC, y con `--muestra` hace como si sonara | El reproductor definitivo va dentro de `Playback`, sin cambiar lo que ven las pantallas. `FilePlayer` y su red lenta simulada (`SetSlowAsync`) se van | P3 |
-| El archivo de una canción de este PC se arma con la raíz de su fuente y su `path` (`InstanceRepo.LocalCopies`) | Que el escaneo guarde `path` relativo a `root`, con «/» | P5 |
-| La cola no se ordena, no se vacía ni separa «Agregadas por ti»; no está «Calidad: según ajustes» | `QueueList`, con el arrastre de `SongTable` como modelo | P3 y P4 |
-| El panel de sonido no tiene ecualizador, crossfeed, «Hacerlo bit-perfect» ni «Todos los ajustes»; el DSD se decide solo | `SoundPanel` y la página de cada salida | P4 |
-| La ruta siempre dice «Archivo de este PC», también con `--muestra` | La fuente y la copia que suena | P3 |
+| El archivo de una canción de este PC se arma con la raíz de su fuente y su `path` (`SongCopy.LocalPath`) | Que el escaneo guarde `path` relativo a `root`, con «/» | P5 |
+| La cola no tiene el botón «Calidad: según ajustes» ni su diálogo, ni el menú «Opciones de la cola» | `QueueList`. La lógica está: `MusicPlayer.QueuePolicy` y `SetQueuePolicy` | P4 |
+| «Elegir la copia» en la cola y en los menús | `CopyChooser.AllAsync` da las copias en orden y `MusicPlayer.UseCopy` usa una. Una playlist pasa su regla y sus copias fijadas en `Playback.PlayAsync` | P6 y P10 |
+| Las fuentes de la nube, los servidores y Tidal no suenan: dicen que todavía no se puede | Poner su `ICopyOpener` en `hub.Player.Loader.Openers` ([cómo](../mapa/windows-reproductor.md#cómo-agregar-una-fuente-que-suena)). «Preferir Tidal»: `TidalFirst`, en `Playback` | P7, P8 y P9 |
+| Una llamada no pausa: nadie avisa al reproductor | `MusicPlayer.CallStarted` y `CallEnded` ya hacen lo que dice el ajuste; falta escuchar a Windows (`IAudioVolumeDuckNotification`) | P13 |
+| Al silenciar o bloquear Windows, o con las teclas multimedia, no pasa nada todavía | `MusicPlayer.Pause`, `Resume`, `Next`… | P13 |
+| El panel de sonido no tiene ecualizador, crossfeed, «Hacerlo bit-perfect» ni «Todos los ajustes»; el modo de volumen, el DSD y el permiso de reducir bits no se pueden cambiar en pantalla | `SoundPanel` y la página de cada salida, con `EditProfile`, `SetEq`, `SavePreset`, `Accepted` y `AutoEq` | P4 |
+| La frase de «Automático» en el modo de volumen (`volmode_auto`) dice «Digital con dither», y con un DAC de volumen propio lo lleva el DAC (D-357) | Ajustar esa frase en la página de la salida, según `VolumeControl` | P4 |
 | «Nada sonando» no muestra lo escuchado hace poco; sí las formas de empezar | El historial, a la derecha | P6 |
 | Un álbum no muestra de dónde suena, sus copias, «Más de…», Descargar ni la flecha de Reproducir (`Controls.Split` ya está) | `AlbumPage` | P6 |
 | El buscador no tiene los botones de dónde buscar ni separa Mi música de Streaming | `Finder.DrawAsync` | P6 |
@@ -47,9 +49,8 @@ Lo que un paso dejó sin mostrar porque su función llega después. Quien lo res
 | El panel Sonando y Reproduciendo no tienen la pestaña Letra | Una línea en `NowPanel.Tabs` y otra en `NowViews.Tabs` | P10 |
 | Diagnóstico se abre desde Ayuda; su ruta de navegación aparece cuando exista `ajustes-avanzado` | Ponerlo en Ajustes › Avanzado | P12 |
 | Los ajustes de la ventana y de las listas, Tema, Idioma, color de la portada y de reposo ya funcionan; los demás solo se guardan | Cada paso conecta los suyos: se leen de `AppSettings`, no se crean otros | Todos |
-| `Equalizers`, `EqualizerPresets` y `LastSession` guardan un JSON libre | Definir su forma | P3 |
 | `--seguro` apaga el motor y la salida; todavía no hay fuentes que apagar | Mirar `Services.Safe` antes de conectar o leer una fuente | P5, P7, P8 y P9 |
-| `Sessions.Doing` («Hacía: …» en el informe de un cierre) solo dice «abierta» | Llamarlo al sonar, al escanear y al descargar | P3, P5 y P11 |
+| `Sessions.Doing` («Hacía: …» en el informe de un cierre) dice si sonaba | Llamarlo también al escanear y al descargar | P5 y P11 |
 | Las claves de Tidal llegan a `BuildInfo.Tidal…`, y nadie las usa | Pasarlas al núcleo; vacías, Tidal desactivado | P9 |
 | Las filas `offline` de la muestra apuntan a archivos que no existen | Que la limpieza de descargas no las borre con `--muestra`, o que se creen | P11 |
 | Al cerrar sesión o apagar Windows con la app abierta puede no alcanzar a borrarse la marca de sesión | Apagar ya se distingue por la hora de encendido. Falta atender `WM_ENDSESSION` para cerrar sesión y el apagado con inicio rápido | P13 |
@@ -64,6 +65,11 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 | Desenfoque de menús, paneles y encabezado pegado; puntero al ajustar columnas; arrastrar con el mouse; lector de pantalla; escala de 125 % o más y «Tamaño del texto» | Programados, pero GitHub no permite verlos: no tiene tarjeta gráfica ni mouse. Se comprueban en el PC del usuario | P2 |
 | La sombra de una portada y el texto quedan hasta 2 px más abajo que en la maqueta | WinUI calcula distinto la línea de texto | P2 |
 | Las portadas de la muestra son dibujos más simples que los de la maqueta | Son imágenes creadas al llenar la muestra | P1 |
+| Con un volumen que no se puede bajar (DSD por DoP, o «Solo el DAC» sin volumen propio) y la barra bajo el 100 %, un diálogo pregunta antes de sonar | La maqueta solo lo muestra fijo; lo pide D-340 | P3 |
+| La ruta dice «En el DAC, al 40 %», «En silencio» o «A 16 bits» cuando pasa | La maqueta no tiene esos casos | P3 |
+| El menú Reproducción › Salida lista las salidas, sin sus ajustes | La página de salidas es del paso siguiente | P3 |
+| Sin probar en un equipo real: DoP, volumen del DAC por hardware, seguir a Windows al cambiar de salida, desconectar el DAC con la app sonando, y que un DAC colgado no trabe nada | GitHub solo tiene un dispositivo virtual sin volumen propio. Las reglas sí están probadas, con un motor de mentira | P3 |
+| Las salidas HDMI y ópticas tienen su propio tipo | La maqueta no las nombra: irían con los altavoces | P3 |
 | Búfer sale como «–» cuando no suena nada | La maqueta muestra siempre 98 %: aquí es el dato real del motor | P1 |
 | Sin comprobar en un PC real: el aviso tras una caída nativa de un driver, y lo que se lee del informe de errores de Windows | En Wine y en las pruebas sí; en GitHub solo se prueba el cierre a la fuerza | P1 |
 
@@ -114,3 +120,9 @@ Lo que quedó distinto de la maqueta, sin hacer o sin probar.
 - **WinUI le da el foco a lo primero que encuentra cuando desaparece lo que lo tenía:** nada debe abrirse solo por recibirlo.
 - **Un menú abierto en una posición (`ShowAt` con un punto) queda en una ventana aparte:** no sale en las capturas y su acrílico no tiene qué desenfocar. `Menus.ShowAt` lo abre junto a un elemento de 1 px puesto en ese punto.
 - **Los menús y paneles van con `ShouldConstrainToRootBounds`:** así el acrílico deja ver la app y salen en las capturas.
+- **Un `Initialize` que falla puede ser solo por ese envase:** la salida prueba los más anchos, nunca uno con menos bits. Lo que acepta un DAC se pregunta una vez y se recuerda hasta que Windows avise de un cambio.
+- **El volumen de un DAC en exclusivo es el mismo de Windows:** si Nimbeat lo deja en su valor, las demás apps quedan en silencio o a todo volumen. Por eso vuelve a como estaba.
+- **Scream no tiene volumen de hardware ni llega a 176,4 kHz:** ese volumen y el DoP solo se comprueban con un DAC de verdad.
+- **Una aserción dentro de algo que corre el reproductor no hace fallar la prueba:** él atrapa la excepción y la anota. Se guarda en una variable y se revisa después (`RandomOrdersNeverBreakTheRules`).
+- **Los avisos que se muestran llevan el nombre de la canción; el registro no.** `Fail` recibe aparte lo que se anota.
+- **`Window.Close` no avisa antes de cerrar:** todo lo que cierra la app pasa por `MainWindow.Leave`, que suelta el DAC y guarda la cola.
