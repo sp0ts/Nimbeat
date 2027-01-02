@@ -7,8 +7,8 @@ using Windows.Foundation;
 namespace Nimbeat.Ui;
 
 /// <summary>
-/// Lo que se puede hacer al soltar archivos del Explorador en la ventana (<c>dropView</c>): un recuadro por opción. Agregar a la cola llega en el paso P3 y agregar la carpeta como fuente, en el
-/// P5: aparecen al definir <see cref="Queue"/> y <see cref="Source"/>.
+/// Lo que se puede hacer al soltar archivos del Explorador en la ventana (<c>dropView</c>): un recuadro por opción. Agregar la carpeta como fuente llega en el paso P5: aparece al definir
+/// <see cref="Source"/>.
 /// </summary>
 internal sealed class DropZones(Hub hub)
 {
@@ -17,7 +17,6 @@ internal sealed class DropZones(Hub hub)
     private readonly List<(Grid Box, Microsoft.UI.Xaml.Shapes.Rectangle Line, Action<IReadOnlyList<string>> Act)> zones = [];
     private int over = -1;
 
-    public Action<IReadOnlyList<string>>? Queue { get; set; }
     public Action<IReadOnlyList<string>>? Source { get; set; }
 
     /// <summary>La capa, para ponerla encima de todo. Se vuelve a dibujar con cada idioma.</summary>
@@ -39,7 +38,7 @@ internal sealed class DropZones(Hub hub)
             zones.Add((box, line, act));
         }
         Zone(Icons.Play, Tx.drop_play, Tx.drop_play_note, paths => hub.Run(() => hub.Player.OpenAsync(paths)));
-        Zone(Icons.Queue, Tx.drop_queue, Tx.drop_queue_note, Queue);
+        Zone(Icons.Queue, Tx.drop_queue, Tx.drop_queue_note, paths => hub.Run(() => hub.Player.OpenAsync(paths, add: true)));
         Zone(Icons.Folder, Tx.drop_folder, Tx.drop_folder_note, Source);
         veil.Children.Add(row);
         return veil;

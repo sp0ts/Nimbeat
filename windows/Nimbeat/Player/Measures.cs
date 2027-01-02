@@ -1,21 +1,43 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using Nimbeat.Engine;
 
 namespace Nimbeat.Player;
 
 /// <summary>Lo que se mide (metas en docs/windows/PLAN-COMPLETO.md, sección 5): arranque, memoria, desplazamiento y cortes. Lo lee GitHub con <c>--informe</c>.</summary>
 internal sealed partial class Measures
 {
+    private readonly MusicPlayer player;
+    private (Song Song, SongFormat? Format, EngineStats? Stats) last;
+    private string sounded = "";   // la última salida por la que se oyó algo, y su ruta
     private readonly List<string> lines = [];
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
     /// <summary>Desde que Windows creó el proceso hasta el primer cuadro en pantalla.</summary>
     public double? StartupMs { get; private set; }
     public string? Scrolling { get; set; }
-    /// <summary>Las frecuencias que acepta el dispositivo.</summary>
-    public string? Rates { get; set; }
+
+    public Measures(MusicPlayer player)
+    {
+        this.player = player;
+        player.Changed += () =>
+        {
+            if (player.Stats is not { Output: { Running: true } } s || player.Current is not { } song || song.Key != s.Track) return;
+            if (last.Song != null && last.Song != song) Close();
+            last = (song, player.Format, s);
+            if (s.Position > 0.3 && player.Playing && player.Path is { } path)
+                sounded = $"Sonó por {s.Output}\nRuta: {path.Title}. {path.Note}\n" + string.Join('\n', path.Steps.Select(x => $"  {(x.Changed ? "!" : "·")} {x.Name}: {x.Value}"));
+        };
+        player.Said += (text, problem) => Add((problem ? "Error: " : "Aviso: ") + text);
+    }
+
+    // Cada canción que sonó, con cómo salió.
+    private void Close()
+    {
+        if (last is not (var song, var f, { Output: { } o } s)) return;
+        Add($"«{song.Title}» {f?.Label}: {o.Kind}, {o.Format}, {o.Rate} Hz{(o.MeasuredRate > 0 ? $", medida {o.MeasuredRate:0.0} Hz" : "")}, hasta {s.Position:0.0} de {s.Duration:0.0} s, cortes {s.Underruns}, tarde {o.Late}");
+        last = default;
+    }
 
     public void FirstFrame() => StartupMs ??= (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
 
@@ -25,29 +47,18 @@ internal sealed partial class Measures
         if (lines.Count > 400) lines.RemoveAt(0);
     }
 
-    public void Song(Song song, SongFormat? f, EngineStats s, string end)
-    {
-        var o = s.Output!;
-        var measured = o.MeasuredRate > 0 ? $", medida {o.MeasuredRate:0.0} Hz" : "";
-        Add($"«{song.Title}» {f?.Label}: {o.Kind}, {o.Format}, {o.Rate} Hz{measured}, cortes {s.Underruns}, tarde {o.Late} ({end})");
-    }
-
     /// <summary>Lo medido, para el informe de diagnóstico. Los nombres de las canciones no van.</summary>
-    public List<string> Lines() => [$"Arranque: {StartupMs:0} ms", $"Memoria: {Memory() / 1048576.0:0} MB", $"Desplazamiento: {Scrolling ?? "sin medir"}", $"El dispositivo acepta en {Rates ?? "—"}"];
+    public List<string> Lines() => [$"Arranque: {StartupMs:0} ms", $"Memoria: {Memory() / 1048576.0:0} MB", $"Desplazamiento: {Scrolling ?? "sin medir"}", "Acepta en exclusivo: " + (player.Accepted.Count == 0 ? "—" : string.Join(", ", player.Accepted.Select(f => $"{f.Rate}/{f.Bits}")))];
 
-    /// <summary>Lo medido y lo que sonó, para GitHub.</summary>
-    public string Text(FilePlayer player)
+    /// <summary>Lo medido y lo que sonó, para GitHub: <c>medir.ps1</c> exige la línea «Sonó por».</summary>
+    public string Text()
     {
+        Close();
         var b = new StringBuilder();
         b.AppendLine($"Nimbeat {BuildInfo.Version} para Windows {Environment.OSVersion.Version}, {Environment.ProcessorCount} núcleos");
         foreach (var l in Lines()) b.AppendLine(l);
-        b.AppendLine($"Salida: {player.Device?.Name ?? "predeterminada"}, {FilePlayer.Name(player.Mode)}, volumen {player.Volume * 100:0} %");
-        if (player.Stats is { } s)
-        {
-            b.AppendLine($"Ahora: {player.FormatOf(player.Index)?.Label}, posición {s.Position:0.0} de {s.Duration:0.0} s, cortes {s.Underruns}");
-            if (s.Output is { } o)
-                b.AppendLine($"  {o.Kind} «{o.Device}», {o.Format}, {o.Rate} Hz, medida {o.MeasuredRate:0.0}, búfer {o.BufferMs:0.0} ms, tarde {o.Late}, DoP {s.Dop}, conversión «{s.Conversion}» {o.Error}");
-        }
+        b.AppendLine($"Salida: {player.Here?.Name ?? "ninguna"} ({player.Here?.Kind}), volumen {player.Volume * 100:0} % ({player.VolumeControl})");
+        b.AppendLine(sounded.Length > 0 ? sounded : "No sonó nada");
         b.AppendLine();
         foreach (var l in lines) b.AppendLine(l);
         return b.ToString();

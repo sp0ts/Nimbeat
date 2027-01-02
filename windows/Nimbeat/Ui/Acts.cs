@@ -38,7 +38,7 @@ internal sealed class Acts
         OpenFiles = new(() => Tx.st_open, Icons.Folder, () => hub.Run(() => PickAsync(folder: false))) { Keys = Shortcut.Ctrl(VirtualKey.O) };
         OpenFolder = new(() => Tx.open_folder, Icons.Folder, () => hub.Run(() => PickAsync(folder: true)));
         NewPlaylist = new(() => Tx.new_playlist, Icons.Plus, () => hub.Run(() => NewPlaylistAsync([]))) { Keys = Shortcut.Ctrl(VirtualKey.N) };
-        Quit = new(() => Tx.ui_quit, Icons.Close, () => hub.Window.Close());
+        Quit = new(() => Tx.ui_quit, Icons.Close, () => hub.Window.Leave());
         Panel = new(() => Tx.ui_panel, Icons.SidePanel, () => { if (hub.Places.Over != null) hub.Places.ShowOver(NowViews.Queue); else hub.Window.Frame.TogglePanel(); })
             { Keys = Shortcut.Ctrl(VirtualKey.J), On = () => hub.Window.Frame.PanelOpen, Enabled = Sounds };
         StatusBar = new(() => Tx.ui_status, Icons.Text, () => Set.StatusBar.Value = !Set.StatusBar.Value) { On = () => Set.StatusBar.Value };
@@ -49,6 +49,12 @@ internal sealed class Acts
         Find = new(() => Tx.tab_search, Icons.Search, () => hub.Window.Frame.Title.Find()) { Keys = Shortcut.Ctrl(VirtualKey.F) };
         Back = new(() => Tx.back, Icons.Back, () => hub.Places.Back(NowViews.Parent(hub.Places.Over))) { Keys = new(VirtualKey.Left, VirtualKeyModifiers.Menu), Enabled = () => hub.Places.CanBack || hub.Places.Over != null };
         Forward = new(() => Tx.forward, Icons.Chevron, hub.Places.Forward) { Keys = new(VirtualKey.Right, VirtualKeyModifiers.Menu), Enabled = () => hub.Places.CanForward };
+        Shuffle = new(() => Player.Music.Shuffled ? Tx.shuffle_on : Tx.shuffle_off, Icons.Shuffle, Player.Music.ToggleShuffle) { Keys = Shortcut.Ctrl(VirtualKey.S), On = () => Player.Music.Shuffled };
+        Repeat = new(() => Player.Music.Repeat switch { RepeatMode.All => Tx.repeat_all, RepeatMode.One => Tx.repeat_one, _ => Tx.repeat_off }, Icons.Repeat, Player.Music.CycleRepeat)
+            { On = () => Player.Music.Repeat != RepeatMode.Off, IconNow = () => Player.Music.Repeat == RepeatMode.One ? Icons.RepeatOne : Icons.Repeat };
+        PlayNext = songs => hub.Run(() => Player.AddAsync(songs, next: true));
+        Enqueue = songs => hub.Run(() => Player.AddAsync(songs, next: false));
+        OutputChoices = Outputs;
         SelectAll = new(() => Tx.sc_all, Icons.Check, () => hub.List?.All()) { Keys = Shortcut.Ctrl(VirtualKey.A) };
         GoHome = Open("inicio", () => Tx.tab_home, Icons.Home, Shortcut.Ctrl(VirtualKey.Number1));
         GoAlbums = Open("albumes", () => Tx.lib_albumes, Icons.Disc, Shortcut.Ctrl(VirtualKey.Number2));
@@ -69,8 +75,8 @@ internal sealed class Acts
     public Command Play { get; }
     public Command Next { get; }
     public Command Previous { get; }
-    public Command? Shuffle { get; set; }
-    public Command? Repeat { get; set; }
+    public Command Shuffle { get; }
+    public Command Repeat { get; }
     public Command VolumeUp { get; }
     public Command VolumeDown { get; }
     public Command Mute { get; }
@@ -111,8 +117,16 @@ internal sealed class Acts
 
     private void BumpVolume(double by)
     {
-        Player.Volume = Math.Round((Player.Muted ? 0 : Player.Volume) + by, 2);
+        if (Player.Music.VolumeStuck) { hub.Snack.Say(Tx.pl_fixed_volume); return; }
+        Player.Volume = Math.Round(Player.Volume + by, 2);
         hub.Snack.Say($"{Tx.volume}: {Fmt.Percent(Player.Volume)}");
+    }
+
+    /// <summary>Dónde suena: la que use Windows, o una de las conectadas.</summary>
+    private IReadOnlyList<MenuEntry?> Outputs()
+    {
+        var m = Player.Music;
+        return [new(Tx.automatic, null, () => m.SelectOutput("")) { On = m.Follows }, .. m.Devices.Select(d => new MenuEntry(m.NameOf(d), null, () => m.SelectOutput(d.Key)) { On = !m.Follows && m.Here?.Key == d.Key })];
     }
 
     private async Task PickAsync(bool folder)
@@ -124,7 +138,7 @@ internal sealed class Acts
             return;
         }
         var picker = new FileOpenPicker(window) { SuggestedStartLocation = start };
-        foreach (var e in FilePlayer.FileTypes) picker.FileTypeFilter.Add(e);
+        foreach (var e in LooseFiles.Types) picker.FileTypeFilter.Add(e);
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0) await Player.OpenAsync([.. files.Select(f => f.Path)]);
     }
@@ -137,8 +151,8 @@ internal sealed class Acts
         hub.Run(async () => await Player.PlayAsync(await hub.Library.AlbumSongs(a.Id), 0, new(a.Title, new("album", Navigation.Place.Key(a.Id))), shuffle));
 
     /// <summary>A continuación, y al final de la cola.</summary>
-    public Action<IReadOnlyList<SongRow>>? PlayNext { get; set; }
-    public Action<IReadOnlyList<SongRow>>? Enqueue { get; set; }
+    public Action<IReadOnlyList<SongRow>>? PlayNext { get; }
+    public Action<IReadOnlyList<SongRow>>? Enqueue { get; }
     /// <summary>Abre el diálogo de descarga, y quita lo descargado.</summary>
     public Action<IReadOnlyList<SongRow>>? Download { get; set; }
     public Action<IReadOnlyList<SongRow>>? RemoveDownload { get; set; }
@@ -302,8 +316,8 @@ internal sealed class Acts
         (Tx.menu_archivo, Icons.Folder, () => [OpenFiles.Entry, OpenFolder.Entry, AddSource?.Entry, UpdateAll?.Entry, MenuEntry.Separator, NewPlaylist.Entry, Import?.Entry, MenuEntry.Separator, GoSettings?.Entry, Quit.Entry]),
         (Tx.menu_reproduccion, Icons.Play, () =>
         [
-            Play.Entry, Next.Entry, Previous.Entry, MenuEntry.Separator, Shuffle?.Entry, Repeat?.Entry, MenuEntry.Separator, VolumeUp.Entry, VolumeDown.Entry, Mute.Entry, MenuEntry.Separator,
-            OutputChoices is { } outputs ? new(Tx.output, Icons.Speaker) { Children = outputs() } : null, GoEqualizer?.Entry,
+            Play.Entry, Next.Entry, Previous.Entry, MenuEntry.Separator, Shuffle.Entry, Repeat.Entry, MenuEntry.Separator, VolumeUp.Entry, VolumeDown.Entry, Mute.Entry, MenuEntry.Separator,
+            new(Tx.output, Icons.Speaker) { Children = OutputChoices() }, GoEqualizer?.Entry,
         ]),
         (Tx.menu_ver, Icons.SidePanel, () =>
         [
@@ -315,7 +329,7 @@ internal sealed class Acts
     ];
 
     /// <summary>Las salidas, para el menú Reproducción.</summary>
-    public Func<IReadOnlyList<MenuEntry?>>? OutputChoices { get; set; }
+    public Func<IReadOnlyList<MenuEntry?>> OutputChoices { get; }
 
     public static IReadOnlyList<MenuEntry?> Choices<T>(Setting<T> setting, params ReadOnlySpan<(T Value, string Text)> all)
     {

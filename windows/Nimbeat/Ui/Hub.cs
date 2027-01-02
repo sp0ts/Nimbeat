@@ -34,14 +34,14 @@ internal sealed class Hub
     private readonly DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
     private IPicked? picked;
 
-    public Hub(MainWindow window, Services app, FilePlayer files)
+    public Hub(MainWindow window, Services app)
     {
         (Window, App) = (window, app);
-        Player = new Playback(this, files);
         Library = new LibraryData(this);
         Places = new History(new(Pages.First));
         Snack = new Snack(() => window.Root, () => window.Foot);
         Dialogs = new Dialogs(() => window.Root);
+        Player = new Playback(this);
         Do = new Acts(this);
     }
 

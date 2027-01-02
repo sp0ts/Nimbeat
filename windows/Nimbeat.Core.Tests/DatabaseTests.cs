@@ -89,7 +89,7 @@ public sealed class DatabaseTests : IDisposable
             Assert.Equal(1, s.Sources.CopiedElsewhere(src));
 
             s.Instances.Update(copy with { Rev = "2" });
-            Assert.Equal("2", s.Instances.Revs(src).Single().Rev); Assert.Empty(s.Instances.LocalCopies([t]));
+            Assert.Equal("2", s.Instances.Revs(src).Single().Rev); Assert.Equal(2, s.Instances.OfTracks([t]).Count);
             Assert.NotNull(s.Instances.At(src, copy.Location)); Assert.NotNull(s.Instances.Get(copy.Id)); Assert.NotNull(s.Instances.Sample(src));
             Assert.Single(s.Instances.OfFolder(src, copy.Folder)); Assert.Single(s.Instances.OfSource(src)); Assert.Single(s.Instances.Folders(src));
             Assert.Single(s.Instances.ByFileName("01 - dos.FLAC")); Assert.Equal(t, s.Instances.TrackAt(src, copy.Location)); Assert.Null(s.Instances.TrackAt(src, "no"));

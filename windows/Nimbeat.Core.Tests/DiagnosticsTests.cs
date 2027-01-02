@@ -106,7 +106,7 @@ public sealed class DiagnosticsTests : IDisposable
         {
             settings.Theme.Value = ThemeMode.Dark;
             settings.RememberSearch("BUSQUEDA privada", 1);
-            settings.LastSession.Value = "SESION";
+            settings.ServerClientId.Value = "SESION";
             settings.OutputNames.Value = settings.OutputNames.Value.With("x", "ana@correo.cl");
             settings.Flush();
             Log.Error(Area.Source, "GET https://ana:CLAVE@nas.casa/rest?u=ana&t=TOKEN X-Plex-Token: TOKEN");

@@ -1,146 +1,174 @@
+using System.Net.NetworkInformation;
 using Nimbeat.Data;
 using Nimbeat.Diagnostics;
 using Nimbeat.Engine;
+using Nimbeat.Library;
 using Nimbeat.Navigation;
+using Nimbeat.Settings;
+using Nimbeat.Shell;
 using Nimbeat.Texts;
 using Nimbeat.Ui;
 
 namespace Nimbeat.Player;
 
-/// <summary>De dónde salió lo que suena: su nombre y la pantalla a la que se puede volver.</summary>
-internal sealed record Origin(string Name, Place? Where = null)
-{
-    public static Origin Library => new(Tx.your_library, new("canciones"));
-}
-
 /// <summary>
-/// El reproductor tal como lo ven las pantallas y las acciones: piden canciones de la biblioteca y leen qué suena, sin saber cómo se abre cada una. Hoy lleva todo a
-/// <see cref="FilePlayer"/>, que solo toca archivos de este PC; el paso P3 cambia lo de adentro. Con <c>--muestra</c>, cuyos archivos no existen, hace como si sonara.
+/// El reproductor tal como lo usan las pantallas y las acciones: piden canciones de la biblioteca o archivos, y leen qué suena. Arma <see cref="MusicPlayer"/> con el motor, la
+/// biblioteca y los ajustes, y lleva a la pantalla lo que él dice. Lo que no está aquí se pide a <see cref="Music"/>.
 /// </summary>
 internal sealed class Playback
 {
     private readonly Hub hub;
-    private readonly FilePlayer files;
+    private readonly AudioEngine? engine;
+    private readonly PlayerStore store;
     private readonly bool sample;
-    private double loud = 1;   // el volumen antes de silenciar
 
-    public Playback(Hub hub, FilePlayer files)
+    public Playback(Hub hub)
     {
-        (this.hub, this.files, sample) = (hub, files, hub.App.Options.Sample);
-        files.Changed += () => Changed?.Invoke();
-        files.SongChanged += () => SongChanged?.Invoke();
+        this.hub = hub;
+        var (app, settings) = (hub.App, hub.Settings);
+        sample = app.Options.Sample;
+        Copies = new CopyChooser(() => app.Library, () => new(settings.Copy.Value == CopyChoice.Best, TidalFirst: false), NetworkInterface.GetIsNetworkAvailable);
+        Loader = new SongLoader(Copies);
+        IPlayerEngine used = sample ? new SampleEngine(key => Music!.Queue.FirstOrDefault(s => s.Key == key), still: app.Options.Tour.Length > 0) : engine = new AudioEngine();
+        Music = new MusicPlayer(new(used, sample ? new SampleSongs(Loader) : Loader, settings, TimeProvider.System, new ThreadPoolBackground(), NetworkInterface.GetIsNetworkAvailable));
+        store = new PlayerStore(Music, () => app.Library, Copies, settings, TimeProvider.System);
+        Measures = new Measures(Music);
+        var doing = "";
+        Music.Changed += () =>
+        {
+            Changed?.Invoke();
+            // Si la app se cierra sola, el informe dice si sonaba y cómo.
+            var now = Music.Playing ? $"sonando, {(Music.Exclusive ? "exclusivo" : "compartido")}" : Music.Current != null ? "en pausa" : "abierta";
+            if (now != doing) app.Sessions.Doing(doing = now);
+        };
+        Music.SongChanged += () => SongChanged?.Invoke();
+        Music.Said += (text, problem) => hub.Snack.Show(text, stays: problem);
+        Music.Asked += AskLoud;
     }
+
+    /// <summary>El reproductor mismo: las salidas y sus ajustes, el ecualizador, la calidad de la cola.</summary>
+    public MusicPlayer Music { get; }
+    public CopyChooser Copies { get; }
+    /// <summary>Cada fuente que suena por internet o por la red pone ahí cómo se abren sus canciones.</summary>
+    public SongLoader Loader { get; }
+    public Measures Measures { get; }
 
     /// <summary>Varias veces por segundo mientras suena: el avance, la pausa, el volumen, la salida.</summary>
     public event Action? Changed;
-    /// <summary>Otra canción u otra cola.</summary>
+    /// <summary>Otra canción, o cambió la cola.</summary>
     public event Action? SongChanged;
 
-    public IReadOnlyList<Song> Queue => sample ? songs : files.Queue;
-    public int Index => sample ? index : files.Index;
-    public Song? Current => Index >= 0 && Index < Queue.Count ? Queue[Index] : null;
-    public bool Playing => sample ? playing : files.Playing;
-    public double Position => Stats?.Position ?? 0;
-    public double Duration => Stats is { Duration: > 0 } s && s.Track == Index ? s.Duration : Current?.Seconds ?? 0;
-    public Origin From { get; private set; } = Origin.Library;
-    public string? Error => files.Error;
-    public EngineStats? Stats => sample ? SampleStats() : files.Stats;
-    public SongFormat? Format => sample ? SampleFormat() : files.FormatOf(files.Index);
-    public SignalPath? Path => SignalPath.Of(Current?.Path ?? "", Format, Stats);
-    public OutputMode Mode => files.Mode;
-    /// <summary>La salida que suena o, si no suena nada, la elegida.</summary>
-    public string DeviceName => Stats?.Output?.Device is { Length: > 0 } name ? name : files.Device?.Name ?? Tx.automatic;
-    public FilePlayer Files => files;
+    public IReadOnlyList<Song> Queue => Music.Queue;
+    public int Index => Music.Index;
+    public Song? Current => Music.Current;
+    public bool Playing => Music.Playing;
+    public double Position => Music.Position;
+    public double Duration => Music.Duration;
+    public Origin From => Music.From;
+    public string? Error => Music.Problem;
+    public EngineStats? Stats => Music.Stats;
+    public SongFormat? Format => Music.Format;
+    public SignalPath? Path => Music.Path;
+    /// <summary>La salida que suena o, si no suena nada, donde sonaría.</summary>
+    public string DeviceName => Music.Here is { } d ? Music.NameOf(d) : Tx.automatic;
 
     // ------------------------------------------------------------- órdenes
 
-    /// <summary>Reemplaza la cola con esas canciones y empieza en una. Las que no tienen una copia que pueda sonar se saltan.</summary>
-    public async Task PlayAsync(IReadOnlyList<SongRow> list, int start, Origin from, bool shuffle = false)
+    /// <summary>Lo primero, con la ventana ya en pantalla: qué salidas hay, y la cola de la última vez.</summary>
+    public async Task StartAsync()
     {
-        if (list.Count == 0) return;
-        if (shuffle)
-        {
-            var mixed = list.ToArray();
-            Random.Shared.Shuffle(mixed);
-            (list, start) = (mixed, 0);
-        }
-        var found = new List<Song>();
-        if (sample) found.AddRange(list.Select(s => SongOf(s, $@"C:\Música\{s.Artist}\{s.Album}\{s.Number:00} - {s.Title}.flac")));
-        else
-        {
-            var copies = await (await hub.App.Library).ReadAsync(s => s.Instances.LocalCopies(list.Select(x => x.Id)));
-            var paths = new Dictionary<long, string>();
-            foreach (var c in copies) paths[c.TrackId] = System.IO.Path.Combine(c.Root, c.Path.Replace('/', System.IO.Path.DirectorySeparatorChar));   // la última es la de mejor calidad
-            if (!paths.ContainsKey(list[start].Id)) { hub.Snack.Say(Tx.no_copy_now); return; }
-            var chosen = list[start];
-            (list, start) = ([.. list.Where(s => paths.ContainsKey(s.Id))], list.Take(start).Count(s => paths.ContainsKey(s.Id)));
-            found.AddRange(list.Select(s => SongOf(s, paths[s.Id])));
-        }
-        From = from;
-        if (sample) { (songs, index, playing, at) = (found, start, true, 0); Tell(); return; }
-        await files.PlaySongsAsync(found, start);
+        if (hub.App.Safe) return;   // el arranque seguro no carga el motor
+        try { await Music.ReadDevices(); }
+        catch (Exception e) { Log.Error(Area.Output, "No se pudieron leer las salidas de audio", e); }
+        if (!sample) await store.RestoreAsync();
+    }
+
+    private bool Ready()
+    {
+        if (!hub.App.Safe) return true;
+        hub.Snack.Show(Tx.safe_title, Tx.safe_body);
+        return false;
+    }
+
+    /// <summary>Esas canciones de la biblioteca, cada una con la copia que le toca.</summary>
+    /// <param name="rule">La regla de la playlist de donde salen, y las copias fijadas ahí, por canción.</param>
+    public async Task<List<Song>> SongsAsync(IReadOnlyList<SongRow> list, CopyPolicy? rule = null, IReadOnlyDictionary<long, long>? pins = null)
+    {
+        CopyPolicy? RuleOf(long track) => pins != null && pins.TryGetValue(track, out var pin) ? (rule ?? new()) with { Pin = pin } : rule;
+        var copies = await Copies.ForAsync([.. list.Select(s => (s.Id, RuleOf(s.Id) ?? new()))]);
+        return [.. list.Zip(copies, (s, c) => Song.Of(s, c, RuleOf(s.Id))).Where(s => s.Copy != null)];
+    }
+
+    /// <summary>Reemplaza la cola con esas canciones y empieza en una. Las que no tienen una copia que pueda sonar se saltan.</summary>
+    public async Task PlayAsync(IReadOnlyList<SongRow> list, int start, Origin from, bool shuffle = false, CopyPolicy? rule = null, IReadOnlyDictionary<long, long>? pins = null)
+    {
+        if (list.Count == 0 || !Ready()) return;
+        var songs = await SongsAsync(list, rule, pins);
+        var at = songs.FindIndex(s => s.Row == list[start]);
+        if (songs.Count == 0 || at < 0 && !shuffle) { hub.Snack.Say(Tx.no_copy_now); return; }
+        Music.PlayAll(songs, Math.Max(0, at), from, shuffle);
+    }
+
+    /// <summary>A continuación, o al final de lo agregado a mano.</summary>
+    public async Task AddAsync(IReadOnlyList<SongRow> list, bool next)
+    {
+        if (list.Count == 0 || !Ready()) return;
+        Add(await SongsAsync(list), next, Origin.Library);
+    }
+
+    private void Add(List<Song> songs, bool next, Origin from)
+    {
+        if (songs.Count == 0) { hub.Snack.Say(Tx.no_copy_now); return; }
+        var undo = next ? Music.PlayNext(songs, from) : Music.Enqueue(songs, from);
+        if (undo == null) return;   // no había nada: empezó a sonar
+        hub.Snack.Say(songs.Count == 1 ? next ? Tx.plays_next : Tx.added_queue : next ? Tx.n_play_next(songs.Count) : Tx.n_added_queue(songs.Count), undo);
     }
 
     /// <summary>Archivos y carpetas que no están en la biblioteca: los que se abren o se sueltan en la ventana.</summary>
-    public Task OpenAsync(IReadOnlyList<string> paths)
+    /// <param name="add">A la cola, en vez de empezar.</param>
+    public async Task OpenAsync(IReadOnlyList<string> paths, bool add = false)
     {
-        From = new(Tx.from_file);
-        return files.OpenAsync(paths);
+        if (!Ready()) return;
+        var songs = await LooseFiles.FindAsync(paths);
+        if (songs.Count == 0) { hub.Snack.Say(Tx.nothing_to_play); return; }
+        if (add) Add(songs, next: false, new(Tx.from_file)); else Music.PlayAll(songs, 0, new(Tx.from_file));
     }
 
     /// <summary>Salta a una de la cola.</summary>
-    public void Jump(int to)
-    {
-        if (sample) { (index, playing, at) = (to, true, 0); Tell(); } else hub.Run(() => files.PlayAsync(to));
-    }
-
-    public void Toggle()
-    {
-        if (!sample) { files.TogglePlay(); return; }
-        playing = !playing;
-        Changed?.Invoke();
-    }
-
-    public void Next() { if (Index + 1 < Queue.Count) Jump(Index + 1); }
-    /// <summary>Al comienzo de la canción o, si recién empieza, a la anterior.</summary>
-    public void Previous() { if (sample) Jump(at > 3 || index == 0 ? index : index - 1); else hub.Run(files.PreviousAsync); }
-
-    public void Seek(double seconds)
-    {
-        if (!sample) { files.Seek(seconds); return; }
-        at = seconds;
-        Changed?.Invoke();
-    }
+    public void Jump(Song song) => Music.Jump(song);
+    public void Toggle() { if (Ready()) Music.Toggle(); }
+    public void Next() => Music.Next();
+    public void Previous() => Music.Previous();
+    public void Seek(double seconds) => Music.Seek(seconds);
 
     /// <summary>De 0 a 1.</summary>
-    public double Volume
+    public double Volume { get => Music.Volume; set => Music.Volume = value; }
+    public bool Muted => Music.Muted;
+    public void Mute() => Music.ToggleMute();
+
+    /// <summary>El volumen de este DAC no se puede bajar desde el PC y la canción sonaría al máximo (D-340): no suena hasta que la persona elige.</summary>
+    private void AskLoud() => hub.Run(async () =>
     {
-        get => files.Volume;
-        set { Muted = false; files.Volume = value; }
-    }
-    public bool Muted { get; private set; }
-    public void Mute()
+        if (Music.LoudAsk is not { } softer) return;
+        var body = Controls.Text(Music.Problem ?? "", 14, 500, Ambient.App.Ink, Microsoft.UI.Xaml.TextWrapping.Wrap, 21);
+        // Cerrarlo la deja en pausa, con el aviso en Reproduciendo.
+        if (await hub.Dialogs.ShowAsync(new(Tx.vol_loud_title, body) { Width = 540, Ok = softer == VolumeChoice.Auto ? Tx.vol_loud_auto : Tx.vol_loud_soft, Extra = (Tx.vol_loud_yes, Music.PlayLoud) })) Music.PlaySofter();
+    });
+
+    /// <summary>Al cerrar la app: guarda el punto y suelta el DAC. No espera más de unos segundos.</summary>
+    public async Task CloseAsync()
     {
-        if (!Muted) loud = files.Volume;
-        var on = !Muted;
-        files.Volume = on ? 0 : loud > 0 ? loud : 0.5;
-        Muted = on;
-        Changed?.Invoke();
+        try
+        {
+            if (hub.App.Safe) return;
+            await store.SaveAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            await Music.CloseAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception e) { Log.Error(Area.Engine, "El reproductor no terminó de cerrarse", e); }
     }
-
-    public Task SetOutputAsync(Device? device, OutputMode mode) => files.SetOutputAsync(device, mode, files.DsdToPcm);
-
-    /// <summary>Una canción de la biblioteca con el archivo que va a sonar.</summary>
-    private static Song SongOf(SongRow s, string path) => new(path, s.Title, s.Artist, s.Album, s.Id, s.AlbumId, s.ArtPath, s.DurationMs / 1000.0) { Row = s };
-
-    private void Tell() { SongChanged?.Invoke(); Changed?.Invoke(); }
+    public void Dispose() => engine?.Dispose();
 
     // ------------------------------------------------------------- muestra
-
-    private IReadOnlyList<Song> songs = [];
-    private int index = -1;
-    private bool playing;
-    private double at;
 
     /// <summary>La muestra abre como la maqueta: «Un millón de años luz», por la mitad, en un Q11.</summary>
     public async Task StartSampleAsync()
@@ -148,19 +176,9 @@ internal sealed class Playback
         var album = (await hub.Library.Albums(SourceKind.OwnSources)).Find(a => a.Title == "Canción Animal");
         if (!sample || album == null) return;
         await PlayAsync(await hub.Library.AlbumSongs(album.Id), 1, new(album.Title, new("album", Place.Key(album.Id))));
-        at = 161;
-        Tell();
+        for (var i = 0; i < 40 && Path == null; i++) await Task.Delay(50);
+        Music.Seek(161);
     }
 
-    public void ClearSample() { if (sample) { (songs, index, playing) = ([], -1, false); Tell(); } }
-
-    private SongFormat? SampleFormat() => Current?.Row is { } r ? new(r.Formats?.Split(',')[0] ?? "FLAC", r.Dsd, r.Rate, r.Bits, 2, r.Kbps == 0 || r.Bits > 0 && r.Formats != "MP3", r.Kbps * 1000) : null;
-
-    private EngineStats? SampleStats()
-    {
-        if (SampleFormat() is not { } f) return null;
-        var rate = f.IsDsd ? 176_400 : f.Rate;
-        return new(index, at, Current!.Seconds, !playing, false, 0, 0, 0, files.Volume, rate, f.IsDsd, false, false, "",
-            new("exclusive", "FiiO Q11", true, false, false, rate, 24, f.IsDsd ? "DoP" : "PCM 24", 30, 0, 0, ""), 0);
-    }
+    public void ClearSample() { if (sample) Music.Clear(); }
 }

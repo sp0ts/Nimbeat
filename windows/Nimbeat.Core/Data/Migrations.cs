@@ -15,7 +15,13 @@ public static class Migrations
     public static readonly IReadOnlyList<Migration> All =
     [
         new(1, "las tablas de Android, versión 14 (library/schemas/…/14.json)", s => s.Raw(First)),
+        new(2, "la cola guardada, para retomarla al abrir", s => s.Raw(PlayerQueue)),
     ];
+
+    /// <summary>Una sola fila. El punto cambia seguido y la cola puede ser de miles: van en columnas aparte.</summary>
+    private const string PlayerQueue = """
+        CREATE TABLE player_queue (id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, position INTEGER NOT NULL, atMs INTEGER NOT NULL, savedAt INTEGER NOT NULL);
+        """;
 
     private const string First = """
         CREATE TABLE sources (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, root TEXT NOT NULL, account TEXT NOT NULL, cursor TEXT,

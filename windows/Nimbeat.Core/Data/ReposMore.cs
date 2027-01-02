@@ -193,3 +193,14 @@ public sealed class AnalysisRepo(SqlSession db)
         """, MqaCandidate.Read, ("all", all), ("ids", skip), ("n", limit));
     public int PendingCount() => (int)db.Number("SELECT COUNT(*) " + Waiting);
 }
+
+/// <summary>La cola del reproductor (D-127). Lo que dice su JSON: <see cref="Player.MusicPlayer.Saved"/>.</summary>
+public sealed class QueueRepo(SqlSession db)
+{
+    public void Put(Player.SavedQueue q, long now) => db.Execute("INSERT OR REPLACE INTO player_queue (id, json, position, atMs, savedAt) VALUES (1, @json, @i, @at, @now)",
+        ("json", q.Json), ("i", q.Index), ("at", (long)(q.At * 1000)), ("now", now));
+    /// <summary>Solo el punto: la cola es la misma.</summary>
+    public void Move(int index, double at, long now) => db.Execute("UPDATE player_queue SET position = @i, atMs = @at, savedAt = @now", ("i", index), ("at", (long)(at * 1000)), ("now", now));
+    public Player.SavedQueue? Get() => db.One("SELECT json, position, atMs FROM player_queue", r => new Player.SavedQueue(r.Text(), r.Int(), r.Long() / 1000.0));
+    public void Clear() => db.Execute("DELETE FROM player_queue");
+}

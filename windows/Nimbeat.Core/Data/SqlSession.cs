@@ -13,7 +13,7 @@ namespace Nimbeat.Data;
 public enum Tables : long
 {
     None = 0, Sources = 1, Instances = 1 << 1, Albums = 1 << 2, Artists = 1 << 3, Tracks = 1 << 4, TrackArtists = 1 << 5, Offline = 1 << 6, Plays = 1 << 7, Likes = 1 << 8,
-    ArtistImages = 1 << 9, Playlists = 1 << 10, PlaylistItems = 1 << 11, TidalChanges = 1 << 12, TidalPins = 1 << 13, TidalKept = 1 << 14, Lyrics = 1 << 15, Analysis = 1 << 16,
+    ArtistImages = 1 << 9, Playlists = 1 << 10, PlaylistItems = 1 << 11, TidalChanges = 1 << 12, TidalPins = 1 << 13, TidalKept = 1 << 14, Lyrics = 1 << 15, Analysis = 1 << 16, PlayerQueue = 1 << 17,
 }
 
 /// <summary>La fila que se está leyendo. Cada llamada toma la columna que sigue, en el orden del SELECT.</summary>
@@ -47,7 +47,7 @@ public sealed partial class SqlSession : IDisposable
     {
         this.connection = connection;
         (Sources, Instances, Tracks, Albums, Artists) = (new(this), new(this), new(this), new(this), new(this));
-        (Likes, History, Offline, Playlists, Tidal, Lyrics, Analysis) = (new(this), new(this), new(this), new(this), new(this), new(this), new(this));
+        (Likes, History, Offline, Playlists, Tidal, Lyrics, Analysis, Queue) = (new(this), new(this), new(this), new(this), new(this), new(this), new(this), new(this));
     }
 
     public SourceRepo Sources { get; }
@@ -62,6 +62,7 @@ public sealed partial class SqlSession : IDisposable
     public TidalRepo Tidal { get; }
     public LyricsRepo Lyrics { get; }
     public AnalysisRepo Analysis { get; }
+    public QueueRepo Queue { get; }
 
     internal Tables Reads { get; private set; }
     internal Tables Changes { get; private set; }
@@ -181,7 +182,7 @@ public sealed partial class SqlSession : IDisposable
         ["sources"] = Tables.Sources, ["instances"] = Tables.Instances, ["albums"] = Tables.Albums, ["artists"] = Tables.Artists, ["tracks"] = Tables.Tracks,
         ["tracks_fts"] = Tables.Tracks, ["track_artists"] = Tables.TrackArtists, ["offline"] = Tables.Offline, ["plays"] = Tables.Plays, ["likes"] = Tables.Likes,
         ["artist_images"] = Tables.ArtistImages, ["playlists"] = Tables.Playlists, ["playlist_items"] = Tables.PlaylistItems, ["tidal_changes"] = Tables.TidalChanges,
-        ["tidal_pins"] = Tables.TidalPins, ["tidal_kept"] = Tables.TidalKept, ["lyrics"] = Tables.Lyrics, ["analysis"] = Tables.Analysis,
+        ["tidal_pins"] = Tables.TidalPins, ["tidal_kept"] = Tables.TidalKept, ["lyrics"] = Tables.Lyrics, ["analysis"] = Tables.Analysis, ["player_queue"] = Tables.PlayerQueue,
     };
 
     /// <summary>Lo que se borra solo al borrar una fila de esa tabla (ON DELETE CASCADE).</summary>

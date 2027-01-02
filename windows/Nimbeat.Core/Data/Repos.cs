@@ -89,6 +89,8 @@ public sealed class InstanceRepo(SqlSession db)
     public List<InstanceEntity> OfFolder(long sourceId, string folder) => db.Query(Select + "WHERE sourceId = @src AND folder = @folder", InstanceEntity.Read, ("src", sourceId), ("folder", folder));
     public List<InstanceEntity> OfSource(long sourceId) => db.Query(Select + "WHERE sourceId = @src", InstanceEntity.Read, ("src", sourceId));
     public List<InstanceEntity> OfTrack(long trackId) => db.Query(Select + "WHERE trackId = @id", InstanceEntity.Read, ("id", trackId));
+    /// <summary>Las copias de varias canciones, para elegir cuál suena.</summary>
+    public List<InstanceEntity> OfTracks(IEnumerable<long> trackIds) => db.Query(Select + $"WHERE trackId IN {Sql.Ids}", InstanceEntity.Read, ("ids", trackIds));
     public InstanceEntity? Get(long id) => db.One(Select + "WHERE id = @id", InstanceEntity.Read, ("id", id));
     /// <summary>Solo con la lista completa de la fuente: una incompleta nunca borra.</summary>
     public void Delete(long sourceId, IEnumerable<string> locations) =>
@@ -101,11 +103,6 @@ public sealed class InstanceRepo(SqlSession db)
     /// <summary>Copias cuyo archivo se llama <paramref name="name"/> (sin importar mayúsculas): para emparejar rutas de un M3U.</summary>
     public List<InstanceEntity> ByFileName(string name) => db.Query(Select + @"WHERE trackId IS NOT NULL AND (path = @name COLLATE NOCASE OR path LIKE @pattern ESCAPE '\')", InstanceEntity.Read,
         ("name", name), ("pattern", "%/" + name.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_")));
-
-    /// <summary>El archivo en este PC de cada canción que tenga uno: la raíz de su fuente y su ruta dentro de ella.</summary>
-    public List<LocalCopy> LocalCopies(IEnumerable<long> trackIds) => db.Query($"""
-        SELECT i.trackId, s.root, i.path FROM instances i JOIN sources s ON s.id = i.sourceId WHERE s.kind = 'LOCAL' AND i.trackId IN {Sql.Ids} ORDER BY i.sampleRate, i.bitDepth
-        """, r => new LocalCopy(r.Long(), r.Text(), r.Text()), ("ids", trackIds));
 
     /// <summary>La canción de una copia, o null si no está.</summary>
     public long? TrackAt(long sourceId, string location) => db.NumberOrNull("SELECT trackId FROM instances WHERE sourceId = @src AND location = @location", ("src", sourceId), ("location", location));

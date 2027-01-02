@@ -133,7 +133,7 @@ internal static partial class Tour
         Note(failed == 0 ? "Recorrido completo, sin errores" : $"{failed} pasos con errores");
         await File.WriteAllLinesAsync(Path.Combine(folder, "recorrido.txt"), report);
         Program.ExitCode = failed == 0 ? 0 : 1;
-        window.Close();
+        window.Leave();
     }
 
     /// <summary>Desplazarse, elegir, irse y volver: todo tiene que quedar igual.</summary>

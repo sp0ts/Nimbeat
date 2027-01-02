@@ -74,8 +74,6 @@ public sealed record HistoryPlay(long PlayId, long PlayedAt, long? TrackId, stri
     internal static HistoryPlay Read(Row r) => new(r.Long(), r.Long(), r.LongOrNull(), r.TextOrNull(), r.TextOrNull(), r.TextOrNull(), r.LongOrNull(), r.TextOrNull(), r.LongOrNull(), r.Long(), r.Text());
 }
 
-/// <summary>El archivo de una canción en este PC: la raíz de la fuente y la ruta dentro de ella.</summary>
-public sealed record LocalCopy(long TrackId, string Root, string Path);
 /// <summary>Cuándo sonó por última vez una canción.</summary>
 public sealed record TrackPlay(long TrackId, long LastPlayed);
 public sealed record AlbumPlay(long AlbumId, long LastPlayed);

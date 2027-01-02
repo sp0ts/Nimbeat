@@ -101,7 +101,6 @@ public sealed class AppSettings : IDisposable
         Columns = Add("columns", new Items<string>(["artist", "album", "quality", "src", "time"]), Codecs.List(Codecs.Text));
         ColumnWidths = Add("columnWidths", Map<int>.Empty, Codecs.Map(Codecs.Int));
         RecentSearches = Add("recentSearches", Items.Create<RecentSearch>([]), Codecs.List(RecentSearch.Codec), personal: true);
-        LastSession = Add("lastSession", "", Codecs.Text, personal: true);
         ServerClientId = Add("serverClientId", "", Codecs.Text, personal: true);
 
         Load();
@@ -139,7 +138,7 @@ public sealed class AppSettings : IDisposable
     /// <summary>Los DAC que Nimbeat ya conoce, conectados o no: id y nombre.</summary>
     public Setting<Map<string>> KnownDacs { get; }
     public Setting<Items<string>> FoldedOutputs { get; }
-    /// <summary>El ecualizador de cada salida, en el JSON que define el reproductor.</summary>
+    /// <summary>El ecualizador de cada salida, en la forma de <c>Eq.Write</c>. Se usa por <c>MusicPlayer.EqOf</c> y <c>SetEq</c>.</summary>
     public Setting<Map<string>> Equalizers { get; }
     public Setting<string> EqualizerPresets { get; }
     /// <summary>Mostrar Nimbeat al conectar un DAC conocido.</summary>
@@ -199,8 +198,6 @@ public sealed class AppSettings : IDisposable
     public Setting<Items<string>> Columns { get; }
     public Setting<Map<int>> ColumnWidths { get; }
     public Setting<Items<RecentSearch>> RecentSearches { get; }
-    /// <summary>La cola y el punto en que quedó (D-127), en el JSON que define el reproductor.</summary>
-    public Setting<string> LastSession { get; }
     /// <summary>El identificador de este PC para los servidores propios. Se crea la primera vez.</summary>
     public Setting<string> ServerClientId { get; }
 

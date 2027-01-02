@@ -27,6 +27,8 @@ internal static class Icons
     public static readonly IconData Previous = new("M7 6v12M18 6l-8 6 8 6z");
     public static readonly IconData Next = new("M17 6v12M6 6l8 6-8 6z");
     public static readonly IconData Repeat = new("M5 11V9a2 2 0 0 1 2-2h11l-3-3M19 13v2a2 2 0 0 1-2 2H6l3 3");
+    /// <summary>Con el «1» que la maqueta pone encima.</summary>
+    public static readonly IconData RepeatOne = new("M5 11V9a2 2 0 0 1 2-2h11l-3-3M19 13v2a2 2 0 0 1-2 2H6l3 3M11.2 10.6l1.4-1.1v5");
     public static readonly IconData Pause = new("M9 6v12M15 6v12");
     public static readonly IconData Play = new("M8 5l11 7-11 7z", true);
     public static readonly IconData Home = new("M4 11l8-7 8 7v9h-5v-6H9v6H4z");

@@ -18,8 +18,7 @@ internal sealed partial class PlayerBar : UserControl
     private readonly ColumnDefinition middle = new();
     private readonly CoverView cover = new(S, 52, 4);
     private readonly TextBlock title = Controls.Text("", 13.5, 700, S.Ink, line: 20), artist = Controls.Text("", 13, 500, S.Muted, line: 18);
-    private readonly Btn open, titleLink, artistLink, play, next, previous, like, volumeIcon, volumeButton, dock, full, close;
-    private readonly Btn? shuffle, repeat;
+    private readonly Btn open, titleLink, artistLink, play, next, previous, shuffle, repeat, like, volumeIcon, volumeButton, dock, full, close;
     private readonly Slider seek, volume;
     private readonly TextBlock passed = Time(HorizontalAlignment.Right), left = Time(HorizontalAlignment.Left);
     private readonly StackPanel volumeRow;
@@ -51,8 +50,8 @@ internal sealed partial class PlayerBar : UserControl
         play.Margin = new(4, 0, 4, 0);
         previous = Controls.Icon(S, Icons.Previous, Tx.previous, act.Previous.Do, 32, 19);
         next = Controls.Icon(S, Icons.Next, Tx.next, act.Next.Do, 32, 19);
-        shuffle = act.Shuffle is { } sh ? Controls.Icon(S, sh.Icon, sh.Text(), sh.Do, 32, 17, role: Role.Toggle) : null;
-        repeat = act.Repeat is { } rp ? Controls.Icon(S, rp.Icon, rp.Text(), rp.Do, 32, 17, role: Role.Toggle) : null;
+        shuffle = Controls.Icon(S, act.Shuffle.Icon, act.Shuffle.Text(), act.Shuffle.Do, 32, 17, role: Role.Toggle);
+        repeat = Controls.Icon(S, act.Repeat.Icon, act.Repeat.Text(), act.Repeat.Do, 32, 17, role: Role.Toggle);
         var transport = Controls.Row(4, shuffle, previous, play, next, repeat);
         transport.HorizontalAlignment = HorizontalAlignment.Center;
         seek = Controls.Bar(S, Tx.position, 1);
@@ -129,7 +128,7 @@ internal sealed partial class PlayerBar : UserControl
     private void Look()
     {
         var (act, over, panel) = (hub.Do, hub.Places.Over != null, hub.Window.Frame.PanelOpen);
-        (previous.IsEnabled, next.IsEnabled) = (act.Previous.Works, hub.Player.Index + 1 < hub.Player.Queue.Count);
+        (previous.IsEnabled, next.IsEnabled) = (act.Previous.Works, hub.Player.Music.HasNext);
         var liked = hub.Player.Current is { TrackId: > 0 } s && hub.Library.Liked.Contains(s.TrackId);
         like.On = liked;
         Controls.Change(like, liked ? Icons.HeartFilled : Icons.Heart, liked ? Tx.unlike : Tx.like);
@@ -137,8 +136,10 @@ internal sealed partial class PlayerBar : UserControl
         dock.IsEnabled = !over;
         Controls.Name(dock, panel ? Tx.ui_panel_hide : Tx.ui_panel_show);
         (full.Visibility, close.Visibility) = (over ? Visibility.Collapsed : Visibility.Visible, over ? Visibility.Visible : Visibility.Collapsed);
-        if (shuffle != null) { shuffle.On = act.Shuffle!.On?.Invoke() == true; Controls.Name(shuffle, act.Shuffle.Text()); }
-        if (repeat != null) { repeat.On = act.Repeat!.On?.Invoke() == true; Controls.Change(repeat, act.Repeat.IconNow?.Invoke() ?? act.Repeat.Icon, act.Repeat.Text()); }
+        shuffle.On = act.Shuffle.On!();
+        Controls.Name(shuffle, act.Shuffle.Text());
+        repeat.On = act.Repeat.On!();
+        Controls.Change(repeat, act.Repeat.IconNow!(), act.Repeat.Text());
     }
 
     private void Tick()
@@ -154,10 +155,12 @@ internal sealed partial class PlayerBar : UserControl
             ShowTime(at, all);
         }
         volume.Value = p.Volume * 100;
-        var dop = p.Stats?.Dop == true;   // el DSD por DoP no se puede bajar: el volumen es el del DAC
-        volume.IsEnabled = volumeIcon.IsEnabled = !dop;
+        volume.IsEnabled = volumeIcon.IsEnabled = !p.Music.VolumeStuck;   // un volumen que no se puede bajar desde el PC: es el del DAC
         updating = false;
-        var silent = !dop && (p.Muted || p.Volume <= 0);
+        next.IsEnabled = p.Music.HasNext;
+        repeat.On = hub.Do.Repeat.On!();
+        Controls.Change(repeat, hub.Do.Repeat.IconNow!(), hub.Do.Repeat.Text());
+        var silent = p.Muted || p.Volume <= 0;
         Controls.Change(volumeIcon, silent ? Icons.Muted : Icons.Volume, p.Muted ? Tx.unmute : Tx.mute);
         Controls.Change(volumeButton, silent ? Icons.Muted : Icons.Volume, Tx.volume);
         chip.Look();
@@ -205,7 +208,7 @@ internal sealed partial class SoundChip : UserControl
         if (key == shown) return;
         shown = key;
         name.Text = device;
-        icon.Icon = device.Contains("FiiO", StringComparison.OrdinalIgnoreCase) || device.Contains("DAC", StringComparison.OrdinalIgnoreCase) || device.Contains("USB", StringComparison.OrdinalIgnoreCase) ? Icons.Usb : Icons.Speaker;
+        icon.Icon = SoundPanel.IconOf(hub.Player.Music.Here);
         dot.Children.Clear();
         dot.Children.Add(Controls.LevelDot(S, level));
         AutomationProperties.SetName(button, Tx.sound_chip(device, path?.Title ?? Tx.nothing_playing));

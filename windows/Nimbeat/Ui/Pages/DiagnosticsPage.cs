@@ -16,7 +16,7 @@ internal sealed partial class DiagnosticsPage : Page
 {
     private const int Shown = 2, ShownAll = 200;
     private readonly Services app;
-    private readonly FilePlayer player;
+    private readonly Playback player;
     private Snack notice => Hub.Snack;
     private readonly TextBlock cuts = Value(), buffer = Value(), processor = Value(), memory = Value();
     private readonly TextBlock report = Mono(), log = Mono(), events = Controls.Text("", 13, 400, S.Muted, TextWrapping.Wrap);
@@ -28,7 +28,7 @@ internal sealed partial class DiagnosticsPage : Page
 
     public DiagnosticsPage(Hub hub, Navigation.Place place) : base(hub, place)
     {
-        (app, player) = (hub.App, hub.Player.Files);
+        (app, player) = (hub.App, hub.Player);
         toggle = new Btn(toggleText, "", () => { open = !open; ShowLog(); }, Role.Link) { Underlined = toggleText, MinHeight = 26 };
 
         var head = Controls.Head(S, Controls.Title(Tx.diagnostics, S), Controls.Text(Tx.diag_sub, 13, 500, S.Muted, TextWrapping.Wrap, 18), Controls.Row(8, Controls.Second(S, Icons.Copies, Tx.diag_copy, () => hub.Run(CopyAsync), small: true), Controls.Second(S, Icons.Download, Tx.diag_save, () => hub.Run(SaveAsync), small: true)));
@@ -68,7 +68,7 @@ internal sealed partial class DiagnosticsPage : Page
         var passed = Stopwatch.GetElapsedTime(before.At, now.At);
         processor.Text = Tx.Typeset(passed.TotalMilliseconds < 200 ? "0 %" : Fmt.Decimal(100 * (now.Busy - before.Busy) / passed / Environment.ProcessorCount) + " %");
         before = now;
-        report.Text = string.Join('\n', Reports.Now(player));
+        report.Text = string.Join('\n', Reports.Now(player.Music));
         ShowLog();
     }
 

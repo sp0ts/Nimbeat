@@ -5,62 +5,51 @@ using Nimbeat.Player;
 
 namespace Nimbeat.Engine;
 
-internal enum OutputMode { Exclusive = 0, Shared = 1, Silent = 2 }
-
-internal sealed record Device(string Id, string Name, bool IsDefault);
-
-/// <summary>El motor no pudo hacer lo pedido. El texto ya viene listo para mostrar.</summary>
-internal sealed class EngineException(string message, string reason) : Exception(message)
-{
-    /// <summary>"busy", "forbidden", "format", "gone" o "error" (ver WasapiOutput.h).</summary>
-    public string Reason { get; } = reason;
-}
-
 /// <summary>
-/// El motor de audio en C++. Abrir, preparar y saltar pueden esperar al disco o a la red: no se llaman desde el hilo de la
-/// interfaz. <see cref="Stats"/>, <see cref="Pause"/> y <see cref="Volume"/> sí se pueden, porque no esperan.
+/// El motor de audio en C++ (nimbeat_engine.dll), para el reproductor. Se carga la primera vez que hace falta: en el arranque seguro, nunca. Qué puede esperar y qué no, en
+/// <see cref="IPlayerEngine"/>.
 /// </summary>
-internal sealed unsafe class AudioEngine : IDisposable
+internal sealed unsafe class AudioEngine : IPlayerEngine, IDisposable
 {
-    private nint handle = Native.nb_create();
+    private static event Action? Moved;   // el aviso de Windows llega a una función sin objeto
+    private static int watching;
+    private readonly Lazy<nint> handle = new(Native.nb_create);
 
-    public SongFormat Open(string path, int track) => SongFormat.From(Take(Native.nb_open_path(handle, path, track)));
+    public AudioEngine() => Moved += Tell;
+    public event Action? DevicesChanged;
+    private void Tell() => DevicesChanged?.Invoke();
 
-    public SongFormat Open(SongSource source, int track)
+    public OpenAnswer Open(SongMedia song, int track) => Given(song, s => Native.nb_open_path(handle.Value, s, track), s => Native.nb_open_source(handle.Value, in s, track));
+    public OpenAnswer Next(SongMedia song, int track, int ifDecoding) => Given(song, s => Native.nb_next_path(handle.Value, s, track, ifDecoding), s => Native.nb_next_source(handle.Value, in s, track, ifDecoding));
+    public OpenAnswer Jump(SongMedia song, int track) => Given(song, s => Native.nb_jump_path(handle.Value, s, track), s => Native.nb_jump_source(handle.Value, in s, track));
+    public bool ClearNext(int ifDecoding) => Native.nb_next_clear(handle.Value, ifDecoding) != 0;
+    public OpenAnswer Advance() => OpenAnswer.From(Take(Native.nb_advance(handle.Value)));
+
+    private static OpenAnswer Given(SongMedia song, Func<string, nint> file, Func<Native.Source, nint> arriving) =>
+        OpenAnswer.From(Take(song.Source is { } source ? arriving(Wrap(source)) : file(song.Path!)));
+
+    public StartAnswer Start(StartRequest r) => StartAnswer.From(Take(Native.nb_start(handle.Value, r.DeviceId, (int)r.Mode, r.DsdToPcm ? 1 : 0, r.ReduceBits ? 1 : 0, r.Processed ? 1 : 0)));
+    public void Stop() => Native.nb_stop(handle.Value);
+    public bool Seek(int track, double seconds) => Native.nb_seek(handle.Value, track, seconds) != 0;
+    public EngineStats Stats() => EngineStats.From(Take(Native.nb_stats(handle.Value)));
+
+    public void Pause(bool on) => Native.nb_pause(handle.Value, on ? 1 : 0);
+    public void Volume(double gain) => Native.nb_volume(handle.Value, gain);
+    public void Mute(bool on) => Native.nb_mute(handle.Value, on ? 1 : 0);
+    public void Dsp(double[] config) { fixed (double* p = config) Native.nb_dsp(handle.Value, p, config.Length); }
+    public void ReplayGain(int mode, double untaggedDb, bool preventClipping) => Native.nb_replay_gain(handle.Value, mode, untaggedDb, preventClipping ? 1 : 0);
+
+    public IReadOnlyList<OutputDevice> Devices()
     {
-        var s = Wrap(source);
-        return SongFormat.From(Take(Native.nb_open_source(handle, in s, track)));
+        if (Interlocked.Exchange(ref watching, 1) == 0 && Native.nb_watch_devices(&OnDevice, 0) == 0) Log.Warn(Area.Output, "Windows no avisará si se conecta o se va una salida");
+        var all = Take(Native.nb_devices());
+        if (all.Text("error") is { Length: > 0 } error) Log.Warn(Area.Output, error);
+        return Outputs.Of([.. all.GetProperty("devices").EnumerateArray().Select(d => new RawOutput(d.Text("id"), d.Text("name"), d.Flag("default"), d.Text("bus"), d.Text("form"), (int)d.Number("vid"), (int)d.Number("pid")))]);
     }
+    public DeviceVolume? DeviceVolume(string id) => Player.DeviceVolume.From(Take(Native.nb_device_volume(id)));
+    public bool SetDeviceVolume(string id, double db) => Native.nb_set_device_volume(id, db) != 0;
 
-    public SongFormat Next(string path, int track) => SongFormat.From(Take(Native.nb_next_path(handle, path, track, -1)));
-
-    public SongFormat Next(SongSource source, int track)
-    {
-        var s = Wrap(source);
-        return SongFormat.From(Take(Native.nb_next_source(handle, in s, track, -1)));
-    }
-
-    public void ClearNext() => Native.nb_next_clear(handle, -1);
-    public void Advance() => Take(Native.nb_advance(handle));
-    /// <summary>Empieza a sonar. Devuelve cómo quedó abierta la salida y las frecuencias que acepta el dispositivo en ese modo.</summary>
-    public (OutputStats Output, int[] Rates) Start(string deviceId, OutputMode mode, bool dsdToPcm)
-    {
-        var j = Take(Native.nb_start(handle, deviceId, (int)mode, dsdToPcm ? 1 : 0, 0, 1));
-        return (OutputStats.From(j.GetProperty("output")), [.. j.GetProperty("rates").EnumerateArray().Select(r => r.GetInt32())]);
-    }
-    public void Stop() => Native.nb_stop(handle);
-    public void Pause(bool paused) => Native.nb_pause(handle, paused ? 1 : 0);
-    public bool Seek(int track, double seconds) => Native.nb_seek(handle, track, seconds) != 0;
-    public void Volume(double gain) => Native.nb_volume(handle, gain);
-    public EngineStats Stats() => EngineStats.From(Take(Native.nb_stats(handle)));
-
-    public static List<Device> Devices()
-    {
-        var list = new List<Device>();
-        foreach (var d in Take(Native.nb_devices()).GetProperty("devices").EnumerateArray())
-            list.Add(new Device(d.Text("id"), d.Text("name"), d.Flag("default")));
-        return list;
-    }
+    // ------------------------------------------------------------- sin una canción sonando
 
     /// <summary>Título, artista y álbum de un archivo; vacíos si no los tiene.</summary>
     public static (string Title, string Artist, string Album) Tags(string path)
@@ -82,20 +71,20 @@ internal sealed unsafe class AudioEngine : IDisposable
 
     public void Dispose()
     {
-        if (handle != 0) Native.nb_destroy(handle);
-        handle = 0;
+        Moved -= Tell;
+        if (handle.IsValueCreated) Native.nb_destroy(handle.Value);
     }
+
+    // ------------------------------------------------------------- el puente
 
     private static JsonElement Take(nint p)
     {
-        if (p == 0) throw new EngineException("El motor no respondió.", "error");
+        if (p == 0) throw new InvalidOperationException("El motor no respondió.");
         string text;
         try { text = Marshal.PtrToStringUTF8(p)!; }
         finally { Native.nb_free(p); }
         using var doc = JsonDocument.Parse(text);
-        var root = doc.RootElement.Clone();
-        if (root.TryGetProperty("error", out var error)) throw new EngineException(error.GetString() ?? "", root.Text("reason"));
-        return root;
+        return doc.RootElement.Clone();
     }
 
     // El motor guarda la canción mientras la necesita y la suelta con Close.
@@ -107,6 +96,8 @@ internal sealed unsafe class AudioEngine : IDisposable
         Close = &Close,
     };
 
+    // Una excepción no puede cruzar al motor: para él, es un error de lectura o un aviso que no se atendió.
+
     [UnmanagedCallersOnly]
     private static long Read(nint context, void* dst, long count, long offset)
     {
@@ -116,14 +107,22 @@ internal sealed unsafe class AudioEngine : IDisposable
             return source.Read(new Span<byte>(dst, (int)Math.Min(count, int.MaxValue)), offset);
         }
         catch (OperationCanceledException) { return -1; }   // se cambió de canción: nadie la espera
-        catch (Exception e) { Log.Error(Area.Source, "No se pudo leer la canción que suena", e); return -1; }   // no puede cruzar al motor: para él es un error de lectura
+        catch (Exception e) { Log.Error(Area.Source, "No se pudo leer la canción que suena", e); return -1; }
     }
 
     [UnmanagedCallersOnly]
     private static void Close(nint context)
     {
         var h = GCHandle.FromIntPtr(context);
-        ((SongSource)h.Target!).Dispose();
+        try { ((SongSource)h.Target!).Dispose(); }
+        catch (Exception e) { Log.Error(Area.Source, "No se pudo cerrar una canción", e); }
         h.Free();
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnDevice(nint context, int what, byte* id)
+    {
+        try { Moved?.Invoke(); }
+        catch (Exception e) { Log.Error(Area.Output, "No se atendió un aviso de dispositivos", e); }
     }
 }

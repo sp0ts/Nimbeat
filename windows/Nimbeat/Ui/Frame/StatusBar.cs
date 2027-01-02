@@ -74,13 +74,13 @@ internal sealed partial class StatusBar : UserControl
         var (path, format, o) = (hub.Player.Path, hub.Player.Format, hub.Player.Stats?.Output);
         (route.Visibility, nothing.Visibility) = (path != null ? Visibility.Visible : Visibility.Collapsed, path == null ? Visibility.Visible : Visibility.Collapsed);
         if (path == null || format == null || o == null) return;
-        var key = path.Title + path.Summary + format.Label + o.Device + o.Kind;
+        var key = path.Title + path.Summary + format.Label + hub.Player.DeviceName + o.Kind + hub.Player.Current?.Copy?.SourceName;
         if (key == shown) return;
         shown = key;
-        from.Text = Tx.path_src_file;
+        from.Text = hub.Player.Current?.Copy?.SourceName ?? Tx.path_src_file;
         file.Text = format.IsDsd ? $"{format.Codec} DSD{format.Rate / 44_100}" : format.Lossless ? $"{format.Codec} {format.Bits}/{Fmt.Decimal(format.Rate / 1000.0)}" : $"{format.Codec} {format.Kbps}";
-        output.Text = o.Kind == "silent" ? o.Device : $"{o.Device} · {(o.Kind == "exclusive" ? Tx.exclusive : Tx.shared)}";
-        (level.Text, level.Foreground) = (path.Title, path.Level == PathLevel.Good ? S.Good : S.Warn);
+        output.Text = o.Kind == "silent" ? o.Device : $"{hub.Player.DeviceName} · {(o.Kind == "exclusive" ? Tx.exclusive : Tx.shared)}";
+        (level.Text, level.Foreground) = (path.Title, path.Level == PathLevel.Good ? S.Good : path.Level == PathLevel.Bad ? S.Bad : S.Warn);
         PathPieces.Dots(dots, S, path);
         AutomationProperties.SetName(route, $"{Tx.signal_path}: {path.Title}, {path.Summary}");
     }

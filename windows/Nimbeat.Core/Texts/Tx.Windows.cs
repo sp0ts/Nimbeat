@@ -6,7 +6,6 @@ public static partial class Tx
     // abrir
     public static string open_folder => T("Abrir una carpeta", "Open a folder");
     public static string nothing_to_play => T("No hay canciones que Nimbeat pueda reproducir ahí.", "There are no songs there that Nimbeat can play.");
-    public static string output_gone(object? a) => F("Se desconectó {0}.", "{0} was disconnected.", a);
     public static string action_failed => T("No se pudo hacer", "That didn't work");
     public static string page_failed => T("Esta pantalla no se pudo mostrar", "This screen couldn't be shown");
     public static string start_note => T("Elige por dónde empezar.", "Pick where to start.");
@@ -14,6 +13,38 @@ public static partial class Tx
     public static string album_gone_body => T("Sus archivos se quitaron o cambiaron de álbum.", "Its files were removed or moved to another album.");
     public static string playlist_gone => T("Esta playlist ya no existe", "This playlist no longer exists");
     public static string language_system => T("El de Windows", "Same as Windows");
+
+    // salidas
+    public static string out_hdmi => T("HDMI o DisplayPort", "HDMI or DisplayPort");
+    public static string out_digital => T("Salida digital", "Digital output");
+    public static string out_none => T("Este PC no tiene ninguna salida de audio conectada. Conecta una y toca Reproducir.", "This PC has no audio output connected. Connect one and press Play.");
+    public static string out_busy => T("Otra app está usando esa salida en exclusivo. Ciérrala y toca Reproducir, o elige Compartido.", "Another app is using that output in exclusive mode. Close it and press Play, or choose Shared.");
+    public static string out_forbidden => T("Windows no permite el modo exclusivo en esa salida. Se activa en sus propiedades, en Sonido; o elige Compartido.", "Windows doesn't allow exclusive mode on that output. Turn it on in its properties, under Sound; or choose Shared.");
+    public static string out_format => T("Esa salida no acepta el formato de esta canción en exclusivo. Elige Compartido.", "That output doesn't accept this song's format in exclusive mode. Choose Shared.");
+    public static string out_timeout => T("La salida no respondió. La canción quedó en pausa en ese punto: desconecta y vuelve a conectar el equipo, y toca Reproducir.", "The output didn't respond. The song is paused right there: unplug and reconnect the device, then press Play.");
+    public static string out_cancelled => T("Se dejó de abrir la salida.", "Opening the output was cancelled.");
+    public static string out_failed(object? a) => F("No se pudo abrir la salida de audio. {0}", "Couldn't open the audio output. {0}", a);
+    public static string out_auto_shared(object? a) => F("Suena en Compartido. {0}", "Playing in Shared. {0}", a);
+    public static string vol_hardware(object? a) => F("Mueve el volumen de {0}: Nimbeat no toca la señal.", "Moves {0}'s own volume: Nimbeat doesn't touch the signal.", a);
+    public static string vol_loud_title => T("Sonaría al máximo", "It would play at full volume");
+    public static string vol_loud_yes => T("Sonar al máximo", "Play at full volume");
+    public static string vol_loud_soft => T("Usar volumen por software", "Use software volume");
+    public static string vol_loud_auto => T("Usar Automático", "Use Automatic");
+
+    // por qué no suena una canción
+    public static string pl_file_missing => T("el archivo ya no está en su carpeta", "the file is no longer in its folder");
+    public static string pl_file_unreadable => T("el archivo está dañado o no es de un formato que Nimbeat conozca", "the file is damaged or isn't in a format Nimbeat knows");
+    public static string pl_couldnt_open_song => T("No se pudo abrir la canción.", "Couldn't open the song.");
+
+    // ruta de señal: lo que la maqueta no dice porque no pasa en sus ejemplos
+    public static string proc_bits(object? a) => F("A {0} bits", "To {0} bits", a);
+    public static string path_proc_bits(object? a, object? b) => F("La salida no ofrece {0} bits a esa frecuencia: se redondea a {1} con dither", "The output doesn't offer {0} bits at that rate: it's rounded to {1} with dither", a, b);
+    public static string path_proc_round(object? a) => F("El archivo se decodifica en float: se redondea a los {0} bits que recibe la salida, con dither", "The file decodes in float: it's rounded to the {0} bits the output takes, with dither", a);
+    public static string path_proc_rg_zero => T("ReplayGain está encendido y a esta canción no le cambia nada", "ReplayGain is on and changes nothing in this song");
+    public static string path_vol_hardware(object? a) => F("En el DAC, al {0} %", "On the DAC, at {0}%", a);
+    public static string path_vol_muted => T("En silencio", "Muted");
+    public static string path_vol_muted_note => T("La música sigue corriendo y no se oye", "The music keeps going and isn't heard");
+    public static string path_src_download => T("Descargada en este PC", "Downloaded to this PC");
 
     // diagnóstico y cierres
     public static string crash_title => T("Nimbeat se cerró solo la última vez", "Nimbeat closed by itself last time");

@@ -27,8 +27,6 @@ internal sealed partial class MainWindow : Window
     private const int FirstWidth = 1180, FirstHeight = 780, LeastWidth = 820, LeastHeight = 580;
     private readonly Services app;
     private readonly Options options;
-    private readonly Measures measures = new();
-    private readonly FilePlayer player;
     private readonly Grid root = new();
     private readonly DropZones drop;
     private readonly Windows.UI.ViewManagement.UISettings system = new();
@@ -45,11 +43,10 @@ internal sealed partial class MainWindow : Window
         CoverColors.Rest(app.Settings.Resting.Value);
         Ambient.Use(IsDark(), CoverColors.Resting);
         Covers.Open(app.Paths.SmallArt);
-        player = new FilePlayer(DispatcherQueue, measures, app.Safe);
         caption = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
         SetUpWindow();
 
-        Hub = new Hub(this, app, player);
+        Hub = new Hub(this, app);
         drop = new DropZones(Hub);
         Content = root;
         foreach (var c in Hub.Do.WithKeys) root.KeyboardAccelerators.Add(c.Keys!.Accelerator(() => Press(c)));
@@ -69,7 +66,9 @@ internal sealed partial class MainWindow : Window
         app.Settings.Language.Changed += () => Tx.Use(app.Settings.Language.Value);
         Tx.LanguageChanged += () => DispatcherQueue.TryEnqueue(Build);
         Hub.Player.SongChanged += Recolor;
-        Closed += (_, _) => { Remember(); closed = true; player.Dispose(); };
+        Closed += (_, _) => { Remember(); closed = true; Hub.Player.Dispose(); };
+        // Antes de irse: soltar el DAC y guardar por dónde iba la cola.
+        AppWindow.Closing += (_, e) => { e.Cancel = true; Leave(); };
         CompositionTarget.Rendered += FirstFrame;
     }
 
@@ -185,7 +184,7 @@ internal sealed partial class MainWindow : Window
         var song = colored = Hub.Player.Current;
         CoverColors? found = null;
         if (song != null && app.Settings.CoverColor.Value)
-            found = song.ArtPath is { } art ? await Covers.ColorsAsync(art, () => File.ReadAllBytes(art)) : await Covers.ColorsAsync(song.Path, () => AudioEngine.Cover(song.Path) ?? throw new FileNotFoundException("Sin portada"));
+            found = song.ArtPath is { } art ? await Covers.ColorsAsync(art, () => File.ReadAllBytes(art)) : song.File is { } file ? await Covers.ColorsAsync(file, () => AudioEngine.Cover(file) ?? throw new FileNotFoundException("Sin portada")) : null;
         if (song == colored) Ambient.Use(Ambient.Dark, found ?? CoverColors.Resting);
     });
 
@@ -250,27 +249,39 @@ internal sealed partial class MainWindow : Window
     private async void FirstFrame(object? sender, RenderedEventArgs e)
     {
         CompositionTarget.Rendered -= FirstFrame;
-        measures.FirstFrame();
-        Log.Info(Area.App, $"Primer cuadro a los {measures.StartupMs:0} ms, {Measures.Memory() >> 20} MB");
+        Hub.Player.Measures.FirstFrame();
+        Log.Info(Area.App, $"Primer cuadro a los {Hub.Player.Measures.StartupMs:0} ms, {Measures.Memory() >> 20} MB");
         app.Sessions.Doing("abierta");
         await StartAsync();
     }
 
     private async Task StartAsync()
     {
-        if (options.Tour.Length > 0) { await player.SetOutputAsync(null, OutputMode.Silent, dsdToPcm: false); await Tour.RunAsync(this, app, options.Tour); return; }
+        await Hub.Player.StartAsync();
+        if (options.Tour.Length > 0) { await Tour.RunAsync(this, app, options.Tour); return; }
         _ = CheckLibraryAsync();
         if (app.LastCrash != null) SayCrash();
         else if (app.Safe) Hub.Snack.Show(Tx.safe_title, Tx.safe_body, stays: true);
-        var mode = options.Output switch { "compartido" => OutputMode.Shared, "silencio" => OutputMode.Silent, _ => OutputMode.Exclusive };
-        await player.SetOutputAsync(null, mode, dsdToPcm: false);
+        Hub.Player.Music.Forced = options.Output switch { "exclusivo" => OutputMode.Exclusive, "compartido" => OutputMode.Shared, "silencio" => OutputMode.Silent, _ => null };
         if (options.Sample) await Hub.Player.StartSampleAsync();
         if (options.Songs.Count > 0) await Hub.Player.OpenAsync(options.Songs);
         if (options.Screen.Length > 0) await Tour.ShowAsync(Hub, options.Screen);
         if (options.Scroll) await MeasureAsync();
         if (options.Measures.Length == 0) return;
         await Task.Delay(TimeSpan.FromSeconds(options.Seconds));
-        await File.WriteAllTextAsync(options.Measures, measures.Text(player));
+        await File.WriteAllTextAsync(options.Measures, Hub.Player.Measures.Text());
+        Leave();
+    }
+
+    private bool leaving;
+    /// <summary>Cierra la app. La ventana desaparece ya; la música se detiene y lo pendiente se guarda enseguida.</summary>
+    public async void Leave()
+    {
+        if (leaving) return;
+        leaving = true;
+        Remember();
+        AppWindow.Hide();
+        await Hub.Player.CloseAsync();
         Close();
     }
 
@@ -308,9 +319,9 @@ internal sealed partial class MainWindow : Window
         CompositionTarget.Rendering -= Step;
         frames.Sort();
         var typical = frames[frames.Count / 2];
-        measures.Scrolling = $"{1000 / typical:0} cuadros por segundo, {frames.Count(f => f > typical * 1.5)} de {frames.Count} tarde, 95 % en {frames[frames.Count * 95 / 100]:0.0} ms, peor {frames[^1]:0.0} ms";
-        measures.Add("Desplazamiento: " + measures.Scrolling);
-        measures.Add($"Memoria tras recorrer la lista: {Measures.Memory() / 1048576.0:0} MB");
+        Hub.Player.Measures.Scrolling = $"{1000 / typical:0} cuadros por segundo, {frames.Count(f => f > typical * 1.5)} de {frames.Count} tarde, 95 % en {frames[frames.Count * 95 / 100]:0.0} ms, peor {frames[^1]:0.0} ms";
+        Hub.Player.Measures.Add("Desplazamiento: " + Hub.Player.Measures.Scrolling);
+        Hub.Player.Measures.Add($"Memoria tras recorrer la lista: {Measures.Memory() / 1048576.0:0} MB");
     }
 
     [System.Runtime.InteropServices.LibraryImport("user32")]
