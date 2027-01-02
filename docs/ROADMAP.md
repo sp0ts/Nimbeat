@@ -168,6 +168,7 @@ Aprobada el 2026-12-14, toda junta en la dev22, con balance y crossfeed (D-126).
 - **8f. Dev40 (guía `docs/fase8/PRUEBAS-dev40.md`, D-148):** calidades de descarga (Máxima, Intermedia, Bajo espacio), convertir lo descargado y descargas de Tidal de a una.
 - **Quad DAC de LG directo (D-137, D-138):** la prueba funcionó en el G7 (24/96 directo, dev33). dev34: la salida «Quad DAC · directo» en el motor, con respaldo a la salida normal. Falta probarla en el V50.
 - **Bluetooth (dev35, D-139, por probar):** códec, frecuencia, bits y calidad LDAC por audífono; modos Android, Fijo (se aplica al conectar) y Según la canción. Guía `docs/fase0/PRUEBAS-dev35.md`.
+- **Firma fija de los APK de GitHub (D-350, guía `docs/firma-apk.md`):** cada versión se instala encima de la anterior y conserva los datos. 🧪 Falta que el usuario agregue los dos secretos y lo compruebe en el teléfono.
 - Requisitos para producción: revisión de la app de Dropbox, política de privacidad en `nimbeat.app`, ficha de Play y firma de la app.
 - Cuando corresponda: auditoría de Google Drive (CASA).
 

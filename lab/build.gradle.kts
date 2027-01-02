@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// La misma firma fija que la app (D-350), solo en GitHub Actions.
+val keystoreFile = System.getenv("NIMBEAT_KEYSTORE_FILE").orEmpty().trim()
+val keystorePassword = System.getenv("NIMBEAT_KEYSTORE_PASSWORD").orEmpty().trim()
+
 android {
     namespace = "app.nimbeat.lab"
     compileSdk = 36
@@ -18,11 +22,20 @@ android {
         versionName = "0.0.6-lab"
     }
 
+    signingConfigs {
+        if (keystoreFile.isNotEmpty()) create("nimbeat") {
+            storeFile = file(keystoreFile)
+            storePassword = keystorePassword
+            keyAlias = "nimbeat"
+            keyPassword = keystorePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("nimbeat") ?: signingConfigs.getByName("debug")
         }
     }
 

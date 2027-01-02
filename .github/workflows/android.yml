@@ -16,6 +16,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Preparar la firma
+        env:
+          NIMBEAT_KEYSTORE_BASE64: ${{ secrets.NIMBEAT_KEYSTORE_BASE64 }}
+          NIMBEAT_KEYSTORE_PASSWORD: ${{ secrets.NIMBEAT_KEYSTORE_PASSWORD }}
+        run: .github/scripts/preparar-firma.sh
+
       # La acción instala por defecto "tools platform-tools", pero el paquete "tools"
       # ya no existe en el repositorio del SDK y sdkmanager termina con error.
       - uses: android-actions/setup-android@v3
@@ -120,7 +126,11 @@ jobs:
           NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_DEVICE_CLIENT_SECRET }}
           NIMBEAT_TIDAL_PKCE_CLIENT_ID: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_ID }}
           NIMBEAT_TIDAL_PKCE_CLIENT_SECRET: ${{ secrets.NIMBEAT_TIDAL_PKCE_CLIENT_SECRET }}
+          NIMBEAT_KEYSTORE_PASSWORD: ${{ secrets.NIMBEAT_KEYSTORE_PASSWORD }}
         run: ./gradlew :app:assembleRelease :lab:assembleRelease --console=plain
+
+      - name: Comprobar la firma
+        run: .github/scripts/comprobar-firma.sh app/build/outputs/apk/release/app-release.apk lab/build/outputs/apk/release/lab-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
